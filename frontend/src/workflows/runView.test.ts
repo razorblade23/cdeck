@@ -23,6 +23,9 @@ import {
   cancelQuestion,
   cardRunLinks,
   combineView,
+  mergeView,
+  mergeApprovalLine,
+  pullRequestName,
   runLinks,
   cancelledNote,
   isUnfinished,
@@ -1137,4 +1140,47 @@ test('a waiting Run is read again when what it waits for, its state or its Steps
 
 test('a waiting Run whose Issue cannot be read says the Task text could not be checked', () => {
   assert.match(TEXT_UNREADABLE_WARNING, /can.t be told/)
+})
+
+test('a Merge step that merged names the Pull request, the short commit and the method', () => {
+  const step = {
+    type: 'merge',
+    output: {
+      pull_request: 'https://github.com/o/r/pull/12',
+      head: 'aaaaaaaaaaaa',
+      merge_commit: '0123456789abcdef',
+      method: 'squash',
+    },
+  }
+  assert.deepEqual(mergeView(step), {
+    pullRequest: 'https://github.com/o/r/pull/12',
+    commit: '0123456',
+    method: 'squash and merge',
+  })
+  assert.equal(pullRequestName('https://github.com/o/r/pull/12'), 'Pull request #12')
+})
+
+test('a Merge step that merged nothing, and any other step, has no merge view', () => {
+  assert.equal(mergeView({ type: 'merge', output: null }), null)
+  assert.equal(mergeView({ type: 'merge', output: {} }), null)
+  assert.equal(mergeView({ type: 'agent', output: { pull_request: 'x' } }), null)
+})
+
+test('a Skipped Merge step with a reason is shown; other Skipped steps stay hidden', () => {
+  const steps = [
+    { key: 'a', type: 'agent', state: 'skipped', skip_reason: null },
+    { key: 'm', type: 'merge', state: 'skipped', skip_reason: 'Let Runs merge without you is off.' },
+    { key: 'n', type: 'merge', state: 'skipped', skip_reason: null },
+    { key: 'x', type: 'merge', state: 'succeeded', skip_reason: null },
+  ]
+  assert.deepEqual(
+    reachedSteps(steps).map((s) => s.key),
+    ['m', 'x'],
+  )
+})
+
+test('the Dispatch sheet says a Run may merge only when it really may', () => {
+  assert.match(mergeApprovalLine({ merges_without_you: true }) ?? '', /without you.*approves/)
+  assert.equal(mergeApprovalLine({ merges_without_you: false }), null)
+  assert.equal(mergeApprovalLine({}), null)
 })

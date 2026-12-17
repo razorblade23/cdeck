@@ -177,3 +177,22 @@ test('an error about a Model step is shown at the field of its panel', () => {
   // A Model step has no skill, changes_files or Grants.
   assert.equal(slot('skill'), null)
 })
+
+test('an error about a Merge step is placed on its card, with no field of a panel', () => {
+  const merging = readStepTree(`
+steps:
+  - {id: work, type: agent}
+  - {id: land, type: merge}
+  - {id: after, type: agent}
+`).tree!
+  const placed = placeError(merging, 'Only a Condition or a Notify may follow a Merge step.', {
+    step: [2],
+    field: [],
+  })
+  assert.equal(placed.step?.id, 'after')
+  const onMerge = placeError(merging, 'Needs a Step that changes files.', {
+    step: [1],
+    field: ['type'],
+  })
+  assert.equal(onMerge.step?.id, 'land')
+})

@@ -13,6 +13,7 @@ export const KIND_LABELS:Record<StepKind, string> = {
   delegate: 'Delegate step',
   join: 'Join step',
   combine: 'Combine step',
+  merge: 'Merge step',
 }
 
 const listed = (values: string[], empty: string) => values.join(', ') || empty
@@ -63,5 +64,7 @@ function essentials(step: TreeStep): StepCardView['facts'] {
       return [fact('Waits for', step.delegate || 'Not set')]
     case 'combine':
       return [fact('Joins', step.join || 'Not set')]
+    case 'merge':
+      return []
   }
 }

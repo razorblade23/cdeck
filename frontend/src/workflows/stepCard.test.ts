@@ -104,3 +104,7 @@ test('a Task step says its Labels and its Note', () => {
     ],
   )
 })
+
+test('a Merge step card has a kind and no facts', () => {
+  assert.deepEqual(facts(`\n  - { id: m, type: merge }\n`), [['Merge step']])
+})

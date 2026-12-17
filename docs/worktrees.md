@@ -80,7 +80,7 @@ Where reading the merged Pull request back fails, the merge stands, the dialog s
 
 ### The Merge method
 
-**Edit project** has a **Merging** heading with one choice, **Merge method**: merge commit (the default for every Project, existing ones included), squash or rebase. The repository decides how it wants to be merged, so you set it once for a Project instead of at every press. The Merge dialog starts at it.
+**Edit project** has a **Merging** heading with the choice **Merge method**: merge commit (the default for every Project, existing ones included), squash or rebase. The repository decides how it wants to be merged, so you set it once for a Project instead of at every press. The Merge dialog starts at it, and so do the [Merge steps](workflows/spec.md#merging-adr-0042) of Runs. Above it is the switch **Let Runs merge without you** (off by default; see [Merging by itself](workflows/using.md#merging-by-itself)).
 
 - The choice offers only the methods the repository allows. They are read from GitHub when Edit project is opened, and only then: the form opens at once and the choice fills in when GitHub answers, and saving never asks GitHub at all. If GitHub can't be asked, all three are offered and the form says so; GitHub decides at the merge.
 - If the saved method is no longer allowed, it is still shown, marked **no longer allowed**, with a note of the method the dialog starts at instead (the first the repository allows). Choose another to stop seeing the note.

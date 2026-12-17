@@ -10,7 +10,7 @@ import {
   useDispatchSheetTarget,
   type SheetTarget,
 } from "./overlays";
-import { heldNote, outlineRows } from "./runView";
+import { heldNote, mergeApprovalLine, outlineRows } from "./runView";
 
 /** The sheet that picking a Workflow opens, if one is open. */
 export function DispatchSheetHost() {
@@ -112,6 +112,11 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
             {heldNote(sheet.data.held_by) && (
               <p role="note" className="muted">
                 {heldNote(sheet.data.held_by)}
+              </p>
+            )}
+            {mergeApprovalLine(sheet.data) && (
+              <p role="note" className="muted">
+                {mergeApprovalLine(sheet.data)}
               </p>
             )}
             <ApprovedText approved={sheet.data.approved} />

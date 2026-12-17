@@ -59,6 +59,8 @@ import {
   recommendedBlocked,
   refusedReply,
   combineView,
+  mergeView,
+  pullRequestName,
   failureDock,
   gateDock,
   isUnfinished,
@@ -956,6 +958,7 @@ function AskingDockBody({
 
 function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineRow }) {
   const combined = combineView(step)
+  const merged = mergeView(step)
   return (
     <li data-state={step.state}>
       <div className="run-step-head">
@@ -991,6 +994,24 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
             </>
           )}
         </div>
+      )}
+      {merged && (
+        <p className="run-step-note">
+          merged{' '}
+          <a href={merged.pullRequest} target="_blank" rel="noreferrer">
+            {pullRequestName(merged.pullRequest)}
+          </a>
+          {merged.commit && (
+            <>
+              {' '}
+              as commit <code>{merged.commit}</code>
+            </>
+          )}
+          {merged.method && <> ({merged.method})</>}
+        </p>
+      )}
+      {step.state === 'skipped' && step.skip_reason && (
+        <p className="run-step-note">{step.skip_reason}</p>
       )}
       {step.failure_message && (
         <div className="run-failure">
