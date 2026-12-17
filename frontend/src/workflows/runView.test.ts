@@ -1204,3 +1204,20 @@ test('only a running Merge step with a stored wait waits for checks', () => {
   assert.equal(checksWaitLine({ type: 'merge', state: 'failed', checks_wait_started_at: started }), null)
   assert.equal(checksWaitLine({ type: 'agent', state: 'running', checks_wait_started_at: started }), null)
 })
+
+test('a Merge step that waited and merged nothing is not called merged, however it ended', () => {
+  const output = { pull_request: 'https://github.com/o/r/pull/24', head: 'abc', method: 'merge' }
+  for (const state of ['running', 'failed', 'skipped', 'cancelled']) {
+    assert.equal(mergeView({ type: 'merge', state, output }), null)
+  }
+})
+
+test('a merge GitHub made as its Run was cancelled is still called merged', () => {
+  const output = {
+    pull_request: 'https://github.com/o/r/pull/24',
+    head: 'abc',
+    method: 'merge',
+    merge_commit: null,
+  }
+  assert.equal(mergeView({ type: 'merge', state: 'cancelled', output })?.commit, '')
+})

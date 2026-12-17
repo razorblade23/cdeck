@@ -889,9 +889,10 @@ const METHOD_NAMES: Record<string, string> = {
  */
 export function mergeView(step: CombineSource): MergeView | null {
   const output = step.output
-  // A step that is still running holds the Pull request it waits to merge: that is not a merge.
-  if (step.type !== 'merge' || step.state === 'running') return null
-  if (!output || typeof output.pull_request !== 'string') return null
+  if (step.type !== 'merge' || !output || typeof output.pull_request !== 'string') return null
+  // A step that waited for checks keeps the Pull request it was to merge, however it ended. Only a
+  // merge has an entry for its commit, which is null where GitHub could not be read back.
+  if (!('merge_commit' in output)) return null
   const commit = typeof output.merge_commit === 'string' ? output.merge_commit.slice(0, 7) : ''
   const method = typeof output.method === 'string' ? output.method : ''
   return { pullRequest: output.pull_request, commit, method: METHOD_NAMES[method] ?? method }
