@@ -285,6 +285,8 @@ Solid and quiet: controls sit still until used, and answer at once. Base styles 
 
 - **Card:** a raised item with the Project's 4px stripe on the left. Title, then the state markers, the Run's line, one row of icons and Labels, with 0.375rem between them. A Blocked Card has a lock in its top right corner, level with the first line, which wraps before it. Its border turns violet while its panel is open.
 - **Desk item:** the whole item is one button. Title, then a line of Project, state and details parted by dots, then perhaps a status line with an icon. Under a Parent Run's, a muted line with a chevron, and no raised box, counts its Child Runs by state and shows or hides them.
+- **Blocked map item** (`blocked-item`): a raised item like the Desk's, but not one button: its title, its Task numbers and its next step are pressed apart. Over the title, **Begin here** in 600 and `text`. Only the lock and "Blocked by" are rose; the edge is amber or rose only when the item needs you. It has no Project stripe, as all are of one Project. In the phone layout a number is 2.75rem to press but looks as it reads: the area reaches over the plain words beside it and the plain lines above and below.
+- **Lines between items:** 2px in `raised-hover-border`, dashed from a Child Task to its Parent Task, `accent` for those of the item hovered or focused. They run in the 2.5rem between the columns, or in an empty lane, never behind an item, and are hidden from assistive technology, as the items say the same in words. In the phone layout they are one line per level down the left side, 0.75rem apart.
 - **Row list:** settings framed as one raised list with a line between rows.
 
 ### Folds
@@ -303,7 +305,7 @@ On the well's ground with a `button-border` edge, the label over the field in 60
 - **Header:** a translucent violet bar (`#131530cc`), about 3.3rem tall in the wide layout, with the wordmark in a violet to blue gradient, then one group of Desk, Board, Workflows and Inbox, Focus view set apart from it, the Project switcher edged in the Project's colour, and at the right end icons alone. Its buttons (`nav-button`) are an icon and a 600 word in `muted` with no ground and no edge; hovered, `text` and a 14% tint. Open or not they are as wide, so nothing moves. It wraps only between its groups, and the switcher is cut short before that. In the phone layout its controls are words on the default button, 2.75rem tall.
 - **Menus** (`HeaderMenu`, `MenuRow`): flat full-width rows, an icon then a word, with no box and a hover tint, and a thin line between groups. 2.25rem tall, 2.75rem in the phone layout.
 - **Bottom tabs** (phone layout): Desk, Board, Workflows, each an icon over a 600 word, 3rem tall, the open one in the light. A count lies beside the icon, out of the flow.
-- **Tabs and segmented controls:** the open one has the 22% violet tint and a violet edge.
+- **Tabs and segmented controls:** the open one has the 22% violet tint and a violet edge. One that switches the view of a page (`board-view`) is of toggles (`aria-pressed`), and looks the same.
 
 ### Form page parts
 

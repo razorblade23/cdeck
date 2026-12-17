@@ -181,6 +181,7 @@ class BoardRead(BaseModel):
     later: list[TaskRead]
     done: list[TaskRead]
     done_total: int  # the Cards in the Project's Done, however many of them `done` gives
+    blocked_total: int  # the Project's Blocked Tasks not in Done, Child Tasks always included
     open_idea_count: int
     sync_status: SyncStatusRead
     sessions_error: str | None  # why the Sessions can't be queried

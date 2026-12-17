@@ -40,6 +40,7 @@ The phone comes first: design the 390px layout, then give the wide one more room
 | Run | Full screen | Beside the list it came from |
 | The editor's side panel | A sheet from the bottom | Down the right side |
 | Columns | Now pinned, the others as tabs | All in view |
+| The Blocked view | One indented column, read downwards | A map from left to right, with lines |
 | Changing a Task's Column | **Move**, or hold to drag within a Column | **Move** in the Task panel, or drag |
 | Bars over a Terminal | Icons | Icons with words |
 

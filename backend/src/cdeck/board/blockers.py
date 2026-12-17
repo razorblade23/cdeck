@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import Index
-from sqlmodel import Field, Session, SQLModel, col, delete, or_, select
+from sqlmodel import Field, Session, SQLModel, col, delete, func, or_, select
 
 from cdeck.board.errors import InvalidInput, NotFound
 from cdeck.board.labels import WONTFIX, TaskLabel
@@ -79,6 +79,20 @@ def unmerged_in_done(session: Session, project_ids: Iterable[int]) -> Iterable[i
             col(Task.merged_pull_request_at).is_(None),
         )
     )
+
+
+def count_blocked(session: Session, project_id: int) -> int:
+    """How many of the Project's Tasks not in Done are Blocked, Child Tasks included."""
+    still_open = select(Task.id).where(Task.column != "done")
+    return session.exec(
+        select(func.count(func.distinct(TaskBlocker.task_id)))
+        .join(Task, col(Task.id) == col(TaskBlocker.task_id))
+        .where(
+            Task.project_id == project_id,
+            Task.column != "done",
+            col(TaskBlocker.blocker_id).in_(still_open),
+        )
+    ).one()
 
 
 class Blockers:

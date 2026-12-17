@@ -41,6 +41,10 @@ _Avoid_: Sub-issue, subtask, child issue
 Said of a Task with at least one blocker, another Task of its Project, that is not yet in Done. A Task may have several. Starting a Session on it only warns you; a new Run on it waits in the Queue, before its first Step, until every blocker is in Done and none is Unmerged. A Child Run waits instead until the Child Runs of its blockers are Completed.
 _Avoid_: Waiting, stuck
 
+**Blocked view**:
+The Board's map of a Project's Blocked Tasks and their blockers, in place of its Columns, with the next step of each Task that isn't waiting for another.
+_Avoid_: Graph, dependency graph, diagram
+
 **Unmerged**:
 Said of a Task in Done whose own branch holds work that hasn't reached the default branch, unless you moved it to Done yourself. It no longer makes another Task Blocked, but still holds a Run that waits for it.
 _Avoid_: Unfinished (which is about a Run or a Worktree), not landed

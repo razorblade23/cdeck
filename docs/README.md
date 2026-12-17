@@ -9,7 +9,7 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 ## Using it
 
 - [Desk](desk.md): what needs you, across all Projects, where cdeck opens.
-- [Board](board.md): project colours, layout and live updates.
+- [Board](board.md): project colours, layout, the Blocked view and live updates.
 - [Phone](phone.md): the phone layout, touch and installing.
 - [Focus view](focus-view.md)
 - [Comments](comments.md): the timeline of a Task: its Notes, kept in cdeck, and its GitHub Issue's Comments.

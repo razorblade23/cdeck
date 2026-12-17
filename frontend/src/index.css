@@ -1266,6 +1266,324 @@ a.panel-primary {
   align-items: stretch;
 }
 
+/* The Board's switch between its Cards and its Blocked view: a segmented control, beside Labels in
+   the wide layout and a full row under the Project's name in the phone layout. */
+.board-view.tab-bar {
+  margin-bottom: 0;
+}
+
+.board-view.tab-bar.segmented > button {
+  flex: 1 1 auto;
+  min-height: 0;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .board-actions {
+    flex-basis: 100%;
+  }
+
+  .board-view.tab-bar {
+    flex-basis: 100%;
+  }
+
+  .board-view.tab-bar.segmented > button {
+    flex: 1 1 0;
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+}
+
+/* The Blocked view: the map of the Blocked Tasks and what blocks them, in the Columns' place. Its
+   groups are set apart by space alone, as its items are raised themselves. */
+.blocked-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.75rem;
+  margin-top: 1.25rem;
+}
+
+.blocked-map[hidden] {
+  display: none;
+}
+
+.blocked-map > p {
+  margin: 0;
+}
+
+.blocked-empty {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.blocked-unknown {
+  font-size: 0.875rem;
+}
+
+/* In the wide layout a group wider than the page scrolls inside itself. The room around it keeps
+   its focus rings and shadows whole. */
+.blocked-scroll {
+  margin: -0.5rem;
+  padding: 0.5rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+/* A column to a layer. The gaps between them are for the lines alone. */
+.blocked-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--layers), minmax(13rem, 18rem));
+  align-items: start;
+  column-gap: 2.5rem;
+  width: 100%;
+  min-width: min-content;
+}
+
+.blocked-layer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+/* Where lines pass a layer by, so that none runs behind an item. */
+.blocked-lane {
+  height: 0.5rem;
+}
+
+.blocked-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.blocked-lines path {
+  fill: none;
+  stroke: var(--raised-hover-border);
+  stroke-width: 2;
+}
+
+.blocked-lines path[data-kind='child'] {
+  stroke-dasharray: 5 4;
+}
+
+.blocked-lines path[data-own] {
+  stroke: var(--accent);
+}
+
+/* In the phone layout, one column. A Task stands under the one it waits for, beside a line for each
+   level it is in. The room between two items is the lower one's, so that the lines don't break. */
+.blocked-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.blocked-rows > li {
+  --level: 0.75rem;
+  position: relative;
+  padding-left: calc(var(--indent) * var(--level));
+}
+
+.blocked-rows > li + li {
+  padding-top: 0.5rem;
+}
+
+.blocked-rows > li::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 0.25rem;
+  width: calc(var(--indent) * var(--level) - 0.25rem);
+  background: repeating-linear-gradient(
+    to right,
+    var(--raised-hover-border) 0 2px,
+    transparent 2px var(--level)
+  );
+}
+
+/* An item, as the Desk's: the Task, then its state, then what it waits for and what to do. Only its
+   title, its Task numbers and its next step are pressed. */
+.blocked-item {
+  --row-edge: var(--raised-border);
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  padding: 0.55rem 0.75rem;
+  background: var(--raised-bg);
+  border: 1px solid var(--row-edge);
+  border-radius: 10px;
+  box-shadow: var(--raised-shadow);
+  transition: border-color 120ms ease-out;
+}
+
+.blocked-item[data-open] {
+  border-color: var(--accent);
+}
+
+.blocked-begin {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.blocked-title {
+  padding: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  overflow-wrap: anywhere;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+}
+
+.blocked-line {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.blocked-line[data-form='text'] {
+  color: var(--text);
+}
+
+/* Being Blocked colours the lock and its word, and nothing else. */
+.blocked-line[data-blocked] > :is(.icon, span:not(.blocked-ref)) {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.blocked-line > .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  margin-right: 0.3rem;
+  vertical-align: -0.15em;
+}
+
+/* A Task number in an item's words, which opens that Task. */
+.blocked-ref {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.blocked-ref > button {
+  padding: 0;
+  font-size: inherit;
+  font-weight: 600;
+  line-height: inherit;
+  color: var(--link);
+  background: none;
+  border: 0;
+  border-radius: 4px;
+}
+
+.blocked-ref > button:focus-visible {
+  outline-offset: -1px;
+}
+
+.blocked-act {
+  justify-self: start;
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+}
+
+@media (hover: hover) {
+  .blocked-title:hover,
+  .blocked-ref > button:hover {
+    background: none;
+    text-decoration: underline;
+  }
+}
+
+/* Big enough to press. What can be pressed of a short number is wider than it: the first of a line
+   reaches over the words before it, and the last over what follows. Only those between have more
+   room than their text, so no two overlap. */
+@media (max-width: 600px) {
+  .blocked-item {
+    gap: 0;
+    padding: 0.25rem 0.75rem;
+  }
+
+  .blocked-begin {
+    padding-top: 0.25rem;
+  }
+
+  .blocked-begin,
+  .blocked-line,
+  .blocked-item .desk-row-meta {
+    font-size: 0.875rem;
+  }
+
+  .blocked-title {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+
+  .blocked-ref {
+    display: inline-flex;
+    align-items: center;
+    height: 2.75rem;
+    vertical-align: middle;
+  }
+
+  .blocked-ref > button::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: max(100%, 2.75rem);
+  }
+
+  .blocked-ref:has(~ .blocked-ref) > button::after {
+    right: 0;
+    left: auto;
+  }
+
+  .blocked-ref ~ .blocked-ref:has(~ .blocked-ref) {
+    min-width: 2.75rem;
+  }
+
+  .blocked-line {
+    padding-block: 0.125rem;
+  }
+
+  .blocked-line:last-child {
+    padding-bottom: 0.375rem;
+  }
+
+  .blocked-line:has(.blocked-ref) {
+    padding-block: 0;
+  }
+
+  /* A line with a number is as tall as what can be pressed, which here reaches over lines with
+     nothing to press, so that the text is evenly spaced. */
+  .desk-row-meta + .blocked-line:has(.blocked-ref),
+  .blocked-line:has(.blocked-ref) + .blocked-line:not(:has(.blocked-ref)) {
+    margin-top: -0.5rem;
+  }
+
+  .blocked-act {
+    justify-self: stretch;
+    min-height: 2.75rem;
+    margin-block: 0.375rem 0.25rem;
+    font-size: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blocked-item {
+    transition: none;
+  }
+}
+
 /* A Column's heading: its name and count, and its add button. */
 .column-head {
   display: flex;
@@ -2978,7 +3296,7 @@ button.run-track-reason[aria-expanded='true'] {
 
 /* The tab open: tinted and edged in the accent, as the phone layout's bottom tab is. After the
    base button styles, whose hover this keeps for the others. */
-.tab-bar > button[aria-selected='true'] {
+.tab-bar > button:is([aria-selected='true'], [aria-pressed='true']) {
   font-weight: 600;
   background-color: var(--selected-bg);
   border-color: var(--accent);
@@ -3009,7 +3327,7 @@ button.run-track-reason[aria-expanded='true'] {
 }
 
 /* The open one's accent edge, and a hovered or focused one's, shows over its neighbours'. */
-.tab-bar.segmented > button:is([aria-selected='true'], :hover, :focus-visible) {
+.tab-bar.segmented > button:is([aria-selected='true'], [aria-pressed='true'], :hover, :focus-visible) {
   z-index: 1;
 }
 
@@ -4420,12 +4738,12 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
     background-color 120ms ease-out;
 }
 
-:is(.desk-row, .desk-state)[data-tone='failed'] {
+:is(.desk-row, .desk-state, .blocked-item)[data-tone='failed'] {
   --tone: var(--danger);
   --row-edge: color-mix(in srgb, var(--danger) 45%, var(--raised-border));
 }
 
-:is(.desk-row, .desk-state)[data-tone='gate'] {
+:is(.desk-row, .desk-state, .blocked-item)[data-tone='gate'] {
   --tone: var(--warning);
   --row-edge: color-mix(in srgb, var(--warning) 45%, var(--raised-border));
 }

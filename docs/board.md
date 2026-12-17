@@ -226,6 +226,40 @@ A blocker with no branch has nothing to merge, so Done is enough, and so it is f
 
 cdeck sees a merge at the next Sync (every 5 minutes by default), where Sync also asks about such a blocker in Done, and about its Parent Tasks, although it asks about no other Task in Done, and in a Project with no repo, which has no Sync, on the same interval. It also asks git when a Run is begun on a Task with such a blocker, and when an Agent finishes a Task. It never asks git at every look of the Queue. It can't see work an Agent did for a blocker on another branch, such as its Parent Task's, or left uncommitted: such a blocker frees the Run once it is in Done.
 
+## The Blocked view
+
+**Cards | Blocked**, before **Labels** by the Project's name, switches the Board between its Columns and a map of its Blocked Tasks, which says what holds them up and what to do first. **Blocked** carries how many Tasks of the Project are Blocked and not in Done, Child Tasks without a Card included, and no number at zero. The Board opens on **Cards**. The choice is kept per Project until the page is reloaded, also while you open a Run, a Terminal or the Focus view and come back, and is not stored. Back doesn't undo it.
+
+The map is for reading: it starts, moves and links nothing, and blockers are changed in the Task panel. It holds every Blocked Task that is not in Done and every blocker of one that is not in Done, each once, and no Task of another Project. A line goes from a blocker to each Task it blocks, and a dashed one from a Child Task to its Parent Task where both are on the map, as a Parent Task waits for its Child Tasks.
+
+Tasks joined by lines are a group. Groups with something that needs you come first, then those with the most Blocked Tasks, then the one with the lowest Task number. In a window wider than 600 px a group goes from left to right, each Task in a column after everything it waits for, with the Tasks to begin with on the left. Hovering or focusing an item brings out its lines. A group wider than the page scrolls sideways by itself. The [phone layout](phone.md#the-blocked-view) has one column.
+
+Each item has, as they apply:
+
+- **Begin here**, on a Task that is not Blocked and whose next step is yours, unless it is a Parent Task whose open Child Tasks are all Blocked;
+- its number and title, which open the Task;
+- its place, its Parent Task, and the state of its Session and its latest Run;
+- **Blocked by**, with every blocker not in Done, **Waits for** the Child Tasks inside it that are on the map, and that its Run also waits for a blocker in Done [to be merged](#unmerged-blockers). Each number opens that Task;
+- **Holds up**, with how many Blocked Tasks wait for it, directly or through others;
+- the next step.
+
+The next step is worked out from what cdeck knows, and a Blocked Task has one only if it needs you. The first of these that applies is shown:
+
+| When | It says |
+| --- | --- |
+| The [Desk](desk.md#needs-you) lists its Run or Session as needing you | A button that opens it: **Answer its Gate**, **Answer its questions**, **Look at the failed Run**, **Look at the cancelled Run**, **Answer its Session** or **Read its Session**. The item has an amber or rose edge, except for a Session that is Ready, as on the Desk. |
+| Its Run is Running or At a Join, or it has a live Session | An Agent is working on it. |
+| Its Run is Queued | What it waits for |
+| Another Session has Claimed it | Claimed by that Session's Task |
+| The Desk lists its Run under To review | **Review its Run**, a button that opens it |
+| It has open Child Tasks | Next: finish its Child Tasks, with how many are done |
+| All its Child Tasks are done | Next: finish it |
+| Anything else | Next: start it |
+
+If the Runs or the Desk can't be read, the map shows without next steps and says so. With the [Label filter](#filtering-by-label) on, it keeps each group with at least one Task that has every Label chosen, and keeps it whole, so that no chain is cut. The number on the switch still counts every Blocked Task.
+
+Opening a Task leaves the map as it is, and closing it gives back the scroll position and the focus. When a live update takes a Task off the map, what is left of its group stays in place, scrolled as it was, and the focus stays on the item that had it.
+
 ## Live updates
 
 An open page keeps up with the board by itself, without reloading. A change made in another tab or on another device, the result of a Sync, a change of [Session state](sessions.md#session-state), and a Session that appears or ends, however it ends, show within about a second.
