@@ -14,7 +14,7 @@ One of:
 
 - **Specific tests**: node IDs or paths (`tests/test_health.py::test_ok`, `tests/test_board.py`). Run exactly those.
 - **Files changed**: source paths. Find the tests that cover them, then run those (see below).
-- **A whole suite**: "backend", "frontend", or "everything".
+- **A whole suite**: "backend", "frontend", or "everything". Run the full backend suite only when asked for it in those words, never because you judge it useful. Run it once: if tests fail, run only those once more, by node ID, and report the ones that then pass as flaky.
 
 ## Commands
 
@@ -36,7 +36,7 @@ For a backend source file `backend/src/cdeck/<path>/<module>.py`:
 
 1. Look for `backend/tests/**/test_<module>.py`.
 2. Grep `backend/tests/` for imports of the module (`from cdeck.<dotted.path> import`, `import cdeck.<dotted.path>`) and for its public names.
-3. If the file is app-wide (`main.py`, `db.py`, `config.py`, `conftest.py`) or nothing matches, run the full backend suite and say why.
+3. If the file is app-wide (`main.py`, `db.py`, `config.py`, `conftest.py`), run the few most relevant test files. If nothing matches, run nothing. Either way, say in your report that a full run is advised and why; don't start one.
 
 For a changed test file, run that file. For a frontend file, run the frontend checks.
 

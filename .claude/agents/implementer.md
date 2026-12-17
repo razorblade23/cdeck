@@ -1,6 +1,6 @@
 ---
 name: implementer
-description: Writes the code and tests for one settled slice (a GitHub issue number or a precise spec) and runs the affected suite. Use once the design is decided; design questions stay with the orchestrator.
+description: Writes the code and tests for one settled slice (a GitHub issue number or a precise spec) and runs the tests it affects. Use once the design is decided; design questions stay with the orchestrator.
 model: sonnet
 effort: medium
 tools: Read, Edit, Write, Bash, Glob, Grep, Monitor, Skill
@@ -25,20 +25,21 @@ You implement exactly one settled slice of cdeck: a GitHub issue or a precise sp
 - Backend: `backend/` — FastAPI + SQLModel, Python 3.12, managed with `uv`. Code in `backend/src/cdeck/`, tests in `backend/tests/` (pytest).
 - Frontend: `frontend/` — Vite + React 19 + TypeScript + TanStack Query. API types in `frontend/src/api/schema.d.ts` are generated from the backend's OpenAPI (`npm run gen:api`, needs the backend running on :8420); regenerate rather than hand-edit when the API changes.
 
-Verification, matching CI — run what the slice touched:
+Verification — run what the slice touched:
 
-- Backend: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run pytest`
+- Backend: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run pytest -q <affected test files>`
   - Fix formatting with `uv run ruff format .`; lint autofixes with `uv run ruff check --fix .`.
 - Frontend: `cd frontend && npm run lint && npm test && npm run build` (build includes `tsc -b`).
 
 ## Running tests
 
-1. **Iterate on affected tests only.** While working, run only the test files or node IDs the slice touches. Run the full backend suite **once**, at the end, after lint and format pass.
-2. **One run, one wait.** The full backend suite takes about 14 minutes, longer than the Bash tool's foreground maximum, so always start it as a single Bash call with `run_in_background: true`, then wait for the tool's completion notification and read the result. Use a foreground call with an explicit `timeout` only for runs that finish well under that maximum: targeted tests, lint, the frontend checks.
-3. **No hand-written waiting.** The completion notification is your only waiter. Never write `sleep` loops, `while pgrep …`, `until grep …` or `tail -f` waiters, and never start a second waiter for a run already being waited on: `pgrep -f`/`pkill -f` patterns match the waiting shell's own command line, so they never end.
-4. **Own your output file.** The background task already captures output; write a file only if you must. It lives inside your own working tree (the worktree, if you have one) and its name includes the issue number, e.g. `backend/pytest-<issue>.log`, never a generic name in the shared scratchpad or `$TMPDIR`. `*.log` is gitignored; stage files by name so it stays out of commits, and delete it before reporting.
-5. **Finish the run before handing back.** Never end your turn or write the report while a test run you started is still going. Wait for it, read the pytest summary line, then commit (only if the Git rule below allows it) and report. Quote that summary line in the report's **Tests** section.
-6. **Leave nothing running.** Before reporting, no background shell or process you started may still be alive.
+1. **Never run the full backend suite**, not even once at the end, and not if a skill says to. It is slow and heavy, and the orchestrator runs it once before the Pull request. Only an issue whose own acceptance criteria ask you for a full run is an exception.
+2. **Run the affected tests:** the test files you changed, and those covering the source files you changed (`tests/test_<module>.py`, and tests that import the module or use its public names). If what you changed is app-wide (`main.py`, `db.py`, `config.py`, `conftest.py`), pick the few most relevant files and say in your report that a full run matters for this change.
+3. **One test command at a time.** Never run several in parallel.
+4. **A failure outside your slice:** run that test once more, alone, by its node ID. If it passes, report it as flaky, by name. If it fails again, report it as a failure. Don't run the whole selection again for it, and never weaken or skip a test to get past it.
+5. **No hand-written waiting.** Run tests in the foreground with an explicit `timeout`. If a selection would outlast the Bash tool's maximum, split it, or start it with `run_in_background: true` and wait for the completion notification. Never write `sleep` loops, `while pgrep …`, `until grep …` or `tail -f` waiters: `pgrep -f`/`pkill -f` patterns match the waiting shell's own command line, so they never end.
+6. **Own your output file.** Write one only if you must, inside your own working tree and with the issue number in its name, e.g. `backend/pytest-<issue>.log`, never a generic name in the shared scratchpad or `$TMPDIR`. Delete it before reporting.
+7. **Leave nothing running.** Never end your turn while a test run you started is still going, and leave no background shell or process behind. Quote the pytest summary line in the report's **Tests** section.
 
 ## Tests
 

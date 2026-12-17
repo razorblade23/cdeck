@@ -30,10 +30,11 @@ Project subagents live in `.claude/agents/`. The main session orchestrates: it o
 | --- | --- | --- |
 | `researcher` | Sonnet | One focused question answered from primary sources (docs for the locked version, changelogs, this codebase, GitHub issues) before a design decision. Read-only. |
 | `issue-writer` | Sonnet | Turning settled decisions or a spec or design summary into GitHub issues: vertical slices, acceptance criteria, triage label, parent/blocking links. Say "draft" or "create" explicitly. |
-| `implementer` | Sonnet | Code and tests for one settled slice (an issue number or precise spec), plus running the affected checks. Leaves changes uncommitted unless told otherwise. |
+| `implementer` | Sonnet | Code and tests for one settled slice (an issue number or precise spec), plus running the tests it affects, never the full suite. Leaves changes uncommitted unless told otherwise. |
 | `test-runner` | Haiku | Any test, lint or build run whose full output the orchestrator doesn't need. Give it test IDs, changed files or a suite name; it returns only failures. |
 
-Typical flow: `researcher` (if facts are missing) → decide with the user → `issue-writer` → `implementer` per issue → `test-runner` for re-runs → `/code-review`.
+Typical flow: `researcher` (if facts are missing) → decide with the user → `issue-writer` → `implementer` per issue → `test-runner` for re-runs → `/code-review` → full backend suite once, through `test-runner` → Pull request.
 
 - Design questions never go to `implementer` or `issue-writer`. If either reports one back, resolve it with the user, then re-delegate.
+- The full backend suite runs once per branch, when all slices are in and before the Pull request, started by the main session. Never ask an `implementer` for it, and never run two test runs at once. A test that fails there is run again alone, not with the whole suite.
 - Give each subagent a self-contained prompt: issue number or spec, relevant files, and what "done" means. They don't see this conversation.
