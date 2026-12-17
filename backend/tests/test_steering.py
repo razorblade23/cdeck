@@ -60,6 +60,10 @@ def log(client: TestClient, run_id: int) -> list[dict]:
     return client.get(f"/api/runs/{run_id}/attempts/{attempt['id']}/log").json()["events"]
 
 
+def texts_sent(client: TestClient, run_id: int) -> list[str]:
+    return [e["text"] for e in log(client, run_id) if e["kind"] == "steering_sent"]
+
+
 def started_run(client: TestClient, tmp_path: Path, workflows: Path) -> dict:
     project = make_project(client, tmp_path, "mine")
     write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
@@ -303,7 +307,8 @@ def test_a_second_message_is_refused_while_the_first_is_pending(
     assert response.status_code == 409
     assert response.json()["reason"] == "steering_pending"
     assert len(list(attempt_directory(run).glob("steer-*.json"))) == 1
-    assert [e["text"] for e in log(client, run["id"]) if e["kind"] == "steering_sent"] == ["First"]
+    # Logged by the supervisor, a process of its own, once it has taken the message up.
+    assert until(lambda: texts_sent(client, run["id"])) == ["First"]
 
 
 def test_an_attempt_of_an_older_supervisor_cannot_be_steered(

@@ -41,6 +41,7 @@ from fake_session_host import FakeSessionHost
 from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 from hook_events import Session
+from migrated_database import fill_migrated
 from process_cleanup import end_processes
 from run_helpers import GOOD_OUTPUT
 from stand_in_ollama import StandInOllama
@@ -126,8 +127,8 @@ def client(
     push_sender: FakePushSender,
     git: FakeGit,
 ) -> Iterator[TestClient]:
-    """The real app over HTTP, on a fresh in-memory database built by the startup migrations, or,
-    with the `file_database` marker, on a database file: in-memory SQLite shares one connection.
+    """The real app over HTTP, on a fresh, migrated database in memory, or, with the
+    `file_database` marker, in a file: in-memory SQLite shares one connection.
 
     The frontend is pointed at an empty directory so a local `frontend/dist` build never adds
     a catch-all route that shadows routes the tests register.
@@ -152,6 +153,7 @@ def client(
         push_sender=push_sender,
         git=git,
     )
+    fill_migrated(app.state.engine)
     with TestClient(app) as client:
         yield client
 
