@@ -22,7 +22,7 @@ from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
-from cdeck.git import Git, GitError
+from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.github import (
     MERGE_METHODS,
     Checks,
@@ -119,9 +119,11 @@ def assess(db: Session, git: Git, github: GitHub, task_id: int) -> Assessment:
     if repo is None:
         return Assessment(False, title, body)
     base = Assessment(True, title, body, repo=repo, branch=branch, worktree=worktree)
-    reason, warning = pull_requests.reason_and_warning(git, standing)
-    if reason is not None or branch is None or worktree is None:
-        return _with(base, [Finding("unavailable", reason or pull_requests.NO_BRANCH)])
+    if (reason := pull_requests.board_reason(standing)) is not None:
+        return _with(base, [Finding("unavailable", reason)])
+    assert branch is not None and worktree is not None
+    if deleted_by_hand(worktree):
+        return _with(base, [Finding("unavailable", pull_requests.WORKTREE_GONE)])
     try:
         head = git.branch_head(worktree, branch)
     except GitError as error:
@@ -143,8 +145,12 @@ def assess(db: Session, git: Git, github: GitHub, task_id: int) -> Assessment:
     methods = _methods(github, repo)
     chosen = DEFAULT_METHOD if DEFAULT_METHOD in methods else methods[0]
     base = _with(base, [], pull_request=pull, merged=merged, methods=methods, default_method=chosen)
+    # Before asking for new commits: once the merge commit was fetched, the branch has none.
     if merged is not None:  # nothing else matters: merging it again is no more than finishing
         return base
+    reason, warning = pull_requests.reason_and_warning(git, standing)
+    if reason is not None:
+        return _with(base, [Finding("unavailable", reason)])
     findings: list[Finding] = []
     checks, unread = None, False
     if pull is not None:
