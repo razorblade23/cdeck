@@ -35,6 +35,7 @@ from cdeck.board.projects import get_project, require_repo
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
 from cdeck.board.turns import TurnTaken, project_turn, turn_to_open
+from cdeck.board.uploaded_files import owner_of, scope_of
 from cdeck.board.workflow_listing import unusable_reason, validation_context
 from cdeck.board.worktrees import (
     add_worktree,
@@ -2065,6 +2066,7 @@ class Runs:
             "directory": session_directory(self._git, project, task, None),
             "changes_files": _changes_files(step),
             "grants": merged_grants(run.workflow, step.get("grants", [])),
+            "task_files": None if step["type"] == "model" else self._task_files(task),
             "output_schema": step.get("output"),
             "limits": {
                 **default_limits(_agent_of_step(run, step)),
@@ -2075,6 +2077,14 @@ class Runs:
             "backend": asdict(backend) if backend else None,
             "no_tools": step["type"] == "model",
         }
+
+    def _task_files(self, task: Task) -> str | None:
+        """The directory of the files uploaded for the Task, which its steps may read (ADR-0041);
+        None if it has none. It comes from the Task alone, never from what its body says.
+        """
+        if self._session_host is None:
+            return None
+        return self._session_host.files_directory(owner_of(task, scope_of(self._engine)))
 
     def _unknown_skill(
         self, db: Session, run: Run, step: Step, agent: str, request: dict[str, Any]

@@ -113,7 +113,10 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     grants = request.get("grants") or {}
 
     common, git_directory = _git_directories(directory)
-    filesystem = _filesystem(directory, changes_files, common, git_directory, codex, grants)
+    task_files = request.get("task_files")
+    filesystem = _filesystem(
+        directory, changes_files, common, git_directory, codex, grants, task_files
+    )
     domains = [str(domain) for domain in grants.get("domains") or []]
 
     last_message = os.path.join(attempt_directory, "last-message.txt")
@@ -185,6 +188,7 @@ def _filesystem(
     git_directory: str,
     codex: str,
     grants: dict[str, Any],
+    task_files: str | None = None,
 ) -> dict[str, str]:
     """The profile: what the step may read and write, which is nothing else. `:minimal` leaves
     out the home directory, and Codex's own files are named so that they stay out whatever a
@@ -218,6 +222,8 @@ def _filesystem(
             profile[git] = access
     for path in granted:  # what a Grant names is readable, and no more than that
         profile.setdefault(path, "read")
+    if task_files:  # the Task's own uploaded files, which no step may write
+        profile[task_files] = "read"
     if changes_files:
         # Read but never written, even where they don't exist yet. Not `deny`, which also hides
         # them from the step and makes bwrap fail where they are missing.

@@ -24,6 +24,20 @@ Each Column's heading carries the number of its Tasks, none at zero; **Now**'s c
 
 **Now**'s heading carries **New session**, with a chevron for the Agent and model pickers: it makes a Local Task in **Now** and opens a [Session on it with no prompt](sessions.md#new-session). The Task counts towards the WIP limit like any other, so a full Now asks for a Swap.
 
+## Adding a Task
+
+The **+** in a Column's heading opens a form at the Column's end, with a title and an optional body. In **Next**, **Later** and **Now** it also has **File**, at any width: it opens your device's file picker, and you can choose several files and press it again for more. The files are listed with their sizes, and each can be removed. One over 30 MB is refused and not listed. **Done** has no **File**, as files of a Task in Done are [removed](terminal.md#other-files).
+
+**Add** makes the Task and only then uploads the files, one after another. Until you press it nothing is on the server, and a full Now asks for a Swap with your files kept. Each file that arrives is kept for the Task as an [ordinary file](terminal.md#other-files), images too, and its path is added to the Task's body as a paragraph of its own:
+
+```
+Attached file: `/home/you/.local/share/cdeck/files/…/screenshot.png`
+```
+
+If a file doesn't arrive the others still do, and the form stays open with the Task already made. It lists the files that failed, and why. **Try again** uploads only those, and **Close** leaves the Task without them. While files are on their way or have failed, cdeck asks before you leave the Board or close the page.
+
+[**Publish as Issue**](#publishing-a-local-task-as-an-issue) sends the body as it is, paths included: edit it first if you don't want them in the Issue.
+
 ## Card controls
 
 A Card keeps to its title and one row of controls under it, each shown as an icon that names itself in a tooltip: on hover or keyboard focus, or by touch on a press held for a moment, which then doesn't also press it. The row holds, as they apply:

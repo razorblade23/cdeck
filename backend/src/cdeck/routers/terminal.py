@@ -30,6 +30,7 @@ from cdeck.board.errors import DomainError, RuleViolation
 from cdeck.board.task_lookup import get_task
 from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import user_only
+from cdeck.routers.file_body import FILE_BODY, read_file
 from cdeck.session_host import Attachment
 
 router = APIRouter()
@@ -153,14 +154,7 @@ async def terminal(
         Depends(publishes_itself),
         user_only("paste into a Terminal"),
     ],  # the board is unchanged
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {
-                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
-            },
-        }
-    },
+    openapi_extra=FILE_BODY,
 )
 async def paste_file(
     request: Request,
@@ -173,7 +167,7 @@ async def paste_file(
     """
     terminals: Terminals = request.app.state.terminals
     try:
-        content = await _read_file(request)
+        content = await read_file(request)
     except ClientDisconnect:
         return  # the browser gave up on the upload, so nobody is left to answer
     # Only now, as the Terminal may have gone while the file was on its way.
@@ -189,19 +183,6 @@ def _paste_upload(request: Request, task_id: int, name: str, content: bytes) -> 
             get_task(db, task_id), uploaded_files.scope_of(state.engine)
         )
     uploaded_files.paste_upload(state.session_host, task_id, owner, name, content)
-
-
-async def _read_file(request: Request) -> bytes:
-    """The request's body, refusing one larger than a file may be."""
-    content = bytearray()
-    size = 0
-    # Taken to its end even when too large, as a browser still sending may miss the answer.
-    async for chunk in request.stream():
-        size += len(chunk)
-        if size <= uploaded_files.MAX_FILE_BYTES:
-            content += chunk
-    uploaded_files.ensure_size(size)
-    return bytes(content)
 
 
 def _attach(websocket: WebSocket, task_id: int, columns: int, rows: int) -> Attachment:

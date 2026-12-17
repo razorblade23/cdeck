@@ -510,13 +510,103 @@
   resize: vertical;
 }
 
-.new-task .board-alert {
+.new-task .board-alert,
+.new-task .board-alert p {
   margin: 0;
 }
 
 .new-task-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.new-task-status {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Focused only to be read out and scrolled to, as it is no control. */
+.new-task-status:focus {
+  outline: none;
+}
+
+/* The files chosen for a new Task, a row each. Many scroll, so that Add stays near. */
+.new-task-files {
+  max-height: 15rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  list-style: none;
+}
+
+.new-task-files li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.25rem 0.25rem 0; /* room for a focus ring, which the list would cut off */
+}
+
+.new-task-files li + li {
+  border-top: 1px solid var(--line);
+}
+
+/* The size follows the name, and goes under one that fills the line. */
+.new-task-file {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+  min-width: 0;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.new-task-file-name {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.new-task-file-size {
+  flex-shrink: 0;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.new-task-failed {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.new-task-failed li {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.125rem;
+  padding-block: 0.375rem;
+}
+
+.new-task-failed .new-task-file {
+  color: var(--text);
+}
+
+.new-task-file-why {
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+/* These outrank the phone rules for a Card's icons. */
+@media (max-width: 600px) {
+  .phone-column .new-task-files .icon-button {
+    min-width: 2.75rem;
+    height: 2.75rem;
+    margin: 0;
+  }
 }
 
 /* A Column of the board. */

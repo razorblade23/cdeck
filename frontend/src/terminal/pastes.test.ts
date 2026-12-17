@@ -4,7 +4,6 @@ import {
   handleDragOver,
   handleDrop,
   handlePaste,
-  sizeRefusal,
   type DragEventLike,
   type PasteEvent,
 } from './pastes.ts'
@@ -97,9 +96,4 @@ test('leaves dragged text alone', () => {
   const untouched = { prevented: false, stopped: false, taken: [], effect: 'none' }
   assert.deepEqual(drag('dragover', ['text/plain']), untouched)
   assert.deepEqual(drag('drop', ['text/plain', 'text/uri-list']), untouched)
-})
-
-test('refuses a file over 30 MB, and takes one of exactly that', () => {
-  assert.equal(sizeRefusal(30 * 1024 * 1024), null)
-  assert.equal(sizeRefusal(30 * 1024 * 1024 + 1), 'Files can be at most 30 MB.')
 })

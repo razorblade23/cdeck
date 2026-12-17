@@ -1,17 +1,20 @@
-"""The rules for files uploaded into a Session: how large one can be, what its file is named,
-and whether it is pasted as an image, which lasts as long as the Session, or as a file of the
-Task's.
+"""The rules for uploaded files: how large one can be and what it is named. One sent to a Session
+is pasted as an image, which lasts as long as the Session, or as a file of the Task's. One attached
+to a Task is always a file of the Task's, and the Task's body names its path.
 """
 
+import contextlib
 import hashlib
 import os
 import re
 
 from sqlalchemy import Engine
+from sqlmodel import Session
 
-from cdeck.board.errors import InvalidInput, UpstreamFailure
-from cdeck.board.models import Task
-from cdeck.db import database_file
+from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
+from cdeck.board.models import Task, utcnow
+from cdeck.board.task_lookup import get_same_task, get_task, identity_of
+from cdeck.db import database_file, lock_out_other_changes
 from cdeck.session_host import SessionHost, SessionHostError
 
 MAX_FILE_BYTES = 30 * 1024 * 1024
@@ -55,6 +58,59 @@ def paste_upload(
     except SessionHostError as error:
         kind = "file" if extensions is None else "image"
         raise UpstreamFailure("paste_failed", f"Could not paste the {kind}: {error}") from error
+
+
+def attach_to_task(
+    engine: Engine, host: SessionHost, task_id: int, uploaded_name: str, content: bytes
+) -> None:
+    """Save an uploaded file of any type for the Task, and name its path at the end of the Task's
+    body. The Task needs no live Session. Refused for a Task that is Linked or in Done.
+    """
+    ensure_size(len(content))
+    with Session(engine) as db:
+        task = get_task(db, task_id)
+        _ensure_takes_files(task)
+        owner, identity = owner_of(task, scope_of(engine)), identity_of(task)
+    # With no transaction open, as writing a large file can take a while.
+    try:
+        path = host.save_file(owner, _file_name(uploaded_name), content)
+    except SessionHostError as error:
+        raise UpstreamFailure("file_not_saved", str(error)) from error
+    try:
+        with Session(engine) as db:
+            lock_out_other_changes(db)  # the body must not change before this one is saved
+            task = get_same_task(db, task_id, identity)
+            _ensure_takes_files(task)  # it may have been linked or finished meanwhile
+            task.body = _with_file(task.body, path)
+            task.updated_at = utcnow()
+            db.add(task)
+            db.commit()
+    except Exception:
+        # Nothing would name the file. One that can't be removed goes with the Task's others.
+        with contextlib.suppress(SessionHostError):
+            host.discard_file(path)
+        raise
+
+
+def _ensure_takes_files(task: Task) -> None:
+    if task.issue_number is not None:
+        raise RuleViolation(
+            "task_linked",
+            f"Issue #{task.issue_number} supplies this Task's body, so no file can be added to it.",
+            issue_number=task.issue_number,
+        )
+    if task.column == "done":
+        raise RuleViolation(
+            "task_done", "This Task is in Done, where files aren't kept. Move it out of Done first."
+        )
+
+
+def _with_file(body: str | None, path: str) -> str:
+    """The body with a paragraph of its own at the end for the file."""
+    line = f"Attached file: `{path}`"
+    if body is None or not body.strip():
+        return line
+    return body.rstrip("\r\n") + "\n\n" + line
 
 
 def ensure_size(size: int) -> None:

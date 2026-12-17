@@ -1,7 +1,7 @@
 import { CardLabels } from './LabelsSection'
 import { FilterNotice } from './LabelFilter'
 import { filterBoard, filteredCount, hasCard, staysPut } from './labelFilter'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   DndContext,
   useDroppable,
@@ -14,12 +14,10 @@ import {
   BOTTOM,
   COLUMNS,
   useBoard,
-  useCreateTask,
   useMoveTask,
   useTask,
   type CardTask,
   type ColumnName,
-  type TaskCreate,
 } from './api'
 import { CardRunLine } from '../workflows/CardRunLine'
 import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
@@ -39,16 +37,14 @@ import { Icon } from '../icons'
 import { MoveButton, type Moving } from './MoveButton'
 import { useNoteDrafts } from './noteDrafts'
 import { NewSession } from './NewSession'
+import { NewTask } from './NewTask'
 import { ParentCardPart } from './ParentCardPart'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
 import { TaskNumber } from './TaskNumber'
 import { TaskPanel } from './TaskPanel'
 import { TrackControl } from './TrackControl'
-import { useSessionOpening, type Retry } from './useSessionOpening'
-
-/** Asks about a refusal that has a question, and repeats the request with the answer. */
-type Refusal = (error: unknown, retry: (more: Retry) => void) => void
+import { useSessionOpening, type Refusal } from './useSessionOpening'
 
 const columnDropId = (column: ColumnName) => `column-${column}`
 
@@ -587,62 +583,5 @@ function SortableCard({
         </div>
       )}
     </li>
-  )
-}
-
-function NewTask(props: {
-  projectId: number
-  column: ColumnName
-  onDone: () => void
-  onRefusal: Refusal
-  isAsked: (error: unknown) => boolean
-}) {
-  const create = useCreateTask(props.projectId)
-  const [title, setTitle] = useState('')
-  const [body, setBody] = useState('')
-
-  function send(vars: TaskCreate) {
-    create.mutate(vars, {
-      onSuccess: props.onDone,
-      onError: (error) => props.onRefusal(error, (more) => send({ ...vars, ...more })),
-    })
-  }
-
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    send({ title, body: body.trim() === '' ? null : body, column: props.column })
-  }
-
-  return (
-    <form onSubmit={submit} className="new-task">
-      <input
-        aria-label="Title"
-        placeholder="Title"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        required
-        autoFocus
-      />
-      <textarea
-        aria-label="Body (markdown)"
-        placeholder="Body (markdown, optional)"
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        rows={3}
-      />
-      {create.error && !props.isAsked(create.error) && (
-        <p role="alert" className="board-alert">
-          {create.error.message}
-        </p>
-      )}
-      <div className="new-task-actions">
-        <button type="submit" data-variant="primary" disabled={create.isPending}>
-          Add
-        </button>
-        <button type="button" onClick={props.onDone}>
-          Cancel
-        </button>
-      </div>
-    </form>
   )
 }

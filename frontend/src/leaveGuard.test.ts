@@ -21,6 +21,20 @@ test('a released guard is asked no more', () => {
   assert.equal(mayLeave(), true)
 })
 
+test('everything there is to lose is asked about, until you stay', () => {
+  const asked: string[] = []
+  const guard = (name: string, answer: boolean) =>
+    setLeaveGuard(() => {
+      asked.push(name)
+      return answer
+    })
+  const releases = [guard('first', true), guard('second', false), guard('third', true)]
+  assert.equal(mayLeave(), false)
+  assert.deepEqual(asked, ['first', 'second'])
+  for (const release of releases) release()
+  assert.equal(mayLeave(), true)
+})
+
 test('releasing an earlier guard leaves a later one', () => {
   const first = setLeaveGuard(() => true)
   const second = setLeaveGuard(() => false)

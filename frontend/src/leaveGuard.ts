@@ -4,19 +4,20 @@
  * browser's to ask about.
  */
 
-let guard: (() => boolean) | null = null
+// Several things on the page can each have something to lose, as two forms of the board.
+const guards = new Set<() => boolean>()
 
 /** Have `ask` decide whether to leave, until the returned function is called. */
 export function setLeaveGuard(ask: () => boolean): () => void {
-  guard = ask
+  guards.add(ask)
   return () => {
-    if (guard === ask) guard = null
+    guards.delete(ask)
   }
 }
 
-/** Whether to go on and leave, asking you if there is something to lose. */
+/** Whether to go on and leave, asking you about each thing there is to lose until you stay. */
 export function mayLeave(): boolean {
-  return guard === null || guard()
+  return [...guards].every((ask) => ask())
 }
 
 /**
