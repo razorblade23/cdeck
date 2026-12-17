@@ -12,7 +12,7 @@ those of `GLOSSARY.md`.
 | *untriaged* | a Task nobody has sorted yet | the Project's **Triage** Workflow |
 | `trivial` | a typo or one-line fix an Agent can just do | the Project's pick, typically without a Gate |
 | `small` | a change that needs a brief, then an Agent | the Project's pick, typically one Gate on the brief |
-| `large` | an Issue too big for one step: the [Breakdown](breakdown.md) | the Project's pick |
+| `large` | a Task too big for one step: the [Breakdown](breakdown.md) | the Project's pick |
 | `human` | work for you, not an Agent | none: a Notification only |
 
 `trivial`, `small` and `large` are ordered: moving towards `large` is moving **up**. `human` stands
@@ -113,7 +113,7 @@ begin, as the file may have changed since it was saved. `▷ Run` is refused, se
 - the Track is `human`;
 - the pick is empty;
 - the picked file is invalid, or no longer exists or names the Project;
-- the Task can't use it (a Local Task for a Workflow that reads the Issue, or Parallel Sessions off
+- the Task can't use it (a Local Task for a Workflow with an Issue step, or Parallel Sessions off
   for one that changes files).
 
 ## The reference Workflows
@@ -124,7 +124,7 @@ The reference files in this folder have one Workflow per Track, described in
 - `triage.yaml`: `/triage` only. It sets the Track on its `routed` outcome, and handles `needs_info`,
   `wontfix` and `blocked`.
 - `trivial.yaml`: `/implement` at once, with no Gate.
-- `small.yaml`: a brief, a Gate on posting it, then `/implement`.
+- `small.yaml`: a brief, a Gate on it, then `/implement`.
 - `breakdown.yaml`, picked for `large`: the grilling, the spec, the plan Gate, Child Tasks, Child Runs, the Join,
   the Combine step and the review, without the triage part.
 - `implement.yaml`: the Child Runs' Workflow. It declares no `track:`.

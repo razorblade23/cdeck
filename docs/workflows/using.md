@@ -197,7 +197,7 @@ An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have qu
 
 - **Answer** sends what you typed. It is disabled while the box is empty.
 - **Go with recommended** sends `Go with recommended`, followed by anything you typed, such as an exception. It is always there, whether or not the questions recommend anything: cdeck can't tell.
-- **Carry on without answering** sends nothing, and ignores what you typed. The Step succeeds with its output as it stands, no Attempt is added, and the Run carries on to the next Step, so the Workflow file decides what happens with the questions, such as commenting them on the Issue.
+- **Carry on without answering** sends nothing, and ignores what you typed. The Step succeeds with its output as it stands, no Attempt is added, and the Run carries on to the next Step, so the Workflow file decides what happens with the questions, such as adding them to the Task as a Note.
 
 Each acts at once, without a confirmation, and **is final**. A press for questions that have since been dealt with, such as on a second device, is refused: the page says why and still shows what you typed, so that you can copy it. To drop the Run instead, **Cancel** it. An Answer holds up to 10,000 characters, the phrase of **Go with recommended** included; where your text leaves no room for the phrase, that button is disabled and says so.
 
@@ -402,7 +402,7 @@ The confirmation is there so that you don't widen anything unawares. It is no de
 What you can start from:
 
 - **Minimal file**: a valid file of one Notify step.
-- **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own. Its Grants are listed and nothing is written until you press **Confirm and create**. All else is the example's, comments included, so change what you want to differ for your Project. The example only triages: it changes no files, and routes an Issue to the Workflow the Project picked for its Track.
+- **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own. Its Grants are listed and nothing is written until you press **Confirm and create**. All else is the example's, comments included, so change what you want to differ for your Project. The example only triages: it changes no files, and routes a Task to the Workflow the Project picked for its Track.
 
 - **Rename** changes the file name, which is the Workflow's id. The extension stays. Use it also to fix a name that isn't allowed.
 - **Duplicate** asks for the copy's name, with `<name>-copy` filled in, and opens the copy. It copies the file as saved, comments and formatting included, except that a [Trigger](#triggers) is given `enabled: false` so that the two don't clash. The `name:` in the file is copied too, so change it to tell the two apart in the list. Where the Trigger can't be switched off without rewriting the file (it is made with YAML aliases or merge keys), the copy is refused: give it `enabled: false` in the original first.
@@ -414,6 +414,8 @@ What you can start from:
 - Runs already begun are not affected.
 
 ## Moving your own Workflow files
+
+To use a file with an Issue step on Local Tasks too, replace each `type: issue` step that has a `comment` with a Task step that has the same text as its `note`: the text is then added to the Task in cdeck and nothing is posted on GitHub. The [example Workflows](README.md) do this.
 
 An Issue step only comments on the Issue now. Labels and Child Tasks are cdeck's own (ADR-0036), and a [Task step](spec.md#steps) writes them in cdeck, so an Issue step that still has `add`, `remove` or `create` makes its file invalid. You get the error in the Workflows list, in the editor and when you Dispatch, naming each such step and showing the steps to write instead, so you can copy them from the message. Your files are never changed for you.
 

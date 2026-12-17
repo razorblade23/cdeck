@@ -5,6 +5,10 @@ repository. Copy one there, set `projects:` to the name of your Project, and it 
 **Run another Workflow…** on a Task of that Project. The format is in [`spec.md`](spec.md). In the browser,
 **New Workflow** can [start from](using.md#creating-renaming-duplicating-and-deleting) `triage.yaml`.
 
+All of them work on Local and Linked Tasks alike, and write nothing to GitHub: what they have to
+say is added to the Task as a Note. To answer a reporter on a Linked Task's Issue, add an
+[Issue step](spec.md#steps) to your copy, which then can't be used on Local Tasks.
+
 There is one reference Workflow per [Track](tracks.md), and a local variant of Triage. Copy the ones you want, then pick them in
 the Project's settings: `triage.yaml` for Triage, `trivial.yaml` for `trivial`, `small.yaml` for
 `small` and `breakdown.yaml` for `large`. `implement.yaml` is the Workflow of the Child Runs of
@@ -29,8 +33,7 @@ The examples are not self-contained. Before a first Run:
    Project's checkout.
 3. **Labels need no setup.** `bug`, `enhancement`, `needs-triage`, `needs-info` and
    `ready-for-agent` are cdeck's own Labels on the Task: Task steps add and remove them in cdeck,
-   so nothing is created in the repository and nothing is written to the Issue's labels. Only the
-   comments are posted to GitHub.
+   so nothing is created in the repository and nothing is written to the Issue's labels.
 4. **Fix the machine-specific paths.** The `node` grant's read path in `trivial.yaml`, `small.yaml`
    and `implement.yaml` names one machine's Node install (`~/.nvm/versions/node/v24.11.0`). Point
    it at yours, such as the directory `dirname $(dirname $(which node))` prints.
@@ -52,8 +55,8 @@ fields are required by the declaration, so the prompts say they only matter when
 ## triage.yaml
 
 The Workflow for Triage. A read-only `/triage` Agent step returns `outcome`, `category`,
-`comment`, `track` and `reason` as structured output. It changes nothing on GitHub: it proposes.
-It declares `track:` on the `routed` outcome, so a routed Issue ends the Run as Completed and the
+`comment`, `track` and `reason` as structured output. It changes nothing: it proposes.
+It declares `track:` on the `routed` outcome, so a routed Task ends the Run as Completed and the
 Project's Workflow for that Track begins as a new Run, approved by your original Dispatch or label
 (see [Tracks](tracks.md#what-approves-the-next-run)). `human` begins no Run, and only notifies you.
 
@@ -63,18 +66,19 @@ Its other outcomes:
   cdeck, each with a recommended answer. Your Answer runs the step again, and the rest of the
   Workflow acts on what it returns then. Carry on without answering and a Condition on `category`
   adds the Label `bug` or `enhancement` to the Task, a Task step removes `needs-triage` and adds
-  `needs-info`, an Issue step posts the questions, a Notify step tells you, and the Run is
+  `needs-info`, another adds the questions to the Task as a Note, a Notify step tells you, and the Run is
   Completed.
 - `wontfix`, `blocked`: a Notification only.
 
-A reply to questions posted on the Issue is a new Issue Comment. Dispatch the Workflow again for a
-new Run; a Run that has Completed leaves the Task free for it.
+To answer the questions later, add a Note to the Task (or edit its text) and Dispatch the Workflow
+again: the new Run holds the questions and your answer. A Run that has Completed leaves the Task
+free for it.
 
 ## triage-local.yaml
 
 [`triage-local.yaml`](triage-local.yaml) is `triage.yaml` with the Agent step replaced by one
 [Model step](spec.md) on `backend: local`: one call to a small local model, with no tools and no
-`/triage` skill, so it reads the Issue text, plus a little local context: the Project's other open Issues and its latest commits (`{{ open_issues }}` and `{{ commits }}`, see [Context for Model steps](spec.md#context-for-model-steps)). The model may list the numbers of open Issues that look like duplicates in an `overlaps` field, which the Notify messages of wontfix, blocked and other outcomes show, and which a routed Issue adds to the Track's reason as `Overlaps open #12, #34.` (the `overlaps` key of `track:`); it is advisory and never picks a Track or outcome. Its prompt is the revised one from
+`/triage` skill, so it reads the Task's text, plus a little local context: the Project's other open Issues (those of Linked Tasks only: Local Tasks are not listed) and its latest commits (`{{ open_issues }}` and `{{ commits }}`, see [Context for Model steps](spec.md#context-for-model-steps)). The model may list the numbers of open Issues that look like duplicates in an `overlaps` field, which the Notify messages of wontfix, blocked and other outcomes show, and which a routed Task adds to the Track's reason as `Overlaps open #12, #34.` (the `overlaps` key of `track:`); it is advisory and never picks a Track or outcome. Its prompt is the revised one from
 [Local models for triage](../research/local-triage.md), and its output schema, `ask:` and
 `track:` rules and branches are the same as `triage.yaml`'s. Set up a Backend named `local` first
 ([Backends](../setup.md#backends), and Ollama at `Nice=10`); until then the file is invalid and
@@ -90,7 +94,7 @@ What differs from `triage.yaml` in use:
   is Completed, and no follow-on Run begins, even when your Dispatch of Triage was the Approval. That
   holds for a Track chosen by the Claude fallback as well. `▷ Run` on the Card then begins the
   Workflow of that Track ([Tracks](tracks.md#what-approves-the-next-run)).
-- It cannot tell that an Issue is a duplicate or already built, and the research found it right on
+- It cannot tell that a Task is a duplicate or already built, and the research found it right on
   about 80% of Issues, sending the rest to a bigger Track, so read its Track before you Dispatch it.
 
 ## trivial.yaml
@@ -106,10 +110,10 @@ branch whatever the outcome, and never pushes, so you can open a Pull request. I
 ## small.yaml
 
 [`small.yaml`](small.yaml): a read-only `brief` Agent step writes an agent brief, which may ask you
-questions (`needs_info`). The Run then stops At a Gate and asks whether to post the brief and
-implement it. Answer `no` and nothing is written to GitHub: the Run is Completed. Answer `go` and a
+questions (`needs_info`). The Run then stops At a Gate and asks whether to note the brief and
+implement it. Answer `no` and nothing is written: the Run is Completed. Answer `go` and a
 Condition on `category` adds the Label `bug` or `enhancement`, a Task step removes
-`needs-triage` and adds `ready-for-agent`, an Issue step posts the brief, and then the `/implement` Agent step runs with the brief
+`needs-triage` and adds `ready-for-agent`, another adds the brief to the Task as a Note, and then the `/implement` Agent step runs with the brief
 in its prompt through `{{ brief.brief }}`; it commits what it changed to the Task's branch whatever
 the outcome, and never pushes. The `suite` step and the Notify step are as in `trivial.yaml`.
 `/implement` may return
@@ -118,12 +122,12 @@ it), or `escalate` to `large` or `human`.
 
 ## breakdown.yaml
 
-[`breakdown.yaml`](breakdown.yaml) is the [Breakdown](breakdown.md), for the `large` Track: an Issue
-too big for one `/implement` step. It has no triage part, as Triage has routed the Issue to it. Copy it together with
+[`breakdown.yaml`](breakdown.yaml) is the [Breakdown](breakdown.md), for the `large` Track: a Task
+too big for one `/implement` step. It has no triage part, as Triage has routed the Task to it. Copy it together with
 [`implement.yaml`](implement.yaml), which each Child Run carries out. The Project must be a
-repository and Linked to GitHub. It goes the long path:
+repository; it need not be Linked to GitHub. It goes the long path:
 
-1. A read-only `grill` Agent step grills the Issue, a round of questions at a time. It declares
+1. A read-only `grill` Agent step grills the Task, a round of questions at a time. It declares
    `ask` for `needs_info`, so each round asks you questions, each with a recommended answer, and
    reruns with your answers until it returns `done` with the `decisions` it settled, including the
    glossary terms and ADRs to write. It declares `track:` for `escalate`, to a smaller Track or to

@@ -8,11 +8,11 @@
 version: 1
 name: triage-local
 description: >-
-  Triage the Issue with a model on a local Backend, which only proposes what it would write. A
-  failed local call is followed once by Claude. When it routes the Issue to a Track, the Run ends
+  Triage the Task with a model on a local Backend, which only proposes what it would write. A
+  failed local call is followed once by Claude. When it routes the Task to a Track, the Run ends
   there and the Track waits for you to Dispatch it. Its questions are asked of you in cdeck; carry
-  on without answering and they are posted and the Task is labelled needs-info. Wontfix and
-  blocked only notify you.
+  on without answering and they are added to the Task as a Note and it is labelled needs-info.
+  Wontfix and blocked only notify you.
 # Projects are named, never "all". Change this to the name of your Project.
 projects: [cdeck]
 
@@ -21,32 +21,32 @@ steps:
     type: model
     backend: local
     prompt: |
-      You triage GitHub Issues for cdeck, a personal kanban board for one developer that tracks work across Projects and runs a coding Agent (Claude Code) on each Task, either in a live Session or in unattended Workflow Runs. You cannot read the code; judge from the Issue text and the context below. The Agent that does the work CAN read the code, so "the Agent would need to look at the code first" is never a reason to pick a bigger Track.
+      You triage Tasks for cdeck, a personal kanban board for one developer that tracks work across Projects and runs a coding Agent (Claude Code) on each Task, either in a live Session or in unattended Workflow Runs. You cannot read the code; judge from the Task text and the context below. The Agent that does the work CAN read the code, so "the Agent would need to look at the code first" is never a reason to pick a bigger Track.
 
       Pick the SMALLEST Track that fits. Most mistakes are picking one Track too big.
 
-      - trivial: the change is already known and tiny: a typo, a comment, a doc line, a wrong path or prefix, deleting a file or a setting, a fix the Issue already spells out. Example: "Add a comment explaining why X is left out of a list" is trivial. "Sync accepts inf as an interval; reject it like other bad values" is trivial.
+      - trivial: the change is already known and tiny: a typo, a comment, a doc line, a wrong path or prefix, deleting a file or a setting, a fix the Task already spells out. Example: "Add a comment explaining why X is left out of a list" is trivial. "Sync accepts inf as an interval; reject it like other bad values" is trivial.
       - small: one contained change in one area that needs a short brief first: a bug whose cause is described but whose fix needs choosing, or one feature with a few acceptance criteria, even if it touches the backend and the frontend. Example: "Make in-page heading links work in rendered markdown" is small. "Runs in different Projects wait for each other because the cap is global" is small.
-      - large: several features, a new subsystem, a redesign, or an Issue that is itself a spec or proposal with open design questions to settle and many parts to build. Example: "New UI: Gates and automation first" is large.
+      - large: several features, a new subsystem, a redesign, or a Task that is itself a spec or proposal with open design questions to settle and many parts to build. Example: "New UI: Gates and automation first" is large.
       - human: work the person must do, not an Agent: anything that needs sudo or their own devices or browsers, waiting to observe a real event happen, or a grilling or decision session with them. Example: "Confirm Plan limit hit detection on the first natural hit" is human, because it waits for a real event. "Check Notifications on your real browsers" is human.
 
       Outcome:
-      - routed: the Issue can be worked on (by an Agent or the person). Set `track` and say why in `reason`.
-      - needs_info: only if the Issue is too unclear to act on at all. Put your questions in `comment`, each with a recommended answer.
+      - routed: the Task can be worked on (by an Agent or the person). Set `track` and say why in `reason`.
+      - needs_info: only if the Task is too unclear to act on at all. Put your questions in `comment`, each with a recommended answer.
       - wontfix: it should not be done. Say why in `comment`.
       - blocked: another open piece of work must finish first. Say which in `comment`.
 
       `category` is bug or enhancement. Always fill in every field. Answer only with the JSON object.
 
-      Open Issues of this Project, besides this one:
+      Open Issues of this Project, besides this Task's own:
       {{ open_issues }}
 
       Latest commits:
       {{ commits }}
 
-      If the Issue sounds like it duplicates or overlaps one of the open Issues, put their numbers in `overlaps` (an empty list if none). This is only a hint for the person: never pick a Track or an outcome because of it.
+      If the Task sounds like it duplicates or overlaps one of the open Issues, put their numbers in `overlaps` (an empty list if none). This is only a hint for the person: never pick a Track or an outcome because of it.
 
-      {{ issue }}
+      {{ task }}
     output:
       type: object
       required: [outcome, category, comment, track, reason, overlaps]
@@ -59,22 +59,22 @@ steps:
           enum: [bug, enhancement]
         comment:
           type: string
-          description: Questions or triage notes, ready to post
+          description: Questions or triage notes, ready to add to the Task as a Note
         track:
           type: string
           enum: [trivial, small, large, human]
-          description: The Track the Issue needs, when routed
+          description: The Track the Task needs, when routed
         reason:
           type: string
           description: Why that Track, when routed
         overlaps:
           type: array
           items: { type: integer }
-          description: Numbers of open Issues this one duplicates or overlaps, if any
+          description: Numbers of open Issues this Task duplicates or overlaps, if any
     # Questions come to you first. The needs_info case below runs only if you carry on without
     # answering them.
     ask: { when: { outcome: [needs_info] }, questions: comment }
-    # A routed Issue ends this Run and sets its Track. This step runs on a local Backend, so the
+    # A routed Task ends this Run and sets its Track. This step runs on a local Backend, so the
     # Run's Approval does not pass on: you Dispatch the Track's Workflow yourself (ADR-0028).
     # A non-empty `overlaps` adds "Overlaps open #12, #34." to the Track's reason, so the hint shows
     # on the Card and the Run page; it never changes the Track.
@@ -99,8 +99,8 @@ steps:
           remove: [needs-triage]
           add: [needs-info]
         - id: ask
-          type: issue
-          comment: "{{ triage.comment }}"
+          type: task
+          note: "{{ triage.comment }}"
         - id: tell-questions
           type: notify
           message: "{{ task.title }}: triage has questions"
