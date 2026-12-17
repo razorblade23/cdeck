@@ -55,6 +55,20 @@ class SavedFiles:
             raise SessionHostError(f"Could not save the {self._kind}: {error}") from error
         return path
 
+    def directory_of(self, owner: str) -> str | None:
+        """The directory of this owner's files; None if it has none."""
+        directory = os.path.join(self.directory, owner)
+        return directory if os.path.isdir(directory) else None
+
+    def discard(self, path: str) -> None:
+        """Remove one file that `save` returned the path of, if it is still there."""
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+        except OSError as error:
+            raise SessionHostError(f"Could not remove the {self._kind}: {error}") from error
+
     def remove_unkept(self, kept: Callable[[], Collection[str]], scope: str = "") -> None:
         """Remove the files of every owner whose name begins with `scope` and is not among the
         kept ones, which are asked for only if there are any such files. An owner whose files

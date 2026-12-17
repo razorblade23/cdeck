@@ -242,6 +242,17 @@ def test_a_read_path_never_lowers_what_the_step_may_write(built, repository: Pat
     assert filesystem[str(repository / ".git")] == "write"
 
 
+@pytest.mark.parametrize("changes_files", [True, False])
+def test_the_tasks_files_can_be_read_and_never_written(
+    built, tmp_path: Path, changes_files: bool
+) -> None:
+    files = str(tmp_path / "files")
+
+    with_files = profile(built(task_files=files, changes_files=changes_files))
+
+    assert with_files == {**profile(built(changes_files=changes_files)), files: "read"}
+
+
 def test_a_read_path_inside_codexs_directory_leaves_the_rest_of_it_unreadable(
     built, tmp_path: Path
 ) -> None:

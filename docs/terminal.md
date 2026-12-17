@@ -93,6 +93,8 @@ Images are kept in `$XDG_DATA_HOME/cdeck/images`, or else `~/.local/share/cdeck/
 
 ### Other files
 
+Besides those sent to a Terminal, these are the files attached in the board's [**+** form](board.md#adding-a-task), which are of any type, images too. They need no Session.
+
 Other files are kept in `$XDG_DATA_HOME/cdeck/files`, or else `~/.local/share/cdeck/files`, in a directory for each Task of each database, so a cdeck run with another database leaves them alone. The Agent reads them from disk when it needs them, so they belong to the Task and last across its Sessions and Resumes. They are removed:
 
 - once the Task is in Done with no live Session, however it got there and however the Session ended, even while cdeck was not running;
@@ -100,7 +102,7 @@ Other files are kept in `$XDG_DATA_HOME/cdeck/files`, or else `~/.local/share/cd
 
 Both happen at the next [clean-up](setup.md#configuration), a moment later by default. A Task moved back out of Done can Resume a conversation that names files now gone; send them again.
 
-Moving or renaming the database file leaves the files saved until then in place, and cdeck no longer removes them. The files are outside the Agent's working directory, and cdeck grants no access to them, so the Agent may ask your permission before it reads one. Answer the prompt in the Terminal.
+Moving or renaming the database file leaves the files saved until then in place, and cdeck no longer removes them. The files are outside the Agent's working directory, and cdeck grants a Session no access to them, so its Agent may ask your permission before it reads one. Answer the prompt in the Terminal. The [Agent steps](workflows/spec.md#the-tasks-files) of the Task's own Runs can read all of them without asking, and can't write them.
 
 ## Key bar
 

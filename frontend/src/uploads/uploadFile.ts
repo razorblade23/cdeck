@@ -4,15 +4,15 @@ import { ApiError, apiUpload } from '../api/client'
 const UPLOAD_TIMEOUT_MINUTES = 5
 
 /**
- * Upload a file, to be pasted into the Session that the Terminal of this connection shows. The
- * server decides whether it takes it, and the error of a refusal or failure says why. An upload
- * that takes too long is given up, so that it can't hold up those after it for ever.
+ * Upload a file to this path, relative to /api, with its name in the query. The server decides
+ * whether it takes it, and the error of a refusal or failure says why. An upload that takes too
+ * long is given up, so that it can't hold up those after it for ever.
  */
-export async function uploadFile(taskId: number, connection: string, file: File) {
-  const query = new URLSearchParams({ connection, name: file.name })
+export async function uploadFile(path: string, file: File, query: Record<string, string> = {}) {
+  const search = new URLSearchParams({ ...query, name: file.name })
   const timeout = AbortSignal.timeout(UPLOAD_TIMEOUT_MINUTES * 60 * 1000)
   try {
-    await apiUpload(`/tasks/${taskId}/terminal/files?${query}`, file, timeout)
+    await apiUpload(`${path}?${search}`, file, timeout)
   } catch (error) {
     if (error instanceof ApiError) throw error
     if (timeout.aborted) {

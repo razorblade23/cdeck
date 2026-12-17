@@ -1,5 +1,6 @@
-import { useRef, useState, type CSSProperties, type SyntheticEvent } from 'react'
+import { useState, type CSSProperties, type SyntheticEvent } from 'react'
 import { LAYERS } from '../layers'
+import { useFilePicker } from '../uploads/useFilePicker'
 import { clipboardRefused, noClipboard, readClipboard, type Pasted } from './clipboard'
 import type { Key } from './keys'
 
@@ -51,7 +52,7 @@ export function KeyBar({
   onSelectText: () => void
 }) {
   const [problem, setProblem] = useState<string | null>(null) // why the last Paste did nothing
-  const picker = useRef<HTMLInputElement>(null)
+  const picker = useFilePicker(onFiles)
 
   async function paste() {
     if (!navigator.clipboard?.readText) {
@@ -156,21 +157,11 @@ export function KeyBar({
           type="button"
           disabled={disabled}
           style={BUTTON}
-          onClick={() => tap(() => picker.current?.click())}
+          onClick={() => tap(picker.open)}
         >
           File
         </button>
-        <input
-          ref={picker}
-          type="file"
-          multiple
-          hidden
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? [])
-            event.target.value = '' // or choosing the same files again would change nothing
-            if (files.length > 0) onFiles(files)
-          }}
-        />
+        {picker.input}
       </div>
     </div>
   )

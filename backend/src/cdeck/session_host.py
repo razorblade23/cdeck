@@ -246,6 +246,27 @@ class SessionHost(Protocol):
         """
         ...
 
+    def save_file(self, owner: str, name: str, content: bytes) -> str:
+        """Save the file for the Task that `owner` names, as `paste_file` does, and return its
+        absolute path. The Task needs no live Session, and nothing is pasted.
+
+        Raises SessionHostError if the file can't be saved.
+        """
+        ...
+
+    def discard_file(self, path: str) -> None:
+        """Remove one file, of which `save_file` returned the path.
+
+        Raises SessionHostError if it can't be removed.
+        """
+        ...
+
+    def files_directory(self, owner: str) -> str | None:
+        """The absolute path of the directory that holds the files of the Task that `owner` names,
+        and nothing of any other Task's; None if it has none.
+        """
+        ...
+
     def remove_task_files(
         self, scope: str, kept: Callable[[Collection[int]], Collection[str]]
     ) -> None:
@@ -589,6 +610,15 @@ class TmuxSessionHost:
         pane = self._pane_to_paste_into(task_id)
         # A space, so that the paths of several files don't run together.
         self._paste(pane.id, self._files.save(owner, name, content) + " ")
+
+    def save_file(self, owner: str, name: str, content: bytes) -> str:
+        return self._files.save(owner, name, content)
+
+    def discard_file(self, path: str) -> None:
+        self._files.discard(path)
+
+    def files_directory(self, owner: str) -> str | None:
+        return self._files.directory_of(owner)
 
     def remove_task_files(
         self, scope: str, kept: Callable[[Collection[int]], Collection[str]]

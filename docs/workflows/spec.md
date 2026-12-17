@@ -232,6 +232,12 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   - If the supervisor was killed (out of memory, say) cdeck removes it: when it finds the Attempt interrupted, when a cancelled step has stopped, when the Task's Runs are deleted, and once at startup, for every Attempt record on disk. The Agent may outlive its supervisor for a while and write there as it is removed, so what could not be removed whole is tried again at each look, up to 100 times. An Attempt from before cdeck recorded the path names none, so a directory left by one is yours to remove, or goes at a reboot.
   - It is never removed while its supervisor lives, and cdeck removes only a directory that an Attempt record of its own names, never one found by looking in `/tmp`, which other programs, even another cdeck, share.
 
+#### The Task's files
+
+- An Agent step may read the files kept for its Run's own Task, however they were [sent](../terminal.md#other-files), and no other Task's (ADR-0041). No Grant is needed, and none may name them. cdeck looks for the Task's directory at each launch and opens it if there is one, whatever the Task's body says. No step may write there, even one that changes files.
+- In Claude Code both shell commands and the file tools can read them, and a `CLAUDE.md` among them is not loaded as instructions. In Codex the directory is a `read` entry of the profile.
+- A Model step has no tools, so of an attached file it sees only the path in the Task's text.
+
 #### Codex Agent steps (ADR-0030)
 
 - A step with `agent: codex` runs `codex exec --json` under the same supervisor and record as any Agent step. The prompt goes in on standard input, and a skill is invoked as `$name`. The step's `output:` schema is passed with `--output-schema`, and the step succeeded when Codex finished its turn with its last message as that object. Every Codex failure exits with 1, so the exit code decides nothing.

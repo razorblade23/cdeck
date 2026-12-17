@@ -27,6 +27,7 @@ import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
 import { useShortcut } from './shortcuts'
 import { useTouchInput } from './touch'
+import { mayLeave } from './leaveGuard'
 import { usePanes, useNarrowScreen } from './layout'
 import { BottomTabs } from './BottomTabs'
 import { HeaderMenu } from './HeaderMenu'
@@ -85,16 +86,24 @@ export default function App() {
     navigate(path)
   }
 
-  function select(id: number) {
+  /** Show another of the screens here, which takes the Board and what it holds off the page. */
+  function show(other: Mode) {
+    if (mayLeave()) setMode(other)
+  }
+
+  /** Go to a Project's Board, unless you choose to stay. Returns whether it went. */
+  function select(id: number): boolean {
+    if (!mayLeave()) return false
     setLastId(id)
     setMode('board')
     setOpenTaskId(null)
     navigate(BOARD_PATH)
+    return true
   }
 
   /** Jump to another Project's board with a Task's detail panel open (from the Now strip). */
   function openTaskIn(projectId: number, taskId: number) {
-    select(projectId)
+    if (!select(projectId)) return
     setOpenTaskId(taskId)
     setOpenings((count) => count + 1)
   }
@@ -164,13 +173,13 @@ export default function App() {
         Focus view
       </button>
     ),
-    inbox: <button onClick={() => setMode('inbox')}>Inbox</button>,
+    inbox: <button onClick={() => show('inbox')}>Inbox</button>,
     notifications: <NotificationsMenu />,
     workflows: <button onClick={() => navigate(WORKFLOWS_PATH)}>Workflows</button>,
-    newProject: <button onClick={() => setMode('create')}>New project</button>,
-    editProject: <button onClick={() => setMode('edit')}>Edit project</button>,
-    archivedProjects: <button onClick={() => setMode('archived')}>Archived projects</button>,
-    settings: <button onClick={() => setMode('settings')}>Settings</button>,
+    newProject: <button onClick={() => show('create')}>New project</button>,
+    editProject: <button onClick={() => show('edit')}>Edit project</button>,
+    archivedProjects: <button onClick={() => show('archived')}>Archived projects</button>,
+    settings: <button onClick={() => show('settings')}>Settings</button>,
   }
   const captureButton = (
     <button onClick={() => setCapturing(true)} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
@@ -271,7 +280,7 @@ export default function App() {
               <div className="board-head">
                 <h1>
                   {current.name}{' '}
-                  <IdeaBadge projectId={current.id} onOpen={() => setMode('inbox')} />
+                  <IdeaBadge projectId={current.id} onOpen={() => show('inbox')} />
                 </h1>
                 <div className="board-actions">
                   <LabelFilter

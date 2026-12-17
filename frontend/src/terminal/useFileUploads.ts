@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { sizeRefusal } from './pastes'
 import type { ScreenHandle } from './TerminalScreen'
-import { uploadFile } from './uploads'
+import { sizeRefusal } from '../uploads/files'
+import { uploadFile } from '../uploads/uploadFile'
 
 /**
  * Send files into the Session that a Terminal's screen shows. `send` uploads the files one after
@@ -32,7 +32,7 @@ export function useFileUploads(
       // Refused here too, as the server's refusal comes only once the whole file is sent.
       const tooLarge = sizeRefusal(file.size)
       if (tooLarge) throw new Error(tooLarge)
-      await uploadFile(taskId, connection, file)
+      await uploadFile(`/tasks/${taskId}/terminal/files`, file, { connection })
     },
     [screen, taskId],
   )

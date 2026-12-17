@@ -377,6 +377,29 @@ def test_each_kind_of_grant_widens_only_what_it_names(built, grant: dict) -> Non
     assert settings["sandbox"]["enabled"] is True
 
 
+@pytest.mark.parametrize("changes_files", [True, False])
+def test_the_tasks_files_can_be_read_by_every_tool_and_written_by_none(
+    built, tmp_path: Path, changes_files: bool
+) -> None:
+    files = str(tmp_path / "files")
+
+    spec, settings = built(task_files=files, changes_files=changes_files)
+
+    assert settings["permissions"]["additionalDirectories"] == [files]
+    assert f"Edit(/{files}/**)" in settings["permissions"]["deny"]
+    assert files in settings["sandbox"]["filesystem"]["allowRead"]
+    assert files in settings["sandbox"]["filesystem"]["denyWrite"]
+    # Not as `--add-dir` gives one, which would load a CLAUDE.md in it as instructions.
+    assert files not in spec["argv"]
+
+
+def test_without_files_of_the_task_no_directory_is_added(built) -> None:
+    _, settings = built(task_files=None)
+
+    assert settings == built()[1] | {"sandbox": settings["sandbox"]}
+    assert "additionalDirectories" not in settings["permissions"]
+
+
 def test_a_grant_cannot_smuggle_in_what_no_grant_may_do(built) -> None:
     smuggled = {
         "domains": ["pypi.org"],

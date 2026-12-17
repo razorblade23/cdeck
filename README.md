@@ -8,7 +8,7 @@ It is for staying focused across several projects: the board makes the next task
 
 ## What it does
 
-- **A small board.** Now, Next, Later and Done for each project, with a limit on how many tasks can be in Now.
+- **A small board.** Now, Next, Later and Done for each project, with a limit on how many tasks can be in Now. A new task can take [files](docs/board.md#adding-a-task) with it.
 - **GitHub Issues.** Syncs a project's issues onto its board and shows their comments.
 - **Ideas.** Capture one in seconds without leaving what you are doing, and sort it later.
 - **Claude Code per task.** [Start, stop and resume a session](docs/sessions.md) from a card, [open one with no prompt](docs/sessions.md#new-session) for a task made on the spot, or attach to it with `tmux`. [Choose the model](docs/sessions.md#choosing-a-model) when you start a session or a workflow.

@@ -12,6 +12,8 @@ import type { components } from '../api/schema'
 import type { Models } from './modelChoices'
 import type { PullRequestState } from './pullRequest'
 import { requestTarget } from './sessionRequest'
+import { uploadInOrder } from '../uploads/files'
+import { uploadFile } from '../uploads/uploadFile'
 
 export type Task = components['schemas']['TaskRead']
 export type Board = components['schemas']['BoardRead']
@@ -255,6 +257,24 @@ export function useCreateTask(projectId: number) {
     mutationFn: (body: TaskCreate) => apiPost<Task>(`/projects/${projectId}/tasks`, body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
+}
+
+/**
+ * Upload files for a Task, one after another, each named in its body as it arrives. Gives those
+ * that failed, and why. It goes on should whatever asked for it leave the screen.
+ */
+export function useAttachFiles() {
+  const refetchBoards = useRefetchBoards()
+  return useCallback(
+    async (taskId: number, files: File[]) => {
+      const failed = await uploadInOrder(files, (file) =>
+        uploadFile(`/tasks/${taskId}/files`, file),
+      )
+      refetchBoards() // which show the Task's new body
+      return failed
+    },
+    [refetchBoards],
+  )
 }
 
 export function useUpdateTask(taskId: number) {

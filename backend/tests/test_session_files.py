@@ -96,3 +96,19 @@ def test_no_files_are_removed_while_tmux_cannot_be_queried(
         host.remove_task_files(SCOPE, lambda live: [])
 
     assert len(files(file_dir(tmux))) == 1
+
+
+def test_a_file_is_saved_for_a_task_without_a_session_and_can_be_discarded(tmux: Tmux) -> None:
+    host = tmux.host()
+    assert host.files_directory(MINE) is None
+
+    first, second = (host.save_file(MINE, "a.log", text) for text in (b"1", b"2"))
+
+    assert host.files_directory(MINE) == str(file_dir(tmux) / MINE)
+    assert host.files_directory(OLD) is None
+    assert [Path(p).name for p in (first, second)] == ["a.log", "a-2.log"]
+    assert stat.S_IMODE(Path(first).stat().st_mode) == 0o600
+
+    host.discard_file(first)
+    host.discard_file(first)  # gone already, as after a clean-up
+    assert files(file_dir(tmux)) == [Path(second)]

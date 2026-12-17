@@ -103,7 +103,10 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         cwd = os.path.join(temporary, "start")
         os.mkdir(cwd)
 
-    settings = _settings(directory, changes_files, grants, temporary, common, _enabled_plugins())
+    task_files = request.get("task_files")
+    settings = _settings(
+        directory, changes_files, grants, temporary, common, _enabled_plugins(), task_files
+    )
     settings_path = os.path.join(attempt_directory, "settings.json")
     with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
         json.dump(settings, file, indent=1)
@@ -263,6 +266,7 @@ def _settings(
     temporary: str,
     common: str,
     plugins: dict[str, Any],
+    task_files: str | None = None,
 ) -> dict[str, Any]:
     allow = ["Bash", *(WEB_TOOLS if grants.get("web_tools") else ())]
     deny = [
@@ -303,6 +307,19 @@ def _settings(
         filesystem["denyWrite"] = [directory]
         if common:
             read.append(common)
+    permissions: dict[str, Any] = {
+        "blockReadsOutsideWorkingDirectories": True,
+        "blockWritesOutsideWorkingDirectories": True,
+    }
+    if task_files:
+        # `allowRead` is for commands only, and the Read tool, which images and PDFs need, opens
+        # nothing outside the working directories, whatever `allow` says. So this is made one, in
+        # the settings: one given by `--add-dir` has its CLAUDE.md loaded as instructions, and an
+        # uploaded file must never be. A working directory can be written, unless denied.
+        permissions["additionalDirectories"] = [task_files]
+        deny.append(f"Edit(/{task_files}/**)")
+        filesystem["denyWrite"].append(task_files)
+        read.append(task_files)
     filesystem["allowRead"] = read
     return {
         "enabledPlugins": plugins,
@@ -310,12 +327,7 @@ def _settings(
         "disableAllHooks": True,
         "disableBundledSkills": True,
         "autoMemoryEnabled": False,
-        "permissions": {
-            "blockReadsOutsideWorkingDirectories": True,
-            "blockWritesOutsideWorkingDirectories": True,
-            "deny": deny,
-            "allow": allow,
-        },
+        "permissions": {**permissions, "deny": deny, "allow": allow},
         "sandbox": {
             "enabled": True,
             "failIfUnavailable": True,

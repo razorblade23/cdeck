@@ -40,6 +40,8 @@ export type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
 export type PendingChildren = { refusal: ChildrenOpen; confirm: () => void }
 /** What a request refused for a full Now or for open Child Tasks is repeated with. */
 export type Retry = Swap | { finish_children: 'wontfix' }
+/** Asks about a refusal that has a question, and repeats the request with the answer. */
+export type Refusal = (error: unknown, retry: (more: Retry) => void) => void
 
 /**
  * A Start or Resume refused for a busy Project, waiting to hear whether to Stop the Sessions

@@ -73,10 +73,3 @@ export function handleDrop(event: DragEventLike, take: (files: File[]) => void):
   const files = Array.from(event.dataTransfer!.files)
   if (files.length > 0) take(files)
 }
-
-const MAX_FILE_MB = 30 // as the server's limit
-
-/** Why a file of this many bytes is not to be uploaded; null if it may be. */
-export function sizeRefusal(size: number): string | null {
-  return size > MAX_FILE_MB * 1024 * 1024 ? `Files can be at most ${MAX_FILE_MB} MB.` : null
-}

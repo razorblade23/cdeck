@@ -1,9 +1,10 @@
 import asyncio
+import os
 from collections import deque
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from itertools import count
+from itertools import chain, count
 from threading import Lock
 
 from cdeck.session_host import (
@@ -36,7 +37,7 @@ class KeptImage:
 
 @dataclass
 class KeptFile:
-    task_id: int
+    task_id: int | None  # the Session it was pasted into; None for one only saved
     owner: str
     path: str
     content: bytes
@@ -127,6 +128,7 @@ class FakeSessionHost:
         self._images_lock = Lock()
         # Set to make every paste of an image or a file fail with this message.
         self.paste_failure: str | None = None
+        self.save_failure: str | None = None  # of `save_file`
         # Set to make every attach fail with this message.
         self.attach_failure: str | None = None
         # Set to make every launch fail with this message, and `launch_output` to have it be
@@ -147,6 +149,7 @@ class FakeSessionHost:
         self.after_launch: Callable[[], object] | None = None
         self.during_listing: Callable[[], object] | None = None
         self.during_stop: Callable[[], object] | None = None
+        self.during_save: Callable[[], object] | None = None  # a file is being saved
         # Called once, as an exchange is about to be discarded.
         self.during_discard: Callable[[], object] | None = None
 
@@ -345,6 +348,31 @@ class FakeSessionHost:
             path = f"/fake/files/{owner}/{name}"
             self.files.append(KeptFile(task_id, owner, path, content))
             self.pastes.append((task_id, path))
+
+    def save_file(self, owner: str, name: str, content: bytes) -> str:
+        hook, self.during_save = self.during_save, None
+        if hook is not None:
+            hook()
+        if self.save_failure is not None:
+            raise SessionHostError(self.save_failure)
+        with self._images_lock:
+            path = self._free_path(f"/fake/files/{owner}", name)
+            self.files.append(KeptFile(None, owner, path, content))
+            return path
+
+    def _free_path(self, directory: str, name: str) -> str:
+        """Numbered as `SavedFiles.save` does if the name is taken."""
+        stem, extension = os.path.splitext(name)
+        taken = {file.path for file in self.files}
+        names = chain([name], (f"{stem}-{number}{extension}" for number in count(2)))
+        return next(path for n in names if (path := f"{directory}/{n}") not in taken)
+
+    def discard_file(self, path: str) -> None:
+        self.files = [file for file in self.files if file.path != path]
+
+    def files_directory(self, owner: str) -> str | None:
+        kept = any(file.owner == owner for file in self.files)
+        return f"/fake/files/{owner}" if kept else None
 
     def remove_task_files(
         self, scope: str, kept: Callable[[Collection[int]], Collection[str]]

@@ -17,6 +17,8 @@ intent, never an Agent's flags:
 - `changes_files`: whether it may write in that directory
 - `grants`: what widens it: `domains`, `read` (paths), `web_tools`, `unix_sockets` and
   `command_minutes`
+- `task_files`: the directory of the files you uploaded for the Run's Task, which the step may read
+  and never write, or None. It is cdeck's own doing and no Grant (ADR-0041)
 - `output_schema`: a JSON Schema with a top-level object, or None
 - `limits`: `minutes`, `usd` and `turns`, any but the first two possibly None
 - `model`: or None

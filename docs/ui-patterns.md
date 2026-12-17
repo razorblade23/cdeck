@@ -89,7 +89,7 @@ In a dialog:
 ### What you type
 
 - What you typed is never lost: not by a live update, a resize, a refused save or a Run that moved on. If it can't be sent, it stays on screen to copy.
-- Leaving with unsaved changes asks first (`leaveGuard.ts`).
+- Leaving with unsaved changes, or with files still on their way, asks first (`leaveGuard.ts`). What takes the page's content off the screen without a change of address asks `mayLeave` itself.
 - Enter sends from a one-line field. In a longer text it makes a new line, and a button sends; a Run's note or reply also goes with Ctrl+Enter or Cmd+Enter. Only [quick capture](phone.md#quick-capture) differs, and its box says so.
 
 ## Words
