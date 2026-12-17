@@ -39,6 +39,8 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 
 ## Design
 
+- [UI patterns](ui-patterns.md): where a feature belongs, phone and desktop, states, dialogs, wording, a checklist for designing a feature, and the known gaps.
+- [Design system](../DESIGN.md): colours, type, layout, depth and components.
 - [Glossary](../GLOSSARY.md): the project's terms.
 - [Architecture decision records](adr/)
 - [Agent conventions](agents/): the issue tracker, triage labels and domain docs.

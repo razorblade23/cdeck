@@ -1,0 +1,158 @@
+# UI patterns
+
+How cdeck's interface works, for designing a feature that fits it: where things go, how phone and desktop differ, how it asks, answers and words things. How it looks (colours, type, spacing, components) is in [DESIGN.md](../DESIGN.md). Who it is for and the product's principles are in [PRODUCT.md](../PRODUCT.md), and its terms are in the [Glossary](../GLOSSARY.md).
+
+The other pages here say exactly what each screen does. This one says what they have in common.
+
+## Where things live
+
+| Place | Answers | Put here |
+| --- | --- | --- |
+| [Desk](desk.md) `/` | What needs me, across all Projects? | Anything that waits on you, is running, or is to be reviewed |
+| [Board](board.md) `/board` | What is next in this Project? | Planning: a Task's order, Column, Labels and start |
+| Task panel | What is this Task? | All there is to read or change about one Task |
+| [Run page](workflows/using.md#the-run-page) `/runs/<id>` | What did the Agent do, and what do I decide? | A Run's Steps, evidence, Gates, questions |
+| [Focus view](focus-view.md) `/focus` and [Terminal](terminal.md) | Let me work with the Agent. | The live Session, with as little around it as possible |
+| [Workflows](workflows/using.md#the-workflows-page) `/workflows` | What can run, and what is running? | Workflow files, Runs and the Queue |
+| Inbox | What did I think of? | Ideas, kept apart from Tasks |
+| Settings, Edit project | How should cdeck behave? | Choices made once, for all Projects or one |
+
+Rules for choosing:
+
+1. **If it waits on you, it goes on the Desk**, under Needs you, and opens in one press the place where you answer it. Never only a badge, a menu entry or a colour on a Card.
+2. **If it is about one Task, it goes in the Task panel** first. It earns a place on the Card only if it helps you choose among Cards without opening them.
+3. **A Card keeps to its title, its Run's line, one row of controls and its Labels.** A new control there must matter often enough to push another into the panel.
+4. **If you choose it once, it is a setting.** If you choose it each time, it is an option where you start the work, with the last or default choice already made.
+5. **Extend a place before adding one.** A new page needs a question that no place in the table answers.
+
+## Phone and desktop
+
+The phone comes first: design the 390px layout, then give the wide one more room, not more features. Widths and breakpoints are in [DESIGN.md](../DESIGN.md#layout), and the details in [Phone](phone.md).
+
+- **Everything that needs you can be done on the phone**, with one hand: what you press sits low or is pinned to the foot of the screen, and is at least 44px (2.75rem) tall.
+- **Both layouts have the same features.** What changes is the form:
+
+| | Phone layout | Wider |
+| --- | --- | --- |
+| Main navigation | Bottom tabs, and **Menu** for the rest | Header buttons, and **More** for the rare ones |
+| Task panel, Run | Full screen | Beside the list they came from |
+| The editor's side panel | A sheet from the bottom | Down the right side |
+| Columns | Now pinned, the others as tabs | All in view |
+| Changing a Task's Column | **Move**, or hold to drag within a Column | Drag |
+| Bars over a Terminal | Icons | Icons with words |
+
+- **Width and touch are separate questions.** Width decides the layout (`useNarrowScreen`, `usePanes`). Touch decides only what touch needs, at any width (`useTouchInput`): the key bar, Enter making a new line, the **Capture idea** button.
+- **Nothing depends on hover.** A tooltip adds to what is shown, and by touch a held press shows it. Dragging needs another way to do the same, as **Move** is in the phone layout.
+- **Back closes the top layer** in the phone layout. Anything that covers the page calls `useBackToClose`.
+- **Keyboard shortcuts are extras** for the desktop, never the only way. Single keys do nothing while you type, and no single key does something final.
+
+## Showing state
+
+- **One order for an item:** its title, then Project, state and details on one line. The state is in words, in its colour, and the same words everywhere: use the [Glossary](../GLOSSARY.md)'s.
+- **Show the count next to the heading**, and nothing at zero.
+- **Say what it waits for.** Queued alone is not enough: "waiting for a free place".
+- **Say how long**, where it matters that it is stuck: "Needs input · 4 min".
+- **Pages keep themselves up to date** over [live updates](board.md#live-updates). Don't add a Refresh button. New data must not move what you are about to press, or lose what you are typing.
+
+### Empty, loading and failed
+
+Every list and panel has all three:
+
+- **Empty:** one muted sentence. "Nothing needs you." Where there is a next step, say it: "Nothing to triage. Tap Capture idea to capture an Idea." Keep the heading, so that the place stays known.
+- **Loading:** a muted "Loading…" in place, with no skeletons and no full-page spinner. While data is refreshed, what was there stays.
+- **Failed:** what went wrong, in the danger colour with `role="alert"`, beside what failed. The rest of the page goes on working.
+
+## Acting
+
+- **The result shows where you pressed.** cdeck has no toasts: a change shows in the thing changed, and a refusal under the control that was refused, with the reason and what to do about it.
+- **While it works**, the button is disabled and says so: **Publish** becomes **Publishing…**.
+- **A control that can't be used now** is disabled and says why, in its tooltip or beside it. One that could never apply here isn't shown.
+- **A control opens in place** (pickers under the row, a fold, the panel) before it opens a dialog.
+- **Only you decide.** Approving a Run, answering a Gate and opening a Pull request are always a press of yours, with the text you approve in view. Where it can't be taken back, say so before: "Your Answer is final."
+
+### Asking first
+
+| When | Use |
+| --- | --- |
+| It can be undone, or costs nothing | Nothing. Just do it. |
+| It loses work or can't be undone, and the answer is yes or no | `window.confirm`, naming the thing and what is lost: "Delete "…"? Its Session will be stopped, which ends Claude. This cannot be undone." |
+| There are more than two answers, or something to fill in or read first | A dialog (`useDialogProps`, `useBackToClose`) |
+
+In a dialog:
+
+- The heading is the question: "Now is full. Swap one out?"
+- Each button says what it does, in a verb: **Stop**, **Keep it running**. Never Yes or OK.
+- The action comes first and **Cancel** last. Cancel, and Android's back, change nothing.
+- Where pressing Enter by mistake would lose work, **Cancel** has the focus. Otherwise the likely answer has it.
+- One dialog at a time. If the answer leads to another question, ask both in one.
+
+### What you type
+
+- What you typed is never lost: not by a live update, a resize, a refused save or a Run that moved on. If it can't be sent, it stays on screen to copy.
+- Leaving with unsaved changes asks first (`leaveGuard.ts`).
+- Enter sends from a one-line field. In a longer text it makes a new line, and a button sends; a Run's note or reply also goes with Ctrl+Enter or Cmd+Enter. Only [quick capture](phone.md#quick-capture) differs, and its box says so.
+
+## Words
+
+Plain, short and literal, as in these docs.
+
+- **Glossary terms are capitalised** (a Task, a Run, a Gate) and used exactly. One thing has one name. A new term goes in the Glossary before it goes in the interface.
+- **Buttons are verbs** in sentence case: **Add a Note**, **Open terminal**. **cdeck** is always lowercase.
+- **Speak to "you"**, and name who acts: you, an Agent, or cdeck.
+- **An error says what happened and then what to do.** No apology, no code, no "something went wrong".
+- **No exclamation marks, emoji or praise.**
+
+## Accessibility
+
+WCAG 2.2 AA.
+
+- Use real elements: `button`, `a`, `label`, `details`, `select`. A row you press is a `button`.
+- An icon alone has a name (`IconButton` requires one), and an icon beside words is hidden from assistive technology.
+- Mark what is current with `aria-current`, a toggle with `aria-pressed`, a tab with `aria-selected`, and style it from that attribute, so that the two can't differ.
+- Use `role="alert"` for a failure and `role="status"` for other news.
+- Colour is never the only sign of a state, and motion never the only sign of activity.
+
+## Checklist for a feature
+
+Answer these in the Issue or spec, before building:
+
+1. Which question does it answer, and so which place does it belong to?
+2. Can it wait on you? Then how does it show on the Desk, and does it [notify](notifications.md#what-notifies)?
+3. What does it look like at 390px, and what is pressed with a thumb?
+4. Which state colour applies, if any, and in which words?
+5. What does it show when empty, loading, failed, refused, and with a very long title?
+6. What can't be undone, and where is that said?
+7. Which existing parts is it built from? If it needs a new one, why?
+8. Are all its words in the Glossary?
+
+Before it is done, look at it at 390, 768 and 1400px, by keyboard, and with reduced motion. If it changes a rule here or in DESIGN.md, change the document in the same Pull request.
+
+## Known gaps
+
+Where the app doesn't follow its own rules, as measured on 2026-12-17. New work follows the rule, not the gap. Remove a line when it is fixed.
+
+**On the phone, at 390px:**
+
+- A Gate's Answers are 27px tall (a short one is 39px wide), and so is **Retry**. They are what you press most from a phone.
+- The bottom tabs and the header's buttons are 27px tall, as are **Labels** and **Archive project** on the Board.
+- A Run page's **Cancel Run** and **Close** are 40px tall. The icons in the bars over a Terminal are too, and a Card's icons are 34px wide, both on purpose, to save room.
+- The fields of the Task panel and a Gate's note have 13.3px text, so a phone may zoom in on them.
+
+**Contrast:**
+
+- White on the primary button is 4.2:1 at its violet end and 4.47:1 at the other, under 4.5:1.
+- The border of a field is 1.4 to 1.8:1 against what it lies on, under the 3:1 asked of the edge of a control.
+
+**Behaviour:**
+
+- In the wide layout a Card changes Column only by dragging: there is no **Move**, and no way by keyboard. WCAG 2.2 AA asks for one (2.5.7, Dragging Movements, and 2.1.1, Keyboard).
+- In the wide header **Focus view** is always the primary button, and the page you are on isn't marked, though its button has `aria-current`.
+- Dialogs don't close on Escape, apart from quick capture, and the focus can leave them for the page behind.
+- Some places say "Reading…" for loading.
+
+**Consistency:**
+
+- The Inbox and Archived projects don't use the form page parts.
+- Older parts, the Task panel and its dialogs most of all, are styled inline in the components, with gaps of 6 and 8px.
+- Buttons with no size of their own show the browser's 13.3px.
+- Near-duplicate sizes (0.8, 0.85 and 0.9375rem) and radii (6 and 7px, and a Run pane's 0.5rem where a panel has 14px) could join the scale.
