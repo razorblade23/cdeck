@@ -220,7 +220,7 @@ A sequence of Steps, with branches, that you write in a file for cdeck to carry 
 _Avoid_: Pipeline, automation, definition
 
 **Track**:
-How much process a Task gets: `trivial`, `small` or `large`, in that order, or `human`, which stands apart and gets no Workflow. Its Project picks the Workflow each Track runs. Triage sets it, an Agent step may Escalate it, and you may override it while the Task has no Unfinished Run. A Task without one is untriaged.
+How much process a Task gets, or what kind of work it is. One list for all Projects, in cdeck's Settings: the built-in `trivial`, `small` and `large`, in that size order, `human`, which stands apart and gets no Workflow, and any you add, each with a description, in the size order or apart from it. Its Project picks the Workflow each Track runs; Triage is offered an added Track only where one is picked. Triage sets it, an Agent step may Escalate it, and you may override it while the Task has no Unfinished Run. A Task without one is untriaged.
 _Avoid_: Size, tier, lane, priority
 
 **Triage**:
@@ -228,7 +228,7 @@ The Workflow a Project picks to run on an untriaged Task, which ends by setting 
 _Avoid_: Intake, sorting
 
 **Escalate**:
-To move a Task to another Track from inside a Run, which ends that Run. Moving up passes a Gate; moving down or to `human` does not.
+To move a Task to another Track from inside a Run, which ends that Run. Moving up the size order, or to or from an added Track that stands apart from it, passes a Gate; moving down or to `human` does not.
 _Avoid_: Promote (which turns an Idea into Tasks), reroute
 
 **Breakdown**:
@@ -264,7 +264,7 @@ To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
 
 **Approval**:
-What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck's pages, for the title and body cdeck held then, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up needs your Answer at a Gate. An Approval covers the Run's Merge step too. What cdeck, an Agent or anyone else does is never one.
+What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck's pages, for the title and body cdeck held then, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up, or to or from an added Track apart from the size order, needs your Answer at a Gate. An Approval covers the Run's Merge step too. What cdeck, an Agent or anyone else does is never one.
 _Avoid_: Permission, consent
 
 **Unfinished Run**:

@@ -18,6 +18,29 @@ those of `GLOSSARY.md`.
 `trivial`, `small` and `large` are ordered: moving towards `large` is moving **up**. `human` stands
 apart. Moving to it is never up.
 
+### Tracks you add
+
+The Tracks are one list for all Projects, in **Settings → Tracks** ([ADR-0043](../adr/0043-tracks-are-data-and-some-stand-apart.md)).
+You may add one, such as `design`, with a name, a description of what it is for, and a place: in the
+size order (before or after any Track there), or apart from it. The four above are built in: only
+their descriptions can be changed. An added Track's name can't be changed later, as Runs and
+Workflow files refer to it; its description and place can, and a changed place applies to later
+moves. A name has lowercase letters, digits and hyphens, starts with a letter, has at most 24
+characters, and is not `triage` or `untriaged`. A description has at most 300 characters.
+
+Each Project picks a Workflow for an added Track in Edit project, as for the others. Triage is
+offered an added Track only in a Project that has picked one; Settings says so of a Track no Project
+has. A Track can be removed only while no Task is on it, in Done and in archived Projects too, and
+no Unfinished Run uses it; the refusal names them. Removing it clears every Project's pick for it.
+To only stop Triage using a Track, clear its Workflow in each Project.
+
+**How Triage learns them.** `{{ tracks }}` in a prompt gives one `name: description` line for each
+Track the Project may get: the four built-in ones and each added one it has a pick for. The field
+`track.value` names may be a plain required text field: cdeck gives it the same Tracks as an
+`enum` when each Attempt starts. A Triage file that lists its Tracks in an `enum` by hand still
+works, but never chooses a Track it leaves out, and Edit project warns of it. To change such a file,
+the one edit is: remove the `enum:` line of its Track field, and put `{{ tracks }}` in its prompt.
+
 ## The Project's picks
 
 A Project's settings have one picker each for Triage, `trivial`, `small` and `large`, each listing
@@ -64,7 +87,8 @@ begins it. A `track:` that names an `overlaps` field adds `Overlaps open #12, #3
 | --- | --- | --- |
 | untriaged → any Track | no | the ending Run's own Approval |
 | down, such as `large` → `small` | no | the ending Run's own Approval |
-| up, such as `trivial` → `small` | **yes**, one cdeck adds | your `go` at that Gate |
+| up, such as `trivial` → `small`; added Tracks in the size order count | **yes**, one cdeck adds | your `go` at that Gate |
+| to or from an added Track apart from the size order, such as `small` → `design` | **yes**, one cdeck adds | your `go` at that Gate |
 | → `human` | no | no Run begins; you are notified (the Notification names the Task only; the Agent's reason is in the Run page) |
 | → the Track it already has | no | no Run begins |
 | any change by a Step that had an Attempt on a local Backend, unless it moves up | no | no Run begins; you Dispatch it (see below) |

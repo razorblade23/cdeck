@@ -2,8 +2,14 @@ import type { Task } from './api'
 
 export type Track = NonNullable<Task['track']>
 
-/** The Tracks you may set, in order, with `human` apart at the end. */
-export const TRACK_CHOICES: readonly Track[] = ['trivial', 'small', 'large', 'human']
+/**
+ * The Tracks you may set, as the server lists them: the size order, then those apart from it,
+ * `human` last. Until they are read, only the Task's own. One no longer listed stays shown.
+ */
+export function trackChoices(listed: { name: string }[] | undefined, current: string | null) {
+  const names = listed?.map((t) => t.name) ?? []
+  return current !== null && !names.includes(current) ? [current, ...names] : names
+}
 
 /** What a Card shows for a Task's Track: its name, or `untriaged` without one. */
 export function trackLabel(task: Pick<Task, 'track'>): string {

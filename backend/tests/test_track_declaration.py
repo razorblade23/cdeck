@@ -8,8 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
 from test_delegate_validation import DELEGATE, entry_of
+from test_projects import make_project
+from test_tasks import make_task
 from test_workflow_validation import only_entry
-from workflow_helpers import write_workflow
+from workflow_helpers import listed, write_workflow
 
 from cdeck.workflows import files
 
@@ -84,15 +86,16 @@ def test_a_track_of_a_required_enum_of_tracks_and_a_required_text_field_is_valid
         ),
         (
             tracking("{" + WHEN + ", value: nope, reason: why}"),
-            "`track.value` names 'nope', which must be a required `enum`",
+            "`track.value` names 'nope', which must be a required text field",
         ),
         (
-            tracking("{" + WHEN + ", value: why, reason: why}"),
-            "`track.value` names 'why', which must be a required `enum`",
+            tracking("{" + WHEN + ", value: count, reason: why}", required="[outcome, count, why]"),
+            "`track.value` names 'count', which must be a required text field (`type: string`) "
+            "or a required `enum`",
         ),
         (
             tracking(TRACK, required="[outcome, why]"),
-            "`track.value` names 'size', which must be a required `enum`",
+            "`track.value` names 'size', which must be a required text field",
         ),
         (
             tracking("{" + WHEN + ", value: part, reason: why}", required="[outcome, part, why]"),
@@ -150,6 +153,35 @@ def test_a_wrong_track_makes_the_file_unusable_and_says_what_is_wrong(
 
     assert entry["usable"] is False
     assert complaint in entry["unusable_reason"]
+
+
+def test_a_track_value_may_be_a_required_text_field_without_an_enum(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    entry = only_entry(
+        client, tmp_path, workflows, tracking("{" + WHEN + ", value: why, reason: why}")
+    )
+
+    assert entry["unusable_reason"] is None
+
+
+def test_a_hand_written_enum_may_name_an_added_track_once_it_is_added(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    text = tracking(
+        "{" + WHEN + ", value: part, reason: why}", required="[outcome, part, why]"
+    ).replace("[trivial, nope]", "[trivial, design]")
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    write_workflow(workflows, "flow", text)
+    [entry] = listed(client, task["id"])
+    assert "'design', which is not a Track" in entry["unusable_reason"]
+
+    design = {"name": "design", "description": "Looks.", "place": {"in_order": False}}
+    assert client.post("/api/tracks", json=design).status_code == 201
+
+    [entry] = listed(client, task["id"])
+    assert entry["unusable_reason"] is None
 
 
 def test_the_published_schema_describes_track() -> None:

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { offersTrackOverride, trackLabel, trackSourceText, TRACK_CHOICES } from './track.ts'
+import { offersTrackOverride, trackChoices, trackLabel, trackSourceText } from './track.ts'
 
 test('a Task without a Track is shown as untriaged', () => {
   assert.equal(trackLabel({ track: null }), 'untriaged')
@@ -10,8 +10,11 @@ test('a Task with a Track shows its name', () => {
   assert.equal(trackLabel({ track: 'small' }), 'small')
 })
 
-test('the choices run in order, with human apart at the end', () => {
-  assert.deepEqual(TRACK_CHOICES, ['trivial', 'small', 'large', 'human'])
+test('the choices are the Tracks as listed, and the Task’s own until they are read', () => {
+  const listed = [{ name: 'trivial' }, { name: 'design' }, { name: 'human' }]
+  assert.deepEqual(trackChoices(listed, 'trivial'), ['trivial', 'design', 'human'])
+  assert.deepEqual(trackChoices(undefined, 'small'), ['small'])
+  assert.deepEqual(trackChoices(listed, 'gone'), ['gone', 'trivial', 'design', 'human'])
 })
 
 test('nothing is said of where an untriaged Task came from', () => {

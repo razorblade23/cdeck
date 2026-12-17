@@ -27,6 +27,7 @@ from cdeck.board.session_guards import (
 )
 from cdeck.board.task_lookup import TaskIdentity, get_same_task, get_task, identity_of
 from cdeck.board.task_tree import Node
+from cdeck.board.tracks import track_names
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import issue_fields, linked_tasks
 from cdeck.board.worktrees import (
@@ -611,6 +612,10 @@ def set_track(session: Session, task_id: int, track: Track | None, reason: str |
     task = get_task(session, task_id)
     if task.id in unfinished_task_ids(session):
         raise RuleViolation("run_unfinished", "This Task has an unfinished Run.")
+    if track is not None and track not in (names := track_names(session)):
+        raise InvalidInput(
+            "track_unknown", f"There is no Track {track}. The Tracks are {', '.join(names)}."
+        )
     reason = (reason or "").strip() or None
     task.track = track
     task.track_source = "override" if track is not None else None

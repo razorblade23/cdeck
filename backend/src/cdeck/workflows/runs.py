@@ -28,9 +28,17 @@ from cdeck.agents.launcher import Launcher
 from cdeck.agents.ollama.stepping import LocalModelStepAdapter
 from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
-from cdeck.board import backends, default_model, labels, merge_check, merging, track_workflow
+from cdeck.board import (
+    backends,
+    default_model,
+    labels,
+    merge_check,
+    merging,
+    track_workflow,
+    tracks,
+)
 from cdeck.board.errors import DomainError, InvalidInput, NotFound, RuleViolation, UpstreamFailure
-from cdeck.board.models import TRACKS, Project, Task, Track, TrackSource, as_utc, utcnow
+from cdeck.board.models import Project, Task, Track, TrackSource, as_utc, utcnow
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
@@ -345,17 +353,20 @@ TRACK_GATE_KEY = "cdeck:track"
 TRACK_GO, TRACK_NO = "go", "no"
 
 
-# The Tracks a Task can move up through, `trivial` to `large`; `human` stands outside it.
-_UP_ORDER = tuple(track for track in TRACKS if track != "human")
-
-
-def _moves_up(before: Track | None, after: Track) -> bool:
-    """Whether the Task goes up towards `large`. Untriaged and `human` stand outside the order."""
-    return (
-        before in _UP_ORDER
-        and after in _UP_ORDER
-        and _UP_ORDER.index(after) > _UP_ORDER.index(before)
-    )
+def offering_tracks(schema: dict[str, Any] | None, track: dict[str, Any] | None, names: list[str]):
+    """The step's `output` schema as an Attempt is given it: the field its `track.value` names
+    holds only the Tracks `names` (ADR-0043). A hand-written `enum` keeps its order, less any
+    Track removed since; a text field without one is given them all.
+    """
+    if not schema or not track or track.get("value") not in schema.get("properties", {}):
+        return schema
+    field = dict(schema["properties"][track["value"]])
+    if isinstance(field.get("enum"), list):
+        kept = [v for v in field["enum"] if rendering.as_text(v) in names]
+        field["enum"] = kept or names
+    else:
+        field["enum"] = list(names)
+    return {**schema, "properties": {**schema["properties"], track["value"]: field}}
 
 
 def values_of(
@@ -1870,7 +1881,7 @@ class Runs:
             # fell back after it does not pass Approval on either.
             assert step.id is not None
             local = local_steps.any_ran_locally(self._attempts_of(db, step.id))
-            self._change_track(db, run, change, local=local)
+            self._change_track(db, run, step, change, local=local)
         else:
             self._begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
@@ -1894,7 +1905,7 @@ class Runs:
             return None
 
     def _change_track(
-        self, db: Session, run: Run, change: tuple[Track, str], *, local: bool = False
+        self, db: Session, run: Run, step: Step, change: tuple[Track, str], *, local: bool = False
     ) -> None:
         """Apply the Track change that the output of the Step the Run is at named (ADR-0026). A
         move up, and any change that would begin a Run from a Run whose Approval was carried over,
@@ -1907,7 +1918,20 @@ class Runs:
         track, reason = change
         task = get_task(db, run.task_id)
         before = task.track
-        if track != before and track != "human" and self._needs_go(run, before, track, local):
+        known = tracks.list_tracks(db)
+        if track not in {t.name for t in known}:
+            # Removed from Settings while the step worked: the step can be retried.
+            assert step.id is not None
+            if (last := last_attempt(db, step.id)) is not None:
+                last.state, last.reason = "failed", "track_removed"
+            message = f"The Track {track} was removed while this Run worked. Retry the step."
+            self._fail_step(run, step, "track_removed", message)
+            return
+        if (
+            track != before
+            and track != "human"
+            and self._needs_go(run, known, before, track, local)
+        ):
             self._wait_for_go(db, run, task, track, reason)
             return
         run.track_to, run.track_to_reason = track, reason
@@ -1916,14 +1940,21 @@ class Runs:
             self._set_track(db, run, task, track, reason, local=local)
 
     @staticmethod
-    def _needs_go(run: Run, before: Track | None, track: Track, local: bool = False) -> bool:
-        """Whether the change needs the user's go: a move up, or a Run begun by an Approval that
-        was carried over (it has none of its own) that would begin another Run.
+    def _needs_go(
+        run: Run,
+        known: list[tracks.TrackEntry],
+        before: Track | None,
+        track: Track,
+        local: bool = False,
+    ) -> bool:
+        """Whether the change needs the user's go: a move up, to or from an added Track apart from
+        the size order (ADR-0043), or one by a Run begun by an Approval that was carried over (it
+        has none of its own) that would begin another Run.
         """
         carried = run.carried_from_run_id is not None and run.approved_by_gate is None
         if local:
             carried = False  # nothing begins from a local Track, so there is no Approval to guard
-        return _moves_up(before, track) or carried
+        return tracks.move_needs_go(known, before, track) or carried
 
     def _end_run_at_step(self, db: Session, run: Run) -> None:
         """Complete the Run where it is, with every Step it has not reached Skipped."""
@@ -2207,7 +2238,11 @@ class Runs:
             "changes_files": _changes_files(step),
             "grants": merged_grants(run.workflow, step.get("grants", [])),
             "task_files": None if step["type"] == "model" else self._task_files(task),
-            "output_schema": step.get("output"),
+            "output_schema": offering_tracks(
+                step.get("output"),
+                step.get("track"),
+                [t.name for t in tracks.offered(db, project)],
+            ),
             "limits": {
                 **default_limits(_agent_of_step(run, step)),
                 **step.get("limits", {}),
@@ -2303,7 +2338,10 @@ class Runs:
         if result == "succeeded":
             output = facts.get("structured_output")
             definition = _definition(run, step.key)
-            if (problem := schema_problem(definition.get("output"), output)) is not None:
+            # The schema the Attempt was given, with the Tracks it was offered (ADR-0043).
+            given = records.read_json(Path(attempt.directory), "request.json") or {}
+            schema = given.get("output_schema", definition.get("output"))
+            if (problem := schema_problem(schema, output)) is not None:
                 attempt.state, attempt.reason = "failed", "output_not_matching_schema"
                 if self._fall_back(db, run, step, attempt, problem):
                     return

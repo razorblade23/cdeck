@@ -10,8 +10,8 @@ import type { Path } from './stepTree'
 /** What a reference to a value of a Step must be, as in `backend/src/cdeck/workflows/files.py`. */
 const STEP_REFERENCE = /^[A-Za-z][A-Za-z0-9_-]*\.[A-Za-z_][A-Za-z0-9_]*$/
 
-/** The local context a Step's text may name, which cdeck fills in (ADR-0032). */
-const CONTEXT_REFERENCES = ['open_issues', 'files', 'commits', 'glossary']
+/** The local context a Step's text may name, which cdeck fills in (ADR-0032, ADR-0043). */
+const CONTEXT_REFERENCES = ['open_issues', 'files', 'commits', 'glossary', 'tracks']
 
 /** Whether the text at `path` may hold references: a Step's prompt, message or comment. */
 export const holdsReferences = (path: Path) =>

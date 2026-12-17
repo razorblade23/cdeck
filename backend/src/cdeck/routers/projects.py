@@ -24,13 +24,17 @@ from cdeck.workflows import files
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-class TrackWorkflows(BaseModel):
-    """The Workflow (file id) picked for Triage and for each Track but `human`."""
+# The Workflow (file id) picked for Triage and for each Track but `human`, by `triage` and Track
+# name. `triage`, `trivial`, `small` and `large` are always there; an added Track only once picked.
+TrackWorkflows = dict[str, str | None]
 
-    triage: str | None = None
-    trivial: str | None = None
-    small: str | None = None
-    large: str | None = None
+
+class TracksLeftOutRead(BaseModel):
+    """The added Tracks with a Workflow picked here that the Project's Triage Workflow never
+    chooses, as it lists its Tracks by hand and leaves them out.
+    """
+
+    tracks: list[str]
 
 
 class ProjectRead(BaseModel):
@@ -155,13 +159,10 @@ def update_project(
     changes = body.model_dump(exclude_unset=True)
     picks = changes.pop("track_workflows", None) or {}
     projects.check_picks(session, project_id, picks, read_paths)
-    changes.update({f"{key}_workflow": pick for key, pick in picks.items()})
     # An explicit null only means something for github_repo; the other fields can't be empty.
-    changes = {
-        k: v
-        for k, v in changes.items()
-        if v is not None or k == "github_repo" or k.endswith("_workflow")
-    }
+    changes = {k: v for k, v in changes.items() if v is not None or k == "github_repo"}
+    if picks:
+        changes["track_workflows"] = picks
     return projects.update_project(session, git, project_id, changes, on_new_repo=first_sync)
 
 
@@ -184,6 +185,14 @@ def read_track_picks(project_id: int, session: SessionDep, read_paths: ReadPaths
             )
         )
     return found
+
+
+@router.get("/{project_id}/tracks-left-out", response_model=TracksLeftOutRead)
+def read_tracks_left_out(project_id: int, session: SessionDep, read_paths: ReadPathsDep):
+    """Read from the saved picks and the Triage Workflow's file as it is now."""
+    project = projects.get_project(session, project_id)
+    context = workflow_listing.validation_context(session, read_paths)
+    return TracksLeftOutRead(tracks=track_workflow.left_out_by_triage(session, project, context))
 
 
 @router.get("/{project_id}/parallel-sessions", response_model=ParallelSessionsRead)

@@ -12,7 +12,11 @@ say is added to the Task as a Note. To answer a reporter on a Linked Task's Issu
 There is one reference Workflow per [Track](tracks.md), and a local variant of Triage. Copy the ones you want, then pick them in
 the Project's settings: `triage.yaml` for Triage, `trivial.yaml` for `trivial`, `small.yaml` for
 `small` and `breakdown.yaml` for `large`. `implement.yaml` is the Workflow of the Child Runs of
-`breakdown.yaml` and is not picked. The `trivial`, `small` and `breakdown` files need Parallel
+`breakdown.yaml` and is not picked. cdeck ships no Workflow for a Track you add in Settings, such as
+`design`: write or copy one and pick it for that Track. `triage.yaml` offers the Tracks with
+`{{ tracks }}` and leaves its `track` field without an `enum`, so it is offered every Track you add.
+A copy you made before lists its Tracks by hand: delete the `enum: [trivial, small, large, human]`
+line of its `track` field and replace its list of Tracks in the prompt with `{{ tracks }}`. The `trivial`, `small` and `breakdown` files need Parallel
 Sessions on for the Project, because `/implement` changes files in the Task's Worktree. Where
 they are off the file is listed as unusable and can't be Dispatched. `triage.yaml` and
 `triage-local.yaml` change no files and have no such need. Pick `triage-local.yaml` instead of

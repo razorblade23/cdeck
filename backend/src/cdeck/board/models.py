@@ -3,17 +3,17 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel
 from sqlalchemy import Index, text
-from sqlmodel import AutoString, Field, SQLModel
+from sqlmodel import JSON, AutoString, Column, Field, SQLModel
 
 ColumnName = Literal["now", "next", "later", "done"]
 COLUMNS: tuple[ColumnName, ...] = get_args(ColumnName)
 IssueState = Literal["open", "closed"]
-# The Tracks (ADR-0026), `trivial < small < large` in that order, with `human` apart.
-Track = Literal["trivial", "small", "large", "human"]
-TRACKS: tuple[Track, ...] = get_args(Track)
+# A Track's name (ADR-0026). The Tracks are a list in cdeck's settings (`board.tracks`).
+Track = str
 # What set a Task's Track: Triage, a later Run moving it (escalation), or your override.
 TrackSource = Literal["triage", "escalation", "override"]
-# What a Project picks a Workflow for: Triage, and each Track but `human`, which runs none.
+# The picks a Project keeps in columns of their own: Triage and the built-in Tracks but `human`,
+# which runs none. Its picks for added Tracks are in `added_track_workflows`.
 PICK_KEYS = ("triage", "trivial", "small", "large")
 
 
@@ -50,6 +50,10 @@ class Project(SQLModel, table=True):
     trivial_workflow: str | None = None
     small_workflow: str | None = None
     large_workflow: str | None = None
+    # The picks for added Tracks, by Track name; a Track with none has no key (ADR-0043).
+    added_track_workflows: dict[str, str] = Field(
+        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+    )
     # Left when a Workflow file renamed or deleted through the web emptied a pick; it stays until
     # the picks are next saved.
     track_pick_warning: str | None = None
@@ -64,8 +68,21 @@ class Project(SQLModel, table=True):
 
     @property
     def track_workflows(self) -> dict[str, str | None]:
-        """The four picks together, by `triage` and Track name."""
-        return {key: getattr(self, f"{key}_workflow") for key in PICK_KEYS}
+        """The picks together, by `triage` and Track name: the four of the columns, then those of
+        added Tracks that have one.
+        """
+        picks: dict[str, str | None] = {key: getattr(self, f"{key}_workflow") for key in PICK_KEYS}
+        return picks | dict(self.added_track_workflows)
+
+    def set_pick(self, key: str, workflow_id: str | None) -> None:
+        """Pick the Workflow for Triage or a Track, or with None clear the pick."""
+        if key in PICK_KEYS:
+            setattr(self, f"{key}_workflow", workflow_id)
+            return
+        added = {k: v for k, v in self.added_track_workflows.items() if k != key}
+        if workflow_id is not None:
+            added[key] = workflow_id
+        self.added_track_workflows = added  # a new dict, so that the change is saved
 
 
 class Dismissal(SQLModel, table=True):

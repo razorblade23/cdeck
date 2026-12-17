@@ -4,6 +4,7 @@ from sqlmodel import Session, select
 
 from cdeck.board.backends import backend_names
 from cdeck.board.models import Project, Task
+from cdeck.board.tracks import track_names
 from cdeck.workflows import files
 from cdeck.workflows.files import WorkflowFile
 from cdeck.workflows.read_paths import ReadPathPolicy
@@ -34,6 +35,7 @@ def validation_context(session: Session, read_paths: ReadPathPolicy) -> Validati
         project_names=frozenset(project_names(session)),
         backend_names=frozenset(backend_names(session)),
         read_paths=read_paths,
+        track_names=track_names(session),
     )
 
 

@@ -427,9 +427,10 @@ export function TrackFields({ source, path, agent }: Part) {
       ) : (
         <>
           <small className="muted">
-            Sets the Task's Track from the output. It takes a required choice field of Track names,
-            a required text field for the reason and, optionally, a required list of whole numbers
-            for the Tasks it overlaps.
+            Sets the Task's Track from the output. The value is a required text field, which cdeck
+            gives the Tracks the Project may get, or a required choice field of Track names. It
+            takes a required text field for the reason and, optionally, a required list of whole
+            numbers for the Tasks it overlaps.
           </small>
           <span>Track when</span>
           <WhenValues source={source} path={path} agent={agent} list="trackWhen" />
