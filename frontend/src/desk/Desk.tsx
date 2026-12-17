@@ -4,6 +4,9 @@ import { useDeskKeys } from '../shortcuts'
 import { moveSelection } from './deskKeys'
 import { openRun, openTerminal, useRunPageId } from '../navigation'
 import { useProjectColourStyle, type Project } from '../projects/api'
+import { TaskNumber } from '../tasks/TaskNumber'
+import { taskNumber } from '../tasks/taskNumber'
+import { openTaskInCdeck } from '../tasks/taskOpening'
 import { useDesk } from './api'
 import { toggleChildren, useOpenChildren } from './openChildren'
 import {
@@ -172,7 +175,7 @@ function DeskItem({
   const showsChildren = row.childrenToggle !== null && expanded.has(row.childrenToggle.runId)
   return (
     <li>
-      <RowButton row={row} openId={openId} selected={selected}>
+      <ItemRow row={row} openId={openId} selected={selected}>
         <span className="desk-row-title">{row.taskTitle}</span>
         <RowMeta
           lead={
@@ -190,7 +193,7 @@ function DeskItem({
             <span>{row.activity.line}</span>
           </span>
         )}
-      </RowButton>
+      </ItemRow>
       {row.childrenToggle && (
         <ChildrenToggleButton
           toggle={row.childrenToggle}
@@ -206,11 +209,11 @@ function DeskItem({
         <ul id={listId} className="desk-rows desk-children" aria-label={`Child Runs of ${row.taskTitle}`}>
           {row.children.map((child) => (
             <li key={child.key}>
-              <RowButton row={child} openId={openId} selected={selected}>
+              <ItemRow row={child} openId={openId} selected={selected}>
                 <span className="desk-row-title">{child.taskTitle}</span>
                 <RowMeta lead="Child Run" row={child} />
                 <WaitingLine waiting={child.waiting} />
-              </RowButton>
+              </ItemRow>
             </li>
           ))}
         </ul>
@@ -272,7 +275,11 @@ function ChildrenToggleButton({
   )
 }
 
-function RowButton({
+/**
+ * An item or a Child Run: the button that opens its Run or Terminal, and in its top right corner
+ * the number that opens its Task. They lie side by side in the page, as a button can't hold a button.
+ */
+function ItemRow({
   row,
   openId,
   selected,
@@ -284,16 +291,27 @@ function RowButton({
   children: ReactNode
 }) {
   return (
-    <button
-      className="desk-row"
-      data-tone={row.tone}
-      aria-current={opensRun(row.opens, openId) ? 'true' : undefined}
-      data-row-key={row.key}
-      data-selected={row.key === selected ? 'true' : undefined}
-      onClick={() => open(row.opens)}
-    >
-      {children}
-    </button>
+    <div className="desk-item">
+      <button
+        className="desk-row"
+        data-tone={row.tone}
+        aria-current={opensRun(row.opens, openId) ? 'true' : undefined}
+        data-row-key={row.key}
+        data-selected={row.key === selected ? 'true' : undefined}
+        onClick={() => open(row.opens)}
+      >
+        {children}
+      </button>
+      <button
+        type="button"
+        className="desk-task"
+        aria-label={`Open ${taskNumber(row.taskId)} ${row.taskTitle}`}
+        title="Open Task"
+        onClick={() => openTaskInCdeck({ projectId: row.projectId, taskId: row.taskId })}
+      >
+        <TaskNumber taskId={row.taskId} />
+      </button>
+    </div>
   )
 }
 

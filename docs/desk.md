@@ -6,6 +6,8 @@ The Desk has three sections, **Needs you**, **In progress** and **To review**. T
 
 Each item marks its Project with the Project's colour, as its Cards on the Board do, and colours its state: Failed and Cancelled red, At a Gate, Has questions and a Session's Needs input amber, Running and At a Join blue, Completed and a Session's Ready green, and Queued not at all. A Failed or Cancelled item, and one At a Gate or with questions, also has an edge of that colour.
 
+Each item has its Task's [number](board.md#task-numbers), as `T-42`, in its top right corner. Pressing the number opens that Task on its Project's Board, as a `T-42` in rendered text does, and Back returns to the Desk, after closing the Task's panel where that has a step of its own. Pressing the item anywhere else opens its Run or Terminal.
+
 ## Needs you
 
 Each item names its Project and Task, and opens when pressed:
@@ -39,7 +41,7 @@ With nothing to review it says **Nothing to review.**
 
 A Parent Run's item, in any section, has a line under it that says how many Child Runs it has, then how many are in each state, in that state's colour and with what needs you first: "5 Child Runs · 1 Failed · 2 Running · 2 Queued". The Child Runs themselves are hidden until you press the line, and pressing it again hides them. It says the same either way.
 
-- Shown, each Child Run has its Task, state and current Step, and opens that Child Run's page. A Queued one also says what it waits for, as a Queued Run does.
+- Shown, each Child Run has its Task, state and current Step, and opens that Child Run's page. Its number opens its own Task, not its Parent's. The line itself has no number. A Queued one also says what it waits for, as a Queued Run does.
 - Each Parent Run is expanded on its own, and stays so until the page is reloaded: while you open a Run and come back, and when its item moves to another section. cdeck never expands one itself. A Child Run that needs you is listed under Needs you all the same.
 - While the line hides the Child Run that is open beside the Desk, it is marked as that Child Run's item would be.
 
@@ -74,5 +76,7 @@ On a desktop, in two or three panes, the Desk works from the keyboard. On a phon
 | `1` to `9` | At a Gate, selects the matching Answer (the outlined one). It does not send it. |
 | `Ctrl+Enter` or `Cmd+Enter` | Sends the selected Answer with the note, or the reply of an Asking Run. It works while typing the note or the reply. With no Answer selected at a Gate it says to pick one. |
 | `Esc` | Closes the Run pane, as **Close** does. |
+
+`Tab` goes from an item to its Task's number, and then to its line of Child Runs. `Enter` on the number opens the Task. `j` and `k` pass the numbers by.
 
 No single key sends a final Answer: only `Ctrl+Enter` or `Cmd+Enter` does. While focus is in a text field (the note, a reply, a Project list) the single keys do nothing, so typing is never taken; `Enter` on a focused button or link presses that, and does not also open the selection.

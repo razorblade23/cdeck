@@ -70,6 +70,7 @@ test('a Run row names its Task, Project, state, Track and Step, and opens its Ru
   const [row] = deskRows([run(7, { state: 'failed' })])
   assert.deepEqual(row, {
     key: 'needs-you-run-7',
+    taskId: 70,
     taskTitle: 'Task 7',
     projectId: 1,
     projectName: 'Mine',
@@ -110,7 +111,9 @@ test('a Parent Run that needs you nests its Child Runs', () => {
   assert.deepEqual(row.children, [
     {
       key: 'needs-you-run-1/run-2',
+      taskId: 20,
       taskTitle: 'Sub',
+      projectId: 1,
       stateLabel: 'Failed',
       tone: 'failed',
       details: ['Step build'],
@@ -254,6 +257,7 @@ test('an In progress row names its Task, Project, state, Track and Step and open
   const [row] = inProgressRows([progress(3)])
   assert.deepEqual(row, {
     key: 'in-progress-run-3',
+    taskId: 30,
     taskTitle: 'Task 3',
     projectId: 1,
     projectName: 'Mine',
@@ -289,8 +293,8 @@ test('a Parent Run row nests its Child Runs with state and Step, each opening it
     }),
   ])
   assert.deepEqual(row.children, [
-    { key: 'in-progress-run-1/run-2', taskTitle: 'Sub', stateLabel: 'Queued', tone: 'quiet', details: ['Step build'], opens: { to: 'run', runId: 2 }, waiting: 'waiting for the Child Run it builds on' },
-    { key: 'in-progress-run-1/run-3', taskTitle: 'Other', stateLabel: 'Running', tone: 'active', details: [], opens: { to: 'run', runId: 3 }, waiting: null },
+    { key: 'in-progress-run-1/run-2', taskId: 20, taskTitle: 'Sub', projectId: 1, stateLabel: 'Queued', tone: 'quiet', details: ['Step build'], opens: { to: 'run', runId: 2 }, waiting: 'waiting for the Child Run it builds on' },
+    { key: 'in-progress-run-1/run-3', taskId: 30, taskTitle: 'Other', projectId: 1, stateLabel: 'Running', tone: 'active', details: [], opens: { to: 'run', runId: 3 }, waiting: null },
   ])
 })
 
@@ -415,6 +419,17 @@ const child = (run_id: number, over: Partial<ChildRunItem> = {}): ChildRunItem =
   step_key: 'build',
   queued_for: null,
   ...over,
+})
+
+test("every row leads to its own Task and Project, a Child Run's to its own Task and not its Parent's", () => {
+  const over = { project_id: 2, children: [child(5)] }
+  const ids = (row: { taskId: number; projectId: number }) => [row.taskId, row.projectId]
+  const [needsYou, ofSession] = deskRows([run(1, over), session(7, 3)])
+  assert.deepEqual(ids(ofSession), [7, 3])
+  for (const row of [needsYou, ...inProgressRows([progress(1, over)]), ...toReviewRows([review(1, over)])]) {
+    assert.deepEqual(ids(row), [10, 2])
+    assert.deepEqual(row.children.map(ids), [[50, 2]])
+  }
 })
 
 test('a Queued Child Run says what it waits for in every section, and one in another state does not', () => {
