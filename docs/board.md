@@ -228,7 +228,7 @@ cdeck sees a merge at the next Sync (every 5 minutes by default), where Sync als
 
 ## The Blocked view
 
-**Cards | Blocked**, before **Labels** by the Project's name, switches the Board between its Columns and a map of its Blocked Tasks, which says what holds them up and what to do first. **Blocked** carries how many Tasks of the Project are Blocked and not in Done, Child Tasks without a Card included, and no number at zero. The Board opens on **Cards**. The choice is kept per Project until the page is reloaded, and is not stored. Back doesn't undo it.
+**Cards | Blocked**, before **Labels** by the Project's name, switches the Board between its Columns and a map of its Blocked Tasks, which says what holds them up and what to do first. **Blocked** carries how many Tasks of the Project are Blocked and not in Done, Child Tasks without a Card included, and no number at zero. The Board opens on **Cards**. The choice is kept per Project until the page is reloaded, also while you open a Run, a Terminal or the Focus view and come back, and is not stored. Back doesn't undo it.
 
 The map is for reading: it starts, moves and links nothing, and blockers are changed in the Task panel. It holds every Blocked Task that is not in Done and every blocker of one that is not in Done, each once, and no Task of another Project. A line goes from a blocker to each Task it blocks, and a dashed one from a Child Task to its Parent Task where both are on the map, as a Parent Task waits for its Child Tasks.
 
@@ -258,7 +258,7 @@ The next step is worked out from what cdeck knows, and a Blocked Task has one on
 
 If the Runs or the Desk can't be read, the map shows without next steps and says so. With the [Label filter](#filtering-by-label) on, it keeps each group with at least one Task that has every Label chosen, and keeps it whole, so that no chain is cut. The number on the switch still counts every Blocked Task.
 
-Opening a Task leaves the map as it is, and closing it gives back the scroll position and the focus.
+Opening a Task leaves the map as it is, and closing it gives back the scroll position and the focus. When a live update takes a Task off the map, what is left of its group stays in place, scrolled as it was, and the focus stays on the item that had it.
 
 ## Live updates
 

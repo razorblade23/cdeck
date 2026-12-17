@@ -29,7 +29,8 @@ import { ProjectSwitcher } from './projects/ProjectSwitcher'
 import { Board, type BoardHandle } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
 import { LabelFilter } from './tasks/LabelFilter'
-import { BoardViewSwitch, type BoardView } from './tasks/BoardViewSwitch'
+import { BoardViewSwitch } from './tasks/BoardViewSwitch'
+import { setBoardChoice, useBoardChoice } from './tasks/boardChoices'
 import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
@@ -66,13 +67,11 @@ export default function App() {
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
   // The Board, while it is on screen.
   const board = useRef<BoardHandle>(null)
-  // Per Project, until cleared or the page is reloaded.
-  const [labelFilters, setLabelFilters] = useState<Record<number, string[]>>({})
-  const [boardViews, setBoardViews] = useState<Record<number, BoardView>>({})
 
   const list = projects.data ?? []
   // Fall back to the first Project when the remembered one is gone (or never set).
   const current = pickProject(list, lastId)
+  const choice = useBoardChoice(current?.id)
   const firstRun = projects.data !== undefined && list.length === 0
 
   // With no Project left there is none to add to or edit: the page offers to create the first.
@@ -212,14 +211,14 @@ export default function App() {
           <div className="board-actions">
             <BoardViewSwitch
               projectId={current.id}
-              filtering={(labelFilters[current.id] ?? []).length > 0}
-              view={boardViews[current.id] ?? 'cards'}
-              onChange={(view) => setBoardViews((all) => ({ ...all, [current.id]: view }))}
+              filtering={choice.labels.length > 0}
+              view={choice.view}
+              onChange={(view) => setBoardChoice(current.id, { view })}
             />
             <LabelFilter
               projectId={current.id}
-              chosen={labelFilters[current.id] ?? []}
-              onChange={(chosen) => setLabelFilters((all) => ({ ...all, [current.id]: chosen }))}
+              chosen={choice.labels}
+              onChange={(labels) => setBoardChoice(current.id, { labels })}
             />
             {current.github_repo && <SyncNow key={`sync-${current.id}`} projectId={current.id} />}
             <ArchiveButton key={`archive-${current.id}`} project={current} />
@@ -232,9 +231,9 @@ export default function App() {
           initialOpenTaskId={openTaskId}
           onInitialOpened={() => setOpenTaskId(null)}
           onOpenInProject={openTaskIn}
-          view={boardViews[current.id] ?? 'cards'}
-          labelFilter={labelFilters[current.id] ?? []}
-          onClearLabelFilter={() => setLabelFilters((all) => ({ ...all, [current.id]: [] }))}
+          view={choice.view}
+          labelFilter={choice.labels}
+          onClearLabelFilter={() => setBoardChoice(current.id, { labels: [] })}
         />
       </>
     )

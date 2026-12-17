@@ -1,4 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FocusEvent,
+  type RefObject,
+} from 'react'
 import { useDesk } from '../desk/api'
 import { Icon } from '../icons'
 import { useNarrowScreen } from '../layout'
@@ -6,9 +14,12 @@ import { openRun, openTerminal } from '../navigation'
 import { useRunSummaries } from '../workflows/api'
 import { useBoard, type CardTask } from './api'
 import {
+  carryKeys,
   filterGroups,
   groupLayers,
+  groupTasks,
   heldUp,
+  layerTasks,
   linePath,
   mapGroups,
   mapItem,
@@ -27,7 +38,10 @@ type ItemContext = {
   titleOf: (taskId: number) => string | undefined
   openedTaskId: number | undefined
   onOpenTask: (taskId: number) => void
+  phone: boolean
 }
+
+const NO_GROUPS: MapGroup<CardTask>[] = []
 
 /**
  * The Blocked view of the Board: a map, for reading only, of every Blocked Task of the Project and
@@ -64,6 +78,10 @@ export function BlockedMap(props: {
       ]),
     }
   }, [data, projectId, runs.data, desk.data])
+  const groups = map?.groups ?? NO_GROUPS
+  const keys = useCarriedKeys(groups, groupTasks)
+  const section = useRef<HTMLElement>(null)
+  const keepFocus = useKeptFocus(section)
 
   // Until each has answered or failed once, so that no item grows its next step as you press it.
   const reading = [runs, desk].some((query) => query.isPending && query.failureCount === 0)
@@ -71,7 +89,13 @@ export function BlockedMap(props: {
   const stepsUnknown = !runs.data || !desk.data
 
   return (
-    <section className="blocked-map" aria-label="Blocked Tasks" hidden={props.hidden}>
+    <section
+      ref={section}
+      className="blocked-map"
+      aria-label="Blocked Tasks"
+      hidden={props.hidden}
+      {...keepFocus}
+    >
       {!map || !shown || reading ? (
         board.isError && !map ? (
           <p className="board-status" role="alert">
@@ -104,18 +128,62 @@ export function BlockedMap(props: {
               titleOf: (taskId) => map.titles.get(taskId),
               openedTaskId,
               onOpenTask,
+              phone: narrow,
             }
             const label = `Group ${i + 1} of ${shown.length}`
+            const key = keys.get(group)
             return narrow ? (
-              <PhoneGroup key={group.key} group={group} label={label} context={context} />
+              <PhoneGroup key={key} group={group} label={label} context={context} />
             ) : (
-              <WideGroup key={group.key} group={group} label={label} context={context} />
+              <WideGroup key={key} group={group} label={label} context={context} />
             )
           })}
         </>
       )}
     </section>
   )
+}
+
+/**
+ * A key for each of the groups or layers, which it keeps while it loses and gains Tasks. So what is
+ * left of it after a live update stays in place, scrolled as it was and with the focus in it.
+ */
+function useCarriedKeys<S>(sets: readonly S[], tasksOf: (set: S) => number[]): Map<S, number> {
+  const [kept, setKept] = useState<ReadonlyMap<number, readonly number[]>>(new Map())
+  const now = carryKeys(kept, sets.map(tasksOf))
+  // By what is in them, as the sets are made anew by a refresh that changes nothing.
+  if (JSON.stringify([...now]) !== JSON.stringify([...kept])) setKept(now)
+  const keys = [...now.keys()]
+  return new Map(sets.map((set, i) => [set, keys[i]]))
+}
+
+/**
+ * Gives the focus back to the button that had it, where a live update has put its Task in another
+ * layer or group and so drawn its item anew. React tells of no blur then, as it does of any other.
+ */
+function useKeptFocus(section: RefObject<HTMLElement | null>) {
+  const focused = useRef<{ taskId: string; text: string | null } | null>(null)
+  useLayoutEffect(() => {
+    const was = focused.current
+    if (!was || document.activeElement !== document.body) return
+    const buttons = [
+      ...(section.current?.querySelectorAll<HTMLElement>(
+        `[data-task-id="${was.taskId}"] button`,
+      ) ?? []),
+    ]
+    const same = buttons.find((button) => button.textContent === was.text)
+    const title = buttons.find((button) => button.matches('.blocked-title'))
+    ;(same ?? title)?.focus({ preventScroll: true })
+  })
+  return {
+    onFocus: ({ target }: FocusEvent<HTMLElement>) => {
+      const taskId = target.closest<HTMLElement>('[data-task-id]')?.dataset.taskId
+      focused.current = taskId ? { taskId, text: target.textContent } : null
+    },
+    onBlur: () => {
+      focused.current = null
+    },
+  }
 }
 
 /** One column, each Task under the one it waits for, joined by lines down the left side. */
@@ -157,6 +225,7 @@ function WideGroup({
   const grid = useRef<HTMLDivElement>(null)
   const [drawn, setDrawn] = useState<Drawn[]>([])
   const [active, setActive] = useState<number | null>(null)
+  const layerKeys = useCarriedKeys(group.layers, layerTasks)
 
   useLayoutEffect(() => {
     const element = grid.current
@@ -209,8 +278,8 @@ function WideGroup({
             <path key={`own-${line.from}-${line.to}`} d={d} data-kind={line.kind} data-own />
           ))}
         </svg>
-        {group.layers.map((cells, layer) => (
-          <div key={layer} role="presentation" className="blocked-layer">
+        {group.layers.map((cells) => (
+          <div key={layerKeys.get(cells)} role="presentation" className="blocked-layer">
             {cells.map(({ key, task }) =>
               task ? (
                 <div
@@ -280,7 +349,8 @@ function Item({ task, context }: { task: CardTask; context: ItemContext }) {
               </span>
             ) : (
               <span key={text}>
-                <LinkedText text={text} context={context} />
+                {/* Plain on a phone, where a number to press makes its line twice as tall. */}
+                {context.phone ? text : <LinkedText text={text} context={context} />}
               </span>
             ),
           )}

@@ -40,7 +40,7 @@ Cards and what is on them work as on a wider window, with bigger controls to tap
 
 ### The Blocked view
 
-The switch **Cards | Blocked** is a full row under the Project's name. The [Blocked view](board.md#the-blocked-view) is one column that only scrolls down. Each group starts with the Tasks to begin with, and what each holds up follows under it, indented, with a line down the left side. A Task with several blockers stands once, under the one that comes last, and after the others where that can be. The indent stops at three levels; from there **Blocked by** says what waits for what. The next step's button is as wide as the item, and it, the titles and the Task numbers are all big enough to tap.
+The switch **Cards | Blocked** is a full row under the Project's name. The [Blocked view](board.md#the-blocked-view) is one column that only scrolls down. Each group starts with the Tasks to begin with, and what each holds up follows under it, indented, with a line down the left side. A Task with several blockers stands once, under the one that comes last, and after the others where that can be. The indent stops at three levels; from there **Blocked by** says what waits for what. The next step's button is as wide as the item, and it, the titles and the Task numbers are all big enough to tap. The Parent Task's number beside a Task's place is plain text here; the Task's panel leads to it.
 
 ## Move
 

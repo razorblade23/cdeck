@@ -3,9 +3,12 @@ import { test } from 'node:test'
 import {
   MAX_INDENT,
   beginHere,
+  carryKeys,
   filterGroups,
   groupLayers,
+  groupTasks,
   heldUp,
+  layerTasks,
   linePath,
   mapGroups,
   mapItem,
@@ -160,9 +163,40 @@ test('groups: what needs you first, then the most held up, then the lowest numbe
     task(6, { by: [5] }),
     task(7, { by: [5] }),
   ]
-  const keys = (needsYou: number[]) => groupsOf(tasks, needsYou).map((group) => group.key)
+  const keys = (needsYou: number[]) => groupsOf(tasks, needsYou).map((group) => group.first)
   assert.deepEqual(keys([]), [5, 1, 3])
   assert.deepEqual(keys([4]), [3, 5, 1])
+})
+
+test('finishing the lowest Task of a group keeps the group and the layers that are left', () => {
+  const keys = (carried: ReadonlyMap<number, unknown>) => [...carried.keys()]
+  const other = [task(1), task(2, { by: [1] })]
+  const before = groupsOf([
+    ...other,
+    task(7),
+    task(8, { by: [7] }),
+    task(9, { by: [7] }),
+    task(10, { by: [8, 9] }),
+  ])
+  const after = groupsOf([...other, task(8), task(9), task(10, { by: [8, 9] })])
+  const groups = carryKeys(new Map(), before.map(groupTasks))
+  assert.deepEqual(keys(groups), [0, 1])
+  assert.deepEqual(after.map((group) => group.first), [1, 8])
+  assert.deepEqual(keys(carryKeys(groups, after.map(groupTasks))), [1, 0])
+  const layers = carryKeys(new Map(), before[0].layers.map(layerTasks))
+  assert.deepEqual(keys(layers), [0, 1, 2])
+  assert.deepEqual(keys(carryKeys(layers, after[1].layers.map(layerTasks))), [1, 2])
+})
+
+test('a group that splits or is new gets a key of its own', () => {
+  const before = new Map([
+    [4, [1, 2, 3, 5]],
+    [6, [8, 9]],
+  ])
+  const keys = (...sets: number[][]) => [...carryKeys(before, sets).keys()]
+  assert.deepEqual(keys([1], [2, 3, 5]), [7, 4])
+  assert.deepEqual(keys([8, 9, 1, 2, 3]), [4])
+  assert.deepEqual(keys([20, 21], [9, 8]), [7, 6])
 })
 
 test('a Parent Task waits for a Blocked Child Task that is on the map', () => {
@@ -238,7 +272,7 @@ test('a filter keeps whole groups with a Task that has every Label', () => {
     task(3, { labels: ['bug'] }),
     task(4, { by: [3], labels: ['api'] }),
   ])
-  const kept = (...chosen: string[]) => filterGroups(groups, chosen).map((g) => g.key)
+  const kept = (...chosen: string[]) => filterGroups(groups, chosen).map((g) => g.first)
   assert.deepEqual(kept('Bug', 'api'), [1])
   assert.equal(filterGroups(groups, ['docs'])[0].rows.length, 2)
   assert.deepEqual(kept('other'), [])

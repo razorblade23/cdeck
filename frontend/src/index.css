@@ -1503,8 +1503,9 @@ a.panel-primary {
   }
 }
 
-/* Big enough to press. What can be pressed of a number is its whole place in the line, wider than
-   the number where that is short, so no two overlap. */
+/* Big enough to press. What can be pressed of a short number is wider than it: the first of a line
+   reaches over the words before it, and the last over what follows. Only those between have more
+   room than their text, so no two overlap. */
 @media (max-width: 600px) {
   .blocked-item {
     gap: 0;
@@ -1529,7 +1530,6 @@ a.panel-primary {
   .blocked-ref {
     display: inline-flex;
     align-items: center;
-    min-width: 2.75rem;
     height: 2.75rem;
     vertical-align: middle;
   }
@@ -1537,7 +1537,18 @@ a.panel-primary {
   .blocked-ref > button::after {
     content: '';
     position: absolute;
-    inset: 0;
+    inset-block: 0;
+    left: 0;
+    width: max(100%, 2.75rem);
+  }
+
+  .blocked-ref:has(~ .blocked-ref) > button::after {
+    right: 0;
+    left: auto;
+  }
+
+  .blocked-ref ~ .blocked-ref:has(~ .blocked-ref) {
+    min-width: 2.75rem;
   }
 
   .blocked-line {
@@ -1552,10 +1563,11 @@ a.panel-primary {
     padding-block: 0;
   }
 
-  /* Level with the text of a part as tall as a number. */
-  .blocked-item .desk-meta-parts > *::before {
-    top: 50%;
-    translate: 0 -50%;
+  /* A line with a number is as tall as what can be pressed, which here reaches over lines with
+     nothing to press, so that the text is evenly spaced. */
+  .desk-row-meta + .blocked-line:has(.blocked-ref),
+  .blocked-line:has(.blocked-ref) + .blocked-line:not(:has(.blocked-ref)) {
+    margin-top: -0.5rem;
   }
 
   .blocked-act {

@@ -47,8 +47,8 @@ export type Cell<T> = { key: string; task: T | null }
 export type Row<T> = { task: T; indent: number }
 
 export type MapGroup<T> = {
-  /** The lowest Task number in it, which tells it from the others. */
-  key: number
+  /** The lowest Task number in it, by which equal groups are ordered. */
+  first: number
   /** What is drawn: no line goes back to an earlier layer. */
   lines: MapLine[]
   layers: Cell<T>[][]
@@ -277,7 +277,7 @@ export function mapGroups<T extends MapTask>(
       needsYou: ids.some((id) => needsYou.has(id)),
       blocked: ids.filter((id) => own.get(id)!.blocked).length,
       group: {
-        key: start,
+        first: start,
         lines,
         layers: wideLayers(own, lines, layers),
         rows: phoneRows(own, lines, layers),
@@ -289,9 +289,41 @@ export function mapGroups<T extends MapTask>(
       (a, b) =>
         Number(b.needsYou) - Number(a.needsYou) ||
         b.blocked - a.blocked ||
-        a.group.key - b.group.key,
+        a.group.first - b.group.first,
     )
     .map(({ group }) => group)
+}
+
+/** The numbers of the Tasks in a layer, without its lanes. */
+export const layerTasks = (cells: readonly Cell<MapTask>[]): number[] =>
+  cells.flatMap(({ task }) => (task ? [task.id] : []))
+
+/** The numbers of the Tasks in a group. */
+export const groupTasks = (group: Pick<MapGroup<MapTask>, 'rows'>): number[] =>
+  group.rows.map(({ task }) => task.id)
+
+/**
+ * A key for each of these sets of Tasks, in their order, by which it is still the same one after it
+ * has lost or gained a Task: that of the set `before` it shares the most Tasks with. One that shares
+ * none, or whose key has gone to a closer one, gets a key not in use.
+ */
+export function carryKeys(
+  before: ReadonlyMap<number, readonly number[]>,
+  sets: readonly (readonly number[])[],
+): Map<number, readonly number[]> {
+  const shared = sets.flatMap((ids, i) =>
+    [...before].map(([key, old]) => ({ i, key, count: ids.filter((id) => old.includes(id)).length })),
+  )
+  shared.sort((a, b) => b.count - a.count) // in their order if equal
+  const keyOf = new Map<number, number>()
+  const taken = new Set<number>()
+  for (const { i, key, count } of shared) {
+    if (count === 0 || keyOf.has(i) || taken.has(key)) continue
+    keyOf.set(i, key)
+    taken.add(key)
+  }
+  let unused = Math.max(-1, ...before.keys()) + 1
+  return new Map(sets.map((ids, i) => [keyOf.get(i) ?? unused++, ids]))
 }
 
 /** The layer of each Task of a group, to draw its lines by. */
