@@ -2522,7 +2522,7 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
 
   /* Above the bottom tabs, which cover the foot of the window. */
   .has-bottom-tabs .workflow-save {
-    bottom: calc(2.5rem + env(safe-area-inset-bottom));
+    bottom: calc(3.75rem + env(safe-area-inset-bottom));
   }
 
   .workflow-card > button,
@@ -2770,6 +2770,11 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
   border-top: 1px solid var(--line);
 }
 
+/* A tap target on a phone: 44px (the bar is then about 58px tall). */
+.bottom-tabs button {
+  min-height: 2.75rem;
+}
+
 .bottom-tabs button[aria-current='page'] {
   border-color: var(--accent, currentColor);
   font-weight: 600;
@@ -2777,7 +2782,7 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
 
 /* Room for the tabs under the page's last line. */
 .has-bottom-tabs {
-  padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)) !important;
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom)) !important;
 }
 
 /* Two or three panes: the Desk beside the Run, and with room for it the evidence beside the Run. */
@@ -3220,6 +3225,12 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
 .run-page.fits-phone .run-dock[data-kind='gate'] {
   flex: 1 1 0;
   max-height: none;
+}
+
+/* Everything pressed in a dock is a tap target: Accept, a Gate's Answers, Retry from a Step. */
+.run-page.fits-phone .run-dock button {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
 }
 
 /* Pinned in the phone layout: the Steering box stays at the foot of the screen while its step is on it. */

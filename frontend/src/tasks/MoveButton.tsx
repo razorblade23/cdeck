@@ -18,7 +18,7 @@ const TAPPABLE = { minHeight: '2.75rem', minWidth: '2.75rem', fontSize: '1rem' }
 // The room kept between the menu and the window's edges, in px.
 const MENU_MARGIN = 8
 // What the phone layout's bottom tabs cover at the foot of the window, in px.
-const BOTTOM_TABS = 72
+const BOTTOM_TABS = 80
 
 /**
  * The phone layout's way to change a Task's Column: **Move** shows the four Columns, and picking

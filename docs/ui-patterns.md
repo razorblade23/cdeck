@@ -133,8 +133,7 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 
 **On the phone, at 390px:**
 
-- A Gate's Answers are 27px tall (a short one is 39px wide), and so is **Retry**. They are what you press most from a phone.
-- The bottom tabs and the header's buttons are 27px tall, as are **Labels** and **Archive project** on the Board.
+- The header's buttons are 27px tall, as are **Labels** and **Archive project** on the Board.
 - A Run page's **Cancel Run** and **Close** are 40px tall. The icons in the bars over a Terminal are too, and a Card's icons are 34px wide, both on purpose, to save room.
 - The fields of the Task panel and a Gate's note have 13.3px text, so a phone may zoom in on them.
 
