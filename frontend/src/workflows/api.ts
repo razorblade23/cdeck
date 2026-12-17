@@ -8,6 +8,7 @@ import {
   dispatchRun,
   getEvidence,
   getIssueChange,
+  getOldBranch,
   getRunChildren,
   getRunText,
   replyToAsking,
@@ -269,11 +270,24 @@ export function useReplyToAsking(runId: number) {
  * Whether the Issue differs now from the copy the Run holds, for the warning a Gate shows. Read
  * once as the dock opens, and not again when the server says something changed.
  */
-export function useIssueChange(runId: number, enabled: boolean, round?: number) {
+export function useIssueChange(runId: number, enabled: boolean, round?: number | string) {
   return useQuery({
     // An Asking Run's rounds each read it again.
     queryKey: [SHEET_KEY, 'issue-change', runId, round],
     queryFn: () => getIssueChange(runId),
+    enabled,
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** The merged blockers whose work the Task's branch lacks, read once as a waiting Run opens. */
+export function useOldBranch(runId: number, enabled: boolean, round?: string) {
+  return useQuery({
+    // Read again when `round` changes, as a blocker is merged or the Run moves on; git isn't polled.
+    queryKey: [SHEET_KEY, 'old-branch', runId, round],
+    queryFn: () => getOldBranch(runId),
     enabled,
     staleTime: Infinity,
     gcTime: 0,

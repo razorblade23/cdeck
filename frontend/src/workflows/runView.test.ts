@@ -37,6 +37,11 @@ import {
   planLimitLines,
   queuedReason,
   heldNote,
+  isWaitingRun,
+  oldBranchApplies,
+  waitingKey,
+  TEXT_UNREADABLE_WARNING,
+  oldBranchWarning,
   queuedShort,
   runStateLabel,
   totalCost,
@@ -1087,4 +1092,41 @@ test('a Run cancelled for a dropped blocker names the blocker', () => {
     }) ?? ''
   assert.match(note, /T-12 Set up was dropped as wontfix/)
   assert.match(note, /Dispatch again/)
+})
+
+test('a waiting Run warns that a branch made before a blocker merged lacks its work', () => {
+  assert.equal(oldBranchWarning([]), null)
+  const text = oldBranchWarning([{ id: 4, title: 'Set up' }]) ?? ''
+  assert.match(text, /made before T-4 Set up was merged, so it lacks that work/)
+  assert.match(text, /merges nothing into it/)
+  assert.doesNotMatch(text, /Worktree/)
+})
+
+test('only a Queued Run with no Step and no parent is a waiting Run', () => {
+  assert.equal(isWaitingRun({ state: 'queued', steps: [] }), true)
+  assert.equal(isWaitingRun({ state: 'queued', steps: [{}] }), false)
+  assert.equal(isWaitingRun({ state: 'queued', steps: [], parent: { id: 1 } }), false)
+  assert.equal(isWaitingRun({ state: 'running', steps: [] }), false)
+})
+
+test('the old-branch warning is for any unfinished Run that is no Child Run', () => {
+  assert.equal(oldBranchApplies({ state: 'queued' }), true)
+  assert.equal(oldBranchApplies({ state: 'running' }), true)
+  assert.equal(oldBranchApplies({ state: 'at_gate' }), true)
+  assert.equal(oldBranchApplies({ state: 'completed' }), false)
+  assert.equal(oldBranchApplies({ state: 'running', parent: { id: 1 } }), false)
+})
+
+test('a waiting Run is read again when what it waits for, its state or its Steps change', () => {
+  const run = { state: 'queued', steps: [], held_by: [{ id: 4, title: 'a', state: 'open' as const }] }
+  const key = waitingKey(run)
+  assert.equal(waitingKey({ ...run }), key)
+  assert.notEqual(waitingKey({ ...run, held_by: [{ id: 4, title: 'a', state: 'unmerged' }] }), key)
+  assert.notEqual(waitingKey({ ...run, held_by: [] }), key)
+  assert.notEqual(waitingKey({ ...run, state: 'running' }), key)
+  assert.notEqual(waitingKey({ ...run, steps: [{}] }), key)
+})
+
+test('a waiting Run whose Issue cannot be read says the Task text could not be checked', () => {
+  assert.match(TEXT_UNREADABLE_WARNING, /can.t be told/)
 })

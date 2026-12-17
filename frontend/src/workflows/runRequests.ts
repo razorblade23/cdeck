@@ -55,6 +55,9 @@ export const steerRun = (runId: number, vars: { attemptId: number; text: string 
 export const getIssueChange = (runId: number) =>
   apiGet<{ changed: boolean | null }>(`/runs/${runId}/text-change`)
 
+export const getOldBranch = (runId: number) =>
+  apiGet<{ blockers: { id: number; title: string }[] }>(`/runs/${runId}/old-branch`)
+
 export const getEvidence = (runId: number) => apiGet<Evidence>(`/runs/${runId}/evidence`)
 
 export const getRunText = (runId: number) => apiGet<ApprovedTaskText>(`/runs/${runId}/text`)

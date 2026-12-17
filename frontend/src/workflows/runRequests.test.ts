@@ -7,6 +7,7 @@ import {
   answerRun,
   dispatchRun,
   getIssueChange,
+  getOldBranch,
   getRunText,
   replyToAsking,
   resumeAttempt,
@@ -55,6 +56,11 @@ test('an Answer to questions posts to /api/runs/<id>/asking', async () => {
 test('the text-change check gets /api/runs/<id>/text-change', async () => {
   const calls = await requested(() => getIssueChange(7))
   assert.deepEqual(calls, [{ method: 'GET', url: '/api/runs/7/text-change' }])
+})
+
+test('the old-branch check gets /api/runs/<id>/old-branch', async () => {
+  const calls = await requested(() => getOldBranch(7))
+  assert.deepEqual(calls, [{ method: 'GET', url: '/api/runs/7/old-branch' }])
 })
 
 test('the Task text to approve gets /api/runs/<id>/text', async () => {
