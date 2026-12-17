@@ -1,5 +1,4 @@
 import {
-  Fragment,
   useEffect,
   useEffectEvent,
   useRef,
@@ -21,64 +20,79 @@ import {
   FOCUS_PATH,
   WORKFLOWS_PATH,
   navigate,
-  useIsBoardPage,
+  useCurrentPath,
 } from './navigation'
 import { projectColourStyle } from './projects/colour'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm } from './projects/ProjectForm'
+import { ProjectSwitcher } from './projects/ProjectSwitcher'
 import { Board, type BoardHandle } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
 import { LabelFilter } from './tasks/LabelFilter'
-import { SessionsMenu } from './tasks/SessionsMenu'
 import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
 import { useShortcut } from './shortcuts'
-import { useTouchInput } from './touch'
 import { mayLeave } from './leaveGuard'
 import { usePanes, useNarrowScreen } from './layout'
+import { AppHeader } from './AppHeader'
 import { BottomTabs } from './BottomTabs'
-import { HeaderMenu } from './HeaderMenu'
-import { hasCaptureButton, headerControls, type HeaderControl } from './headerControls'
+import { openPlace, type Place, type Screen } from './navPlace'
 import { Settings } from './settings/Settings'
 import { Page, PageHead } from './page'
 import { closeProjectTrackPicks, useProjectTrackPicksTarget } from './workflows/overlays'
 import { Desk } from './desk/Desk'
 import { EvidencePane, RunPane } from './workflows/RunPage'
-import { useDesk } from './desk/api'
-import { deskNavCount } from './desk/deskView'
 import { onTaskOpening } from './tasks/taskOpening'
 import { BackupBanner } from './backups/BackupBanner'
-import { NotificationsMenu } from './webPush/NotificationsMenu'
+import { WorkflowsPage } from './workflowsPage/WorkflowsPage'
 
-type Mode = 'board' | 'create' | 'edit' | 'archived' | 'inbox' | 'settings'
-
+/**
+ * The Desk, the Board and the Workflows page, by the address, and what opens over them without one.
+ * It stays mounted while you go between them, and holds what they share: the header and its light,
+ * and the Project shown.
+ */
 export default function App() {
   const projects = useProjects()
-  // A Run page's header may ask for a Project's Track picks, which are in its edit form.
-  const picksTarget = useProjectTrackPicksTarget()
-  const [lastId, setLastId] = useState<number | null>(() => picksTarget ?? readLastProjectId())
-  const [mode, setMode] = useState<Mode>(picksTarget === null ? 'board' : 'edit')
-  useEffect(closeProjectTrackPicks, [])
+  const [lastId, setLastId] = useState<number | null>(readLastProjectId)
+  const narrow = useNarrowScreen()
+  const panes = usePanes()
+  const path = useCurrentPath()
+  // What is open over the page at `path`, which a change of address always closes.
+  const [opened, setOpened] = useState<{ screen: Screen; path: string } | null>(null)
+  if (opened && opened.path !== path) setOpened(null)
   // The Task the next Board mounted is to open with.
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
   // The Board, while it is on screen.
   const board = useRef<BoardHandle>(null)
   // Per Project, until cleared or the page is reloaded.
   const [labelFilters, setLabelFilters] = useState<Record<number, string[]>>({})
-  const narrow = useNarrowScreen()
-  const touch = useTouchInput()
-  const panes = usePanes()
-  const deskCount = deskNavCount(useDesk().data?.needs_you)
-  const boardPage = useIsBoardPage()
 
   const list = projects.data ?? []
   // Fall back to the first Project when the remembered one is gone (or never set).
   const current = pickProject(list, lastId)
+  const firstRun = projects.data !== undefined && list.length === 0
+
+  // With no Project left there is none to add to or edit: the page offers to create the first.
+  const needsProject = opened?.screen === 'newProject' || opened?.screen === 'editProject'
+  const screen = opened && !(firstRun && needsProject) ? opened.screen : null
+  const place = openPlace(path, screen, panes)
 
   useEffect(() => {
     if (current) rememberProject(current.id)
   }, [current])
+
+  // A Run page's header may ask for a Project's Track picks, which are in its edit form.
+  const picksTarget = useProjectTrackPicksTarget()
+  const [picksTaken, setPicksTaken] = useState<number | null>(null)
+  if (picksTarget !== picksTaken) {
+    setPicksTaken(picksTarget)
+    if (picksTarget !== null) {
+      setLastId(picksTarget)
+      setOpened({ screen: 'editProject', path: BOARD_PATH })
+    }
+  }
+  useEffect(closeProjectTrackPicks, [picksTarget])
 
   const [capturing, setCapturing] = useState(false)
 
@@ -87,27 +101,47 @@ export default function App() {
 
   // `f` enters the Focus view from the board, except while typing in an input. Not from the
   // other screens here, whose drafts it would throw away.
-  useShortcut('f', () => navigate(FOCUS_PATH), mode === 'board' && boardPage && !capturing)
+  useShortcut('f', () => navigate(FOCUS_PATH), place === 'board' && !capturing)
 
-  /** Go to the Desk or the Board, from whichever screen is open. */
-  function go(path: string) {
-    if (path === BOARD_PATH) board.current?.closePage()
-    setMode('board')
-    navigate(path)
+  const closeScreen = () => setOpened(null)
+
+  /** Go to the Desk, the Board or the Workflows page, from whichever screen is open. */
+  function go(to: string) {
+    if (to === BOARD_PATH) board.current?.closePage()
+    if (navigate(to)) closeScreen()
   }
 
-  /** Show another of the screens here, which takes the Board and what it holds off the page. */
-  function show(other: Mode) {
-    if (mayLeave()) setMode(other)
+  /**
+   * Leave what is on screen for something else at the address `to`. Returns whether to go on: you
+   * are asked once about unsaved changes, and not again where the address has already changed.
+   */
+  function leaveFor(to: string): boolean {
+    if (window.location.pathname !== to) return navigate(to)
+    return path !== to || mayLeave()
+  }
+
+  /**
+   * Show one of the screens with no address, which takes the Board and what it holds off the page.
+   * Over the Workflows page it opens at the Board's address, so that back returns to Workflows.
+   */
+  function show(other: Screen) {
+    const at = place === 'workflows' ? BOARD_PATH : path
+    if (leaveFor(at)) setOpened({ screen: other, path: at })
+  }
+
+  function open(to: Place) {
+    if (to === 'desk') go(DESK_PATH)
+    else if (to === 'board') go(BOARD_PATH)
+    else if (to === 'workflows') go(WORKFLOWS_PATH)
+    else show(to)
   }
 
   /** Go to a Project's Board, unless you choose to stay. Returns whether it went. */
   function select(id: number): boolean {
-    if (!mayLeave()) return false
+    if (!leaveFor(BOARD_PATH)) return false
     setLastId(id)
-    setMode('board')
+    closeScreen()
     setOpenTaskId(null)
-    navigate(BOARD_PATH)
     return true
   }
 
@@ -124,203 +158,118 @@ export default function App() {
     [],
   )
 
-  if (projects.isPending) return <main style={{ padding: '2rem' }}>Loading…</main>
+  let body: ReactNode
+  if (projects.isPending) body = 'Loading…'
   // A failed refetch, as while cdeck restarts, keeps what was last loaded, and any open drafts.
-  if (!projects.data) {
-    return (
-      <main style={{ padding: '2rem' }}>
-        <p role="alert">Backend unreachable.</p>
-      </main>
+  else if (!projects.data) body = <p role="alert">Backend unreachable.</p>
+  // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
+  else if (screen === 'inbox') body = <Inbox projects={list} />
+  // Global skills need no Project, so it is reachable on first run too.
+  else if (screen === 'settings') body = <Settings projects={list} onClose={closeScreen} />
+  else if (screen === 'archivedProjects') body = <ArchivedProjects onClose={closeScreen} />
+  else if (firstRun) {
+    body = (
+      <CreateProject
+        heading="Create your first Project"
+        onDone={(p) => select(p.id)}
+        onCancel={undefined}
+      />
+    )
+  } else if (screen === 'newProject') {
+    body = (
+      <CreateProject
+        heading="New Project"
+        onDone={(p) => select(p.id)}
+        onCancel={closeScreen}
+      />
+    )
+  } else if (screen === 'editProject' && current) {
+    body = <EditProject key={current.id} project={current} onDone={closeScreen} />
+  } else if (place !== 'board') {
+    body =
+      panes === 1 ? (
+        <Desk projects={list} />
+      ) : (
+        <div className="desk-panes" data-panes={panes}>
+          <div className="desk-pane">
+            <Desk projects={list} />
+          </div>
+          <div className="run-pane">
+            <RunPane />
+          </div>
+          {panes === 3 && <EvidencePane />}
+        </div>
+      )
+  } else if (current) {
+    body = (
+      <>
+        <div className="board-head">
+          <h1>
+            {current.name} <IdeaBadge projectId={current.id} onOpen={() => show('inbox')} />
+          </h1>
+          <div className="board-actions">
+            <LabelFilter
+              projectId={current.id}
+              chosen={labelFilters[current.id] ?? []}
+              onChange={(chosen) => setLabelFilters((all) => ({ ...all, [current.id]: chosen }))}
+            />
+            {current.github_repo && <SyncNow key={`sync-${current.id}`} projectId={current.id} />}
+            <ArchiveButton key={`archive-${current.id}`} project={current} />
+          </div>
+        </div>
+        <Board
+          key={current.id}
+          ref={board}
+          projectId={current.id}
+          initialOpenTaskId={openTaskId}
+          onInitialOpened={() => setOpenTaskId(null)}
+          onOpenInProject={openTaskIn}
+          labelFilter={labelFilters[current.id] ?? []}
+          onClearLabelFilter={() => setLabelFilters((all) => ({ ...all, [current.id]: [] }))}
+        />
+      </>
     )
   }
 
-  const firstRun = list.length === 0
-
-  const projectSwitcher = !firstRun && current && (
-    <select
-      className="project-switcher"
-      aria-label="Project"
-      value={current.id}
-      onChange={(e) => select(Number(e.target.value))}
-      // However long the name, it is cut short: in the phone layout to the room the other controls
-      // leave, in the wide one to the width of the header.
-      style={{
-        ...projectColourStyle(current),
-        textOverflow: 'ellipsis',
-        ...(narrow ? { flex: '1 1 0', minWidth: 0 } : { maxWidth: '100%' }),
-      }}
-    >
-      {list.map((p) => (
-        <option key={p.id} value={p.id}>
-          {p.name}
-        </option>
-      ))}
-    </select>
-  )
-
-  const controlElements: Record<HeaderControl, ReactNode> = {
-    desk: (
-      <button
-        aria-current={!boardPage && mode === 'board' ? 'page' : undefined}
-        aria-label={deskCount ? `Desk, ${deskCount.label}` : undefined}
-        onClick={() => go(DESK_PATH)}
-      >
-        Desk{deskCount && ` ${deskCount.text}`}
-      </button>
-    ),
-    board: (
-      <button
-        aria-current={boardPage && mode === 'board' ? 'page' : undefined}
-        onClick={() => go(BOARD_PATH)}
-      >
-        Board
-      </button>
-    ),
-    focusView: (
-      <button data-variant="primary" onClick={() => navigate(FOCUS_PATH)}>
-        Focus view
-      </button>
-    ),
-    inbox: <button onClick={() => show('inbox')}>Inbox</button>,
-    notifications: <NotificationsMenu />,
-    workflows: <button onClick={() => navigate(WORKFLOWS_PATH)}>Workflows</button>,
-    newProject: <button onClick={() => show('create')}>New project</button>,
-    editProject: <button onClick={() => show('edit')}>Edit project</button>,
-    archivedProjects: <button onClick={() => show('archived')}>Archived projects</button>,
-    settings: <button onClick={() => show('settings')}>Settings</button>,
-  }
-  const captureButton = (
-    <button onClick={() => setCapturing(true)} style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
-      Capture idea
-    </button>
-  )
-  const render = (controls: HeaderControl[]) =>
-    controls.map((control) => <Fragment key={control}>{controlElements[control]}</Fragment>)
-  const { direct, rare } = headerControls(!firstRun, narrow)
+  const onWorkflows = place === 'workflows'
 
   return (
     <>
-      <header
-        className="app-header"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          flexWrap: narrow ? undefined : 'wrap',
-          gap: narrow ? '0.5rem' : '1rem',
-          padding: narrow ? '0.5rem 0.75rem' : '0.75rem 2rem',
-        }}
-      >
-        {narrow ? (
-          <>
-            {projectSwitcher || <strong style={{ marginRight: 'auto' }}>cdeck</strong>}
-            {captureButton}
-            <SessionsMenu />
-            <HeaderMenu key="menu" label="Menu">{render([...direct, ...rare])}</HeaderMenu>
-          </>
-        ) : (
-          <>
-            <strong className="brand">cdeck</strong>
-            {projectSwitcher}
-            {hasCaptureButton(narrow, touch) && captureButton}
-            {render(direct)}
-            <HeaderMenu key="more" label="More">{render(rare)}</HeaderMenu>
-            <SessionsMenu />
-          </>
-        )}
-      </header>
-      {capturing && (
+      {/* The phone layout's Workflows page has a header of its own. */}
+      {!(narrow && onWorkflows) && (
+        <AppHeader
+          place={place}
+          hasProjects={list.length > 0}
+          switcher={
+            !onWorkflows &&
+            current && <ProjectSwitcher projects={list} current={current} onSelect={select} />
+          }
+          onOpen={open}
+          onFocusView={() => navigate(FOCUS_PATH)}
+          onCapture={() => setCapturing(true)}
+        />
+      )}
+      {capturing && projects.data && (
         <QuickCapture
           projects={list}
           defaultProjectId={current?.id ?? null}
           onClose={() => setCapturing(false)}
         />
       )}
-      <main
-        // In the phone layout long names and messages wrap rather than widen the page.
-        style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}
-        className={narrow ? 'has-bottom-tabs' : undefined}
-      >
-        <BackupBanner />
-        {mode === 'inbox' ? (
-          // Ideas work with no Projects at all, so the Inbox is reachable on first run too.
-          <Inbox projects={list} />
-        ) : mode === 'settings' ? (
-          // Global skills need no Project, so it is reachable on first run too.
-          <Settings projects={list} onClose={() => setMode('board')} />
-        ) : mode === 'archived' ? (
-          <ArchivedProjects onClose={() => setMode('board')} />
-
-        ) : firstRun ? (
-          <CreateProject
-            heading="Create your first Project"
-            onDone={(p) => select(p.id)}
-            onCancel={undefined}
-          />
-        ) : mode === 'create' ? (
-          <CreateProject
-            heading="New Project"
-            onDone={(p) => select(p.id)}
-            onCancel={() => setMode('board')}
-          />
-        ) : mode === 'board' && !boardPage ? (
-          panes === 1 ? (
-            <Desk projects={list} />
-          ) : (
-            <div className="desk-panes" data-panes={panes}>
-              <div className="desk-pane">
-                <Desk projects={list} />
-              </div>
-              <div className="run-pane">
-                <RunPane />
-              </div>
-              {panes === 3 && <EvidencePane />}
-            </div>
-          )
-        ) : mode === 'edit' && current ? (
-          <EditProject
-            key={current.id}
-            project={current}
-            onDone={() => setMode('board')}
-          />
-        ) : (
-          current && (
-            <>
-              <div className="board-head">
-                <h1>
-                  {current.name}{' '}
-                  <IdeaBadge projectId={current.id} onOpen={() => show('inbox')} />
-                </h1>
-                <div className="board-actions">
-                  <LabelFilter
-                    projectId={current.id}
-                    chosen={labelFilters[current.id] ?? []}
-                    onChange={(chosen) =>
-                      setLabelFilters((all) => ({ ...all, [current.id]: chosen }))
-                    }
-                  />
-                  {current.github_repo && (
-                    <SyncNow key={`sync-${current.id}`} projectId={current.id} />
-                  )}
-                  <ArchiveButton key={`archive-${current.id}`} project={current} />
-                </div>
-              </div>
-              <Board
-                key={current.id}
-                ref={board}
-                projectId={current.id}
-                initialOpenTaskId={openTaskId}
-                onInitialOpened={() => setOpenTaskId(null)}
-                onOpenInProject={openTaskIn}
-                labelFilter={labelFilters[current.id] ?? []}
-                onClearLabelFilter={() =>
-                  setLabelFilters((all) => ({ ...all, [current.id]: [] }))
-                }
-              />
-            </>
-          )
-        )}
-      </main>
-      <BottomTabs onSelect={go} />
+      {onWorkflows ? (
+        // In the same place in both layouts, so that a resize keeps an unsaved Workflow.
+        <WorkflowsPage projects={projects} current={current} onSelectProject={setLastId} />
+      ) : (
+        <main
+          // In the phone layout long names and messages wrap rather than widen the page.
+          style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}
+          className={narrow ? 'has-bottom-tabs' : undefined}
+        >
+          <BackupBanner />
+          {body}
+        </main>
+      )}
+      <BottomTabs place={place} onSelect={go} />
     </>
   )
 }

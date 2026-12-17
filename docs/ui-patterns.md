@@ -34,7 +34,8 @@ The phone comes first: design the 390px layout, then give the wide one more room
 
 | | Phone layout | Wider |
 | --- | --- | --- |
-| Main navigation | Bottom tabs, and **Menu** for the rest | Header buttons, and **More** for the rare ones |
+| Main navigation | Bottom tabs, an icon over a word, and **Menu** for the rest | One group in the header, an icon and a word each, and **More** for the rare ones. Notifications, Sessions and **More** are icons alone |
+| The page open | Its tab is lit, or **Menu** and its row | Its button is lit, or **More** and its row |
 | Task panel | Full screen | Over the Board's edge up to 900px, and above that in the Board's place |
 | Run | Full screen | Beside the list it came from |
 | The editor's side panel | A sheet from the bottom | Down the right side |
@@ -109,7 +110,7 @@ WCAG 2.2 AA.
 
 - Use real elements: `button`, `a`, `label`, `details`, `select`. A row you press is a `button`.
 - An icon alone has a name (`IconButton` requires one), and an icon beside words is hidden from assistive technology.
-- Mark what is current with `aria-current`, a toggle with `aria-pressed`, a tab with `aria-selected`, and style it from that attribute, so that the two can't differ.
+- Mark what is current with `aria-current`, a toggle with `aria-pressed`, a tab with `aria-selected`, and style it from that attribute, so that the two can't differ. In the main navigation exactly one place is current: a menu's button has `aria-current="true"` and says which page is open, and its row has `page`. `navPlace.ts` decides which.
 - Use `role="alert"` for a failure and `role="status"` for other news.
 - Colour is never the only sign of a state, and motion never the only sign of activity.
 
@@ -134,7 +135,7 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 
 **On the phone, at 390px:**
 
-- The header's buttons are 27px tall, as are **Labels** and **Archive project** on the Board.
+- **Labels** and **Archive project** on the Board are 27px tall.
 - A Run page's **Cancel Run** and **Close** are 40px tall. The icons in the bars over a Terminal are too, and a Card's icons are 34px wide, both on purpose, to save room.
 
 **Contrast:**
@@ -143,7 +144,6 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 
 **Behaviour:**
 
-- In the wide header **Focus view** is always the primary button, and the page you are on isn't marked, though its button has `aria-current`.
 - Dialogs don't close on Escape, apart from quick capture, the focus can leave them for the page behind, and it isn't given back to what opened them when they close.
 - Some places say "Reading…" for loading.
 
