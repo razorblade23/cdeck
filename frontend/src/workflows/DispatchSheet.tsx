@@ -3,7 +3,6 @@ import { useDialogProps } from "../dialogProps";
 import { DispatchModelPicker } from "../tasks/ModelPicker";
 import { noteByWhom } from "../tasks/timeline";
 import type { DispatchModel } from "../tasks/modelChoices";
-import { blockerNames } from "../tasks/blockers";
 import { openRun, useBackToClose } from "../navigation";
 import { useDispatch, useSheet, useTrackRun, type ApprovedTaskText } from "./api";
 import {
@@ -11,7 +10,7 @@ import {
   useDispatchSheetTarget,
   type SheetTarget,
 } from "./overlays";
-import { outlineRows } from "./runView";
+import { heldNote, outlineRows } from "./runView";
 
 /** The sheet that picking a Workflow opens, if one is open. */
 export function DispatchSheetHost() {
@@ -110,11 +109,9 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
                 ))}
               </ol>
             </section>
-            {sheet.data.held_by.length > 0 && (
+            {heldNote(sheet.data.held_by) && (
               <p role="note" className="muted">
-                Its Task is Blocked. The Run waits in the Queue, with nothing
-                begun, for {blockerNames(sheet.data.held_by)}, and starts by
-                itself once every blocker is in Done.
+                {heldNote(sheet.data.held_by)}
               </p>
             )}
             <ApprovedText approved={sheet.data.approved} />

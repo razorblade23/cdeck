@@ -988,3 +988,27 @@ def test_the_run_children_migration_adds_and_drops_the_projects_last_choice(
     columns = {c["name"] for c in inspect(engine).get_columns("project")}
     assert "run_children_workflow" not in columns
     engine.dispose()
+
+
+def test_the_merge_record_migration_counts_every_task_in_done_as_put_there_by_you(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0063")
+    with engine.begin() as conn:
+        _insert(conn, "project", id=1, name="p", working_dir="/x")
+        _insert(conn, "task", id=1, project_id=1, title="done", column="done")
+        _insert(conn, "task", id=2, project_id=1, title="later", column="later")
+
+    _migrate(engine, "0064")
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("select id, done_by_user, branch_in_default from task order by id")
+        ).all()
+    assert [tuple(r) for r in rows] == [(1, 1, 0), (2, 0, 0)]
+    assert {"merged_pull_request_at", "merge_commit"} <= set(_columns(engine, "task"))
+
+    _migrate(engine, "0063", down=True)
+    assert not {"done_by_user", "branch_in_default", "merge_commit"} & set(_columns(engine, "task"))
+    engine.dispose()

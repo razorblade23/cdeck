@@ -29,10 +29,23 @@ export type HeldTask = { id: number; title: string; state: 'open' | 'unmerged' }
 const heldNames = (held: readonly HeldTask[]) => blockerNames(held)
 
 /** `T-4`, or `T-4 and 2 more`: the Card's and Desk's short way to say which Tasks hold a Run. */
-const heldShort = (held: readonly HeldTask[]) =>
-  held.length === 1
-    ? taskNumber(held[0].id)
-    : `${taskNumber(held[0].id)} and ${held.length - 1} more`
+const heldShort = (held: readonly HeldTask[]) => {
+  const names =
+    held.length === 1
+      ? taskNumber(held[0].id)
+      : `${taskNumber(held[0].id)} and ${held.length - 1} more`
+  return held.every((h) => h.state === 'unmerged') ? `${names} to be merged` : names
+}
+
+/** What the Dispatch sheet says where its Task's blockers would hold the Run; null if none. */
+export function heldNote(held: readonly HeldTask[]): string | null {
+  if (held.length === 0) return null
+  const names = blockerNames(held)
+  if (held.every((h) => h.state === 'unmerged')) {
+    return `Blocked by ${names}, which is in Done but whose branch is not merged. The Run will wait, with nothing begun, until it is merged.`
+  }
+  return `Blocked by ${names}. The Run will wait, with nothing begun, until it is Done and merged.`
+}
 
 type SummarySource = {
   run_id: number
@@ -126,7 +139,12 @@ export function queuedReason(
     case 'task_blocked': {
       const held = run.held_by ?? []
       const names = held.length > 0 ? `: ${heldNames(held)}` : ''
-      return `Queued: the Task is Blocked and nothing has begun. The Run starts, in its turn, once every blocker is in Done${names}.`
+      const unmerged = held.filter((h) => h.state === 'unmerged')
+      const merge =
+        unmerged.length > 0
+          ? ` ${blockerNames(unmerged)} ${unmerged.length === 1 ? 'is' : 'are'} in Done, but ${unmerged.length === 1 ? 'its' : 'their'} branch is not merged yet.`
+          : ''
+      return `Queued: the Task is Blocked and nothing has begun. The Run starts, in its turn, once every blocker is in Done and merged${names}.${merge}`
     }
     case 'plan_limit': {
       const reset = run.queued_reset ? ` The limit resets at ${formatTime(run.queued_reset)}.` : ''

@@ -105,6 +105,8 @@ def finish_for_merge(session: Session, task: Task, merged: MergedPullRequest) ->
     says the Pull request was merged, and only you may move it.
     """
     task.merged_pull_request_url = merged.url
+    task.merged_pull_request_at = merged.merged_at
+    task.merge_commit = merged.merge_commit
     session.add(task)
     if task.column == "done" or parent_rules.has_open_below(session, task):
         return
