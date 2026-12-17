@@ -660,7 +660,9 @@ def test_an_unfinished_run_is_named_before_the_stopping_step_and_a_pull_request_
 
     url = github.open_pull_request_on(REPO, git.branch_of(worktree))
     found = state(client, task["id"])
-    assert (found["url"], found["disabled_reason"]) == (url, None)
+    assert found["url"] == url
+    # The Merge button stays beside the link, so it still says why it is disabled (ADR-0042).
+    assert "unfinished Run" in found["disabled_reason"]
     stopping.stop()
 
 

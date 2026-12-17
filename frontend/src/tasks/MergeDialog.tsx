@@ -67,6 +67,8 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
       {...dialogProps}
       className={['merge-dialog', dialogProps.className].filter(Boolean).join(' ')}
       onKeyDown={(e) => {
+        // Kept from the page behind it: on the Desk, Escape closes the Run and Ctrl+Enter sends.
+        e.stopPropagation()
         if (e.key === 'Escape' && !busy) onClose()
         if (e.key === 'Tab') keepFocusIn(e, e.currentTarget)
       }}
