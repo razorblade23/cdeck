@@ -156,8 +156,10 @@ export function useRefetchBoards() {
 }
 
 /** A Task by its id; with null, nothing is asked: for one the board does not list, such as an old Done. */
-export function useTask(taskId: number | null) {
+export function useTask(taskId: number | null, placeholder?: Task) {
   return useQuery({
+    // What stands in while it is read, if it is this Task's own: not another Task's.
+    placeholderData: placeholder && placeholder.id === taskId ? placeholder : undefined,
     // Under the boards' key, so that whatever refetches the boards refetches this Task too.
     queryKey: [...allBoards, 'task', taskId],
     queryFn: taskId === null ? skipToken : () => apiGet<Task>(`/tasks/${taskId}`),

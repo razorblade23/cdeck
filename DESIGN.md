@@ -1,0 +1,339 @@
+---
+name: cdeck
+description: A personal kanban board with a coding Agent behind each Task, dark and quiet until something needs you.
+colors:
+  bg: "#0e1020"
+  field-bg: "#0b0d1a"
+  panel-bg: "#161930"
+  popover-bg: "#191c34"
+  raised-bg: "#1f2340"
+  button-bg: "#232743"
+  line: "#2c3055"
+  raised-border: "#30355c"
+  button-border: "#373c63"
+  raised-hover-border: "#555c94"
+  text: "#e8e9f6"
+  muted: "#a7a9c4"
+  link: "#8fb8ff"
+  accent: "#8b5cf6"
+  primary-bg: "#8452f0"
+  label-text: "#cdbbff"
+  primary-text: "#ffffff"
+  danger: "#fb7185"
+  warning: "#fbbf24"
+  state-needs-input: "#fbbf24"
+  state-needs-input-text: "#1a1000"
+  state-working: "#60a5fa"
+  state-ready: "#34d399"
+typography:
+  headline:
+    fontFamily: "system-ui, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "1.75rem"
+    fontWeight: 700
+    lineHeight: 1.2
+  title:
+    fontFamily: "system-ui, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "1.05rem"
+    fontWeight: 600
+    lineHeight: 1.3
+  item:
+    fontFamily: "system-ui, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "0.95rem"
+    fontWeight: 600
+    lineHeight: 1.3
+  body:
+    fontFamily: "system-ui, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.5
+  secondary:
+    fontFamily: "system-ui, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
+    lineHeight: 1.45
+  meta:
+    fontFamily: "system-ui, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "0.8125rem"
+    fontWeight: 400
+    lineHeight: 1.4
+  chip:
+    fontFamily: "system-ui, 'Segoe UI', Roboto, sans-serif"
+    fontSize: "0.75rem"
+    fontWeight: 600
+    lineHeight: "1.35rem"
+  code:
+    fontFamily: "ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace"
+    fontSize: "0.875em"
+rounded:
+  control: "8px"
+  raised: "10px"
+  panel: "14px"
+  pill: "999px"
+spacing:
+  xs: "0.25rem"
+  sm: "0.5rem"
+  md: "0.75rem"
+  lg: "1rem"
+  section: "1.75rem"
+  page: "2rem"
+components:
+  button:
+    backgroundColor: "{colors.button-bg}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.control}"
+    padding: "0.3rem 0.65rem"
+  button-primary:
+    backgroundColor: "{colors.primary-bg}"
+    textColor: "{colors.primary-text}"
+    rounded: "{rounded.control}"
+    padding: "0.3rem 0.65rem"
+  button-danger:
+    textColor: "{colors.danger}"
+    rounded: "{rounded.control}"
+    padding: "0.3rem 0.65rem"
+  icon-button:
+    textColor: "{colors.muted}"
+    rounded: "{rounded.control}"
+    height: "1.875rem"
+    padding: "0 0.4rem"
+  field:
+    backgroundColor: "{colors.field-bg}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.control}"
+    padding: "0.35rem 0.6rem"
+  panel:
+    backgroundColor: "{colors.panel-bg}"
+    rounded: "{rounded.panel}"
+    padding: "1.125rem 1.25rem 1.25rem"
+  card:
+    backgroundColor: "{colors.raised-bg}"
+    rounded: "{rounded.raised}"
+    padding: "0.5rem"
+  desk-row:
+    backgroundColor: "{colors.raised-bg}"
+    rounded: "{rounded.raised}"
+    padding: "0.55rem 0.75rem"
+  count:
+    backgroundColor: "{colors.raised-bg}"
+    textColor: "{colors.muted}"
+    typography: "{typography.chip}"
+    rounded: "{rounded.pill}"
+    padding: "0 0.45rem"
+  session-needs-input:
+    backgroundColor: "{colors.state-needs-input}"
+    textColor: "{colors.state-needs-input-text}"
+    rounded: "{rounded.control}"
+    padding: "0.1em 0.5em"
+---
+
+# Design System: cdeck
+
+How cdeck looks. [`docs/ui-patterns.md`](docs/ui-patterns.md) says how it behaves: where a feature belongs, phone and desktop, dialogs, wording, and the known gaps between these rules and the app today.
+
+The tokens above are named after the CSS custom properties in `frontend/src/index.css` (`bg` is `--bg`), which is the source: change a value there first, then here. `primary-bg` is the exception in kind: `--primary-bg` is a gradient, and the token holds its first end.
+
+## Overview
+
+**Creative North Star: "The Night Watch"**
+
+One person keeps watch over several Projects from a dark, quiet room. Nearly everything is violet-black and still. When an Agent stops and waits, its light comes on in amber, and it is the first thing you see. The design succeeds when a glance at a phone answers one question: does anything need me?
+
+So colour is a signal, not decoration. A state has one colour wherever it shows, and surfaces are told apart by small steps of tone rather than by hue. Density is welcome, since you watch many things at once, but each item keeps the same order: what it is, then its state, then the details. The theme is called Midnight Violet in the code, and it is dark only.
+
+**Key Characteristics:**
+
+- Dark only, on violet-tinted neutrals, with one soft violet glow at the top of the page.
+- Amber means it waits on you. Nothing else looks as urgent.
+- Surfaces step up in tone: page, panel, raised item.
+- The system's own font, compact sizes, weight instead of size for hierarchy.
+- Motion is small and rare, and says something is going on.
+
+## Colors
+
+A violet-black ground, one violet accent, and four state colours that are never used for anything else.
+
+### Primary
+
+- **Signal Violet** (`accent`): what you can act on or have selected: the primary button, the focus ring, the selected item, a hovered control's edge. The primary button is a gradient (`linear-gradient(135deg, #8452f0, #5b5eea)`), a little darker than the accent so that white text reads on it at 4.5:1 or more.
+- **Pale Violet** (`label-text`): text on a violet tint, as in Labels, Step types, the Needs you count and panel icons. Its ground is the accent at 20% (`--label-bg`).
+
+### State
+
+- **Lamp Amber** (`warning`, `state-needs-input`): it waits on you, or is past a limit you set. At a Gate, Has questions, Needs input, over the WIP target, a read-only Terminal, unsaved changes.
+- **Alarm Rose** (`danger`): it failed, is Blocked, or the action removes or stops something.
+- **Working Blue** (`state-working`): an Agent is at work. Running, At a Join, Working.
+- **Ready Green** (`state-ready`): it finished well. Ready, Completed, Succeeded, usable.
+
+Queued has no colour: it is muted, as nothing is happening and nothing is wrong.
+
+### Neutral
+
+- **Midnight** (`bg`): the page, under the glow `radial-gradient(90rem 40rem at 20% -10%, #2a1f5c 0%, var(--bg) 60%)`.
+- **Well** (`field-bg`): darker than everything, for what is typed into or read as output: fields, code, logs.
+- **Panel** (`panel-bg`), **Popover** (`popover-bg`), **Raised** (`raised-bg`), **Button** (`button-bg`): each a step lighter. See Elevation & Depth.
+- **Line** (`line`), **Raised Edge** (`raised-border`), **Control Edge** (`button-border`): borders of panels and dividers, of raised items, and of controls.
+- **Moonlight** (`text`) and **Haze** (`muted`): main and secondary text. Both pass AA on every surface above (`muted` is 5.8:1 at worst, on a selected item).
+
+### Project colours
+
+Each Project has a colour (`--project-colour`), one of six presets or your own: Cyan `#67e8f9`, Copper `#c2855a`, Lavender `#c4b5fd`, Lime `#bef264`, Fuchsia `#e879f9`, Sand `#f5d9b0`. It marks whose an item is: a 4px stripe on a Card, a dot before the Project's name, the border of the Project switcher. `frontend/src/projects/colour.ts` holds the presets and warns when a colour is hard to read or close to a state's.
+
+### Named Rules
+
+**The One Meaning Rule.** A state colour means its state everywhere and nothing else. Green only ever means it finished well. If a new thing needs a colour and is none of the four states, it gets none.
+
+**The Colour Is Never Alone Rule.** A state is always written in words beside its colour, or, where only an icon fits, named in its tooltip and to assistive technology.
+
+**The Mixed Tint Rule.** A tint is mixed from its token with `color-mix()`, never a new hex: about 10% for a notice's ground, 20% for a Label, 22% for a selection, 45% for the edge of an item that needs you.
+
+## Typography
+
+**Body Font:** `system-ui` (with `'Segoe UI', Roboto, sans-serif`)
+**Mono Font:** `ui-monospace` (with the system's monospace fonts)
+
+**Character:** The device's own font at every size. It loads at once over a tailnet and reads as part of the phone it is installed on.
+
+### Hierarchy
+
+- **Headline** (700, 1.75rem, 1.2): a page's one `h1`, as Desk or a Project's name. 1.5rem on a form page in the phone layout.
+- **Title** (600, 1.05rem, 1.3): a section or panel heading. A Column's is 1rem; a Task panel's headings are 0.95rem.
+- **Item** (600, 0.95rem, 1.3): the Task's title on a Card, a Desk item or a Run. 1rem in the phone layout.
+- **Body** (400, 1rem, 1.5): rendered markdown and running text, at most 65ch in a panel's description.
+- **Secondary** (400, 0.875rem, 1.45): descriptions, notices, empty states. Often muted.
+- **Meta** (400, 0.8125rem, 1.4): the line under an item's title, hints, ages. 0.875rem on the Desk in the phone layout. The state in it is 600.
+- **Chip** (600, 0.75rem, 1.35rem): counts, Step types and statuses, in a pill. The smallest text; only the "optional" tag on a form field is smaller.
+- **Code** (0.875em, mono): paths, addresses, model names, commands, YAML.
+
+### Named Rules
+
+**The Weight First Rule.** Set one thing above another by weight (600 against 400) and by `text` against `muted` before reaching for a larger size.
+
+**The Steady Figures Rule.** Counts, ages, percentages and Task numbers use `font-variant-numeric: tabular-nums`, so that they don't jump as they change.
+
+**The Sixteen Pixel Rule.** In the phone layout, text is typed into fields of at least 1rem. Below that the phone zooms in on the field.
+
+## Layout
+
+Width alone decides the layout, never the device or its input. The breakpoints live in `frontend/src/panes.ts`:
+
+| Width | Layout |
+| --- | --- |
+| up to 600px | **Phone layout**: one pane, bottom tabs, the Task panel full screen. |
+| 601 to 900px | Two panes. The Task panel (22rem) lies over the board's right edge. |
+| 901 to 1199px | Two panes. The Task panel sits beside the Columns. |
+| 1200px and up | Three panes on the Desk: Desk, Run, Evidence. |
+
+- **Page padding:** 2rem, and 0.75rem in the phone layout.
+- **Rhythm:** 0.5rem between items of a list and between controls, 0.75rem to 1rem between the parts of a panel and between panels, 1.75rem between sections. Inside a group, 0.2rem to 0.375rem.
+- **Widths:** a form page is at most 42rem (Settings 52rem), a Run's page 48rem, a side panel 26rem. The Board and the Desk use the whole width.
+- **Grids** fit their columns themselves: `repeat(auto-fit, minmax(min(100%, 20rem), 1fr))`. Prefer this to another breakpoint.
+- **Scrolling:** a page scrolls down only. Wide content (code, tables, diagrams) scrolls inside itself. A scrolling pane sets `overscroll-behavior: contain`.
+- **Long words:** titles, names and paths come from you and from Agents, so let them wrap (`overflow-wrap: anywhere`, `min-width: 0` on grid and flex children) or cut them to one line with an ellipsis. They never widen the page.
+
+## Elevation & Depth
+
+Depth is tone first. Each surface is a step lighter than the one it lies on and has a 1px border; shadows are faint on items and deep only on what floats over the page.
+
+| Level | Ground | Border | Shadow | Used for |
+| --- | --- | --- | --- | --- |
+| Well | `field-bg` | `button-border` | none | Fields, code, logs |
+| Page | `bg` and its glow | none | none | Every page |
+| Panel | `panel-bg` | `line` | none | Columns, panels, panes, the Task panel |
+| Raised | `raised-bg` | `raised-border` | `0 2px 8px #0005` | Cards, Desk items, rows, Runs |
+| Popover | `popover-bg` | `button-border` | `0 16px 48px #000a` | Menus, dialogs, quick capture |
+
+A tooltip is a popover with a smaller shadow (`0 4px 14px #0008`). What lies over what is fixed in `frontend/src/layers.ts`: add a layer there, never a `z-index` by guess.
+
+### Named Rules
+
+**The One Step Rule.** Put a surface on the next one down: a raised item on a panel or the page, never a raised item on a raised item. Inside a raised box, go back to the panel's tone.
+
+**The Edge Speaks Rule.** To mark an item, colour its border, not its ground: `raised-hover-border` hovered, `accent` open or selected (with the 22% tint), amber or rose at 45% when it needs you.
+
+## Shapes
+
+Corners follow the surface: 8px on controls (`--control-radius`), 10px on raised items, 14px on panels, popovers and dialogs (`--panel-radius`), and a full pill for Labels, counts, chips and switches. What sits inside is never rounder than what holds it. Borders are 1px; a 2px line is used for a Run's timeline and the top of a dock, and 4px only for a Project's stripe.
+
+Icons are drawn in `frontend/src/icons.tsx` as one set: a 24-unit grid, one 2-unit stroke with round ends, in the colour of the text beside them, 1.0625rem (1.25rem in the phone layout). Draw a new one there to the same rules; don't add an icon library or use emoji.
+
+## Components
+
+Solid and quiet: controls sit still until used, and answer at once. Base styles are in `:where()`, so a class always wins over them.
+
+### Buttons
+
+- **Default:** `button-bg` with a `button-border` edge. Hovered, the edge turns violet and the ground takes a 12% tint.
+- **Primary** (`data-variant="primary"`): the violet gradient, white 600 text. One in a view or group: the thing you most likely came to do.
+- **Danger** (`data-variant="danger"`): rose text and edge on no ground, so that it doesn't compete with the primary. Hovered, an 18% rose tint.
+- **Toggle** (`aria-pressed`): pressed, a 35% violet tint and a violet edge.
+- **Focus:** a 2px violet ring, 2px outside. A field on a form page has a soft 3px ring instead.
+- **Disabled:** 50% opacity. An icon button stays focusable (`aria-disabled`), so that its tooltip can say why.
+- **Pressed:** in the bars, form pages and the empty Focus view, a button shrinks to 97%.
+
+### Icon buttons
+
+`IconButton` shows an icon alone, muted and with no edge until hovered. It names itself in a tooltip on hover (after 400ms), on keyboard focus, or when held by touch (450ms), and a held press does nothing else. A dot in its corner says a choice other than the default stands. `chip-button` is the same control with a short text, as the Track has.
+
+### Chips
+
+- **Label:** pale violet on a 20% violet tint, no border.
+- **Count:** muted on the raised ground. Violet where it counts what needs you; amber when Now is over its target.
+- **Status:** coloured text and a 45% edge, no ground, as Usable on a Workflow.
+- **State markers** (Blocked, Claimed, `3/8 done`) are not pills, so that they aren't taken for Labels.
+
+### Cards and items
+
+- **Card:** a raised item with the Project's 4px stripe on the left. Title, then the Run's line, then one row of icons, then Labels. Its border turns violet while its panel is open.
+- **Desk item:** the whole item is one button. Title, then a line of Project, state and details parted by dots, then perhaps a status line with an icon.
+- **Row list:** settings framed as one raised list with a line between rows.
+
+### Inputs
+
+On the well's ground with a `button-border` edge, the label over the field in 600 and a muted hint under it. An error is rose text under the field (`role="alert"`). A switch is a checkbox with the class `switch`, for a setting that takes effect at once.
+
+### Navigation
+
+- **Header:** a translucent violet bar (`#131530cc`) with the wordmark in a violet to blue gradient, the Project switcher edged in the Project's colour, then buttons.
+- **Bottom tabs** (phone layout): Desk, Board, Workflows. The open one has a violet edge and 600 text.
+- **Tabs and segmented controls:** the open one has the 22% violet tint and a violet edge.
+
+### Form page parts
+
+`Page`, `PageHead`, `Panel` and `Callout` from `frontend/src/page.tsx`, with the classes `fields`, `field`, `row-list` and `setting-row`. Build any new form or settings page from these.
+
+### Session state (signature)
+
+Working and Running are blue text, Ready is green text, and **Needs input** alone is filled amber with dark text, so that stalled work catches the eye before anything else on a Card.
+
+### Run timeline (signature)
+
+Steps down a 2px line, each a dot in its state's colour: a ring if it was skipped or not reached, a soft halo while it runs. One vertical list at every width.
+
+### Dock (signature)
+
+What a Run needs of you is pinned under its timeline: a 2px amber or rose line on top, a 6% tint of the same colour, then the question and its Answers. It stays in reach however far the timeline scrolls.
+
+### Motion
+
+Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`) for 140 to 360ms and travels at most 8px. The only looping motion is a Desk item's small activity icon and a loading ring. Everything that moves has a `prefers-reduced-motion` version that stays still, or for the loading ring turns slowly. Hover styles sit in `@media (hover: hover)`, or they stick after a tap.
+
+## Do's and Don'ts
+
+### Do:
+
+- **Do** use the custom properties in `index.css`, and `color-mix()` for a tint of one.
+- **Do** keep amber for what waits on you or is past your limit, and write the state in words beside it.
+- **Do** use one primary button in a view or group.
+- **Do** start from `IconButton`, `Panel`, `Callout`, `desk-row` or `row-list` before making a new part.
+- **Do** keep text at 4.5:1 against its ground, and 3:1 for icons and focus rings.
+- **Do** put new styles in `index.css` as a class, beside the part they belong to.
+
+### Don't:
+
+- **Don't** use a state colour for decoration, a category or a brand touch.
+- **Don't** give a Project's colour to anything but a mark of that Project.
+- **Don't** fill an item with amber or rose. Only the Needs input state is, and its count on a Parent Task's Card; a Card's Run line and the dock are tinted.
+- **Don't** put a raised item inside a raised item.
+- **Don't** add a light theme, a web font, an icon library or a component library as part of a feature. Each is a decision of its own.
+- **Don't** use the glow, the wordmark's gradient or the primary gradient anywhere else.
+- **Don't** copy a [known gap](docs/ui-patterns.md#known-gaps) because the app has it.

@@ -8,6 +8,10 @@ The shell is zsh. Arrays are indexed from 1, not 0.
 
 `README.md` is for people: what cdeck is, how to run it and how to develop it. How it behaves and works belongs in the topic files under `docs/`, indexed by `docs/README.md`. A change in behaviour updates `docs/`; `README.md` changes only when features, setup or commands do.
 
+## User interface
+
+Before designing or changing anything in the interface, read `docs/ui-patterns.md` (where a feature belongs, phone and desktop, dialogs, wording, the feature checklist) and `DESIGN.md` (colours, type, components). A change to a rule or a shared component updates them in the same Pull request.
+
 ## Agent skills
 
 ### Issue tracker

@@ -80,6 +80,8 @@ export function Board(props: {
   const placement = usePanelPlacement()
   // The Column the phone layout shows below Now.
   const [tab, setTab] = useState<TabColumn>('next')
+  // Whether the last move was asked for with the Task panel's **Move**.
+  const [movedFromPanel, setMovedFromPanel] = useState(false)
   // What the board was read with, Child Tasks without a Card included while it is filtered.
   const listedTasks = board.data ? COLUMNS.flatMap((c) => board.data[c.name]) : []
   // The Cards, which is all there is without a filter: positions are those among them.
@@ -97,7 +99,11 @@ export function Board(props: {
   ])
   const listedTask = listedTasks.find((t) => t.id === openTaskId)
   // A Task the board does not list, such as an old one in Done, opened from the tree.
-  const unlisted = useTask(board.data && !listedTask ? openTaskId : null)
+  // The Task last listed stands in while it is read, so that moving it off the board from its own
+  // panel (a Child Task out of Now) does not close the panel and lose what is typed in it.
+  const [lastListed, setLastListed] = useState<CardTask>()
+  if (listedTask && listedTask !== lastListed) setLastListed(listedTask)
+  const unlisted = useTask(board.data && !listedTask ? openTaskId : null, lastListed)
   const openedTask = board.data
     ? (listedTask ?? (unlisted.data?.project_id === projectId ? unlisted.data : undefined))
     : undefined
@@ -155,8 +161,9 @@ export function Board(props: {
     if (task) moveTask(task, column, position)
   }
 
-  /** A move asked for here, by a drag or by **Move**. */
-  function moveTask(task: CardTask, column: ColumnName, position: number) {
+  /** A move asked for here, by a drag or by the panel's **Move** (`fromPanel`). */
+  function moveTask(task: CardTask, column: ColumnName, position: number, fromPanel = false) {
+    setMovedFromPanel(fromPanel)
     const vars = { taskId: task.id, column, position, stop_session: false }
     if (column === 'done' && task.column !== 'done' && task.has_session) {
       // Asked before the move is made, so that cancelling leaves the board alone.
@@ -180,6 +187,11 @@ export function Board(props: {
   function showPanel(taskId: number | null) {
     if (openTaskId !== null && openTaskId !== taskId) noteDrafts.set(openTaskId, undefined)
     setOpenTaskId(taskId)
+  }
+
+  const panelMoving: Moving = {
+    pending: move.isPending,
+    onMove: (task, column) => moveTask(task, column, BOTTOM, true),
   }
 
   const moving: Moving = {
@@ -210,11 +222,23 @@ export function Board(props: {
   }
 
   const belowNow = COLUMNS.filter((c): c is { name: TabColumn; label: string } => c.name !== 'now')
+  const moveFailed = move.isError && !isAsked(move.error)
+  // A refused **Move** of the panel shows in the panel, right under it, at every width, and only in
+  // the panel of the Task it was for. Where no panel is open it shows at the top.
+  const moveErrorInPanel =
+    moveFailed &&
+    openedTask !== undefined &&
+    (movedFromPanel ? move.variables?.taskId === openedTask.id : placement !== 'beside')
+  const moveErrorAtTop =
+    moveFailed && !moveErrorInPanel && !(movedFromPanel && openedTask !== undefined)
+  const moveError = moveFailed && (
+    <MoveError
+      message={move.error.message}
+      scrollTo={narrow || (moveErrorInPanel && movedFromPanel)}
+    />
+  )
   const alerts = (
     <>
-      {move.isError && !isAsked(move.error) && (
-        <MoveError message={move.error.message} scrollTo={narrow} />
-      )}
       {refusal && <SessionError {...refusal} />}
       {board.data.sessions_error && (
         <p role="alert" className="board-alert">
@@ -228,6 +252,7 @@ export function Board(props: {
 
   return (
     <>
+    {moveErrorAtTop && moveError}
     {!alertsInPanel && alerts}
     <DndContext
       sensors={sensors}
@@ -312,10 +337,15 @@ export function Board(props: {
             task={openedTask}
             onClose={() => showPanel(null)}
             opening={opening}
-            moving={moving}
+            moving={panelMoving}
             noteDrafts={noteDrafts}
             onOpenTask={showPanel}
-            alerts={alertsInPanel && alerts}
+            alerts={
+              <>
+                {moveErrorInPanel && moveError}
+                {alertsInPanel && alerts}
+              </>
+            }
           />
         )}
       </div>

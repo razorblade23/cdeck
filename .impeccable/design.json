@@ -1,0 +1,581 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-17T12:34:58Z",
+  "title": "Design System: cdeck",
+  "extensions": {
+    "colorMeta": {
+      "bg": {
+        "role": "neutral",
+        "displayName": "Midnight",
+        "canonical": "#0e1020",
+        "tonalRamp": [
+          "oklch(15% 0.018 277.1)",
+          "oklch(28% 0.026 277.1)",
+          "oklch(40% 0.033 277.1)",
+          "oklch(52% 0.033 277.1)",
+          "oklch(64% 0.033 277.1)",
+          "oklch(75% 0.028 277.1)",
+          "oklch(86% 0.016 277.1)",
+          "oklch(95% 0.008 277.1)"
+        ]
+      },
+      "field-bg": {
+        "role": "neutral",
+        "displayName": "Well",
+        "canonical": "#0b0d1a",
+        "tonalRamp": [
+          "oklch(15% 0.015 276.3)",
+          "oklch(28% 0.022 276.3)",
+          "oklch(40% 0.028 276.3)",
+          "oklch(52% 0.028 276.3)",
+          "oklch(64% 0.028 276.3)",
+          "oklch(75% 0.023 276.3)",
+          "oklch(86% 0.014 276.3)",
+          "oklch(95% 0.007 276.3)"
+        ]
+      },
+      "panel-bg": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "#161930",
+        "tonalRamp": [
+          "oklch(15% 0.025 276.5)",
+          "oklch(28% 0.036 276.5)",
+          "oklch(40% 0.045 276.5)",
+          "oklch(52% 0.045 276.5)",
+          "oklch(64% 0.045 276.5)",
+          "oklch(75% 0.038 276.5)",
+          "oklch(86% 0.022 276.5)",
+          "oklch(95% 0.011 276.5)"
+        ]
+      },
+      "popover-bg": {
+        "role": "neutral",
+        "displayName": "Popover",
+        "canonical": "#191c34",
+        "tonalRamp": [
+          "oklch(15% 0.025 276.9)",
+          "oklch(28% 0.037 276.9)",
+          "oklch(40% 0.046 276.9)",
+          "oklch(52% 0.046 276.9)",
+          "oklch(64% 0.046 276.9)",
+          "oklch(75% 0.039 276.9)",
+          "oklch(86% 0.023 276.9)",
+          "oklch(95% 0.012 276.9)"
+        ]
+      },
+      "raised-bg": {
+        "role": "neutral",
+        "displayName": "Raised",
+        "canonical": "#1f2340",
+        "tonalRamp": [
+          "oklch(15% 0.030 276.2)",
+          "oklch(28% 0.043 276.2)",
+          "oklch(40% 0.054 276.2)",
+          "oklch(52% 0.054 276.2)",
+          "oklch(64% 0.054 276.2)",
+          "oklch(75% 0.046 276.2)",
+          "oklch(86% 0.027 276.2)",
+          "oklch(95% 0.014 276.2)"
+        ]
+      },
+      "button-bg": {
+        "role": "neutral",
+        "displayName": "Button",
+        "canonical": "#232743",
+        "tonalRamp": [
+          "oklch(15% 0.028 276.4)",
+          "oklch(28% 0.041 276.4)",
+          "oklch(40% 0.052 276.4)",
+          "oklch(52% 0.052 276.4)",
+          "oklch(64% 0.052 276.4)",
+          "oklch(75% 0.044 276.4)",
+          "oklch(86% 0.026 276.4)",
+          "oklch(95% 0.013 276.4)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "canonical": "#2c3055",
+        "tonalRamp": [
+          "oklch(15% 0.036 277.4)",
+          "oklch(28% 0.052 277.4)",
+          "oklch(40% 0.066 277.4)",
+          "oklch(52% 0.066 277.4)",
+          "oklch(64% 0.066 277.4)",
+          "oklch(75% 0.056 277.4)",
+          "oklch(86% 0.033 277.4)",
+          "oklch(95% 0.016 277.4)"
+        ]
+      },
+      "raised-border": {
+        "role": "neutral",
+        "displayName": "Raised Edge",
+        "canonical": "#30355c",
+        "tonalRamp": [
+          "oklch(15% 0.038 276.6)",
+          "oklch(28% 0.055 276.6)",
+          "oklch(40% 0.068 276.6)",
+          "oklch(52% 0.068 276.6)",
+          "oklch(64% 0.068 276.6)",
+          "oklch(75% 0.058 276.6)",
+          "oklch(86% 0.034 276.6)",
+          "oklch(95% 0.017 276.6)"
+        ]
+      },
+      "button-border": {
+        "role": "neutral",
+        "displayName": "Control Edge",
+        "canonical": "#373c63",
+        "tonalRamp": [
+          "oklch(15% 0.037 277.0)",
+          "oklch(28% 0.054 277.0)",
+          "oklch(40% 0.067 277.0)",
+          "oklch(52% 0.067 277.0)",
+          "oklch(64% 0.067 277.0)",
+          "oklch(75% 0.057 277.0)",
+          "oklch(86% 0.034 277.0)",
+          "oklch(95% 0.017 277.0)"
+        ]
+      },
+      "raised-hover-border": {
+        "role": "neutral",
+        "displayName": "Raised Edge, hovered",
+        "canonical": "#555c94",
+        "tonalRamp": [
+          "oklch(15% 0.049 277.2)",
+          "oklch(28% 0.072 277.2)",
+          "oklch(40% 0.090 277.2)",
+          "oklch(52% 0.090 277.2)",
+          "oklch(64% 0.090 277.2)",
+          "oklch(75% 0.076 277.2)",
+          "oklch(86% 0.045 277.2)",
+          "oklch(95% 0.022 277.2)"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Moonlight",
+        "canonical": "#e8e9f6",
+        "tonalRamp": [
+          "oklch(15% 0.010 282.5)",
+          "oklch(28% 0.014 282.5)",
+          "oklch(40% 0.018 282.5)",
+          "oklch(52% 0.018 282.5)",
+          "oklch(64% 0.018 282.5)",
+          "oklch(75% 0.015 282.5)",
+          "oklch(86% 0.009 282.5)",
+          "oklch(95% 0.004 282.5)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Haze",
+        "canonical": "#a7a9c4",
+        "tonalRamp": [
+          "oklch(15% 0.021 282.1)",
+          "oklch(28% 0.031 282.1)",
+          "oklch(40% 0.039 282.1)",
+          "oklch(52% 0.039 282.1)",
+          "oklch(64% 0.039 282.1)",
+          "oklch(75% 0.033 282.1)",
+          "oklch(86% 0.019 282.1)",
+          "oklch(95% 0.010 282.1)"
+        ]
+      },
+      "link": {
+        "role": "primary",
+        "displayName": "Link",
+        "canonical": "#8fb8ff",
+        "tonalRamp": [
+          "oklch(15% 0.061 261.1)",
+          "oklch(28% 0.089 261.1)",
+          "oklch(40% 0.111 261.1)",
+          "oklch(52% 0.111 261.1)",
+          "oklch(64% 0.111 261.1)",
+          "oklch(75% 0.095 261.1)",
+          "oklch(86% 0.056 261.1)",
+          "oklch(95% 0.028 261.1)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Signal Violet",
+        "canonical": "#8b5cf6",
+        "tonalRamp": [
+          "oklch(15% 0.120 292.7)",
+          "oklch(28% 0.175 292.7)",
+          "oklch(40% 0.219 292.7)",
+          "oklch(52% 0.219 292.7)",
+          "oklch(64% 0.219 292.7)",
+          "oklch(75% 0.186 292.7)",
+          "oklch(86% 0.109 292.7)",
+          "oklch(95% 0.055 292.7)"
+        ]
+      },
+      "primary-bg": {
+        "role": "primary",
+        "displayName": "Primary Button Violet",
+        "canonical": "#8452f0",
+        "tonalRamp": [
+          "oklch(15% 0.123 292.6)",
+          "oklch(28% 0.179 292.6)",
+          "oklch(40% 0.224 292.6)",
+          "oklch(52% 0.224 292.6)",
+          "oklch(64% 0.224 292.6)",
+          "oklch(75% 0.190 292.6)",
+          "oklch(86% 0.111 292.6)",
+          "oklch(95% 0.056 292.6)"
+        ]
+      },
+      "label-text": {
+        "role": "primary",
+        "displayName": "Pale Violet",
+        "canonical": "#cdbbff",
+        "tonalRamp": [
+          "oklch(15% 0.053 296.4)",
+          "oklch(28% 0.077 296.4)",
+          "oklch(40% 0.096 296.4)",
+          "oklch(52% 0.096 296.4)",
+          "oklch(64% 0.096 296.4)",
+          "oklch(75% 0.081 296.4)",
+          "oklch(86% 0.048 296.4)",
+          "oklch(95% 0.024 296.4)"
+        ]
+      },
+      "primary-text": {
+        "role": "neutral",
+        "displayName": "White on the primary",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 89.9)",
+          "oklch(28% 0.000 89.9)",
+          "oklch(40% 0.000 89.9)",
+          "oklch(52% 0.000 89.9)",
+          "oklch(64% 0.000 89.9)",
+          "oklch(75% 0.000 89.9)",
+          "oklch(86% 0.000 89.9)",
+          "oklch(95% 0.000 89.9)"
+        ]
+      },
+      "danger": {
+        "role": "state",
+        "displayName": "Alarm Rose",
+        "canonical": "#fb7185",
+        "tonalRamp": [
+          "oklch(15% 0.093 13.4)",
+          "oklch(28% 0.135 13.4)",
+          "oklch(40% 0.169 13.4)",
+          "oklch(52% 0.169 13.4)",
+          "oklch(64% 0.169 13.4)",
+          "oklch(75% 0.144 13.4)",
+          "oklch(86% 0.084 13.4)",
+          "oklch(95% 0.042 13.4)"
+        ]
+      },
+      "warning": {
+        "role": "state",
+        "displayName": "Lamp Amber",
+        "canonical": "#fbbf24",
+        "tonalRamp": [
+          "oklch(15% 0.090 84.4)",
+          "oklch(28% 0.132 84.4)",
+          "oklch(40% 0.164 84.4)",
+          "oklch(52% 0.164 84.4)",
+          "oklch(64% 0.164 84.4)",
+          "oklch(75% 0.140 84.4)",
+          "oklch(86% 0.082 84.4)",
+          "oklch(95% 0.041 84.4)"
+        ]
+      },
+      "state-needs-input": {
+        "role": "state",
+        "displayName": "Lamp Amber",
+        "canonical": "#fbbf24",
+        "tonalRamp": [
+          "oklch(15% 0.090 84.4)",
+          "oklch(28% 0.132 84.4)",
+          "oklch(40% 0.164 84.4)",
+          "oklch(52% 0.164 84.4)",
+          "oklch(64% 0.164 84.4)",
+          "oklch(75% 0.140 84.4)",
+          "oklch(86% 0.082 84.4)",
+          "oklch(95% 0.041 84.4)"
+        ]
+      },
+      "state-needs-input-text": {
+        "role": "state",
+        "displayName": "Ink on amber",
+        "canonical": "#1a1000",
+        "tonalRamp": [
+          "oklch(15% 0.021 82.5)",
+          "oklch(28% 0.030 82.5)",
+          "oklch(40% 0.037 82.5)",
+          "oklch(52% 0.037 82.5)",
+          "oklch(64% 0.037 82.5)",
+          "oklch(75% 0.032 82.5)",
+          "oklch(86% 0.019 82.5)",
+          "oklch(95% 0.009 82.5)"
+        ]
+      },
+      "state-working": {
+        "role": "state",
+        "displayName": "Working Blue",
+        "canonical": "#60a5fa",
+        "tonalRamp": [
+          "oklch(15% 0.079 254.6)",
+          "oklch(28% 0.115 254.6)",
+          "oklch(40% 0.143 254.6)",
+          "oklch(52% 0.143 254.6)",
+          "oklch(64% 0.143 254.6)",
+          "oklch(75% 0.122 254.6)",
+          "oklch(86% 0.072 254.6)",
+          "oklch(95% 0.036 254.6)"
+        ]
+      },
+      "state-ready": {
+        "role": "state",
+        "displayName": "Ready Green",
+        "canonical": "#34d399",
+        "tonalRamp": [
+          "oklch(15% 0.084 163.2)",
+          "oklch(28% 0.123 163.2)",
+          "oklch(40% 0.153 163.2)",
+          "oklch(52% 0.153 163.2)",
+          "oklch(64% 0.153 163.2)",
+          "oklch(75% 0.130 163.2)",
+          "oklch(86% 0.077 163.2)",
+          "oklch(95% 0.038 163.2)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "A page's one h1."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section and panel headings."
+      },
+      "item": {
+        "displayName": "Item",
+        "purpose": "A Task's title on a Card, a Desk item or a Run."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Rendered markdown and running text."
+      },
+      "secondary": {
+        "displayName": "Secondary",
+        "purpose": "Descriptions, notices, empty states."
+      },
+      "meta": {
+        "displayName": "Meta",
+        "purpose": "The line under an item's title, hints, ages."
+      },
+      "chip": {
+        "displayName": "Chip",
+        "purpose": "Counts, Step types and statuses."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Paths, addresses, model names, commands, YAML."
+      }
+    },
+    "shadows": [
+      {
+        "name": "raised",
+        "value": "0 2px 8px #0005",
+        "purpose": "Cards, Desk items, rows, Runs"
+      },
+      {
+        "name": "popover",
+        "value": "0 16px 48px #000a",
+        "purpose": "Menus, dialogs, quick capture"
+      },
+      {
+        "name": "tooltip",
+        "value": "0 4px 14px #0008",
+        "purpose": "Tooltips"
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "What opens or moves, 140 to 360ms"
+      },
+      {
+        "name": "colour-change",
+        "value": "120ms ease-out",
+        "purpose": "Hover and state colours"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "600px"
+      },
+      {
+        "name": "panel-over-board",
+        "value": "900px"
+      },
+      {
+        "name": "three-panes",
+        "value": "1200px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action of a view or group.",
+      "html": "<button class=\"ds-primary\">Start</button>",
+      "css": ".ds-primary{font-family:system-ui,'Segoe UI',Roboto,sans-serif;font-size:13.333px;color:#e8e9f6;background:#232743;border:1px solid #373c63;border-radius:8px;padding:.3rem .65rem;cursor:pointer}.ds-primary{background:linear-gradient(135deg,#8452f0,#5b5eea) border-box;color:#fff;border-color:transparent;font-weight:600}.ds-primary:hover{filter:brightness(.9)}.ds-primary:active{transform:scale(.97)}.ds-primary:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}"
+    },
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Any other action.",
+      "html": "<button class=\"ds-button\">Close</button>",
+      "css": ".ds-button{font-family:system-ui,'Segoe UI',Roboto,sans-serif;font-size:13.333px;color:#e8e9f6;background:#232743;border:1px solid #373c63;border-radius:8px;padding:.3rem .65rem;cursor:pointer}.ds-button:hover{border-color:#8b5cf6;background:color-mix(in srgb,#8b5cf6 12%,#232743)}.ds-button:active{transform:scale(.97)}.ds-button:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}"
+    },
+    {
+      "name": "Danger button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Stops or removes something.",
+      "html": "<button class=\"ds-danger\">Delete</button>",
+      "css": ".ds-danger{font-family:system-ui,'Segoe UI',Roboto,sans-serif;font-size:13.333px;color:#e8e9f6;background:#232743;border:1px solid #373c63;border-radius:8px;padding:.3rem .65rem;cursor:pointer}.ds-danger{background:transparent;color:#fb7185;border-color:color-mix(in srgb,#fb7185 60%,transparent)}.ds-danger:hover{background:color-mix(in srgb,#fb7185 18%,transparent);border-color:#fb7185}.ds-danger:active{transform:scale(.97)}.ds-danger:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}"
+    },
+    {
+      "name": "Icon button",
+      "kind": "button",
+      "refersTo": "icon-button",
+      "description": "An action as an icon alone, named in a tooltip.",
+      "html": "<button class=\"ds-icon\" aria-label=\"Open terminal\"><svg viewBox=\"0 0 24 24\" width=\"17\" height=\"17\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m4 17 6-6-6-6\"/><path d=\"M12 19h8\"/></svg></button>",
+      "css": ".ds-icon{display:inline-flex;align-items:center;justify-content:center;min-width:1.875rem;height:1.875rem;padding:0 .4rem;color:#a7a9c4;background:transparent;border:1px solid transparent;border-radius:8px;cursor:pointer;transition:color 120ms ease-out,background-color 120ms ease-out,border-color 120ms ease-out}.ds-icon:hover{color:#e8e9f6;background:color-mix(in srgb,#8b5cf6 14%,transparent);border-color:#555c94}.ds-icon:active{transform:scale(.97)}.ds-icon:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "A label over the field, a muted hint under it.",
+      "html": "<label class=\"ds-field\"><span>Name</span><input class=\"ds-input\" value=\"Harbor\"><small>Shown on its Cards.</small></label>",
+      "css": ".ds-field{font-family:system-ui,'Segoe UI',Roboto,sans-serif;display:grid;gap:.375rem;color:#e8e9f6}.ds-field span{font-size:.875rem;font-weight:600}.ds-field small{font-size:.8125rem;color:#a7a9c4}.ds-input{font:inherit;font-size:.9375rem;min-height:2.375rem;padding:.35rem .6rem;color:#e8e9f6;background:#0b0d1a;border:1px solid #373c63;border-radius:8px}.ds-input:hover{border-color:#8b5cf6}.ds-input:focus-visible{outline:none;border-color:#8b5cf6;box-shadow:0 0 0 3px color-mix(in srgb,#8b5cf6 30%,transparent)}"
+    },
+    {
+      "name": "Count and Label chips",
+      "kind": "chip",
+      "refersTo": "count",
+      "description": "A count beside a heading, and a Label on a Card.",
+      "html": "<span class=\"ds-count\">3</span> <span class=\"ds-label\">bug</span>",
+      "css": ".ds-count,.ds-label{font-family:system-ui,'Segoe UI',Roboto,sans-serif;display:inline-block;border-radius:999px}.ds-count{min-width:1.5rem;box-sizing:border-box;padding:0 .45rem;text-align:center;font-size:.75rem;font-weight:600;line-height:1.35rem;font-variant-numeric:tabular-nums;color:#a7a9c4;background:#1f2340;border:1px solid #30355c}.ds-label{padding:0 .55rem;font-size:.85rem;color:#cdbbff;background:color-mix(in srgb,#8b5cf6 20%,transparent)}"
+    },
+    {
+      "name": "Desk item",
+      "kind": "card",
+      "refersTo": "desk-row",
+      "description": "A Task that needs you: its title, then Project, state and details.",
+      "html": "<button class=\"ds-row\"><span class=\"ds-row-title\">Split the settings page into tabs</span><span class=\"ds-row-meta\"><i class=\"ds-dot\"></i>Harbor · <b>At a Gate</b> · small Track</span></button>",
+      "css": ".ds-row{font-family:system-ui,'Segoe UI',Roboto,sans-serif;display:grid;gap:.2rem;width:100%;padding:.55rem .75rem;text-align:left;color:#e8e9f6;background:#1f2340;border:1px solid color-mix(in srgb,#fbbf24 45%,#30355c);border-radius:10px;box-shadow:0 2px 8px #0005;cursor:pointer;transition:border-color 120ms ease-out,background-color 120ms ease-out}.ds-row:hover{background:color-mix(in srgb,#8b5cf6 8%,#1f2340);border-color:#555c94}.ds-row-title{font-size:.95rem;font-weight:600;line-height:1.3}.ds-row-meta{font-size:.8125rem;line-height:1.4;color:#a7a9c4}.ds-row-meta b{font-weight:600;color:#fbbf24}.ds-dot{display:inline-block;width:.5rem;height:.5rem;margin-right:.35rem;border-radius:50%;background:#67e8f9}.ds-row:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}"
+    },
+    {
+      "name": "Task Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "A Task on the Board, with its Project's stripe.",
+      "html": "<div class=\"ds-card\"><span class=\"ds-num\">T-42</span>Show upload progress<div><strong class=\"ds-needs\">● Needs input · 4 min</strong></div></div>",
+      "css": ".ds-card{font-family:system-ui,'Segoe UI',Roboto,sans-serif;padding:.5rem;font-size:.95rem;font-weight:600;line-height:1.35;color:#e8e9f6;background:#1f2340;border:1px solid #30355c;border-left:4px solid #67e8f9;border-radius:10px;box-shadow:0 2px 8px #0005;transition:border-color 120ms ease-out}.ds-card:hover{border-color:#555c94 #555c94 #555c94 #67e8f9}.ds-card div{margin-top:.375rem}.ds-num{margin-right:.375rem;font-size:.8125rem;font-weight:500;color:#a7a9c4;font-variant-numeric:tabular-nums}.ds-needs{padding:.1em .5em;border-radius:8px;font-size:.8125rem;color:#1a1000;background:#fbbf24}"
+    },
+    {
+      "name": "Bottom tabs",
+      "kind": "nav",
+      "description": "The phone layout's main navigation.",
+      "html": "<nav class=\"ds-tabs\"><button class=\"ds-tab\" aria-current=\"page\">Desk 3</button><button class=\"ds-tab\">Board</button><button class=\"ds-tab\">Workflows</button></nav>",
+      "css": ".ds-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:.25rem;padding:.4rem .5rem;background:#161930;border-top:1px solid #2c3055}.ds-tab{font-family:system-ui,'Segoe UI',Roboto,sans-serif;font-size:13.333px;color:#e8e9f6;background:#232743;border:1px solid #373c63;border-radius:8px;padding:.3rem .65rem;cursor:pointer}.ds-tab:hover{border-color:#8b5cf6}.ds-tab[aria-current=page]{border-color:#8b5cf6;font-weight:600}.ds-tab:active{background:color-mix(in srgb,#8b5cf6 12%,#232743)}.ds-tab:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}"
+    },
+    {
+      "name": "Gate dock",
+      "kind": "custom",
+      "description": "What a Run needs of you, pinned under its timeline.",
+      "html": "<div class=\"ds-dock\"><p>The brief is ready. Implement it?</p><div><button class=\"ds-answer\">go</button> <button class=\"ds-answer\">no</button></div><small>Your Answer is final.</small></div>",
+      "css": ".ds-dock{font-family:system-ui,'Segoe UI',Roboto,sans-serif;display:grid;gap:.6rem;padding:.75rem 1rem;font-size:.9375rem;line-height:1.45;color:#e8e9f6;background:color-mix(in srgb,#fbbf24 6%,#161930);border-top:2px solid #fbbf24}.ds-dock p{margin:0}.ds-dock small{color:#a7a9c4}.ds-answer{font-family:system-ui,'Segoe UI',Roboto,sans-serif;font-size:13.333px;color:#e8e9f6;background:#232743;border:1px solid #373c63;border-radius:8px;padding:.3rem .65rem;cursor:pointer}.ds-answer:hover{border-color:#8b5cf6}.ds-answer:active{background:color-mix(in srgb,#8b5cf6 12%,#232743)}.ds-answer:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Night Watch",
+    "overview": "One person keeps watch over several Projects from a dark, quiet room. Nearly everything is violet-black and still. When an Agent stops and waits, its light comes on in amber, and it is the first thing you see. The design succeeds when a glance at a phone answers one question: does anything need me?\n\nSo colour is a signal, not decoration. A state has one colour wherever it shows, and surfaces are told apart by small steps of tone rather than by hue. Density is welcome, since you watch many things at once, but each item keeps the same order: what it is, then its state, then the details. The theme is called Midnight Violet in the code, and it is dark only.",
+    "keyCharacteristics": [
+      "Dark only, on violet-tinted neutrals, with one soft violet glow at the top of the page.",
+      "Amber means it waits on you. Nothing else looks as urgent.",
+      "Surfaces step up in tone: page, panel, raised item.",
+      "The system's own font, compact sizes, weight instead of size for hierarchy.",
+      "Motion is small and rare, and says something is going on."
+    ],
+    "rules": [
+      {
+        "name": "The One Meaning Rule",
+        "body": "A state colour means its state everywhere and nothing else. Green only ever means it finished well. If a new thing needs a colour and is none of the four states, it gets none.",
+        "section": "colors"
+      },
+      {
+        "name": "The Colour Is Never Alone Rule",
+        "body": "A state is always written in words beside its colour, or, where only an icon fits, named in its tooltip and to assistive technology.",
+        "section": "colors"
+      },
+      {
+        "name": "The Mixed Tint Rule",
+        "body": "A tint is mixed from its token with `color-mix()`, never a new hex: about 10% for a notice's ground, 20% for a Label, 22% for a selection, 45% for the edge of an item that needs you.",
+        "section": "colors"
+      },
+      {
+        "name": "The Weight First Rule",
+        "body": "Set one thing above another by weight (600 against 400) and by `text` against `muted` before reaching for a larger size.",
+        "section": "typography"
+      },
+      {
+        "name": "The Steady Figures Rule",
+        "body": "Counts, ages, percentages and Task numbers use `font-variant-numeric: tabular-nums`, so that they don't jump as they change.",
+        "section": "typography"
+      },
+      {
+        "name": "The Sixteen Pixel Rule",
+        "body": "In the phone layout, text is typed into fields of at least 1rem. Below that the phone zooms in on the field.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Step Rule",
+        "body": "Put a surface on the next one down: a raised item on a panel or the page, never a raised item on a raised item. Inside a raised box, go back to the panel's tone.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Edge Speaks Rule",
+        "body": "To mark an item, colour its border, not its ground: `raised-hover-border` hovered, `accent` open or selected (with the 22% tint), amber or rose at 45% when it needs you.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use the custom properties in `index.css`, and `color-mix()` for a tint of one.",
+      "Do keep amber for what waits on you or is past your limit, and write the state in words beside it.",
+      "Do use one primary button in a view or group.",
+      "Do start from `IconButton`, `Panel`, `Callout`, `desk-row` or `row-list` before making a new part.",
+      "Do keep text at 4.5:1 against its ground, and 3:1 for icons and focus rings.",
+      "Do put new styles in `index.css` as a class, beside the part they belong to."
+    ],
+    "donts": [
+      "Don't use a state colour for decoration, a category or a brand touch.",
+      "Don't give a Project's colour to anything but a mark of that Project.",
+      "Don't fill an item with amber or rose. Only the Needs input state is, and its count on a Parent Task's Card; a Card's Run line and the dock are tinted.",
+      "Don't put a raised item inside a raised item.",
+      "Don't add a light theme, a web font, an icon library or a component library as part of a feature. Each is a decision of its own.",
+      "Don't use the glow, the wordmark's gradient or the primary gradient anywhere else.",
+      "Don't copy a [known gap](docs/ui-patterns.md#known-gaps) because the app has it."
+    ]
+  }
+}
