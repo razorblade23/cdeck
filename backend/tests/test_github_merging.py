@@ -93,8 +93,14 @@ def test_methods_that_are_not_understood_are_a_failure(gh) -> None:
         GhCli().allowed_merge_methods("o/a")
 
 
-def checks_answers(runs: list[dict], statuses: list[dict]) -> dict:
+def checks_answers(
+    runs: list[dict], statuses: list[dict], suites: list[dict] | None = None
+) -> dict:
+    suites = suites or []
     return {
+        "check-suites": {
+            "stdout": json.dumps({"total_count": len(suites), "check_suites": suites})
+        },
         "check-runs": {"stdout": json.dumps({"total_count": len(runs), "check_runs": runs})},
         "/status": {"stdout": json.dumps({"total_count": len(statuses), "statuses": statuses})},
     }
@@ -133,11 +139,37 @@ def test_the_checks_of_a_commit_are_none_running_passed_or_failed(
     assert any(f"repos/o/a/commits/{HEAD}/check-runs" in call for call in calls())
 
 
+def suite(status: str, count: int) -> dict:
+    return {"status": status, "latest_check_runs_count": count}
+
+
+@pytest.mark.parametrize(
+    ("runs", "suites", "expected"),
+    [
+        # Between two jobs, the second of which waits for the first, as GitHub reports it.
+        ([done("first", "success")], [suite("in_progress", 1)], Checks("running")),
+        ([done("first", "success")], [suite("completed", 1)], Checks("passed")),
+        ([done("first", "failure")], [suite("in_progress", 1)], Checks("failed", ("first",))),
+        # An app that checks nothing here: its suite stays queued and empty.
+        ([], [suite("queued", 0)], Checks("none")),
+        ([done("first", "success")], [suite("queued", 0)], Checks("passed")),
+    ],
+)
+def test_an_unfinished_suite_is_still_running_unless_it_is_empty(
+    gh, runs: list[dict], suites: list[dict], expected: Checks
+) -> None:
+    answer, _ = gh
+    answer(**checks_answers(runs, [], suites))
+
+    assert GhCli().checks("o/a", HEAD) == expected
+
+
 def test_checks_that_were_not_all_sent_are_a_failure(gh) -> None:
     answer, _ = gh
     answer(
         **{
             "check-runs": {"stdout": json.dumps({"total_count": 150, "check_runs": []})},
+            "check-suites": {"stdout": json.dumps({"total_count": 0, "check_suites": []})},
             "/status": {"stdout": json.dumps({"total_count": 0, "statuses": []})},
         }
     )

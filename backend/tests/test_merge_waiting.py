@@ -126,7 +126,7 @@ def test_the_step_merges_at_a_later_look_once_the_checks_passed_without_pushing_
     waits(scene, github)
     pushes, opened = len(git.pushed), kinds(github).count("create_ready_pull_request")
     github.set_checks(REPO, scene.head, Checks("passed"))
-    clock.advance(seconds=16)
+    clock.advance(seconds=61)
 
     done = ended(client, scene.run["id"])
 
@@ -135,6 +135,23 @@ def test_the_step_merges_at_a_later_look_once_the_checks_passed_without_pushing_
     assert len(git.pushed) == pushes
     assert kinds(github).count("create_ready_pull_request") == opened
     assert task_of(client, scene.task)["column"] == "done"
+
+
+def test_a_check_that_passed_at_once_is_not_trusted_until_others_had_time_to_appear(
+    clock: Clock, scene: Scene, github: FakeGitHub, client: TestClient
+) -> None:
+    waits(scene, github, Checks("passed"))
+    clock.advance(seconds=30)
+    look(client)
+    assert "merge" not in kinds(github)
+
+    github.set_checks(REPO, scene.head, Checks("failed", ("slower",)))
+    clock.advance(seconds=31)
+    done = ended(client, scene.run["id"])
+
+    assert done["state"] == "failed"
+    assert step_of(done, "merge")["failure_reason"] == "merge_check_failed"
+    assert "merge" not in kinds(github)
 
 
 def test_a_failed_check_fails_the_step_with_its_code_at_a_later_look(
@@ -252,7 +269,7 @@ def test_a_github_that_cannot_be_asked_while_waiting_is_asked_again(
 
     github.checks_failure = None
     github.set_checks(REPO, scene.head, Checks("passed"))
-    clock.advance(seconds=16)
+    clock.advance(seconds=61)
     done = ended(client, scene.run["id"])
 
     assert done["state"] == "completed", done
@@ -283,7 +300,7 @@ def test_a_branch_that_moved_while_waiting_fails_the_step(
     pushed = scene.head
     git.commit(Path(scene.worktree))
     github.set_checks(REPO, pushed, Checks("passed"))
-    clock.advance(seconds=16)
+    clock.advance(seconds=61)
 
     done = ended(client, scene.run["id"])
 
@@ -297,7 +314,7 @@ def test_a_conflict_that_arose_while_waiting_fails_the_step(
     waits(scene, github)
     git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.txt"]
     github.set_checks(REPO, scene.head, Checks("passed"))
-    clock.advance(seconds=16)
+    clock.advance(seconds=61)
 
     done = ended(client, scene.run["id"])
 
@@ -311,7 +328,7 @@ def test_uncommitted_work_that_arose_while_waiting_fails_the_step(
     waits(scene, github)
     (Path(scene.worktree) / "notes.txt").write_text("not committed")
     github.set_checks(REPO, scene.head, Checks("passed"))
-    clock.advance(seconds=16)
+    clock.advance(seconds=61)
 
     done = ended(client, scene.run["id"])
 
@@ -325,7 +342,7 @@ def test_a_branch_that_moved_on_github_while_waiting_fails_the_step(
     step = waits(scene, github)
     github.open_pull_request_on(REPO, scene.branch, number_of(step), head="9" * 40)
     github.set_checks(REPO, scene.head, Checks("passed"))
-    clock.advance(seconds=16)
+    clock.advance(seconds=61)
 
     done = ended(client, scene.run["id"])
 
@@ -396,7 +413,7 @@ def test_the_wait_survives_a_restart_with_its_original_start(
         assert after["state"] == "running"
         assert after["checks_wait_started_at"] == before["checks_wait_started_at"]
         github.set_checks(REPO, scene.head, Checks("passed"))
-        clock.advance(seconds=16)
+        clock.advance(seconds=61)
         done = ended(again, scene.run["id"])
 
     assert done["state"] == "completed", done
@@ -412,6 +429,8 @@ def test_retry_after_a_timeout_looks_afresh_and_merges_once_the_checks_passed(
     github.set_checks(REPO, scene.head, Checks("passed"))
 
     assert retry_run(client, scene.run["id"]).status_code == 200
+    look(client)  # the new wait begins
+    clock.advance(seconds=61)
     done = ended(client, scene.run["id"])
 
     assert done["state"] == "completed", done

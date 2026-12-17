@@ -487,7 +487,12 @@ class GhCli:
         statuses = self._rest(
             "GET", f"repos/{repo}/commits/{commit}/status", ["-F", "per_page=100"]
         )
+        suites = self._rest(
+            "GET", f"repos/{repo}/commits/{commit}/check-suites", ["-F", "per_page=100"]
+        )
         try:
+            if suites["total_count"] > len(suites["check_suites"]):
+                raise GitHubError("GitHub did not send all the checks of the commit.")
             if runs["total_count"] > len(runs["check_runs"]):
                 raise GitHubError("GitHub did not send all the checks of the commit.")
             if statuses["total_count"] > len(statuses["statuses"]):
@@ -507,6 +512,13 @@ class GhCli:
                     running += 1
                 elif status["state"] != "success":
                     failed.append(str(status["context"]))
+            # A job that waits for another is no check until that one ended, when every check there
+            # is has passed, but its suite is unfinished. An app that checks nothing leaves an
+            # empty suite queued for good, which counts for nothing.
+            running += sum(
+                suite["status"] != "completed" and suite["latest_check_runs_count"] > 0
+                for suite in suites["check_suites"]
+            )
         except (ValueError, TypeError, KeyError, AttributeError) as error:
             raise GitHubError(NOT_UNDERSTOOD) from error
         if failed:

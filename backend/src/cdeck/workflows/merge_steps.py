@@ -268,8 +268,8 @@ class Go:
 def _judge(github: GitHub, repo: str, wait: Wait, at: datetime) -> Go | Failed | Waiting:
     """Read the checks of the pushed commit and say what they come to at `at`: the checks are
     read first and the 60 minutes applied after, so checks that passed while cdeck was down count.
-    A check that was seen and is gone is not none. `passed` is what GitHub says of every check it
-    knows now.
+    A check that was seen and is gone is not none. Checks that passed count once the time for one
+    to appear is over: a quick one passes before a slower one is there.
     """
     checks = merging.read_commit_checks(github, repo, wait.head)
     age = at - as_utc(wait.started_at)
@@ -279,9 +279,9 @@ def _judge(github: GitHub, repo: str, wait: Wait, at: datetime) -> Go | Failed |
         return Waiting(wait)
     if checks.state == "failed":
         return Failed("merge_check_failed", f"Failed: {', '.join(checks.failed)}.")
-    if checks.state == "passed":
-        return Go()
-    seen = wait.seen or checks.state == "running"
+    if checks.state == "passed" and age >= NO_CHECK_AFTER:
+        return Go()  # before that, another check may not have appeared yet
+    seen = wait.seen or checks.state != "none"
     if checks.state == "none" and not seen and age >= NO_CHECK_AFTER:
         return Go()  # none appeared: there is no CI
     if age >= GIVE_UP_AFTER:

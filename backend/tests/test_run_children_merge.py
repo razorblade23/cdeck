@@ -3,6 +3,7 @@ chosen, the choice is looked at again when confirmed, and one confirmation carri
 to the default branch. Through the HTTP API with the fake GitHub and the fake git.
 """
 
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,12 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 MERGE = "  - {id: merge, type: merge}\n"
+
+
+@pytest.fixture(autouse=True)
+def no_ci_is_found_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """There are no checks to wait for here (test_merge_waiting.py has the real limit)."""
+    monkeypatch.setattr("cdeck.workflows.merge_steps.NO_CHECK_AFTER", timedelta(0))
 
 
 @pytest.fixture(autouse=True)
