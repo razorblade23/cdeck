@@ -2973,6 +2973,8 @@ export interface components {
             parallel_sessions: boolean;
             /** Merge Method */
             merge_method: string;
+            /** Merge Without You */
+            merge_without_you: boolean;
             /** Colour */
             colour: string | null;
             track_workflows: components["schemas"]["TrackWorkflows"];
@@ -3033,6 +3035,8 @@ export interface components {
             parallel_sessions?: boolean | null;
             /** Merge Method */
             merge_method?: string | null;
+            /** Merge Without You */
+            merge_without_you?: boolean | null;
             /** Colour */
             colour?: string | null;
             track_workflows?: components["schemas"]["TrackWorkflows"] | null;
@@ -3375,6 +3379,8 @@ export interface components {
             approved: components["schemas"]["ApprovedText"] | null;
             /** Held By */
             held_by: components["schemas"]["HeldBy"][];
+            /** Merges Without You */
+            merges_without_you: boolean;
         };
         /** SkillRead */
         SkillRead: {
@@ -3439,6 +3445,8 @@ export interface components {
             ref_changes: components["schemas"]["RefChangeRead"][] | null;
             /** Accepted */
             accepted: boolean;
+            /** Skip Reason */
+            skip_reason: string | null;
             /**
              * Started At
              * Format: date-time

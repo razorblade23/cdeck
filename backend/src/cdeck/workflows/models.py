@@ -180,6 +180,15 @@ class Step(SQLModel, table=True):
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
     accepted: bool = False  # the user accepted those changes, so the Step counts as succeeded
+    # The head of the Task's branch after an Agent step that changes files was applied (and after
+    # Accept), which a later Merge step compares the branch with. Of a Merge step, the head the
+    # user's Retry took as accepted. None for any other Step (ADR-0042).
+    end_commit: str | None = None
+    # Of a Skipped step that has a reason the user is shown, in words; None for any other Step.
+    skip_reason: str | None = None
+    # Of a Merge step that recorded a merge: the Task is yet to be finished, which is done once the
+    # Run has ended, however it ended (moving a Task to Done cancels its unfinished Run).
+    finish_owed: bool = False
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
 

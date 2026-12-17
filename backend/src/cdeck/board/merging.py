@@ -45,8 +45,9 @@ class Finding:
     """One thing found of a branch about to be merged, with words for the user."""
 
     code: str  # stable: unavailable, conflict, conflict_unchecked, wrong_base, github_changes,
-    # uncommitted_work, checks_running, checks_failed
+    # github_changes_unchecked, uncommitted_work, checks_running, checks_failed
     message: str
+    detail: str = ""  # what a Merge step adds to its own words: files, checks or an error
 
 
 @dataclass(frozen=True)
@@ -104,12 +105,17 @@ def press_refusal(assessment: Assessment) -> Finding | None:
     return next((f for f in assessment.findings if f.code in PRESS_REFUSES), None)
 
 
-def assess(db: Session, git: Git, github: GitHub, task_id: int) -> Assessment:
+def assess(
+    db: Session, git: Git, github: GitHub, task_id: int, *, own_run: int | None = None
+) -> Assessment:
     """Ask GitHub and git about the Task's branch. Writes nothing. Raises UpstreamFailure where
     GitHub can't say what Pull request the branch has; what else it can't say is a finding or
     leaves a default.
+
+    A Merge step asks with `own_run`, its Run's id: that Run is the one asking, so it does not
+    count as an unfinished Run in the way. Any other does, and a press never gives it.
     """
-    standing = pull_requests.read_standing(db, task_id)
+    standing = pull_requests.read_standing(db, task_id, own_run)
     task = get_task(db, task_id)
     created_at, left_done_at = task.created_at, task.left_done_at
     db.commit()
@@ -236,7 +242,7 @@ def _check_findings(checks: Checks | None) -> list[Finding]:
         return [Finding("checks_running", "Checks are still running on the Pull request.")]
     if checks.state == "failed":
         names = ", ".join(checks.failed)
-        return [Finding("checks_failed", f"A check failed on the Pull request: {names}.")]
+        return [Finding("checks_failed", f"A check failed on the Pull request: {names}.", names)]
     return []
 
 
@@ -248,6 +254,7 @@ def _conflict_findings(git: Git, worktree: str, branch: str) -> list[Finding]:
             Finding(
                 "conflict_unchecked",
                 f"Could not tell whether the branch conflicts with the default branch: {error}",
+                str(error),
             )
         ]
     if not files:
@@ -258,6 +265,7 @@ def _conflict_findings(git: Git, worktree: str, branch: str) -> list[Finding]:
             "conflict",
             f"The branch conflicts with the default branch in {listed}. Resolve it in a Session, "
             "then merge.",
+            listed,
         )
     ]
 
@@ -265,8 +273,15 @@ def _conflict_findings(git: Git, worktree: str, branch: str) -> list[Finding]:
 def _github_folder_findings(git: Git, worktree: str, branch: str) -> list[Finding]:
     try:
         changed = [d.path for d in git.diff_stat(worktree, branch)]
-    except GitError:
-        return []  # the same read failing is already said by the reasons of the Pull request
+    except GitError as error:
+        return [
+            Finding(
+                "github_changes_unchecked",
+                f"Could not tell whether the branch changes anything under {GITHUB_FOLDER}: "
+                f"{error}",
+                str(error),
+            )
+        ]
     under = [path for path in changed if path.startswith(GITHUB_FOLDER)]
     if not under:
         return []
@@ -276,8 +291,19 @@ def _github_folder_findings(git: Git, worktree: str, branch: str) -> list[Findin
             f"The branch changes {len(under)} file{'s' if len(under) != 1 else ''} under "
             f"{GITHUB_FOLDER}, which can run on GitHub once merged: look at "
             f"{'them' if len(under) != 1 else 'it'} first.",
+            ", ".join(under[:5]) + (f" and {len(under) - 5} more" if len(under) > 5 else ""),
         )
     ]
+
+
+@dataclass(frozen=True)
+class Prepared:
+    """A branch pushed and its Pull request open and ready for review, or already merged."""
+
+    url: str
+    head: str
+    method: str
+    merged: Merged | None  # set where the assessed head was merged already: nothing is left to do
 
 
 def merge(
@@ -289,17 +315,33 @@ def merge(
     title: str = "",
     body: str = "",
 ) -> Merged:
-    """Merge the assessed branch: push it without forcing, open its Pull request ready for review
-    or mark the draft ready, and merge by `method` telling GitHub the head commit assessed, so
-    that nothing else is merged. The caller has decided that the findings allow it.
+    """Prepare the assessed branch and complete its merge, one after the other, as a press does.
+    The caller has decided that the findings allow it. The Task is not finished here.
+    """
+    prepared = prepare(git, github, task_id, assessment, method, title, body)
+    return complete(github, task_id, assessment, prepared)
 
-    If the assessed head was merged already, nothing is merged again. A refusal by GitHub is
-    raised with GitHub's reason, and leaves the Task as it was. The Task is not finished here.
+
+def prepare(
+    git: Git,
+    github: GitHub,
+    task_id: int,
+    assessment: Assessment,
+    method: str,
+    title: str = "",
+    body: str = "",
+) -> Prepared:
+    """Push the assessed branch without forcing, and open its Pull request ready for review or
+    mark the draft ready. If the assessed head was merged already, nothing is done.
+
+    A Merge step reads the checks of the pushed commit between this and `complete`. A refusal is
+    raised with its reason, and leaves the Task as it was.
     """
     assert assessment.repo and assessment.branch and assessment.worktree and assessment.head
     repo, branch, head = assessment.repo, assessment.branch, assessment.head
     if assessment.merged is not None:
-        return _merged_as(assessment.merged, head, method)
+        done = _merged_as(assessment.merged, head, method)
+        return Prepared(done.url, head, method, done)
     if method not in MERGE_METHODS:
         raise InvalidInput("merge_method_unknown", f"{method!r} is not a merge method.")
     pull = assessment.pull_request
@@ -326,17 +368,43 @@ def merge(
             f"The branch {branch} was pushed, but its Pull request could not be made ready: "
             f"{error}",
         ) from error
+    return Prepared(url, head, method, None)
+
+
+def complete(github: GitHub, task_id: int, assessment: Assessment, prepared: Prepared) -> Merged:
+    """Merge the prepared Pull request by its method, telling GitHub the head commit assessed so
+    that nothing else is merged. If GitHub's answer is lost, it is asked whether the merge was
+    made. A refusal by GitHub is raised with its reason. The Task is not finished here.
+    """
+    if prepared.merged is not None:
+        return prepared.merged
+    assert assessment.repo and assessment.branch
+    repo, branch, head, url = assessment.repo, assessment.branch, prepared.head, prepared.url
     try:
-        github.merge_open_pull_request(repo, url, method, head)
+        github.merge_open_pull_request(repo, url, prepared.method, head)
     except GitHubError as error:
         # The merge may have been made though the answer was lost.
         already = _read_back(github, repo, branch, url)
         if already is not None and already.head_commit == head:
-            return _merged_as(already, head, method)
+            return _merged_as(already, head, prepared.method)
         raise RuleViolation(
             "merge_refused", f"GitHub did not merge the Pull request: {error}", task_id=task_id
         ) from error
-    return _merged_as(_read_back(github, repo, branch, url), head, method, url)
+    return _merged_as(_read_back(github, repo, branch, url), head, prepared.method, url)
+
+
+def read_commit_checks(github: GitHub, repo: str, commit: str) -> Checks | None:
+    """The checks of exactly this commit, as GitHub has them; None where it could not be asked."""
+    try:
+        return github.checks(repo, commit)
+    except GitHubError as error:
+        logger.warning("Could not read the checks of %s in %s: %s", commit, repo, error)
+        return None
+
+
+def read_merged(github: GitHub, repo: str, branch: str, url: str) -> MergedPullRequest | None:
+    """The merged Pull request at the URL as GitHub holds it, None if it can't be read."""
+    return _read_back(github, repo, branch, url)
 
 
 def _merged_as(

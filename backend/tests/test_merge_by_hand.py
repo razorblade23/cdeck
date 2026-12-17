@@ -225,6 +225,23 @@ def test_changes_under_the_github_folder_only_warn(
     assert press(client, task["id"]).status_code == 200
 
 
+def test_a_diff_that_could_not_be_read_only_warns_a_press_which_has_the_last_word(
+    client: TestClient, git: FakeGit, project: dict, task: dict
+) -> None:
+    git.diff_failure = "bad object"
+
+    shown = assessed(client, task["id"])
+
+    [finding] = shown["findings"]
+    assert (finding["code"], finding["refuses"], shown["refusal"]) == (
+        "github_changes_unchecked",
+        False,
+        None,
+    )
+    assert "bad object" in finding["message"]
+    assert press(client, task["id"]).status_code == 200
+
+
 def test_uncommitted_work_only_warns(
     client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict
 ) -> None:

@@ -25,6 +25,24 @@ def unfinished_task_ids(db: Session) -> set[int]:
     return set(db.exec(query))
 
 
+def merge_step_holds(db: Session, task_id: int) -> bool:
+    """Whether the Task's unfinished Run has a Merge step that is running, waiting for checks
+    included, or has merged. A Sync must then leave the Task alone: moving it to Done would
+    Cancel the Run, which finishes the Task itself once it has ended (ADR-0042).
+    """
+    query = (
+        select(Step.id)
+        .join(Run, col(Run.id) == Step.run_id)
+        .where(
+            Run.task_id == task_id,
+            col(Run.state).in_(UNFINISHED_RUN_STATES),
+            Step.type == "merge",
+            col(Step.state).in_(("running", "succeeded")),
+        )
+    )
+    return db.exec(query).first() is not None
+
+
 def is_stopping(agent: StoppingAgent) -> bool:
     """Whether the supervisor of the cancelled step is still there."""
     return records.supervisor_alive(agent.supervisor_pid, Path(agent.directory))

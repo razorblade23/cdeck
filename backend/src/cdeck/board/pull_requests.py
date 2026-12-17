@@ -16,7 +16,7 @@ from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.github import GitHub, GitHubError
 from cdeck.workflows import occupancy
 from cdeck.workflows.combining import completed_combine, entries, entry_text
-from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step
+from cdeck.workflows.models import ATTEMPT_STEP_TYPES, UNFINISHED_RUN_STATES, Run, Step
 from cdeck.workflows.occupancy import unfinished_task_ids
 
 
@@ -101,9 +101,12 @@ class Standing:
     merge_method: str = "merge"  # the Project's
 
 
-def read_standing(db: Session, task_id: int) -> Standing:
+def read_standing(db: Session, task_id: int, own_run: int | None = None) -> Standing:
     """Read what the rules for a Task's Pull request need of the board, and end the transaction:
     no transaction stays open while GitHub or git is asked.
+
+    `own_run` is the id of a Run that is the one asking, a Merge step's own, which then does not
+    count as an unfinished Run that stands in the way. Any other unfinished Run still does.
     """
     task = get_task(db, task_id)
     project = get_project(db, task.project_id)
@@ -113,12 +116,21 @@ def read_standing(db: Session, task_id: int) -> Standing:
         task.worktree_path,
         task.title,
         _default_body(db, task),
-        task_id in unfinished_task_ids(db),
+        _has_unfinished_run(db, task_id, own_run),
         occupancy.has_stopping_step(db, task_id),
         project.merge_method,
     )
     db.commit()
     return standing
+
+
+def _has_unfinished_run(db: Session, task_id: int, own_run: int | None) -> bool:
+    if own_run is None:
+        return task_id in unfinished_task_ids(db)
+    query = select(Run.id).where(
+        Run.task_id == task_id, col(Run.state).in_(UNFINISHED_RUN_STATES), Run.id != own_run
+    )
+    return db.exec(query).first() is not None
 
 
 WORKTREE_GONE = "The Worktree of this Task is gone."

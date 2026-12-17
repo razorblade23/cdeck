@@ -182,6 +182,8 @@ class StepRead(BaseModel):
     # The branches and tags a file-changing step changed, which Accept shows; kept once accepted.
     ref_changes: list[RefChangeRead] | None
     accepted: bool
+    # Of a Skipped step that says why, as a Merge step does (ADR-0042); the Run page shows it.
+    skip_reason: str | None
     started_at: datetime
     finished_at: datetime | None
     attempts: list[AttemptRead]

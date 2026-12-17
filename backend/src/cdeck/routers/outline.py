@@ -39,6 +39,8 @@ def _detail(step: dict[str, Any]) -> str | None:
             if "note" in step:
                 changes.append("note")
             return " ".join(changes) or None
+        case "merge":
+            return "merges the Task's branch if the Project lets Runs merge"
     return None
 
 

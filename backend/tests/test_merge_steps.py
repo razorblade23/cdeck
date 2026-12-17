@@ -1,0 +1,738 @@
+"""A Merge step: a Run merges its Task's branch through the Pull request, if the Project lets Runs
+merge without you, and holds back rather than guesses (ADR-0042). Through the HTTP API with the
+fake GitHub and the fake git.
+"""
+
+from pathlib import Path
+
+import pytest
+import stand_in_claude
+from fake_git import FakeGit, FileDiff
+from fake_github import FakeGitHub
+from fake_push_sender import FakePushSender
+from fastapi.testclient import TestClient
+from run_helpers import dispatched, get_run, retry_run
+from test_blockers import block
+from test_combine_steps import ended, step_of
+from test_gate_steps import answer
+from test_join_steps import settle
+from test_run_notifications import sent
+from test_sync import REPO, sync
+from test_tasks import make_task
+from test_web_push import register
+from workflow_helpers import write_workflow
+from worktree_helpers import updated
+
+from cdeck.github import Checks
+
+pytestmark = pytest.mark.parallel_sessions(repo=True)
+
+BUILD_THEN_MERGE = """\
+version: 1
+projects: [alpha]
+steps:
+  - id: build
+    type: agent
+    prompt: Build it.
+  - id: merge
+    type: merge
+  - id: say
+    type: notify
+    message: "Done with {{ task.title }}."
+"""
+# A Gate before the Merge step, where a test sets the scene.
+BUILD_GATE_MERGE = """\
+version: 1
+projects: [alpha]
+steps:
+  - id: build
+    type: agent
+    prompt: Build it.
+  - id: ask
+    type: gate
+    message: Merge it?
+    answers: [go]
+  - id: merge
+    type: merge
+"""
+BUILT = {"lines": [stand_in_claude.init(), stand_in_claude.result()]}
+
+
+def task_of(client: TestClient, task: dict) -> dict:
+    return client.get(f"/api/tasks/{task['id']}").json()
+
+
+def kinds(github: FakeGitHub) -> list[str]:
+    return [write[0] for write in github.writes]
+
+
+@pytest.fixture(autouse=True)
+def agent_commits(git: FakeGit) -> None:
+    git.commits_on_add = True
+
+
+@pytest.fixture
+def allowed(client: TestClient, project: dict) -> dict:
+    """The Project, which lets Runs merge without you."""
+    return updated(client, project["id"], merge_without_you=True)
+
+
+def run_of(
+    client: TestClient, project: dict, workflows: Path, claude: Path, text: str = BUILD_THEN_MERGE
+) -> tuple[dict, dict]:
+    write_workflow(workflows, "flow", text)
+    stand_in_claude.script(claude, **BUILT)
+    task = make_task(client, project["id"], "the work")
+    return task, dispatched(client, task["id"], "flow")
+
+
+class Scene:
+    """A Run held At a Gate just before its Merge step, with the branch as the Agent left it."""
+
+    def __init__(self, client, git, github, project, task, run) -> None:
+        self.client, self.git, self.github = client, git, github
+        self.project, self.task, self.run = project, task, run
+
+    @property
+    def branch(self) -> str:
+        return task_of(self.client, self.task)["worktree_branch"]
+
+    @property
+    def worktree(self) -> str:
+        return task_of(self.client, self.task)["worktree_path"]
+
+    @property
+    def repository(self) -> Path:
+        return Path(self.project["working_dir"])
+
+    @property
+    def head(self) -> str:
+        return self.git.branches_of(self.repository)[self.branch]
+
+    def go(self) -> dict:
+        assert answer(self.client, self.run["id"], "go").status_code == 200
+        return ended(self.client, self.run["id"])
+
+    def stopped(self, code: str) -> dict:
+        """Go on, and see the Merge step Fail with this code and merge nothing."""
+        done = self.go()
+        assert done["state"] == "failed", done
+        step = step_of(done, "merge")
+        assert (step["state"], step["failure_reason"]) == ("failed", code), step
+        assert "merge" not in kinds(self.github)
+        return step
+
+
+@pytest.fixture
+def scene(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    workflows: Path,
+    claude: Path,
+    allowed: dict,
+) -> Scene:
+    github.add_repo(REPO)
+    task, run = run_of(client, project, workflows, claude, BUILD_GATE_MERGE)
+    run = settle(client, run["id"], "at_gate")
+    return Scene(client, git, github, project, task, run)
+
+
+# --- a Run that merges ------------------------------------------------------------------------
+
+
+def test_a_run_merges_its_branch_and_the_task_is_in_done_once_the_run_ended(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    workflows: Path,
+    claude: Path,
+    allowed: dict,
+) -> None:
+    updated(client, project["id"], merge_method="squash")
+    task, run = run_of(client, project, workflows, claude)
+
+    done = ended(client, run["id"])
+
+    assert done["state"] == "completed", done
+    step = step_of(done, "merge")
+    [(_, branch)] = git.pushed
+    head = git.branches_of(Path(project["working_dir"]))[branch]
+    assert step["state"] == "succeeded"
+    assert step["output"]["head"] == head
+    assert step["output"]["method"] == "squash"
+    assert step["output"]["pull_request"].startswith(f"https://github.com/{REPO}/pull/")
+    assert step["output"]["merge_commit"]
+    assert [(w[0], w[3]) for w in github.writes if w[0] == "merge"] == [("merge", "squash")]
+    assert kinds(github) == ["create_ready_pull_request", "merge"]
+    found = task_of(client, task)
+    assert found["column"] == "done"
+    assert found["merged_pull_request_url"] == step["output"]["pull_request"]
+
+
+def test_the_pull_request_has_the_title_and_the_description_the_dialog_fills_in(
+    client: TestClient,
+    github: FakeGitHub,
+    project: dict,
+    workflows: Path,
+    claude: Path,
+    allowed: dict,
+) -> None:
+    task, run = run_of(client, project, workflows, claude)
+    shown = client.get(f"/api/tasks/{task['id']}/merge").json()
+
+    ended(client, run["id"])
+
+    [(_, _, _, title, body)] = [w for w in github.writes if w[0] == "create_ready_pull_request"]
+    assert (title, body) == (shown["title"], shown["body"]) == ("the work", "")
+
+
+def test_a_draft_pull_request_is_marked_ready_and_then_merged(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    github.open_pull_request_on(REPO, scene.branch, draft=True, head=scene.head)
+
+    done = scene.go()
+
+    assert done["state"] == "completed", done
+    assert kinds(github) == ["mark_ready", "merge"]
+
+
+def test_the_merge_is_for_exactly_the_head_it_looked_at(scene: Scene, github: FakeGitHub) -> None:
+    head = scene.head
+
+    scene.go()
+
+    assert [w[4] for w in github.writes if w[0] == "merge"] == [head]
+
+
+def test_a_gate_before_the_merge_step_holds_the_run_until_the_user_answers(
+    scene: Scene, github: FakeGitHub
+) -> None:
+    assert github.writes == []
+    assert scene.run["state"] == "at_gate"
+
+    scene.go()
+
+    assert "merge" in kinds(github)
+
+
+def test_the_run_goes_on_after_the_merge_with_the_steps_that_may_follow(
+    client: TestClient, workflows: Path, claude: Path, project: dict, allowed: dict
+) -> None:
+    task, run = run_of(client, project, workflows, claude)
+
+    done = ended(client, run["id"])
+
+    assert [(s["key"], s["state"]) for s in done["steps"]] == [
+        ("build", "succeeded"),
+        ("merge", "succeeded"),
+        ("say", "succeeded"),
+    ]
+
+
+# --- Skipped ----------------------------------------------------------------------------------
+
+
+def test_the_step_is_skipped_with_its_reason_while_the_switch_is_off_and_the_run_carries_on(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    task, run = run_of(client, project, workflows, claude)
+
+    done = ended(client, run["id"])
+
+    assert done["state"] == "completed", done
+    step = step_of(done, "merge")
+    assert step["state"] == "skipped"
+    assert "Let Runs merge without you" in step["skip_reason"]
+    assert step_of(done, "say")["state"] == "succeeded"
+    assert github.writes == [] and git.pushed == []
+    assert task_of(client, task)["column"] != "done"
+
+
+def test_turning_the_switch_off_between_dispatch_and_the_step_is_obeyed(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    updated(client, scene.project["id"], merge_without_you=False)
+
+    done = scene.go()
+
+    assert done["state"] == "completed", done
+    assert step_of(done, "merge")["state"] == "skipped"
+    assert github.writes == []
+
+
+def test_turning_the_switch_off_while_the_step_is_under_way_stops_it_before_it_writes(
+    client: TestClient, scene: Scene, github: FakeGitHub, git: FakeGit
+) -> None:
+    # The last thing the step reads of git before it writes to GitHub.
+    git.during_check = lambda: updated(client, scene.project["id"], merge_without_you=False)
+
+    done = scene.go()
+
+    assert done["state"] == "completed", done
+    assert step_of(done, "merge")["state"] == "skipped"
+    assert github.writes == [] and git.pushed == []
+
+
+def test_the_step_is_skipped_for_a_project_with_no_github_repo(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    updated(client, scene.project["id"], github_repo=None)
+
+    done = scene.go()
+
+    assert step_of(done, "merge")["state"] == "skipped"
+    assert "no GitHub repo" in step_of(done, "merge")["skip_reason"]
+    assert github.writes == []
+
+
+# --- what holds the step back -----------------------------------------------------------------
+
+
+def test_a_conflict_with_the_default_branch_fails_the_step(scene: Scene, git: FakeGit) -> None:
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py", "b.py"]
+
+    step = scene.stopped("merge_conflict")
+
+    assert "a.py, b.py" in step["failure_message"]
+    assert "Resolve" in step["failure_message"]
+    assert "as it then stands" in step["failure_message"]
+
+
+def test_a_conflict_that_could_not_be_checked_fails_the_step(scene: Scene, git: FakeGit) -> None:
+    git.default_conflict_failure = "no merge-tree"
+
+    scene.stopped("merge_unchecked")
+
+
+def test_changes_under_the_github_folder_fail_the_step(scene: Scene, git: FakeGit) -> None:
+    git.diffs[scene.repository.resolve(), scene.branch] = [
+        FileDiff(".github/workflows/ci.yml", 1, 0),
+        FileDiff("src/a.py", 1, 0),
+    ]
+
+    step = scene.stopped("merge_github_changes")
+
+    assert ".github/workflows/ci.yml" in step["failure_message"]
+
+
+def test_a_diff_that_could_not_be_read_fails_the_step_rather_than_guess(
+    scene: Scene, git: FakeGit
+) -> None:
+    git.diff_failure = "bad object"
+
+    scene.stopped("merge_unchecked")
+
+
+def test_uncommitted_work_fails_the_step(scene: Scene) -> None:
+    (Path(scene.worktree) / "notes.txt").write_text("not committed")
+
+    scene.stopped("merge_worktree_dirty")
+
+
+def test_work_that_could_not_be_checked_fails_the_step(scene: Scene, git: FakeGit) -> None:
+    git.unchecked_failure = "disk on fire"
+
+    scene.stopped("merge_worktree_dirty")
+
+
+def test_a_branch_that_moved_after_the_runs_last_change_fails_the_step(
+    scene: Scene, git: FakeGit
+) -> None:
+    git.commit(Path(scene.worktree))  # a Session on the Task committed meanwhile
+
+    step = scene.stopped("merge_branch_moved")
+
+    assert "as it then stands" in step["failure_message"] or "Retry" in step["failure_message"]
+
+
+def test_a_failed_check_fails_the_step(scene: Scene, github: FakeGitHub) -> None:
+    github.set_checks(REPO, scene.head, Checks("failed", ("ci / test",)))
+
+    step = scene.stopped("merge_check_failed")
+
+    assert "ci / test" in step["failure_message"]
+
+
+def test_checks_still_running_fail_the_step_until_it_learns_to_wait(
+    scene: Scene, github: FakeGitHub
+) -> None:
+    github.set_checks(REPO, scene.head, Checks("running"))
+
+    scene.stopped("merge_checks_running")
+
+
+def test_checks_that_could_not_be_read_fail_the_step(scene: Scene, github: FakeGitHub) -> None:
+    github.checks_failure = "rate limited"
+
+    scene.stopped("merge_checks_unread")
+
+
+def test_the_checks_of_the_commit_that_was_pushed_are_what_counts(
+    scene: Scene, github: FakeGitHub
+) -> None:
+    # The Pull request GitHub shows is at an older commit, whose checks passed.
+    github.open_pull_request_on(REPO, scene.branch, head="1" * 40)
+    github.set_checks(REPO, "1" * 40, Checks("passed"))
+    github.set_checks(REPO, scene.head, Checks("failed", ("ci",)))
+
+    scene.stopped("merge_check_failed")
+
+
+def test_a_pull_request_into_another_branch_fails_the_step(
+    scene: Scene, github: FakeGitHub
+) -> None:
+    github.open_pull_request_on(REPO, scene.branch, base="release", head=scene.head)
+
+    scene.stopped("merge_wrong_base")
+
+
+def test_a_branch_that_could_not_be_pushed_fails_the_step(scene: Scene, git: FakeGit) -> None:
+    git.push_failure = "rejected"
+
+    step = scene.stopped("merge_push_failed")
+
+    assert "rejected" in step["failure_message"]
+
+
+def test_github_not_answering_fails_the_step(scene: Scene, github: FakeGitHub) -> None:
+    github.failure = "down"
+
+    scene.stopped("merge_github_unavailable")
+
+
+def test_a_merge_github_refuses_fails_the_step_with_its_reason(
+    scene: Scene, github: FakeGitHub
+) -> None:
+    github.merge_failure = "Required status check is expected"
+
+    step = scene.stopped("merge_refused")
+
+    assert "Required status check is expected" in step["failure_message"]
+
+
+def test_a_head_that_changed_on_github_fails_the_step_and_merges_nothing(
+    scene: Scene, github: FakeGitHub
+) -> None:
+    github.branch_tips[REPO, scene.branch] = "f" * 40
+
+    scene.stopped("merge_refused")
+
+
+def test_a_failed_step_lists_the_run_under_needs_you_and_notifies_and_leaves_the_branch(
+    client: TestClient, scene: Scene, git: FakeGit, push_sender: FakePushSender
+) -> None:
+    register(client)
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
+    head = scene.head
+
+    scene.stopped("merge_conflict")
+
+    [item] = [i for i in client.get("/api/desk").json()["needs_you"] if i["kind"] == "run"]
+    assert item["run_id"] == scene.run["id"]
+    assert "conflicts" in sent(push_sender)[-1]["text"].lower()
+    assert scene.head == head
+    assert task_of(client, scene.task)["column"] != "done"
+
+
+# --- Retry ------------------------------------------------------------------------------------
+
+
+def test_retry_after_the_cause_is_dealt_with_merges(
+    client: TestClient, scene: Scene, git: FakeGit, github: FakeGitHub
+) -> None:
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
+    scene.stopped("merge_conflict")
+    git.default_clashes.clear()  # resolved in a Session
+
+    assert retry_run(client, scene.run["id"]).status_code == 200
+    done = ended(client, scene.run["id"])
+
+    assert done["state"] == "completed", done
+    assert step_of(done, "merge")["state"] == "succeeded"
+    assert kinds(github).count("merge") == 1
+    assert task_of(client, scene.task)["column"] == "done"
+
+
+def test_retry_takes_the_branch_as_it_then_stands_as_the_one_accepted(
+    client: TestClient, scene: Scene, git: FakeGit, github: FakeGitHub
+) -> None:
+    git.commit(Path(scene.worktree))
+    scene.stopped("merge_branch_moved")
+    moved_to = scene.head
+
+    assert retry_run(client, scene.run["id"]).status_code == 200
+    done = ended(client, scene.run["id"])
+
+    assert done["state"] == "completed", done
+    assert step_of(done, "merge")["output"]["head"] == moved_to
+
+
+def test_retry_looks_at_everything_else_afresh(
+    client: TestClient, scene: Scene, git: FakeGit, github: FakeGitHub
+) -> None:
+    git.commit(Path(scene.worktree))
+    scene.stopped("merge_branch_moved")
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
+
+    assert retry_run(client, scene.run["id"]).status_code == 200
+    done = ended(client, scene.run["id"])
+
+    assert step_of(done, "merge")["failure_reason"] == "merge_conflict"
+    assert "merge" not in kinds(github)
+
+
+def test_retry_after_checks_that_were_running_merges_once_they_passed(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    github.set_checks(REPO, scene.head, Checks("running"))
+    scene.stopped("merge_checks_running")
+    github.set_checks(REPO, scene.head, Checks("passed"))
+
+    assert retry_run(client, scene.run["id"]).status_code == 200
+    done = ended(client, scene.run["id"])
+
+    assert done["state"] == "completed", done
+    assert kinds(github).count("merge") == 1
+
+
+def test_retry_after_the_user_merged_by_hand_on_github_succeeds_without_merging_again(
+    client: TestClient, scene: Scene, github: FakeGitHub, git: FakeGit
+) -> None:
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
+    scene.stopped("merge_conflict")
+    github.merge_pull_request(REPO, scene.branch, 7, head_commit=scene.head, merge_commit="a" * 40)
+
+    assert retry_run(client, scene.run["id"]).status_code == 200
+    done = ended(client, scene.run["id"])
+
+    assert done["state"] == "completed", done
+    assert step_of(done, "merge")["output"]["merge_commit"] == "a" * 40
+    assert "merge" not in kinds(github)
+    assert task_of(client, scene.task)["column"] == "done"
+
+
+def test_the_already_merged_answer_comes_before_everything_found_of_the_branch(
+    client: TestClient, scene: Scene, github: FakeGitHub, git: FakeGit
+) -> None:
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
+    github.merge_pull_request(REPO, scene.branch, 7, head_commit=scene.head, merge_commit="b" * 40)
+    git.diffs[scene.repository.resolve(), scene.branch] = [FileDiff(".github/x.yml", 1, 0)]
+
+    done = scene.go()
+
+    assert done["state"] == "completed", done
+    assert github.writes == [] and git.pushed == []
+
+
+def test_a_merge_whose_answer_was_lost_is_found_to_be_made_and_recorded_once(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    github.merge_answer_lost = True
+
+    done = scene.go()
+
+    assert done["state"] == "completed", done
+    assert step_of(done, "merge")["state"] == "succeeded"
+    assert kinds(github).count("merge") == 1
+    assert task_of(client, scene.task)["column"] == "done"
+
+
+def test_a_crash_between_githubs_merge_and_the_record_is_made_good_on_the_next_look(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    def crash() -> None:
+        github.after_merge = None
+        raise RuntimeError("cdeck went down")
+
+    github.after_merge = crash
+    assert answer(client, scene.run["id"], "go").status_code == 200
+    client.app.state.runs.look()  # the look that crashed: nothing was recorded
+    assert get_run(client, scene.run["id"])["state"] == "running"
+
+    done = ended(client, scene.run["id"])
+
+    assert done["state"] == "completed", done
+    assert kinds(github).count("merge") == 1
+    assert task_of(client, scene.task)["column"] == "done"
+
+
+# --- a Sync meanwhile; the finish -------------------------------------------------------------
+
+
+def test_a_sync_that_sees_the_merge_while_the_run_goes_on_finishes_nothing_and_cancels_nothing(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    seen: list[dict] = []
+
+    def sync_meanwhile() -> None:
+        sync(client, scene.project["id"])
+        seen.append(task_of(client, scene.task))
+        seen.append(get_run(client, scene.run["id"]))
+
+    github.after_merge = sync_meanwhile
+
+    done = scene.go()
+
+    assert done["state"] == "completed", done
+    assert seen[0]["column"] != "done"
+    assert seen[0]["merged_pull_request_url"] is None
+    assert seen[1]["state"] == "running"
+    final = task_of(client, scene.task)
+    assert final["column"] == "done"
+    assert final["merged_pull_request_url"] == step_of(done, "merge")["output"]["pull_request"]
+
+
+def test_a_sync_that_sees_a_closed_issue_while_the_run_goes_on_leaves_the_task_to_the_run(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    workflows: Path,
+    claude: Path,
+    allowed: dict,
+) -> None:
+    github.open_issue(REPO, 1, "the issue")
+    sync(client, project["id"])
+    [linked] = [t for t in client.get(f"/api/projects/{project['id']}/board").json()["later"]]
+    write_workflow(workflows, "flow", BUILD_GATE_MERGE)
+    stand_in_claude.script(claude, **BUILT)
+    run = dispatched(
+        client,
+        linked["id"],
+        "flow",
+        {"title": "the issue", "body": "", "comments": [], "notes": []},
+    )
+    run = settle(client, run["id"], "at_gate")
+    seen: list[dict] = []
+
+    def close_and_sync() -> None:
+        github.close_issue(REPO, 1)  # as GitHub closes the Issue a merged `Closes #1` names
+        sync(client, project["id"])
+        seen.append(task_of(client, linked))
+        seen.append(get_run(client, run["id"]))
+
+    github.after_merge = close_and_sync
+
+    assert answer(client, run["id"], "go").status_code == 200
+    done = ended(client, run["id"])
+
+    assert done["state"] == "completed", done
+    assert seen[0]["column"] != "done"
+    assert seen[1]["state"] == "running"
+    sync(client, project["id"])
+    assert task_of(client, linked)["column"] == "done"
+
+
+def test_a_cancel_that_meets_a_merge_github_made_leaves_the_run_cancelled_and_finishes_the_task(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    github.after_merge = lambda: client.post(f"/api/runs/{scene.run['id']}/cancel")
+
+    done = scene.go()
+
+    assert done["state"] == "cancelled", done
+    step = step_of(done, "merge")
+    assert step["output"]["merge_commit"]
+    assert task_of(client, scene.task)["column"] == "done"
+
+
+def test_a_cancel_before_the_merge_merges_nothing(
+    client: TestClient, scene: Scene, github: FakeGitHub, git: FakeGit
+) -> None:
+    git.during_check = lambda: client.post(f"/api/runs/{scene.run['id']}/cancel")
+
+    done = scene.go()
+
+    assert done["state"] == "cancelled", done
+    assert github.writes == []
+    assert task_of(client, scene.task)["column"] != "done"
+
+
+def test_the_task_is_finished_when_the_run_ends_however_it_ends_even_after_a_restart(
+    client: TestClient, scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cdeck.workflows.runs import Runs
+
+    monkeypatch.setattr(Runs, "_finish_merged_tasks", lambda self: False)
+    done = scene.go()
+    assert done["state"] == "completed", done
+    assert task_of(client, scene.task)["column"] != "done"  # owed, and not yet paid
+    monkeypatch.undo()
+
+    client.app.state.runs.look()
+
+    assert task_of(client, scene.task)["column"] == "done"
+
+
+def test_a_merge_that_could_not_be_read_back_is_left_to_the_next_sync(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    github.after_merge = lambda: setattr(github, "merged_failure", "not now")
+
+    done = scene.go()
+
+    assert done["state"] == "completed", done
+    assert task_of(client, scene.task)["column"] != "done"
+    github.merged_failure = None
+    sync(client, scene.project["id"])
+    assert task_of(client, scene.task)["column"] == "done"
+
+
+def test_a_failed_step_ended_its_run_so_a_sync_acts_as_usual(
+    client: TestClient, scene: Scene, github: FakeGitHub, git: FakeGit
+) -> None:
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
+    scene.stopped("merge_conflict")
+    github.merge_pull_request(REPO, scene.branch, 7, head_commit=scene.head, merge_commit="c" * 40)
+
+    sync(client, scene.project["id"])
+
+    assert task_of(client, scene.task)["column"] == "done"
+
+
+def test_a_chain_the_merge_of_one_task_begins_the_run_waiting_for_it_with_no_sync(
+    client: TestClient, workflows: Path, claude: Path, project: dict, allowed: dict
+) -> None:
+    write_workflow(workflows, "flow", BUILD_THEN_MERGE)
+    stand_in_claude.script(claude, sequence=[BUILT, BUILT])
+    first = make_task(client, project["id"], "first")
+    second = make_task(client, project["id"], "second")
+    assert block(client, second["id"], first["id"]).status_code == 200
+    held = dispatched(client, second["id"], "flow")
+    assert held["state"] == "queued"
+    run = dispatched(client, first["id"], "flow")
+
+    ended(client, run["id"])
+    second_done = ended(client, held["id"])
+
+    assert second_done["state"] == "completed", second_done
+    assert task_of(client, first)["column"] == "done"
+    assert task_of(client, second)["column"] == "done"
+
+
+def test_the_head_to_compare_with_is_the_newest_a_changing_step_left_not_a_reading_ones() -> None:
+    from cdeck.workflows.merge_steps import accepted_head
+    from cdeck.workflows.models import Step
+
+    def step(position: int, type_: str, **fields) -> Step:
+        return Step(run_id=1, key=f"s{position}", position=position, type=type_, **fields)
+
+    first = step(0, "agent", end_commit="a" * 40, state="succeeded")
+    looking = step(1, "agent", state="succeeded")  # reads only: it leaves no head
+    combine = step(2, "combine", state="succeeded", output={"tip": "c" * 40})
+    merge = step(3, "merge")
+
+    assert accepted_head([first, looking], merge) == "a" * 40
+    assert accepted_head([first, looking, combine], merge) == "c" * 40
+    assert accepted_head([looking], merge) is None
+    merge.end_commit = "d" * 40  # taken at a Retry
+    assert accepted_head([first, looking, combine], merge) == "d" * 40

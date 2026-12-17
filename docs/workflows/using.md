@@ -191,6 +191,16 @@ A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks t
 
 The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Child Tasks, runs the `implement` Workflow on each as a stack, waits At a Join, combines the children's branches into one, and has a read-only Agent step review that branch against the spec, which stays a Note on the Task, before it Notifies you. No Step opens or merges Pull requests: that stays yours (with **Merge**), and it is one for the whole Breakdown.
 
+## Merging by itself
+
+A Workflow can end with a **Merge step**, which merges the Task's branch through its Pull request ([the spec](spec.md#merging-adr-0042)). It does so only if the Project allows it: **Let Runs merge without you**, under the **Merging** heading of Edit project, is off for every Project until you turn it on, and is unavailable, with the reason, for one with no GitHub repo. The Dispatch sheet says, in a line, when the Run may merge without you, so that you know what your Approval covers; put a Gate before the Merge step to approve each merge from cdeck.
+
+- While the switch is off, the Project has no repo, or the Run is a Child Run, the step is Skipped, with its reason on the Run page, and the Task waits To review with its Merge button. Turning the switch off while a Run is under way stops the merge at once.
+- A Merge step **holds back rather than guesses**: it Fails, lists the Run under Needs you and sends a Notification, and leaves the branch as it is, when the branch conflicts with the default branch, changes anything under `.github/`, has uncommitted work, moved after the Run's last step that changes files, or has a check that failed or is still running (it does not wait yet), and when git or GitHub can't say whether any of that is so. The failure says what to do. Deal with the cause, in a Session on the Task, then **Retry from** the step: it takes the branch as it then stands. If you merge by hand instead, a Retry finds the branch merged and goes on without merging again.
+- The Run page shows the merged Step with a link to its Pull request and the merge commit.
+- The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run. A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
+- The shipped Workflows hold no Merge step yet.
+
 ## Asking
 
 An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have questions for you. The Run is then **Asking**, and the bottom of the page shows the questions as plain text, a box for your reply and three buttons, on a wide screen and on a phone:

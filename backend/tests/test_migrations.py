@@ -130,7 +130,7 @@ def _version(engine: Engine) -> list[str]:
 def test_startup_migrates_empty_in_memory_database(client: TestClient) -> None:
     engine = client.app.state.engine
     assert set(inspect(engine).get_table_names()) >= TABLES
-    assert _version(engine) == ["0066"]
+    assert _version(engine) == ["0067"]
 
 
 def test_startup_creates_schema_in_empty_database_file(tmp_path: Path) -> None:
@@ -1011,4 +1011,24 @@ def test_the_merge_record_migration_counts_every_task_in_done_as_put_there_by_yo
 
     _migrate(engine, "0063", down=True)
     assert not {"done_by_user", "branch_in_default", "merge_commit"} & set(_columns(engine, "task"))
+    engine.dispose()
+
+
+def test_the_merge_step_migration_leaves_every_project_unable_to_merge_without_you(
+    tmp_path: Path,
+) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0066")
+    with engine.begin() as conn:
+        _insert(conn, "project", id=1, name="p", working_dir="/x")
+
+    _migrate(engine, "0067")
+
+    with engine.connect() as conn:
+        assert conn.execute(text("select merge_without_you from project")).scalar() == 0
+    assert {"end_commit", "skip_reason", "finish_owed"} <= set(_columns(engine, "step"))
+
+    _migrate(engine, "0066", down=True)
+    assert "merge_without_you" not in set(_columns(engine, "project"))
+    assert "finish_owed" not in set(_columns(engine, "step"))
     engine.dispose()

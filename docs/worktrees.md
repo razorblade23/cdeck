@@ -65,7 +65,7 @@ If GitHub can't be asked about the branch, that is said in its place. A push tha
 Looking at the dialog reads and writes nothing. It shows:
 
 - the state of the **checks** of the open Pull request's head: none, running, passed or failed (or that GitHub could not be asked);
-- the **warnings**: changes under `.github/`, uncommitted or untracked work in the Worktree, checks still running and a failed check. Each is shown and you can still Merge;
+- the **warnings**: changes under `.github/` (or a diff of the branch that could not be read), uncommitted or untracked work in the Worktree, checks still running and a failed check. Each is shown and you can still Merge;
 - the **merge method**: the ones the repository allows, starting at the Project's [Merge method](#the-merge-method) (the first the repository allows, if it no longer allows that one), which you may change for this Task alone: the Project keeps its own. If GitHub can't be asked which are allowed, all three are offered and GitHub decides at the merge.
 
 Merge is **refused**, with the reason, when the branch conflicts with the default branch (resolve it in a Session, then merge), when the open Pull request does not merge into the default branch (merge that one on GitHub), and for each reason the action is disabled for above (an unfinished Run, a step still stopping, no new commits, the Worktree gone). A Pull request that is already open, draft or not, is merged as it is: its title and description are not asked for, GitHub keeps its own, and **Open draft** is not offered.
@@ -84,6 +84,14 @@ Where reading the merged Pull request back fails, the merge stands, the dialog s
 - If the saved method is no longer allowed, it is still shown, marked **no longer allowed**, with a note of the method the dialog starts at instead (the first the repository allows). Choose another to stop seeing the note.
 - For a Project with no GitHub repo the choice is unavailable, with the reason, and the API refuses to set a method (`project_without_repo`). Clearing the repo later leaves the saved method.
 - Any other value than `merge`, `squash` or `rebase` is refused (`merge_method_unknown`). An Agent may not set it (`agent_forbidden`).
+
+### Letting Runs merge without you
+
+**Edit project**'s **Merging** heading also has the switch **Let Runs merge without you**, off for every Project. With it on, a Run that reaches a [Merge step](workflows/spec.md#merging-adr-0042) merges its Task's branch through its Pull request by the Project's merge method, with the same module as the button. The step holds back rather than guesses: it Fails where the button only warns (changes under `.github/`, uncommitted work, a failed or running check, a branch that moved after the Run's last step that changes files, and whatever git or GitHub could not tell), and on a conflict, as the button is refused. The Run is then listed under Needs you, and a Retry takes the branch as it then stands.
+
+- The switch is unavailable, with the reason, for a Project with no GitHub repo, and the API refuses to turn it on (`project_without_repo`); clearing the repo later leaves the saved value, and the step is Skipped anyway. An Agent may not set it (`agent_forbidden`).
+- The Task is finished once the Run has ended, however it ended, as a Merge from cdeck finishes it. A Sync that sees the merge while the Run is going leaves the Task alone.
+- Only a Merge step of a Run, not of its Child Runs, merges; see the spec for the rest.
 
 ### Working through a `dev` branch
 

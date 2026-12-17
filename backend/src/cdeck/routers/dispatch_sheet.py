@@ -34,6 +34,10 @@ class SheetRead(BaseModel):
     approved: ApprovedText | None
     # The Tasks a Run Dispatched now would wait for, its blockers that hold it; none if free.
     held_by: list[HeldBy]
+    # Whether a Run of this Workflow may merge the Task's branch without you (ADR-0042): it has a
+    # Merge step, and the Project has a GitHub repo and lets Runs merge without you. What an
+    # Approval then covers.
+    merges_without_you: bool
 
 
 class RunSummary(BaseModel):
@@ -89,6 +93,11 @@ def read_sheet(
         ),
         approved=approved,
         held_by=queue_wait.as_held_by(blockers.holding(session, task_id)),
+        merges_without_you=(
+            project.merge_without_you
+            and project.github_repo is not None
+            and any(step["type"] == "merge" for step in files.walk(workflow.document["steps"]))
+        ),
     )
 
 

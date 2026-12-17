@@ -30,7 +30,7 @@ from cdeck.board.tasks import place_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import GitHub, GitHubError, MergedPullRequest
-from cdeck.workflows import queue_wait
+from cdeck.workflows import occupancy, queue_wait
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +96,8 @@ def finish_merged(
         branch = read.asked[task.id]
         if task.worktree_branch != branch:  # changed since it was asked
             continue
+        if occupancy.merge_step_holds(session, task.id):
+            continue  # its Run finishes it once it has ended; nothing is recorded, so a Sync can
         own = _its_own(task, repo, read.found.get(branch, ()))
         newest = max(own, key=lambda pull: pull.merged_at, default=None)
         into_default = max(

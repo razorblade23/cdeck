@@ -40,6 +40,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import ClosedIssue, GitHub, GitHubError, IssueLinks, Snapshot
 from cdeck.session_host import SessionHost
+from cdeck.workflows import occupancy
 
 logger = logging.getLogger(__name__)
 
@@ -461,6 +462,8 @@ def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
     `wontfix`, as cdeck's, and it is never removed. One closed anew as completed loses a `wontfix`
     that cdeck set at an earlier close.
     """
+    if occupancy.merge_step_holds(session, task.id):
+        return  # its Run finishes it once it has ended; nothing is recorded, so a Sync can
     recorded_closed = task.issue_state == "closed"
     if recorded_closed:
         if task.issue_closed_at is None:  # recorded before close times were kept: only note it
