@@ -137,7 +137,7 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 **On the phone, at 390px:**
 
 - **Labels** and **Archive project** on the Board are 27px tall.
-- A Run page's **Cancel Run** and **Close** are 40px tall. The icons in the bars over a Terminal are too, and a Card's icons are 34px wide, both on purpose, to save room.
+- A Run page's **Cancel Run** and **Close** are 40px tall. The icons in the bars over a Terminal are too, and a Card's icons are 34px wide, both on purpose, to save room. So is a Card's Run line, 36px tall at its own 0.8125rem size: it is a line of the Card, not a field.
 
 **Contrast:**
 

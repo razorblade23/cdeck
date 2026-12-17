@@ -3118,19 +3118,119 @@ button.run-track-reason[aria-expanded='true'] {
   color: var(--warning);
 }
 
-/* After the base button styles, whose border it keeps. */
-.run-card-line {
-  width: 100%;
-  text-align: left;
-  font-size: 0.85rem;
-}
-
-.run-card-line[data-tone='quiet'] {
+/* A Card's Run line: one quiet row under the title, with no ground or edge at rest, its icon in line
+   with the title's text. Its border is there only to keep its size where a tone draws one. Only a
+   Run that needs you (At a Gate, Asking, Failed) is tinted. Coming after the base button styles, it
+   wins over their hover ones too. */
+.card-runs > .run-card-line {
+  --run-tone: var(--muted);
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  width: calc(100% + 0.75rem);
+  margin-inline: -0.375rem;
+  padding: 0.25rem calc(0.375rem - 1px);
   background: transparent;
   border-color: transparent;
+  border-radius: 8px;
   color: var(--muted);
-  font-size: 0.8rem;
-  padding-left: 0;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  transition: background-color 120ms ease-out;
+}
+
+/* Inside the Card's padding, so that the ring doesn't cross its edge. */
+.card-runs > .run-card-line:focus-visible {
+  outline-offset: 0;
+}
+
+@media (hover: hover) {
+  .card-runs > .run-card-line:hover {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+}
+
+/* The icons, each centred on the first line of text, so that they stay there as it wraps. */
+.run-card-line > .icon {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin-block: calc((1.35em - 0.875rem) / 2);
+}
+
+.run-card-icon {
+  color: var(--run-tone);
+}
+
+.run-card-open {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+/* Wraps, never cut: why a Run waits is the information. */
+.run-card-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.run-card-state {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.card-runs > .run-card-line[data-tone='working'] {
+  --run-tone: var(--state-working);
+}
+
+.run-card-line[data-tone='working'] .run-card-state {
+  color: var(--state-working);
+}
+
+.run-card-line[data-tone='quiet'] .run-card-state {
+  font-weight: 400;
+  color: inherit;
+}
+
+/* A Run that needs you: the Mixed Tint Rule's ground and edge, the text in the text colour. */
+.card-runs > .run-card-line:is([data-tone='gate'], [data-tone='failed']) {
+  background: color-mix(in srgb, var(--run-tone) 10%, transparent);
+  border-color: color-mix(in srgb, var(--run-tone) 45%, transparent);
+  color: var(--text);
+}
+
+.card-runs > .run-card-line[data-tone='gate'] {
+  --run-tone: var(--warning);
+}
+
+.card-runs > .run-card-line[data-tone='failed'] {
+  --run-tone: var(--danger);
+}
+
+@media (hover: hover) {
+  .card-runs > .run-card-line:is([data-tone='gate'], [data-tone='failed']):hover {
+    background: color-mix(in srgb, var(--run-tone) 18%, transparent);
+    border-color: var(--run-tone);
+  }
+}
+
+/* The phone layout: 2.25rem to press, not the 2.75rem of other controls, and at its own size, as it
+   is a line of the Card, not a field. One line of text centred in it; more lines make it taller.
+   These outrank the phone rules for controls. */
+@media (max-width: 600px) {
+  .phone-column .card-runs > .run-card-line {
+    min-height: 2.25rem;
+    padding-block: calc((2.25rem - 2px - 1.35em) / 2);
+    font-size: 0.8125rem;
+  }
+
+  /* Up into the room under the title, which its own padding already leaves, so that the line sits
+     as close to the title as to the row below. */
+  .phone-column .card-runs > .run-card-line:first-child {
+    margin-top: -0.375rem;
+  }
 }
 
 /* A note a dropped label gain left, quiet like a "Last Run" line, with its dismiss button. */
@@ -3153,16 +3253,6 @@ button.run-track-reason[aria-expanded='true'] {
   color: var(--muted);
   padding: 0 0.25rem;
   line-height: 1;
-}
-
-.run-card-line[data-tone='gate'] {
-  background: color-mix(in srgb, var(--warning) 25%, var(--button-bg));
-  border-color: var(--warning);
-}
-
-.run-card-line[data-tone='failed'] {
-  background: color-mix(in srgb, var(--danger) 20%, var(--button-bg));
-  border-color: var(--danger);
 }
 
 /* Pinned below `.run-body`: what a Failed Run needs of you. */
