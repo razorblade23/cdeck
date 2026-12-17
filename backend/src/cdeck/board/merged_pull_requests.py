@@ -110,13 +110,18 @@ def finish_merged(
         if not finishing and not recording:
             continue
         was_done = task.column == "done"
+        children: list[Task] = []
+        if finishing and not was_done and newest is not None:
+            children = merge_finishes_children.children_in_pull_request(
+                session, git, directory, task, newest
+            )
+            if any(occupancy.merge_step_holds(session, child.id) for child in children):
+                continue  # a Run finishes that child; the whole merge is left to a later Sync
         if finishing and newest is not None and was_done:
             # Only recorded: what is open below a Task in Done was left so, or reopened, by you.
             finish_for_merge(session, task, newest)
         elif finishing and newest is not None:
-            for child in merge_finishes_children.children_in_pull_request(
-                session, git, directory, task, newest
-            ):
+            for child in children:
                 finish_for_merge(session, child, newest)
                 if child.column == "done":
                     finished.append(child.id)
