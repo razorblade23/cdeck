@@ -63,8 +63,8 @@ def test_a_local_attempt_makes_one_call_to_the_chat_api_with_no_tools(
     assert call["model"] == "gemma4:e4b"  # neither the step's `haiku` nor Dispatch's `sonnet`
     assert call["stream"] is False
     assert call["format"]["required"] == ["outcome", "comment"]
-    assert call["options"] == {"temperature": 0, "num_ctx": 8192}
-    assert "tools" not in call
+    assert call["options"] == {"temperature": 0, "num_ctx": 8192}  # no `num_predict`
+    assert "tools" not in call and "think" not in call
     [message] = call["messages"]
     assert message["role"] == "user" and 'Label "Fix the thing".' in message["content"]
     assert stand_in_claude.calls(claude) == []
