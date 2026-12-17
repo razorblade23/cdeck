@@ -56,7 +56,7 @@ def read(
     return FileContent(
         id=file_id,
         file_name=path.name,
-        name=None if text is None else _name_in(text),
+        name=None if text is None else files.name_in(files.load(text)[0]),
         version=_version(data),
         text=text,
         error=files.read_path(path, context).error,
@@ -227,12 +227,6 @@ def _with_name_carried_over(data: bytes, old_id: str, new_id: str) -> bytes | No
         return None
     changed = name_splice.renamed(text, old_id, new_id)
     return None if changed == text else changed.encode("utf-8")
-
-
-def _name_in(text: str) -> str | None:
-    document, _ = files.load(text)
-    name = document.get("name") if isinstance(document, dict) else None
-    return name if isinstance(name, str) and name else None
 
 
 def _check_unchanged(path: Path, version: str) -> None:

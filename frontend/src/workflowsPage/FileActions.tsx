@@ -77,7 +77,7 @@ export function FileActions({
           initial={file.id}
           current={file.id}
           extension={extension}
-          note="Renaming changes the Workflow's id. Its name, where that was the file name, changes with it; any other name is changed under Settings and Grants. Runs already begun are not affected."
+          note="Renaming changes the Workflow's id. Its name, where that was the old id, changes with it; any other name is changed under Settings and Grants. Runs already begun are not affected."
           confirm={mayDiscard}
           run={(name) => renameWorkflowFile(file.id, { new_id: name, version })}
           onDone={onOpen}
@@ -92,7 +92,7 @@ export function FileActions({
           initial={`${file.id}-copy`}
           current={file.id}
           extension={extension}
-          note="The file is copied as it is saved. The copy's name is set to its new file name, and its Trigger, if it has one, is switched off."
+          note="The file is copied as it is saved. The copy's name is set to its new id, and its Trigger, if it has one, is switched off."
           confirm={mayDiscard}
           run={(name) => duplicateWorkflowFile(file.id, name)}
           onDone={onOpen}

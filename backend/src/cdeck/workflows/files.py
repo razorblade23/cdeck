@@ -217,13 +217,18 @@ def load(text: str) -> tuple[Any, str | None]:
     return document, None
 
 
+def name_in(document: Any) -> str | None:
+    """The `name:` of what a file holds, where it is text to show."""
+    name = document.get("name") if isinstance(document, dict) else None
+    return name if isinstance(name, str) and name else None
+
+
 def _invalid(
     file_id: str, document: dict | None, error: str, location: Location | None = None
 ) -> WorkflowFile:
     name, description, projects = file_id, None, None
     if document is not None:
-        if isinstance(document.get("name"), str) and document["name"]:
-            name = document["name"]
+        name = name_in(document) or file_id
         if isinstance(document.get("description"), str):
             description = document["description"]
         listed = document.get("projects")
@@ -796,8 +801,7 @@ def peek_name(workflow_id: str) -> str:
                     document, problem = load(path.read_text(encoding="utf-8"))
                 except (OSError, UnicodeDecodeError):
                     break
-                name = document.get("name") if isinstance(document, dict) else None
-                if problem is None and isinstance(name, str) and name:
+                if problem is None and (name := name_in(document)):
                     return name
                 break
     return workflow_id
