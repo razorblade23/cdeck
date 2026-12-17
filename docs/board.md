@@ -18,7 +18,9 @@ Each Project has a colour. It is assigned automatically, one of six by the order
 
 A wider window shows **Now** across the top and **Next**, **Later** and **Done** side by side below it. **Now**'s Tasks sit side by side too, the top one on the left, in columns of equal width, and a single Task takes the full width. Where the window has no room for them side by side, they wrap onto further rows. In the phone layout they stay stacked. The Task panel takes the Board's place above 900 px (see [In a wide window](#in-a-wide-window)), and opens over the board from 601 to 900 px and full screen below that: see [Task panel and dialogs](phone.md#task-panel-and-dialogs).
 
-Each Column's heading carries the number of its Tasks, none at zero; **Now**'s carries its WIP status instead, in amber when over the target. In the phone layout the tabs carry the counts. An empty Column shows a dashed outline where a Card can be dropped.
+**Done** shows the 20 Tasks you finished last, the newest on top, however long ago that was. When it holds more, a line under its heading says so, such as `Last 20 of 134`, with **Show all**, which brings in the rest and becomes **Show last 20**. Nothing else on the board changes while they load, and if they can't be loaded the last 20 stay and the line says so. The choice is kept while you stay on the Project's Board, and is not stored.
+
+Each Column's heading carries the number of its Tasks, none at zero. **Done**'s counts all of them, also those not shown; **Now**'s carries its WIP status instead, in amber when over the target. In the phone layout the tabs carry the counts. An empty Column shows a dashed outline where a Card can be dropped.
 
 ## New session
 
@@ -176,9 +178,9 @@ A Publish takes a Sync's turn, so a Sync never sees the new Issue before the Tas
 
 **Labels**, by the Project's name above the board, opens the Labels in use on the Project's open and Done Tasks, Child Tasks included, with any difference of case counted as one. Choose one or more, and take one off by choosing it again; **Clear** ends the filter in one step. It is the same in the phone layout.
 
-A Task is shown when it has every Label chosen. A Card stays in its Column. A matching Child Task that has no Card is shown too, in the Column of its topmost Parent Task, naming its direct parent, and can be opened and Started, but not dragged to Next or Later. If that Parent Task is itself in Done, the open Child Task has a Card of its own in Later, so that open work is never hidden, and it is filtered like any Card. A matching Child Task in Done is shown in Done, and is left out like any Done Card once it is older than 14 days, unless **Show all** is on. A Parent Task that does not match is not shown because a Child Task does.
+A Task is shown when it has every Label chosen. A Card stays in its Column. A matching Child Task that has no Card is shown too, in the Column of its topmost Parent Task, naming its direct parent, and can be opened and Started, but not dragged to Next or Later. If that Parent Task is itself in Done, the open Child Task has a Card of its own in Later, so that open work is never hidden, and it is filtered like any Card. A matching Child Task in Done is shown in Done, and takes none of the [20 places](#board-layout) there: it is left out only if it was finished before the last of those 20 Tasks, unless all of Done is shown. A Parent Task that does not match is not shown because a Child Task does.
 
-While it is on, a line above the Columns names the Labels and has **Clear filter**, and each Column's count says what it shows, such as `2 of 9`, out of everything it would show without regard to Labels, Child Tasks included. **Now**'s WIP status still counts every Task. The filter is kept per Project until it is cleared or the page is reloaded, and is not stored. Cards are dragged to a place among all of a Column's Cards, not only those shown.
+While it is on, a line above the Columns names the Labels and has **Clear filter**, and each Column's count says what it shows, such as `2 of 9`, out of everything it would show without regard to Labels, Child Tasks included. The filter looks only in the part of **Done** that is shown, so **Show all** also widens the search. **Now**'s WIP status still counts every Task. The filter is kept per Project until it is cleared or the page is reloaded, and is not stored. Cards are dragged to a place among all of a Column's Cards, not only those shown.
 
 ### Links copied from GitHub
 

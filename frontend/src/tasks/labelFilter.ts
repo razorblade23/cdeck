@@ -67,8 +67,8 @@ export type FilteredBoard<T extends Filterable> = {
  * Tasks. A Card stays where it is. A matching Child Task without a Card is shown in the Column of
  * its topmost Parent Task, right after it; one in Done stays in Done. An open Child Task is never
  * shown in Done or left out: when its topmost Parent Task is in Done, or was not read because it
- * has been there long, it comes last in Later. A Parent Task that does not match is not shown
- * because a child does.
+ * is not among the last finished, it comes last in Later. A Parent Task that does not match is not
+ * shown because a child does.
  */
 export function filterBoard<T extends Filterable>(
   board: Record<ColumnName, T[]>,

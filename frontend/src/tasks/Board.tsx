@@ -8,6 +8,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
   type Ref,
 } from 'react'
 import {
@@ -21,6 +22,7 @@ import { CSS } from '@dnd-kit/utilities'
 import {
   BOTTOM,
   COLUMNS,
+  DONE_LIMIT,
   useBoard,
   useMoveTask,
   useTask,
@@ -87,11 +89,25 @@ export function Board(props: {
   const { projectId } = props
   const [allDone, setAllDone] = useState(false)
   const filtering = props.labelFilter.length > 0
-  const board = useBoard(projectId, allDone, filtering)
+  const asked = useBoard(projectId, allDone, filtering)
+  // Kept up beside it, to go back to when the whole of Done can't be read.
+  const limited = useBoard(projectId, false, filtering)
+  const data = asked.data ?? limited.data
+  const [allDoneFailed, setAllDoneFailed] = useState(false)
+  if (allDone && asked.isError && !asked.data) {
+    setAllDone(false)
+    setAllDoneFailed(true)
+  }
+  // While all of Done is read, the view before it stands in: the limited one, or, when a Label has
+  // just been chosen, one that has everything already.
+  const showsAllDone =
+    allDone &&
+    data !== undefined &&
+    (!asked.isPlaceholderData || data.done.filter(hasCard).length >= data.done_total)
   const [openTaskId, setOpenTaskId] = useState<number | null>(props.initialOpenTaskId)
   const noteDrafts = useNoteDrafts()
   const [pendingDone, setPendingDone] = useState<PendingDone | null>(null)
-  const move = useMoveTask(projectId, allDone, filtering)
+  const move = useMoveTask(projectId, showsAllDone, filtering)
   const { opening, handleRefusal, isAsked, dialogs, refusal } =
     useSessionOpening(openTerminal)
   const sensors = useCardSensors()
@@ -104,14 +120,22 @@ export function Board(props: {
   // Whether the last move was asked for with the Task panel's **Move**.
   const [movedFromPanel, setMovedFromPanel] = useState(false)
   // What the board was read with, Child Tasks without a Card included while it is filtered.
-  const listedTasks = board.data ? COLUMNS.flatMap((c) => board.data[c.name]) : []
+  const listedTasks = data ? COLUMNS.flatMap((c) => data[c.name]) : []
   // The Cards, which is all there is without a filter: positions are those among them.
   const cards = Object.fromEntries(
-    COLUMNS.map((c) => [c.name, board.data ? board.data[c.name].filter(hasCard) : []]),
+    COLUMNS.map((c) => [c.name, data ? data[c.name].filter(hasCard) : []]),
   ) as Record<ColumnName, CardTask[]>
-  const filtered = board.data && filtering ? filterBoard(board.data, props.labelFilter) : null
+  const filtered = data && filtering ? filterBoard(data, props.labelFilter) : null
   // What is shown, in each Column.
   const shown = filtered?.columns ?? cards
+  // A Column's count, out of all the Tasks looked in while filtered. Done's is of all its Cards,
+  // whether or not they are shown.
+  const countOf = (column: TabColumn) =>
+    filtered
+      ? filteredCount(shown[column].length, filtered.totals[column])
+      : column === 'done' && data
+        ? data.done_total
+        : shown[column].length
   // The Cards that stay where they are: a Child Task shown without a Card of its own, or with one
   // because its Parent Task is in Done. Neither is dragged or moved.
   const fixedIds = new Set([
@@ -124,8 +148,8 @@ export function Board(props: {
   // panel (a Child Task out of Now) does not close the panel and lose what is typed in it.
   const [lastListed, setLastListed] = useState<CardTask>()
   if (listedTask && listedTask !== lastListed) setLastListed(listedTask)
-  const unlisted = useTask(board.data && !listedTask ? openTaskId : null, lastListed)
-  const readTask = board.data
+  const unlisted = useTask(data && !listedTask ? openTaskId : null, lastListed)
+  const readTask = data
     ? (listedTask ?? (unlisted.data?.project_id === projectId ? unlisted.data : undefined))
     : undefined
   // While another Task is read, the one it was opened from stays, so that the Board doesn't show
@@ -133,7 +157,7 @@ export function Board(props: {
   const [lastRead, setLastRead] = useState<CardTask>()
   const openedFrom = openTaskId === null ? undefined : (readTask ?? lastRead)
   if (openedFrom !== lastRead) setLastRead(openedFrom)
-  const openedTask = readTask ?? (board.data && unlisted.isPending ? openedFrom : undefined)
+  const openedTask = readTask ?? (data && unlisted.isPending ? openedFrom : undefined)
   // Above 900 px the Task takes the Board's place, which stays mounted out of sight.
   const fillsPage = placement === 'page' && openedTask !== undefined
   const unsavedText = useUnsavedText()
@@ -166,7 +190,7 @@ export function Board(props: {
   // In the phone layout a Card held by a finger is only reordered, as Move changes its Column: its
   // own Column is all that it can be dropped on.
   const collisionDetection: CollisionDetection = (args) => {
-    if (!board.data) return []
+    if (!data) return []
     // Over the board, the panel hides Columns that a drop is still found in by position.
     const panel = placement === 'over' ? document.querySelector('.task-panel') : null
     if (
@@ -189,7 +213,7 @@ export function Board(props: {
 
   function onDragEnd({ active, over, collisions }: DragEndEvent) {
     setDraggedBy(null)
-    if (!over || !board.data) return
+    if (!over || !data) return
     const taskId = Number(active.id)
     const overId = String(over.id)
     let column: ColumnName
@@ -283,9 +307,9 @@ export function Board(props: {
     else props.onOpenInProject(task.project_id, task.parent_id)
   }
 
-  if (board.isPending) return <p className="board-status">Loading…</p>
+  if (!data && asked.isPending) return <p className="board-status">Loading…</p>
   // A failed refetch keeps the board last loaded, so an open panel and its drafts survive.
-  if (!board.data) {
+  if (!data) {
     return (
       <p className="board-status" role="alert">
         Could not load the board.
@@ -322,9 +346,9 @@ export function Board(props: {
     />
   )
   // An open panel hides the top of the board, or all of it, so it shows this itself.
-  const sessionsUnavailable = board.data.sessions_error && (
+  const sessionsUnavailable = data.sessions_error && (
     <p role="alert" className="board-alert">
-      Sessions are unavailable: {board.data.sessions_error}
+      Sessions are unavailable: {data.sessions_error}
     </p>
   )
 
@@ -375,7 +399,7 @@ export function Board(props: {
         opening={opening}
         moving={moving}
         openedTaskId={openedTask?.id}
-        wip={board.data.wip}
+        wip={data.wip}
         phone={narrow}
       />
       <div className="board-below">
@@ -383,9 +407,7 @@ export function Board(props: {
           tabbed={narrow}
           tabs={belowNow.map((c) => ({
             ...c,
-            count: filtered
-              ? filteredCount(shown[c.name].length, filtered.totals[c.name])
-              : shown[c.name].length,
+            count: countOf(c.name),
           }))}
           selected={tab}
           onSelect={setTab}
@@ -399,7 +421,7 @@ export function Board(props: {
               label={column.label}
               tasks={shown[column.name]}
               fixedIds={fixedIds}
-              total={filtered?.totals[column.name]}
+              count={countOf(column.name)}
               onOpen={openTask}
               onOpenParent={openParent}
               onRefusal={handleRefusal}
@@ -407,8 +429,20 @@ export function Board(props: {
               opening={opening}
               moving={moving}
               openedTaskId={openedTask?.id}
-              allDone={allDone}
-              onToggleAllDone={() => setAllDone((value) => !value)}
+              doneRange={
+                column.name === 'done' && data.done_total > DONE_LIMIT ? (
+                  <DoneRange
+                    total={data.done_total}
+                    showsAll={showsAllDone}
+                    loading={allDone && !showsAllDone}
+                    failed={allDoneFailed}
+                    onToggle={() => {
+                      setAllDoneFailed(false)
+                      setAllDone(!allDone)
+                    }}
+                  />
+                ) : undefined
+              }
               phone={narrow}
               hidden={narrow && column.name !== tab}
             />
@@ -511,8 +545,8 @@ function Column(props: {
   tasks: CardTask[]
   /** The Tasks that stay where they are, and can't be dragged or moved. */
   fixedIds: Set<number>
-  /** While filtered, how many Tasks the Column would show if all matched. */
-  total?: number
+  /** The count beside its name, not shown at 0. Now has its WIP status instead. */
+  count?: number | string
   onOpen: (task: CardTask) => void
   /** Open the Parent Task a Card in Now is under. */
   onOpenParent: (task: CardTask) => void
@@ -522,8 +556,8 @@ function Column(props: {
   moving: Moving
   /** The Task whose panel is open, if any. */
   openedTaskId: number | undefined
-  allDone?: boolean
-  onToggleAllDone?: () => void
+  /** In Done, when it holds more than the last Cards: how many of them show. */
+  doneRange?: ReactNode
   /** Only the Now strip carries the WIP status. */
   wip?: { count: number; target: number; cap: number; over_target: boolean }
   /** In the phone layout, where its controls are big enough to tap and its Cards have **Move**. */
@@ -560,12 +594,7 @@ function Column(props: {
             </span>
           ) : (
             // The phone layout's tabs carry the count already.
-            !props.phone &&
-            (props.total !== undefined ? (
-              <span className="column-count">{filteredCount(props.tasks.length, props.total)}</span>
-            ) : (
-              props.tasks.length > 0 && <span className="column-count">{props.tasks.length}</span>
-            ))
+            !props.phone && !!props.count && <span className="column-count">{props.count}</span>
           )}
         </h2>
         {props.name === 'now' && <NewSession projectId={props.projectId} opening={props.opening} />}
@@ -586,12 +615,7 @@ function Column(props: {
           isAsked={props.isAsked}
         />
       )}
-      {props.name === 'done' && (
-        <label className="show-all">
-          <input type="checkbox" checked={props.allDone} onChange={props.onToggleAllDone} /> Show
-          all (default: last 14 days)
-        </label>
-      )}
+      {props.doneRange}
       <SortableContext items={props.tasks.map((t) => t.id)} strategy={cardSortingStrategy}>
         <ul className="card-list" data-grid={nowGrid || undefined}>
           {props.tasks.map((task) => (
@@ -611,6 +635,39 @@ function Column(props: {
         </ul>
       </SortableContext>
     </section>
+  )
+}
+
+/** Which of Done's Cards show, the last ones or all, with the button that changes it. */
+function DoneRange(props: {
+  total: number
+  showsAll: boolean
+  /** All were asked for, and the last ones show until they are read. */
+  loading: boolean
+  failed: boolean
+  onToggle: () => void
+}) {
+  return (
+    <>
+      <div className="show-all" data-all={props.showsAll || undefined}>
+        <span>{props.showsAll ? `All ${props.total}` : `Last ${DONE_LIMIT} of ${props.total}`}</span>
+        {/* Not `disabled` while it loads, which would take the focus off it. */}
+        <button
+          type="button"
+          className="quiet-button"
+          aria-disabled={props.loading || undefined}
+          onClick={props.loading ? undefined : props.onToggle}
+        >
+          <Icon name="chevronDown" className="fold-chevron" />
+          {props.loading ? 'Loading…' : props.showsAll ? `Show last ${DONE_LIMIT}` : 'Show all'}
+        </button>
+      </div>
+      {props.failed && (
+        <p role="alert" className="board-alert show-all-failed">
+          Could not load all of Done. Try again.
+        </p>
+      )}
+    </>
   )
 }
 

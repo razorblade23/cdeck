@@ -716,7 +716,7 @@ a.panel-primary {
 }
 
 @media (hover: hover) {
-  .quiet-button:hover:not(:disabled) {
+  .quiet-button:hover:not(:disabled, [aria-disabled='true']) {
     background-color: color-mix(in srgb, var(--accent) 14%, transparent);
     border-color: transparent;
   }
@@ -777,6 +777,7 @@ a.panel-primary {
 }
 
 [aria-expanded='true'] > .fold-chevron,
+.show-all[data-all] .fold-chevron,
 .task-body-clip:not([data-cut]) + .task-body-toggle > .fold-chevron {
   transform: rotate(180deg);
 }
@@ -1479,14 +1480,28 @@ a.panel-primary {
   border-color: var(--warning);
 }
 
-:where(.show-all) {
+/* Which of Done's Cards show, and the button that changes it, which wraps in a narrow Column. */
+.show-all {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem;
-  margin-top: 0.375rem;
+  column-gap: 1rem;
+  margin-top: 0.25rem;
   padding-left: 0.125rem;
   font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
+}
+
+/* The phone layout's own size for a button wins. */
+:where(.show-all) > .quiet-button {
+  font-size: 0.8125rem;
+}
+
+.show-all-failed {
+  margin: 0.125rem 0 0.75rem;
+  padding-left: 0.125rem;
+  font-size: 0.8125rem;
 }
 
 /* A Card: its title area, then the parts below it, if any. Its left edge is a stripe in its
