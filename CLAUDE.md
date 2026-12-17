@@ -26,6 +26,10 @@ Default vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+### Parallel work
+
+Other Agents and the user's live cdeck share this machine. Before you run cdeck by hand, look at a page, regenerate the API types, add a migration or an ADR, or merge a branch, read `docs/agents/parallel-work.md`.
+
 ## Subagents
 
 Project subagents live in `.claude/agents/`. The main session orchestrates: it owns design decisions and talks to the user. Delegate the work below rather than doing it inline.

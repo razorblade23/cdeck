@@ -87,6 +87,8 @@ After changing API endpoints, regenerate the frontend types while the backend is
 make gen-api
 ```
 
+To look at a worktree's cdeck without touching your own, run `scripts/preview.sh`: it starts a throwaway one with sample data, runs the commands you give it and stops it. The head of the script says how.
+
 Lint and test:
 
 ```sh

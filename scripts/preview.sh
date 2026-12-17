@@ -1,0 +1,99 @@
+#!/bin/sh
+# Runs a throwaway cdeck of this worktree with sample data, then the commands given, then stops it
+# and deletes its data. It never touches your own cdeck: it has its own port, database,
+# configuration and tmux.
+#
+#   sh scripts/preview.sh '$SHOT $URL/ --out $SHOTS/desk; $SHOT $URL/board --out $SHOTS/board'
+#
+# The commands run in the directory you call it from, and get:
+#   $URL     its address; the API is under $URL/api
+#   $SHOT    takes screenshots of a page, with `--out DIRECTORY`
+#   $SHOTS   where to put them: .impeccable/shots in the directory you call it from, which git
+#            ignores and an Agent's Read tool can open, unlike $TMPDIR
+#   $IMPECCABLE_BROWSER   Chromium, for a page that only a press reaches
+#   $BLOCKED $PARENT $CHILD $LONG   the numbers of sample Tasks in those states; $URL/runs/1 is a
+#            Run waiting At a Gate
+#   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
+#
+# It needs `uv sync` in backend. The pages also need `npm ci && npm run build` in frontend, again
+# after each change.
+set -eu
+[ $# -eq 1 ] || { echo "usage: sh scripts/preview.sh 'COMMANDS'" >&2; exit 2; }
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+PY="$ROOT/backend/.venv/bin/python"
+[ -x "$ROOT/backend/.venv/bin/cdeck" ] || { echo "Run 'uv sync' in $ROOT/backend first." >&2; exit 1; }
+[ -d "$ROOT/frontend/dist" ] || echo "No frontend/dist: the API works, but there are no pages." >&2
+
+S=$(mktemp -d "${TMPDIR:-/tmp}/cdeck-preview.XXXXXX")
+P=
+stop() {
+  [ -z "$P" ] || { kill "$P" 2>/dev/null || true; wait "$P" 2>/dev/null || true; }
+  rm -rf "$S"
+}
+trap stop EXIT
+trap 'exit 130' INT TERM
+
+mkdir -p "$S/config/cdeck/workflows" "$S/data" "$S/state" "$S/tmux" "$S/project"
+unset TMUX CDECK_SESSION_TASK
+export XDG_CONFIG_HOME="$S/config" XDG_DATA_HOME="$S/data" XDG_STATE_HOME="$S/state" TMUX_TMPDIR="$S/tmux"
+export PYTHONDONTWRITEBYTECODE=1
+# A free port, so that previews in several worktrees can run at once.
+CDECK_PORT=$("$PY" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+export CDECK_PORT CDECK_HOST=127.0.0.1 CDECK_DATABASE_URL="sqlite:///$S/cdeck.db"
+export CDECK_FRONTEND_DIST="$ROOT/frontend/dist" CDECK_BACKUP_ENABLED=false
+export CDECK_SYNC_TIMER_ENABLED=false CDECK_HANDOFF_SUMMARY=false
+export URL="http://127.0.0.1:$CDECK_PORT" CDECK_URL="http://127.0.0.1:$CDECK_PORT"
+export SHOT="$ROOT/.claude/skills/impeccable/scripts/impeccable shot" SHOTS="$PWD/.impeccable/shots"
+
+# Chromium's own sandbox doesn't start inside an Agent's.
+CHROME=$(ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux64/chrome 2>/dev/null | tail -1)
+CHROME=${CHROME:-$(command -v chromium || command -v google-chrome || true)}
+if [ -n "$CHROME" ]; then
+  printf '#!/bin/sh\nexec "%s" --no-sandbox "$@"\n' "$CHROME" > "$S/browser"
+  chmod +x "$S/browser"
+  export IMPECCABLE_BROWSER="$S/browser"
+fi
+
+cat > "$S/config/cdeck/workflows/sample.yaml" <<'YAML'
+version: 1
+projects: [Sample]
+steps:
+  - { id: ok, type: gate, message: "The brief is ready. Build it?", answers: [go, no] }
+YAML
+git -C "$S/project" init -q
+
+(cd "$S" && exec "$ROOT/backend/.venv/bin/cdeck") > "$S/log" 2>&1 &
+P=$!
+i=0
+until curl -sf "$URL/api/projects" > /dev/null; do
+  i=$((i + 1))
+  if [ $i -ge 60 ] || ! kill -0 "$P" 2>/dev/null; then cat "$S/log" >&2; exit 1; fi
+  sleep 0.5
+done
+
+cat > "$S/api.sh" <<'SH'
+api() {
+  curl -sS --fail-with-body -X "$1" "$URL/api/$2" -H 'Content-Type: application/json' ${3:+-d "$3"}
+  echo
+}
+SH
+. "$S/api.sh"
+# Makes a Task from JSON and prints its number.
+task() { api POST projects/1/tasks "$1" | "$PY" -c 'import json, sys; print(json.load(sys.stdin)["id"])'; }
+
+api POST projects "{\"name\":\"Sample\",\"working_dir\":\"$S/project\"}" > /dev/null
+NOW=$(task '{"title":"Sample Task in Now","body":"Some **text**.","column":"now"}')
+LONG=$(task '{"title":"Sample Task with a title long enough to wrap over several lines on a phone, and on the Board","body":"Some **text**.","column":"next"}')
+BLOCKED=$(task "{\"title\":\"Blocked sample Task\",\"column\":\"next\",\"blocked_by\":[$NOW]}")
+PARENT=$(task '{"title":"Parent sample Task","column":"next"}')
+CHILD=$(task "{\"title\":\"Open Child Task\",\"column\":\"later\",\"parent_id\":$PARENT}")
+task "{\"title\":\"Finished Child Task\",\"column\":\"done\",\"parent_id\":$PARENT}" > /dev/null
+task '{"title":"Sample Task in Later","column":"later"}' > /dev/null
+task '{"title":"Sample Task in Done","column":"done"}' > /dev/null
+api POST "tasks/$LONG/labels" '{"name":"enhancement"}' > /dev/null
+RUN=$(task '{"title":"Sample Task with a Run","body":"Some **text**.","column":"next"}')
+api POST "tasks/$RUN/runs" '{"workflow_id":"sample","approved":{"title":"Sample Task with a Run","body":"Some **text**."}}' > /dev/null
+export LONG BLOCKED PARENT CHILD
+
+mkdir -p "$SHOTS"
+sh -c ". \"$S/api.sh\"; $1"
