@@ -32,6 +32,7 @@ SUBTASKS = [
     {"title": "Second", "body": "Do B on top of A.", "blocked_by": [0]},
 ]
 SUMMARY = {"outcome": "done", "summary": "built"}
+SUITE = {"outcome": "passed", "summary": "No test failed."}
 SKILLS = [
     "breakdown-grill",
     "breakdown-spec",
@@ -98,13 +99,15 @@ def test_the_file_has_the_shape_it_promises() -> None:
     assert steps["post-spec"]["type"] == "task"
     assert steps["post-spec"]["note"] == "{{ spec.spec }}"
     assert steps["create-subtasks"]["type"] == "task"
-    # The plan Gate's "go" creates, delegates, joins, combines, reviews read-only, then notifies.
+    # The plan Gate's "go" creates, delegates, joins, combines, reviews read-only, runs the
+    # full test suite, then notifies.
     go = steps["plan-decided"]["cases"]["go"]
     assert [s["type"] for s in go] == [
         "task",
         "delegate",
         "join",
         "combine",
+        "agent",
         "agent",
         "condition",
     ]
@@ -208,7 +211,7 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     repository = tmp_path / "repository"
     built = [{"outcome": "done", "summary": "built A"}, {"outcome": "done", "summary": "built B"}]
     review = {"verdict": "matches", "findings": "Nothing missing.", "track": "human", "reason": "-"}
-    script(claude, GRILLED, SPECCED, PLANNED, *built, review)
+    script(claude, GRILLED, SPECCED, PLANNED, *built, review, SUITE)
     run = dispatched(client, task["id"], "breakdown")
     gated = at_a_gate(client, run["id"])
     assert gated["gate"]["step_key"] == "spec-gate"
@@ -243,7 +246,7 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     assert second_work.base == git.branches_of(repository)[first_work.branch]
     assert [c["base"] for c in children] == [None, second_work.base]
     # The review saw the spec and what the children reported.
-    seen = stand_in_claude.calls(claude)[-1]
+    seen = stand_in_claude.calls(claude)[-2]  # the full test suite comes after it
     prompt = seen["stdin"] + " ".join(seen["argv"])
     assert SPEC in prompt
     assert "built A" in prompt
@@ -265,6 +268,7 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     assert argv[argv.index("--add-dir") + 1] == parent["worktree_path"]
     message = [json.loads(p)["text"] for _, p in push_sender.sent][-1]
     assert "review says matches" in message
+    assert "Full test suite: passed" in message
     assert "cancelled" not in message
     wait_for_supervisor_to_end(client)
 
@@ -290,7 +294,7 @@ def test_a_breakdown_whose_graph_has_several_blockers_runs_to_the_end_and_combin
     planned = {"outcome": "done", "subtasks": diamond, "questions": ""}
     built = [{"outcome": "done", "summary": f"built {name}"} for name in "ABCD"]
     review = {"verdict": "matches", "findings": "Nothing missing.", "track": "human", "reason": "-"}
-    script(claude, GRILLED, SPECCED, planned, *built, review)
+    script(claude, GRILLED, SPECCED, planned, *built, review, SUITE)
     run = dispatched(client, task["id"], "breakdown")
     at_a_gate(client, run["id"])
     answer(client, run["id"], "go")
@@ -318,7 +322,8 @@ def test_a_breakdown_whose_graph_has_several_blockers_runs_to_the_end_and_combin
     assert [c for w, c in git.merged if w == parent["worktree_path"]] == [
         tips[top["worktree_branch"]]
     ]
-    assert combine["output"]["tip"] == tips[parent["worktree_branch"]]
+    # Contained, not the tip: here each Agent commits, and that of the full test suite runs after.
+    assert git.branch_contains(str(repository), parent["worktree_branch"], combine["output"]["tip"])
     wait_for_supervisor_to_end(client)
 
 
@@ -356,6 +361,7 @@ def test_a_cancelled_child_is_named_in_the_notify_message(
             {"lines": [stand_in_claude.init(skills=SKILLS)], "hang": True},
             built,
             {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(review)]},
+            {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(SUITE)]},
         ],
     )
     run = dispatched(client, task["id"], "breakdown")

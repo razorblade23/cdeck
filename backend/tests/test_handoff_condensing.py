@@ -533,6 +533,7 @@ def test_shutting_down_tells_a_call_to_stop_and_waits_for_it_to_end(
     assert [e.reply for e in session_host.ended_exchanges()] == ["half way"]
 
 
+@pytest.mark.heavy
 def test_a_call_in_progress_holds_up_neither_requests_nor_the_watch(
     port: int,
     session_host: FakeSessionHost,
@@ -563,6 +564,7 @@ def test_a_call_in_progress_holds_up_neither_requests_nor_the_watch(
         assert not held.release.is_set()
 
 
+@pytest.mark.heavy
 @pytest.mark.parametrize("call", ["succeeds", "fails", "superseded"])
 def test_a_saved_written_note_is_announced_and_nothing_else_after_the_excerpt(
     port: int, session_host: FakeSessionHost, condenser: FakeCondenser, tmp_path: Path, call: str

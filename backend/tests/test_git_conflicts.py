@@ -10,6 +10,8 @@ from git_repository import GitRepositories, git
 
 from cdeck.git import BranchConflicts, GitCli, GitError, GitTooOld
 
+pytestmark = pytest.mark.heavy
+
 
 @pytest.fixture(autouse=True)
 def no_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

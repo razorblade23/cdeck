@@ -33,7 +33,7 @@ from worktree_helpers import (
 from cdeck.board import sessions
 from cdeck.board.turns import project_turn, turn_to_open
 
-pytestmark = [pytest.mark.parallel_sessions, pytest.mark.file_database]
+pytestmark = pytest.mark.parallel_sessions
 
 
 def test_a_move_to_done_during_an_opening_answers_at_once_and_removes_once_it_is_through(

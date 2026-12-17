@@ -15,6 +15,7 @@ from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import Any, NamedTuple, cast
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
@@ -399,6 +400,11 @@ def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | No
     return step, definition, message
 
 
+# The `Runs` of each database, for the listeners below, which hear the commits of every app in the
+# process. Held weakly, so that an app no longer used is freed.
+_runs_on: WeakValueDictionary[Engine, "Runs"] = WeakValueDictionary()
+
+
 class Runs:
     """Dispatches Runs and carries them on. `changed` tells open pages of a change made apart
     from a request.
@@ -469,16 +475,9 @@ class Runs:
         self._due = threading.local()
         # The Projects whose turn is held to make a Queued step's Worktree.
         self._making_worktrees: set[int] = set()
-        # Runs that other parts of cdeck Cancel (a Task reaching Done) are announced once the
-        # transaction that cancelled them has committed.
-        event.listen(SASession, "after_commit", self._announce_cancels)
-        event.listen(SASession, "after_rollback", _forget_cancels)
+        _runs_on[engine] = self
 
-    def _announce_cancels(self, db: SASession) -> None:
-        # Every app's Runs hears every commit, so only the one whose database it is takes them.
-        if not db.info.get(cancelling.NOTIFY_KEY) or db.get_bind() is not self._engine:
-            return
-        pending = db.info.pop(cancelling.NOTIFY_KEY)
+    def _announce_cancels(self, pending: list[tuple[int, int]]) -> None:
         if self._notifier is None:
             return
         for run_id, task_id in pending:
@@ -3228,6 +3227,17 @@ def _comment_body(text: str, run_id: int | None, key: str, marker: str) -> str:
     return f"{text}\n\n_Posted by cdeck (Run {run_id}, step {key})._\n{marker}"
 
 
+@event.listens_for(SASession, "after_commit")
+def _announce_cancels(db: SASession) -> None:
+    """Announce the Runs that other parts of cdeck Cancelled (a Task reaching Done), now that the
+    transaction that cancelled them has committed.
+    """
+    pending = db.info.pop(cancelling.NOTIFY_KEY, None)
+    if pending and (runs := _runs_on.get(db.get_bind())) is not None:
+        runs._announce_cancels(pending)
+
+
+@event.listens_for(SASession, "after_rollback")
 def _forget_cancels(db: SASession) -> None:
     db.info.pop(cancelling.NOTIFY_KEY, None)
 

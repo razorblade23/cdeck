@@ -447,6 +447,7 @@ def test_a_stop_that_tmux_cannot_carry_out_is_an_error(
         tmux.host().stop(1)
 
 
+@pytest.mark.heavy
 def test_the_attach_command_targets_exactly_the_tasks_session() -> None:
     assert TmuxSessionHost(ClaudeCodeLauncher()).attach_command(1) == "tmux attach -t '=task-1'"
     private = TmuxSessionHost(ClaudeCodeLauncher(), socket_name="my socket")
@@ -935,19 +936,6 @@ def viewers(tmux: Tmux) -> list[str]:
     return tmux.run("list-clients", "-F", "#{client_pid}").stdout.split()
 
 
-def child_processes() -> list[str]:
-    """The processes this one has started that are still there, exited ones included."""
-    children = []
-    for stat in Path("/proc").glob("[0-9]*/stat"):
-        try:
-            text = stat.read_text()
-        except OSError:
-            continue  # gone meanwhile
-        if int(text.rsplit(")", 1)[1].split()[1]) == os.getpid():
-            children.append(text)
-    return children
-
-
 def open_files() -> int:
     return len(os.listdir("/proc/self/fd"))
 
@@ -1060,7 +1048,9 @@ def test_waiting_for_output_does_not_block_the_event_loop(tmux: Tmux, tmp_path: 
 
 
 @pytest.mark.parametrize("how", ["claude-exits", "stopped"])
-def test_a_viewer_ends_with_its_session(tmux: Tmux, tmp_path: Path, how: str) -> None:
+def test_a_viewer_ends_with_its_session(
+    tmux: Tmux, tmp_path: Path, how: str, child_processes: Callable[[], list[str]]
+) -> None:
     host = interactive_session(tmux, tmp_path)
 
     async def view() -> None:
@@ -1121,7 +1111,9 @@ def test_a_viewer_cannot_be_attached_without_tmux(
 
 
 @pytest.mark.parametrize("read", [True, False], ids=["having-read", "never-read"])
-def test_closing_a_viewer_ends_only_its_client(tmux: Tmux, tmp_path: Path, read: bool) -> None:
+def test_closing_a_viewer_ends_only_its_client(
+    tmux: Tmux, tmp_path: Path, read: bool, child_processes: Callable[[], list[str]]
+) -> None:
     host = interactive_session(tmux, tmp_path)
     before = open_files()
 
@@ -1144,7 +1136,9 @@ def test_closing_a_viewer_ends_only_its_client(tmux: Tmux, tmp_path: Path, read:
     assert open_files() == before
 
 
-def test_a_viewer_closed_at_once_leaves_nothing_behind(tmux: Tmux, tmp_path: Path) -> None:
+def test_a_viewer_closed_at_once_leaves_nothing_behind(
+    tmux: Tmux, tmp_path: Path, child_processes: Callable[[], list[str]]
+) -> None:
     host = interactive_session(tmux, tmp_path)
     before = open_files()
 
@@ -1160,7 +1154,9 @@ def test_a_viewer_closed_at_once_leaves_nothing_behind(tmux: Tmux, tmp_path: Pat
     assert live_ids(host) == [1]
 
 
-def test_a_viewer_that_reads_nothing_holds_nobody_else_up(tmux: Tmux, tmp_path: Path) -> None:
+def test_a_viewer_that_reads_nothing_holds_nobody_else_up(
+    tmux: Tmux, tmp_path: Path, child_processes: Callable[[], list[str]]
+) -> None:
     tmux.claude.write_text(
         f"#!{sys.executable}\nimport time\n"
         "while True:\n    print('flood ' * 1000, flush=True)\n    time.sleep(0.001)\n"
@@ -1635,7 +1631,10 @@ def test_a_session_of_the_users_that_only_has_a_tasks_name_is_not_changed(tmux: 
 
 
 def test_a_viewer_cannot_be_attached_when_tmux_does_not_answer(
-    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmux: Tmux,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    child_processes: Callable[[], list[str]],
 ) -> None:
     broken = tmp_path / "broken" / "tmux"
     broken.parent.mkdir()

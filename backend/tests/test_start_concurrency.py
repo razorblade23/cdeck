@@ -37,20 +37,24 @@ def client(
 
 
 class Meanwhile:
-    """A request made from within another one, in a thread of its own."""
+    """A request made from within another one, in a thread of its own. The other goes on once this
+    one has been answered or, if it is `held_back` until the other is over, after a short wait.
+    """
 
-    def __init__(self, request: Callable[[], Response]) -> None:
+    def __init__(self, request: Callable[[], Response], held_back: bool = False) -> None:
+        # Long, as on a busy machine a request may take a while that nothing holds back.
+        self._wait = 0.5 if held_back else 10
         self._responses: list[Response] = []
         self._thread = Thread(target=lambda: self._responses.append(request()))
         self.got_through: bool | None = None  # whether it finished while the other still waited
 
     def __call__(self) -> None:
         self._thread.start()
-        self._thread.join(timeout=0.5)  # time to get through, if nothing holds it back
+        self._thread.join(timeout=self._wait)
         self.got_through = not self._thread.is_alive()
 
     def response(self) -> Response:
-        self._thread.join(timeout=10)
+        self._thread.join(timeout=30)
         [only] = self._responses
         return only
 
@@ -70,7 +74,7 @@ def test_two_starts_in_a_project_at_once_give_one_session(
     pid = make_project(client, tmp_path)["id"]
     first = make_task(client, pid, "first")
     second = first if same_task else make_task(client, pid, "second")
-    other = Meanwhile(lambda: start(client, second["id"]))
+    other = Meanwhile(lambda: start(client, second["id"]), held_back=True)
     session_host.during_launch = other
 
     started(client, first["id"])
@@ -87,7 +91,7 @@ def test_a_start_that_waited_gets_the_session_when_the_one_before_it_fails(
 ) -> None:
     pid = make_project(client, tmp_path)["id"]
     first, second = make_task(client, pid, "first"), make_task(client, pid, "second")
-    other = Meanwhile(lambda: start(client, second["id"]))
+    other = Meanwhile(lambda: start(client, second["id"]), held_back=True)
 
     def overlap() -> None:
         session_host.launch_failure = "claude exited."
@@ -365,7 +369,9 @@ def test_a_sync_during_a_start_finishes_the_task_and_does_not_end_its_session(
     project = make_synced_project(client, tmp_path)
     [task] = open_and_sync(client, github, project, 1)
     github.close_issue(REPO, 1, reason)
-    syncing = Meanwhile(lambda: client.post(f"/api/projects/{project['id']}/sync"))
+    syncing = Meanwhile(
+        lambda: client.post(f"/api/projects/{project['id']}/sync"), held_back=when == "during_open"
+    )
     within_watch(session_host, when, syncing)
 
     started(client, task["id"])
@@ -402,7 +408,10 @@ def test_a_change_that_would_orphan_the_session_being_started_is_refused(
     project = make_synced_project(client, tmp_path)
     [task] = open_and_sync(client, github, project, 1)
     other = make_task(client, project["id"], "other")
-    changing = Meanwhile(lambda: change(client, project["id"], task["id"], other["id"]))
+    changing = Meanwhile(
+        lambda: change(client, project["id"], task["id"], other["id"]),
+        held_back=when == "during_open",
+    )
     within_watch(session_host, when, changing)
 
     started(client, task["id"])
@@ -464,7 +473,9 @@ def test_a_start_overlapping_stop_it_and_continue_never_gives_two_sessions(
     swap = {"swap_out_task_id": first["id"]}  # for the Now that `first` will have filled
     tasks = {"holder": holder, "first": first}
     listed = [] if confirmed is None else [tasks[confirmed]["id"]]
-    other = Meanwhile(lambda: start(client, second["id"], stop_session_task_ids=listed, **swap))
+    other = Meanwhile(
+        lambda: start(client, second["id"], stop_session_task_ids=listed, **swap), held_back=True
+    )
     setattr(session_host, when, other)
 
     started(client, first["id"], stop_session_task_ids=[holder["id"]])
@@ -486,7 +497,7 @@ def test_the_board_cannot_change_between_the_checks_and_the_new_session_opening(
     holder, wanted = make_task(client, pid, "holder"), make_task(client, pid, "wanted")
     started(client, holder["id"])
     moved(client, holder["id"], "later")  # a Task in Now would itself refuse the archiving
-    archiving = Meanwhile(lambda: client.post(f"/api/projects/{pid}/archive"))
+    archiving = Meanwhile(lambda: client.post(f"/api/projects/{pid}/archive"), held_back=True)
     session_host.during_stop = archiving
     session_host.during_launch = archiving.response
 
@@ -505,7 +516,9 @@ def test_a_start_whose_task_id_passed_to_another_project_while_it_waited_stops_n
     theirs = make_task(client, two, "theirs")
     wanted = make_task(client, one, "wanted")  # the highest id, so the next Task gets it again
     confirmed = [first["id"], theirs["id"]]
-    waiting = Meanwhile(lambda: start(client, wanted["id"], stop_session_task_ids=confirmed))
+    waiting = Meanwhile(
+        lambda: start(client, wanted["id"], stop_session_task_ids=confirmed), held_back=True
+    )
     replacements: list[dict] = []
 
     def delete_and_create() -> Response:
@@ -564,7 +577,7 @@ def test_a_resume_overlapping_a_start_or_a_resume_gives_one_session(
     first = ended_task(client, session_host, pid, "first")
     moved(client, first["id"], "later")  # leaves room in Now for the second
     second = first if same_task else ended_task(client, session_host, pid, "second")
-    other = Meanwhile(lambda: resume(client, second["id"]))
+    other = Meanwhile(lambda: resume(client, second["id"]), held_back=True)
     session_host.during_launch = other
     launched = len(session_host.launches)
 

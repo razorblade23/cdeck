@@ -548,6 +548,7 @@ def test_a_subscription_reported_gone_is_removed(app: App) -> None:
     assert send_test(app.client, OTHER_ADDRESS).status_code == 204
 
 
+@pytest.mark.heavy
 def test_a_slow_push_service_delays_neither_the_watch_nor_the_event_stream_nor_others(
     tmp_path: Path, session_host: FakeSessionHost, push_sender: FakePushSender
 ) -> None:

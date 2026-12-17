@@ -26,6 +26,8 @@ from cdeck.config import Settings
 from cdeck.main import create_app
 from cdeck.session_errors import SessionHostError
 
+pytestmark = pytest.mark.heavy
+
 
 def lister(tmp_path: Path, claude: str, **options: object) -> ClaudeCodeSkillLister:
     directory = tmp_path / "global-skills"

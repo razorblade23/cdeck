@@ -15,6 +15,7 @@ import test_asking
 from fastapi.testclient import TestClient
 from run_helpers import (
     GOOD_OUTPUT,
+    STEP_ENDS_WITHIN,
     TRIAGE_LOCAL,
     attempt_directory,
     dispatched,
@@ -30,7 +31,7 @@ from cdeck.workflows import records
 from cdeck.workflows.models import Run
 
 
-def until(check: Callable[[], Any], timeout: float = 20) -> Any:
+def until(check: Callable[[], Any], timeout: float = STEP_ENDS_WITHIN) -> Any:
     deadline = time.monotonic() + timeout
     while not (found := check()):
         assert time.monotonic() < deadline, "it did not happen"
@@ -58,6 +59,10 @@ def steer(client: TestClient, run_id: int, text: str) -> dict:
 def log(client: TestClient, run_id: int) -> list[dict]:
     attempt = attempt_of(client, run_id)
     return client.get(f"/api/runs/{run_id}/attempts/{attempt['id']}/log").json()["events"]
+
+
+def texts_sent(client: TestClient, run_id: int) -> list[str]:
+    return [e["text"] for e in log(client, run_id) if e["kind"] == "steering_sent"]
 
 
 def started_run(client: TestClient, tmp_path: Path, workflows: Path) -> dict:
@@ -257,6 +262,7 @@ def steerable_run(client: TestClient, tmp_path: Path, workflows: Path, claude: P
     )
     run = started_run(client, tmp_path, workflows)
     until(lambda: attempt_of(client, run["id"])["can_steer"])
+    until(lambda: log(client, run["id"]))  # that the Agent started, which is logged a bit later
     return get_run(client, run["id"])
 
 
@@ -303,7 +309,8 @@ def test_a_second_message_is_refused_while_the_first_is_pending(
     assert response.status_code == 409
     assert response.json()["reason"] == "steering_pending"
     assert len(list(attempt_directory(run).glob("steer-*.json"))) == 1
-    assert [e["text"] for e in log(client, run["id"]) if e["kind"] == "steering_sent"] == ["First"]
+    # Logged by the supervisor, a process of its own, once it has taken the message up.
+    assert until(lambda: texts_sent(client, run["id"])) == ["First"]
 
 
 def test_an_attempt_of_an_older_supervisor_cannot_be_steered(
@@ -382,7 +389,6 @@ def test_a_steering_message_tells_open_pages_of_the_change(
     assert told == [1]
 
 
-@pytest.mark.file_database
 def test_messages_sent_at_once_to_one_attempt_write_one_file_and_the_rest_are_refused(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:

@@ -12,6 +12,8 @@ from test_git import World, edit, real_world
 from cdeck.workflows import stacking
 from cdeck.workflows.stacking import BlockerTip, StackingFailed
 
+pytestmark = pytest.mark.heavy
+
 
 @pytest.fixture
 def world(tmp_path: Path) -> World:

@@ -14,14 +14,15 @@ One of:
 
 - **Specific tests**: node IDs or paths (`tests/test_health.py::test_ok`, `tests/test_board.py`). Run exactly those.
 - **Files changed**: source paths. Find the tests that cover them, then run those (see below).
-- **A whole suite**: "backend", "frontend", or "everything".
+- **A whole suite**: "backend", "frontend", or "everything". Run the full backend suite only when asked for it in those words, never because you judge it useful. Run it once: if tests fail, run only those once more, by node ID, and report the ones that then pass as flaky.
 
 ## Commands
 
 Backend (`backend/`, pytest via uv). Run from `backend/`:
 
 - Specific tests: `uv run pytest -q -rfE <paths-or-node-ids>`
-- Full suite: `uv run pytest -q -rfE`. It takes about 14 minutes, longer than the Bash tool's foreground maximum, so start it as a single Bash call with `run_in_background: true` and wait for the tool's completion notification before reading the result. That notification is your only waiter: never write `sleep` loops, `while pgrep …` or `until grep …` waiters (`pgrep -f` patterns match the waiting shell's own command line, so they never end). If you write output to a file, give it a unique name inside the working tree (e.g. `backend/pytest-<issue-or-branch>.log`) and delete it before reporting. Report only once the run has finished and nothing you started is still running.
+- Fast tests: `uv run pytest -q -rfE`, about 2.5 minutes.
+- Full backend suite: `uv run pytest -q -rfE --full`, only when asked for it by name. It takes about 5 minutes, and first waits for any other run of heavy tests on the machine (`docs/testing.md`), so start it as a single Bash call with `run_in_background: true` and wait for the tool's completion notification before reading the result. That notification is your only waiter: never write `sleep` loops, `while pgrep …` or `until grep …` waiters (`pgrep -f` patterns match the waiting shell's own command line, so they never end). If you write output to a file, give it a unique name inside the working tree (e.g. `backend/pytest-<issue-or-branch>.log`) and delete it before reporting. Report only once the run has finished and nothing you started is still running.
 - If asked for lint too: `uv run ruff check .` and `uv run ruff format --check .`
 
 Frontend (`frontend/`, Node's built-in `node:test`, files `src/**/*.test.ts`). Run from `frontend/`:
@@ -36,7 +37,7 @@ For a backend source file `backend/src/cdeck/<path>/<module>.py`:
 
 1. Look for `backend/tests/**/test_<module>.py`.
 2. Grep `backend/tests/` for imports of the module (`from cdeck.<dotted.path> import`, `import cdeck.<dotted.path>`) and for its public names.
-3. If the file is app-wide (`main.py`, `db.py`, `config.py`, `conftest.py`) or nothing matches, run the full backend suite and say why.
+3. If the file is app-wide (`main.py`, `db.py`, `config.py`, `conftest.py`), run the few most relevant test files. If nothing matches, run nothing. Either way, say in your report that a full run is advised and why; don't start one.
 
 For a changed test file, run that file. For a frontend file, run the frontend checks.
 

@@ -10,7 +10,7 @@ from creating_helpers import blocked_flow_items
 from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import finished, get_run
+from run_helpers import finished, get_run, wait_for_calls
 from test_delegate_steps import (
     SUMMARY,
     answer,
@@ -175,6 +175,7 @@ def chain(
     )
     assert answer(client, run["id"], "go").status_code == 200
     settle(client, run["id"], "at_join")
+    wait_for_calls(claude, 2)  # the plan, then the first piece
     return run, children_of(client, run)
 
 

@@ -7,6 +7,8 @@ from git_repository import GitRepositories, git
 
 from cdeck.git import FileDiff, GitCli, GitError
 
+pytestmark = pytest.mark.heavy
+
 
 @pytest.fixture(autouse=True)
 def no_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

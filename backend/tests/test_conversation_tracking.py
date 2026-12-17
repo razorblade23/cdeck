@@ -274,6 +274,7 @@ def test_the_watch_stores_a_conversation_once_the_database_lets_it(
         assert resumed_id(client, session_host, task["id"]) == SWITCHED
 
 
+@pytest.mark.heavy
 def test_a_switch_is_announced_once_it_is_stored(
     tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost
 ) -> None:

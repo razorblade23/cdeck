@@ -31,6 +31,9 @@ def no_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
 
 
+HEAVY_FIXTURES = {"real"}  # see heavy_tests.py
+
+
 @dataclass
 class World:
     """An adapter, and the repositories it works on."""
@@ -59,7 +62,7 @@ def real_world(tmp_path: Path) -> World:
     return world
 
 
-@pytest.fixture(params=["real", "fake"])
+@pytest.fixture(params=[pytest.param("real", marks=pytest.mark.heavy), "fake"])
 def world(request: pytest.FixtureRequest, tmp_path: Path) -> World:
     if request.param == "real":
         return real_world(tmp_path)

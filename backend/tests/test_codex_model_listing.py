@@ -72,6 +72,7 @@ def data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(model_listing, "data_directory", lambda: str(tmp_path / "data"))
 
 
+@pytest.mark.heavy
 def test_the_visible_models_are_listed_across_pages_with_the_cursor(tmp_path: Path) -> None:
     codex_that(
         tmp_path,
@@ -96,12 +97,14 @@ def test_the_visible_models_are_listed_across_pages_with_the_cursor(tmp_path: Pa
     assert methods[:2] == ["initialize", "initialized"]
 
 
+@pytest.mark.heavy
 def test_a_model_with_no_display_name_is_labelled_by_its_id(tmp_path: Path) -> None:
     codex_that(tmp_path, app_server([[{"id": "gpt-x"}]]))
 
     assert CodexLauncher().models == (ModelChoice("gpt-x", "gpt-x"),)
 
 
+@pytest.mark.heavy
 def test_the_list_is_kept_for_a_few_minutes_and_then_asked_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -126,6 +129,7 @@ def test_a_missing_codex_gives_no_models() -> None:
     assert CodexLauncher(codex_command="no-such-codex-program").models == ()
 
 
+@pytest.mark.heavy
 @pytest.mark.parametrize(
     "body",
     [
@@ -150,6 +154,7 @@ def test_a_codex_that_fails_gives_no_models(
     assert CodexLauncher().models == ()
 
 
+@pytest.mark.heavy
 def test_a_codex_that_refuses_the_listing_raises_for_the_listing_but_not_the_launcher(
     tmp_path: Path,
 ) -> None:
@@ -160,6 +165,7 @@ def test_a_codex_that_refuses_the_listing_raises_for_the_listing_but_not_the_lau
     assert CodexLauncher().models == ()
 
 
+@pytest.mark.heavy
 def test_a_failed_listing_is_tried_again_soon_but_not_at_every_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -234,6 +240,7 @@ def test_what_follows_a_double_dash_is_not_an_option() -> None:
     assert argv[argv.index("--") :][:3] == ["--", "-m", "x"]
 
 
+@pytest.mark.heavy
 def test_the_models_endpoint_and_default_model_use_the_live_list(
     tmp_path: Path, client: TestClient
 ) -> None:

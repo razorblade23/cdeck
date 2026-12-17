@@ -9,7 +9,7 @@ import json
 import shlex
 import shutil
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -31,7 +31,6 @@ from test_moved_sessions import (
 )
 from test_projects import make_project
 from test_session_host import (
-    child_processes,
     eventually,
     interactive_session,
     mouse,
@@ -111,7 +110,7 @@ def test_the_attach_command_of_a_moved_session_shows_the_agents_pane(
 
 @pytest.mark.parametrize("to", ["mine", "elsewhere"])
 def test_an_open_viewer_ends_when_the_agents_pane_moves(
-    tmux: Tmux, tmp_path: Path, to: str
+    tmux: Tmux, tmp_path: Path, to: str, child_processes: Callable[[], list[str]]
 ) -> None:
     users_session(tmux)
     users_session(tmux, "elsewhere")

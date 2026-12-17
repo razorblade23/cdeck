@@ -393,7 +393,6 @@ def test_a_triggered_run_waits_for_the_cancelled_step_of_the_task_to_stop(
     assert get_run(client, again["id"])["state"] == "running"
 
 
-@pytest.mark.file_database
 def test_a_cancelled_step_still_counts_after_cdeck_restarts(
     client: TestClient,
     github: FakeGitHub,
@@ -401,6 +400,7 @@ def test_a_cancelled_step_still_counts_after_cdeck_restarts(
     session_host: FakeSessionHost,
     push_sender: FakePushSender,
     tmp_path: Path,
+    database_file: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
@@ -410,7 +410,7 @@ def test_a_cancelled_step_still_counts_after_cdeck_restarts(
     )
     other = make_task(client, project["id"], "other")
 
-    with restarted(tmp_path, github, git, push_sender) as again:
+    with restarted(tmp_path, database_file, github, git, push_sender) as again:
         again.app.state.runs.look()
         assert_refused_as_stopping(remove(again, task["id"]))
         stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
@@ -705,13 +705,13 @@ def test_a_cancelled_attempt_records_what_it_cost_once_its_step_has_stopped(
     assert_reported_what_it_cost(attempt_of(client, stopping.run))
 
 
-@pytest.mark.file_database
 def test_a_cancelled_attempt_records_what_it_cost_though_cdeck_restarted_meanwhile(
     client: TestClient,
     github: FakeGitHub,
     git: FakeGit,
     push_sender: FakePushSender,
     tmp_path: Path,
+    database_file: Path,
     workflows: Path,
     claude: Path,
 ) -> None:
@@ -719,7 +719,7 @@ def test_a_cancelled_attempt_records_what_it_cost_though_cdeck_restarted_meanwhi
     task = make_task(client, project["id"])
     stopping = cancel(client, claude, tmp_path, task["id"], printed=REPORT)
 
-    with restarted(tmp_path, github, git, push_sender) as again:
+    with restarted(tmp_path, database_file, github, git, push_sender) as again:
         again.app.state.runs.look()
         stopping.stop()
         again.app.state.runs.look()

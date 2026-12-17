@@ -384,6 +384,7 @@ def served_task(client: httpx2.Client, tmp_path: Path) -> dict:
     return client.post(f"/projects/{project['id']}/tasks", json={"title": "a"}).json()
 
 
+@pytest.mark.heavy
 def test_a_saved_excerpt_is_announced_and_one_that_is_not_saved_is_not(
     port: int, session_host: FakeSessionHost, tmp_path: Path
 ) -> None:
@@ -403,6 +404,7 @@ def test_a_saved_excerpt_is_announced_and_one_that_is_not_saved_is_not(
             events.expect_quiet()
 
 
+@pytest.mark.heavy
 def test_a_pickup_that_takes_long_holds_up_neither_requests_nor_the_watch(
     port: int, session_host: FakeSessionHost, tmp_path: Path
 ) -> None:

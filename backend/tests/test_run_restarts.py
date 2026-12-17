@@ -11,7 +11,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-import pytest
 import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
@@ -41,16 +40,18 @@ from cdeck.config import Settings
 from cdeck.main import create_app
 from cdeck.workflows.models import Attempt, Run
 
-pytestmark = pytest.mark.file_database
-
 
 @contextmanager
 def restarted(
-    tmp_path: Path, github: FakeGitHub, git: FakeGit, push_sender: FakePushSender
+    tmp_path: Path,
+    database_file: Path,
+    github: FakeGitHub,
+    git: FakeGit,
+    push_sender: FakePushSender,
 ) -> Iterator[TestClient]:
     """cdeck started afresh on the database file the `client` fixture's app uses."""
     settings = Settings(
-        database_url=f"sqlite:///{tmp_path / 'cdeck.db'}",
+        database_url=f"sqlite:///{database_file}",
         frontend_dist=tmp_path / "no-dist",
         run_observer_enabled=False,
     )
@@ -90,6 +91,7 @@ def slow_success(claude: Path, seconds: float) -> None:
 def test_a_step_still_running_when_cdeck_comes_back_is_left_alone_and_its_result_picked_up(
     client: TestClient,
     tmp_path: Path,
+    database_file: Path,
     workflows: Path,
     claude: Path,
     github: FakeGitHub,
@@ -101,7 +103,7 @@ def test_a_step_still_running_when_cdeck_comes_back_is_left_alone_and_its_result
     run = dispatched(client, task["id"], "triage")
     supervisor = pid_of(client, run["id"])
 
-    with restarted(tmp_path, github, git, push_sender) as again:
+    with restarted(tmp_path, database_file, github, git, push_sender) as again:
         again.app.state.runs.look()
         during = get_run(again, run["id"])
         assert during["state"] == "running"
@@ -118,6 +120,7 @@ def test_a_step_still_running_when_cdeck_comes_back_is_left_alone_and_its_result
 def test_a_step_that_finished_while_cdeck_was_down_is_picked_up_and_notified_once(
     client: TestClient,
     tmp_path: Path,
+    database_file: Path,
     workflows: Path,
     claude: Path,
     github: FakeGitHub,
@@ -131,7 +134,7 @@ def test_a_step_that_finished_while_cdeck_was_down_is_picked_up_and_notified_onc
     while not (attempt_directory(run) / "outcome.json").exists():  # nobody looks
         time.sleep(0.05)
 
-    with restarted(tmp_path, github, git, push_sender) as again:
+    with restarted(tmp_path, database_file, github, git, push_sender) as again:
         again.app.state.runs.look()
         again.app.state.runs.look()
         after = get_run(again, run["id"])
@@ -147,6 +150,7 @@ def test_a_step_that_finished_while_cdeck_was_down_is_picked_up_and_notified_onc
 def test_runs_and_steps_that_ended_are_restored_from_storage(
     client: TestClient,
     tmp_path: Path,
+    database_file: Path,
     workflows: Path,
     claude: Path,
     github: FakeGitHub,
@@ -159,7 +163,7 @@ def test_runs_and_steps_that_ended_are_restored_from_storage(
     )
     before = finished(client, dispatched(client, task["id"], "triage")["id"])
 
-    with restarted(tmp_path, github, git, push_sender) as again:
+    with restarted(tmp_path, database_file, github, git, push_sender) as again:
         after = get_run(again, before["id"])
         listed = again.get(f"/api/tasks/{task['id']}/runs").json()
         attempt = after["steps"][0]["attempts"][0]
@@ -173,6 +177,7 @@ def test_runs_and_steps_that_ended_are_restored_from_storage(
 def test_a_step_whose_supervisor_died_with_cdeck_down_fails_as_interrupted(
     client: TestClient,
     tmp_path: Path,
+    database_file: Path,
     workflows: Path,
     claude: Path,
     github: FakeGitHub,
@@ -185,7 +190,7 @@ def test_a_step_whose_supervisor_died_with_cdeck_down_fails_as_interrupted(
     os.kill(pid_of(client, run["id"]), signal.SIGKILL)  # as a reboot would, before any outcome
     time.sleep(0.2)
 
-    with restarted(tmp_path, github, git, push_sender) as again:
+    with restarted(tmp_path, database_file, github, git, push_sender) as again:
         done = finished(again, run["id"])
 
     assert done["state"] == "failed"
@@ -198,6 +203,7 @@ def test_a_step_whose_supervisor_died_with_cdeck_down_fails_as_interrupted(
 def test_a_queued_run_that_never_began_carries_on_when_cdeck_comes_back(
     client: TestClient,
     tmp_path: Path,
+    database_file: Path,
     workflows: Path,
     claude: Path,
     github: FakeGitHub,
@@ -222,7 +228,7 @@ def test_a_queued_run_that_never_began_carries_on_when_cdeck_comes_back(
         queued_id = queued.id
     assert queued_id is not None
 
-    with restarted(tmp_path, github, git, push_sender) as again:
+    with restarted(tmp_path, database_file, github, git, push_sender) as again:
         carried = finished(again, queued_id)
 
     assert carried["state"] == "completed"
@@ -233,6 +239,7 @@ def test_an_issue_step_caught_halfway_by_a_restart_is_run_again_without_writing_
     client: TestClient,
     github: FakeGitHub,
     tmp_path: Path,
+    database_file: Path,
     workflows: Path,
     git: FakeGit,
     push_sender: FakePushSender,
@@ -248,7 +255,7 @@ def test_an_issue_step_caught_halfway_by_a_restart_is_run_again_without_writing_
         connection.exec_driver_sql("UPDATE run SET state = 'running', finished_at = NULL")
         connection.exec_driver_sql("UPDATE step SET state = 'running', finished_at = NULL")
 
-    with restarted(tmp_path, github, git, push_sender) as again:
+    with restarted(tmp_path, database_file, github, git, push_sender) as again:
         done = finished(again, run["id"])
 
     assert done["state"] == "completed"

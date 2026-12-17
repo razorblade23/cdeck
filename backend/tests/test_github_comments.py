@@ -11,6 +11,8 @@ import pytest
 
 from cdeck.github import Comment, Comments, GhCli, GitHubError
 
+pytestmark = pytest.mark.heavy
+
 # Answers the nth call with the nth answer, after its `delay` in seconds if it has one, and records
 # each call's arguments.
 STAND_IN = f"""#!{sys.executable}

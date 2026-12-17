@@ -26,7 +26,7 @@ os.environ["XDG_DATA_HOME"] = os.devnull
 import shutil
 import tempfile
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -41,7 +41,8 @@ from fake_session_host import FakeSessionHost
 from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 from hook_events import Session
-from process_cleanup import end_processes
+from migrated_database import fill_migrated
+from process_cleanup import end_processes, processes_of_this_one
 from run_helpers import GOOD_OUTPUT
 from stand_in_ollama import StandInOllama
 from test_projects import make_project
@@ -52,6 +53,8 @@ from worktree_helpers import switched_on, updated
 from cdeck.agents.registry import CLAUDE_CODE, CODEX, claude_code_agent, codex_agent
 from cdeck.config import Settings
 from cdeck.main import create_app
+
+pytest_plugins = ["heavy_tests"]
 
 
 @pytest.fixture(autouse=True)
@@ -64,6 +67,15 @@ def ended_processes(request: pytest.FixtureRequest) -> Iterator[None]:
     tmp_path = request.getfixturevalue("tmp_path") if has_directory else None
     yield
     end_processes(tmp_path)
+
+
+@pytest.fixture
+def child_processes() -> Callable[[], list[str]]:
+    """Lists the processes started since the test began that are still there, exited ones included.
+    Not those from before it: a tmux client that an earlier test ended may be reaped only later.
+    """
+    before = set(processes_of_this_one())
+    return lambda: [stat for pid, stat in processes_of_this_one().items() if pid not in before]
 
 
 @pytest.fixture
@@ -105,20 +117,22 @@ def push_sender() -> FakePushSender:
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers",
-        "file_database: the `client` fixture runs the app on a database file rather than in "
-        "memory, as requests that overlap need",
-    )
-    config.addinivalue_line(
-        "markers",
         "parallel_sessions(repo=False): the `project` fixture is a Project with Parallel "
         "Sessions on, in a repository of its own, and with `repo`, the repo Sync reads",
     )
 
 
 @pytest.fixture
+def database_file() -> Iterator[Path]:
+    """Where the database of `client` goes: a directory of its own, removed after the test."""
+    with tempfile.TemporaryDirectory(prefix="cdeck-test-database-") as directory:
+        yield Path(directory) / "cdeck.db"
+
+
+@pytest.fixture
 def client(
-    request: pytest.FixtureRequest,
     tmp_path: Path,
+    database_file: Path,
     github: FakeGitHub,
     session_host: FakeSessionHost,
     condenser: FakeCondenser,
@@ -126,15 +140,17 @@ def client(
     push_sender: FakePushSender,
     git: FakeGit,
 ) -> Iterator[TestClient]:
-    """The real app over HTTP, on a fresh in-memory database built by the startup migrations, or,
-    with the `file_database` marker, on a database file: in-memory SQLite shares one connection.
+    """The real app over HTTP, on a fresh, migrated database. It is in a file, as cdeck's is:
+    in memory, all threads share one connection, and with it each other's transactions, so that what
+    a request wrote could be gone by the time it was read back. The file is not in `tmp_path`, which
+    a test may make a repository of.
 
     The frontend is pointed at an empty directory so a local `frontend/dist` build never adds
     a catch-all route that shadows routes the tests register.
     """
-    on_file = request.node.get_closest_marker("file_database") is not None
-    database_url = f"sqlite:///{tmp_path / 'cdeck.db'}" if on_file else "sqlite://"
-    settings = Settings(database_url=database_url, frontend_dist=tmp_path / "no-dist")
+    settings = Settings(
+        database_url=f"sqlite:///{database_file}", frontend_dist=tmp_path / "no-dist"
+    )
     app = create_app(
         settings,
         # The homes tests make are under pytest's temporary directory, which is under /tmp, so a
@@ -152,6 +168,7 @@ def client(
         push_sender=push_sender,
         git=git,
     )
+    fill_migrated(app.state.engine)
     with TestClient(app) as client:
         yield client
 

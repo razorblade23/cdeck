@@ -59,6 +59,9 @@ def implemented(outcome: str = "done", **more: str) -> dict:
     return {"outcome": outcome, "summary": "Fixed it.", **NOT_ESCALATING, **more}
 
 
+SUITE = {"outcome": "passed", "summary": "No test failed."}
+
+
 def at_a_gate(client: TestClient, run_id: int) -> dict:
     deadline = time.monotonic() + 20
     while get_run(client, run_id)["state"] != "at_gate":
@@ -146,16 +149,42 @@ def test_trivial_implements_at_once_with_no_gate_and_reports(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     _, task = installed(client, github, tmp_path, workflows, "trivial")
-    script(claude, implemented())
+    script(claude, implemented(), SUITE)
     run = dispatched(client, task["id"], "trivial", approved_text("It crashes", "Help."))
 
     done = finished(client, run["id"])
 
     assert done["state"] == "completed"
-    assert took(done) == {"implement": "succeeded", "report": "succeeded"}
-    [call] = stand_in_claude.calls(claude)
-    assert "Implement the Issue below" in call["stdin"] + " ".join(call["argv"])
+    assert took(done) == {
+        "implement": "succeeded",
+        "implemented": "succeeded",
+        "suite": "succeeded",
+        "report-tested": "succeeded",
+        "report": "skipped",
+    }
+    implement, suite = stand_in_claude.calls(claude)
+    assert "Implement the Issue below" in implement["stdin"] + " ".join(implement["argv"])
+    assert "full test suite once" in suite["stdin"] + " ".join(suite["argv"])
     assert github.writes == []
+
+
+@pytest.mark.parametrize("name", ["trivial", "small", "implement"])
+def test_the_agent_that_implements_is_told_not_to_run_the_full_suite(name: str) -> None:
+    step = steps_of(name)["build" if name == "implement" else "implement"]
+
+    assert "Never run the repository's full test suite" in step["prompt"]
+
+
+def test_trivial_runs_no_full_suite_on_work_that_is_not_done(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = installed(client, github, tmp_path, workflows, "trivial")
+    script(claude, implemented("blocked"))
+    run = dispatched(client, task["id"], "trivial", approved_text("It crashes", "Help."))
+
+    done = finished(client, run["id"])
+
+    assert (took(done)["suite"], took(done)["report"]) == ("skipped", "succeeded")
 
 
 def test_trivial_escalating_to_human_ends_the_run_and_sets_the_track(
@@ -212,7 +241,7 @@ def test_go_labels_posts_the_brief_then_implements_with_the_brief_in_the_worktre
     claude: Path,
 ) -> None:
     _, task = installed(client, github, tmp_path, workflows, "small")
-    script(claude, brief(category), implemented())
+    script(claude, brief(category), implemented(), SUITE)
     run = dispatched(client, task["id"], "small", approved_text("It crashes", "Help."))
     at_a_gate(client, run["id"])
 
@@ -231,7 +260,7 @@ def test_go_labels_posts_the_brief_then_implements_with_the_brief_in_the_worktre
     assert github.labels_of(REPO, 1) == ("needs-triage",)
     [body] = [w[3] for w in github.writes if w[0] == "post_comment"]
     assert body.startswith(BRIEF)
-    _, call = stand_in_claude.calls(claude)
+    _, call, _suite = stand_in_claude.calls(claude)
     prompt = call["stdin"] + " ".join(call["argv"])
     assert "{{" not in prompt
     assert BRIEF in prompt

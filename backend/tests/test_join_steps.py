@@ -9,7 +9,7 @@ import pytest
 import stand_in_claude
 from fastapi.testclient import TestClient
 from helpers import moved
-from run_helpers import approved_text, dispatch, get_run, retry_run
+from run_helpers import approved_text, dispatch, get_run, retry_run, wait_for_calls
 from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
 from test_delegate_steps import (
     CHILD,
@@ -197,6 +197,7 @@ def test_a_cancelled_child_lets_the_join_complete_as_some_cancelled(
 ) -> None:
     _, run = delegating(client, tmp_path, workflows, claude, hang(), BUILT, after=JOIN)
     at_a_join(client, run)
+    wait_for_calls(claude, 2)  # the plan, then the first piece
     first, *_ = children_of(client, run)
 
     assert client.post(f"/api/runs/{first['id']}/cancel").status_code == 200
@@ -214,6 +215,7 @@ def test_a_child_cancelled_because_its_task_reached_done_counts_as_some_cancelle
 ) -> None:
     _, run = delegating(client, tmp_path, workflows, claude, hang(), BUILT, after=JOIN)
     at_a_join(client, run)
+    wait_for_calls(claude, 2)  # the plan, then the first piece
     first, *_ = children_of(client, run)
 
     moved(client, first["task_id"], "done")
@@ -229,6 +231,7 @@ def test_a_condition_branches_on_the_outcome_of_the_join(
 ) -> None:
     _, run = delegating(client, tmp_path, workflows, claude, hang(), BUILT, after=BRANCHING)
     at_a_join(client, run)
+    wait_for_calls(claude, 2)  # the plan, then the first piece
     client.post(f"/api/runs/{children_of(client, run)[0]['id']}/cancel")
     wait_for_supervisor_to_end(client)
 

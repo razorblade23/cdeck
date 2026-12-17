@@ -16,6 +16,8 @@ import pytest
 from cdeck.agents import supervisor
 from cdeck.workflows import records
 
+pytestmark = pytest.mark.heavy
+
 ADAPTER = Path(__file__).with_name("stand_in_adapter.py")
 PYTHON = sys.executable
 

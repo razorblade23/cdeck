@@ -111,6 +111,7 @@ def test_a_failed_hook_tells_codex_nothing(codex: Session) -> None:
     )
 
 
+@pytest.mark.heavy
 @pytest.mark.parametrize("given", ["not json", "[]", "null", ""])
 def test_the_hook_program_ends_in_success_and_silence_whatever_it_is_given(
     tmp_path: Path, given: str
@@ -126,6 +127,7 @@ def test_the_hook_program_ends_in_success_and_silence_whatever_it_is_given(
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")
 
 
+@pytest.mark.heavy
 def test_outside_a_session_the_hook_does_nothing(tmp_path: Path) -> None:
     ran = subprocess.run(
         [sys.executable, "-I", "-S", str(HOOK), "/no/such/tmux"],

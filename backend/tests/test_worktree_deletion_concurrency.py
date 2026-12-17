@@ -13,7 +13,7 @@ from test_start_concurrency import Meanwhile
 from test_tasks import make_task
 from worktree_helpers import BUSY_MESSAGE, delete, deleted, while_adding, with_worktree
 
-pytestmark = [pytest.mark.parallel_sessions, pytest.mark.file_database]
+pytestmark = pytest.mark.parallel_sessions
 
 
 def test_deleting_a_task_with_a_worktree_while_a_session_is_being_opened_is_refused(
@@ -58,7 +58,7 @@ def test_a_start_during_a_deletion_waits_for_it_and_finds_the_task_gone(
     project: dict,
 ) -> None:
     task, worktree = with_worktree(client, session_host, project)
-    meanwhile = Meanwhile(lambda: start(client, task["id"]))
+    meanwhile = Meanwhile(lambda: start(client, task["id"]), held_back=True)
     git.during_remove = meanwhile
 
     deleted(client, task["id"])

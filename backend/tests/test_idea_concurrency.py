@@ -40,7 +40,7 @@ def during_promotion(client: TestClient, request: Callable[[], Response]) -> Mea
 
     Promoting calls no adapter a test could step in through, so this watches the database.
     """
-    meanwhile = Meanwhile(request)
+    meanwhile = Meanwhile(request, held_back=True)
     pending = [meanwhile]
 
     def after_statement(conn, cursor, statement: str, *args) -> None:

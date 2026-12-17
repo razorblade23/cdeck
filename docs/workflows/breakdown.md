@@ -30,6 +30,7 @@ Everything else, including labelling, noting the spec, creating Child Tasks, run
 | Wait for all of them | Join | Yes |
 | Combine the children's branches onto the Parent Task's branch | Combine | Yes |
 | Review the combined branch against the spec | Agent, read-only | Yes |
+| Run the repository's full test suite once on it, and report | Agent | Yes |
 | Tell you it's ready | Notify | Yes |
 
 Triage is its own Workflow, `triage.yaml`. Triage routes a small Issue to the `small` Track's Workflow and only an Issue it routes to `large` begins this one.
@@ -151,7 +152,7 @@ A list of entries, as `combine.combined` and `combine.left_out` are, is written 
 
 ## What is built, and what is not
 
-All of the stages above are built: one `go` at the plan Gate creates the Child Tasks, runs each in its own Worktree, one child at a time, and waits for them. A Parent Run waiting on its children is At a Join. A Combine step ([ADR-0029](../adr/0029-a-combine-step-merges-the-child-runs-branches-onto-the-parent-tasks-branch.md)) then merges the Completed children's branches onto the Parent Task's branch, in the Parent Task's Worktree, which it makes if the Task has none. A Cancelled child is left out and listed in `combine.left_out`, and the Notify message names those Child Tasks. The review then reads that one combined branch read-only against the spec, and you open one Pull request for the whole Breakdown. The Combine step needs Parallel Sessions on, as a file-changing step does, so a Breakdown needs them even where only its parent's steps would run.
+All of the stages above are built: one `go` at the plan Gate creates the Child Tasks, runs each in its own Worktree, one child at a time, and waits for them. A Parent Run waiting on its children is At a Join. A Combine step ([ADR-0029](../adr/0029-a-combine-step-merges-the-child-runs-branches-onto-the-parent-tasks-branch.md)) then merges the Completed children's branches onto the Parent Task's branch, in the Parent Task's Worktree, which it makes if the Task has none. A Cancelled child is left out and listed in `combine.left_out`, and the Notify message names those Child Tasks. The review then reads that one combined branch read-only against the spec, the full test suite is run once on it (the Child Runs run only the tests their change affects), failures being reported and not repaired, and you open one Pull request for the whole Breakdown. The Combine step needs Parallel Sessions on, as a file-changing step does, so a Breakdown needs them even where only its parent's steps would run.
 
 Each is its own decision, for later:
 

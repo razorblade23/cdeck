@@ -43,6 +43,8 @@ from cdeck.config import Settings
 from cdeck.main import create_app
 from cdeck.session_host import Usage
 
+pytestmark = pytest.mark.heavy
+
 WATCH_INTERVAL_SECONDS = 0.02
 # Long enough for the watch to have looked several times.
 QUIET_SECONDS = 0.3

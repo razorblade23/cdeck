@@ -307,6 +307,8 @@ def test_a_routed_issue_sets_the_track_ends_the_run_and_begins_the_picked_workfl
         sequence=[
             {"lines": [init, stand_in_claude.result(routed(track))]},
             {"lines": [init, stand_in_claude.result(following)]},
+            # Of the full test suite, which only `trivial` gets to.
+            {"lines": [init, stand_in_claude.result({"outcome": "passed", "summary": "-"})]},
         ],
     )
 

@@ -5,6 +5,8 @@ from test_github_comments import Answer, gh  # noqa: F401  (the fixture)
 
 from cdeck.github import GhCli, GitHubError, IssueLinks
 
+pytestmark = pytest.mark.heavy
+
 
 def answer_of(issues: dict[str, dict | None]) -> dict:
     return {"data": {"repository": {"hasIssuesEnabled": True, **issues}}}

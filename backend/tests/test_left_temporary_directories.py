@@ -88,6 +88,7 @@ def test_looking_at_a_step_whose_supervisor_was_killed_fails_it_and_removes_its_
     assert not temporary.exists()
 
 
+@pytest.mark.heavy
 def test_a_directory_that_could_not_be_removed_whole_is_tried_again_at_the_next_look(
     client: TestClient, left: Path, tmp_path: Path
 ) -> None:
@@ -206,6 +207,7 @@ def left(claude: Path, tmp_path: Path) -> Path:
     return directory
 
 
+@pytest.mark.heavy
 def test_only_what_a_record_names_is_removed(
     client: TestClient, left: Path, tmp_path: Path
 ) -> None:
@@ -224,6 +226,7 @@ def test_only_what_a_record_names_is_removed(
     assert wrong_name.is_dir()
 
 
+@pytest.mark.heavy
 def test_a_record_that_cannot_be_read_does_not_stop_the_others(
     client: TestClient, left: Path, tmp_path: Path
 ) -> None:
@@ -245,7 +248,6 @@ def test_a_missing_runs_directory_is_fine(client: TestClient) -> None:
     records.remove_all_left_temporary_directories()
 
 
-@pytest.mark.file_database
 def test_the_observer_removes_what_was_left_before_it_started(
     tmp_path: Path, left: Path, claude: Path
 ) -> None:
@@ -261,7 +263,6 @@ def test_the_observer_removes_what_was_left_before_it_started(
         wait_until(lambda: not left.exists(), seconds=20)
 
 
-@pytest.mark.file_database
 def test_without_the_observer_nothing_is_removed_at_start(
     tmp_path: Path, left: Path, claude: Path
 ) -> None:

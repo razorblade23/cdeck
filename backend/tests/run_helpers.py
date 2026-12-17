@@ -113,7 +113,22 @@ def get_run(client: TestClient, run_id: int) -> dict:
     return response.json()
 
 
-def finished(client: TestClient, run_id: int, timeout: float = 20) -> dict:
+def wait_for_calls(claude: Path, count: int) -> None:
+    """Wait until the stand-in Agent has been called this often. A Step runs before its Agent does,
+    and one cancelled in between never calls it: the next Agent then plays its part of a `sequence`.
+    """
+    deadline = time.monotonic() + STEP_ENDS_WITHIN
+    while (made := len(stand_in_claude.calls(claude))) < count:
+        assert time.monotonic() < deadline, f"The Agent was called {made} times, not {count}."
+        time.sleep(0.02)
+
+
+# Longer than the 30 s that an Agent told to end has before it is sent SIGTERM. Python loses a
+# SIGINT that comes at a certain moment of its start, and a stand-in Agent then takes all of them.
+STEP_ENDS_WITHIN = 60.0
+
+
+def finished(client: TestClient, run_id: int, timeout: float = STEP_ENDS_WITHIN) -> dict:
     """The Run once it has ended, the observer having looked as often as it takes."""
     deadline = time.monotonic() + timeout
     while True:

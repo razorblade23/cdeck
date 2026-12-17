@@ -23,6 +23,13 @@ grants:
   python:
     domains: [pypi.org, files.pythonhosted.org]
     read: [~/.local/bin, ~/.local/share/uv/python]
+  # Machine-specific: point these at what /implement needs on your machine.
+  node:
+    domains: [registry.npmjs.org]
+    read: [~/.nvm/versions/node/v24.11.0]
+  tests:
+    unix_sockets: true
+    command_minutes: 45
 
 steps:
   - id: grill
@@ -175,6 +182,29 @@ steps:
                     track: { type: string, enum: [human], description: "The Track it needs, when escalating" }
                     reason: { type: string, description: "Why, when escalating" }
                 track: { when: { verdict: [escalate] }, value: track, reason: reason }
+              # The one run of the full test suite, as the Child Runs run only the tests their change affects.
+              # It reports failures and repairs nothing.
+              - id: suite
+                type: agent
+                grants: [python, node, tests]
+                limits: { minutes: 60, usd: 3 }
+                prompt: |
+                  Run this repository's full test suite once, with the command its documentation gives for
+                  that, on the branch you are on. Change nothing, fix nothing and commit nothing: you only
+                  report. The run may first wait for another one on this machine to end; let it. Don't start
+                  anything else beside it.
+                  If tests fail, run only those once more, each alone, and never the whole suite again: one
+                  that then passes is flaky, one that fails again has failed. Return passed if none failed
+                  twice, failed if any did, and not_run if you could not run the suite or the repository
+                  documents none. In `summary`, name each failed and each flaky test with the line that says
+                  why, or say why the suite was not run.
+                  Run one `cd` per command and do not override UV_CACHE_DIR. Nobody can answer you.
+                output:
+                  type: object
+                  required: [outcome, summary]
+                  properties:
+                    outcome: { type: string, enum: [passed, failed, not_run] }
+                    summary: { type: string, description: "The failed and the flaky tests, or why it was not run" }
               # A Cancelled child is the only way a Child Task is left out of the combined branch.
               - id: told
                 type: condition
@@ -183,11 +213,11 @@ steps:
                   some_cancelled:
                     - id: tell-left-out
                       type: notify
-                      message: "{{ task.title }}: combined into {{ combine.branch }}, but these Child Tasks were cancelled and are not in it:\n{{ combine.left_out }}\nReview says {{ review.verdict }}. {{ review.findings }}"
+                      message: "{{ task.title }}: combined into {{ combine.branch }}, but these Child Tasks were cancelled and are not in it:\n{{ combine.left_out }}\nReview says {{ review.verdict }}. {{ review.findings }} Full test suite: {{ suite.outcome }}. {{ suite.summary }}"
                 otherwise:
                   - id: tell-done
                     type: notify
-                    message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.findings }}"
+                    message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.findings }} Full test suite: {{ suite.outcome }}. {{ suite.summary }}"
             no: []
           otherwise: []
       no: []

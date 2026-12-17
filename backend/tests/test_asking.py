@@ -689,7 +689,6 @@ def test_a_retry_of_an_answered_step_whose_attempt_never_began_has_the_files_lim
     assert "Version 2." in stand_in_claude.calls(claude)[-1]["stdin"]
 
 
-@pytest.mark.file_database
 def test_a_look_that_read_the_run_as_asking_does_not_reach_the_next_step_after_an_answer(
     client: TestClient,
     tmp_path: Path,

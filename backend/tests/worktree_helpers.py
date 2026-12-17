@@ -88,9 +88,9 @@ def deleted(client: TestClient, task_id: int, **params: bool) -> None:
     assert client.get(f"/api/tasks/{task_id}").status_code == 404
 
 
-def while_adding(git: FakeGit, request: Callable) -> Meanwhile:
+def while_adding(git: FakeGit, request: Callable, held_back: bool = False) -> Meanwhile:
     """Make the request while the next Worktree is being made."""
-    meanwhile = Meanwhile(request)
+    meanwhile = Meanwhile(request, held_back)
     git.during_add = meanwhile
     return meanwhile
 

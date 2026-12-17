@@ -1,39 +1,65 @@
 name: CI
 
+# Kept small, as the minutes of a private repository are limited (docs/testing.md#ci). A Pull
+# request gets one short job without the backend's tests; those are started by hand.
 on:
-  push:
-    branches: [main]
   pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: Which backend tests to run
+        type: choice
+        options: [fast, full]
+        default: fast
+
+permissions:
+  contents: read
+
+# A newer push to the same Pull request ends the run of the one before.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  backend:
+  checks:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Backend lint and format
+        working-directory: backend
+        run: |
+          uv run --locked --only-group dev ruff check .
+          uv run --locked --only-group dev ruff format --check .
+      - name: Frontend lint, tests and build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm test
+          npm run build
+
+  backend-tests:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
-      # The Session host's tests run a real tmux, on private sockets.
-      - run: sudo apt-get update && sudo apt-get install -y tmux
+      # The Session host's tests run a real tmux, on private sockets. All of them are heavy.
+      - if: inputs.tests == 'full'
+        run: sudo apt-get update && sudo apt-get install -y tmux
       - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run pytest
-
-  frontend:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
+      # As many workers as a runner for a private repository has processors.
+      - run: uv run pytest -n 2 ${{ inputs.tests == 'full' && '--full' || '' }}

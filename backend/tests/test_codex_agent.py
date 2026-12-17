@@ -308,6 +308,7 @@ def fake_codex(directory: Path, login_exit: int) -> None:
     program.chmod(program.stat().st_mode | stat.S_IXUSR)
 
 
+@pytest.mark.heavy
 def test_codex_is_installed_when_found_and_logged_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -344,6 +345,7 @@ def test_a_default_agent_that_is_no_longer_installed_gives_way_to_claude_code(
     assert client.get("/api/agents").json()["default"] == CODEX  # it was kept
 
 
+@pytest.mark.heavy
 def test_whether_codex_is_installed_is_found_when_asked_and_kept_a_while(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
