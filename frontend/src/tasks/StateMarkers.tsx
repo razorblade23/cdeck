@@ -5,7 +5,10 @@ import { claimLine } from './claims'
 import { progressShare, progressText } from './childTasks'
 import { insideMarkers } from './parentCard'
 
-/** The mark of a Blocked Task, which is no Label: an icon, and its own colour. */
+/**
+ * The mark of a Blocked Task in the panel and in a list of Child Tasks, which is no Label: an icon,
+ * and its own colour. A Card has the lock alone, beside its title.
+ */
 export function BlockedMarker({ title }: { title?: string }) {
   return (
     <span className="state-marker state-blocked" data-blocked title={title}>
@@ -17,19 +20,22 @@ export function BlockedMarker({ title }: { title?: string }) {
 
 /**
  * A Task's state as one wrapping row of markers, on its Card and at the top of its panel: that it
- * is Blocked (or was freed by a dropped blocker), that another Session has Claimed it, how far its Child Tasks are, and what is going
- * on anywhere below it. Each says what it means in its tooltip. Nothing, not even the row, for a
- * Task with none of these. The same in the phone layout.
+ * is Blocked (in the panel only) or was freed by a dropped blocker, that another Session has Claimed
+ * it, how far its Child Tasks are, and what is going on anywhere below it. Each says what it means in
+ * its tooltip. Nothing, not even the row, for a Task with none of these. The same in the phone layout.
  */
 export function StateMarkers({
   task,
   hideProgress = false,
+  hideBlocked = false,
 }: {
   task: Task
   /** Leaves out how many Child Tasks are done, where that is said elsewhere, as in the panel. */
   hideProgress?: boolean
+  /** Leaves out that it is Blocked, which a Card says beside its title. Not that it was freed. */
+  hideBlocked?: boolean
 }) {
-  const blocked = blockedLine(task)
+  const blocked = hideBlocked && task.blocked ? null : blockedLine(task)
   const claimed = claimLine(task)
   const progress = progressText(task)
   const inside = progress ? insideMarkers(task) : []

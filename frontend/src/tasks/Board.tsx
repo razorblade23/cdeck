@@ -34,6 +34,7 @@ import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
 import { RunChildrenButton } from '../workflows/RunChildrenButton'
 import { WorkflowMenu } from '../workflows/WorkflowMenu'
 import { offersWorkflow } from '../workflows/workflowButton'
+import { blockedByNumbers } from './blockers'
 import { cardSortingStrategy, dropUnderPointer, noDrag, useCardSensors } from './cardDrag'
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
 import { useNarrowScreen, usePanelPlacement } from '../layout'
@@ -740,6 +741,12 @@ function SortableCard({
           task.has_session === false &&
           task.handoff_note && <HandoffNotePreview note={task.handoff_note} agent={task.agent} />}
       </button>
+      {/* In the Card's top right corner. Pressing it only names the blockers, and drags nothing. */}
+      {task.blocked && (
+        <span {...noDrag} className="card-blocked">
+          <IconButton icon="lock" label={blockedByNumbers(task)} pressShowsTip />
+        </span>
+      )}
       {/* Outside the button, as its own buttons can't nest in it. No drag starts from here. */}
       <ParentCardPart task={task} onOpenParent={() => onOpenParent(task)} />
       <div {...noDrag} className="card-part card-runs">
