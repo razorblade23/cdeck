@@ -1057,3 +1057,15 @@ test('a Queued Run freed but not yet begun is never said to wait for a free plac
     'Queued',
   )
 })
+
+test('a Run cancelled for a dropped blocker names the blocker', () => {
+  const note =
+    cancelledNote({
+      state: 'cancelled',
+      cancelled_by: 'blocker_dropped',
+      dropped_blocker_id: 12,
+      dropped_blocker_title: 'Set up',
+    }) ?? ''
+  assert.match(note, /T-12 Set up was dropped as wontfix/)
+  assert.match(note, /Dispatch again/)
+})

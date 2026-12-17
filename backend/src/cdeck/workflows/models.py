@@ -130,6 +130,9 @@ class Run(SQLModel, table=True):
     # Who Cancelled it: "user", or what else did, as a code ("task_done", "task_deleted"); None
     # for a Run that was not Cancelled. Only a Cancel by something other than the user notifies.
     cancelled_by: str | None = None
+    # Of a Run Cancelled for `blocker_dropped` (ADR-0039): the blocker's Task and its title then.
+    dropped_blocker_id: int | None = None
+    dropped_blocker_title: str | None = None
 
 
 class Step(SQLModel, table=True):

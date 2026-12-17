@@ -195,6 +195,9 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
     if (item.parent_run_id !== null) {
       details.push(`Child of ${item.parent_task_title ?? `Run ${item.parent_run_id}`}`)
     }
+    if (item.dropped_blocker_id != null) {
+      details.push(`Blocker T-${item.dropped_blocker_id} ${item.dropped_blocker_title ?? ''} dropped`)
+    }
     const row = runRow('needs-you', item, details)
     return item.has_questions ? { ...row, stateLabel: 'Has questions' } : row
   })

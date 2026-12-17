@@ -14,7 +14,7 @@ from sqlmodel import Field, Session, SQLModel, col, delete, select
 
 from cdeck.board.authors import Author
 from cdeck.board.errors import InvalidInput
-from cdeck.board.models import utcnow
+from cdeck.board.models import Task, utcnow
 from cdeck.board.task_lookup import get_task
 
 # Who set a Label: you, an Agent, the Issue it was copied from, or cdeck for a Run's Task step.
@@ -131,3 +131,14 @@ def _put(session: Session, task_id: int, name: str, origin: str, run_id: int | N
     if existing is None:
         session.add(TaskLabel(task_id=task_id, name=name, key=key, origin=origin, run_id=run_id))
         session.flush()
+        if key == WONTFIX:
+            _cancel_runs_waiting_for_dropped(session, task_id)
+
+
+def _cancel_runs_waiting_for_dropped(session: Session, task_id: int) -> None:
+    """A blocker that gained `wontfix` while in Done is dropped: Cancel the Runs waiting for it."""
+    from cdeck.workflows import cancelling  # the workflows build on the board, not the reverse
+
+    task = session.get(Task, task_id)
+    if task is not None:
+        cancelling.cancel_runs_waiting_for_dropped(session, task)

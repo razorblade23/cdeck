@@ -357,6 +357,9 @@ class RunRead(BaseModel):
     held_by: list[HeldBy]
     # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.
     cancelled_by: str | None
+    # Of a Run Cancelled for `blocker_dropped`: the blocker's Task and its title then.
+    dropped_blocker_id: int | None
+    dropped_blocker_title: str | None
     steps: list[StepRead]
     gate: GateRead | None
     asking: AskingRead | None

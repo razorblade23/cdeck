@@ -882,3 +882,5 @@ def place_task(
         target = [t for t in _column_tasks(session, task.project_id, column) if t.id != task.id]
         target.insert(len(target) if position is None else min(position, len(target)), task)
         _renumber(session, target)
+    if column == "done" and source != "done":
+        cancelling.cancel_runs_waiting_for_dropped(session, task)  # one that is `wontfix` already

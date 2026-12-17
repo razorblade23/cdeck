@@ -72,6 +72,9 @@ class NeedsYouRun(RunItem):
     # to; None for any other.
     track_from: Track | None
     track_to: Track | None
+    # Of a Run Cancelled because a blocker was dropped: that blocker's Task and title.
+    dropped_blocker_id: int | None = None
+    dropped_blocker_title: str | None = None
 
 
 class InProgressRun(RunItem):
@@ -171,6 +174,8 @@ def _runs_needing_you(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[N
                 parent_task_title=parent.task_title if parent else None,
                 track_from=change["from_track"] if change else None,
                 track_to=change["to_track"] if change else None,
+                dropped_blocker_id=run.dropped_blocker_id,
+                dropped_blocker_title=run.dropped_blocker_title,
             )
         )
     return items

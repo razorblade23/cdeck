@@ -325,3 +325,10 @@ test('a Queued Run waiting for its Task says which blockers it waits for', () =>
   ])
   assert.equal(row.waiting, 'waiting for T-4')
 })
+
+test('a Run cancelled for a dropped blocker names the blocker among its details', () => {
+  const [row] = deskRows([
+    run(1, { state: 'cancelled', dropped_blocker_id: 12, dropped_blocker_title: 'Set up' }),
+  ])
+  assert.ok(row.details.includes('Blocker T-12 Set up dropped'))
+})

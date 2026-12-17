@@ -515,11 +515,24 @@ const CANCELLED_BY: Record<string, string> = {
   given_up:
     'Given up: its Task was finished after it Failed, so the Run of its parent goes on without it.',
   blocker_cancelled: 'Cancelled because the Child Run it builds on was Cancelled.',
+  blocker_dropped: 'Cancelled because a blocker it waited for was dropped as wontfix.',
 }
 
 /** Who Cancelled a Run, in words, or null for a Run that was not Cancelled. */
-export function cancelledNote(run: { state: string; cancelled_by: string | null }): string | null {
+export function cancelledNote(run: {
+  state: string
+  cancelled_by: string | null
+  dropped_blocker_id?: number | null
+  dropped_blocker_title?: string | null
+}): string | null {
   if (run.state !== 'cancelled') return null
+  if (run.cancelled_by === 'blocker_dropped' && run.dropped_blocker_id != null) {
+    const blocker = `T-${run.dropped_blocker_id} ${run.dropped_blocker_title ?? ''}`.trim()
+    return (
+      `Cancelled because ${blocker} was dropped as wontfix: the work this Run was to build ` +
+      'on will never exist. Dispatch again to go on without it.'
+    )
+  }
   return (run.cancelled_by && CANCELLED_BY[run.cancelled_by]) || 'Cancelled.'
 }
 

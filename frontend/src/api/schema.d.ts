@@ -2474,6 +2474,10 @@ export interface components {
             track_from: ("trivial" | "small" | "large" | "human") | null;
             /** Track To */
             track_to: ("trivial" | "small" | "large" | "human") | null;
+            /** Dropped Blocker Id */
+            dropped_blocker_id?: number | null;
+            /** Dropped Blocker Title */
+            dropped_blocker_title?: string | null;
         };
         /**
          * NeedsYouSession
@@ -3099,6 +3103,10 @@ export interface components {
             held_by: components["schemas"]["HeldBy"][];
             /** Cancelled By */
             cancelled_by: string | null;
+            /** Dropped Blocker Id */
+            dropped_blocker_id: number | null;
+            /** Dropped Blocker Title */
+            dropped_blocker_title: string | null;
             /** Steps */
             steps: components["schemas"]["StepRead"][];
             gate: components["schemas"]["GateRead"] | null;

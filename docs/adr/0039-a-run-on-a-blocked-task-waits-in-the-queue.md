@@ -1,6 +1,6 @@
 # A Run on a Blocked Task waits in the Queue
 
-Status: accepted, not built. Amends ADR-0018, ADR-0026 and ADR-0036.
+Status: accepted, all built. Amends ADR-0018, ADR-0026 and ADR-0036.
 
 Blockers are how you say which Task goes after which, but cdeck refused a Dispatch on a Blocked Task and dropped a Label added to one. You had to come back after every merge to begin the next Task. Now the Run begins its wait at once: you set the blockers, Dispatch each Task, and each starts by itself when its turn comes.
 

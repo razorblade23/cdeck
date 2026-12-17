@@ -140,7 +140,7 @@ A Task may have any number of **blockers**, other Tasks of its Project. It is **
 
 A blocker may be any Task of the Project, a sibling under the same parent included, but not the Task itself, one of another Project, one above or below it in the tree (that could never be finished first), or one that is already Blocked by it, directly or through others. A Parent Task counts as waiting for its Child Tasks, so a Blocked-by chain that comes back to a Task through the tree is a loop too, and is refused when a blocker is added, when a Task gets a parent and when a Task is created with a parent and blockers. A link copied from GitHub that would make such a loop is skipped. Setting a parent that would put a Task above or below one it blocks or is Blocked by is refused too. Each refusal says why. The field offers exactly the Tasks the rules accept, Child Tasks that have no Card included, from the server (`/api/tasks/{id}/blocker-choices`).
 
-A Blocked Task's Card and panel say **Blocked** in the state markers, and the panel's **Blocked by** lists the blockers. A parent's list of Child Tasks marks the Blocked ones and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done.
+A Blocked Task's Card and panel say **Blocked** in the state markers, and the panel's **Blocked by** lists the blockers. A parent's list of Child Tasks marks the Blocked ones and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done. A Run already waiting for it is Cancelled (see [Queued Runs](workflows/using.md#queued-runs)).
 
 A Blocked Task is not shut out:
 
