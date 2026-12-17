@@ -3808,19 +3808,28 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
   }
 }
 
-/* Capture idea, there with touch input, needs its room in a tablet's one row. */
+/* Where there is room, a focus ring (2px, 2px off) stays clear of the light beside it. */
+@media (min-width: 768px) {
+  .main-nav {
+    gap: 0.375rem;
+  }
+}
+
+/* Capture idea, there with touch input, needs its room in a tablet's one row, with a Desk count
+   of three digits too. */
 @media (min-width: 601px) and (max-width: 1199px) and (pointer: coarse) {
   .app-header[data-layout='wide'] {
-    column-gap: 0.75rem;
+    column-gap: 0.5rem;
   }
 
   .main-nav {
+    gap: 0.25rem;
     margin-right: 0.5rem;
   }
 
   .app-header .nav-button {
     gap: 0.3rem;
-    padding-inline: 0.45rem;
+    padding-inline: 0.4rem;
     font-size: 0.8125rem;
   }
 }
