@@ -69,7 +69,11 @@ export const SESSION_TONES: Record<NeedsYouSession['session_state'], RowTone> = 
 /** A Child Run nested under its Parent Run's row. */
 export type ChildRow = {
   key: string
+  /** The Child Run's own Task, not its Parent's. */
+  taskId: number
   taskTitle: string
+  /** Its Parent's: a Child Task is always in the same Project. */
+  projectId: number
   stateLabel: string
   tone: RowTone
   details: string[]
@@ -95,6 +99,7 @@ export type ChildStateCount = { label: string; tone: RowTone; count: number }
 export type DeskRow = {
   /** Unique across the whole Desk: a Run listed in two sections has a key in each. */
   key: string
+  taskId: number
   taskTitle: string
   projectId: number
   projectName: string
@@ -145,10 +150,12 @@ type Section = 'needs-you' | 'in-progress' | 'to-review'
 
 const rowKey = (section: Section, runId: number) => `${section}-run-${runId}`
 
-function childRows(parentKey: string, children: ChildRunItem[]): ChildRow[] {
+function childRows(parentKey: string, projectId: number, children: ChildRunItem[]): ChildRow[] {
   return children.map((child) => ({
     key: `${parentKey}/run-${child.run_id}`,
+    taskId: child.task_id,
     taskTitle: child.task_title,
+    projectId,
     stateLabel: runListLabel(child.state),
     tone: runTone(child.state),
     details: child.step_key ? [`Step ${child.step_key}`] : [],
@@ -203,9 +210,10 @@ function runRow(
   details: string[],
 ): DeskRow {
   const key = rowKey(section, item.run_id)
-  const children = childRows(key, item.children)
+  const children = childRows(key, item.project_id, item.children)
   return {
     key,
+    taskId: item.task_id,
     taskTitle: item.task_title,
     projectId: item.project_id,
     projectName: item.project_name,
@@ -228,6 +236,7 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
     if (item.kind === 'session') {
       return {
         key: `needs-you-session-${item.task_id}`,
+        taskId: item.task_id,
         taskTitle: item.task_title,
         projectId: item.project_id,
         projectName: item.project_name,

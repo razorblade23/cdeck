@@ -4719,15 +4719,31 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
   border-left: 1px solid var(--line);
 }
 
+/* An item and, over its top right corner, the number of its Task, which is pressed apart. The
+   number's width makes the second column, so that only the title, in the first, gives way to it. */
+.desk-item {
+  --row-pad-block: 0.55rem;
+  --row-pad-inline: 0.75rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+}
+
+.desk-children .desk-item {
+  --row-pad-block: 0.4rem;
+}
+
 /* An item: its Task, then a line of its Project, state and details. Its state's tone colours
    the state, and the edge of an item that needs you. After the base button styles. */
 .desk-row {
   --tone: var(--muted);
   --row-edge: var(--raised-border);
   display: grid;
-  gap: 0.2rem;
+  grid-area: 1 / 1 / 2 / -1;
+  grid-template-columns: subgrid;
+  row-gap: 0.2rem;
   width: 100%;
-  padding: 0.55rem 0.75rem;
+  padding: var(--row-pad-block) var(--row-pad-inline);
   text-align: left;
   background: var(--raised-bg);
   border-color: var(--row-edge);
@@ -4771,8 +4787,15 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
 }
 
 .desk-children .desk-row {
-  padding-block: 0.4rem;
   box-shadow: none;
+}
+
+.desk-row > * {
+  grid-column: 1 / -1;
+}
+
+.desk-row > .desk-row-title {
+  grid-column: 1;
 }
 
 .desk-row-title {
@@ -4780,6 +4803,48 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
   font-weight: 600;
   line-height: 1.3;
   overflow-wrap: anywhere;
+}
+
+/* The number that opens the Task. Its button has the title's line, which puts the smaller number on
+   the baseline of the title's first; the margins are the item's edge and padding. */
+.desk-task {
+  position: relative;
+  grid-area: 1 / 2;
+  place-self: start end;
+  margin: calc(var(--row-pad-block) + 1px) calc(var(--row-pad-inline) + 1px) 0 0;
+  padding: 0;
+  font-size: 0.95rem;
+  line-height: 1.3;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+}
+
+/* What can be pressed is larger than the number, within the item. */
+.desk-task::after {
+  content: '';
+  position: absolute;
+  inset: -0.25rem;
+}
+
+.desk-task > .task-number {
+  margin-right: 0;
+}
+
+.desk-task:focus-visible > .task-number {
+  color: var(--link);
+  text-decoration: underline;
+}
+
+@media (hover: hover) {
+  .desk-task:hover {
+    background: none;
+  }
+
+  .desk-task:hover > .task-number {
+    color: var(--link);
+    text-decoration: underline;
+  }
 }
 
 .desk-children .desk-row-title {
@@ -4953,17 +5018,30 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
 
 /* The phone layout: text big enough to read, and items big enough to tap. */
 @media (max-width: 600px) {
-  .desk-row {
-    min-height: 2.75rem;
-    padding: 0.65rem 0.8rem;
+  .desk-item {
+    --row-pad-block: 0.65rem;
+    --row-pad-inline: 0.8rem;
   }
 
-  .desk-row-title {
+  .desk-row {
+    min-height: 2.75rem;
+  }
+
+  .desk-row-title,
+  .desk-task {
     font-size: 1rem;
   }
 
-  .desk-row-meta {
+  .desk-row-meta,
+  .desk-task > .task-number {
     font-size: 0.875rem;
+  }
+
+  /* From the item's corner inwards, over the end of the line below if need be. */
+  .desk-task::after {
+    inset: calc(-1px - var(--row-pad-block)) calc(-1px - var(--row-pad-inline)) auto auto;
+    width: max(2.75rem, 100% + var(--row-pad-inline) + 1px);
+    height: 2.75rem;
   }
 
   .desk-children-toggle {
