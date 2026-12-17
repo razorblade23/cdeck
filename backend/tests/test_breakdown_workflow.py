@@ -139,7 +139,7 @@ def test_the_file_has_the_shape_it_promises() -> None:
         "rechecked",
     ]
     fix = steps["fix"]
-    assert fix.get("changes_files", True) is True
+    assert fix["changes_files"] is True
     assert fix["grants"] == ["python", "node", "tests"]
     assert fix["limits"] == {"minutes": 60, "usd": 10}
     assert "fails_on" not in fix

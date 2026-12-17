@@ -256,6 +256,7 @@ steps:
                       gaps:
                         - id: fix
                           type: agent
+                          changes_files: true
                           grants: [python, node, tests]
                           limits: { minutes: 60, usd: 10 }
                           prompt: |
