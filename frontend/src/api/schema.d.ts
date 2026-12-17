@@ -1277,6 +1277,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Assess Merge
+         * @description Look at the Task's branch for the Merge dialog. Writes nothing.
+         */
+        get: operations["assess_merge_api_tasks__task_id__merge_get"];
+        put?: never;
+        /**
+         * Merge Task
+         * @description Merge the Task's Pull request, opening or readying it first, then finish the Task and have
+         *     the Queue looked at again, so that a Run that waited for it begins at once.
+         */
+        post: operations["merge_task_api_tasks__task_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/runs": {
         parameters: {
             query?: never;
@@ -2212,6 +2237,15 @@ export interface components {
             /** Removed */
             removed: number;
         };
+        /** FindingRead */
+        FindingRead: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Refuses */
+            refuses: boolean;
+        };
         /**
          * GateRead
          * @description The Gate a Run At a Gate waits at: what the pinned dock asks.
@@ -2474,6 +2508,70 @@ export interface components {
              * @description 1 or more
              */
             cap: number;
+        };
+        /**
+         * MergeAssessmentRead
+         * @description What the Merge dialog shows: findings, the checks, the methods, and what to fill in.
+         */
+        MergeAssessmentRead: {
+            /** Available */
+            available: boolean;
+            /** Title */
+            title: string;
+            /** Body */
+            body: string;
+            /** Head */
+            head: string | null;
+            /** Pull Request Url */
+            pull_request_url: string | null;
+            /** Pull Request Draft */
+            pull_request_draft: boolean | null;
+            /** Merged Url */
+            merged_url: string | null;
+            /** Checks */
+            checks: string | null;
+            /** Checks Unread */
+            checks_unread: boolean;
+            /** Methods */
+            methods: string[];
+            /** Default Method */
+            default_method: string;
+            /** Findings */
+            findings: components["schemas"]["FindingRead"][];
+            /** Refusal */
+            refusal: string | null;
+        };
+        /** MergeRead */
+        MergeRead: {
+            /** Url */
+            url: string;
+            /** Head */
+            head: string;
+            /** Method */
+            method: string;
+            /** Merge Commit */
+            merge_commit: string | null;
+            /** Finished */
+            finished: boolean;
+            /** Note */
+            note: string | null;
+        };
+        /** MergeRequest */
+        MergeRequest: {
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Body
+             * @default
+             */
+            body: string;
+            /** Method */
+            method: string;
+            /** Expected Head */
+            expected_head: string;
         };
         /** ModelRead */
         ModelRead: {
@@ -6437,6 +6535,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PullRequestRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assess_merge_api_tasks__task_id__merge_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeAssessmentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_task_api_tasks__task_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeRead"];
                 };
             };
             /** @description Validation Error */
