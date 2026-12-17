@@ -98,6 +98,7 @@ class Standing:
     body: str
     has_unfinished_run: bool
     has_stopping_step: bool
+    merge_method: str = "merge"  # the Project's
 
 
 def read_standing(db: Session, task_id: int) -> Standing:
@@ -114,6 +115,7 @@ def read_standing(db: Session, task_id: int) -> Standing:
         _default_body(db, task),
         task_id in unfinished_task_ids(db),
         occupancy.has_stopping_step(db, task_id),
+        project.merge_method,
     )
     db.commit()
     return standing

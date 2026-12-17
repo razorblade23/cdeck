@@ -531,3 +531,37 @@ def test_cdeck_never_deletes_a_branch_or_uses_administrator_rights(
 
     assert (Path(project["working_dir"]), task["worktree_branch"]) in git.branches
     assert set(kinds(github)) <= {"create_ready_pull_request", "mark_ready", "merge"}
+
+
+def test_the_dialog_starts_at_the_projects_method(
+    client: TestClient,
+    project: dict,
+    task: dict,
+) -> None:
+    client.patch(f"/api/projects/{project['id']}", json={"merge_method": "rebase"})
+
+    shown = assessed(client, task["id"])
+
+    assert shown["default_method"] == "rebase"
+
+
+def test_merging_by_another_method_for_one_task_leaves_the_projects_method(
+    client: TestClient, project: dict, task: dict
+) -> None:
+    assert press(client, task["id"], method="squash").status_code == 200
+
+    assert client.get("/api/projects").json()[0]["merge_method"] == "merge"
+
+
+def test_the_dialog_starts_at_the_first_allowed_method_when_the_saved_one_is_not_allowed(
+    client: TestClient,
+    github: FakeGitHub,
+    project: dict,
+    task: dict,
+) -> None:
+    client.patch(f"/api/projects/{project['id']}", json={"merge_method": "rebase"})
+    github.allowed_methods[REPO] = ("squash", "merge")
+
+    shown = assessed(client, task["id"])
+
+    assert (shown["methods"], shown["default_method"]) == (["squash", "merge"], "squash")

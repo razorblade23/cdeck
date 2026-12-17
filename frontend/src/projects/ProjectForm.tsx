@@ -4,9 +4,10 @@ import { useNarrowScreen } from '../layout'
 import { Callout, Panel } from '../page'
 import { useAllWorkflows } from '../workflows/api'
 import { pickerChoices } from '../workflows/trackRun'
-import { useParallelSessionsAvailability, type Project } from './api'
+import { useMergeMethods, useParallelSessionsAvailability, type Project } from './api'
 import { ColourField } from './ColourField'
 import { projectColour } from './colour'
+import { methodChoice } from './merging'
 
 export type ProjectFormValues = {
   name: string
@@ -18,6 +19,8 @@ export type ProjectFormValues = {
   colour?: string
   /** Only when editing: the Workflow picked for Triage and each Track, null for none. */
   track_workflows?: Picks
+  /** Only when editing, and only if it was changed: merge, squash or rebase. */
+  merge_method?: string
 }
 
 type Picks = Project['track_workflows']
@@ -51,6 +54,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [workingDir, setWorkingDir] = useState(project?.working_dir ?? '')
   const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
   const [parallelSessions, setParallelSessions] = useState(project?.parallel_sessions ?? false)
+  const [mergeMethod, setMergeMethod] = useState(project?.merge_method ?? 'merge')
   const [picks, setPicks] = useState<Picks>(
     project?.track_workflows ?? { triage: null, trivial: null, small: null, large: null },
   )
@@ -72,6 +76,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
       github_repo: githubRepo.trim() === '' ? null : githubRepo.trim(),
       colour: project && colour !== openedColour ? colour : undefined,
       parallel_sessions: project ? parallelSessions : undefined,
+      merge_method: project && mergeMethod !== project.merge_method ? mergeMethod : undefined,
       track_workflows: project ? changedPicks(project.track_workflows, picks) : undefined,
     })
   }
@@ -128,6 +133,9 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
         />
       )}
       {project && <TrackPickers project={project} picks={picks} onChange={setPicks} />}
+      {project && (
+        <MergingPanel project={project} method={mergeMethod} onMethodChange={setMergeMethod} />
+      )}
       {error && (
         <Callout tone="danger" role="alert">
           {error}
@@ -189,6 +197,78 @@ function ParallelSessionsSwitch(props: {
         </Callout>
       )}
     </Panel>
+  )
+}
+
+/**
+ * The Merging heading of Edit project: how a Pull request of the Project is merged. Settings that
+ * come with later parts of Merging go in this panel, below the method.
+ */
+function MergingPanel(props: {
+  project: Project
+  method: string
+  onMethodChange: (method: string) => void
+}) {
+  const hasRepo = props.project.github_repo !== null
+  return (
+    <Panel
+      id="project-merging"
+      icon="pullRequest"
+      title="Merging"
+      description="How cdeck merges a Task's Pull request into the default branch."
+    >
+      {hasRepo ? (
+        <MergeMethodField {...props} />
+      ) : (
+        <Callout tone="warning" role="status">
+          Unavailable: this Project has no GitHub repo, so there is nothing to merge into. Give it
+          one above, save, and come back.
+        </Callout>
+      )}
+    </Panel>
+  )
+}
+
+/** The Merge method choice, offering what the repository allows. Asked only while the form is open. */
+function MergeMethodField(props: {
+  project: Project
+  method: string
+  onMethodChange: (method: string) => void
+}) {
+  const methods = useMergeMethods(props.project.id)
+  // Until GitHub has answered, or if the read itself failed, all three are offered.
+  const choice = methodChoice(
+    props.method,
+    methods.data?.methods ?? ['merge', 'squash', 'rebase'],
+    methods.data?.asked ?? false,
+  )
+  const noteId = 'merge-method-note'
+  return (
+    <div className="fields">
+      <label className="field">
+        <span className="field-label">Merge method</span>
+        <select
+          value={props.method}
+          aria-describedby={choice.note && !methods.isPending ? noteId : undefined}
+          onChange={(e) => props.onMethodChange(e.target.value)}
+        >
+          {choice.options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <span className="field-hint">
+          The Merge dialog starts at this; you can change it for one Task there.
+          {methods.isPending && ' Asking GitHub which methods the repository allows…'}
+        </span>
+      </label>
+      {choice.note && !methods.isPending && (
+        <Callout tone="warning" role="status">
+          <span id={noteId}>{choice.note}</span>
+        </Callout>
+      )}
+    </div>
   )
 }
 

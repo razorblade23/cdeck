@@ -37,7 +37,6 @@ logger = logging.getLogger(__name__)
 
 # The findings that refuse a press. Every other finding is a warning shown in the dialog.
 PRESS_REFUSES = frozenset({"unavailable", "conflict", "wrong_base"})
-DEFAULT_METHOD = "merge"  # until a Project says another (T-664)
 GITHUB_FOLDER = ".github/"
 
 
@@ -64,7 +63,7 @@ class Assessment:
     checks: Checks | None = None  # of the open Pull request's head; None where there is none
     checks_unread: bool = False  # GitHub could not be asked
     methods: tuple[str, ...] = MERGE_METHODS  # those the repository allows, as far as known
-    default_method: str = DEFAULT_METHOD
+    default_method: str = "merge"  # the Project's, or the first the repository allows
     repo: str | None = None
     branch: str | None = None
     worktree: str | None = None
@@ -141,7 +140,7 @@ def assess(db: Session, git: Git, github: GitHub, task_id: int) -> Assessment:
         default=None,
     )
     methods = _methods(github, repo)
-    chosen = DEFAULT_METHOD if DEFAULT_METHOD in methods else methods[0]
+    chosen = standing.merge_method if standing.merge_method in methods else methods[0]
     base = _with(base, [], pull_request=pull, merged=merged, methods=methods, default_method=chosen)
     if merged is not None:  # nothing else matters: merging it again is no more than finishing
         return base
@@ -166,11 +165,36 @@ def _methods(github: GitHub, repo: str) -> tuple[str, ...]:
     """The methods the repository allows; all three if GitHub can't say, and then GitHub decides
     at the merge.
     """
+    return _ask_methods(github, repo)[0]
+
+
+def _ask_methods(github: GitHub, repo: str) -> tuple[tuple[str, ...], bool]:
+    """The methods, and whether GitHub was asked successfully."""
     try:
-        return github.allowed_merge_methods(repo) or MERGE_METHODS
+        allowed = github.allowed_merge_methods(repo)
     except GitHubError as error:
         logger.warning("Could not read the merge methods of %s: %s", repo, error)
-        return MERGE_METHODS
+        return MERGE_METHODS, False
+    return allowed or MERGE_METHODS, bool(allowed)
+
+
+@dataclass(frozen=True)
+class MethodsRead:
+    available: bool  # the Project has a GitHub repo
+    methods: tuple[str, ...]
+    asked: bool
+
+
+def read_methods(db: Session, github: GitHub, project_id: int) -> MethodsRead:
+    """The merge methods the Project's repository allows, for Edit project. Never fails on GitHub:
+    where it can't be asked all three are given and `asked` is False.
+    """
+    repo = get_project(db, project_id).github_repo
+    db.commit()  # no transaction stays open while GitHub is asked
+    if repo is None:
+        return MethodsRead(False, MERGE_METHODS, False)
+    methods, asked = _ask_methods(github, repo)
+    return MethodsRead(True, methods, asked)
 
 
 def _base_findings(github: GitHub, repo: str, pull: OpenPullRequest) -> list[Finding]:
