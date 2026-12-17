@@ -4897,3 +4897,15 @@ input.switch:disabled {
 .problem-text code {
   font-family: var(--font-mono, ui-monospace, monospace);
 }
+
+/* Text fields in the phone layout are 16px at least, so that the phone doesn't zoom in on them.
+   At the end of the file and with the weight of :is(.page, .view-bar), so that no field's own size
+   above (a form page's, .field-data's) wins. xterm's hidden textarea is left to xterm. */
+.fits-phone
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']),
+    textarea:not(.xterm-helper-textarea),
+    select
+  ) {
+  font-size: 1rem;
+}
