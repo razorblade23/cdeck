@@ -32,7 +32,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.github import GitHub
 from cdeck.session_host import SessionHost
 from cdeck.workflows import approval, files, task_text
-from cdeck.workflows.models import Run
+from cdeck.workflows.models import RUN_CHILDREN_WORKFLOW_ID, Run
 from cdeck.workflows.occupancy import unfinished_task_ids
 from cdeck.workflows.read_paths import ReadPathPolicy
 from cdeck.workflows.validation_context import ValidationContext
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from cdeck.workflows.runs import Runs
 
 # A Workflow id no file can have (a file's is letters, digits, dots, dashes and underscores).
-WORKFLOW_ID = "cdeck:run-children"
+WORKFLOW_ID = RUN_CHILDREN_WORKFLOW_ID
 WORKFLOW_NAME = "Run children"
 # What a Child Run records as its Approval: the confirmation of the dialog.
 APPROVED_BY = "run_children"

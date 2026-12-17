@@ -205,6 +205,17 @@ class Task(SQLModel, table=True):
     merged_pull_request_url: str | None = None
     # When the Task last left Done, by any path; Sync counts only a Pull request merged after it.
     left_done_at: datetime | None = None
+    # Whether you put the Task in Done yourself, from cdeck's pages (ADR-0040): then it holds no
+    # Run back, merged or not. An Agent's finish and a Sync of a closed Issue leave it False.
+    # These four are cleared once the Task leaves Done.
+    done_by_user: bool = False
+    # When the Pull request merged into the repo's default branch was merged, and its merge
+    # commit's oid: only such a merge is recorded here, whatever else Sync acted on.
+    merged_pull_request_at: datetime | None = None
+    merge_commit: str | None = None
+    # Whether git found the tip of its branch in the history of the commit a new Worktree would
+    # start at. Only ever set by a check that read it; an unreadable one leaves it as it was.
+    branch_in_default: bool = False
     # The Track (ADR-0026); None means untriaged. Where it came from is the Run that set it and
     # its reason, or the user and their optional reason; all empty while untriaged.
     track: Track | None = Field(default=None, sa_type=AutoString)

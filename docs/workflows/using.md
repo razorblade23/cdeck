@@ -6,7 +6,7 @@ A Run never moves a Card, counts toward the WIP limit or stops a Session. It is 
 
 ## Dispatch
 
-A Task that is [Blocked](../board.md#blockers) can't be Dispatched, nor started by a Trigger.
+A Task that is [Blocked](../board.md#blockers) can be Dispatched, and a Trigger's Label can be added to it: the Run [waits in the Queue](#queued-runs) for its blockers.
 
 A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run. It begins the Workflow the Project picked for the Task's [Track](tracks.md), or for Triage while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set it). It is disabled, with the reason in its tooltip, when the Track is `human`, its pick is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task. Nothing falls back to another Workflow. The picks are in the Project's settings.
 
@@ -48,6 +48,20 @@ The [Desk](../desk.md), where cdeck opens, lists the Runs that need you, across 
 With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, and when a Notify step runs. Tapping one opens that Run's page, at `/runs/<id>`. Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
 
 ### Queued Runs
+
+A Run Dispatched on a Blocked Task (or begun by ▷ Run) is Queued from the start, and **reaches no Step at all**, not even a Gate or a Notify step, for any Workflow, Triage and other read-only ones included. It is the Task's one unfinished Run and you can Cancel it, but it takes no place under any limit and holds up no other Run, so a younger Run that is free passes it. It survives a restart of cdeck.
+
+**What holds it.** Every blocker not in Done holds it, and so does one in Done whose branch isn't merged yet, unless you put it there yourself (see [Unmerged blockers](../board.md#unmerged-blockers)). The Dispatch sheet says which ones, with no extra confirmation. While it waits, the Card and the Desk say "waiting for T-4", "waiting for T-4 and 2 more", or "waiting for T-4 to be merged" where every one is in Done but unmerged; the Run's page and the sheet name each with its title. The blockers are read afresh until its first Step begins: one you add holds it, one you remove or delete no longer does, and one that leaves Done holds it again.
+
+**When it starts.** When the last blocker is in Done and merged, the Run takes its turn by when it was begun, as any Queued Run does, and the limits, the Plan threshold and a live Session hold it then as they hold any Run. Until cdeck's next look it shows Queued with no reason, and a younger Run begun meanwhile doesn't take the place it could use. No Notification is sent when it starts. Once its first Step has begun no blocker stops the Run, and a Retry never looks at them.
+
+**What it holds.** It keeps the Task's text, Notes and Workflow file as they were when you Dispatched, however long it waits. To give it newer text, Cancel it and Dispatch again. Its page says so if the Task's text, Notes or Issue Comments have changed since, as a Gate does (or that this can't be told, where the Issue can't be read), and that doesn't stop it.
+
+**An older branch.** A Task that already has a branch keeps it, and cdeck merges nothing into it. If a blocker is in Done and known to be merged (its Pull request was merged, or the branch's last commit is in your local copy of the default branch), whoever moved it there, but the Task's branch holds neither the blocker's last commit nor the commit its Pull request was merged as, the page of the Run warns that the branch lacks that work. It goes on saying so after the Run has begun, until the Run is finished, and it is read again when a blocker is merged or the Run moves on. A blocker you put in Done with nothing showing it merged gives no warning. That includes one you moved to Done and that was squash merged, as cdeck doesn't ask GitHub about Tasks you moved there yourself and git can't tell. Nor does one whose branch is gone and whose Pull request wasn't recorded. Child Runs show none. The warning doesn't stop the Run.
+
+**A dropped blocker** is one in Done with the `wontfix` Label, whichever came first and whoever did it: you, an Agent running `cdeck task finish --wontfix`, or a Sync of an Issue closed as not planned. It never holds a Run. When a blocker becomes dropped while a Run waits, the work the Run was to build on will never exist, so cdeck Cancels the Run at once, even while other blockers are still open. The [Desk](../desk.md) lists it as needing you, naming the blocker, a [Notification](../notifications.md) is sent, and you may Dispatch again. A blocker already dropped when the Run was begun, or when you added it, is ignored, a `wontfix` on a blocker not yet in Done Cancels nothing, and neither a Run that has begun its first Step nor a Child Run is ever Cancelled this way.
+
+**Other ways to begin.** A Label (Trigger) you add to a Blocked Task makes such a Run too, with no note on the Card, holding the text the Label approved (a Linked Task's Issue is read when the Run is made, not again when it starts). Taking the Label off doesn't Cancel it. A Follow-on Run waits the same way if its Task became Blocked during the Run before it. A Child Run of Run children keeps waiting for the Child Runs of its blockers.
 
 An Agent step waits, and its Run is **Queued**, while:
 
@@ -450,7 +464,7 @@ trigger:
 - If the Task already has the Label from an Agent, cdeck or the copy of its Issue's labels, the Labels list offers **Make it yours (begins the Workflow)**: one action that makes it yours and fires. A Label that is already yours does nothing; remove it and add it again to run again.
 - The Run holds the title and body as cdeck held them when you added the Label, and leaves out Comments and Notes written or edited after that. For a Linked Task the Issue is read as the Run begins: if its title or body were edited since, no Run begins and the Card's note says why.
 - Several Labels added each get a Run, which [queue](#queued-runs) in the order added. A restart between adding a Label and its Run beginning loses nothing and begins one Run.
-- A Label on a Task that has an unfinished Run, is in Done or is Blocked, or whose Workflow can't be used on it, or whose Issue is closed, begins nothing and is not queued. The Task's Card then shows a quiet note under its Run line, naming the Label and why no Run began; press its **×** to dismiss it. Add the Label again to try again.
+- A Label on a Task that has an unfinished Run or is in Done, or whose Workflow can't be used on it, or whose Issue is closed, begins nothing and is not queued. The Task's Card then shows a quiet note under its Run line, naming the Label and why no Run began; press its **×** to dismiss it. Add the Label again to try again.
 
 The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`) or **Clashing**. Two enabled Triggers for one label on one Project clash, and neither fires there; Dispatch still works. An invalid file's Trigger doesn't fire, and fixing the file doesn't fire it for Labels already there.
 

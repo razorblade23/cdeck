@@ -1184,6 +1184,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/old-branch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Old Branch
+         * @description The blockers known to be merged whose work the Task's existing branch lacks, which the page
+         *     of an unfinished Run shows as a warning. It asks git as it is read.
+         */
+        get: operations["get_old_branch_api_runs__run_id__old_branch_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/text": {
         parameters: {
             query?: never;
@@ -1946,6 +1967,13 @@ export interface components {
             /** Blocker Id */
             blocker_id: number;
         };
+        /** BlockerLink */
+        BlockerLink: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+        };
         /**
          * BlockerRead
          * @description A Task as the blocker of another, or as what another waits on it for.
@@ -2210,6 +2238,21 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * HeldBy
+         * @description A Task that holds a waiting Run back, as the API shows it.
+         */
+        HeldBy: {
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "unmerged";
+        };
         /** IdeaCreate */
         IdeaCreate: {
             /** Text */
@@ -2282,9 +2325,11 @@ export interface components {
             /** Children */
             children: components["schemas"]["ChildRunItem"][];
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker" | "task_blocked") | null;
             /** Queued Reset */
             queued_reset: string | null;
+            /** Held By */
+            held_by: components["schemas"]["HeldBy"][];
             /** Activity Line */
             activity_line?: string | null;
             /** Activity At */
@@ -2457,6 +2502,10 @@ export interface components {
             track_from: ("trivial" | "small" | "large" | "human") | null;
             /** Track To */
             track_to: ("trivial" | "small" | "large" | "human") | null;
+            /** Dropped Blocker Id */
+            dropped_blocker_id?: number | null;
+            /** Dropped Blocker Title */
+            dropped_blocker_title?: string | null;
         };
         /**
          * NeedsYouSession
@@ -2678,6 +2727,14 @@ export interface components {
             /** Description */
             description: string | null;
         };
+        /**
+         * OldBranchRead
+         * @description The blockers, in Done and merged, whose work the Task's branch lacks (ADR-0039).
+         */
+        OldBranchRead: {
+            /** Blockers */
+            blockers: components["schemas"]["BlockerLink"][];
+        };
         /** OutlineBranch */
         OutlineBranch: {
             /** Name */
@@ -2796,9 +2853,11 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker" | "task_blocked") | null;
             /** Queued Reset */
             queued_reset: string | null;
+            /** Held By */
+            held_by: components["schemas"]["HeldBy"][];
             /** Queue Position */
             queue_position: number | null;
         };
@@ -3073,11 +3132,17 @@ export interface components {
             /** Finished At */
             finished_at: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker" | "task_blocked") | null;
             /** Queued Reset */
             queued_reset: string | null;
+            /** Held By */
+            held_by: components["schemas"]["HeldBy"][];
             /** Cancelled By */
             cancelled_by: string | null;
+            /** Dropped Blocker Id */
+            dropped_blocker_id: number | null;
+            /** Dropped Blocker Title */
+            dropped_blocker_title: string | null;
             /** Steps */
             steps: components["schemas"]["StepRead"][];
             gate: components["schemas"]["GateRead"] | null;
@@ -3119,9 +3184,11 @@ export interface components {
             /** Step Key */
             step_key: string | null;
             /** Queued For */
-            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker") | null;
+            queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker" | "task_blocked") | null;
             /** Queued Reset */
             queued_reset: string | null;
+            /** Held By */
+            held_by: components["schemas"]["HeldBy"][];
             /** Finished At */
             finished_at: string | null;
             /** Parent Run Id */
@@ -3144,6 +3211,8 @@ export interface components {
             /** Agents */
             agents: string[];
             approved: components["schemas"]["ApprovedText"] | null;
+            /** Held By */
+            held_by: components["schemas"]["HeldBy"][];
         };
         /** SkillRead */
         SkillRead: {
@@ -6144,6 +6213,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssueChangeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_old_branch_api_runs__run_id__old_branch_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OldBranchRead"];
                 };
             };
             /** @description Validation Error */

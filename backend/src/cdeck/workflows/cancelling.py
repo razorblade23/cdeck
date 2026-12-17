@@ -13,8 +13,10 @@ from pathlib import Path
 
 from sqlmodel import Session, col, delete, select
 
+from cdeck.board.blockers import TaskBlocker
+from cdeck.board.labels import WONTFIX, TaskLabel
 from cdeck.board.models import Task, utcnow
-from cdeck.workflows import created_tasks, occupancy, records, run_blockers
+from cdeck.workflows import created_tasks, occupancy, queue_wait, records, run_blockers
 from cdeck.workflows.models import (
     UNFINISHED_RUN_STATES,
     Attempt,
@@ -32,6 +34,8 @@ OTHER = "other"  # a Run whose step was ended by a `cancel` file not saying the 
 GIVEN_UP = "given_up"
 # A stacked Child Run whose blocker was Cancelled, and so can never build on it (ADR-0024).
 BLOCKER_CANCELLED = "blocker_cancelled"
+# A Run waiting for its Task's blockers, one of which was dropped as `wontfix` (ADR-0039).
+BLOCKER_DROPPED = "blocker_dropped"
 
 # What `Session.info` holds, as (run id, task id), for each Run cancelled by something other than
 # the user in a transaction: a Notification is due once that commits (see Runs).
@@ -84,6 +88,26 @@ def cancel_dependants(db: Session, run: Run) -> None:
     """
     for dependant in run_blockers.dependants_of(db, run):
         cancel_run(db, dependant, BLOCKER_CANCELLED)
+
+
+def cancel_runs_waiting_for_dropped(db: Session, blocker: Task) -> None:
+    """Cancel every Run waiting for the Task as a blocker, if the Task is in Done as `wontfix`:
+    its work will never exist. Called wherever either half of that pair can come true, in the same
+    transaction. A waiting Run is Queued, has reached no Step and is no Child Run; one that has
+    begun, or is a Child Run, is left alone. The caller owns the transaction.
+    """
+    if blocker.column != "done":
+        return
+    dropped = db.exec(
+        select(TaskLabel.id).where(TaskLabel.task_id == blocker.id, col(TaskLabel.key) == WONTFIX)
+    ).first()
+    if dropped is None:
+        return
+    waiting_tasks = select(TaskBlocker.task_id).where(TaskBlocker.blocker_id == blocker.id)
+    runs = db.exec(queue_wait.waiting_runs().where(col(Run.task_id).in_(waiting_tasks))).all()
+    for run in runs:
+        run.dropped_blocker_id, run.dropped_blocker_title = blocker.id, blocker.title
+        cancel_run(db, run, BLOCKER_DROPPED)
 
 
 def _unfinished_runs_of(db: Session, task_id: int):

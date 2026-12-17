@@ -10,7 +10,14 @@ from sqlalchemy import func
 from sqlmodel import Session, col, select
 
 from cdeck.agents.registry import CLAUDE_CODE, Agent
-from cdeck.board import backends, default_agent, default_model, sessions, track_workflow
+from cdeck.board import (
+    backends,
+    blockers,
+    default_agent,
+    default_model,
+    sessions,
+    track_workflow,
+)
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project
@@ -30,8 +37,9 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
-from cdeck.workflows import activity, approval, files, records, task_text
+from cdeck.workflows import activity, approval, files, old_branch, queue_wait, records, task_text
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
+from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.runs import (
     Runs,
     answer_effects,
@@ -306,6 +314,17 @@ class IssueChangeRead(BaseModel):
     changed: bool | None
 
 
+class BlockerLink(BaseModel):
+    id: int
+    title: str
+
+
+class OldBranchRead(BaseModel):
+    """The blockers, in Done and merged, whose work the Task's branch lacks (ADR-0039)."""
+
+    blockers: list[BlockerLink]
+
+
 class RunRead(BaseModel):
     id: int
     task_id: int
@@ -341,12 +360,17 @@ class RunRead(BaseModel):
     model_agent: str | None
     created_at: datetime
     finished_at: datetime | None
-    # Of a Queued Run, what its Agent step waits for: stopping, cap, session, worktree, blocker
+    # Of a Queued Run, what it waits for: stopping, cap, session, worktree, blocker, task_blocked
     # or plan_limit, and for plan_limit when the limit resets; None otherwise.
     queued_for: WaitingFor | None
     queued_reset: str | None
+    # Of a Queued Run with `queued_for` `task_blocked`: the Tasks it waits for, and what holds each.
+    held_by: list[HeldBy]
     # Who Cancelled it: "user", or a code for what else did; None if it was not Cancelled.
     cancelled_by: str | None
+    # Of a Run Cancelled for `blocker_dropped`: the blocker's Task and its title then.
+    dropped_blocker_id: int | None
+    dropped_blocker_title: str | None
     steps: list[StepRead]
     gate: GateRead | None
     asking: AskingRead | None
@@ -438,13 +462,15 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         step, attempt = asked
         asking = AskingRead(step_key=step.key, attempt_id=attempt.id, questions=attempt.questions)
     waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
+    project_id = db.get(Task, run.task_id).project_id
+    held = queue_wait.held_by(run, bool(steps), blockers.Blockers.load(db, [project_id]))
     parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
     children = db.exec(select(Run).where(Run.parent_run_id == run.id).order_by(col(Run.id)))
     follow_on = db.get(Run, run.follow_on_run_id) if run.follow_on_run_id is not None else None
     carried = db.get(Run, run.carried_from_run_id) if run.carried_from_run_id is not None else None
     return RunRead(
         **run.model_dump(),
-        project_id=db.get(Task, run.task_id).project_id,
+        project_id=project_id,
         gate_count=_gate_count(run),
         follow_on=_link(follow_on) if follow_on else None,
         carried_from=_link(carried) if carried else None,
@@ -455,8 +481,9 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             else None
         ),
         children=[_link(child) for child in children],
-        queued_for=waiting[-1].waiting_for if waiting else None,
+        queued_for=queue_wait.queued_for(held, waiting[-1].waiting_for if waiting else None),
         queued_reset=waiting[-1].waiting_reset if waiting else None,
+        held_by=held,
         steps=reads,
         gate=gate,
         asking=asking,
@@ -831,6 +858,16 @@ def get_issue_change(run_id: int, session: SessionDep, github: GitHubDep):
         tuple((n.get("author"), n.get("text")) for n in run.task_notes or []),
     )
     return IssueChangeRead(changed=(read.title, read.body, read.comments, read.notes) != held)
+
+
+@router.get("/runs/{run_id}/old-branch", response_model=OldBranchRead)
+def get_old_branch(run_id: int, session: SessionDep, git: GitDep):
+    """The blockers known to be merged whose work the Task's existing branch lacks, which the page
+    of an unfinished Run shows as a warning. It asks git as it is read.
+    """
+    run = _get_run(session, run_id)
+    lacking = old_branch.lacking_blockers(session, git, run)
+    return OldBranchRead(blockers=[BlockerLink(id=t.id, title=t.title) for t in lacking])
 
 
 @router.get("/runs/{run_id}/text", response_model=ApprovedText)

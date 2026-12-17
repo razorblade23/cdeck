@@ -140,13 +140,27 @@ A Task may have any number of **blockers**, other Tasks of its Project. It is **
 
 A blocker may be any Task of the Project, a sibling under the same parent included, but not the Task itself, one of another Project, one above or below it in the tree (that could never be finished first), or one that is already Blocked by it, directly or through others. A Parent Task counts as waiting for its Child Tasks, so a Blocked-by chain that comes back to a Task through the tree is a loop too, and is refused when a blocker is added, when a Task gets a parent and when a Task is created with a parent and blockers. A link copied from GitHub that would make such a loop is skipped. Setting a parent that would put a Task above or below one it blocks or is Blocked by is refused too. Each refusal says why. The field offers exactly the Tasks the rules accept, Child Tasks that have no Card included, from the server (`/api/tasks/{id}/blocker-choices`).
 
-A Blocked Task's Card and panel say **Blocked** in the state markers, and the panel's **Blocked by** lists the blockers. A parent's list of Child Tasks marks the Blocked ones and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done.
+A Blocked Task's Card and panel say **Blocked** in the state markers, and the panel's **Blocked by** lists the blockers. A parent's list of Child Tasks marks the Blocked ones and puts the unblocked ones first. A blocker in Done that carries the `wontfix` Label frees the Task, but the Card and panel say it was dropped, not done. A Run already waiting for it is Cancelled (see [Queued Runs](workflows/using.md#queued-runs)).
 
 A Blocked Task is not shut out:
 
 - **Start** (not Resume) asks first, naming the blockers not in Done, and goes on if you confirm. So does **Start fresh**, offered when a conversation can't be resumed, as it is a Start.
-- **Dispatch**, on the Card or the page, is refused with the reason for anybody, and so is **▷ Run**. A [Trigger](workflows/using.md#triggers) whose label is added to a Blocked Task begins no Run: the firing is dropped, with a note on the Card as for a Task in Done.
+- **Dispatch**, on the Card or the page, and **▷ Run** make a Run that waits in the [Queue](workflows/using.md#queued-runs) with no Step reached, until every blocker is in Done and merged (see [Unmerged blockers](#unmerged-blockers)). The Dispatch sheet names the blockers it waits for, and says so where only a merge is missing. **Run children** is still refused on a Blocked Parent Task. A [Trigger](workflows/using.md#triggers) whose label is added to a Blocked Task makes a Run that waits in the same way, with no note on the Card, and so does a Follow-on Run on a Task that became Blocked meanwhile.
 - A Child Run of a [Breakdown](workflows/breakdown.md) keeps its own rules: it waits for the Child Runs of its blockers.
+
+### Unmerged blockers
+
+A Run waiting for a blocker needs the blocker's work in the default branch, as that is where its new Worktree starts. So a blocker in Done that has a branch of its own is **Unmerged**, and keeps holding the Run, until one of these is so:
+
+- you put it in Done yourself, from the board, **Move**, the Focus view or a Swap: you have the last word, merged or not. An Agent's `cdeck task finish` and a Sync that moves it for a closed Issue do not count as you. Moving the Task out of Done forgets this;
+- Sync saw a Pull request from its branch merged into the default branch, after the Task last left Done, with any kind of merge, a squash included. A merge into any other branch finishes a Task that isn't in Done, as before, but doesn't free a Run. A Child Task combined into its Parent Task's Pull request counts as merged with it;
+- git shows the tip of its branch in the history of the commit a new Worktree would start at. That covers a branch merged without a Pull request, a Project with no GitHub repo, and a branch with no commits of its own.
+
+A blocker with no branch has nothing to merge, so Done is enough, and so it is for Tasks that were already in Done when this was added. A blocker dropped as `wontfix` never holds a Run. If the branch can't be found, as when it was deleted before a merge was seen, the blocker stays Unmerged: waiting is cheap, and running on old code is not. Remove the blocker, or move it out of Done and back, to go on.
+
+**Blocked** is not changed by this: the marker, the warning at Start, `cdeck task list --ready` and Run children still ask only whether the blockers are in Done, so an Agent working through tickets on one branch can take the next one without a merge between. The Card, the Desk, the Run's page and the Queue say "waiting for T-12 to be merged" for such a blocker.
+
+cdeck sees a merge at the next Sync (every 5 minutes by default), where Sync also asks about such a blocker in Done, and about its Parent Tasks, although it asks about no other Task in Done, and in a Project with no repo, which has no Sync, on the same interval. It also asks git when a Run is begun on a Task with such a blocker, and when an Agent finishes a Task. It never asks git at every look of the Queue. It can't see work an Agent did for a blocker on another branch, such as its Parent Task's, or left uncommitted: such a blocker frees the Run once it is in Done.
 
 ## Live updates
 

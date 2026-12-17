@@ -229,12 +229,12 @@ def _make_room_in_now(
     finished: list[int] = []
     if destination == "done":
         finished = parent_rules.settle_children(session, outgoing, parent_finish, _place_done)
-    place_task(session, outgoing, destination, position=0)
+    place_task(session, outgoing, destination, position=0, by_user=True)  # only you swap
     return Swap(outgoing.id, destination, tuple(finished))
 
 
 def _place_done(session: Session, task: Task) -> None:
-    place_task(session, task, "done")
+    place_task(session, task, "done", by_user=True)  # for a Child Task you finish with its parent
 
 
 def _slot_held(agent_name: str | None) -> RuleViolation:
@@ -313,6 +313,7 @@ def _add_task(
         body=body,
         column=column,
         finished_at=utcnow() if column == "done" else None,
+        done_by_user=column == "done",  # only you create a Task in Done
         source_idea_id=source_idea_id,
         parent_id=parent_id,
     )
@@ -785,7 +786,7 @@ def move_task(
     finished: list[int] = []
     if column == "done" and source != "done":
         finished = parent_rules.settle_children(session, task, parent_finish, _place_done)
-    place_task(session, task, column, position)
+    place_task(session, task, column, position, by_user=True)  # an Agent may not move to Done
     stopping = stop_session and column == "done"
     if stopping:
         end_session_storing_conversation(session, host, task.id)
@@ -845,12 +846,14 @@ def place_task(
     column: str,
     position: int | None = None,
     finished_at: datetime | None = None,
+    by_user: bool = False,
 ) -> None:
     """Put a Task in `column` (bottom unless `position` is given), renumbering what changes.
 
-    A Task entering Done is finished at `finished_at` (now by default). The WIP limit isn't
-    checked here. The caller owns the transaction, and, once it has committed a Task into Done,
-    is to call `remove_done_worktree`.
+    A Task entering Done is finished at `finished_at` (now by default), and `by_user` says it is
+    you who put it there from cdeck's pages, not an Agent's finish or a Sync (ADR-0040). The WIP
+    limit isn't checked here. The caller owns the transaction, and, once it has committed a Task
+    into Done, is to call `remove_done_worktree`.
     """
     source = task.column
     # A Child Task has a Card only in Now; out of it, it is Open, which is stored as Later.
@@ -868,6 +871,7 @@ def place_task(
         )
     if column == "done" and source != "done":
         task.finished_at = finished_at or utcnow()
+        task.done_by_user = by_user
         cancelling.cancel_unfinished_runs(session, task.id, cancelling.TASK_DONE)
         cancelling.give_up_failed_runs(session, task.id)
         claims.end_for(session, [task.id])
@@ -875,6 +879,10 @@ def place_task(
         task.finished_at = None
         if source == "done":
             task.left_done_at = utcnow()  # a merge before this says nothing of the new work
+            task.done_by_user = False
+            task.merged_pull_request_at = None
+            task.merge_commit = None
+            task.branch_in_default = False
     task.column = column
     task.updated_at = utcnow()
     session.add(task)
@@ -882,3 +890,5 @@ def place_task(
         target = [t for t in _column_tasks(session, task.project_id, column) if t.id != task.id]
         target.insert(len(target) if position is None else min(position, len(target)), task)
         _renumber(session, target)
+    if column == "done" and source != "done":
+        cancelling.cancel_runs_waiting_for_dropped(session, task)  # one that is `wontfix` already

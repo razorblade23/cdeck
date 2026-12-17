@@ -159,6 +159,7 @@ const progress = (run_id: number, over: Partial<InProgressRun> = {}): InProgress
   step_key: 'build',
   queued_for: null,
   queued_reset: null,
+  held_by: [],
   children: [],
   ...over,
 })
@@ -311,4 +312,23 @@ test('a row names the Parent Task of its Task, for a Run and for a Session', () 
   ])
   assert.equal(runRow.details[0], 'Under The spec')
   assert.deepEqual(sessionRow.details, ['Under The spec'])
+})
+
+test('a Queued Run waiting for its Task says which blockers it waits for', () => {
+  const [row] = inProgressRows([
+    progress(1, {
+      state: 'queued',
+      step_key: null,
+      queued_for: 'task_blocked',
+      held_by: [{ id: 4, title: 'Set up', state: 'open' }],
+    }),
+  ])
+  assert.equal(row.waiting, 'waiting for T-4')
+})
+
+test('a Run cancelled for a dropped blocker names the blocker among its details', () => {
+  const [row] = deskRows([
+    run(1, { state: 'cancelled', dropped_blocker_id: 12, dropped_blocker_title: 'Set up' }),
+  ])
+  assert.ok(row.details.includes('Blocker T-12 Set up dropped'))
 })

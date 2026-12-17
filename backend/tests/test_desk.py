@@ -521,4 +521,4 @@ def test_a_queued_run_with_no_step_yet_says_what_it_waits_for(
     found = {r["run_id"]: r["queued_for"] for r in section(client, "in_progress")}
 
     assert found[blocked] == "blocker"
-    assert found[free] == "cap"
+    assert found[free] is None  # freed from its blockers: not "a free place" (ADR-0039)

@@ -4,14 +4,10 @@
 
 from pathlib import Path
 
-from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import moved
-from run_helpers import dispatch
 from test_projects import make_project
 from test_tasks import board, make_task
-from test_triggers import add, notes_of, runs_of, synced_project, task_of, triggered
-from workflow_helpers import write_workflow
 
 AGENT = {"X-Cdeck-Author": "agent"}
 
@@ -325,44 +321,6 @@ def test_a_deleted_blocker_no_longer_blocks_and_a_deleted_task_leaves_no_rows(
 
 
 # --- what a Blocked Task refuses ------------------------------------------------------------
-
-
-def test_dispatch_is_refused_naming_the_open_blockers(
-    client: TestClient, tmp_path: Path, workflows: Path
-) -> None:
-    pid, task_id, blocker_id = pair(client, tmp_path)
-    write_workflow(
-        workflows,
-        "go",
-        "version: 1\nprojects: [p]\nsteps:\n  - id: ask\n    type: gate\n    message: Go?\n"
-        "    answers: [go, no]\n",
-    )
-
-    response = dispatch(client, task_id, "go")
-    assert response.status_code == 409, response.text
-    assert response.json()["reason"] == "task_blocked"
-    assert f"T-{blocker_id}" in response.json()["message"]
-    assert client.get(f"/api/tasks/{task_id}/runs").json() == []
-
-    moved(client, blocker_id, "done")
-    assert dispatch(client, task_id, "go").status_code == 201
-
-
-def test_a_triggers_firing_on_a_blocked_task_is_dropped_with_a_note(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
-) -> None:
-    project = synced_project(client, github, tmp_path, 1)
-    triggered(workflows, "triage")
-    task = task_of(client, project, 1)
-    blocker = make_task(client, project["id"], "first")
-    block(client, task["id"], blocker["id"])
-
-    add(client, task["id"], "needs-triage")
-
-    assert runs_of(client, project) == []
-    [note] = notes_of(client, task["id"])
-    assert note["reason"] == "task_blocked"
-    assert f"T-{blocker['id']}" in note["message"]
 
 
 def choices_of(client: TestClient, task_id: int) -> list[int]:

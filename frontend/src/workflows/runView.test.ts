@@ -36,6 +36,13 @@ import {
   stepsNotReached,
   planLimitLines,
   queuedReason,
+  heldNote,
+  isWaitingRun,
+  oldBranchApplies,
+  waitingKey,
+  TEXT_UNREADABLE_WARNING,
+  oldBranchWarning,
+  queuedShort,
   runStateLabel,
   totalCost,
   trackChangeView,
@@ -1028,4 +1035,106 @@ test('a Card shows the Combine step by name while it runs, and only then', () =>
     cardRunLine({ ...summary('completed'), step_key: 'combine' })?.text,
     'Last Run: Completed',
   )
+})
+
+test('a Run waiting for its Task names the blockers on the Card, and the Run page says it begins nothing', () => {
+  const held = [{ id: 4, title: 'Set up', state: 'open' as const }]
+  assert.equal(queuedShort('task_blocked', held), 'waiting for T-4')
+  assert.equal(
+    queuedShort('task_blocked', [...held, { id: 5, title: 'Schema', state: 'open' }, { id: 6, title: 'Docs', state: 'open' }]),
+    'waiting for T-4 and 2 more',
+  )
+  assert.notEqual(queuedShort('task_blocked', held), queuedShort('cap'))
+  assert.match(queuedReason({ state: 'queued', queued_for: 'task_blocked', held_by: held }) ?? '', /Blocked.*T-4 Set up/)
+  const line = cardRunLine({
+    run_id: 1,
+    state: 'queued',
+    step_key: null,
+    queued_for: 'task_blocked',
+    held_by: held,
+  })
+  assert.equal(line?.text, 'Queued · waiting for T-4')
+})
+
+test('a Run waiting for a merge says "to be merged", and so does the sheet', () => {
+  const unmerged = [{ id: 12, title: 'Schema', state: 'unmerged' as const }]
+  const open = { id: 4, title: 'Set up', state: 'open' as const }
+  assert.equal(queuedShort('task_blocked', unmerged), 'waiting for T-12 to be merged')
+  assert.equal(
+    queuedShort('task_blocked', [...unmerged, { id: 13, title: 'Docs', state: 'unmerged' }]),
+    'waiting for T-12 and 1 more to be merged',
+  )
+  assert.equal(queuedShort('task_blocked', [open, ...unmerged]), 'waiting for T-4 and 1 more')
+  const reason = (held: Parameters<typeof heldNote>[0]) =>
+    queuedReason({ state: 'queued', queued_for: 'task_blocked', held_by: held }) ?? ''
+  assert.match(reason(unmerged), /waiting for T-12 Schema to be merged\. T-12 Schema is in Done, but its branch is not merged yet/)
+  assert.doesNotMatch(reason(unmerged), /Blocked/)
+  assert.match(reason([...unmerged, { id: 13, title: 'Docs', state: 'unmerged' }]), /T-12 Schema, T-13 Docs are in Done, but their branch/)
+  const mixed = reason([open, ...unmerged])
+  assert.match(mixed, /Blocked.*T-4 Set up/)
+  assert.match(mixed, /T-12 Schema is in Done, but its branch is not merged yet/)
+  assert.equal(heldNote([]), null)
+  assert.match(heldNote([open]) ?? '', /Blocked by T-4 Set up\. The Run will wait.*Done and merged/)
+  const waiting = heldNote(unmerged) ?? ''
+  assert.match(waiting, /Waiting for T-12 Schema to be merged: T-12 Schema is in Done, but its branch is not merged yet/)
+  assert.doesNotMatch(waiting, /Blocked/)
+  const both = heldNote([open, ...unmerged]) ?? ''
+  assert.match(both, /Blocked by T-4 Set up\. T-12 Schema is in Done, but its branch is not merged yet/)
+})
+
+test('a Queued Run freed but not yet begun is never said to wait for a free place', () => {
+  assert.equal(queuedReason({ state: 'queued', queued_for: null }), null)
+  assert.equal(
+    cardRunLine({ run_id: 1, state: 'queued', step_key: null, queued_for: null })?.text,
+    'Queued',
+  )
+})
+
+test('a Run cancelled for a dropped blocker names the blocker', () => {
+  const note =
+    cancelledNote({
+      state: 'cancelled',
+      cancelled_by: 'blocker_dropped',
+      dropped_blocker_id: 12,
+      dropped_blocker_title: 'Set up',
+    }) ?? ''
+  assert.match(note, /T-12 Set up was dropped as wontfix/)
+  assert.match(note, /Dispatch again/)
+})
+
+test('a waiting Run warns that a branch made before a blocker merged lacks its work', () => {
+  assert.equal(oldBranchWarning([]), null)
+  const text = oldBranchWarning([{ id: 4, title: 'Set up' }]) ?? ''
+  assert.match(text, /made before T-4 Set up was merged, so it lacks that work/)
+  assert.match(text, /merges nothing into it/)
+  assert.doesNotMatch(text, /Worktree/)
+})
+
+test('only a Queued Run with no Step and no parent is a waiting Run', () => {
+  assert.equal(isWaitingRun({ state: 'queued', steps: [] }), true)
+  assert.equal(isWaitingRun({ state: 'queued', steps: [{}] }), false)
+  assert.equal(isWaitingRun({ state: 'queued', steps: [], parent: { id: 1 } }), false)
+  assert.equal(isWaitingRun({ state: 'running', steps: [] }), false)
+})
+
+test('the old-branch warning is for any unfinished Run that is no Child Run', () => {
+  assert.equal(oldBranchApplies({ state: 'queued' }), true)
+  assert.equal(oldBranchApplies({ state: 'running' }), true)
+  assert.equal(oldBranchApplies({ state: 'at_gate' }), true)
+  assert.equal(oldBranchApplies({ state: 'completed' }), false)
+  assert.equal(oldBranchApplies({ state: 'running', parent: { id: 1 } }), false)
+})
+
+test('a waiting Run is read again when what it waits for, its state or its Steps change', () => {
+  const run = { state: 'queued', steps: [], held_by: [{ id: 4, title: 'a', state: 'open' as const }] }
+  const key = waitingKey(run)
+  assert.equal(waitingKey({ ...run }), key)
+  assert.notEqual(waitingKey({ ...run, held_by: [{ id: 4, title: 'a', state: 'unmerged' }] }), key)
+  assert.notEqual(waitingKey({ ...run, held_by: [] }), key)
+  assert.notEqual(waitingKey({ ...run, state: 'running' }), key)
+  assert.notEqual(waitingKey({ ...run, steps: [{}] }), key)
+})
+
+test('a waiting Run whose Issue cannot be read says the Task text could not be checked', () => {
+  assert.match(TEXT_UNREADABLE_WARNING, /can.t be told/)
 })

@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 from sqlmodel import Session
 
-from cdeck.board import claims, labels, parent_rules
+from cdeck.board import claims, labels, merge_check, parent_rules
 from cdeck.board.authors import Author
 from cdeck.board.errors import Forbidden, RuleViolation
 from cdeck.board.models import Task
@@ -67,14 +67,16 @@ def finish_task(
             session,
             task,
             ParentFinish(host, children),
-            lambda db, child: place_task(db, child, "done"),
+            lambda db, child: place_task(db, child, "done", by_user=author is Author.USER),
             author=author,
         )
-        place_task(session, task, "done")
+        place_task(session, task, "done", by_user=author is Author.USER)
     if wontfix:
         labels.put_label(session, task_id, labels.WONTFIX, author.value)
     session.commit()
     if moved:
+        if author is Author.AGENT:  # only an Agent's finish leaves work that may be unmerged
+            merge_check.check_waiting(session, git, task.project_id)
         for done_id in (task_id, *finished):
             remove_done_worktree(session, host, git, changed, done_id)
     return get_task(session, task_id)

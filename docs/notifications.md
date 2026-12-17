@@ -28,7 +28,7 @@ Each enabled browser gets a Notification when a Session of any Project becomes *
 
 `CDECK_NOTIFICATION_DELAY_SECONDS` changes the 10 seconds, to anything above 0 and up to 3600.
 
-A [Run](workflows/using.md#notifications) notifies at once when it reaches a Gate, each time it starts [Asking](workflows/using.md#asking), when it fails or is Cancelled by something other than you, and when a Notify step runs. Such a Notification holds the Task's title, the Project's name and a short line, which for a Notify step is its message. One for a Gate or for Asking holds neither the Gate's message nor the questions: those are shown in cdeck. What is said above about Sessions, the delay and staying quiet included, does not apply to it.
+A [Run](workflows/using.md#notifications) notifies at once when it reaches a Gate, each time it starts [Asking](workflows/using.md#asking), when it fails or is Cancelled by something other than you (a waiting Run Cancelled because a blocker was dropped as `wontfix` included), and when a Notify step runs. Such a Notification holds the Task's title, the Project's name and a short line, which for a Notify step is its message. One for a Gate or for Asking holds neither the Gate's message nor the questions: those are shown in cdeck. What is said above about Sessions, the delay and staying quiet included, does not apply to it.
 
 ## Replacing, tapping and clearing
 

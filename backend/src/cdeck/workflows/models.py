@@ -10,13 +10,24 @@ from sqlmodel import AutoString, Field, SQLModel, col
 
 from cdeck.board.models import Track, TrackSource, utcnow
 
+# The id of the Workflow cdeck makes a Parent Run of Run children from (ADR-0037).
+RUN_CHILDREN_WORKFLOW_ID = "cdeck:run-children"
+
 RunState = Literal[
     "queued", "running", "at_gate", "at_join", "asking", "completed", "failed", "cancelled"
 ]
 StepState = Literal["waiting", "running", "succeeded", "failed", "cancelled", "skipped"]
 # What an Agent step waits for before it starts.
 WaitingFor = Literal[
-    "stopping", "cap", "read_only_cap", "ceiling", "session", "worktree", "plan_limit", "blocker"
+    "stopping",
+    "cap",
+    "read_only_cap",
+    "ceiling",
+    "session",
+    "worktree",
+    "plan_limit",
+    "blocker",
+    "task_blocked",
 ]
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
@@ -122,6 +133,9 @@ class Run(SQLModel, table=True):
     # Who Cancelled it: "user", or what else did, as a code ("task_done", "task_deleted"); None
     # for a Run that was not Cancelled. Only a Cancel by something other than the user notifies.
     cancelled_by: str | None = None
+    # Of a Run Cancelled for `blocker_dropped` (ADR-0039): the blocker's Task and its title then.
+    dropped_blocker_id: int | None = None
+    dropped_blocker_title: str | None = None
 
 
 class Step(SQLModel, table=True):

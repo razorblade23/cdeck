@@ -14,7 +14,7 @@ from threading import Event, Lock
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board import merged_pull_requests, parent_rules
+from cdeck.board import merge_check, merged_pull_requests, parent_rules
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.link_copy import copy_links, wanted_numbers
 from cdeck.board.models import Project, Task, as_utc, utcnow
@@ -96,11 +96,14 @@ def sync_project(
     ensure_not_archived(project)
     repo = require_repo(project)
     finished: list[int] = []
+    merges = merged_pull_requests.MergeRead()
     try:
         try:
             with hold_sync_turn(project_id, repo):
                 try:
-                    status, finished = _read_and_apply(session, github, git, project_id, repo)
+                    status, finished, merges = _read_and_apply(
+                        session, github, git, project_id, repo
+                    )
                 except Exception as error:
                     logger.exception("Sync of Project %s failed", project_id)
                     session.rollback()
@@ -108,11 +111,42 @@ def sync_project(
         finally:  # what was applied stands, even if a failure could not be saved
             for task_id in finished:  # after the turn, as git can be slow
                 remove_done_worktree(session, host, git, changed, task_id)
+            _record_merges_below(session, git, project_id, repo, merges)
+            _check_merges(session, git, project_id)
             _begin_triggered(begin_triggered, project_id)
     except Exception:
         changed()  # a request that fails publishes nothing
         raise
     return status
+
+
+def _record_merges_below(
+    session: Session,
+    git: Git,
+    project_id: int,
+    repo: str,
+    merges: merged_pull_requests.MergeRead,
+) -> None:
+    """Record the merges read on the Child Tasks in Done that were in them, before the waiting Runs
+    are looked at. It asks git, so it comes after the Sync's transaction; failing fails nothing.
+    """
+    try:
+        directory = get_project(session, project_id).working_dir
+        merged_pull_requests.record_for_children_in_done(
+            session, git, directory, project_id, repo, merges
+        )
+    except Exception:
+        logger.exception("Recording the merges below Project %s's Tasks failed", project_id)
+        session.rollback()
+
+
+def _check_merges(session: Session, git: Git, project_id: int) -> None:
+    """Ask git which Unmerged blockers that hold a waiting Run are merged now (ADR-0040)."""
+    try:
+        merge_check.check_waiting(session, git, project_id)
+    except Exception:
+        logger.exception("Checking the merges of Project %s's blockers failed", project_id)
+        session.rollback()
 
 
 def _begin_triggered(begin_triggered: Callable[[int], object] | None, project_id: int) -> None:
@@ -130,11 +164,12 @@ def _read_and_apply(
     git: Git,
     project_id: int,
     repo: str,
-) -> tuple[SyncStatus, list[int]]:
+) -> tuple[SyncStatus, list[int], merged_pull_requests.MergeRead]:
     """Read `repo` and apply what was read, in the Sync's turn. A GitHub failure is saved in the
     status, and the board stays unchanged.
 
-    Returns what `_apply` does; after a GitHub failure there are no Tasks to act on.
+    Returns what `_apply` does and the merges read; after a GitHub failure there are no Tasks to
+    act on and no merges.
     """
     # Which Task holds each Issue now, before the fetch.
     tracked = {task.issue_number: task.id for task in linked_tasks(session, project_id)}
@@ -144,10 +179,14 @@ def _read_and_apply(
     try:
         snapshot = github.snapshot(repo, tracked.keys())
     except GitHubError as error:
-        return _record_failure(session, project_id, repo, str(error)), []
+        status = _record_failure(session, project_id, repo, str(error))
+        return status, [], merged_pull_requests.MergeRead()
     links = _read_links(session, github, project_id, repo, snapshot)
     merges = merged_pull_requests.read_merges(github, repo, asked)
-    return _apply(session, git, project_id, repo, snapshot, tracked, read_at, links, merges)
+    status, finished = _apply(
+        session, git, project_id, repo, snapshot, tracked, read_at, links, merges
+    )
+    return status, finished, merges
 
 
 def _read_links(
@@ -199,7 +238,11 @@ def sync_in_background(background: BackgroundSync, project_id: int) -> None:
     try:
         with Session(background.engine) as session:
             project = get_project(session, project_id)
-            if project.archived or project.github_repo is None:
+            if project.archived:
+                return
+            if project.github_repo is None:  # no Sync: only git can tell what was merged
+                if merge_check.check_waiting(session, background.git, project_id):
+                    background.changed()
                 return
             sync_project(
                 session,
@@ -414,11 +457,14 @@ def _close(session: Session, task: Task, issue: ClosedIssue) -> None:
         # Finishing it would finish its open Child Tasks: only you may say. The close is recorded,
         # which the Card shows, and the Task stays where it is.
         return
+    abandoned = issue.reason in ABANDONING_REASONS
+    if not abandoned:
+        # Closed anew as completed: the `wontfix` of an earlier close no longer holds. It goes
+        # before the move, which would Cancel the Runs waiting for a dropped blocker (ADR-0039).
+        take_back_wontfix(session, task)
     if task.column != "done":
         place_task(session, task, "done", finished_at=issue.closed_at)
     elif recorded_closed:  # closed again: it stays in Done, but was finished anew
         task.sqlmodel_update({"finished_at": issue.closed_at, "updated_at": utcnow()})
-    if issue.reason in ABANDONING_REASONS:
+    if abandoned:
         mark_wontfix(session, task)
-    else:  # closed anew as completed: the `wontfix` of an earlier close no longer holds
-        take_back_wontfix(session, task)

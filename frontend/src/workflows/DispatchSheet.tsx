@@ -10,7 +10,7 @@ import {
   useDispatchSheetTarget,
   type SheetTarget,
 } from "./overlays";
-import { outlineRows } from "./runView";
+import { heldNote, outlineRows } from "./runView";
 
 /** The sheet that picking a Workflow opens, if one is open. */
 export function DispatchSheetHost() {
@@ -109,6 +109,11 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
                 ))}
               </ol>
             </section>
+            {heldNote(sheet.data.held_by) && (
+              <p role="note" className="muted">
+                {heldNote(sheet.data.held_by)}
+              </p>
+            )}
             <ApprovedText approved={sheet.data.approved} />
             <div className="run-stack">
               <DispatchModelPicker

@@ -14,7 +14,7 @@ from sqlmodel import Field, Session, SQLModel, col, delete, select
 
 from cdeck.board.authors import Author
 from cdeck.board.errors import InvalidInput
-from cdeck.board.models import utcnow
+from cdeck.board.models import Task, utcnow
 from cdeck.board.task_lookup import get_task
 
 # Who set a Label: you, an Agent, the Issue it was copied from, or cdeck for a Run's Task step.
@@ -74,7 +74,7 @@ def add_label(session: Session, task_id: int, name: str, author: Author) -> bool
     if existing is not None and author is Author.USER and existing.origin != "user":
         session.delete(existing)
         session.flush()
-        _put(session, task.id, name, author.value)
+        _put(session, task.id, name, author.value, had_it=True)
         return True
     _put(session, task.id, name, author.value)
     return existing is None and author is Author.USER
@@ -118,7 +118,15 @@ def _find(session: Session, task_id: int, name: str) -> TaskLabel | None:
     ).first()
 
 
-def _put(session: Session, task_id: int, name: str, origin: str, run_id: int | None = None) -> None:
+def _put(
+    session: Session,
+    task_id: int,
+    name: str,
+    origin: str,
+    run_id: int | None = None,
+    had_it: bool = False,
+) -> None:
+    """`had_it`: the Task had the Label until the caller took it off to put it back anew."""
     key = fold(name)
     existing = _find(session, task_id, name)
     if key in TRIAGE_LABELS:
@@ -131,3 +139,15 @@ def _put(session: Session, task_id: int, name: str, origin: str, run_id: int | N
     if existing is None:
         session.add(TaskLabel(task_id=task_id, name=name, key=key, origin=origin, run_id=run_id))
         session.flush()
+        if key == WONTFIX and not had_it:
+            _cancel_runs_waiting_for_dropped(session, task_id)
+
+
+def _cancel_runs_waiting_for_dropped(session: Session, task_id: int) -> None:
+    """A blocker that gained `wontfix` while in Done is dropped: Cancel the Runs waiting for it."""
+    # cancelling imports this module, so a module-level import would be a cycle
+    from cdeck.workflows import cancelling
+
+    task = session.get(Task, task_id)
+    if task is not None:
+        cancelling.cancel_runs_waiting_for_dropped(session, task)

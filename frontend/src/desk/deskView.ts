@@ -1,5 +1,6 @@
 import type { components } from '../api/schema'
 import { activityLine, queuedShort, runListLabel, type ActivityLine } from '../workflows/runView.ts'
+import { taskNumber } from '../tasks/taskNumber.ts'
 
 /** An item of Needs you as the server lists it: it alone decides what needs you. */
 export type NeedsYouRun = components['schemas']['NeedsYouRun']
@@ -195,6 +196,9 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
     if (item.parent_run_id !== null) {
       details.push(`Child of ${item.parent_task_title ?? `Run ${item.parent_run_id}`}`)
     }
+    if (item.dropped_blocker_id != null) {
+      details.push(`Blocker ${taskNumber(item.dropped_blocker_id)} ${item.dropped_blocker_title ?? ''} dropped`)
+    }
     const row = runRow('needs-you', item, details)
     return item.has_questions ? { ...row, stateLabel: 'Has questions' } : row
   })
@@ -208,7 +212,7 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
 export function inProgressRows(items: InProgressRun[], now: number = Date.now()): DeskRow[] {
   return items.map((item) => {
     const row = runRow('in-progress', item, runDetails(item))
-    const waiting = item.state === 'queued' ? queuedShort(item.queued_for) : null
+    const waiting = item.state === 'queued' ? queuedShort(item.queued_for, item.held_by) : null
     const line = activityLine(
       item.activity_line
         ? { state: 'running', activity_line: item.activity_line, activity_at: item.activity_at }

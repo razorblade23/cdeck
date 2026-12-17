@@ -14,11 +14,12 @@ so a wait that comes back to a Task through the tree is a loop too.
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from sqlalchemy import Index
 from sqlmodel import Field, Session, SQLModel, col, delete, or_, select
 
-from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
+from cdeck.board.errors import InvalidInput, NotFound
 from cdeck.board.labels import WONTFIX, TaskLabel
 from cdeck.board.models import Task, utcnow
 from cdeck.board.task_lookup import get_task
@@ -52,16 +53,48 @@ class Blocker:
         return self.column != "done"
 
 
+@dataclass(frozen=True)
+class Hold:
+    """A Task that holds a Run of another Task back (ADR-0039). `open` is a blocker not in Done;
+    `unmerged` is one in Done whose work is not yet in the default branch.
+    """
+
+    id: int
+    title: str
+    state: Literal["open", "unmerged"]
+
+
+def unmerged_in_done(session: Session, project_ids: Iterable[int]) -> Iterable[int]:
+    """The ids of the Tasks of these Projects that are Unmerged (ADR-0040): in Done with a branch
+    of their own, not put there by you, and neither a merged Pull request nor git has shown the
+    work in the default branch. Until a check has run, a Task in Done is Unmerged.
+    """
+    return session.exec(
+        select(Task.id).where(
+            col(Task.project_id).in_(set(project_ids)),
+            Task.column == "done",
+            col(Task.worktree_branch).is_not(None),
+            col(Task.done_by_user).is_(False),
+            col(Task.branch_in_default).is_(False),
+            col(Task.merged_pull_request_at).is_(None),
+        )
+    )
+
+
 class Blockers:
     def __init__(
         self,
         tree: TaskTree,
         edges: Iterable[tuple[int, int]],
         wontfix_ids: Iterable[int] = (),
+        unmerged_ids: Iterable[int] = (),
     ) -> None:
-        """`edges` are (task id, blocker id)."""
+        """`edges` are (task id, blocker id). `unmerged_ids` are the Tasks in Done whose branch is
+        not known to be merged, as `unmerged_in_done` says.
+        """
         self._tree = tree
         self._wontfix = set(wontfix_ids)
+        self._unmerged = set(unmerged_ids)
         self._blockers: dict[int, list[int]] = {}
         self._blocks: dict[int, list[int]] = {}
         for task_id, blocker_id in sorted(edges, key=lambda e: (e[1], e[0])):
@@ -88,7 +121,7 @@ class Blockers:
                 col(TaskLabel.key) == WONTFIX, col(TaskLabel.task_id).in_(in_projects)
             )
         )
-        return cls(tree, list(edges), list(wontfix))
+        return cls(tree, list(edges), list(wontfix), list(unmerged_in_done(session, ids)))
 
     def _as_blocker(self, task_id: int) -> Blocker | None:
         node = self._tree.node(task_id)
@@ -104,6 +137,18 @@ class Blockers:
     def open_blockers(self, task_id: int) -> list[Blocker]:
         """The blockers of the Task that are not in Done: what keeps it Blocked."""
         return [b for b in self.blockers_of(task_id) if b.open]
+
+    def holding(self, task_id: int) -> list[Hold]:
+        """The Tasks that hold the Task's Run back, in the order the blockers were made: the one
+        answer to whether a Run may begin its first Step. Apart from what Blocked means.
+        """
+        held: list[Hold] = []
+        for b in self.blockers_of(task_id):
+            if b.open:
+                held.append(Hold(b.id, b.title, "open"))
+            elif b.id in self._unmerged and not b.wontfix:  # a dropped one never holds a Run
+                held.append(Hold(b.id, b.title, "unmerged"))
+        return held
 
     def is_blocked(self, task_id: int) -> bool:
         return bool(self.open_blockers(task_id))
@@ -204,17 +249,14 @@ def open_blockers(session: Session, task_id: int) -> list[Blocker]:
     return Blockers.load(session, [task.project_id]).open_blockers(task_id)
 
 
+def holding(session: Session, task_id: int) -> list[Hold]:
+    """The Tasks that hold back a Run of one Task, as `Blockers.holding` says."""
+    task = get_task(session, task_id)
+    return Blockers.load(session, [task.project_id]).holding(task_id)
+
+
 def describe(blockers: Iterable[Blocker]) -> str:
     return ", ".join(f"T-{b.id} {b.title}" for b in blockers)
-
-
-def check_free(session: Session, task_id: int) -> None:
-    """Refuse, with the open blockers named, a Run on a Blocked Task."""
-    held = open_blockers(session, task_id)
-    if held:
-        raise RuleViolation(
-            "task_blocked", f"T-{task_id} is Blocked, until it is in Done: {describe(held)}."
-        )
 
 
 def _check_blocker_task(session: Session, project_id: int, blocker_id: int) -> None:

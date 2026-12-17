@@ -1,5 +1,6 @@
 /** What the Dispatch sheet, the Run page and the Card say of Runs, as pure functions. */
 import { taskNumber } from '../tasks/taskNumber.ts'
+import { blockerNames } from '../tasks/blockers.ts'
 
 const STATE_LABEL: Record<string, string> = {
   queued: 'Queued',
@@ -22,12 +23,94 @@ export const runStateLabel = (state: string) => STATE_LABEL[state] ?? state
 export const runListLabel = (state: string) =>
   state === 'asking' ? 'Has questions' : runStateLabel(state)
 
+/** A Task a Queued Run waits for, before its first Step. */
+export type HeldTask = { id: number; title: string; state: 'open' | 'unmerged' }
+
+/** `T-4`, or `T-4 and 2 more`: the Card's and Desk's short way to say which Tasks hold a Run. */
+const heldShort = (held: readonly HeldTask[]) => {
+  const names =
+    held.length === 1
+      ? taskNumber(held[0].id)
+      : `${taskNumber(held[0].id)} and ${held.length - 1} more`
+  return held.every((h) => h.state === 'unmerged') ? `${names} to be merged` : names
+}
+
+const isOrAre = (tasks: readonly unknown[]) => (tasks.length === 1 ? 'is' : 'are')
+const itOrThey = (tasks: readonly unknown[]) => (tasks.length === 1 ? 'it' : 'they')
+const itsOrTheir = (tasks: readonly unknown[]) => (tasks.length === 1 ? 'its' : 'their')
+
+/** The Tasks that hold a Run: the open ones, which Block its Task, and those in Done but unmerged. */
+const splitHeld = (held: readonly HeldTask[]) => ({
+  open: held.filter((h) => h.state === 'open'),
+  unmerged: held.filter((h) => h.state === 'unmerged'),
+})
+
+/** `T-12 Schema is in Done, but its branch is not merged yet.` for the Tasks in Done, unmerged. */
+const unmergedSentence = (unmerged: readonly HeldTask[]) =>
+  `${blockerNames(unmerged)} ${isOrAre(unmerged)} in Done, but ${itsOrTheir(unmerged)} branch is not merged yet.`
+
+/** What the Dispatch sheet says where its Task's blockers would hold the Run; null if none. */
+export function heldNote(held: readonly HeldTask[]): string | null {
+  if (held.length === 0) return null
+  const { open, unmerged } = splitHeld(held)
+  if (open.length === 0) {
+    return `Waiting for ${blockerNames(unmerged)} to be merged: ${unmergedSentence(unmerged)} The Run will wait, with nothing begun, until ${itOrThey(unmerged)} ${isOrAre(unmerged)} merged.`
+  }
+  if (unmerged.length === 0) {
+    return `Blocked by ${blockerNames(open)}. The Run will wait, with nothing begun, until it is Done and merged.`
+  }
+  return `Blocked by ${blockerNames(open)}. ${unmergedSentence(unmerged)} The Run will wait, with nothing begun, until every one is Done and merged.`
+}
+
+/** The warning on an unfinished Run's page that its Task's branch lacks a merged blocker's work. */
+export function oldBranchWarning(
+  lacking: readonly Pick<HeldTask, 'id' | 'title'>[],
+): string | null {
+  if (lacking.length === 0) return null
+  return `This Task's branch was made before ${blockerNames(lacking)} was merged, so it lacks that work. cdeck merges nothing into it: bring the work in yourself.`
+}
+
+/** Said at a Gate and on a waiting Run when the Task's text changed since you approved it. */
+export const TEXT_CHANGED_WARNING = 'The Task’s text has changed since you approved it.'
+
+/** Said where the Issue can't be read, so that nobody can tell if the Task's text changed. */
+export const TEXT_UNREADABLE_WARNING =
+  'Whether the Task’s text has changed since you approved it can’t be told: its Issue can’t be read now.'
+
+/** Whether the old-branch warning applies: any unfinished Run, but a Child Run. */
+export function oldBranchApplies(run: { state: string; parent?: unknown }): boolean {
+  return isUnfinished(run.state) && !run.parent
+}
+
+/** What a waiting Run's checks are read again for: what it waits for, its state and its Steps. */
+export function waitingKey(run: {
+  state: string
+  steps: readonly unknown[]
+  held_by?: readonly HeldTask[]
+}): string {
+  const held = (run.held_by ?? []).map((h) => `${h.id}:${h.state}`).join(',')
+  return `${run.state}|${run.steps.length}|${held}`
+}
+
+/**
+ * Whether a Run is a waiting one, whose page checks that its Task's text or branch moved on: it
+ * is Queued with no Step reached and is no Child Run.
+ */
+export function isWaitingRun(run: {
+  state: string
+  steps: readonly unknown[]
+  parent?: unknown
+}): boolean {
+  return run.state === 'queued' && run.steps.length === 0 && !run.parent
+}
+
 type SummarySource = {
   run_id: number
   state: string
   step_key: string | null
   queued_for?: string | null
   queued_reset?: string | null
+  held_by?: HeldTask[]
   parent_run_id?: number | null
   child_run_count?: number
   issue_edit_note?: string | null
@@ -67,18 +150,31 @@ const QUEUED_SHORT: Record<string, string> = {
   worktree: 'waiting for its Worktree',
   plan_limit: 'waiting for the Plan limits',
   blocker: 'waiting for the Child Run it builds on',
+  task_blocked: 'waiting for its blockers',
 }
 
 /** A short reason a Queued Run waits, for the Card; null where none was recorded. */
-export const queuedShort = (queuedFor: string | null | undefined) =>
-  (queuedFor && QUEUED_SHORT[queuedFor]) || null
+export function queuedShort(
+  queuedFor: string | null | undefined,
+  heldBy?: readonly HeldTask[],
+): string | null {
+  if (queuedFor === 'task_blocked' && heldBy && heldBy.length > 0) {
+    return `waiting for ${heldShort(heldBy)}`
+  }
+  return (queuedFor && QUEUED_SHORT[queuedFor]) || null
+}
 
 /**
  * Why a Queued Run waits, as a sentence for the Run page; a Plan limit says when it resets. Null
  * where the Run isn't Queued or no reason was recorded.
  */
 export function queuedReason(
-  run: { state: string; queued_for?: string | null; queued_reset?: string | null },
+  run: {
+    state: string
+    queued_for?: string | null
+    queued_reset?: string | null
+    held_by?: readonly HeldTask[]
+  },
   formatTime: (utc: string) => string = (utc) => new Date(utc).toLocaleString(),
 ): string | null {
   if (run.state !== 'queued') return null
@@ -97,6 +193,15 @@ export function queuedReason(
       return "Queued: waiting for the Task's Worktree to be made."
     case 'blocker':
       return 'Queued: it builds on another Child Run, and starts once that one has Completed. If that one is Cancelled, this is Cancelled too; if it Fails, this waits for its Retry.'
+    case 'task_blocked': {
+      const { open, unmerged } = splitHeld(run.held_by ?? [])
+      if (open.length === 0 && unmerged.length > 0) {
+        return `Queued: waiting for ${blockerNames(unmerged)} to be merged. ${unmergedSentence(unmerged)} Nothing has begun: the Run starts, in its turn, once ${itOrThey(unmerged)} ${isOrAre(unmerged)} merged.`
+      }
+      const names = open.length > 0 ? `: ${blockerNames(open)}` : ''
+      const merge = unmerged.length > 0 ? ` ${unmergedSentence(unmerged)}` : ''
+      return `Queued: the Task is Blocked and nothing has begun. The Run starts, in its turn, once every blocker is in Done and merged${names}.${merge}`
+    }
     case 'plan_limit': {
       const reset = run.queued_reset ? ` The limit resets at ${formatTime(run.queued_reset)}.` : ''
       return `Queued: a Plan limit is at or above the threshold you set. It starts once the limits fall below it.${reset}`
@@ -128,7 +233,7 @@ export function cardRunLine(run: SummarySource | undefined): CardRunLine | null 
     case 'queued':
     case 'running': {
       const step = run.step_key ?? runStateLabel(run.state)
-      const why = run.state === 'queued' ? queuedShort(run.queued_for) : null
+      const why = run.state === 'queued' ? queuedShort(run.queued_for, run.held_by) : null
       return { runId, tone: 'active', text: why ? `${step} · ${why}` : step }
     }
     case 'asking':
@@ -484,11 +589,24 @@ const CANCELLED_BY: Record<string, string> = {
   given_up:
     'Given up: its Task was finished after it Failed, so the Run of its parent goes on without it.',
   blocker_cancelled: 'Cancelled because the Child Run it builds on was Cancelled.',
+  blocker_dropped: 'Cancelled because a blocker it waited for was dropped as wontfix.',
 }
 
 /** Who Cancelled a Run, in words, or null for a Run that was not Cancelled. */
-export function cancelledNote(run: { state: string; cancelled_by: string | null }): string | null {
+export function cancelledNote(run: {
+  state: string
+  cancelled_by: string | null
+  dropped_blocker_id?: number | null
+  dropped_blocker_title?: string | null
+}): string | null {
   if (run.state !== 'cancelled') return null
+  if (run.cancelled_by === 'blocker_dropped' && run.dropped_blocker_id != null) {
+    const blocker = `${taskNumber(run.dropped_blocker_id)} ${run.dropped_blocker_title ?? ''}`.trim()
+    return (
+      `Cancelled because ${blocker} was dropped as wontfix: the work this Run was to build ` +
+      'on will never exist. Dispatch again to go on without it.'
+    )
+  }
   return (run.cancelled_by && CANCELLED_BY[run.cancelled_by]) || 'Cancelled.'
 }
 

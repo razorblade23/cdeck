@@ -2209,6 +2209,27 @@ def test_the_default_branch_holds_the_commits_on_it_and_not_those_off_it(real: W
     assert not real.adapter.default_branch_holds(here, "0" * 40)
 
 
+def test_a_branch_merged_by_a_merge_commit_is_in_what_a_new_worktree_starts_at_a_squash_is_not(
+    real: World,
+) -> None:
+    """The check of an Unmerged blocker (ADR-0040): the branch's tip in the history of the default
+    base. A squash merge leaves no trace of the tip, so only a Pull request tells there.
+    """
+    _, merged = branch_worktree(real, "merged")
+    _, squashed = branch_worktree(real, "squashed")
+    _, open_ = branch_worktree(real, "open")
+    here = real.repository
+    git(here, "merge", "--quiet", "--no-ff", "-m", "merge", "merged")
+    git(here, "merge", "--quiet", "--squash", "squashed")
+    git(here, "commit", "--quiet", "-m", "squash")
+
+    base = real.adapter.default_base(str(here))
+
+    assert real.adapter.commit_contains(str(here), base, merged)
+    assert not real.adapter.commit_contains(str(here), base, squashed)
+    assert not real.adapter.commit_contains(str(here), base, open_)
+
+
 def test_no_known_default_branch_holds_nothing(real: World) -> None:
     _, commit = branch_worktree(real, "work")
 

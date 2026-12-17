@@ -7,15 +7,16 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 from sqlmodel import col, select
 
-from cdeck.board import task_lookup, workflow_listing
+from cdeck.board import blockers, task_lookup, workflow_listing
 from cdeck.board.errors import NotFound
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.runs import ApprovedText
-from cdeck.workflows import files, task_text
+from cdeck.workflows import files, queue_wait, task_text
 from cdeck.workflows.models import Run, Step, WaitingFor
+from cdeck.workflows.queue_wait import HeldBy
 
 router = APIRouter(tags=["runs"])
 
@@ -31,6 +32,8 @@ class SheetRead(BaseModel):
     # The Task's text as it is now, Notes included, which Dispatch will be held to; None where the
     # Workflow can't be Dispatched on the Task.
     approved: ApprovedText | None
+    # The Tasks a Run Dispatched now would wait for, its blockers that hold it; none if free.
+    held_by: list[HeldBy]
 
 
 class RunSummary(BaseModel):
@@ -41,10 +44,11 @@ class RunSummary(BaseModel):
     workflow_name: str
     state: str
     step_key: str | None  # the Step it has reached last
-    # Of a Queued Run: stopping, cap, session, worktree, blocker or
+    # Of a Queued Run: stopping, cap, session, worktree, blocker, task_blocked or
     # plan_limit, and when a Plan limit resets.
     queued_for: WaitingFor | None
     queued_reset: str | None
+    held_by: list[HeldBy]  # of a Queued Run waiting for its Task, the Tasks it waits for
     finished_at: datetime | None
     # Of a Child Run, the Run that began it; and how many Child Runs this Run began (ADR-0024).
     parent_run_id: int | None
@@ -84,6 +88,7 @@ def read_sheet(
             )
         ),
         approved=approved,
+        held_by=queue_wait.as_held_by(blockers.holding(session, task_id)),
     )
 
 
@@ -105,11 +110,13 @@ def read_run_summaries(project_id: int, session: SessionDep):
             )
         )
     )
+    loaded = blockers.Blockers.load(session, [project_id])
     summaries = []
     for run in latest.values():
         step = session.exec(
             select(Step).where(Step.run_id == run.id).order_by(col(Step.position).desc())
         ).first()
+        held = queue_wait.held_by(run, step is not None, loaded)
         summaries.append(
             RunSummary(
                 task_id=run.task_id,
@@ -117,8 +124,11 @@ def read_run_summaries(project_id: int, session: SessionDep):
                 workflow_name=run.workflow_name,
                 state=run.state,
                 step_key=step.key if step else None,
-                queued_for=step.waiting_for if step and run.state == "queued" else None,
+                queued_for=queue_wait.queued_for(
+                    held, step.waiting_for if step and run.state == "queued" else None
+                ),
                 queued_reset=step.waiting_reset if step and run.state == "queued" else None,
+                held_by=held,
                 finished_at=run.finished_at,
                 parent_run_id=run.parent_run_id,
                 child_run_count=child_counts[run.id],
