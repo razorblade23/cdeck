@@ -16,6 +16,7 @@ colors:
   muted: "#a7a9c4"
   link: "#8fb8ff"
   accent: "#8b5cf6"
+  primary-bg: "#8452f0"
   label-text: "#cdbbff"
   primary-text: "#ffffff"
   danger: "#fb7185"
@@ -82,7 +83,7 @@ components:
     rounded: "{rounded.control}"
     padding: "0.3rem 0.65rem"
   button-primary:
-    backgroundColor: "{colors.accent}"
+    backgroundColor: "{colors.primary-bg}"
     textColor: "{colors.primary-text}"
     rounded: "{rounded.control}"
     padding: "0.3rem 0.65rem"
@@ -129,7 +130,7 @@ components:
 
 How cdeck looks. [`docs/ui-patterns.md`](docs/ui-patterns.md) says how it behaves: where a feature belongs, phone and desktop, dialogs, wording, and the known gaps between these rules and the app today.
 
-The tokens above are named after the CSS custom properties in `frontend/src/index.css` (`bg` is `--bg`), which is the source: change a value there first, then here.
+The tokens above are named after the CSS custom properties in `frontend/src/index.css` (`bg` is `--bg`), which is the source: change a value there first, then here. `primary-bg` is the exception in kind: `--primary-bg` is a gradient, and the token holds its first end.
 
 ## Overview
 
@@ -153,7 +154,7 @@ A violet-black ground, one violet accent, and four state colours that are never 
 
 ### Primary
 
-- **Signal Violet** (`accent`): what you can act on or have selected: the primary button, the focus ring, the selected item, a hovered control's edge. The primary button is a gradient (`linear-gradient(135deg, #8b5cf6, #6366f1)`).
+- **Signal Violet** (`accent`): what you can act on or have selected: the primary button, the focus ring, the selected item, a hovered control's edge. The primary button is a gradient (`linear-gradient(135deg, #8452f0, #5b5eea)`), a little darker than the accent so that white text reads on it at 4.5:1 or more.
 - **Pale Violet** (`label-text`): text on a violet tint, as in Labels, Step types, the Needs you count and panel icons. Its ground is the accent at 20% (`--label-bg`).
 
 ### State

@@ -94,3 +94,15 @@ test('the colours it assumes are the ones in index.css', () => {
     assert.equal(variable(name), value, name)
   }
 })
+
+test('white text reads on both ends of the primary button gradient at 4.5:1', () => {
+  const css = readFileSync(new URL('../index.css', import.meta.url), 'utf8')
+  const text = css.match(/--primary-text:\s*(#[0-9a-fA-F]{6})/)?.[1]
+  const ends = css.match(/--primary-bg:\s*linear-gradient\([^)]*\)/)?.[0].match(/#[0-9a-fA-F]{6}/g)
+
+  assert.ok(text)
+  assert.equal(ends?.length, 2)
+  for (const end of ends ?? []) {
+    assert.ok(contrast(text, end) >= 4.5, `${end} is ${contrast(text, end).toFixed(2)}:1`)
+  }
+})

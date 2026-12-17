@@ -138,7 +138,6 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 
 **Contrast:**
 
-- White on the primary button is 4.2:1 at its violet end and 4.47:1 at the other, under 4.5:1.
 - The border of a field is 1.4 to 1.8:1 against what it lies on, under the 3:1 asked of the edge of a control.
 
 **Behaviour:**

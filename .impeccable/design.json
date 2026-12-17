@@ -214,6 +214,21 @@
           "oklch(95% 0.055 292.7)"
         ]
       },
+      "primary-bg": {
+        "role": "primary",
+        "displayName": "Primary Button Violet",
+        "canonical": "#8452f0",
+        "tonalRamp": [
+          "oklch(15% 0.123 292.6)",
+          "oklch(28% 0.179 292.6)",
+          "oklch(40% 0.224 292.6)",
+          "oklch(52% 0.224 292.6)",
+          "oklch(64% 0.224 292.6)",
+          "oklch(75% 0.190 292.6)",
+          "oklch(86% 0.111 292.6)",
+          "oklch(95% 0.056 292.6)"
+        ]
+      },
       "label-text": {
         "role": "primary",
         "displayName": "Pale Violet",
@@ -420,7 +435,7 @@
       "refersTo": "button-primary",
       "description": "The one main action of a view or group.",
       "html": "<button class=\"ds-primary\">Start</button>",
-      "css": ".ds-primary{font-family:system-ui,'Segoe UI',Roboto,sans-serif;font-size:13.333px;color:#e8e9f6;background:#232743;border:1px solid #373c63;border-radius:8px;padding:.3rem .65rem;cursor:pointer}.ds-primary{background:linear-gradient(135deg,#8b5cf6,#6366f1) border-box;color:#fff;border-color:transparent;font-weight:600}.ds-primary:hover{filter:brightness(.9)}.ds-primary:active{transform:scale(.97)}.ds-primary:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}"
+      "css": ".ds-primary{font-family:system-ui,'Segoe UI',Roboto,sans-serif;font-size:13.333px;color:#e8e9f6;background:#232743;border:1px solid #373c63;border-radius:8px;padding:.3rem .65rem;cursor:pointer}.ds-primary{background:linear-gradient(135deg,#8452f0,#5b5eea) border-box;color:#fff;border-color:transparent;font-weight:600}.ds-primary:hover{filter:brightness(.9)}.ds-primary:active{transform:scale(.97)}.ds-primary:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}"
     },
     {
       "name": "Button",
