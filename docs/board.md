@@ -28,7 +28,7 @@ Each Column's heading carries the number of its Tasks, none at zero; **Now**'s c
 
 The **+** in a Column's heading opens a form at the Column's end, with a title and an optional body. In **Next**, **Later** and **Now** it also has **File**, at any width: it opens your device's file picker, and you can choose several files and press it again for more. The files are listed with their sizes, and each can be removed. One over 30 MB is refused and not listed. **Done** has no **File**, as files of a Task in Done are [removed](terminal.md#other-files).
 
-**Add** makes the Task and only then uploads the files, one after another. Until you press it nothing is on the server, and a full Now asks for a Swap with your files kept. Each file that arrives is kept for the Task as an [ordinary file](terminal.md#other-files), images too, and its path is added to the Task's body as a paragraph of its own:
+**Add** makes the Task and only then uploads the files, one after another. Until you press it nothing is on the server, and a full Now asks for a Swap with your files kept. You can still add and remove files while it asks: those listed when the Task is made are uploaded. Each file that arrives is kept for the Task as an [ordinary file](terminal.md#other-files), images too, and its path is added to the Task's body as a paragraph of its own:
 
 ```
 Attached file: `/home/you/.local/share/cdeck/files/…/screenshot.png`

@@ -37,7 +37,12 @@ export function NewTask(props: {
   const [refusals, setRefusals] = useState<string[]>([]) // of the files chosen last
   const [phase, setPhase] = useState<Phase>({ at: 'writing' })
   const nextId = useRef(0)
-  const form = useRef<HTMLFormElement>(null)
+  // The files now listed: they can change while a question, such as a Swap, holds up the Task.
+  const listed = useRef(chosen)
+  useLayoutEffect(() => {
+    listed.current = chosen
+  }, [chosen])
+  const form= useRef<HTMLFormElement>(null)
   const fileButton = useRef<HTMLButtonElement>(null)
   const status = useRef<HTMLParagraphElement>(null)
   const tryAgain = useRef<HTMLButtonElement>(null)
@@ -77,8 +82,9 @@ export function NewTask(props: {
   function send(vars: TaskCreate) {
     create.mutate(vars, {
       onSuccess: (task) => {
-        if (chosen.length === 0) props.onDone()
-        else void upload(task.id, chosen.map(({ file }) => file))
+        const files = listed.current.map(({ file }) => file)
+        if (files.length === 0) props.onDone()
+        else void upload(task.id, files)
       },
       onError: (error) => props.onRefusal(error, (more) => send({ ...vars, ...more })),
     })
@@ -218,9 +224,7 @@ export function NewTask(props: {
 function FileName({ file }: { file: File }) {
   return (
     <span className="new-task-file">
-      <span className="new-task-file-name" title={file.name}>
-        {file.name}
-      </span>{' '}
+      <span className="new-task-file-name">{file.name}</span>{' '}
       <span className="new-task-file-size">{sizeText(file.size)}</span>
     </span>
   )

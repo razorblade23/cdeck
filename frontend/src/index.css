@@ -564,12 +564,9 @@
   line-height: 1.35;
 }
 
+/* In full, as names that start alike are told apart by their ends. */
 .new-task-file-name {
-  display: -webkit-box;
-  overflow: hidden;
   overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
 }
 
 .new-task-file-size {
