@@ -777,7 +777,7 @@ def test_a_second_look_during_the_first_ones_push_does_nothing_and_merges_once(
 # --- a Retry of a Failed Merge step after the Task was merged elsewhere ---------------------------
 
 
-def test_retry_of_a_failed_merge_step_succeeds_from_the_record_once_the_task_was_merged_and_finished(
+def test_retry_of_a_failed_merge_step_succeeds_from_the_record_of_a_merged_and_finished_task(
     client: TestClient, scene: Scene, github: FakeGitHub, git: FakeGit
 ) -> None:
     git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
