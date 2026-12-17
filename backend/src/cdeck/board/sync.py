@@ -212,8 +212,8 @@ def sync_in_background(background: BackgroundSync, project_id: int) -> None:
             if project.archived:
                 return
             if project.github_repo is None:  # no Sync: only git can tell what was merged
-                _check_merges(session, background.git, project_id)
-                background.changed()
+                if merge_check.check_waiting(session, background.git, project_id):
+                    background.changed()
                 return
             sync_project(
                 session,

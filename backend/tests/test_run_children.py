@@ -25,7 +25,7 @@ from test_join_steps import settle
 from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import write_workflow
-from worktree_helpers import updated
+from worktree_helpers import run_once, updated
 
 from cdeck.workflows.models import Run
 
@@ -626,3 +626,29 @@ def test_finishing_the_task_of_a_failed_child_gives_it_up_and_the_parent_goes_on
         "blocker_cancelled",
     )
     assert done["state"] == "completed", done
+
+
+def test_the_parent_run_never_waits_for_an_unmerged_blocker_of_its_task(
+    client: TestClient,
+    project: dict,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    claude: Path,
+) -> None:
+    git.make_repository(tmp_path)
+    parent, _ = family(client, project, None)
+    blocker = make_task(client, project["id"], "earlier")
+    git.commit(run_once(client, session_host, blocker["id"]))
+    block(client, parent["id"], blocker["id"])
+    assert (
+        client.post(f"/api/tasks/{blocker['id']}/finish", json={}, headers=AGENT).status_code == 200
+    )
+    stand_in_claude.script(claude, sequence=[BUILT])
+
+    response = begin(client, parent["id"], plan_of(client, parent["id"]))
+
+    assert response.status_code == 201, response.text
+    run = get_run(client, response.json()["id"])
+    assert run["queued_for"] != "task_blocked" and run["held_by"] == []
+    assert run["steps"] != []

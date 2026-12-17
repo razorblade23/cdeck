@@ -19,6 +19,7 @@ from workflow_helpers import write_workflow
 from worktree_helpers import run_once, updated
 
 from cdeck.board.sync import BackgroundSync, sync_in_background
+from cdeck.git import GitError
 
 pytestmark = pytest.mark.parallel_sessions(repo=True)
 
@@ -322,6 +323,90 @@ def test_a_run_dispatched_over_a_merged_blocker_in_git_starts_at_once(
     task = make_task(client, project["id"], "after")
     assert block(client, task["id"], blocker["id"]).status_code == 200
 
-    run = dispatched(client, task["id"], "go")  # begun, git is asked, the next look starts it
+    run = dispatched(client, task["id"], "go")  # git is asked before it begins, so no look needed
 
-    assert looked(client, run["id"])["state"] == "at_gate"
+    assert run["state"] == "at_gate" and run["queued_for"] is None
+
+
+def test_commits_after_an_agents_finish_make_the_blocker_unmerged_again(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    blocker = with_commits(client, git, session_host, project, commits=False)
+    finish(client, blocker["id"], headers=AGENT)  # the check finds the branch merged: no commits
+    git.commit_on_branch(Path(project["working_dir"]), blocker["worktree_branch"])
+    task = make_task(client, project["id"], "after")
+    assert block(client, task["id"], blocker["id"]).status_code == 200
+
+    run = dispatched(client, task["id"], "go")
+
+    assert held(run) == [(blocker["id"], "unmerged")]
+    assert looked(client, run["id"])["queued_for"] == "task_blocked"
+
+
+def test_a_check_that_cannot_read_git_or_finds_the_branch_gone_keeps_the_answer(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    blocker = with_commits(client, git, session_host, project, commits=False)
+    finish(client, blocker["id"], headers=AGENT)  # found merged
+    task = make_task(client, project["id"], "after")
+    assert block(client, task["id"], blocker["id"]).status_code == 200
+
+    def unreadable(directory: str) -> dict[str, str]:
+        raise GitError("no git")
+
+    with monkeypatch.context() as unreadable_git:
+        unreadable_git.setattr(git, "refs", unreadable)
+        assert held(dispatched(client, task["id"], "go")) == []  # unreadable: still merged
+
+    git.delete_branch(Path(project["working_dir"]), blocker["worktree_branch"])
+    other = make_task(client, project["id"], "also")
+    assert block(client, other["id"], blocker["id"]).status_code == 200
+
+    assert held(dispatched(client, other["id"], "go")) == []  # gone: still merged
+
+
+def test_a_trigger_starts_at_once_when_the_blocker_is_merged_in_git_but_not_yet_checked(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    project: dict,
+    workflows: Path,
+) -> None:
+    write_workflow(
+        workflows,
+        "trig",
+        "version: 1\nname: trig\nprojects: [{project}]\ntrigger: {{label: needs-triage}}\n"
+        "steps:\n  - id: ask\n    type: gate\n    message: Go?\n    answers: [go, no]\n".format(
+            project=project["name"]
+        ),
+    )
+    blocker = with_commits(client, git, session_host, project)
+    finish(client, blocker["id"], headers=AGENT)
+    merge_in_git(git, project, blocker)
+    task = make_task(client, project["id"], "after")
+    assert block(client, task["id"], blocker["id"]).status_code == 200
+
+    response = client.post(f"/api/tasks/{task['id']}/labels", json={"name": "needs-triage"})
+    assert response.status_code in (200, 201), response.text
+
+    [run] = client.get(f"/api/tasks/{task['id']}/runs").json()
+    assert get_run(client, run["id"])["state"] == "at_gate"
+
+
+def test_the_interval_check_of_a_project_with_no_repo_tells_pages_only_when_it_found_something(
+    client: TestClient, project: dict
+) -> None:
+    updated(client, project["id"], github_repo=None)
+    calls: list[int] = []
+    app = client.app.state
+    background = BackgroundSync(
+        app.engine, app.github, app.session_host, app.git, lambda: calls.append(1)
+    )
+
+    sync_in_background(background, project["id"])
+
+    assert calls == []

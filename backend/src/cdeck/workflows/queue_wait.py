@@ -12,6 +12,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.board import blockers
 from cdeck.workflows.models import Run, Step
+from cdeck.workflows.run_children import WORKFLOW_ID as RUN_CHILDREN
 
 
 class HeldBy(BaseModel):
@@ -22,8 +23,15 @@ class HeldBy(BaseModel):
     state: Literal["open", "unmerged"]
 
 
+def may_wait(run: Run) -> bool:
+    """Whether the Run is of a kind that waits for its Task's blockers: a Queued Run that is no
+    Child Run and no Parent Run of Run children, which never waits.
+    """
+    return run.state == "queued" and run.parent_run_id is None and run.workflow_id != RUN_CHILDREN
+
+
 def is_candidate(run: Run, has_steps: bool) -> bool:
-    return run.state == "queued" and not has_steps and run.parent_run_id is None
+    return may_wait(run) and not has_steps
 
 
 def held_by(run: Run, has_steps: bool, loaded: blockers.Blockers) -> list[HeldBy]:
@@ -35,7 +43,7 @@ def held_by(run: Run, has_steps: bool, loaded: blockers.Blockers) -> list[HeldBy
 
 def waits_for_task(db: Session, run: Run) -> bool:
     """Whether the Run is held back by its Task's blockers and has reached no Step."""
-    if run.state != "queued" or run.parent_run_id is not None:
+    if not may_wait(run):
         return False
     if db.exec(select(Step.id).where(col(Step.run_id) == run.id)).first() is not None:
         return False
