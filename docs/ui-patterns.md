@@ -144,7 +144,7 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 **Behaviour:**
 
 - In the wide header **Focus view** is always the primary button, and the page you are on isn't marked, though its button has `aria-current`.
-- Dialogs don't close on Escape, apart from quick capture, the focus can leave them for the page behind, and it isn't given back to what opened them when they close.
+- Dialogs don't close on Escape, apart from quick capture and the Merge dialog, the focus can leave them for the page behind, and it isn't given back to what opened them when they close, again apart from the Merge dialog, which keeps Tab inside it and returns the focus to its button.
 - Some places say "Reading…" for loading.
 
 **Consistency:**

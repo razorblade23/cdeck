@@ -62,7 +62,7 @@ If GitHub can't be asked about the branch, that is said in its place. A push tha
 
 **Merge** is the main button of the dialog above, with **Open draft** beside it ([ADR-0042](adr/0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md)). It is for any Task with a Worktree branch, whether a Run or a Session worked on it, and is not offered, with no button and a reason where it would be, for a Project with no GitHub repo. An Agent may not press it (`agent_forbidden`).
 
-Looking at the dialog reads and writes nothing. It shows:
+Looking at the dialog reads and writes nothing: it says so while it reads, and if GitHub can't be asked it says that, with **Look again**. Its focus starts on **Cancel**, as a Merge can't be taken back, and Enter in a field sends nothing. It shows:
 
 - the state of the **checks** of the open Pull request's head: none, running, passed or failed (or that GitHub could not be asked);
 - the **warnings**: changes under `.github/`, uncommitted or untracked work in the Worktree, checks still running and a failed check. Each is shown and you can still Merge;
@@ -71,6 +71,8 @@ Looking at the dialog reads and writes nothing. It shows:
 Merge is **refused**, with the reason, when the branch conflicts with the default branch (resolve it in a Session, then merge), when the open Pull request does not merge into the default branch (merge that one on GitHub), and for each reason the action is disabled for above (an unfinished Run, a step still stopping, no new commits, the Worktree gone). A Pull request that is already open, draft or not, is merged as it is: its title and description are not asked for, GitHub keeps its own, and **Open draft** is not offered.
 
 Merge pushes the branch as it is, never forcing, opens the Pull request ready for review (or marks the draft as ready) and merges it by the method, telling GitHub which head commit it expects: the one the dialog was shown. If the branch moved since, or GitHub's copy differs, nothing is merged and the dialog says so. A refusal by GitHub (a required check, a rule, a stale head) is shown in GitHub's own words and the Task stays as it was. cdeck never deletes a branch and never uses administrator rights, auto-merge or a merge queue's bypass to pass a rule.
+
+If the branch moves while the dialog is open (as on the [Run page](workflows/using.md#the-run-page), which stays open while a Session works), nothing is merged: the dialog says so and reads again, keeping what you typed, and Merge is pressed again for what it now shows. If GitHub already merged the head, the dialog says so and its button is **Finish Task**, which only finishes the Task. What a merge that did not finish the Task said stays under the button after the dialog is closed.
 
 After a merge cdeck reads the merged Pull request back and finishes the Task as a [Sync does](board.md#done-when-the-pull-request-was-merged), its combined Child Tasks included, in the Project's Sync turn. It removes the Worktrees of Tasks that went to Done, as a Sync does, and has the Queue looked at, so that a Run that waited for the Task begins with no Sync. A Sync afterwards finds nothing left to do. Moving the Task to Done cancels its unfinished Run, which is why a Merge is refused while one is unfinished.
 

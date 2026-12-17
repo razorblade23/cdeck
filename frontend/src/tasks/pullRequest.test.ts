@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canOpenPullRequest, pullRequestOffer, pullRequestRequest } from './pullRequest.ts'
+import {
+  canMerge,
+  canOpenDraft,
+  canOpenPullRequest,
+  checksLine,
+  chosenMethod,
+  mergeButtonLabel,
+  mergeMode,
+  mergeOutcome,
+  mergeRefusal,
+  mergeRequest,
+  methodWords,
+  needsLookingAgain,
+  pullRequestButtonLabel,
+  pullRequestOffer,
+  pullRequestRequest,
+  splitFindings,
+} from './pullRequest.ts'
 
 const state = (changes: Record<string, unknown> = {}) => ({
   available: true,
@@ -17,27 +34,44 @@ test('nothing is offered before the state is known', () => {
 })
 
 test('nothing is offered for a Project without a GitHub repo', () => {
-  assert.deepEqual(pullRequestOffer(state({ available: false })), { kind: 'hidden' })
+  assert.deepEqual(pullRequestOffer(state({ available: false })), {
+    kind: 'hidden',
+  })
 })
 
-test('a Pull request GitHub shows is offered as a link, not as another to open', () => {
+test('a Pull request that is open is offered as a link and the button to merge it', () => {
   const offer = pullRequestOffer(state({ url: 'https://github.com/o/a/pull/1' }))
-  assert.deepEqual(offer, { kind: 'link', url: 'https://github.com/o/a/pull/1' })
+  assert.deepEqual(offer, {
+    kind: 'open',
+    url: 'https://github.com/o/a/pull/1',
+  })
+  assert.equal(pullRequestButtonLabel('https://github.com/o/a/pull/1'), 'Merge')
+  assert.equal(pullRequestButtonLabel(null), 'Open Pull request')
 })
 
 test('a Task that may not be given one gets the action disabled, with the reason', () => {
   const offer = pullRequestOffer(state({ disabled_reason: 'The Worktree of this Task is gone.' }))
-  assert.deepEqual(offer, { kind: 'disabled', reason: 'The Worktree of this Task is gone.' })
+  assert.deepEqual(offer, {
+    kind: 'disabled',
+    url: null,
+    reason: 'The Worktree of this Task is gone.',
+  })
 })
 
-test('a Parent Task whose Run is unfinished gets the action disabled', () => {
+test('an open Pull request keeps its link where the button is disabled', () => {
   const reason = 'This Task has an unfinished Run: wait for it to end.'
-  const offer = pullRequestOffer(state({ disabled_reason: reason, body: 'Closes #5\nCloses #7' }))
-  assert.deepEqual(offer, { kind: 'disabled', reason })
+  const offer = pullRequestOffer(
+    state({ url: 'https://github.com/o/a/pull/1', disabled_reason: reason }),
+  )
+  assert.deepEqual(offer, {
+    kind: 'disabled',
+    url: 'https://github.com/o/a/pull/1',
+    reason,
+  })
 })
 
 test('an eligible Task gets the action', () => {
-  assert.deepEqual(pullRequestOffer(state()), { kind: 'open' })
+  assert.deepEqual(pullRequestOffer(state()), { kind: 'open', url: null })
 })
 
 test('the dialog sends the title trimmed and the body as it is', () => {
@@ -50,4 +84,147 @@ test('the dialog sends the title trimmed and the body as it is', () => {
 test('the dialog does not confirm without a title', () => {
   assert.equal(canOpenPullRequest('   '), false)
   assert.equal(canOpenPullRequest('x'), true)
+})
+
+const assessment = (changes: Record<string, unknown> = {}) => ({
+  available: true,
+  title: 'A title',
+  body: 'Closes #1',
+  head: 'abc123',
+  pull_request_url: null,
+  pull_request_draft: null,
+  merged_url: null,
+  checks: null,
+  checks_unread: false,
+  methods: ['merge', 'squash', 'rebase'],
+  default_method: 'merge',
+  findings: [],
+  refusal: null,
+  ...changes,
+})
+
+const finding = (code: string, refuses: boolean) => ({
+  code,
+  message: `words of ${code}`,
+  refuses,
+})
+
+test('findings that refuse are told apart from warnings', () => {
+  const found = assessment({
+    findings: [
+      finding('conflict', true),
+      finding('github_changes', false),
+      finding('checks_failed', false),
+    ],
+  })
+  assert.deepEqual(splitFindings(found), {
+    refusals: ['words of conflict'],
+    warnings: ['words of github_changes', 'words of checks_failed'],
+  })
+})
+
+test('the checks are in words for each state, with and without a Pull request', () => {
+  const url = 'https://github.com/o/a/pull/1'
+  assert.match(checksLine(assessment()), /no Pull request/)
+  assert.match(checksLine(assessment({ pull_request_url: url, checks: 'none' })), /none/)
+  assert.match(checksLine(assessment({ pull_request_url: url, checks: 'running' })), /running/)
+  assert.match(checksLine(assessment({ pull_request_url: url, checks: 'passed' })), /passed/)
+  assert.match(checksLine(assessment({ pull_request_url: url, checks: 'failed' })), /failed/)
+  assert.match(
+    checksLine(assessment({ pull_request_url: url, checks_unread: true })),
+    /could not be asked/,
+  )
+})
+
+test('the dialog is for a new Pull request, an open one, a merged one, or refused', () => {
+  assert.equal(mergeMode(assessment()), 'merge-new')
+  assert.equal(mergeMode(assessment({ pull_request_url: 'u' })), 'merge-open')
+  assert.equal(mergeMode(assessment({ merged_url: 'u' })), 'finish')
+  assert.equal(mergeMode(assessment({ refusal: 'Conflicts.' })), 'refused')
+  assert.equal(mergeMode(assessment({ head: null })), 'refused')
+})
+
+test('an already merged Pull request is finished, never refused', () => {
+  const found = assessment({ merged_url: 'u', refusal: 'Conflicts.' })
+  assert.equal(mergeMode(found), 'finish')
+  assert.equal(mergeRefusal(found), null)
+  assert.equal(mergeButtonLabel('finish', false), 'Finish Task')
+  assert.equal(mergeButtonLabel('merge-new', true), 'Merging…')
+})
+
+test('the refusal is told, with its words', () => {
+  assert.equal(
+    mergeRefusal(assessment({ refusal: 'Resolve it in a Session.' })),
+    'Resolve it in a Session.',
+  )
+  assert.equal(mergeRefusal(assessment()), null)
+})
+
+test('Merge needs a title only where a Pull request is opened by it', () => {
+  assert.equal(canMerge(assessment(), '  '), false)
+  assert.equal(canMerge(assessment(), 'x'), true)
+  assert.equal(canMerge(assessment({ pull_request_url: 'u' }), ''), true)
+  assert.equal(canMerge(assessment({ refusal: 'no' }), 'x'), false)
+})
+
+test('a draft is opened only where no Pull request is open or merged and the branch is available', () => {
+  assert.equal(canOpenDraft(assessment(), 'x'), true)
+  assert.equal(canOpenDraft(assessment(), ' '), false)
+  assert.equal(canOpenDraft(assessment({ pull_request_url: 'u' }), 'x'), false)
+  assert.equal(canOpenDraft(assessment({ merged_url: 'u' }), 'x'), false)
+  const gone = assessment({ findings: [finding('unavailable', true)] })
+  assert.equal(canOpenDraft(gone, 'x'), false)
+  // A conflict refuses Merge, not a draft.
+  assert.equal(canOpenDraft(assessment({ findings: [finding('conflict', true)] }), 'x'), true)
+})
+
+test('the method is the one chosen if allowed, else the default', () => {
+  const found = assessment({
+    methods: ['squash', 'rebase'],
+    default_method: 'squash',
+  })
+  assert.equal(chosenMethod(found, null), 'squash')
+  assert.equal(chosenMethod(found, 'rebase'), 'rebase')
+  assert.equal(chosenMethod(found, 'merge'), 'squash')
+  assert.equal(methodWords('merge'), 'Merge commit')
+})
+
+test('a press sends the head the dialog was shown and the method', () => {
+  const sent = mergeRequest(assessment(), ' A title ', 'Body', 'squash')
+  assert.deepEqual(sent, {
+    title: 'A title',
+    body: 'Body',
+    method: 'squash',
+    expected_head: 'abc123',
+  })
+})
+
+test('a press on an open Pull request sends no title or body', () => {
+  const sent = mergeRequest(assessment({ pull_request_url: 'u' }), 'T', 'B', null)
+  assert.deepEqual(sent, {
+    title: '',
+    body: '',
+    method: 'merge',
+    expected_head: 'abc123',
+  })
+})
+
+test('what a refusal says is stale makes the dialog look again', () => {
+  assert.equal(needsLookingAgain('branch_moved'), true)
+  assert.equal(needsLookingAgain('conflict'), true)
+  assert.equal(needsLookingAgain('merge_refused'), false)
+  assert.equal(needsLookingAgain(undefined), false)
+})
+
+test('a merge that did not finish the Task says why', () => {
+  const base = { url: 'u', head: 'h', method: 'merge', merge_commit: null }
+  const done = mergeOutcome({ ...base, finished: true, note: null })
+  assert.equal(done.done, true)
+  const left = mergeOutcome({
+    ...base,
+    finished: false,
+    note: 'The next Sync will finish the Task.',
+  })
+  assert.equal(left.done, false)
+  assert.equal(left.lines.at(-1), 'The next Sync will finish the Task.')
 })

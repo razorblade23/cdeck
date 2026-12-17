@@ -3,27 +3,168 @@ import type { components } from '../api/schema'
 /** Where a Task's Pull request stands, as the backend reports it. */
 export type PullRequestState = components['schemas']['PullRequestRead']
 
-/** What a Task offers about its Pull request: nothing, its link, the action with why it can't be taken, or the action. */
+/** What the Merge dialog is shown: the findings, the checks, the methods and what to fill in. */
+export type MergeAssessment = components['schemas']['MergeAssessmentRead']
+
+/** What a press of Merge answers. */
+export type MergeResult = components['schemas']['MergeRead']
+
+/**
+ * What a Task offers about its Pull request: nothing, or the button that opens the dialog, which
+ * may be disabled with its reason, with the link of the open Pull request beside it where there is one.
+ */
 export type PullRequestOffer =
   | { kind: 'hidden' }
-  | { kind: 'link'; url: string }
-  | { kind: 'disabled'; reason: string }
-  | { kind: 'open' }
+  | { kind: 'open'; url: string | null }
+  | { kind: 'disabled'; url: string | null; reason: string }
 
 /** The offer for a Task's Pull request state; nothing until the state is known. */
 export function pullRequestOffer(state: PullRequestState | undefined): PullRequestOffer {
   if (!state || !state.available) return { kind: 'hidden' }
-  if (state.url) return { kind: 'link', url: state.url }
-  if (state.disabled_reason) return { kind: 'disabled', reason: state.disabled_reason }
-  return { kind: 'open' }
+  if (state.disabled_reason) {
+    return { kind: 'disabled', url: state.url, reason: state.disabled_reason }
+  }
+  return { kind: 'open', url: state.url }
 }
 
-/** What the dialog sends: the title without stray space around it, and the body as written. */
+/** The words on the button: a Pull request that is open is merged, otherwise one may be opened. */
+export function pullRequestButtonLabel(url: string | null): string {
+  return url ? 'Merge' : 'Open Pull request'
+}
+
+/** What the dialog sends to open a draft: the title without stray space around it, and the body as written. */
 export function pullRequestRequest(title: string, body: string): { title: string; body: string } {
   return { title: title.trim(), body }
 }
 
-/** Whether the dialog may confirm: a Pull request needs a title. */
+/** Whether the dialog may open a draft: a Pull request needs a title. */
 export function canOpenPullRequest(title: string): boolean {
   return title.trim() !== ''
+}
+
+/** The findings of an assessment, told apart: those that refuse a press, and the warnings. */
+export function splitFindings(assessment: MergeAssessment): {
+  refusals: string[]
+  warnings: string[]
+} {
+  return {
+    refusals: assessment.findings.filter((f) => f.refuses).map((f) => f.message),
+    warnings: assessment.findings.filter((f) => !f.refuses).map((f) => f.message),
+  }
+}
+
+/** The state of the checks, in words. */
+export function checksLine(assessment: MergeAssessment): string {
+  if (!assessment.pull_request_url) {
+    return 'Checks: none yet. There is no Pull request, so no checks have run.'
+  }
+  if (assessment.checks_unread) return 'Checks: GitHub could not be asked, so they are not known.'
+  switch (assessment.checks) {
+    case 'none':
+      return 'Checks: none. The Pull request has no checks.'
+    case 'running':
+      return 'Checks: still running.'
+    case 'passed':
+      return 'Checks: all passed.'
+    case 'failed':
+      return 'Checks: at least one failed.'
+    default:
+      return 'Checks: not known.'
+  }
+}
+
+/** What the dialog is for, as far as the assessment says. */
+export type MergeMode = 'refused' | 'finish' | 'merge-open' | 'merge-new'
+
+/**
+ * `finish`: GitHub merged this head already, so a press only finishes the Task. `merge-open`: the
+ * open Pull request is merged as it is. `merge-new`: one is opened ready, from the title and body.
+ */
+export function mergeMode(assessment: MergeAssessment): MergeMode {
+  if (assessment.merged_url) return 'finish'
+  if (assessment.refusal || !assessment.head) return 'refused'
+  return assessment.pull_request_url ? 'merge-open' : 'merge-new'
+}
+
+/** Why Merge is disabled, if it is. */
+export function mergeRefusal(assessment: MergeAssessment): string | null {
+  if (assessment.merged_url) return null
+  if (assessment.refusal) return assessment.refusal
+  if (!assessment.head) return 'The branch of this Task could not be read.'
+  return null
+}
+
+/** Whether a draft may be opened: no Pull request is open or merged, and nothing makes the branch unavailable. */
+export function canOpenDraft(assessment: MergeAssessment, title: string): boolean {
+  if (assessment.pull_request_url || assessment.merged_url) return false
+  if (assessment.findings.some((f) => f.code === 'unavailable')) return false
+  return canOpenPullRequest(title)
+}
+
+/** The merge method to use: the one chosen if the repository allows it, else its default. */
+export function chosenMethod(assessment: MergeAssessment, chosen: string | null): string {
+  if (chosen && assessment.methods.includes(chosen)) return chosen
+  return assessment.default_method
+}
+
+const METHOD_WORDS: Record<string, string> = {
+  merge: 'Merge commit',
+  squash: 'Squash and merge',
+  rebase: 'Rebase and merge',
+}
+
+/** A merge method in words. */
+export function methodWords(method: string): string {
+  return METHOD_WORDS[method] ?? method
+}
+
+/** Whether Merge may be pressed: the assessment allows it, and a new Pull request has a title. */
+export function canMerge(assessment: MergeAssessment, title: string): boolean {
+  const mode = mergeMode(assessment)
+  if (mode === 'refused') return false
+  if (mode === 'merge-new') return title.trim() !== ''
+  return true
+}
+
+/** What a press of Merge sends. Title and body only count where a Pull request is opened. */
+export function mergeRequest(
+  assessment: MergeAssessment,
+  title: string,
+  body: string,
+  chosen: string | null,
+): { title: string; body: string; method: string; expected_head: string } {
+  const opening = mergeMode(assessment) === 'merge-new'
+  return {
+    title: opening ? title.trim() : '',
+    body: opening ? body : '',
+    method: chosenMethod(assessment, chosen),
+    expected_head: assessment.head ?? '',
+  }
+}
+
+/** The reasons of a refusal after which what the dialog shows is out of date, so it is read again. */
+const STALE_AFTER = new Set(['branch_moved', 'conflict', 'wrong_base', 'unavailable'])
+
+/** Whether the refusal means the assessment shown is stale. */
+export function needsLookingAgain(reason: string | undefined): boolean {
+  return reason !== undefined && STALE_AFTER.has(reason)
+}
+
+/** What the dialog says once a Merge went through: the note, if the Task was not finished. */
+export function mergeOutcome(result: MergeResult): {
+  done: boolean
+  lines: string[]
+} {
+  const merged = 'The Pull request is merged.'
+  if (result.finished) return { done: true, lines: [merged, 'The Task is done.'] }
+  return {
+    done: false,
+    lines: [merged, result.note ?? 'The Task is not done yet. The next Sync will finish it.'],
+  }
+}
+
+/** The main button of the dialog, by what a press does and whether it is pending. */
+export function mergeButtonLabel(mode: MergeMode, pending: boolean): string {
+  if (mode === 'finish') return pending ? 'Finishing…' : 'Finish Task'
+  return pending ? 'Merging…' : 'Merge'
 }

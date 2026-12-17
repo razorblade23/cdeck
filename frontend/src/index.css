@@ -2081,6 +2081,19 @@ form.fits-phone,
   width: 100%;
 }
 
+/* The Merge dialog: what it asks is final, so its controls are big enough to tap the right one. */
+.merge-dialog.fits-phone :is(button, select, input:not([type='checkbox'])) {
+  min-height: 2.75rem;
+}
+
+.merge-dialog.fits-phone :is(button, select, input, textarea) {
+  font-size: 1rem;
+}
+
+.merge-dialog.fits-phone button {
+  min-width: 2.75rem;
+}
+
 /* The Columns of the phone layout: text and controls big enough to read and tap. */
 .phone-column :is(button, input, textarea, select) {
   font-size: 1rem;
