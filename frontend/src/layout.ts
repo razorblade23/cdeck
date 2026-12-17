@@ -13,9 +13,6 @@ const NARROW_MAX_WIDTH = ONE_PANE_MAX_WIDTH
 
 const narrowScreen = mediaQuery(`(max-width: ${NARROW_MAX_WIDTH}px)`)
 
-/** Calls `onChange` whenever the window changes between narrow and wide. */
-export const subscribeNarrowScreen = narrowScreen.subscribe
-
 export const isNarrowScreen = narrowScreen.matches
 
 /**
@@ -42,10 +39,17 @@ const overBoardScreen = mediaQuery(`(max-width: ${PANEL_OVER_BOARD_MAX_WIDTH}px)
 
 /**
  * Where the Task panel opens at this width: see `panelPlacementForWidth`. It reads the same media
- * queries as `useNarrowScreen`, so the two agree.
+ * queries as `isNarrowScreen`, so the two agree.
  */
-export function usePanelPlacement(): PanelPlacement {
-  const narrow = useNarrowScreen()
-  const over = overBoardScreen.useMatches()
-  return narrow ? 'full' : over ? 'over' : 'beside'
+export function panelPlacement(): PanelPlacement {
+  return narrowScreen.matches() ? 'full' : overBoardScreen.matches() ? 'over' : 'page'
 }
+
+/** Calls `onChange` whenever `panelPlacement` changes. Returns how to stop. */
+export function subscribePanelPlacement(onChange: () => void) {
+  const stops = [narrowScreen.subscribe(onChange), overBoardScreen.subscribe(onChange)]
+  return () => stops.forEach((stop) => stop())
+}
+
+export const usePanelPlacement = (): PanelPlacement =>
+  useSyncExternalStore(subscribePanelPlacement, panelPlacement)

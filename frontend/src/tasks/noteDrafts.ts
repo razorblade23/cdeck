@@ -4,6 +4,10 @@ import type { HandoffNote } from './api'
 /** A Handoff note being edited: the text so far, and the note it was begun or last saved from. */
 export type NoteDraft = { text: string; from: HandoffNote | null }
 
+/** Whether the draft says something else than the note it was begun from. */
+export const isDraftChanged = (draft: NoteDraft) =>
+  draft.text.trim() !== (draft.from?.text ?? '').trim()
+
 /** The drafts of Handoff notes, by Task id. */
 export type NoteDrafts = {
   get: (taskId: number) => NoteDraft | undefined

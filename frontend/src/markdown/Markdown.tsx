@@ -7,7 +7,7 @@ import { TaskReference } from './TaskReference'
 
 /**
  * An in-page link scrolls to its target without navigating: a fragment navigation would push
- * history and fire popstate, which closes the Task panel on the phone layout. The target is looked
+ * history and fire popstate, which closes the Task panel wherever back does. The target is looked
  * up by id, then by name, in the clicked block only.
  */
 function scrollToFragment(event: MouseEvent<HTMLDivElement>) {

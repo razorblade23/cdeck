@@ -23,13 +23,13 @@ test('with no evidence there is nothing to fold or tab, but the third pane stays
   assert.equal(evidencePlacement(3, false), 'pane')
 })
 
-test('the Task panel fills the window up to 600 px, lies over the board to 900, then sits beside', () => {
+test('the Task panel fills the window up to 600 px, lies over the board to 900, then takes its place', () => {
   assert.equal(panelPlacementForWidth(320), 'full')
   assert.equal(panelPlacementForWidth(600), 'full')
   assert.equal(panelPlacementForWidth(601), 'over')
   assert.equal(panelPlacementForWidth(900), 'over')
-  assert.equal(panelPlacementForWidth(901), 'beside')
-  assert.equal(panelPlacementForWidth(1200), 'beside')
+  assert.equal(panelPlacementForWidth(901), 'page')
+  assert.equal(panelPlacementForWidth(1200), 'page')
 })
 
 test('a point is over a rect on its edges and inside, not outside', () => {

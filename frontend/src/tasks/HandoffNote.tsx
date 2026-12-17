@@ -6,7 +6,7 @@ import { flattenMarkdown } from '../markdown/markdown'
 import { useProjectRepo } from '../projects/api'
 import { useSetHandoffNote, type HandoffNote, type Task } from './api'
 import { Elapsed } from './Elapsed'
-import type { NoteDrafts } from './noteDrafts'
+import { isDraftChanged, type NoteDrafts } from './noteDrafts'
 
 // The server refuses a longer note.
 const MAX_LENGTH = 500
@@ -62,7 +62,7 @@ export function HandoffNoteSection({
     event.preventDefault()
     if (!draft) return
     // Saving what was not changed would only replace a note that has arrived meanwhile.
-    if (draft.text.trim() === (draft.from?.text ?? '').trim()) drafts.set(task.id, undefined)
+    if (!isDraftChanged(draft)) drafts.set(task.id, undefined)
     else save.mutate(draft.text)
   }
 

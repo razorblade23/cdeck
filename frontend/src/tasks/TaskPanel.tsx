@@ -1,11 +1,20 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { flushSync } from 'react-dom'
 import { useAgentName } from '../agents/api'
 import { IconButton } from '../IconButton'
 import { Icon } from '../icons'
 import { LAYERS } from '../layers'
 import { Markdown } from '../markdown/Markdown'
-import { usePanelPlacement } from '../layout'
+import { usePanelPlacement, usePanes } from '../layout'
+import type { PanelPlacement } from '../panes'
 import { useProjectColourStyle, useProjects } from '../projects/api'
 import {
   unfinishedWorkRefusal,
@@ -34,23 +43,22 @@ import { PullRequestSection } from './PullRequestSection'
 import { StateMarkers } from './StateMarkers'
 import { TaskPath } from './TaskPath'
 import { SessionControls, type Opening } from './SessionControls'
+import { useReportUnsaved, type UnsavedText } from './unsavedText'
 
 type Props = {
   task: Task
   onClose: () => void
+  /** The Task has been deleted here, with whatever was typed in it. */
+  onDeleted: () => void
   opening: Opening
   moving: Moving
   noteDrafts: NoteDrafts
+  /** Told while its title and body or a Note has text that is not saved. */
+  reportUnsaved: UnsavedText['report']
   /** Open another Task, such as a parent or a Child Task, in the panel. */
   onOpenTask: (taskId: number) => void
-  /** Messages of the board that the panel would hide when it fills the window. */
+  /** Messages of the board about this Task, or that the panel hides, under its actions. */
   alerts?: ReactNode
-}
-
-const BESIDE_BOARD: CSSProperties = {
-  width: '22rem',
-  flexShrink: 0,
-  overflowWrap: 'anywhere',
 }
 
 const OVER_BOARD: CSSProperties = {
@@ -77,27 +85,73 @@ const FULL_SCREEN: CSSProperties = {
   overflowWrap: 'anywhere',
 }
 
+/** In the page, in place of the board: the page scrolls, and index.css lays it out. */
+const IN_PAGE: CSSProperties = { overflowWrap: 'anywhere' }
+
+const PLACEMENT_STYLES: Record<PanelPlacement, CSSProperties> = {
+  full: FULL_SCREEN,
+  over: OVER_BOARD,
+  page: IN_PAGE,
+}
+
+/** The parts of the panel under its top row, in the order of one column. */
+type Part =
+  | 'head'
+  | 'actions'
+  | 'body'
+  | 'children'
+  | 'rows'
+  | 'handoff'
+  | 'timeline'
+  | 'publish'
+  | 'link'
+  | 'delete'
+
+const ONE_COLUMN: Part[] = [
+  'head',
+  'actions',
+  'body',
+  'children',
+  'rows',
+  'handoff',
+  'timeline',
+  'publish',
+  'link',
+  'delete',
+]
+/** The parts of the side column, the actions and the rows, come before those of the wide one. */
+const TWO_COLUMNS: Part[] = [
+  'head',
+  'actions',
+  'rows',
+  ...ONE_COLUMN.filter((part) => !['head', 'actions', 'rows'].includes(part)),
+]
+
 /**
- * All there is to one Task. Its header, on a tint of the Project's colour: the path to the Task and
- * Close, its title, its state markers, and Start or Resume with Move. Then its body, shortened, and
+ * All there is to one Task. The path to the Task and Close, its title and its state markers, on a
+ * tint of the Project's colour, and Start or Resume with Move. Then its body, shortened, and
  * its Child Tasks; its parent, blockers, Labels and Worktree as rows that fold; its Handoff note and
  * the timeline of its Notes and its Issue's Comments; and Delete at the end.
  *
  * A Local Task's title and body are edited in one form, opened with Edit. A Linked Task's come from
  * its Issue, so they are read-only. In the phone layout the panel fills the window and scrolls.
- * From 601 to 900 px it lies over the board's right edge. In both, the path and Close stay at the
- * top. What is folded is not remembered from one opening to the next.
+ * From 601 to 900 px it lies over the board's right edge. Above that it is a page in place of the
+ * board, with the actions and the folded rows in a column of their own from 1200 px. The path and
+ * Close always stay at the top. What is folded is not remembered from one opening to the next.
  */
 export function TaskPanel({
   task,
   onClose,
+  onDeleted,
   opening,
   moving,
   noteDrafts,
+  reportUnsaved,
   onOpenTask,
   alerts,
 }: Props) {
   const placement = usePanelPlacement()
+  const twoColumns = usePanes() === 3
   const remove = useDeleteTask(task.id)
   const [editing, setEditing] = useState(false)
   const titleRow = useRef<HTMLDivElement>(null)
@@ -108,7 +162,7 @@ export function TaskPanel({
   const project = useProjects().data?.find((p) => p.id === task.project_id)
   const projectColour = useProjectColourStyle(task.project_id)
   const canLink = !linked && Boolean(project?.github_repo)
-  const { panel, top } = useScrollPadding(placement !== 'beside')
+  const { panel, top } = useScrollPadding(placement === 'page')
 
   function closeEditor() {
     flushSync(() => setEditing(false))
@@ -136,7 +190,7 @@ export function TaskPanel({
     remove.mutate(
       { stopSession, discardUnfinished, children },
       {
-        onSuccess: onClose,
+        onSuccess: onDeleted,
         onError: (error) =>
           confirmDiscard(error, task, 'Delete the Task', {
             // The stop stays confirmed, though the Session may have been stopped by now.
@@ -149,27 +203,15 @@ export function TaskPanel({
 
   const deleteError = otherError(remove.error)
 
-  return (
-    <aside
-      ref={panel}
-      aria-label="Task details"
-      className={placement === 'full' ? 'task-panel fits-phone' : 'task-panel'}
-      data-placement={placement}
-      style={{
-        ...projectColour,
-        ...(placement === 'full' ? FULL_SCREEN : placement === 'over' ? OVER_BOARD : BESIDE_BOARD),
-      }}
-    >
-      <div ref={top} className="panel-top">
-        <TaskPath task={task} onOpen={onOpenTask} />
-        <IconButton icon="close" label="Close" onClick={onClose} />
-      </div>
+  const parts: Record<Part, ReactNode> = {
+    head: (
       <div className="task-panel-head">
         {editing ? (
-          <TaskTextForm task={task} onDone={closeEditor} />
+          <TaskTextForm task={task} onDone={closeEditor} reportUnsaved={reportUnsaved} />
         ) : (
           <div ref={titleRow} className="panel-title-row">
-            <h2>{task.title}</h2>
+            {/* Takes the focus when the Task opens in place of the board. */}
+            <h2 tabIndex={-1}>{task.title}</h2>
             {!linked && (
               <IconButton
                 icon="pencil"
@@ -192,6 +234,10 @@ export function TaskPanel({
         <StateMarkers task={task} hideProgress />
         <IssueStillOpen task={task} />
         <ClaimSection task={task} />
+      </div>
+    ),
+    actions: (
+      <div className="task-panel-actions">
         <SessionControls
           task={task}
           opening={opening}
@@ -200,51 +246,81 @@ export function TaskPanel({
         />
         {alerts}
       </div>
-      <div className="task-panel-rest">
-        {!editing && (
-          <section aria-label="Body">
-            {task.body ? (
-              <ClampedBody>
-                <Markdown
-                  text={task.body}
-                  baseUrl={task.issue_url ?? undefined}
-                  repo={project?.github_repo ?? undefined}
-                />
-              </ClampedBody>
-            ) : (
-              <p className="panel-empty">This Task has no body.</p>
-            )}
-          </section>
+    ),
+    body: !editing && (
+      <section aria-label="Body">
+        {task.body ? (
+          <ClampedBody>
+            <Markdown
+              text={task.body}
+              baseUrl={task.issue_url ?? undefined}
+              repo={project?.github_repo ?? undefined}
+            />
+          </ClampedBody>
+        ) : (
+          <p className="panel-empty">This Task has no body.</p>
         )}
-        <ChildTasksSection task={task} onOpen={onOpenTask} />
-        <div className="fold-rows">
-          <ParentTaskRow task={task} />
-          <BlockersSection task={task} onOpen={onOpenTask} />
-          <LabelsSection task={task} />
-          {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
-        </div>
-        <HandoffNoteSection task={task} drafts={noteDrafts} headingIcon="note" />
-        <Timeline
-          taskId={task.id}
-          issueNumber={task.issue_number}
-          issueUrl={task.issue_url}
-          repo={project?.github_repo ?? undefined}
-          headingIcon="comments"
-        />
-        {canLink && <PublishAsIssue taskId={task.id} />}
-        {canLink && <LinkToIssue taskId={task.id} />}
-        <div className="panel-delete">
-          {deleteError && <p role="alert">{deleteError}</p>}
-          <button
-            type="button"
-            data-variant="danger"
-            onClick={confirmDelete}
-            disabled={remove.isPending}
-          >
-            <Icon name="trash" />
-            Delete
-          </button>
-        </div>
+      </section>
+    ),
+    children: <ChildTasksSection task={task} onOpen={onOpenTask} />,
+    rows: (
+      <div className="fold-rows">
+        <ParentTaskRow task={task} />
+        <BlockersSection task={task} onOpen={onOpenTask} />
+        <LabelsSection task={task} />
+        {task.worktree_path && <WorktreeSection task={task} path={task.worktree_path} />}
+      </div>
+    ),
+    handoff: <HandoffNoteSection task={task} drafts={noteDrafts} headingIcon="note" />,
+    timeline: (
+      <Timeline
+        taskId={task.id}
+        issueNumber={task.issue_number}
+        issueUrl={task.issue_url}
+        repo={project?.github_repo ?? undefined}
+        headingIcon="comments"
+        reportUnsaved={reportUnsaved}
+      />
+    ),
+    publish: canLink && <PublishAsIssue taskId={task.id} />,
+    link: canLink && <LinkToIssue taskId={task.id} />,
+    delete: (
+      <div className="panel-delete">
+        {deleteError && <p role="alert">{deleteError}</p>}
+        <button
+          type="button"
+          data-variant="danger"
+          onClick={confirmDelete}
+          disabled={remove.isPending}
+        >
+          <Icon name="trash" />
+          Delete
+        </button>
+      </div>
+    ),
+  }
+
+  return (
+    <aside
+      ref={panel}
+      aria-label="Task details"
+      className={placement === 'full' ? 'task-panel fits-phone' : 'task-panel'}
+      data-placement={placement}
+      data-columns={twoColumns ? 2 : 1}
+      style={{
+        ...projectColour,
+        ...PLACEMENT_STYLES[placement],
+      }}
+    >
+      <div ref={top} className="panel-top">
+        <TaskPath task={task} onOpen={onOpenTask} />
+        <IconButton icon="close" label="Close" onClick={onClose} />
+      </div>
+      <div className="task-panel-parts">
+        {/* Keyed, so that each keeps its state when the window's width changes their order. */}
+        {(twoColumns ? TWO_COLUMNS : ONE_COLUMN).map((part) => (
+          <Fragment key={part}>{parts[part]}</Fragment>
+        ))}
       </div>
       {askingChildren !== null && (
         <DeleteParentDialog
@@ -264,15 +340,15 @@ export function TaskPanel({
 
 /**
  * Keeps what is scrolled into view in the panel out from under its top row, which is stuck there
- * while `stuck` and as tall as the path in it needs.
+ * and as tall as the path in it needs. The panel scrolls, or with `inPage` the page does.
  */
-function useScrollPadding(stuck: boolean) {
+function useScrollPadding(inPage: boolean) {
   const panel = useRef<HTMLElement>(null)
   const top = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const scroller = panel.current
+    const scroller = inPage ? document.documentElement : panel.current
     const row = top.current
-    if (!stuck || !scroller || !row) return
+    if (!scroller || !row) return
     const observer = new ResizeObserver(() => {
       scroller.style.scrollPaddingTop = `${row.offsetHeight + 8}px`
     })
@@ -281,7 +357,7 @@ function useScrollPadding(stuck: boolean) {
       observer.disconnect()
       scroller.style.scrollPaddingTop = ''
     }
-  }, [stuck])
+  }, [inPage])
   return { panel, top }
 }
 
@@ -290,10 +366,19 @@ function useScrollPadding(stuck: boolean) {
  * only what is changed in it is saved, so that a newer title or body is not overwritten. While it
  * is being saved nothing can be typed, as that would be lost when the form closes.
  */
-function TaskTextForm({ task, onDone }: { task: Task; onDone: () => void }) {
+function TaskTextForm({
+  task,
+  onDone,
+  reportUnsaved,
+}: {
+  task: Task
+  onDone: () => void
+  reportUnsaved: UnsavedText['report']
+}) {
   const update = useUpdateTask(task.id)
   const [from] = useState<TaskText>({ title: task.title, body: task.body ?? '' })
   const [draft, setDraft] = useState(from)
+  useReportUnsaved(changedText(from, draft) !== null, reportUnsaved)
 
   function save(event: FormEvent) {
     event.preventDefault()
@@ -443,7 +528,7 @@ function LinkToIssue({ taskId }: { taskId: number }) {
   }
 
   return (
-    <form onSubmit={submit} style={{ display: 'grid', gap: '0.5rem' }}>
+    <form onSubmit={submit} className="link-issue" style={{ display: 'grid', gap: '0.5rem' }}>
       <label>
         Issue number
         <input

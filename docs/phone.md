@@ -66,15 +66,15 @@ The dialogs, which ask for a [Starter skill](sessions.md#starter-skills-at-start
 A wider window shows the panel by its width:
 
 - **601 to 900 px:** the panel lies over the board, fixed to the window's right edge at its usual width (22rem), as tall as the window, and scrolls by itself, with the path and **Close** staying at its top. The Columns keep the widths they have with the panel closed, and there is no backdrop: what the panel leaves uncovered still works, including opening another Card's panel. What it covers, part of the header included, is reached by closing the panel. A Card released over the panel stays where it was. Why a move or a Start was refused, and that Sessions are unavailable, show inside the panel, as in the phone layout. Dialogs, header menus, the Sessions list, quick capture and tooltips show above it.
-- **901 px and wider:** the panel sits beside the board's Columns.
+- **901 px and wider:** the Task takes the Board's place, as a page: see [In a wide window](board.md#in-a-wide-window).
 
-Resizing across 600 or 900 px keeps the panel open with its unsaved drafts. The Card of the Task it shows has a violet border.
+Resizing across 600 or 900 px keeps the panel open with its unsaved drafts. Where the panel lies over the board, the Card of the Task it shows has a violet border.
 
 ## Back button
 
 In the [phone layout](#phone-layout), Android's back button (or the browser's) closes the open Task panel or dialog instead of leaving the page. With a dialog over the panel, the first back closes the dialog and the next the panel. Closing a dialog this way is the same as its **Cancel**. With the on-screen keyboard open, Android's first back only closes the keyboard. Back does not close the **Menu**, the Sessions list, [Select text](terminal.md#select-text) or the browser's own confirmation questions.
 
-In a wider window, a phone held sideways included, back moves between pages as before: close the panel and dialogs with their buttons.
+Above 900 px, where an open Task takes the Board's place, back closes it, after any dialog or quick capture over it: see [In a wide window](board.md#in-a-wide-window). Otherwise in a wider window, a phone held sideways included, back moves between pages: close the panel and dialogs with their buttons.
 
 ## Quick capture
 
