@@ -31,3 +31,9 @@ A test that waits for something another thread or process does waits for the eve
 Each app a test makes is freed with it (`tests/test_apps_do_not_leak.py`). The `client` fixture starts from a copy of a migrated database rather than from the migrations, and keeps it in a file: in memory, all threads share one connection and can undo each other's changes.
 
 The code for all this is `backend/tests/heavy_tests.py`.
+
+## CI
+
+GitHub Actions runs little, as the repository is private and its minutes are limited. A Pull request gets one job: the backend's lint and format check, and the frontend's lint, tests and build. It does not run the backend's tests, so **a green Pull request doesn't mean they pass**: run the full suite locally before opening it. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/`, and a newer push ends the run of the one before.
+
+The backend's tests can be started by hand: **Actions → CI → Run workflow**, or `gh workflow run ci.yml --ref BRANCH -f tests=fast` (or `full`).
