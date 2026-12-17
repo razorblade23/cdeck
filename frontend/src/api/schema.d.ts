@@ -2975,6 +2975,8 @@ export interface components {
             merge_method: string;
             /** Merge Without You */
             merge_without_you: boolean;
+            /** Wait For Checks */
+            wait_for_checks: boolean;
             /** Colour */
             colour: string | null;
             track_workflows: components["schemas"]["TrackWorkflows"];
@@ -3037,6 +3039,8 @@ export interface components {
             merge_method?: string | null;
             /** Merge Without You */
             merge_without_you?: boolean | null;
+            /** Wait For Checks */
+            wait_for_checks?: boolean | null;
             /** Colour */
             colour?: string | null;
             track_workflows?: components["schemas"]["TrackWorkflows"] | null;
@@ -3447,6 +3451,10 @@ export interface components {
             accepted: boolean;
             /** Skip Reason */
             skip_reason: string | null;
+            /** Checks Wait Started At */
+            checks_wait_started_at: string | null;
+            /** Checks Seen */
+            checks_seen: boolean;
             /**
              * Started At
              * Format: date-time

@@ -23,6 +23,8 @@ export type ProjectFormValues = {
   merge_method?: string
   /** Only when editing, and only if it was changed: Let Runs merge without you. */
   merge_without_you?: boolean
+  /** Only when editing, and only if it was changed: Wait for checks. */
+  wait_for_checks?: boolean
 }
 
 type Picks = Project['track_workflows']
@@ -58,6 +60,7 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [parallelSessions, setParallelSessions] = useState(project?.parallel_sessions ?? false)
   const [mergeMethod, setMergeMethod] = useState(project?.merge_method ?? 'merge')
   const [mergeWithoutYou, setMergeWithoutYou] = useState(project?.merge_without_you ?? false)
+  const [waitForChecks, setWaitForChecks] = useState(project?.wait_for_checks ?? true)
   const [picks, setPicks] = useState<Picks>(
     project?.track_workflows ?? { triage: null, trivial: null, small: null, large: null },
   )
@@ -82,6 +85,8 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
       merge_method: project && mergeMethod !== project.merge_method ? mergeMethod : undefined,
       merge_without_you:
         project && mergeWithoutYou !== project.merge_without_you ? mergeWithoutYou : undefined,
+      wait_for_checks:
+        project && waitForChecks !== project.wait_for_checks ? waitForChecks : undefined,
       track_workflows: project ? changedPicks(project.track_workflows, picks) : undefined,
     })
   }
@@ -145,6 +150,8 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
           onMethodChange={setMergeMethod}
           mergeWithoutYou={mergeWithoutYou}
           onMergeWithoutYouChange={setMergeWithoutYou}
+          waitForChecks={waitForChecks}
+          onWaitForChecksChange={setWaitForChecks}
         />
       )}
       {error && (
@@ -221,6 +228,8 @@ function MergingPanel(props: {
   onMethodChange: (method: string) => void
   mergeWithoutYou: boolean
   onMergeWithoutYouChange: (on: boolean) => void
+  waitForChecks: boolean
+  onWaitForChecksChange: (on: boolean) => void
 }) {
   const hasRepo = props.project.github_repo !== null
   return (
@@ -234,6 +243,11 @@ function MergingPanel(props: {
         on={props.mergeWithoutYou}
         onChange={props.onMergeWithoutYouChange}
         disabled={!hasRepo && !props.mergeWithoutYou}
+      />
+      <WaitForChecksSwitch
+        on={props.waitForChecks}
+        onChange={props.onWaitForChecksChange}
+        disabled={!hasRepo}
       />
       {hasRepo ? (
         <MergeMethodField {...props} />
@@ -270,6 +284,37 @@ function MergeWithoutYouSwitch(props: {
         role="switch"
         className="switch"
         aria-label="Let Runs merge without you"
+        checked={props.on}
+        disabled={props.disabled}
+        onChange={(e) => props.onChange(e.target.checked)}
+      />
+    </label>
+  )
+}
+
+/**
+ * Wait for checks: whether a Merge step waits for the checks of the commit it merges. On by default.
+ * Off, it reads no checks and GitHub alone may refuse the merge.
+ */
+function WaitForChecksSwitch(props: {
+  on: boolean
+  onChange: (on: boolean) => void
+  disabled: boolean
+}) {
+  return (
+    <label className="setting-row">
+      <span className="setting-text">
+        <span className="setting-label">Wait for checks</span>
+        <span className="setting-description">
+          A Merge step waits for the checks of the commit it merges, up to 60 minutes. Off, it does
+          not look at checks: it merges, and GitHub may still refuse, for a required check.
+        </span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        className="switch"
+        aria-label="Wait for checks"
         checked={props.on}
         disabled={props.disabled}
         onChange={(e) => props.onChange(e.target.checked)}

@@ -843,7 +843,12 @@ type LinkSource = {
 /** What the Run page says of a Combine step that Completed: the branch and what it holds. */
 export type CombineView = { branch: string; combined: string[]; leftOut: string[] }
 
-type CombineSource = { type: string; output?: { [key: string]: unknown } | null }
+type CombineSource = {
+  type: string
+  state?: string
+  output?: { [key: string]: unknown } | null
+  checks_wait_started_at?: string | null
+}
 
 type CombineEntry = { issue_number?: number | null; task_id?: number | null; title?: string }
 
@@ -884,10 +889,24 @@ const METHOD_NAMES: Record<string, string> = {
  */
 export function mergeView(step: CombineSource): MergeView | null {
   const output = step.output
-  if (step.type !== 'merge' || !output || typeof output.pull_request !== 'string') return null
+  // A step that is still running holds the Pull request it waits to merge: that is not a merge.
+  if (step.type !== 'merge' || step.state === 'running') return null
+  if (!output || typeof output.pull_request !== 'string') return null
   const commit = typeof output.merge_commit === 'string' ? output.merge_commit.slice(0, 7) : ''
   const method = typeof output.method === 'string' ? output.method : ''
   return { pullRequest: output.pull_request, commit, method: METHOD_NAMES[method] ?? method }
+}
+
+/**
+ * What the Run page says of a Merge step that waits for the checks of the commit it will merge:
+ * that it waits and since when, or null for any other step and for one that does not wait.
+ */
+export function checksWaitLine(
+  step: CombineSource,
+  formatTime: (utc: string) => string = localTime,
+): string | null {
+  if (step.type !== 'merge' || step.state !== 'running' || !step.checks_wait_started_at) return null
+  return `waiting for checks since ${formatTime(step.checks_wait_started_at)}`
 }
 
 /** The number of a Pull request from its URL (`.../pull/12`), or the URL itself if it has none. */
