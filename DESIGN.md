@@ -284,7 +284,7 @@ Solid and quiet: controls sit still until used, and answer at once. Base styles 
 ### Cards and items
 
 - **Card:** a raised item with the Project's 4px stripe on the left. Title, then the Run's line, then one row of icons, then Labels. Its border turns violet while its panel is open.
-- **Desk item:** the whole item is one button. Title, then a line of Project, state and details parted by dots, then perhaps a status line with an icon.
+- **Desk item:** the whole item is one button. Title, then a line of Project, state and details parted by dots, then perhaps a status line with an icon. Under a Parent Run's, a muted line with a chevron, and no raised box, counts its Child Runs by state and shows or hides them.
 - **Row list:** settings framed as one raised list with a line between rows.
 
 ### Inputs

@@ -54,7 +54,10 @@ export function useDeskKeys(onAction: (action: DeskKeyAction) => void, enabled =
   useEffect(() => {
     if (!enabled) return
     const onKey = (e: KeyboardEvent) => {
-      const action = deskKeyAction({ ...e, target: targetKind(e.target) }, panes)
+      // Named one by one: an event's properties are getters, which a spread leaves out.
+      const { key, ctrlKey, metaKey, altKey, shiftKey } = e
+      const press = { key, ctrlKey, metaKey, altKey, shiftKey, target: targetKind(e.target) }
+      const action = deskKeyAction(press, panes)
       if (!action) return
       e.preventDefault()
       latest.current(action)

@@ -1,19 +1,22 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { Icon, type IconName } from '../icons'
 import { useDeskKeys } from '../shortcuts'
 import { moveSelection } from './deskKeys'
 import { openRun, openTerminal, useRunPageId } from '../navigation'
 import { useProjectColourStyle, type Project } from '../projects/api'
 import { useDesk } from './api'
+import { toggleChildren, useOpenChildren } from './openChildren'
 import {
   deskRows,
   filterDesk,
   inProgressRows,
   opensRun,
   selectableRows,
+  selectionAfterCollapse,
   toReviewRows,
   type ActivityKind,
   type ChildRow,
+  type ChildrenToggle,
   type DeskRow,
 } from './deskView'
 
@@ -36,8 +39,13 @@ export function Desk({ projects }: { projects: Project[] }) {
   const sections = shown
     ? [deskRows(shown.needs_you), inProgressRows(shown.in_progress), toReviewRows(shown.to_review)]
     : []
-  const keyed = selectableRows(sections)
+  const expanded = useOpenChildren()
+  const keyed = selectableRows(sections, expanded)
   const [selected, setSelected] = useState<string | null>(null)
+  const toggle = (runId: number) => {
+    if (expanded.has(runId)) setSelected(selectionAfterCollapse(sections, selected, runId))
+    toggleChildren(runId)
+  }
   useDeskKeys((action) => {
     if (action.type === 'move') {
       const key = moveSelection(keyed.map((row) => row.key), selected, action.delta)
@@ -46,10 +54,12 @@ export function Desk({ projects }: { projects: Project[] }) {
     }
     if (action.type === 'open') {
       const row = keyed.find((candidate) => candidate.key === selected)
-      if (row) open(row.opens)
+      if (!row) return
+      if ('opens' in row) open(row.opens)
+      else toggle(row.togglesChildrenOf)
     }
   })
-  const list = { openId, selected }
+  const list = { openId, selected, expanded, onToggle: toggle }
 
   return (
     <div className="desk">
@@ -93,6 +103,8 @@ function DeskSection({
   urgent = false,
   openId,
   selected,
+  expanded,
+  onToggle,
   children,
 }: {
   title: string
@@ -103,6 +115,9 @@ function DeskSection({
   urgent?: boolean
   openId: number | null
   selected: string | null
+  /** The Parent Runs whose Child Runs are shown. */
+  expanded: ReadonlySet<number>
+  onToggle: (runId: number) => void
   children?: ReactNode
 }) {
   return (
@@ -120,44 +135,129 @@ function DeskSection({
       {rows && rows.length > 0 && (
         <ul className="desk-rows">
           {rows.map((row) => (
-            <li key={row.key}>
-              <RowButton row={row} openId={openId} selected={selected}>
-                <span className="desk-row-title">{row.taskTitle}</span>
-                <RowMeta
-                  lead={
-                    <DeskProject projectId={row.projectId} name={row.projectName} />
-                  }
-                  row={row}
-                />
-                <WaitingLine waiting={row.waiting} />
-                {row.activity && (
-                  <span className="desk-status desk-activity" title={row.activity.age}>
-                    <Icon
-                      name={KIND_ICONS[row.activity.kind]}
-                      className={`desk-status-icon desk-activity-${row.activity.kind}`}
-                    />
-                    <span>{row.activity.line}</span>
-                  </span>
-                )}
-              </RowButton>
-              {row.children.length > 0 && (
-                <ul className="desk-rows desk-children" aria-label={`Child Runs of ${row.taskTitle}`}>
-                  {row.children.map((child) => (
-                    <li key={child.key}>
-                      <RowButton row={child} openId={openId} selected={selected}>
-                        <span className="desk-row-title">{child.taskTitle}</span>
-                        <RowMeta lead="Child Run" row={child} />
-                        <WaitingLine waiting={child.waiting} />
-                      </RowButton>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
+            <DeskItem key={row.key} row={row} {...{ openId, selected, expanded, onToggle }} />
           ))}
         </ul>
       )}
     </section>
+  )
+}
+
+/** An item of a section: its row, then, of a Parent Run, the toggle and the Child Runs it shows. */
+function DeskItem({
+  row,
+  openId,
+  selected,
+  expanded,
+  onToggle,
+}: {
+  row: DeskRow
+  openId: number | null
+  selected: string | null
+  expanded: ReadonlySet<number>
+  onToggle: (runId: number) => void
+}) {
+  const listId = useId()
+  const showsChildren = row.childrenToggle !== null && expanded.has(row.childrenToggle.runId)
+  return (
+    <li>
+      <RowButton row={row} openId={openId} selected={selected}>
+        <span className="desk-row-title">{row.taskTitle}</span>
+        <RowMeta
+          lead={
+            <DeskProject projectId={row.projectId} name={row.projectName} />
+          }
+          row={row}
+        />
+        <WaitingLine waiting={row.waiting} />
+        {row.activity && (
+          <span className="desk-status desk-activity" title={row.activity.age}>
+            <Icon
+              name={KIND_ICONS[row.activity.kind]}
+              className={`desk-status-icon desk-activity-${row.activity.kind}`}
+            />
+            <span>{row.activity.line}</span>
+          </span>
+        )}
+      </RowButton>
+      {row.childrenToggle && (
+        <ChildrenToggleButton
+          toggle={row.childrenToggle}
+          parentTitle={row.taskTitle}
+          expanded={showsChildren}
+          containsOpen={!showsChildren && row.children.some((child) => opensRun(child.opens, openId))}
+          selected={row.childrenToggle.key === selected}
+          listId={listId}
+          onToggle={onToggle}
+        />
+      )}
+      {showsChildren && (
+        <ul id={listId} className="desk-rows desk-children" aria-label={`Child Runs of ${row.taskTitle}`}>
+          {row.children.map((child) => (
+            <li key={child.key}>
+              <RowButton row={child} openId={openId} selected={selected}>
+                <span className="desk-row-title">{child.taskTitle}</span>
+                <RowMeta lead="Child Run" row={child} />
+                <WaitingLine waiting={child.waiting} />
+              </RowButton>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}
+
+/**
+ * Under a Parent Run's row: how many Child Runs it has and in which states, the same whether they
+ * are shown or not. Pressing it shows or hides them. While it hides the open Run it is marked as
+ * that Run's row would be.
+ */
+function ChildrenToggleButton({
+  toggle,
+  parentTitle,
+  expanded,
+  containsOpen,
+  selected,
+  listId,
+  onToggle,
+}: {
+  toggle: ChildrenToggle
+  parentTitle: string
+  expanded: boolean
+  containsOpen: boolean
+  selected: boolean
+  listId: string
+  onToggle: (runId: number) => void
+}) {
+  return (
+    <button
+      type="button"
+      className="desk-children-toggle"
+      aria-expanded={expanded}
+      aria-controls={expanded ? listId : undefined}
+      data-contains-open={containsOpen ? 'true' : undefined}
+      data-row-key={toggle.key}
+      data-selected={selected ? 'true' : undefined}
+      onClick={() => onToggle(toggle.runId)}
+    >
+      <Icon name="chevronRight" className="desk-children-chevron" />
+      <span className="desk-row-meta">
+        <span className="desk-meta-parts">
+          <span>{toggle.count}</span>
+          {toggle.states.map((state) => (
+            <span key={state.label}>
+              <span className="desk-state" data-tone={state.tone}>
+                {state.count} {state.label}
+              </span>
+            </span>
+          ))}
+        </span>
+        <span className="sr-only">
+          {` of ${parentTitle}${containsOpen ? ', contains the open Run' : ''}`}
+        </span>
+      </span>
+    </button>
   )
 }
 

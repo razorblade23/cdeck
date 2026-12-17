@@ -78,6 +78,19 @@ export type ChildRow = {
   waiting: string | null
 }
 
+/** The line under a Parent Run's row that says how its Child Runs are doing, and shows or hides them. */
+export type ChildrenToggle = {
+  key: string
+  /** The Parent Run, which is what is remembered as expanded: a row's key changes with its section. */
+  runId: number
+  /** "1 Child Run", "5 Child Runs". */
+  count: string
+  states: ChildStateCount[]
+}
+
+/** How many Child Runs are in one state. */
+export type ChildStateCount = { label: string; tone: RowTone; count: number }
+
 /** What a row of the Desk shows, and what choosing it opens. */
 export type DeskRow = {
   /** Unique across the whole Desk: a Run listed in two sections has a key in each. */
@@ -91,8 +104,10 @@ export type DeskRow = {
   /** The rest of the line: Track, current Step, Parent. Empty for a Session. */
   details: string[]
   opens: { to: 'run'; runId: number } | { to: 'terminal'; taskId: number }
-  /** The Child Runs of a Parent Run's row. */
+  /** The Child Runs of a Parent Run's row, shown while its toggle is expanded. */
   children: ChildRow[]
+  /** Of a Run with Child Runs; else null. */
+  childrenToggle: ChildrenToggle | null
   /**
    * Of an In progress Run: what its running Agent step, or else one of its Child Runs', is doing,
    * and the kind of work; else null.
@@ -142,6 +157,28 @@ function childRows(parentKey: string, children: ChildRunItem[]): ChildRow[] {
   }))
 }
 
+/** The order of the states in a toggle's line: what needs you comes first. */
+const TONE_ORDER: RowTone[] = ['failed', 'gate', 'active', 'quiet', 'done']
+
+/** How many Child Runs there are in all and in each state present, what needs you first. */
+export function childrenSummary(
+  children: Pick<ChildRow, 'stateLabel' | 'tone'>[],
+): Pick<ChildrenToggle, 'count' | 'states'> {
+  const states = new Map<string, ChildStateCount>()
+  for (const { stateLabel: label, tone } of children) {
+    const state = states.get(label)
+    if (state) state.count += 1
+    else states.set(label, { label, tone, count: 1 })
+  }
+  return {
+    count: `${children.length} Child ${children.length === 1 ? 'Run' : 'Runs'}`,
+    // Sorting is stable: states of one tone stay in the order they first appear.
+    states: [...states.values()].sort(
+      (a, b) => TONE_ORDER.indexOf(a.tone) - TONE_ORDER.indexOf(b.tone),
+    ),
+  }
+}
+
 function runDetails(item: {
   track: string | null
   step_key: string | null
@@ -166,6 +203,7 @@ function runRow(
   details: string[],
 ): DeskRow {
   const key = rowKey(section, item.run_id)
+  const children = childRows(key, item.children)
   return {
     key,
     taskTitle: item.task_title,
@@ -175,7 +213,11 @@ function runRow(
     tone: runTone(item.state),
     details: item.parent_title ? [`Under ${item.parent_title}`, ...details] : details,
     opens: { to: 'run', runId: item.run_id } as const,
-    children: childRows(key, item.children),
+    children,
+    childrenToggle:
+      children.length > 0
+        ? { key: `${key}/children`, runId: item.run_id, ...childrenSummary(children) }
+        : null,
     activity: null,
     waiting: null,
   }
@@ -194,6 +236,7 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
         details: item.parent_title ? [`Under ${item.parent_title}`] : [],
         opens: { to: 'terminal', taskId: item.task_id },
         children: [],
+        childrenToggle: null,
         activity: null,
         waiting: null,
       }
@@ -254,9 +297,44 @@ export function toReviewRows(items: ToReviewRun[]): DeskRow[] {
   })
 }
 
-/** What the selection moves through: every row in the order shown, a Child Run after its Parent. */
-export function selectableRows(sections: DeskRow[][]): { key: string; opens: DeskRow['opens'] }[] {
-  return sections.flatMap((rows) => rows.flatMap((row) => [row, ...row.children]))
+/** A stop of the selection: a row, which opens something, or the toggle of a Parent's Child Runs. */
+export type Selectable =
+  | { key: string; opens: DeskRow['opens'] }
+  | { key: string; togglesChildrenOf: number }
+
+/**
+ * What the selection moves through, in the order shown: each row, then its toggle, then its Child
+ * Runs while the Parent Run is one of the `expanded`.
+ */
+export function selectableRows(
+  sections: DeskRow[][],
+  expanded: ReadonlySet<number>,
+): Selectable[] {
+  return sections.flat().flatMap((row): Selectable[] => {
+    const toggle = row.childrenToggle
+    if (!toggle) return [row]
+    const stops = [row, { key: toggle.key, togglesChildrenOf: toggle.runId }]
+    return expanded.has(toggle.runId) ? [...stops, ...row.children] : stops
+  })
+}
+
+/**
+ * The selection once this Parent Run's Child Runs are hidden: its toggle if it was on one of them,
+ * or else as it was.
+ */
+export function selectionAfterCollapse(
+  sections: DeskRow[][],
+  selected: string | null,
+  runId: number,
+): string | null {
+  const row = sections
+    .flat()
+    .find(
+      (candidate) =>
+        candidate.childrenToggle?.runId === runId &&
+        candidate.children.some((child) => child.key === selected),
+    )
+  return row?.childrenToggle?.key ?? selected
 }
 
 /** Whether a row opens the Run with this id, as the one shown in the middle pane does. */
