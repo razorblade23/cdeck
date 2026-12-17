@@ -643,22 +643,6 @@ def test_a_label_on_a_task_in_done_is_dropped_with_a_note(
     assert note["reason"] == "task_done"
 
 
-def test_a_label_on_a_blocked_task_is_dropped_with_a_note(
-    client: TestClient, tmp_path: Path, workflows: Path
-) -> None:
-    project = make_project(client, tmp_path, "mine")
-    triggered(workflows, "triage")
-    blocker = local_task(client, project, "first")
-    task = local_task(client, project, "second")
-    response = client.post(f"/api/tasks/{task['id']}/blockers", json={"blocker_id": blocker["id"]})
-    assert response.status_code < 300, response.text
-
-    add(client, task["id"], "needs-triage")
-
-    assert runs_of(client, project) == []
-    assert [n["reason"] for n in notes_of(client, task["id"])] == ["task_blocked"]
-
-
 def test_a_label_whose_issue_has_closed_is_dropped_with_a_note(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:

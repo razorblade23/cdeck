@@ -145,7 +145,7 @@ A Blocked Task's Card and panel say **Blocked** in the state markers, and the pa
 A Blocked Task is not shut out:
 
 - **Start** (not Resume) asks first, naming the blockers not in Done, and goes on if you confirm. So does **Start fresh**, offered when a conversation can't be resumed, as it is a Start.
-- **Dispatch**, on the Card or the page, and **▷ Run** make a Run that waits in the [Queue](workflows/using.md#queued-runs) with no Step reached, until every blocker is in Done and merged (see [Unmerged blockers](#unmerged-blockers)). The Dispatch sheet names the blockers it waits for, and says so where only a merge is missing. **Run children** is still refused on a Blocked Parent Task. A [Trigger](workflows/using.md#triggers) whose label is added to a Blocked Task begins no Run: the firing is dropped, with a note on the Card as for a Task in Done.
+- **Dispatch**, on the Card or the page, and **▷ Run** make a Run that waits in the [Queue](workflows/using.md#queued-runs) with no Step reached, until every blocker is in Done and merged (see [Unmerged blockers](#unmerged-blockers)). The Dispatch sheet names the blockers it waits for, and says so where only a merge is missing. **Run children** is still refused on a Blocked Parent Task. A [Trigger](workflows/using.md#triggers) whose label is added to a Blocked Task makes a Run that waits in the same way, with no note on the Card, and so does a Follow-on Run on a Task that became Blocked meanwhile.
 - A Child Run of a [Breakdown](workflows/breakdown.md) keeps its own rules: it waits for the Child Runs of its blockers.
 
 ### Unmerged blockers
