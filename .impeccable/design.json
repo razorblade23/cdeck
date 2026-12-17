@@ -496,9 +496,9 @@
     {
       "name": "Bottom tabs",
       "kind": "nav",
-      "description": "The phone layout's main navigation.",
-      "html": "<nav class=\"ds-tabs\"><button class=\"ds-tab\" aria-current=\"page\">Desk 3</button><button class=\"ds-tab\">Board</button><button class=\"ds-tab\">Workflows</button></nav>",
-      "css": ".ds-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:.25rem;padding:.4rem .5rem;background:#161930;border-top:1px solid #2c3055}.ds-tab{font-family:system-ui,'Segoe UI',Roboto,sans-serif;font-size:13.333px;color:#e8e9f6;background:#232743;border:1px solid #373c63;border-radius:8px;padding:.3rem .65rem;cursor:pointer}.ds-tab:hover{border-color:#8b5cf6}.ds-tab[aria-current=page]{border-color:#8b5cf6;font-weight:600}.ds-tab:active{background:color-mix(in srgb,#8b5cf6 12%,#232743)}.ds-tab:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}"
+      "description": "The phone layout's main navigation, the open page in the light, which glides between them in the app.",
+      "html": "<nav class=\"ds-tabs\"><button class=\"ds-tab\" aria-current=\"page\" aria-label=\"Desk, 3 items need you\"><span class=\"ds-tab-icon\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M2 7h20\"/><path d=\"M4 7v12\"/><path d=\"M20 7v12\"/><path d=\"M11 7v6h9\"/></svg><span class=\"ds-tab-count\">3</span></span>Desk</button><button class=\"ds-tab\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M9 4v16\"/><path d=\"M15 4v16\"/></svg>Board</button><button class=\"ds-tab\"><svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"8\" height=\"8\" rx=\"2\"/><path d=\"M7 11v4a2 2 0 0 0 2 2h4\"/><rect x=\"13\" y=\"13\" width=\"8\" height=\"8\" rx=\"2\"/></svg>Workflows</button></nav>",
+      "css": ".ds-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:.25rem;padding:.4rem .5rem;background:#161930;border-top:1px solid #2c3055}.ds-tab{display:grid;justify-items:center;align-content:center;gap:.125rem;min-height:3rem;padding:0;font-family:system-ui,'Segoe UI',Roboto,sans-serif;font-size:.75rem;font-weight:600;line-height:1.25;color:#a7a9c4;background:transparent;border:1px solid transparent;border-radius:8px;cursor:pointer;transition:color 120ms ease-out,background-color 120ms ease-out}.ds-tab:hover{color:#e8e9f6;background:color-mix(in srgb,#8b5cf6 14%,transparent)}.ds-tab[aria-current=page]{color:#e8e9f6;background:color-mix(in srgb,#8b5cf6 22%,transparent);border-color:#8b5cf6;box-shadow:0 0 14px color-mix(in srgb,#8b5cf6 45%,transparent)}.ds-tab:active{transform:scale(.97)}.ds-tab:focus-visible{outline:2px solid #8b5cf6;outline-offset:2px}.ds-tab-icon{position:relative;display:flex}.ds-tab-count{position:absolute;left:calc(100% + .25rem);top:50%;translate:0 -50%;min-width:1.5rem;padding:0 .45rem;border-radius:999px;background:color-mix(in srgb,#8b5cf6 20%,transparent);border:1px solid color-mix(in srgb,#8b5cf6 50%,transparent);color:#cdbbff;line-height:1.125rem;text-align:center;font-variant-numeric:tabular-nums}"
     },
     {
       "name": "Gate dock",
@@ -574,7 +574,7 @@
       "Don't fill an item with amber or rose. Only the Needs input state is, and its count on a Parent Task's Card; a Card's Run line and the dock are tinted.",
       "Don't put a raised item inside a raised item.",
       "Don't add a light theme, a web font, an icon library or a component library as part of a feature. Each is a decision of its own.",
-      "Don't use the glow, the wordmark's gradient or the primary gradient anywhere else.",
+      "Don't use the page's glow, the navigation's light, the wordmark's gradient or the primary gradient anywhere else.",
       "Don't copy a [known gap](docs/ui-patterns.md#known-gaps) because the app has it."
     ]
   }

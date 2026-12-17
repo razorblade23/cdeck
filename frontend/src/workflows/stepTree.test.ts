@@ -329,3 +329,14 @@ test('a Gate answer with no name is unreadable as a name, and reads as empty', (
 `)
   assert.equal(tree.steps[0].kind === 'gate' && tree.steps[0].answers[0], '')
 })
+
+test('a Merge step is read, so that a file with one opens in the tree', () => {
+  const tree = read(`steps:
+  - { id: work, type: agent }
+  - { id: land, type: merge }
+`)
+  assert.deepEqual(tree.steps.map(essentials), [
+    { id: 'work', kind: 'agent', skill: null, changesFiles: true, grants: [] },
+    { id: 'land', kind: 'merge' },
+  ])
+})

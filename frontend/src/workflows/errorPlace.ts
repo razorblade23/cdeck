@@ -80,6 +80,7 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
   delegate: [],
   join: [],
   combine: ['join'],
+  merge: [],
 }
 
 /** The same for the panel of settings and Grants, whose fields are from the top of the file. */

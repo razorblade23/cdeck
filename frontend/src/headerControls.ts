@@ -1,32 +1,23 @@
-/** A control of the board's header, the Project switcher and the Sessions list's button apart. */
-export type HeaderControl =
-  | 'desk'
-  | 'board'
-  | 'focusView'
-  | 'inbox'
-  | 'notifications'
-  | 'workflows'
-  | 'newProject'
-  | 'editProject'
-  | 'archivedProjects'
-  | 'settings'
+import type { Place } from './navPlace.ts'
+
+/** A control of the header, the Project switcher and the Sessions list's button apart. */
+export type HeaderControl = Place | 'focusView' | 'notifications'
+
+/** The wide header's navigation group, in the order shown. */
+export const WIDE_NAV = ['desk', 'board', 'workflows', 'inbox'] as const
 
 /**
- * The header's controls, each list in the order shown: `direct` are those used often, and `rare`
- * the others. In the wide layout `direct` sit in the header itself and `rare` behind its **More**
- * menu; the phone layout's **Menu** holds both, `direct` first, but not **Workflows**, which is a
- * bottom tab there (`phone` true). Before the first Project
- * (`hasProjects` false) there are none to add to or edit.
+ * The rows of the header's menu, in the order shown, in groups with a thin line between them: what
+ * is behind **More** in the wide layout, and in the phone layout's **Menu** (`phone`) also what the
+ * wide header shows itself, but not **Workflows**, which is a bottom tab there. Before the first
+ * Project (`hasProjects` false) there are none to add to or edit.
  */
-export function headerControls(hasProjects: boolean, phone = false): {
-  direct: HeaderControl[]
-  rare: HeaderControl[]
-} {
-  const projectControls: HeaderControl[] = hasProjects ? ['newProject', 'editProject'] : []
-  return {
-    direct: ['desk', 'board', 'focusView', 'inbox', 'notifications'],
-    rare: [...(phone ? [] : (['workflows'] as const)), ...projectControls, 'archivedProjects', 'settings'],
-  }
+export function menuGroups(hasProjects: boolean, phone: boolean): HeaderControl[][] {
+  return [
+    ...(phone ? [['desk', 'board', 'focusView', 'inbox'] as const, ['notifications'] as const] : []),
+    ...(hasProjects ? [['newProject', 'editProject'] as const] : []),
+    ['archivedProjects', 'settings'] as const,
+  ].map((group) => [...group])
 }
 
 /**

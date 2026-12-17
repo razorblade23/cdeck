@@ -4,20 +4,24 @@
 
 A window 600 px wide or narrower gets the **phone layout**: that takes in a phone held upright, and a narrow desktop window too. Only the width decides it, so a tablet or a phone held sideways gets whichever layout its width calls for, and widening or narrowing a window switches at once.
 
-In it the board's header fits on one line:
+In it the header of the Desk and the Board fits on one line, with controls at least 44px tall:
 
 | Control | What it does |
 | --- | --- |
 | The Project switcher | Shows another Project's board. A long name is cut short. Before the first Project, **cdeck** stands in its place. |
 | **Capture idea** | Drops an Idea into the Inbox, with the Project preselected. |
 | **Sessions** | Opens the [Sessions](sessions.md#sessions) list, of every live Session. It carries no count. |
-| **Menu** | Holds, in this order, the [**Desk**](desk.md#desk) (with the number of items that need you), **Board**, **Focus view**, **Inbox**, the [**Notifications**](notifications.md#notifications) controls, **New project**, **Edit project**, **Archived projects** and [**Settings**](sessions.md#settings). Before the first Project it has neither **New project** nor **Edit project**. [**Workflows**](workflows/using.md#the-workflows-page) is not in it: it is a [bottom tab](#bottom-tabs). |
+| **Menu** | Holds, in this order, the [**Desk**](desk.md#desk) (with the number of items that need you), **Board**, **Focus view**, **Inbox**, the [**Notifications**](notifications.md#notifications) controls, **New project**, **Edit project**, **Archived projects** and [**Settings**](sessions.md#settings). Before the first Project it has neither **New project** nor **Edit project**. [**Workflows**](workflows/using.md#the-workflows-page) is not in it: it is a [bottom tab](#bottom-tabs). While the Inbox, a Project's form, **Archived projects** or **Settings** is open, **Menu** and the row in it are lit. |
 
-A wider window has no **Menu**. Its header holds **cdeck**, the Project switcher (from the first Project on), **Capture idea** with touch input (see below), **Desk** (with that number), **Board**, **Focus view**, **Inbox**, **Notifications**, **More** and the [**Sessions**](sessions.md#sessions) list's button. **More** holds **Workflows**, **New project**, **Edit project**, **Archived projects** and **Settings**, or before the first Project only **Workflows** and the last two. It closes when one of them is used, or on a press anywhere else, as the **Menu** does.
+The [Workflows page](workflows/using.md#the-workflows-page) has a header of its own: **Board**, which goes back there, the title and, on the **Runs** and **Queue** tabs, the Project switcher.
+
+A wider window has no **Menu**. The Desk, the Board and the Workflows page share one header, which holds **cdeck**, then **Desk** (with that number), **Board**, **Workflows** and **Inbox** as one group, **Focus view**, the Project switcher (from the first Project on; the Workflows page has it beside its title instead), and at the right end **Capture idea** with touch input (see below) and three icons: **Notifications**, a bell that is struck through while they are off, the [**Sessions**](sessions.md#sessions) list's and **More**. Each icon names itself on hover, on keyboard focus or when held. **More** holds **New project**, **Edit project**, **Archived projects** and **Settings**, or before the first Project only the last two. It closes when one of them is used, or on a press anywhere else, as the **Menu** does.
+
+A violet light lies around the button of the page that is open and glides to the next one. **Desk** has it for a Run in the Desk's panes too. While a Project's form, **Archived projects** or **Settings** is open, **More** has it, and so has the row in it. These and the Inbox have no address: going back or forward to another page closes them. Opened from the Workflows page they lie over the Board, so that back returns to Workflows.
 
 ## Bottom tabs
 
-In the phone layout, the Desk, the Board and the Workflows page have **bottom tabs**, **Desk | Board | Workflows**, pinned under the page, the one for the page you are on marked. The **Desk** tab carries the number of items that [need you](desk.md#needs-you), and none at zero. A Run, the Focus view and a Terminal fill the screen and have no tabs.
+In the phone layout, the Desk, the Board and the Workflows page have **bottom tabs**, **Desk | Board | Workflows**, pinned under the page, each an icon over its name, with the light around the one for the page you are on. While the Inbox, a Project's form, **Archived projects** or **Settings** is open no tab has it, and **Menu** has it instead. The **Desk** tab carries the number of items that [need you](desk.md#needs-you), and none at zero. A Run, the Focus view and a Terminal fill the screen and have no tabs.
 
 On the phone a [Gate](workflows/using.md#gates-and-answers) is a sheet of the full height: it hides the Run's timeline while the Run is At a Gate, with the Answers and note pinned at its foot. Where there is too little height for them as well (a small screen with the keyboard open), they are scrolled to in the sheet. A [Run](workflows/using.md#the-run-page) is a full screen, and its Steering box stays at the foot of the screen while its step is shown. Back leaves the Run for the page before it, as it does any layer.
 
@@ -78,7 +82,7 @@ Above 900 px, where an open Task takes the Board's place, back closes it, after 
 
 ## Quick capture
 
-With touch input (the same `pointer: coarse` condition as the [key bar](terminal.md#key-bar), at any width), the keyboard's Enter adds a new line in quick capture, so that an Idea can run over several lines, and the **Capture** button saves it. Without touch input, Enter saves and Shift+Enter adds a line. The text shown in the empty box says which applies. In the phone layout, and in the wider layout with touch input (the same condition, so a phone held sideways has it), **Capture idea** in the header opens quick capture. In the wider layout it comes right after the Project switcher (or after **cdeck** before the first Project), not behind **More**, and the button follows a change of touch input without a reload. Without touch input the wider layout has no button, and `i` opens quick capture. The empty Inbox says "Tap Capture idea" wherever the header has the button, and "Press i" otherwise.
+With touch input (the same `pointer: coarse` condition as the [key bar](terminal.md#key-bar), at any width), the keyboard's Enter adds a new line in quick capture, so that an Idea can run over several lines, and the **Capture** button saves it. Without touch input, Enter saves and Shift+Enter adds a line. The text shown in the empty box says which applies. In the phone layout, and in the wider layout with touch input (the same condition, so a phone held sideways has it), **Capture idea** in the header opens quick capture. In the wider layout it is at the right end, before the icons, not behind **More**, and the button follows a change of touch input without a reload. Without touch input the wider layout has no button, and `i` opens quick capture. The empty Inbox says "Tap Capture idea" wherever the header has the button, and "Press i" otherwise.
 
 ## Ideas, Projects and Sessions
 
