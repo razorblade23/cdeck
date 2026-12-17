@@ -1232,7 +1232,7 @@ a.panel-primary {
 .new-task {
   display: grid;
   gap: 0.5rem;
-  margin-top: 0.5rem;
+  margin-block: 0.5rem 0.75rem; /* more below, so that its buttons don't read as the first Card's */
 }
 
 .new-task textarea {
