@@ -24,6 +24,7 @@ import {
   cardRunLinks,
   combineView,
   mergeView,
+  checksWaitLine,
   mergeApprovalLine,
   pullRequestName,
   runLinks,
@@ -1183,4 +1184,23 @@ test('the Dispatch sheet says a Run may merge only when it really may', () => {
   assert.match(mergeApprovalLine({ merges_without_you: true }) ?? '', /without you.*approves/)
   assert.equal(mergeApprovalLine({ merges_without_you: false }), null)
   assert.equal(mergeApprovalLine({}), null)
+})
+
+test('a Merge step that waits for checks says so and since when', () => {
+  const waiting = {
+    type: 'merge',
+    state: 'running',
+    checks_wait_started_at: '2026-12-17T09:00:00Z',
+    output: { pull_request: 'https://github.com/o/r/pull/12', head: 'a', method: 'merge' },
+  }
+  assert.equal(checksWaitLine(waiting, (utc) => `at ${utc}`), 'waiting for checks since at 2026-12-17T09:00:00Z')
+  // It has merged nothing yet, though it holds the Pull request.
+  assert.equal(mergeView(waiting), null)
+})
+
+test('only a running Merge step with a stored wait waits for checks', () => {
+  const started = '2026-12-17T09:00:00Z'
+  assert.equal(checksWaitLine({ type: 'merge', state: 'running', checks_wait_started_at: null }), null)
+  assert.equal(checksWaitLine({ type: 'merge', state: 'failed', checks_wait_started_at: started }), null)
+  assert.equal(checksWaitLine({ type: 'agent', state: 'running', checks_wait_started_at: started }), null)
 })

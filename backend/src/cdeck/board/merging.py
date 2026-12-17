@@ -106,14 +106,21 @@ def press_refusal(assessment: Assessment) -> Finding | None:
 
 
 def assess(
-    db: Session, git: Git, github: GitHub, task_id: int, *, own_run: int | None = None
+    db: Session,
+    git: Git,
+    github: GitHub,
+    task_id: int,
+    *,
+    own_run: int | None = None,
+    read_checks: bool = True,
 ) -> Assessment:
     """Ask GitHub and git about the Task's branch. Writes nothing. Raises UpstreamFailure where
     GitHub can't say what Pull request the branch has; what else it can't say is a finding or
     leaves a default.
 
     A Merge step asks with `own_run`, its Run's id: that Run is the one asking, so it does not
-    count as an unfinished Run in the way. Any other does, and a press never gives it.
+    count as an unfinished Run in the way. Any other does, and a press never gives it. It reads the
+    checks itself (`read_checks=False` where the caller reads them, or must not).
     """
     standing = pull_requests.read_standing(db, task_id, own_run)
     task = get_task(db, task_id)
@@ -160,8 +167,9 @@ def assess(
     checks, unread = None, False
     if pull is not None:
         findings += _base_findings(github, repo, pull)
-        checks, unread = _read_checks(github, repo, pull)
-        findings += _check_findings(checks)
+        if read_checks:
+            checks, unread = _read_checks(github, repo, pull)
+            findings += _check_findings(checks)
     findings += _conflict_findings(git, worktree, branch)
     findings += _github_folder_findings(git, worktree, branch)
     if warning is not None:

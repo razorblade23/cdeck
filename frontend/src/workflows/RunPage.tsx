@@ -60,6 +60,7 @@ import {
   refusedReply,
   combineView,
   mergeView,
+  checksWaitLine,
   pullRequestName,
   failureDock,
   gateDock,
@@ -958,6 +959,7 @@ function AskingDockBody({
 function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineRow }) {
   const combined = combineView(step)
   const merged = mergeView(step)
+  const waitingForChecks = checksWaitLine(step)
   return (
     <li data-state={step.state}>
       <div className="run-step-head">
@@ -994,6 +996,7 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           )}
         </div>
       )}
+      {waitingForChecks && <p className="run-step-note">{waitingForChecks}</p>}
       {merged && (
         <p className="run-step-note">
           merged{' '}

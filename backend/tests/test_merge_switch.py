@@ -119,3 +119,39 @@ def test_the_dispatch_sheet_says_when_the_run_may_merge_without_you(
         "agent",
         *(["merge"] if text == MERGING else []),
     ]
+
+
+# --- Wait for checks (ADR-0042) ---------------------------------------------------------------
+
+
+def test_wait_for_checks_is_on_for_a_new_project_and_can_be_turned_off_and_on(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, github_repo=REPOSITORY)
+    assert project["wait_for_checks"] is True
+
+    assert patch(client, project, wait_for_checks=False).json()["wait_for_checks"] is False
+    assert client.get("/api/projects").json()[0]["wait_for_checks"] is False
+    assert patch(client, project, wait_for_checks=True).json()["wait_for_checks"] is True
+
+
+def test_wait_for_checks_is_refused_for_a_project_without_a_github_repo(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path)
+
+    response = patch(client, project, wait_for_checks=False)
+
+    assert response.status_code == 422
+    assert response.json()["reason"] == "project_without_repo"
+    assert patch(client, project).json()["wait_for_checks"] is True
+
+
+def test_an_agent_may_not_change_wait_for_checks(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path, github_repo=REPOSITORY)
+
+    response = patch(client, project, AGENT, wait_for_checks=False)
+
+    assert response.status_code == 403
+    assert response.json()["reason"] == "agent_forbidden"
+    assert patch(client, project).json()["wait_for_checks"] is True

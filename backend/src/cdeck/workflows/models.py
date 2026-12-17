@@ -189,6 +189,12 @@ class Step(SQLModel, table=True):
     # Of a Merge step that recorded a merge: the Task is yet to be finished, which is done once the
     # Run has ended, however it ended (moving a Task to Done cancels its unfinished Run).
     finish_owed: bool = False
+    # Of a Merge step that waits for checks (ADR-0042): when the wait began (the commit was
+    # prepared), when GitHub was last asked, and whether a check was seen, so that one that
+    # appeared and is gone is not taken for none. All reset by a Retry.
+    checks_wait_started_at: datetime | None = None
+    checks_looked_at: datetime | None = None
+    checks_seen: bool = False
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
 

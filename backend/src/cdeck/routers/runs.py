@@ -184,6 +184,9 @@ class StepRead(BaseModel):
     accepted: bool
     # Of a Skipped step that says why, as a Merge step does (ADR-0042); the Run page shows it.
     skip_reason: str | None
+    # Of a Merge step waiting for checks: since when, and whether any check has been seen.
+    checks_wait_started_at: datetime | None
+    checks_seen: bool
     started_at: datetime
     finished_at: datetime | None
     attempts: list[AttemptRead]

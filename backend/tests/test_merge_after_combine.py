@@ -2,8 +2,10 @@
 Child Task left out holds the step back. A Merge step in a Child Run's own Workflow is Skipped.
 """
 
+from datetime import timedelta
 from pathlib import Path
 
+import pytest
 from creating_helpers import blocked_flow_items
 from fake_git import FakeGit
 from fake_github import FakeGitHub
@@ -31,6 +33,14 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 MERGE = "  - {id: merge, type: merge}\n"
+
+
+@pytest.fixture(autouse=True)
+def no_ci_is_found_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests have no checks to wait for: a commit with none is not waited 60 seconds for.
+    test_merge_waiting.py has the real limit.
+    """
+    monkeypatch.setattr("cdeck.workflows.merge_steps.NO_CHECK_AFTER", timedelta(0))
 
 
 def allow_merging(client: TestClient, github: FakeGitHub, project: dict) -> None:
