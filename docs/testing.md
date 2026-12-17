@@ -1,0 +1,33 @@
+# Testing
+
+How cdeck's own tests are run. For the commands at a glance, see the [README](../README.md#development).
+
+## Fast and heavy tests
+
+A backend test is **heavy** if it starts a process (tmux, git, a stand-in Agent) or binds a socket. All others are **fast**. Run from `backend/`:
+
+| Command | Runs | Worker processes |
+| --- | --- | --- |
+| `uv run pytest` | the fast tests | 4 |
+| `uv run pytest --full` | all tests | 6 |
+| `uv run pytest tests/test_git.py` | everything in the files or tests named, heavy ones too | none |
+
+Naming only directories counts as naming nothing. `-m` and `-n` work as always in pytest and win over the above; `-n 0` runs in one process.
+
+A heavy test has the marker `@pytest.mark.heavy`, or `pytestmark = pytest.mark.heavy` in a module where nearly all are. A test that uses one of the fixtures `tmux`, `session`, `claude`, `codex` or `ollama` is heavy without saying so, and a module may name more such fixtures in a `HEAVY_FIXTURES`. A test that starts a process or binds a socket without being heavy fails and says what to mark.
+
+## The lock on heavy runs
+
+Runs that include a heavy test take turns, whichever worktree they are in: each holds `cdeck-heavy-tests.lock` in the git directory the worktrees share. A run that has to wait says at once which process, in which directory, it waits for, and gives up after 30 minutes (`--lock-wait SECONDS`). Fast runs never wait. The system lets go of the lock when the process that holds it ends, even if it is killed, so there is never one to clean up; the file itself stays and means nothing. Where the lock can't be made, as in a read-only checkout, the run says so and goes on.
+
+## Who runs what
+
+- While working on a change: the test files it affects. An Agent that implements never runs the full suite.
+- Before a Pull request: the full suite, once, by whoever opens it. The [example Workflows](workflows/README.md) do that in a step of their own.
+- A test that fails outside what a change touches is run again once, alone. If it then passes it is flaky, and that is a bug to report. Nothing retries tests by itself.
+
+A test that waits for something another thread or process does waits for the event, with a time limit, and never assumes that it has happened. A test that cancels a step whose stand-in Agent plays a `sequence` first waits until that Agent was called (`wait_for_calls`), or the next one plays its part. Where a request is made while another is under way, `Meanwhile` waits long for it unless it is `held_back` by that other one.
+
+Each app a test makes is freed with it (`tests/test_apps_do_not_leak.py`). The `client` fixture starts from a copy of a migrated database rather than from the migrations, and keeps it in a file: in memory, all threads share one connection and can undo each other's changes.
+
+The code for all this is `backend/tests/heavy_tests.py`.

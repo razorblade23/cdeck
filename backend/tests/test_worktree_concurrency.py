@@ -19,7 +19,7 @@ from test_start_concurrency import Meanwhile
 from test_tasks import board, make_task, titles
 from worktree_helpers import run_once, shown, update, updated, while_adding
 
-pytestmark = [pytest.mark.parallel_sessions, pytest.mark.file_database]
+pytestmark = pytest.mark.parallel_sessions
 
 
 def test_the_board_can_be_changed_while_a_worktree_is_made(
@@ -40,7 +40,7 @@ def test_two_starts_of_a_task_while_its_worktree_is_made_give_one_session_and_on
     client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
 ) -> None:
     task = make_task(client, project["id"])
-    other = while_adding(git, lambda: start(client, task["id"]))
+    other = while_adding(git, lambda: start(client, task["id"]), held_back=True)
 
     started(client, task["id"])
 
@@ -55,7 +55,7 @@ def test_starts_of_two_tasks_at_once_each_get_a_worktree_of_their_own(
 ) -> None:
     first = make_task(client, project["id"], "first")
     second = make_task(client, project["id"], "second")
-    other = while_adding(git, lambda: start(client, second["id"]))
+    other = while_adding(git, lambda: start(client, second["id"]), held_back=True)
 
     started(client, first["id"])
 
@@ -289,7 +289,7 @@ def test_a_start_that_waited_for_a_change_of_working_directory_uses_the_new_one(
     other = tmp_path / "other"
     git.make_repository(other)
     task = make_task(client, project["id"])
-    opening = Meanwhile(lambda: start(client, task["id"]))
+    opening = Meanwhile(lambda: start(client, task["id"]), held_back=True)
     check = git.check_repository
 
     def start_meanwhile(directory: str) -> None:  # asked for as the change is made

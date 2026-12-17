@@ -72,6 +72,7 @@ def test_a_shared_session_is_refused_a_terminal_and_can_still_be_stopped(
     assert live_ids(session_host) == []
 
 
+@pytest.mark.heavy
 def test_a_session_becoming_shared_is_announced(
     session_host: FakeSessionHost,
     events: EventStream,  # noqa: F811

@@ -11,7 +11,7 @@ from creating_helpers import blocked_flow_items
 from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from run_helpers import approved_text, dispatched, get_run, retry_run
+from run_helpers import approved_text, dispatched, get_run, retry_run, wait_for_calls
 from sqlmodel import Session
 from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
 from test_delegate_steps import (
@@ -516,15 +516,19 @@ def test_a_cancel_during_the_merge_waits_and_leaves_the_branch_merged_or_as_befo
     path, waiting = hold_by_a_session(client, session_host, run)
     tips = tips_of_children(client, git, tmp_path, waiting)
     before = git.head_of(path)
-    cancelling = Meanwhile(lambda: client.post(f"/api/runs/{run['id']}/cancel"))
+    cancelling = Meanwhile(lambda: client.post(f"/api/runs/{run['id']}/cancel"), held_back=True)
     git.during_merge = cancelling
     session_host.end(run["task_id"])
 
     ended(client, run["id"])
 
-    assert cancelling.response().status_code == 200
+    answer = cancelling.response()
     holds = [git.branch_contains(str(tmp_path), git.branch_of(path), tip) for tip in tips]
-    assert all(holds) or (git.head_of(path) == before and not any(holds))
+    if answer.status_code == 200:
+        assert all(holds) or (git.head_of(path) == before and not any(holds))
+    else:  # it waited for the merge, with which the Run was Completed
+        assert (answer.status_code, answer.json()["reason"]) == (409, "run_finished")
+        assert all(holds)
 
 
 REPORT = (
@@ -552,6 +556,7 @@ def combining_with_a_cancelled_first_child(
     )
     go(client, run)
     settle(client, run["id"], "at_join")
+    wait_for_calls(claude, 2)  # the plan, then the first piece
     first, *_ = children_of(client, run)
     assert client.post(f"/api/runs/{first['id']}/cancel").status_code == 200
     wait_for_supervisor_to_end(client)

@@ -1,4 +1,4 @@
-.PHONY: install dev-backend dev-frontend gen-api lint test build serve
+.PHONY: install dev-backend dev-frontend gen-api lint test test-full build serve
 
 install:
 	cd backend && uv sync
@@ -19,8 +19,14 @@ lint:
 	cd backend && uv run ruff check . && uv run ruff format --check .
 	cd frontend && npm run lint
 
+# The backend's fast tests, and the frontend's (docs/testing.md).
 test:
 	cd backend && uv run pytest
+	cd frontend && npm test
+
+# Every test. Waits for any other run of heavy tests on this machine.
+test-full:
+	cd backend && uv run pytest --full
 	cd frontend && npm test
 
 build:

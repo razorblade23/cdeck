@@ -16,6 +16,8 @@ from cdeck.agents.codex.skill_listing import CodexSkillLister
 from cdeck.agents.skill_lister import Skill
 from cdeck.session_errors import SessionHostError
 
+pytestmark = pytest.mark.heavy
+
 
 def lister(tmp_path: Path, codex: str, **options: object) -> CodexSkillLister:
     return CodexSkillLister(

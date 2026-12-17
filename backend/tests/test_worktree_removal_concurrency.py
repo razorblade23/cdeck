@@ -45,7 +45,7 @@ def test_a_removal_while_a_session_is_being_opened_in_the_project_is_refused(
     assert git.removed == []
 
 
-pytestmark = [pytest.mark.parallel_sessions, pytest.mark.file_database]
+pytestmark = pytest.mark.parallel_sessions
 
 
 def test_a_removal_during_the_launch_of_a_session_of_the_task_is_refused(
@@ -75,7 +75,7 @@ def test_a_start_during_a_removal_waits_for_it_and_runs_in_a_new_worktree(
 ) -> None:
     task, worktree = with_worktree(client, session_host, project)
     branch = git.branch_of(worktree)
-    meanwhile = Meanwhile(lambda: start(client, task["id"]))
+    meanwhile = Meanwhile(lambda: start(client, task["id"]), held_back=True)
     git.during_remove = meanwhile
 
     assert remove(client, task["id"]).status_code == 200
@@ -104,7 +104,7 @@ def test_a_removal_that_waits_for_the_turn_goes_ahead_once_the_opening_is_throug
                 db, session_host, git, task["id"], discard_unfinished=False, wait_for_turn=True
             )
 
-    meanwhile = Meanwhile(remove_waiting)
+    meanwhile = Meanwhile(remove_waiting, held_back=True)
     session_host.during_launch = meanwhile
     started(client, other["id"])
 

@@ -96,7 +96,9 @@ What differs from `triage.yaml` in use:
 ## trivial.yaml
 
 [`trivial.yaml`](trivial.yaml): the `/implement` Agent step runs at once in the Task's Worktree, with
-no Gate, and a Notify step reports how it ended. The Agent commits what it changed to the Task's
+no Gate. When it is `done`, a `suite` Agent step runs the repository's full test suite once, as the
+step that implements runs only the tests its change affects. It repairs nothing. A Notify step reports
+how both ended. The Agent commits what it changed to the Task's
 branch whatever the outcome, and never pushes, so you can open a Pull request. It may return
 `needs_info`, and the Run is then Asking, or `escalate` with a `track` (`small`, `large` or
 `human`) and a `reason`. To trust `trivial` less, pick a Workflow with a Gate.
@@ -109,7 +111,8 @@ implement it. Answer `no` and nothing is written to GitHub: the Run is Completed
 Condition on `category` adds the Label `bug` or `enhancement`, a Task step removes
 `needs-triage` and adds `ready-for-agent`, an Issue step posts the brief, and then the `/implement` Agent step runs with the brief
 in its prompt through `{{ brief.brief }}`; it commits what it changed to the Task's branch whatever
-the outcome, and never pushes. A Notify step reports how it ended. `/implement` may return
+the outcome, and never pushes. The `suite` step and the Notify step are as in `trivial.yaml`.
+`/implement` may return
 `needs_info`, so the Run is Asking (carry on without answering and the Notify step only reports
 it), or `escalate` to `large` or `human`.
 
@@ -148,6 +151,8 @@ repository and Linked to GitHub. It goes the long path:
    - A read-only `review` Agent step checks the combined branch against the `spec` output and the
      children's summaries, and returns a `verdict` (`matches`, `gaps` or `escalate`, to `human`)
      and `findings`.
+   - A `suite` Agent step runs the repository's full test suite once on that branch, as the Child
+     Runs run only the tests their change affects. It reports failures and repairs nothing.
    - A Notify step tells you what the review said and which branch holds the work. If a child was
      Cancelled, a Condition on the Join's `outcome` picks a message that lists the Child Tasks left
      out. Nothing opens Pull requests: you open one for the combined branch yourself.

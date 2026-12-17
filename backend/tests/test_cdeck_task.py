@@ -394,6 +394,7 @@ def run_launcher(directory: str, *args: str, cwd: Path, **env: str) -> subproces
     )
 
 
+@pytest.mark.heavy
 def test_the_launcher_works_from_any_directory_with_another_virtualenv_active(
     tmp_path: Path,
 ) -> None:
@@ -432,6 +433,7 @@ def test_the_launcher_is_rewritten_when_it_is_wrong_and_holds_nothing_else(tmp_p
     assert [p.name for p in Path(directory).iterdir()] == ["cdeck"]
 
 
+@pytest.mark.heavy
 def test_the_command_does_not_import_the_server() -> None:
     code = (
         "import sys; import cdeck.cli.app; "

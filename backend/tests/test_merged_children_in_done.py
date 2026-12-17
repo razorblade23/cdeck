@@ -5,7 +5,6 @@ work it held, at any depth (ADR-0040), asking git with no write lock held.
 import sqlite3
 from pathlib import Path
 
-import pytest
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
@@ -57,7 +56,6 @@ class Probing:
         return self.git.has_commit(*args)
 
 
-@pytest.mark.file_database
 def test_git_is_asked_with_no_write_lock_held_about_the_children_in_done(
     client: TestClient,
     project: dict,  # noqa: F811

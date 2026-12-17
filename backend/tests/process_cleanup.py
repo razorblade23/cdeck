@@ -23,6 +23,19 @@ def _parent_if_running(pid: int) -> int | None:
     return None if state == b"Z" else int(parent)
 
 
+def processes_of_this_one() -> dict[int, str]:
+    """What the system says of each child of this process, exited ones included, by id."""
+    children = {}
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            text = stat.read_text(errors="replace")
+        except OSError:
+            continue  # gone meanwhile
+        if int(text.rsplit(")", 1)[1].split()[1]) == os.getpid():
+            children[int(stat.parent.name)] = text
+    return children
+
+
 def _belongs(pid: int, directory: str) -> bool:
     """Whether the process works in the directory or was told of something in it."""
     try:

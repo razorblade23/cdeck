@@ -117,11 +117,10 @@ def test_a_file_with_a_refused_path_has_no_live_trigger(
     assert [r["workflow_id"] for r in runs_of(client, project)] == ["flow"]
 
 
-@pytest.mark.file_database
 def test_the_database_the_app_runs_with_is_protected(
-    client: TestClient, tmp_path: Path, workflows: Path
+    client: TestClient, tmp_path: Path, database_file: Path, workflows: Path
 ) -> None:
-    entry = entry_of(client, tmp_path, workflows, str(tmp_path / "cdeck.db-wal"))
+    entry = entry_of(client, tmp_path, workflows, f"{database_file}-wal")
 
     assert entry["usable"] is False
 

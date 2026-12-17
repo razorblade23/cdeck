@@ -9,6 +9,7 @@ from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
 from run_helpers import (
+    STEP_ENDS_WITHIN,
     TRIAGE,
     TRIAGE_LOCAL,
     approved_text,
@@ -42,7 +43,7 @@ def hanging_run(client: TestClient, tmp_path: Path, workflows: Path, claude: Pat
 def wait_for_supervisor_to_end(client: TestClient) -> None:
     with Session(client.app.state.engine) as db:
         attempts = list(db.exec(select(Attempt)))
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + STEP_ENDS_WITHIN
     for attempt in attempts:
         while records.supervisor_alive(attempt.supervisor_pid, Path(attempt.directory)):
             assert time.monotonic() < deadline, "The supervisor did not end."

@@ -4,7 +4,6 @@ is in Done (ADR-0039).
 
 from pathlib import Path
 
-import pytest
 import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
@@ -267,10 +266,10 @@ def test_retry_never_looks_at_blockers(
     assert response.json()["state"] == "running" and response.json()["held_by"] == []
 
 
-@pytest.mark.file_database
 def test_a_waiting_run_survives_a_restart_and_starts_once_freed(
     client: TestClient,
     tmp_path: Path,
+    database_file: Path,
     workflows: Path,
     github: FakeGitHub,
     git: FakeGit,
@@ -280,7 +279,7 @@ def test_a_waiting_run_survives_a_restart_and_starts_once_freed(
     write_workflow(workflows, "go", GATE)
     run = dispatched(client, task_id, "go")
 
-    with restarted(tmp_path, github, git, push_sender) as again:
+    with restarted(tmp_path, database_file, github, git, push_sender) as again:
         again.app.state.runs.look()
         assert waits(get_run(again, run["id"]), blocker_id)
 

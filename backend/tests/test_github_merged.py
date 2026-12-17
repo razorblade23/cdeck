@@ -7,6 +7,8 @@ from test_github_comments import Answer, gh  # noqa: F401  (the fixture)
 
 from cdeck.github import GhCli, GitHubError, MergedPullRequest
 
+pytestmark = pytest.mark.heavy
+
 
 def answer_of(**by_alias: dict) -> dict:
     return {

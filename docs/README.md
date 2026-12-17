@@ -33,6 +33,10 @@ How cdeck behaves and how it works. For what it is and how to get started, see t
 - [Run children](workflows/run-children.md): carry out a Parent Task's `ready-for-agent` Child Tasks in blocker order after one confirmation.
 - [Breaking down big Tasks](workflows/breakdown.md): from a Task to one combined branch, through a spec, Child Tasks and Child Runs.
 
+## Developing it
+
+- [Testing](testing.md): fast and heavy tests, the lock on heavy runs, and who runs what.
+
 ## Design
 
 - [Glossary](../GLOSSARY.md): the project's terms.

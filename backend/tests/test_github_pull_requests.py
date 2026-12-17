@@ -8,6 +8,8 @@ import pytest
 
 from cdeck.github import GhCli, GitHubError
 
+pytestmark = pytest.mark.heavy
+
 # Records each call's arguments and answers by its first two words, as the test says.
 STAND_IN = f"""#!{sys.executable}
 import json, sys

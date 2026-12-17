@@ -26,6 +26,8 @@ from cdeck.main import create_app
 from cdeck.session_errors import CondensingUnfinished, SessionHostError
 from cdeck.session_host import Exchange
 
+pytestmark = pytest.mark.heavy
+
 NOTE = "The parser is done.\nNext: wire it up."
 
 

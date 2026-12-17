@@ -25,9 +25,12 @@ from cdeck.main import create_app
 from cdeck.workflows import cancelling
 
 
-def an_app(tmp_path: Path, push_sender: FakePushSender | None = None) -> FastAPI:
+def an_app(tmp_path: Path, name: str, push_sender: FakePushSender | None = None) -> FastAPI:
+    """An app with a database of its own, in the file with this name."""
     app = create_app(
-        Settings(database_url="sqlite://", frontend_dist=tmp_path / "no-dist"),
+        Settings(
+            database_url=f"sqlite:///{tmp_path / name}.db", frontend_dist=tmp_path / "no-dist"
+        ),
         github=FakeGitHub(),
         session_host=FakeSessionHost(),
         push_sender=push_sender or FakePushSender(),
@@ -38,24 +41,24 @@ def an_app(tmp_path: Path, push_sender: FakePushSender | None = None) -> FastAPI
 
 
 def test_an_app_is_freed_once_it_is_no_longer_used(tmp_path: Path) -> None:
-    def used(start: bool) -> weakref.ref[FastAPI]:
-        app = an_app(tmp_path)
+    def used(name: str, start: bool) -> weakref.ref[FastAPI]:
+        app = an_app(tmp_path, name)
         if start:
             with TestClient(app) as client:
                 assert client.get("/api/projects").status_code == 200
         return weakref.ref(app)
 
-    apps = [used(start=True), used(start=True), used(start=True), used(start=False)]
+    apps = [used("a", start=True), used("b", start=True), used("c", start=False)]
     gc.collect()
 
-    assert [app() for app in apps] == [None] * 4
+    assert [app() for app in apps] == [None] * 3
 
 
 def test_a_cancelled_run_is_announced_only_by_the_app_whose_database_it_is_in(
     tmp_path: Path,
 ) -> None:
     senders = [FakePushSender(), FakePushSender()]
-    apps = [an_app(tmp_path, sender) for sender in senders]
+    apps = [an_app(tmp_path, f"app-{n}", sender) for n, sender in enumerate(senders)]
     with TestClient(apps[0]) as first, TestClient(apps[1]) as second:
         for client in (first, second):  # so that the ids are the same in both
             register(client)

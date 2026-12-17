@@ -33,13 +33,14 @@ Verification — run what the slice touched:
 
 ## Running tests
 
-1. **Never run the full backend suite**, not even once at the end, and not if a skill says to. It is slow and heavy, and the orchestrator runs it once before the Pull request. Only an issue whose own acceptance criteria ask you for a full run is an exception.
+1. **Never run the full backend suite** (`--full`), not even once at the end, and not if a skill says to. It is slow and heavy, and the orchestrator runs it once before the Pull request. Only an issue whose own acceptance criteria ask you for a full run is an exception.
 2. **Run the affected tests:** the test files you changed, and those covering the source files you changed (`tests/test_<module>.py`, and tests that import the module or use its public names). If what you changed is app-wide (`main.py`, `db.py`, `config.py`, `conftest.py`), pick the few most relevant files and say in your report that a full run matters for this change.
-3. **One test command at a time.** Never run several in parallel.
-4. **A failure outside your slice:** run that test once more, alone, by its node ID. If it passes, report it as flaky, by name. If it fails again, report it as a failure. Don't run the whole selection again for it, and never weaken or skip a test to get past it.
-5. **No hand-written waiting.** Run tests in the foreground with an explicit `timeout`. If a selection would outlast the Bash tool's maximum, split it, or start it with `run_in_background: true` and wait for the completion notification. Never write `sleep` loops, `while pgrep …`, `until grep …` or `tail -f` waiters: `pgrep -f`/`pkill -f` patterns match the waiting shell's own command line, so they never end.
-6. **Own your output file.** Write one only if you must, inside your own working tree and with the issue number in its name, e.g. `backend/pytest-<issue>.log`, never a generic name in the shared scratchpad or `$TMPDIR`. Delete it before reporting.
-7. **Leave nothing running.** Never end your turn while a test run you started is still going, and leave no background shell or process behind. Quote the pytest summary line in the report's **Tests** section.
+3. **One test command at a time.** Never run several in parallel. A run that says it waits for another run of heavy tests is fine: let it wait, don't start another or delete the lock file.
+4. **Mark heavy tests.** A new test that starts a process or binds a socket needs `@pytest.mark.heavy` (`docs/testing.md`).
+5. **A failure outside your slice:** run that test once more, alone, by its node ID. If it passes, report it as flaky, by name. If it fails again, report it as a failure. Don't run the whole selection again for it, and never weaken or skip a test to get past it.
+6. **No hand-written waiting.** Run tests in the foreground with an explicit `timeout`. If a selection would outlast the Bash tool's maximum, split it, or start it with `run_in_background: true` and wait for the completion notification. Never write `sleep` loops, `while pgrep …`, `until grep …` or `tail -f` waiters: `pgrep -f`/`pkill -f` patterns match the waiting shell's own command line, so they never end.
+7. **Own your output file.** Write one only if you must, inside your own working tree and with the issue number in its name, e.g. `backend/pytest-<issue>.log`, never a generic name in the shared scratchpad or `$TMPDIR`. Delete it before reporting.
+8. **Leave nothing running.** Never end your turn while a test run you started is still going, and leave no background shell or process behind. Quote the pytest summary line in the report's **Tests** section.
 
 ## Tests
 

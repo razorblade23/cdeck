@@ -24,6 +24,8 @@ from cdeck.push_sender import (
     generate_vapid_keys,
 )
 
+pytestmark = pytest.mark.heavy
+
 SECRET = "secret-part-of-the-address"
 PAYLOAD = '{"kind": "test", "title": "Fix the café’s redirect"}'.encode()
 

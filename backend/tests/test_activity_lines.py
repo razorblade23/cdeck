@@ -356,7 +356,6 @@ def test_a_queued_local_model_step_held_up_for_another_reason_does_not_stop_a_ro
     finished(client, run["id"])
 
 
-@pytest.mark.file_database
 def test_finding_room_and_holding_it_wait_for_the_write_lock_admission_takes(
     client: TestClient,
 ) -> None:
@@ -382,7 +381,6 @@ def test_finding_room_and_holding_it_wait_for_the_write_lock_admission_takes(
     assert lines.in_flight() == 1
 
 
-@pytest.mark.file_database
 def test_the_local_cap_is_not_overshot_by_rounds_started_together(client: TestClient) -> None:
     lines = client.app.state.runs.activity  # the cap is one, and nothing runs
     barrier = threading.Barrier(6)

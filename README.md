@@ -91,8 +91,11 @@ Lint and test:
 
 ```sh
 make lint
-make test           # the backend's tests, and the frontend's
+make test           # the backend's fast tests, and the frontend's
+make test-full      # all tests: run once before a Pull request
 ```
+
+[Testing](docs/testing.md) says what sets the fast tests apart, and how runs of the others take turns.
 
 ## Documentation
 
