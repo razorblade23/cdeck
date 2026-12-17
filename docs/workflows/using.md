@@ -238,7 +238,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 ## The Workflows page
 
-**Workflows** opens it, at `/workflows`. The button is under **More** in the header, and carries no count. In the [phone layout](../phone.md#bottom-tabs) it is the **Workflows** bottom tab instead. **← Board** goes back.
+**Workflows** opens it, at `/workflows`. The button is in the header, beside **Desk** and **Board**, and carries no count. In the [phone layout](../phone.md#bottom-tabs) it is the **Workflows** bottom tab instead, and the page's own header has a **Board** button that goes there.
 
 | Tab | What it lists |
 | --- | --- |
@@ -248,7 +248,7 @@ Both are refused for a Task in Done or with another unfinished Run. Nothing is r
 
 Each group on the Runs tab carries the number of its Runs. A Run waiting on you is edged in amber, a Failed one in red.
 
-Runs and Queue have a Project picker. The Agent step limit and the Read-only step limit count each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling. Pressing a Run opens its page.
+Runs and Queue have a Project switcher, beside the page's title. The Project chosen is the one the Board shows next, and the other way round. The Agent step limit and the Read-only step limit count each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling. Pressing a Run opens its page.
 
 ## Editing a Workflow file
 
@@ -259,7 +259,7 @@ Runs and Queue have a Project picker. The Agent step limit and the Read-only ste
 - A save that [widens a Grant or a Trigger](#confirming-a-save-that-widens) lists what changes and writes nothing until you press **Confirm and save**.
 - If the file has changed on disk since you opened it, the save is refused. **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it. A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
 - The text box is never refreshed behind your back.
-- With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, **← Board**, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
+- With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, anything in the header or the bottom tabs that opens another page, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
 - A save keeps the file's name and extension, writes through a symlink to its target, and keeps CRLF line endings where the file has them.
 - A file whose [name isn't allowed](spec.md#workflow-files-adr-0014) opens read-only: [rename it](#creating-renaming-duplicating-and-deleting) first. A file that isn't UTF-8 text can't be edited here.
 

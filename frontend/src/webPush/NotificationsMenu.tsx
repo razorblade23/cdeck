@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { IconButton } from '../IconButton'
 import { LAYERS } from '../layers'
 import { useNarrowScreen } from '../layout'
 import { disable, enable, sendTest, useWebPush } from './subscription'
@@ -8,8 +9,8 @@ const PANEL_MARGIN = 8
 
 /**
  * The header's control of Notifications in this browser: whether they are on, and enabling,
- * testing and disabling them. In the wide layout it is a button that opens a panel, which a press
- * anywhere else closes. In the phone layout it sits open in the header's menu.
+ * testing and disabling them. In the wide layout it is a bell, struck through while they are off,
+ * that opens a panel, which a press anywhere else closes. In the phone layout it sits open in the header's menu.
  */
 export function NotificationsMenu() {
   const { enabled } = useWebPush()
@@ -48,7 +49,7 @@ export function NotificationsMenu() {
         aria-label="Notifications"
         // A press in here leaves the menu open, to show what came of it.
         onClick={(e) => e.stopPropagation()}
-        style={{ width: '16rem', maxWidth: '75vw' }}
+        className="menu-block"
       >
         <NotificationControls />
       </section>
@@ -57,17 +58,19 @@ export function NotificationsMenu() {
 
   return (
     <div ref={root} style={{ position: 'relative' }}>
-      <button aria-expanded={open} onClick={() => setOpen(!open)}>
-        Notifications: {enabled ? 'on' : 'off'}
-      </button>
+      <IconButton
+        icon={enabled ? 'bell' : 'bellOff'}
+        label={`Notifications: ${enabled ? 'on' : 'off'}`}
+        expanded={open}
+        opensBelow
+        onClick={() => setOpen(!open)}
+      />
       {open && (
         <section
           ref={panel}
-          className="popover"
+          className="popover header-popover"
           aria-label="Notifications"
           style={{
-            position: 'absolute',
-            top: 'calc(100% + 4px)',
             zIndex: LAYERS.headerMenu,
             width: '20rem',
             maxWidth: '80vw',

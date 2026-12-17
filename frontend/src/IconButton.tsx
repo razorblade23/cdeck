@@ -42,6 +42,10 @@ type ButtonProps = Common & {
   /** Can't be used. Still focusable and hovered, so that its tooltip can say why. */
   disabled?: boolean
   expanded?: boolean
+  /** What it expands lies right under it, where its tooltip would: none is shown while open. */
+  opensBelow?: boolean
+  /** Holds the page that is open, as a menu's button does: `aria-current`, and lit. */
+  current?: boolean
   /** A toggle that is on: `aria-pressed`. Leave out for a control that isn't a toggle. */
   pressed?: boolean
 }
@@ -101,7 +105,7 @@ export function IconButton(props: ButtonProps | LinkProps) {
       </>
     )
   }
-  const { disabled, onClick, expanded, pressed } = props
+  const { disabled, onClick, expanded, opensBelow, current, pressed } = props
   return (
     <>
       <button
@@ -115,6 +119,7 @@ export function IconButton(props: ButtonProps | LinkProps) {
         aria-describedby={describedBy}
         aria-disabled={disabled || undefined}
         aria-expanded={expanded}
+        aria-current={current || undefined}
         aria-pressed={pressed}
         onClick={(event) => {
           if (tip.swallowClick(event) || disabled) return
@@ -123,7 +128,7 @@ export function IconButton(props: ButtonProps | LinkProps) {
       >
         {content}
       </button>
-      {tooltip}
+      {!(expanded && opensBelow) && tooltip}
     </>
   )
 }

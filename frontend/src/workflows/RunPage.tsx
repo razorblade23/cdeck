@@ -738,8 +738,7 @@ function TrackPicksButton({ projectId }: { projectId: number }) {
     <button
       type="button"
       onClick={() => {
-        openProjectTrackPicks(projectId)
-        navigate(BOARD_PATH)
+        if (navigate(BOARD_PATH)) openProjectTrackPicks(projectId)
       }}
     >
       Track picks

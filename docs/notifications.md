@@ -7,7 +7,7 @@ cdeck can send a **Notification** to a browser by web push, which arrives even w
 Notifications are off until you enable them, in each browser you want them in. There are no keys, accounts or settings to set up.
 
 1. Open cdeck at `localhost` on its own machine, or over HTTPS, such as through [`tailscale serve`](setup.md#over-tailscale-with-https). Browsers allow no web push over plain HTTP to another machine.
-2. Press **Notifications: off** in the header (in the [phone layout](phone.md#phone-layout), open **Menu**), then **Enable notifications**, and allow them when the browser asks.
+2. Press **Notifications: off**, the struck-through bell in the header (in the [phone layout](phone.md#phone-layout), open **Menu**), then **Enable notifications**, and allow them when the browser asks.
 3. Press **Send test notification**. It shows even though you are looking at cdeck.
 
 **Disable notifications**, in the same place, turns them off for that browser. If enabling is unavailable or fails, the same place says why.
