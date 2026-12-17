@@ -12,7 +12,6 @@ import {
   mergeOutcome,
   mergeRefusal,
   mergeRequest,
-  methodWords,
   needsLookingAgain,
   pullRequestRequest,
   splitFindings,
@@ -20,6 +19,7 @@ import {
   type MergeResult,
 } from './pullRequest'
 import { ApiError } from '../api/client'
+import { methodWords } from '../projects/merging'
 
 /** Tab and Shift+Tab go round the dialog's own controls instead of out to the page behind it. */
 function keepFocusIn(event: KeyboardEvent<HTMLElement>, dialog: HTMLElement) {

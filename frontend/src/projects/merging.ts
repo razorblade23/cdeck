@@ -19,8 +19,13 @@ export type MethodChoice = {
   note: string | null
 }
 
-export function isMethod(value: string): value is MergeMethod {
+function isMethod(value: string): value is MergeMethod {
   return (MERGE_METHODS as readonly string[]).includes(value)
+}
+
+/** A merge method in words, as the Merge dialog says it. */
+export function methodWords(method: string): string {
+  return isMethod(method) ? METHOD_LABELS[method] : method
 }
 
 /**

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { methodChoice } from './merging.ts'
+import { methodChoice, methodWords } from './merging.ts'
 
 const values = (saved: string, allowed: string[], asked = true) =>
   methodChoice(saved, allowed, asked).options.map((o) => o.value)
@@ -33,4 +33,10 @@ test('where GitHub could not be asked all three are offered and the user is told
   assert.equal(choice.options.length, 3)
   assert.equal(choice.savedNotAllowed, false)
   assert.match(choice.note ?? '', /could not be asked/)
+})
+
+test('a method is named in words, as the Merge dialog says it', () => {
+  assert.equal(methodWords('merge'), 'Merge commit')
+  assert.equal(methodWords('squash'), 'Squash and merge')
+  assert.equal(methodWords('other'), 'other')
 })

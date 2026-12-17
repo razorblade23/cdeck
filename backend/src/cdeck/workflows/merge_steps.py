@@ -384,6 +384,30 @@ def _moved_while_waiting(found: merging.Assessment, facts: Facts, wait: Wait) ->
     return None
 
 
+@dataclass(frozen=True)
+class Stored:
+    """What a Merge step's stored output holds: its Pull request, the head, the method and, once
+    it merged, the merge commit.
+    """
+
+    url: str
+    head: str
+    method: str
+    merge_commit: str | None
+
+
+def stored_output(output: dict[str, Any] | None) -> Stored | None:
+    """The one reader of a Merge step's output; None unless it holds a Pull request, a head and a
+    method (a step that has not pushed yet has none).
+    """
+    found = output or {}
+    url, head, method = found.get("pull_request"), found.get("head"), found.get("method")
+    if not (isinstance(url, str) and isinstance(head, str) and isinstance(method, str)):
+        return None
+    commit = found.get("merge_commit")
+    return Stored(url, head, method, commit if isinstance(commit, str) else None)
+
+
 def output_of(merged: merging.Merged) -> dict[str, Any]:
     return {
         "pull_request": merged.url,

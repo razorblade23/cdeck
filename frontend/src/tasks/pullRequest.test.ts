@@ -11,7 +11,6 @@ import {
   mergeOutcome,
   mergeRefusal,
   mergeRequest,
-  methodWords,
   needsLookingAgain,
   pullRequestOffer,
   pullRequestRequest,
@@ -175,7 +174,6 @@ test('the method is the one chosen if allowed, else the default', () => {
   assert.equal(chosenMethod(found, null), 'squash')
   assert.equal(chosenMethod(found, 'rebase'), 'rebase')
   assert.equal(chosenMethod(found, 'merge'), 'squash')
-  assert.equal(methodWords('merge'), 'Merge commit')
 })
 
 test('a press sends the head the dialog was shown and the method', () => {

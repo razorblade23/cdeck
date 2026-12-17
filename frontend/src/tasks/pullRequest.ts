@@ -1,4 +1,3 @@
-import { isMethod, METHOD_LABELS } from '../projects/merging'
 import type { components } from '../api/schema'
 
 /** Where a Task's Pull request stands, as the backend reports it. */
@@ -101,11 +100,6 @@ export function canOpenDraft(assessment: MergeAssessment, title: string): boolea
 export function chosenMethod(assessment: MergeAssessment, chosen: string | null): string {
   if (chosen && assessment.methods.includes(chosen)) return chosen
   return assessment.default_method
-}
-
-/** A merge method in words. */
-export function methodWords(method: string): string {
-  return isMethod(method) ? METHOD_LABELS[method] : method
 }
 
 /** Whether Merge may be pressed: the assessment allows it, and a new Pull request has a title. */

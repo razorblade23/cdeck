@@ -1156,7 +1156,7 @@ test('a Merge step that merged names the Pull request, the short commit and the 
   assert.deepEqual(mergeView(step), {
     pullRequest: 'https://github.com/o/r/pull/12',
     commit: '0123456',
-    method: 'squash and merge',
+    method: 'Squash and merge',
   })
   assert.equal(pullRequestName('https://github.com/o/r/pull/12'), 'Pull request #12')
 })

@@ -2776,13 +2776,12 @@ class Runs:
     @staticmethod
     def _kept_wait(step: Step) -> merge_steps.Wait | None:
         """What a Merge step that waits for checks kept, None for one that does not wait yet."""
-        output = step.output or {}
-        url, head, method = output.get("pull_request"), output.get("head"), output.get("method")
-        if step.checks_wait_started_at is None or not (
-            isinstance(url, str) and isinstance(head, str) and isinstance(method, str)
-        ):
+        stored = merge_steps.stored_output(step.output)
+        if step.checks_wait_started_at is None or stored is None:
             return None
-        return merge_steps.Wait(url, head, method, step.checks_wait_started_at, step.checks_seen)
+        return merge_steps.Wait(
+            stored.url, stored.head, stored.method, step.checks_wait_started_at, step.checks_seen
+        )
 
     def _merge_stands(self, run_id: int) -> merge_steps.Skipped | merge_steps.Stopped | None:
         """Read afresh, just before a Merge step writes to GitHub: whether it may still go on, or
@@ -2841,16 +2840,14 @@ class Runs:
         task = db.get(Task, run.task_id) if run else None
         if step is None or run is None or task is None:
             return self._settled(db, step_id, False)
-        output = step.output or {}
-        url, head, method = output.get("pull_request"), output.get("head"), output.get("method")
-        commit = output.get("merge_commit")
+        stored = merge_steps.stored_output(step.output)
         project = get_project(db, task.project_id)
         repo, branch, task_id = project.github_repo, task.worktree_branch, task.id
         db.commit()  # no transaction stays open while GitHub is asked
-        if not (isinstance(url, str) and isinstance(head, str) and repo and branch and task_id):
+        if not (stored and repo and branch and task_id):
             return self._settled(db, step_id, False)
-        pull = merging.read_back(self._github, repo, branch, url)
-        merged = merging.Merged(url, head, str(method), commit, pull)
+        pull = merging.read_back(self._github, repo, branch, stored.url)
+        merged = merging.Merged(stored.url, stored.head, stored.method, stored.merge_commit, pull)
         done = merging.finish_after_merge(
             db, self._git, self._session_host, self._changed, task_id, merged
         )
