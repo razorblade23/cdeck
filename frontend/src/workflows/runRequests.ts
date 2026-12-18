@@ -1,7 +1,7 @@
 // The `.ts` extension lets node's test runner load this file.
 import { apiGet, apiPost } from '../api/client.ts'
 import type { DispatchModel } from '../tasks/modelChoices.ts'
-import type { ApprovedTaskText, AskingReply, Evidence, Run } from './api'
+import type { ApprovedTaskText, AskingReply, Evidence, ParentRetry, Run } from './api'
 import type { RunChildrenPlan } from './runChildren.ts'
 import type { RaisedLimits } from './runView'
 
@@ -37,6 +37,8 @@ export const retryRun = (
   vars: {
     limits: RaisedLimits
     approved: ApprovedTaskText | null
+    /** A Parent Run's Retry: each returning Child Run's Task id and the text approved for it. */
+    children?: { [taskId: string]: ApprovedTaskText }
   },
 ) => apiPost<Run>(`/runs/${runId}/retry`, vars)
 
@@ -62,6 +64,9 @@ export const getOldBranch = (runId: number) =>
   apiGet<{ blockers: { id: number; title: string }[] }>(`/runs/${runId}/old-branch`)
 
 export const getEvidence = (runId: number) => apiGet<Evidence>(`/runs/${runId}/evidence`)
+
+export const getParentRetry = (runId: number) =>
+  apiGet<ParentRetry>(`/runs/${runId}/parent-retry`)
 
 export const getRunText = (runId: number) => apiGet<ApprovedTaskText>(`/runs/${runId}/text`)
 

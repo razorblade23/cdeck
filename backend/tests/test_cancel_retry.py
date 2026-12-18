@@ -23,6 +23,7 @@ from sqlmodel import Session, select
 from test_agent_step_runs import linked_task
 from test_asking import SETTLED, asking_run, returns
 from test_blocker_dropped import label, waiting
+from test_delegate_steps import children_of
 from test_failure_retry import failed_run, retry
 from test_gate_steps import answer, at_a_gate
 from test_issue_steps import issue_run
@@ -353,7 +354,7 @@ def made_run(
                 workflow_name="w",
                 workflow={"steps": []},
                 task_title="parent",
-                state="completed",
+                state="at_join",  # a Child Run is retried only with its Parent unfinished
             )
             db.add(parent_run)
             db.commit()
@@ -417,6 +418,30 @@ def test_retry_of_a_parent_run_cancelled_after_beginning_child_runs_is_refused(
 
     assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
     assert get_run(client, run_id)["state"] == "cancelled"
+
+
+def test_a_parent_run_cancelled_after_its_join_is_retried_from_its_step_and_its_children_stay(
+    client: TestClient, tmp_path: Path
+) -> None:
+    steps = [
+        ({"id": "hand", "type": "delegate"}, "succeeded"),
+        ({"id": "join", "type": "join", "delegate": "hand"}, "succeeded"),
+        (NOTIFY, "cancelled"),
+    ]
+    run_id = made_run(client, tmp_path, steps, "cancelled", "user", children=2)
+    children = [
+        (c["state"], c["cancelled_by"]) for c in children_of(client, get_run(client, run_id))
+    ]
+
+    response = retry(client, run_id)
+
+    assert response.status_code == 200, response.text
+    after = get_run(client, run_id)
+    assert after["state"] != "cancelled"
+    assert [s["state"] for s in after["steps"]][:2] == ["succeeded", "succeeded"]
+    assert after["steps"][2]["key"] == "tell" and after["steps"][2]["state"] != "cancelled"
+    assert [(c["state"], c["cancelled_by"]) for c in children_of(client, after)] == children
+    assert children == [("cancelled", "user")] * 2
 
 
 def test_retry_of_a_parent_run_cancelled_at_a_join_whose_child_runs_are_gone_is_refused(

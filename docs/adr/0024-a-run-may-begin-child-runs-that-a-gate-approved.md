@@ -2,6 +2,8 @@
 
 Status: accepted.
 
+Amended by ADR-0047: a Retry of a Parent Run cancelled At its Join brings back the Child Runs its Cancel took with it.
+
 Amended by ADR-0036 and ADR-0037: the Child Tasks come from a Task step that creates them in cdeck, not from an Issue step that creates Sub-issues, and a Child Task may have any number of blockers, all of which it builds on. You may also carry out existing Child Tasks with Run children.
 
 A Workflow may hand the Tasks that a creating Issue step made (ADR-0023) to another Workflow, with two new kinds of Step:

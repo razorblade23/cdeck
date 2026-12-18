@@ -377,11 +377,17 @@ The Parent Run goes on once they are Queued.
   If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
 - Cancelling the Parent Run cancels the children that haven't ended.
   Cancelling one child leaves the Parent Run, and the other children, going.
-- A failed Child Run is [retried](#a-run-that-failed-or-was-cancelled) like any Run.
+- A failed Child Run is [retried](#a-run-that-failed-or-was-cancelled) like any Run while its Parent Run is unfinished, as when it waits At its Join.
+  Once the Parent Run has ended, the Retry is refused (`run_not_retryable`): its commits would land on a branch no Join combines, so Retry the Parent Run instead.
+  The page of a Failed child whose Parent Run was Cancelled has no **Retry**, and says "Failed, and its Parent Run was Cancelled. Retry the Parent Run to carry it on." with a link to the Parent Run.
+  One whose Parent Run Failed or Completed has no **Retry** either, and says "Failed, and its Parent Run has ended, so it can't be retried on its own." with the same link.
 - A Workflow may then have a [Join step](spec.md#joining-adr-0024).
   The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, on its page and in the Runs tab, in a group of its own.
   It is not waiting for you, so it adds nothing to the Desk's **Needs you**, and it holds no place under the limit, so the children run in turn as before.
   A Failed child holds the Join until you Retry it.
+  A Parent Run cancelled at a Step after its Join, such as Combine, Review or Merge, can be [retried](#a-run-that-failed-or-was-cancelled) from that Step, and nothing is done to its children: their work is already combined or counted.
+  One cancelled At a Join is [retried with the Child Runs its Cancel took with it](#a-run-that-failed-or-was-cancelled), and waits At the Join for them again.
+  One cancelled before any child was cancelled with it can't be retried, nor can a Child Run cancelled on its own.
   A child that is Asking keeps it waiting until you answer.
   Cancelling the Parent Run cancels the children that haven't ended.
 - The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done.
@@ -494,7 +500,19 @@ Nothing is retried by itself.
 A Cancelled Run is retried in the same way, with the same limits and the same Approval, whether you cancelled it, cdeck did because its Task went to Done (once the Task has left Done) or something else did.
 There is no **Accept** for it.
 A Run Cancelled before it reached a Step, or Given up as a Failed Child Run, has no Step to retry from, so it has no dock and Retry refuses it: Dispatch the Workflow again.
-A Cancelled Run that has begun Child Runs, a Cancelled Child Run and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried yet either: Dispatch the Workflow again.
+A Child Run Cancelled with its Parent Run shows no Retry: its Run page says "Cancelled because its Parent Run was Cancelled. Retry the Parent Run to carry it on." and links to the Parent Run.
+A Parent Run you Cancelled while it waited At its Join can be retried: its Retry also brings back the Child Runs its Cancel took with it, and the Parent waits At the Join for them again.
+One press approves the Parent's text and the text of every child that comes back, and it is all or nothing: if any of that text changed since you were shown it, nothing is restored and you look again.
+Each child carries on from the Step where it ended, one that was waiting its turn goes back to waiting for what it builds on, and they keep their places in the Queue.
+A child you Cancelled yourself before the Parent, one whose Task is in Done or deleted or has a later Run, one whose own Retry would be refused, and any child that builds on one of these stay Cancelled: the Join counts them as Cancelled, and Combine lists them as left out.
+The Parent's Retry form keeps the Parent's own text and limit fields, and adds what the one press approves.
+Under **Come back with this Retry** it lists each returning child by its Task title, with its text collapsed as a Linked Task's is; the children have no limit fields.
+Under **Stays Cancelled** it lists each child that doesn't return with the reason, such as "builds on Child 4, which stays Cancelled".
+Where Child Runs were cancelled with the Parent but none comes back, a warning says so and that the Join goes on without them; the Retry is still allowed.
+If any text or the set of returning children changed since the form was read, nothing is restored: the form reads the list again and you Retry again once you've looked it over.
+A Parent cancelled before this existed has no child to bring back and isn't offered a Retry: it shows no Retry button, and its note says to Dispatch the Workflow again.
+A Failed Child Run can't be retried while its Parent Run is Cancelled; once the Parent is back At its Join, it can.
+A Cancelled Run that has begun Child Runs at any other Step, a Cancelled Child Run on its own and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried either: Dispatch the Workflow again.
 Once Cancelled, only the Task's latest Run can be retried: after a later Run, the older one shows no Retry (a Failed Child Run is retried as any Run).
 What **Retry from** does depends on where the Run was:
 

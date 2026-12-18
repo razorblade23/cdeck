@@ -43,6 +43,7 @@ from cdeck.workflows import (
     extending,
     files,
     old_branch,
+    parent_retry,
     queue_wait,
     records,
     task_text,
@@ -128,6 +129,9 @@ class RunRetry(BaseModel):
     limits: RaisedLimits = RaisedLimits()
     # Needed for every Task, as at Dispatch, since Retrying is an Approval too.
     approved: ApprovedText | None = None
+    # For a Parent Run cancelled At a Join: the text approved for each Child Run it brings back,
+    # by the id of its Task (`GET /runs/{id}/parent-retry` says which).
+    children: dict[int, ApprovedText] | None = None
 
 
 class AttemptRead(BaseModel):
@@ -838,6 +842,9 @@ def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDe
         run_id,
         body.limits.model_dump(exclude_none=True),
         approval.Approved.from_issue(body.approved),
+        {task_id: approval.Approved.from_issue(text) for task_id, text in body.children.items()}
+        if body.children is not None
+        else None,
     )
     return read_run(session, _get_run(session, run_id), runs)
 
@@ -926,3 +933,67 @@ def get_run_issue(run_id: int, session: SessionDep, github: GitHubDep):
     if task_text.issue_moved(run, task):
         raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
     return ApprovedText.from_read(task_text.read(session, github, task))
+
+
+class ReturningChildRead(BaseModel):
+    run_id: int
+    task_id: int
+    title: str
+    text: ApprovedText  # what the Parent's Retry approves for it
+
+
+class ExcludedReasonRead(BaseModel):
+    code: str
+    message: str
+    blocker_task_id: int | None = None  # the child it builds on, for "builds on" codes
+
+
+class ExcludedChildRead(BaseModel):
+    run_id: int
+    task_id: int
+    title: str
+    reason: ExcludedReasonRead
+
+
+class ParentRetryRead(BaseModel):
+    """What a Retry of a Parent Run cancelled At a Join brings back: `offered` is False for any
+    other Run, and for a Parent with no Child Run that was cancelled with it.
+    """
+
+    offered: bool
+    returning: list[ReturningChildRead] = []
+    excluded: list[ExcludedChildRead] = []
+
+
+@router.get("/runs/{run_id}/parent-retry", response_model=ParentRetryRead)
+def get_parent_retry(run_id: int, session: SessionDep, github: GitHubDep):
+    """Which Child Runs a Retry of the Parent Run would bring back, with the text each would be
+    approved with, and which stay Cancelled and why.
+    """
+    parent = _get_run(session, run_id)
+    outcome = parent_retry.plan(session, parent)
+    if not outcome.offered:
+        return ParentRetryRead(offered=False)
+    returning = []
+    for child in outcome.returning:
+        task = get_task(session, child.task_id)
+        text = ApprovedText.from_read(task_text.read(session, github, task))
+        returning.append(
+            ReturningChildRead(run_id=child.id, task_id=task.id, title=task.title, text=text)
+        )
+    excluded = []
+    for item in outcome.excluded:
+        task = session.get(Task, item.run.task_id)
+        excluded.append(
+            ExcludedChildRead(
+                run_id=item.run.id,
+                task_id=item.run.task_id,
+                title=task.title if task is not None else (item.run.task_title or ""),
+                reason=ExcludedReasonRead(
+                    code=item.reason.code,
+                    message=item.reason.message,
+                    blocker_task_id=item.reason.blocker_task_id,
+                ),
+            )
+        )
+    return ParentRetryRead(offered=True, returning=returning, excluded=excluded)

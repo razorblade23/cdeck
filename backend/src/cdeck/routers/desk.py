@@ -118,7 +118,11 @@ def needs_you(run: Run, task: Task) -> bool:
     if task.column == "done":
         return False
     if run.state == "cancelled":
-        return run.cancelled_by not in (cancelling.USER, cancelling.BLOCKER_CANCELLED)
+        return run.cancelled_by not in (
+            cancelling.USER,
+            cancelling.BLOCKER_CANCELLED,
+            cancelling.PARENT_CANCELLED,
+        )
     return run.state == "failed"
 
 

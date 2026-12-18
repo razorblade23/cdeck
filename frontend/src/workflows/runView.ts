@@ -704,6 +704,8 @@ const CANCELLED_BY: Record<string, string> = {
   given_up:
     'Given up: its Task was finished after it Failed, so the Run of its parent goes on without it.',
   blocker_cancelled: 'Cancelled because the Child Run it builds on was Cancelled.',
+  parent_cancelled:
+    'Cancelled because its Parent Run was Cancelled. Retry the Parent Run to carry it on.',
   blocker_dropped: 'Cancelled because a blocker it waited for was dropped as wontfix.',
 }
 
@@ -713,7 +715,13 @@ export function cancelledNote(run: {
   cancelled_by: string | null
   dropped_blocker_id?: number | null
   dropped_blocker_title?: string | null
+  parent?: { run_id: number; state: string } | null
 }): string | null {
+  if (failedWithEndedParent(run)) {
+    return run.parent?.state === 'cancelled'
+      ? 'Failed, and its Parent Run was Cancelled. Retry the Parent Run to carry it on.'
+      : 'Failed, and its Parent Run has ended, so it can\'t be retried on its own.'
+  }
   if (run.state !== 'cancelled') return null
   if (run.cancelled_by === 'blocker_dropped' && run.dropped_blocker_id != null) {
     const blocker = `${taskNumber(run.dropped_blocker_id)} ${run.dropped_blocker_title ?? ''}`.trim()
@@ -723,6 +731,31 @@ export function cancelledNote(run: {
     )
   }
   return (run.cancelled_by && CANCELLED_BY[run.cancelled_by]) || 'Cancelled.'
+}
+
+/**
+ * Whether a Failed Child Run's Parent Run has ended (Cancelled, Failed or Completed): as the
+ * backend, it is retried only while its Parent is unfinished.
+ */
+function failedWithEndedParent(run: {
+  state: string
+  parent?: { state: string } | null
+}): boolean {
+  return run.state === 'failed' && !!run.parent && !isUnfinished(run.parent.state)
+}
+
+/**
+ * The Parent Run a Child Run was Cancelled with, or a Failed Child Run's Parent that has ended;
+ * null for any other Run. Such a Child Run has no Retry of its own.
+ */
+export function cancelledWithParent(run: {
+  state: string
+  cancelled_by: string | null
+  parent?: { run_id: number; state: string } | null
+}): number | null {
+  if (failedWithEndedParent(run)) return run.parent?.run_id ?? null
+  if (run.state !== 'cancelled' || run.cancelled_by !== 'parent_cancelled') return null
+  return run.parent?.run_id ?? null
 }
 
 type StepSource = { key: string; state: string; type?: string; skip_reason?: string | null }
@@ -804,12 +837,18 @@ export function limitNames(agent: string | undefined): (keyof LimitFields)[] {
 
 const asField = (value: unknown) => (typeof value === 'number' ? String(value) : '')
 
+/** Whether a Step ended after a Join that was passed: its Child Runs' work is combined or counted. */
+function endedAfterJoin(steps: DockStep[], step: DockStep): boolean {
+  const at = steps.indexOf(step)
+  return steps.slice(0, at).some((s) => s.type === 'join' && s.state === 'succeeded')
+}
+
 /**
  * What is pinned at the bottom of the Run page of a Run that Failed or was Cancelled: the reason
  * (for a Cancelled one, who cancelled it), the Step to Retry from, the one where it ended, and the
  * limits its last Attempt ran under, to raise. Null for any other Run, and for one with no Step
  * that ended with it (one Cancelled before it reached a Step, or Given up), for a Cancelled Run
- * that has begun Child Runs and for a Cancelled Child Run or one that its Task has a later Run than, which can't be retried. A Step that
+ * that has begun Child Runs and ended before its Join, and for a Cancelled Child Run or one that its Task has a later Run than, which can't be retried. A Step that
  * has no Attempt (a Gate, a Condition, a Notify or an Issue step, or an Agent step that never began) has
  * no limits to raise, nor has one whose Answer began none.
  */
@@ -818,12 +857,14 @@ export function failureDock(run: {
   cancelled_by: string | null
   dropped_blocker_id?: number | null
   dropped_blocker_title?: string | null
-  parent: unknown | null
+  parent: { run_id: number; state: string } | null
   children: unknown[]
   superseded: boolean
   steps: DockStep[]
-}): FailureDock | null {
+}, parentRetryOffered = false): FailureDock | null {
   if (run.state !== 'failed' && run.state !== 'cancelled') return null
+  // A Failed Child Run whose Parent has ended is not retried on its own, as the backend refuses it.
+  if (failedWithEndedParent(run)) return null
   const step = run.steps.find((s) => s.state === run.state)
   if (!step) return null
   // A Merge step Cancelled after its merge was made: the Task is finished at the next Sync.
@@ -837,9 +878,11 @@ export function failureDock(run: {
   if (run.state === 'cancelled' && step.key === 'cdeck:track') return null
   if (
     run.state === 'cancelled' &&
-    (step.type === 'join' ||
+    ((step.type === 'join' && !parentRetryOffered) ||
       run.parent !== null ||
-      run.children.length > 0 ||
+      (run.children.length > 0 &&
+        !(parentRetryOffered && step.type === 'join') &&
+        !endedAfterJoin(run.steps, step)) ||
       run.superseded)
   ) {
     return null

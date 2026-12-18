@@ -26,6 +26,7 @@ import {
   useRetry,
   useRun,
   useRunText,
+  useParentRetry,
   useSteer,
   useTaskRuns,
   type ApprovedTaskText,
@@ -34,6 +35,7 @@ import {
   type RunStep,
 } from './api'
 import { ApprovedText } from './DispatchSheet'
+import { atCancelledJoin, childrenToSend, isIssueChanged, parentRetryView } from './parentRetry'
 import { conflictRows, diffRows, evidenceSections, type EvidenceSection } from './evidence'
 import { runTrackParts, trackHandover } from './trackRun'
 import { gateSheet } from './gateSheet'
@@ -49,6 +51,7 @@ import {
   canResumeAttempt,
   resumeConfirmation,
   cancelledNote,
+  cancelledWithParent,
   cancelQuestion,
   logLines,
   steeringComposer,
@@ -177,7 +180,9 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
   const now = useNow(1000)
   const timeline = runTimeline(run, showUnreached, now)
   // A Cancelled Run with a Step it ended at says who cancelled it in its dock.
-  const note = failureDock(run) ? null : cancelledNote(run)
+  const joinRetry = useParentRetry(run.id, atCancelledJoin(run))
+  const note = failureDock(run, joinRetry.data?.offered === true) ? null : cancelledNote(run)
+  const parentRunId = cancelledWithParent(run)
   const waiting = queuedReason(run)
   const total = totalCost(run.steps)
   const models = useModels()
@@ -248,7 +253,19 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
           />
         )}
         {cancel.error && <p role="alert">{cancel.error.message}</p>}
-        {note && <p className="muted">{note}</p>}
+        {note && (
+          <p className="muted">
+            {note}
+            {parentRunId != null && (
+              <>
+                {' '}
+                <button type="button" onClick={() => openRun(parentRunId)}>
+                  Open the Parent Run
+                </button>
+              </>
+            )}
+          </p>
+        )}
         {waiting && <p className="muted">{waiting}</p>}
         <RunWarnings run={run} />
         {run.issue_edit_note && <p className="muted">{run.issue_edit_note}</p>}
@@ -595,7 +612,8 @@ function RunLinksSection({ run }: { run: Run }) {
  * is now and sends it back, as Dispatch does. Nothing is retried but by this button.
  */
 function FailureDock({ run }: { run: Run }) {
-  const dock = failureDock(run)
+  const joinRetry = useParentRetry(run.id, atCancelledJoin(run))
+  const dock = failureDock(run, joinRetry.data?.offered === true)
   return dock ? <FailureDockBody run={run} dock={dock} /> : null
 }
 
@@ -608,12 +626,23 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
   const last = retryBaseLimits(run.steps.find((s) => s.key === dock.stepKey))
   const waiting = !issue.data || issue.isError
   const approved = issue.data ?? null
+  const joinRetry = useParentRetry(run.id, atCancelledJoin(run))
+  const plan = parentRetryView(joinRetry.data)
+  const changed = isIssueChanged(retry.error)
+  // The set or the texts changed: read them again, so that what is approved is what is shown.
+  useEffect(() => {
+    if (changed) {
+      void joinRetry.refetch()
+      void issue.refetch()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [changed, retry.submittedAt])
 
   function submit() {
     const sending = limitsToSend(fields, last)
     if (sending.error !== undefined) return setProblem(sending.error)
     setProblem(null)
-    retry.mutate({ limits: sending.limits, approved })
+    retry.mutate({ limits: sending.limits, approved, ...(plan && { children: childrenToSend(plan) }) })
   }
 
   return (
@@ -630,6 +659,7 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
         {issue.data && <ApprovedText approved={issue.data} />}
       </details>
       {issue.error && <p role="alert">{issue.error.message}</p>}
+      {plan && <ParentRetryList plan={plan} />}
       <form
         className="run-row"
         onSubmit={(e) => {
@@ -654,9 +684,54 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
         </button>
       </form>
       {problem && <p role="alert">{problem}</p>}
-      {retry.error && <p role="alert">{retry.error.message}</p>}
+      {retry.error && (
+        <p role="alert">
+          {changed
+            ? 'Some of the text changed. The list above is read again: look it over, then Retry.'
+            : retry.error.message}
+        </p>
+      )}
       <AcceptOffer run={run} waiting={waiting} approved={approved} />
     </footer>
+  )
+}
+
+/**
+ * The Child Runs a Parent's Retry brings back, each with its text collapsed as a Linked Task's is,
+ * and those that stay Cancelled with why. One press of Retry approves them all.
+ */
+function ParentRetryList({ plan }: { plan: NonNullable<ReturnType<typeof parentRetryView>> }) {
+  return (
+    <section aria-label="Child Runs" className="run-stack">
+      {plan.warning && <p role="alert">{plan.warning}</p>}
+      {plan.returning.length > 0 && (
+        <>
+          <h3 className="run-heading">Come back with this Retry</h3>
+          <ul className="run-stack">
+            {plan.returning.map((child) => (
+              <li key={child.taskId}>
+                <details>
+                  <summary>{child.title}</summary>
+                  <ApprovedText approved={child.text} />
+                </details>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {plan.excluded.length > 0 && (
+        <>
+          <h3 className="run-heading">Stays Cancelled</h3>
+          <ul className="run-stack">
+            {plan.excluded.map((child) => (
+              <li key={child.taskId}>
+                <strong>{child.title}</strong>: {child.reason}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   )
 }
 
