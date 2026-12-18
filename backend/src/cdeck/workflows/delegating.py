@@ -22,7 +22,6 @@ from cdeck.workflows import (
     files,
     moved_issue_keys,
     occupancy,
-    resolving,
     run_blockers,
     run_children,
     task_creating,
@@ -382,9 +381,9 @@ def notification_answers(run: Run, step: Step, definition: dict) -> list[str] | 
     that is answered only in cdeck: one with other than two answers, one a Delegate step names
     in `approved_by` (an Approval needs its evidence), and the two Gates cdeck writes itself.
     """
-    from cdeck.workflows.runs import TRACK_GATE_KEY  # here: `runs` imports this module
+    from cdeck.workflows.runs import _is_cdecks_gate  # here: `runs` imports this module
 
-    if step.key == TRACK_GATE_KEY or resolving.is_gate_key(step.key):
+    if _is_cdecks_gate(step.key):
         return None
     names = files.answer_names(definition)
     if len(names) != 2:

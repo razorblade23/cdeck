@@ -585,10 +585,19 @@ class Runs:
             text = "The Run was cancelled. Nothing needs you."
             self._notifier.send(RunNotification("cancelled", run_id, task_id, text))
 
-    def _notify(self, event: RunEvent, run: Run, text: str) -> None:
+    def _notify(
+        self,
+        event: RunEvent,
+        run: Run,
+        text: str,
+        step_id: int | None = None,
+        answers: list[str] | None = None,
+    ) -> None:
         """Call for a Notification, to be sent when the transaction in hand commits."""
         assert run.id is not None
-        self._what_is_due().notifications.append(RunNotification(event, run.id, run.task_id, text))
+        self._what_is_due().notifications.append(
+            RunNotification(event, run.id, run.task_id, text, step_id, answers)
+        )
 
     def _what_is_due(self) -> "_Due":
         due: _Due | None = getattr(self._due, "due", None)
@@ -1082,8 +1091,9 @@ class Runs:
         expected_step: int | None = None,
     ) -> None:
         """Answer the Gate the Run waits at, which is final, and carry the Run on. Only the user
-        does this, in cdeck or, for a Gate with two answers that an Approval doesn't hang on, from
-        its Notification (ADR-0051): there is no other way for a Gate to be passed. A Notification
+        does this, in cdeck or, for a Workflow's own Gate with exactly two answers that no
+        Delegate step names in `approved_by`, from its Notification (ADR-0051): there is no other
+        way for a Gate to be passed. A Notification
         gives the id of the Gate's Step as `expected_step`, so that one left from an earlier Gate
         can't answer a later one.
 
@@ -1816,10 +1826,12 @@ class Runs:
             return None
 
     def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
-        """Put the Run At a Gate, where it waits for the user's Answer however long it takes. The
-        Notification shows the Gate's message and, for a Gate with two answers that is not an
-        Approval or one cdeck wrote (`notification_answers`), the answers as buttons (ADR-0051).
-        Any other Gate's Notification names the Task only.
+        """Put the Run At a Gate, where it waits for the user's Answer however long it takes. For
+        an eligible Gate (`notification_answers`: the Workflow's own, with exactly two answers,
+        that no Delegate step names in `approved_by`) the Notification shows the Gate's message,
+        filled in, on one line, and its two answers as buttons (ADR-0051); it says "Waiting at a
+        Gate for your Answer." if the message is empty or can't be filled in. Any other Gate's
+        Notification says "Waiting at a Gate for your Answer." and has no buttons.
         """
         step.state = "waiting"
         run.state = "at_gate"
@@ -1831,12 +1843,7 @@ class Runs:
             steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
             with suppress(rendering.RenderError):  # keep the fallback
                 text = " ".join(gate_message(run, steps, definition).split()) or text
-        assert run.id is not None
-        self._what_is_due().notifications.append(
-            RunNotification(
-                "gate", run.id, run.task_id, text, step.id if answers else None, answers
-            )
-        )
+        self._notify("gate", run, text, step.id if answers else None, answers)
 
     def _wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
         """Leave the Run Asking, where it waits for the user's Answer however long it takes. The

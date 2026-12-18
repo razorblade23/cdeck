@@ -231,6 +231,22 @@ def test_a_gate_whose_message_cannot_be_filled_in_shows_the_fallback_and_keeps_i
     assert message["answers"] == ["go", "no"]
 
 
+def test_a_gate_whose_message_fills_in_to_nothing_shows_the_fallback_and_keeps_its_answers(
+    client: TestClient, tmp_path: Path, workflows: Path, push_sender: FakePushSender
+) -> None:
+    run, message = gate_message(
+        client,
+        tmp_path,
+        workflows,
+        push_sender,
+        GATE.replace('"Post the brief for {{ task.title }}?"', '" \\n "'),
+    )
+
+    assert message["text"] == FALLBACK
+    assert message["answers"] == ["go", "no"]
+    assert message["step_id"] == run["steps"][0]["id"]
+
+
 def test_a_gate_with_other_than_two_answers_is_as_before(
     client: TestClient, tmp_path: Path, workflows: Path, push_sender: FakePushSender
 ) -> None:

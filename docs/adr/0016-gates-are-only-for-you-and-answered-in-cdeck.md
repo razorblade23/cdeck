@@ -1,6 +1,6 @@
 # Gates are only for you, and answered in cdeck
 
-Status: partly replaced by ADR-0051: a Gate with two answers that is not an Approval can also be answered from its Notification.
+Status: partly replaced by ADR-0051: a Workflow's own Gate with exactly two answers, that no Delegate step names in `approved_by`, can also be answered from its Notification. Every other Gate, and every Asking, is answered only in cdeck.
 
 A Gate asks you and nobody else, and you answer it only in cdeck, on wide and phone layouts. A question for someone else, such as whoever wrote the Issue, ends the Run instead: a Workflow comments it, relabels and notifies, and once the reply arrives a new Run begins by your Dispatch or label. A reply may take weeks, an unfinished Run blocks its Task, and a Run holds only the text you approved (ADR-0013), so a paused Run couldn't take the reply in without a new Approval.
 
