@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from cdeck.github import Checks, GhCli, GitHubError, OpenPullRequest
+from cdeck.github import Checks, FailedCheck, GhCli, GitHubError, OpenPullRequest
 
 pytestmark = pytest.mark.heavy
 
@@ -118,13 +118,13 @@ def done(name: str, conclusion: str) -> dict:
         ([done("build", "success")], [{"context": "ci", "state": "success"}], Checks("passed")),
         ([{"name": "t", "status": "in_progress", "conclusion": None}], [], Checks("running")),
         ([], [{"context": "ci", "state": "pending"}], Checks("running")),
-        ([done("build", "failure")], [], Checks("failed", ("build",))),
-        ([done("build", "cancelled")], [], Checks("failed", ("build",))),
-        ([], [{"context": "ci", "state": "error"}], Checks("failed", ("ci",))),
+        ([done("build", "failure")], [], Checks("failed", (FailedCheck("build"),))),
+        ([done("build", "cancelled")], [], Checks("failed", (FailedCheck("build"),))),
+        ([], [{"context": "ci", "state": "error"}], Checks("failed", (FailedCheck("ci"),))),
         (
             [done("build", "failure"), {"name": "t", "status": "queued", "conclusion": None}],
             [],
-            Checks("failed", ("build",)),
+            Checks("failed", (FailedCheck("build"),)),
         ),
     ],
 )
@@ -149,7 +149,11 @@ def suite(status: str, count: int) -> dict:
         # Between two jobs, the second of which waits for the first, as GitHub reports it.
         ([done("first", "success")], [suite("in_progress", 1)], Checks("running")),
         ([done("first", "success")], [suite("completed", 1)], Checks("passed")),
-        ([done("first", "failure")], [suite("in_progress", 1)], Checks("failed", ("first",))),
+        (
+            [done("first", "failure")],
+            [suite("in_progress", 1)],
+            Checks("failed", (FailedCheck("first"),)),
+        ),
         # An app that checks nothing here: its suite stays queued and empty.
         ([], [suite("queued", 0)], Checks("none")),
         ([done("first", "success")], [suite("queued", 0)], Checks("passed")),
@@ -245,3 +249,92 @@ def test_githubs_refusal_of_a_merge_reaches_the_user_in_its_own_words(gh) -> Non
 def test_an_unknown_merge_method_is_refused_before_gh_is_asked(gh) -> None:
     with pytest.raises(GitHubError):
         GhCli().merge_open_pull_request("o/a", URL, "fast-forward", HEAD)
+
+
+RUN_URL = "https://github.com/o/a/actions/runs/1/job/2"
+ACTIONS = {"slug": "github-actions"}
+
+
+def actions_run(name: str, run_id: int, conclusion: str = "failure", app: dict = ACTIONS) -> dict:
+    return {
+        **done(name, conclusion),
+        "id": run_id,
+        "app": app,
+        "html_url": f"https://github.com/o/a/actions/runs/1/job/{run_id}",
+    }
+
+
+def job(*steps: tuple[str, str]) -> dict:
+    return {"stdout": json.dumps({"steps": [{"name": n, "conclusion": c} for n, c in steps]})}
+
+
+def test_a_failed_actions_run_names_its_failing_step_and_page(gh) -> None:
+    answer, calls = gh
+    answer(
+        **checks_answers([actions_run("checks", 2)], []),
+        **{"actions/jobs/2": job(("Set up", "success"), ("Backend lint and format", "failure"))},
+    )
+
+    found = GhCli().checks("o/a", HEAD)
+
+    assert found == Checks("failed", (FailedCheck("checks", RUN_URL, "Backend lint and format"),))
+    assert any("repos/o/a/actions/jobs/2" in call for call in calls())
+
+
+def test_several_failed_checks_keep_their_order(gh) -> None:
+    answer, _ = gh
+    status = {"context": "ci", "state": "failure", "target_url": "https://ci.example/1"}
+    answer(
+        **checks_answers([actions_run("checks", 2), actions_run("build", 3)], [status]),
+        **{
+            "actions/jobs/2": job(("Lint", "failure")),
+            "actions/jobs/3": job(("Compile", "cancelled")),
+        },
+    )
+
+    found = GhCli().checks("o/a", HEAD)
+
+    assert found.failed == (
+        FailedCheck("checks", RUN_URL, "Lint"),
+        FailedCheck("build", "https://github.com/o/a/actions/runs/1/job/3", "Compile"),
+        FailedCheck("ci", "https://ci.example/1"),
+    )
+
+
+def test_a_failed_run_of_another_app_has_no_step_and_no_jobs_call(gh) -> None:
+    answer, calls = gh
+    other = actions_run("ext", 4, app={"slug": "other"})
+    answer(**checks_answers([other], []))
+
+    found = GhCli().checks("o/a", HEAD)
+
+    assert found.failed == (FailedCheck("ext", "https://github.com/o/a/actions/runs/1/job/4"),)
+    assert not any("actions/jobs" in " ".join(call) for call in calls())
+
+
+def test_a_jobs_call_that_fails_leaves_the_check_without_a_step(gh) -> None:
+    answer, _ = gh
+    answer(
+        **checks_answers([actions_run("checks", 2)], []),
+        **{"actions/jobs/2": {"code": 1, "stderr": "HTTP 404"}},
+    )
+
+    assert GhCli().checks("o/a", HEAD) == Checks("failed", (FailedCheck("checks", RUN_URL),))
+
+
+def test_a_run_with_no_failed_step_has_no_step(gh) -> None:
+    answer, _ = gh
+    answer(
+        **checks_answers([actions_run("checks", 2)], []),
+        **{"actions/jobs/2": job(("Set up", "success"))},
+    )
+
+    assert GhCli().checks("o/a", HEAD) == Checks("failed", (FailedCheck("checks", RUN_URL),))
+
+
+def test_a_passing_commit_makes_no_jobs_call(gh) -> None:
+    answer, calls = gh
+    answer(**checks_answers([actions_run("checks", 2, "success")], []))
+
+    assert GhCli().checks("o/a", HEAD) == Checks("passed")
+    assert not any("actions/jobs" in " ".join(call) for call in calls())
