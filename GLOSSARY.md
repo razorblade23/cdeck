@@ -260,7 +260,7 @@ Two branches changing the same thing in ways git can't merge by itself.
 _Avoid_: Clash, collision
 
 **Resolution**:
-What an Agent made of the Conflicts a merge met, in a Combine step or as a Child Run took in its blockers' work. A Combine step's counts only once you answer `go` at its Gate; a Child Run's counts at once, and the Run's later steps check it.
+What an Agent made of the Conflicts a merge met, in a Combine step or as a Child Run took in its blockers' work. A Combine step's counts only once you answer `go` at its Gate; a Child Run's counts at once, with no `go` and no Gate, and the Run's own tests, review and Merge step check it.
 _Avoid_: Fix, merge, Answer (which is yours)
 
 **Run**:

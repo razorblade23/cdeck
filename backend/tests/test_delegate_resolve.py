@@ -207,3 +207,25 @@ def test_the_model_chosen_at_dispatch_reaches_each_child_runs_resolve_copy(
     children = children_of(client, parent)
     assert [(c["model"], c["model_agent"]) for c in children] == [("sonnet", "claude-code")] * 3
     assert held(client, parent) == [COPY] * 3
+
+
+def test_a_delegate_step_with_resolve_changes_no_files_itself() -> None:
+    # Its Agent works in the Child Runs' `cdeck:blockers` steps, which hold their own place.
+    from cdeck.workflows.occupancy import changes_files
+
+    step = {"id": "hand", "type": "delegate", "resolve": {}}
+
+    assert changes_files(step) is False
+    assert changes_files({"id": "x", "type": "combine", "resolve": {}}) is True
+
+
+@pytest.mark.parametrize("kind", ["agent", "model", "condition", "task", "notify", "gate", "merge"])
+def test_resolve_is_refused_on_every_other_step_type(kind: str) -> None:
+    from jsonschema import Draft202012Validator
+
+    from cdeck.workflows.files import schema
+
+    step = {"id": "s", "type": kind, "resolve": {}}
+    errors = list(Draft202012Validator(schema()).iter_errors({"name": "w", "steps": [step]}))
+
+    assert any("'resolve' was unexpected" in e.message for e in errors)
