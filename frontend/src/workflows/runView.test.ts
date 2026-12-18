@@ -467,6 +467,10 @@ test('a Cancelled Parent Run and a Cancelled Child Run have no dock; a Failed on
   assert.equal(failureDock({ ...failedRun(), parent: link })?.outcome, 'Failed')
   assert.equal(failureDock({ ...failedRun(), children: [link] })?.outcome, 'Failed')
   assert.equal(failureDock(cancelledRun())?.outcome, 'Cancelled')
+  // Cancelled At a Join whose Child Runs are gone with their Tasks.
+  const join = cancelledRun()
+  join.steps[1] = { ...join.steps[1], type: 'join', attempts: [] }
+  assert.equal(failureDock(join), null)
 })
 
 test('a Cancelled Run with no Step that ended with it has no dock', () => {

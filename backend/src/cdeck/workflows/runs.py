@@ -802,7 +802,8 @@ class Runs:
         if step is None or (
             run.state == "cancelled"
             and (
-                run.parent_run_id is not None
+                step.type == "join"  # whose Child Runs may be gone with their Tasks
+                or run.parent_run_id is not None
                 or db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first() is not None
             )
         ):

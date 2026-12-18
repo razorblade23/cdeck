@@ -417,6 +417,21 @@ def test_retry_of_a_parent_run_cancelled_after_beginning_child_runs_is_refused(
     assert get_run(client, run_id)["state"] == "cancelled"
 
 
+def test_retry_of_a_parent_run_cancelled_at_a_join_whose_child_runs_are_gone_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    steps = [
+        ({"id": "hand", "type": "delegate"}, "succeeded"),
+        ({"id": "join", "type": "join", "delegate": "hand"}, "cancelled"),
+    ]
+    run_id = made_run(client, tmp_path, steps, "cancelled", "user")  # no Child Run is left
+
+    response = retry(client, run_id)
+
+    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
+    assert get_run(client, run_id)["state"] == "cancelled"
+
+
 def test_retry_of_a_cancelled_run_with_no_child_runs_still_works(
     client: TestClient, tmp_path: Path
 ) -> None:

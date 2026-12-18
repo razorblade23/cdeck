@@ -825,7 +825,12 @@ export function failureDock(run: {
   const step = run.steps.find((s) => s.state === run.state)
   if (!step) return null
   // As the backend: not yet retried when Cancelled as a Child Run or with Child Runs begun.
-  if (run.state === 'cancelled' && (run.parent !== null || run.children.length > 0)) return null
+  if (
+    run.state === 'cancelled' &&
+    (step.type === 'join' || run.parent !== null || run.children.length > 0)
+  ) {
+    return null
+  }
   const last = retryBaseLimits(step)
   const stopped = run.state === 'failed' && step.failure_reason === 'stopped_by_plan_limit'
   const planLimitReset = stopped ? (step.attempts.at(-1)?.reset ?? null) : null
