@@ -486,6 +486,7 @@ The Run is then **Asking**, and the bottom of the page shows the questions as pl
   It is always there, whether or not the questions recommend anything: cdeck can't tell.
 - **Carry on without answering** sends nothing, and ignores what you typed.
   The Step succeeds with its output as it stands, no Attempt is added, and the Run carries on to the next Step, so the Workflow file decides what happens with the questions, such as adding them to the Task as a Note.
+  For a Combine step the page says under the button that it fails the step, and puts the branch back, instead.
 
 Each acts at once, without a confirmation, and **is final**.
 A press for questions that have since been dealt with, such as on a second device, is refused: the page says why and still shows what you typed, so that you can copy it.
@@ -498,6 +499,11 @@ If they matter, Cancel and Dispatch again.
 After **Answer** or **Go with recommended**, the same Step runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers.
 It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step.
 If it still has questions you are asked again; otherwise the Run carries on from the new result.
+
+The Agent of a Combine step that [resolves Conflicts](spec.md#letting-an-agent-resolve-conflicts-adr-0038) may ask too, where the two sides of a Conflict contradict each other, with a recommended answer to each question.
+Then nothing is half merged: the branch and the Worktree are as just before that merge, the merges resolved earlier stay, and you may open a Session.
+Your Answer, in the same dock, starts a new Attempt on that Conflict, which is told the earlier questions and Answers; if you resolved the Conflict in a Session meanwhile, no Agent runs.
+If you commit on the branch while the Run is Asking, cdeck never puts the branch back past that commit, and says so if the step later fails, naming the commit the branch began at.
 Each round's questions and your Answer stay on the [Run page](#the-run-page), with the Attempt that asked.
 A [Retry](#a-run-that-failed-or-was-cancelled) of a later failure keeps every round.
 

@@ -58,7 +58,7 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
         select(Step).where(Step.run_id == run.id, col(Step.state).in_(("running", "waiting")))
     ).all()
     for step in steps:
-        at_gate = step.state == "waiting"
+        at_gate = run.state == "at_gate" and step.state == "waiting"
         step.state, step.finished_at = "cancelled", now
         step_changes_files = occupancy.step_changes_files(step, run)
         step.waiting_limits = None  # a step waiting to start has no Attempt, and now none will

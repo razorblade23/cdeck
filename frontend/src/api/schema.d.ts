@@ -2003,6 +2003,8 @@ export interface components {
             attempt_id: number;
             /** Questions */
             questions: string;
+            /** Carry On Fails */
+            carry_on_fails: boolean;
         };
         /**
          * AskingReply

@@ -367,15 +367,24 @@ What happens in a Run:
   If you change the branch while the step waits, cdeck merges onto what you left where it had merged nothing yet, and otherwise fails the step and leaves the branch to you: with `worktree_dirty` where you left uncommitted or untracked files, else with `branch_moved`.
 - **The Attempt** is one of an [Agent step that changes files](#agent-steps), with the block's settings: the same sandbox, record, cost, Steering, Activity line, Resume and checks afterwards, and it counts under the Agent step limit while it runs.
   Each merge that conflicts has an Attempt of its own, with its own limits, and the Run page says which merge it is for.
-  A Steering message is carried over only to a later Attempt on the same merge.
+  Every later Attempt of the step is told of the earlier Steering messages and of the questions and Answers, each marked with the merge it was about.
   Its time limit can't be extended (ADR-0044), and the Pull request's summary is never taken from it.
 - **What the Agent is told** is cdeck's to write: the two branches and the files in Conflict; the text of the Parent Task; the text and summary of the Child Tasks whose work the branch holds already, and of those being merged, all as their Runs hold them and not as edited since; and the rules.
   It only edits files, others than those in Conflict too where the combined code needs it.
   It doesn't commit, merge or move branches, and it leaves no stray files.
-- **What it gives back** is `resolved` or `cannot_resolve`, with a reason for each file in Conflict, or why it can't.
+- **What it gives back** is `resolved`, `asking` or `cannot_resolve`, with a reason for each file in Conflict, or why it can't, or its questions.
   cdeck takes it only if every such file has a reason, none still holds the markers the merge wrote, the Task's own branch hasn't moved and the checks after the step pass.
   cdeck then makes the merge commit, with the branch as it was and the child's commit as its parents and a message that says an Agent resolved the Conflict.
   The next merge follows.
+- **Asking.**
+  The Agent asks only where the two sides contradict each other, never because edits merely touch the same lines, and gives a recommended answer to each question.
+  The Attempt first goes through the checks after the step, which win, and the Task's own branch must not have moved.
+  Then the Run is **Asking** with the questions ([Asking](#asking-adr-0021)), with its Notification and entry under Needs you.
+  cdeck puts the branch and the Worktree back to just before the merge that asked: nothing is half merged, so a Session can be opened, and the Resolutions made earlier in the step stay.
+  Your Answer starts a new Attempt on the same Conflict, with the block's limits, which waits its turn like any other.
+  Where the branch has moved meanwhile the merge is made again on what it holds, and if it no longer conflicts, as where you resolved it in a Session, no Agent runs.
+  The Attempt is told the earlier questions and Answers; there can be several rounds on one Conflict, and questions on different merges.
+  **Carry on without answering** fails the step with `combine_conflict` and puts the branch back to before the step, where it lets an Agent step succeed; the page says so at the button.
 - **The Gate.**
   Once all is merged and an Agent resolved something, the Run is At a Gate that cdeck adds (`cdeck:combine:<id>`, with a number after it where a Retry brings another), recorded in the Run only, as the Gate for a Track change is.
   There is one however many Conflicts there were, and none if there was none.
@@ -396,6 +405,7 @@ What happens in a Run:
   After any failure, a `no`, or your Cancel At the Gate or while the step waits, the branch and files are as before the step: every merge of the step is dropped, earlier Resolutions included.
   cdeck does that only if the branch and files are exactly as it left them, or as the Attempt that just ended made them, in which case it checks the branch out again if the Agent had left it.
   Otherwise it leaves them alone, and the step says so and names the commit the branch began at.
+  An Agent that asked has left the branch as just before its merge, and cdeck keeps it so, with no half merge, while the Run is Asking, also through a restart of cdeck and a Cancel.
   If git fails to put them back the reason is `branch_not_restored`.
   A Task moved to Done At the Gate keeps its branch as it is.
 - **Cancel, however it comes.**
@@ -408,7 +418,9 @@ What happens in a Run:
   If it stopped in between, it ends a merge left open and takes a merge it made and did not record as its own, and a commit of yours on top of that stays yours.
   A put-back it stopped in is found done and not done twice, and a failure it was putting back for is found again from what the step left.
 - **Your own commits.**
-  Once you have committed on the branch during the step (a Session can be open while the step waits or is At the Gate), cdeck puts nothing back past that commit, however it ends, and says so, naming the commit the branch began at.
+  Once you have committed on the branch during the step (a Session can be open while the step waits, is Asking or is At the Gate), cdeck puts nothing back past that commit, however it ends (a failure, carrying on, `no` or Cancel), and says so, naming the commit the branch began at.
+  An Answer after your commit makes the merge again on the branch as it is, and from then on your last commit is where the branch is put back to.
+  A Resolution made earlier in the step can stay below it with no Gate having shown it, so a Retry brings it to a Gate.
   A Resolution still on the branch that no Gate has shown always gets a Gate, also where a Retry finds every child merged already.
   After `no` with your commits on the branch the Resolution stays, a Retry takes it without another Gate, as you have seen it, and the step's message says so.
   `resolved` lists the Resolutions the branch holds.
@@ -421,7 +433,7 @@ What happens in a Run:
 - **Other Tasks' steps.**
   The branch check after another Task's file-changing step leaves out the moves of this branch that cdeck made itself, a put-back included, whether the Combine step has ended or is still going on; a rewrite cdeck did not make still counts (see [the checks after a step](#agent-steps)).
 
-The Agent asking you, and Retry with a note or Accept for a Combine step are not built yet.
+Retry with a note or Accept for a Combine step are not built yet.
 
 ### Merging (ADR-0042)
 
@@ -521,6 +533,7 @@ ask: { when: { outcome: [needs_info] }, questions: comment }
   Nothing is written to GitHub because a step asked, and answering does not read the Issue again: the Run keeps the copy you approved.
 - You may instead **carry on without answering**: the Step succeeds with its output unchanged, no Attempt is added and the next Step begins.
   The round keeps its questions and has no Answer.
+  A Combine step whose Agent [asks](#letting-an-agent-resolve-conflicts-adr-0038) has no output to go on with, so it fails with `combine_conflict` instead and its branch is put back.
 - Each of the three is final, is refused unless the Run is Asking, and is refused if meant for an earlier round.
 - The Answer runs the same Step again as a new Attempt, in a new conversation, under the file's limits.
   It waits its turn like any Agent step.

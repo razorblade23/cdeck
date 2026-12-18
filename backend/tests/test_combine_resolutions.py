@@ -56,6 +56,7 @@ def resolving(
         "outcome": outcome,
         "files": [{"path": path, "reason": f"kept both sides of {path}"} for path in paths],
         "reason": "" if outcome == "resolved" else "the two sides contradict each other",
+        "questions": "",
     }
     return {
         "write_files": {path: "merged\n" for path in paths} if write is None else write,

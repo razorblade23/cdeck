@@ -602,6 +602,9 @@ class FakeGit:
         (path / ".git").write_text(f"gitdir: {repository}\n")
         for folder in self._repositories[repository].folders:
             (path / folder).mkdir(parents=True, exist_ok=True)
+        for file, held in self._files_of(self.branches[repository, branch]).items():
+            (path / file).parent.mkdir(parents=True, exist_ok=True)
+            (path / file).write_bytes(held)
         self.worktrees[path] = (repository, branch)
         made = NewWorktree(str(path), branch, base, directory)
         self.added.append(made)
