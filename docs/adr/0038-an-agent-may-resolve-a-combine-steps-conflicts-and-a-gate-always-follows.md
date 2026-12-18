@@ -1,6 +1,6 @@
 # An Agent may resolve a Combine step's Conflicts, and a Gate always follows
 
-Status: accepted, not yet built. Amends ADR-0029 and ADR-0037.
+Status: accepted. Amends ADR-0029 and ADR-0037.
 
 A Conflict at the end of a Parent Run fails the Run until you resolve it by hand in a Session and Retry. ADR-0029 turned down an Agent doing it and left the question for a later decision, which this is. ADR-0037 turned one down too, for Conflicts between blockers. The reasons were that it would write resolutions nobody asked for, with nobody looking. ADR-0013's branch check is no obstacle, because the merge moves only the Parent Task's own branch.
 

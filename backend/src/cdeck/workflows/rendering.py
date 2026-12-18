@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from cdeck import note_author
-from cdeck.workflows.combining import entry_text
+from cdeck.workflows.combining import entry_text, resolved_text
 from cdeck.workflows.files import CONTEXT_REFERENCES, REFERENCE
 from cdeck.workflows.records import CarriedMessage
 
@@ -83,11 +83,12 @@ def steering_text(messages: list[CarriedMessage]) -> str:
 
 def as_text(value: Any) -> str:
     """A value as it is written in a Step's text, a list one item to a line, and an item that is
-    a Sub-issue's entry (it has an `issue_number` and a `title`) as `#<number> <title>`. It is also
-    how a Condition's value is matched against its cases.
+    a Sub-issue's entry (it has an `issue_number` and a `title`) as `#<number> <title>`, followed
+    by the files where it is of a Conflict that was resolved. It is also how a Condition's value is
+    matched against its cases.
     """
     if isinstance(value, dict) and "issue_number" in value and "title" in value:
-        return entry_text(value)
+        return resolved_text(value) if "files" in value else entry_text(value)
     if isinstance(value, list):
         return "\n".join(as_text(item) for item in value)
     if isinstance(value, bool):

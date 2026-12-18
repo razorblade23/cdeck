@@ -77,6 +77,7 @@ def test_a_run_reaching_a_gate_waits_there_with_its_message_and_answers(
         "workflow_gate_count": 1,
         "delegations": [],
         "track_change": None,
+        "resolutions": None,
     }
     client.app.state.runs.look()  # looking at it moves nothing on
     assert get_run(client, run["id"])["state"] == "at_gate"

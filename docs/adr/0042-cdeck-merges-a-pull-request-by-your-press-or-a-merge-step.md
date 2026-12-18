@@ -2,7 +2,7 @@
 
 Status: accepted. Amends ADR-0010, ADR-0013, ADR-0020, ADR-0029, ADR-0036 and ADR-0037.
 
-See also [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-gate-always-follows.md) (not yet built): an Agent may resolve a Combine step's Conflicts, with an opt-in and a Gate. That is not a Merge step's conflict with the default branch, which no Agent resolves.
+See also [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-gate-always-follows.md): an Agent may resolve a Combine step's Conflicts, with an opt-in and a Gate. That is not a Merge step's conflict with the default branch, which no Agent resolves.
 
 Only a merge into the default branch frees a Run that waits for a blocker (ADR-0040), and cdeck could only open a draft. Each Task therefore needed you three times on GitHub, and then a Sync, before the next one could begin. The last 40 Pull requests here were merged a median of 43 seconds after they were opened, none with a review on GitHub: what held up the work was that you had to be there, not the reviewing.
 

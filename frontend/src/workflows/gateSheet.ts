@@ -2,7 +2,12 @@
  * What a Gate shows, evidence first: what the Run wants, what each Answer will do, the evidence
  * (folded by default), then the Answers, which the page pins at the bottom with the note.
  */
-import type { GateDock } from './runView.ts'
+import type { components } from '../api/schema'
+import type { RunStep } from './api'
+import { combineLine, type GateDock } from './runView.ts'
+
+type ResolutionsRead = components['schemas']['ResolutionsRead']
+type Difference = components['schemas']['DifferenceRead']
 
 /** One fold of evidence: lines of text, and the items of a list where there is one. */
 export type GateFold = {
@@ -17,9 +22,42 @@ export type GateFold = {
   trackPicks?: boolean
 }
 
+export type DiffLine = { kind: 'added' | 'removed' | 'hunk' | 'context'; text: string }
+
+/** How a file differs from one side of the Conflict, or from how git merged it. */
+export type DifferenceView = {
+  /** Compared with what, with the lines added and removed where all of them are here. */
+  heading: string
+  /** What the lines alone don't say, such as that the file was deleted; null where nothing. */
+  note: string | null
+  /** None where there is nothing to open. */
+  lines: DiffLine[]
+  /** That it was cut, and by how much; null for a whole one. */
+  cut: string | null
+}
+
+export type ResolutionView = {
+  key: string
+  heading: string
+  sides: { label: string; branch: string; children: string[] }[]
+  files: { path: string; reason: string; differences: DifferenceView[] }[]
+  /** The files that were in no Conflict and that the Agent changed all the same. */
+  otherFiles: { path: string; difference: DifferenceView }[]
+}
+
+export type ResolutionsView = {
+  /** What the Gate asks, in place of its message, which holds the reasons as plain text. */
+  wants: string
+  /** That the branch is not where cdeck left it, or that this can't be told; else null. */
+  moved: string | null
+  resolutions: ResolutionView[]
+}
+
 /** The parts of the sheet, in the order they are shown. */
 export type GateSheet = {
   wants: string
+  /** The Conflicts an Agent resolved, at the Gate cdeck adds after the Combine step; else null. */
+  conflicts: ResolutionsView | null
   effects: { answer: string; effect: string }[]
   evidence: GateFold[]
   answers: string[]
@@ -55,10 +93,129 @@ export function gateSheet(dock: GateDock): GateSheet {
       open: false,
     })
   }
+  const conflicts = dock.resolutions ? conflictsView(dock.resolutions, true) : null
   return {
-    wants: dock.trackChange ? `Change the Track: ${dock.trackChange.change}?` : dock.message,
+    wants:
+      conflicts?.wants ??
+      (dock.trackChange ? `Change the Track: ${dock.trackChange.change}?` : dock.message),
+    conflicts,
     effects: dock.effects.flatMap(({ answer, effect }) => (effect ? [{ answer, effect }] : [])),
     evidence,
     answers: dock.answers,
   }
 }
+
+const short = (commit: string) => commit.slice(0, 8)
+
+const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
+
+function diffLine(text: string): DiffLine {
+  const kinds = { '+': 'added', '-': 'removed', ' ': 'context' } as const
+  // Whatever else git writes: where a hunk is, a changed file mode, a missing last line end.
+  return { kind: kinds[text[0] as keyof typeof kinds] ?? 'hunk', text }
+}
+
+/** `than` says what it is compared with, and `notes` what each change but the plain one means. */
+function differenceView(
+  difference: Difference,
+  than: string,
+  notes: { added: string; deleted: string; same: string; absent: string },
+): DifferenceView {
+  const { change, binary, text, lines_left_out: leftOut } = difference
+  const lines = text === '' ? [] : text.split('\n').map(diffLine)
+  const of = (kind: DiffLine['kind']) => lines.filter((line) => line.kind === kind).length
+  const said = [
+    ...(change === 'changed' ? [] : [notes[change]]),
+    ...(binary ? ['It is a binary file, so there are no lines to show.'] : []),
+  ]
+  return {
+    heading:
+      lines.length === 0 || leftOut > 0 ? than : `${than}: +${of('added')} −${of('removed')}`,
+    note: said.join(' ') || null,
+    lines,
+    cut: leftOut > 0 ? `Too long to show whole: ${count(leftOut, 'line')} left out here.` : null,
+  }
+}
+
+const against = (difference: Difference, branch: string) =>
+  differenceView(difference, `Compared with ${branch}`, {
+    added: `${branch} doesn’t have this file.`,
+    deleted: 'The Agent’s result doesn’t have this file.',
+    same: `The same as on ${branch}.`,
+    absent: `Neither ${branch} nor the Agent’s result has this file.`,
+  })
+
+const byTheAgent = (difference: Difference) =>
+  differenceView(difference, 'What the Agent changed', {
+    added: 'The Agent added this file.',
+    deleted: 'The Agent deleted this file.',
+    same: 'Nothing differs.',
+    absent: 'Nothing differs.',
+  })
+
+function movedText(
+  found: ResolutionsRead,
+  branch: string,
+  waiting: boolean,
+): string | null {
+  const { left_at: leftAt, tip, moved } = found
+  if (!waiting) {
+    if (!moved) return null
+    return tip === null
+      ? `${branch} was gone when this Gate ended.`
+      : `${branch} had moved when this Gate ended: cdeck left it at ${short(leftAt)}, and it was at ${short(tip)}.`
+  }
+  if (moved === null) return `cdeck can’t tell whether ${branch} has moved since it left it.`
+  if (!moved) return null
+  if (tip === null) return `${branch} is gone, so go will be refused.`
+  return (
+    `${branch} has moved since cdeck left it at ${short(leftAt)}: it is at ${short(tip)} now. ` +
+    'go takes the branch as it is, which the differences below don’t show.'
+  )
+}
+
+/** What the Step shows of the Conflicts an Agent resolved; null for any Step but such a Gate. */
+export function resolutionsView(
+  step: Pick<RunStep, 'state' | 'resolutions'> | undefined,
+): ResolutionsView | null {
+  const found = step?.resolutions
+  if (!step || !found) return null
+  return conflictsView(found, step.state === 'waiting')
+}
+
+function conflictsView(found: ResolutionsRead, waiting: boolean): ResolutionsView | null {
+  if (found.resolutions.length === 0) return null
+  const branch = found.resolutions[0].onto.branch
+  return {
+    wants:
+      `Keep how an Agent resolved ${count(found.resolutions.length, 'Conflict')} on ${branch}? ` +
+      'Review the code as you would a stranger’s Pull request. To correct it, open a Session on ' +
+      'this Task, commit there, end the Session, then answer go.',
+    moved: movedText(found, branch, waiting),
+    resolutions: found.resolutions.map((resolution) => ({
+      key: resolution.merge_commit,
+      heading: `Commit ${short(resolution.merge_commit)}`,
+      sides: [
+        { label: 'Merged', ...resolution.merged },
+        { label: 'onto', ...resolution.onto },
+      ].map((side) => ({ ...side, children: side.children.map(combineLine) })),
+      files: resolution.files.map((file) => ({
+        path: file.path,
+        reason: file.reason,
+        differences: [
+          against(file.against_merged, resolution.merged.branch),
+          against(file.against_onto, resolution.onto.branch),
+        ],
+      })),
+      otherFiles: resolution.other_files.map((difference) => ({
+        path: difference.path,
+        difference: byTheAgent(difference),
+      })),
+    })),
+  }
+}
+
+/** What a Gate that is over showed, for its place in the timeline: at the Gate the sheet has it. */
+export const resolutionsAfterGate = (
+  step: Pick<RunStep, 'state' | 'resolutions'>,
+): ResolutionsView | null => (step.state === 'waiting' ? null : resolutionsView(step))

@@ -385,6 +385,7 @@ What happens in a Run:
 - **`resolved`** has an entry for each Conflict: `{index, task_id, run_id, issue_number, title, child_branch, branch, files, other_files, merge_commit}`.
   `files` are those that were in Conflict and `other_files` the others the Agent changed.
   After `go`, `tip` is the branch as it stands then, with any commit you added.
+  `{{ <id>.resolved }}` renders a line for each, as `T-<number> <title>: a.txt, b.txt; also changed c.txt` (`#<number>` for a Sub-issue), and nothing where there was no Conflict.
 - **Failure.**
   `combine_conflict` where the Agent can't resolve it, leaves markers or doesn't explain a file, and where you answer `no`.
   `branch_moved` where the Agent moved the Task's own branch, naming the commit it had moved it to.
@@ -397,10 +398,30 @@ What happens in a Run:
   Otherwise it leaves them alone, and the step says so and names the commit the branch began at.
   If git fails to put them back the reason is `branch_not_restored`.
   A Task moved to Done At the Gate keeps its branch as it is.
+- **Cancel, however it comes.**
+  A Cancel while the step waits puts the branch back at once.
+  While the Agent runs, the put-back comes once it has stopped: until then, and after a restart of cdeck, the step counts as stopping, so no Session may open on the Task and the Worktree of a Done Task is not removed.
+  The same holds for every way a Run is Cancelled (a Task moved to Done, a Parent Run Cancelled, a blocker Cancelled or dropped), not only your button.
+  A Retry of a Run Cancelled so is refused until the branch is back.
+- **A restart of cdeck.**
+  Before it asks git for a merge, cdeck saves which commit it is merging.
+  If it stopped in between, it ends a merge left open and takes a merge it made and did not record as its own, and a commit of yours on top of that stays yours.
+  A put-back it stopped in is found done and not done twice, and a failure it was putting back for is found again from what the step left.
+- **Your own commits.**
+  Once you have committed on the branch during the step (a Session can be open while the step waits or is At the Gate), cdeck puts nothing back past that commit, however it ends, and says so, naming the commit the branch began at.
+  A Resolution still on the branch that no Gate has shown always gets a Gate, also where a Retry finds every child merged already.
+  After `no` with your commits on the branch the Resolution stays, a Retry takes it without another Gate, as you have seen it, and the step's message says so.
+  `resolved` lists the Resolutions the branch holds.
+  A Session that is open alone does not stop `no` or Cancel from putting the branch back: only a changed branch or changed files do.
+  If the Worktree was removed while the Run was At the Gate, `no` and Cancel leave the branch as it is and say so.
+- **Files no Agent may write.**
+  A Conflict that includes `.claude/`, `.codex/`, `.agents/` or `.mcp.json`, at the top or deeper, starts no Agent and waits for no place.
+  The step fails with `combine_conflict`, naming those files and saying that only you can resolve them, in a Session, and the branch goes back to before the step.
+  Changes to such files that merge cleanly go through.
+- **Other Tasks' steps.**
+  The branch check after another Task's file-changing step leaves out the moves of this branch that cdeck made itself, a put-back included, whether the Combine step has ended or is still going on; a rewrite cdeck did not make still counts (see [the checks after a step](#agent-steps)).
 
-Not built yet: a Cancel while the Agent runs leaves the Worktree as the Agent left it, with the merge open, for you to clean up, and a restart of cdeck in the middle of the step may leave it so too.
-A Conflict in a file no step may write, such as one in `.claude/`, still starts an Agent, which can't resolve it.
-Showing the differences at the Gate and in the Pull request, the Agent asking you, and Retry with a note or Accept for a Combine step are not built yet either.
+The Agent asking you, and Retry with a note or Accept for a Combine step are not built yet.
 
 ### Merging (ADR-0042)
 
@@ -694,6 +715,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   An Attempt made before cdeck kept the rules is checked in full.
   If git can't be read the Step fails as `checks_unavailable`.
   A branch is not a change if it is the `worktree_branch` of another Task in the same Project that was busy during the Attempt and the move only added commits, that is, the old tip is in the new branch (ADR-0035).
+  The moves of a branch that a Combine step made itself, a put-back included, are no change either, and commits added between them count only where its Task was busy (ADR-0038).
   A Task was busy if an Attempt of it overlapped this one in time, a Combine step of it was carried out in that time, or it had a live Session or a cancelled step still stopping as this Attempt began or as it ended.
   cdeck keeps no history of Sessions, so the ids of the Project's other Tasks with a live Session or a stopping step are stored on each checked Attempt as it begins (an older Attempt knows none).
   If live Sessions can't be read, none are known, and that never fails the Step.

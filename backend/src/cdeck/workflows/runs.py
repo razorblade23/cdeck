@@ -705,6 +705,8 @@ class Runs:
         if run.state not in UNFINISHED_RUN_STATES:
             raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
         combining = combine_steps.step_to_put_back(self, db, run_id)
+        for step in db.exec(select(Step).where(Step.run_id == run_id, Step.state == "waiting")):
+            combine_steps.keep_where_branch_is(self, db, run, step)  # before a put back moves it
         cancelling.cancel_run(db, run, cancelling.USER)
         if combining is not None:  # At its Gate, or between two merges
             combine_steps.put_back_cancelled(self, combining)
@@ -830,6 +832,12 @@ class Runs:
         # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
         # Step failed, has none that ended with it.
         step = next((s for s in steps if s.state == run.state), None)
+        if step is not None and step.combining is not None and run.state == "cancelled":
+            raise RuleViolation(
+                "run_not_retryable",
+                "The branch of the cancelled Combine step is yet to be put back, once its Agent "
+                "has stopped. Retry then.",
+            )
         # A Parent Run Cancelled At its Join brings back the Child Runs its Cancel took with it.
         plan = None
         if run.state == "cancelled" and step is not None and step.type == "join":

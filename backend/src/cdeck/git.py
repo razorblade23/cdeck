@@ -13,7 +13,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import uuid4
 
 from cdeck.data_dir import data_directory
@@ -90,6 +90,19 @@ class FileDiff:
     path: str
     added: int
     removed: int
+
+
+@dataclass(frozen=True)
+class FileDifference:
+    """How one file differs between two commits or trees."""
+
+    path: str
+    # Going from the old one to the new one. `same` has the file in both, `absent` in neither.
+    change: Literal["changed", "added", "deleted", "same", "absent"]
+    binary: bool  # its content differs, but git has no lines to show of it
+    # The hunks as `git diff` writes them, after any line on a changed file mode, and without the
+    # lines that name the file. Empty where nothing differs and for a binary file.
+    text: str
 
 
 @dataclass(frozen=True)
@@ -345,6 +358,16 @@ class Git(Protocol):
         """The paths, from the top of the repository, of the files that differ between two commits
         or trees of it, in order. A renamed file is both its old and its new path. Raises GitError
         if they can't be read.
+        """
+        ...
+
+    def differences(
+        self, worktree: str, old: str, new: str, paths: Sequence[str]
+    ) -> list[FileDifference]:
+        """How each of the files, by its path from the top of the repository, differs between two
+        commits or trees of it, in the order given, whole however long it is. A renamed file is
+        deleted at its old path and added at its new one. The worktree is given by its top
+        directory. Raises GitError if they can't be read.
         """
         ...
 
@@ -770,6 +793,12 @@ class GitCli:
     def changed_files(self, directory: str, old: str, new: str) -> list[str]:
         listed = _query(directory, "diff-tree", "-r", "--no-renames", "--name-only", "-z", old, new)
         return sorted(path for path in listed.split("\0") if path)
+
+    def differences(
+        self, worktree: str, old: str, new: str, paths: Sequence[str]
+    ) -> list[FileDifference]:
+        _check_top(worktree)
+        return [_difference(worktree, old, new, path) for path in paths]
 
     def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
         start = _query(worktree, "rev-parse", "HEAD").strip()
@@ -1671,6 +1700,53 @@ def _check_top(worktree: str) -> None:
     """
     if _repository_of(worktree) is None:
         raise GitError(f"{worktree} is not a Worktree of any repository.")
+
+
+# How the lines of a patch begin that only name the file.
+_NAMING_LINES = ("diff --git ", "index ", "--- ", "+++ ")
+
+
+def _difference(worktree: str, old: str, new: str, path: str) -> FileDifference:
+    # Nothing the user or the repository configured may run or change what is written.
+    patch = _query(
+        worktree,
+        *("--literal-pathspecs", "diff-tree", "-r", "-p", "--no-renames", "--no-color"),
+        *("--no-ext-diff", "--no-textconv", old, new, "--", path),
+    )
+    if not patch:
+        return FileDifference(
+            path, "same" if _has_file(worktree, new, path) else "absent", False, ""
+        )
+    shown: list[str] = []
+    heading = True
+    # A line of the file's content begins with one of ` +-`, so none is taken for a heading.
+    added = deleted = binary = False
+    for line in patch.removesuffix("\n").split("\n"):
+        if line.startswith("diff --git "):  # twice for a file that became a link
+            heading = True
+        elif line.startswith("@@"):
+            heading = False
+        if heading:
+            added |= line.startswith("new file mode ")
+            deleted |= line.startswith("deleted file mode ")
+            binary |= line.startswith("Binary files ")
+            if line.startswith(_NAMING_LINES):
+                continue
+        shown.append(line)
+    change: Literal["changed", "added", "deleted"] = "changed"
+    if added != deleted:
+        change = "added" if added else "deleted"
+    # Bytes that are no UTF-8 can't be sent on.
+    text = os.fsencode("\n".join(shown)).decode("utf-8", "replace")
+    return FileDifference(path, change, binary, "" if binary else text)
+
+
+def _has_file(worktree: str, commit: str, path: str) -> bool:
+    try:
+        _query(worktree, "cat-file", "-e", f"{commit}:{path}")
+    except _Refused:
+        return False
+    return True
 
 
 def _lines_at(worktree: str, commit: str, path: str) -> Counter[str]:

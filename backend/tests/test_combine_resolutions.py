@@ -205,7 +205,9 @@ def test_an_agent_resolves_a_conflict_and_go_completes_the_step(
             "merge_commit": merge,
         }
     ]
-    assert after["gate"]["message"] == f"{parent.head}\nT-{child['task_id']} {child['task_title']}"
+    assert after["gate"]["message"] == (
+        f"{parent.head}\nT-{child['task_id']} {child['task_title']}: a.txt, b/c.txt"
+    )
     assert after["reached_file_changing_step"] is True
     for tip in parent.tips:
         assert parent.git.commit_contains(str(parent.tmp_path), parent.head, tip)

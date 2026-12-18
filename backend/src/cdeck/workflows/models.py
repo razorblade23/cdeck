@@ -191,8 +191,12 @@ class Step(SQLModel, table=True):
     # branch began at; `left_at`, the one cdeck last left it at; `merges`, `combined` and
     # `left_out`, what is to be merged and listed, as the children were then; `waits`, whether a
     # merge that conflicts waits for its Attempt to start; `open`, whether a merge is open
-    # for one, so that the files are the Attempt's; and `resolved`, the Resolutions so far. None
-    # otherwise.
+    # for one, so that the files are the Attempt's; `doing`, the commit being merged, from before
+    # git is asked until what it made is recorded, so that cdeck, if it stopped in between, can
+    # tell its own
+    # merge from a commit of the user's; `seen`, the merge commits that a Gate has shown; and
+    # `resolved`, the Resolutions so far. A Cancelled Step that still has it is one whose branch is
+    # yet to be put back (see `occupancy`). None otherwise.
     combining: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )

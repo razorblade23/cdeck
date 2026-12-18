@@ -4,10 +4,11 @@ step out.
 """
 
 from collections.abc import Iterable
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from cdeck.git import OpenConflict
+from cdeck.git import FileDifference, OpenConflict
 from cdeck.workflows.combining import entry_text
 
 # The key of the Gate cdeck adds to a Run whose Combine step has a Resolution begins with this. A
@@ -15,6 +16,9 @@ from cdeck.workflows.combining import entry_text
 GATE_PREFIX = "cdeck:combine:"
 # The Answers of that Gate: `go` keeps the step's Resolutions, `no` puts the branch back.
 GO, NO = "go", "no"
+
+# The most characters kept of the difference of one file, which are stored with the Run.
+MAX_DIFFERENCE_CHARACTERS = 20_000
 
 RESOLVED, CANNOT_RESOLVE = "resolved", "cannot_resolve"
 
@@ -194,8 +198,54 @@ def commit_message(branch: str, child_branch: str, paths: Iterable[str]) -> str:
 
 
 def result_entry(resolution: dict[str, Any]) -> dict[str, Any]:
-    """A Resolution as the step's result lists it, which leaves the Agent's reasons out."""
-    return {key: value for key, value in resolution.items() if key != "reasons"}
+    """A Resolution as the step's result lists it, which leaves out the Agent's reasons and what
+    its Gate shows.
+    """
+    return {key: value for key, value in resolution.items() if key not in ("reasons", "shown")}
+
+
+def _kept(difference: FileDifference) -> dict[str, Any]:
+    """The difference as it is stored: a very long one is cut, with the count of its lines that are
+    not there whole.
+    """
+    text, left_out = difference.text, 0
+    if len(text) > MAX_DIFFERENCE_CHARACTERS:
+        text = text[:MAX_DIFFERENCE_CHARACTERS]
+        # After a whole line, unless that drops most of what there is room for.
+        if (end := text.rfind("\n")) >= MAX_DIFFERENCE_CHARACTERS // 2:
+            text = text[: end + 1]
+        left_out = difference.text.count("\n") + 1 - text.count("\n")
+        text = text.removesuffix("\n")
+    return {**asdict(difference), "text": text, "lines_left_out": left_out}
+
+
+def shown(
+    merging: dict[str, Any],
+    reasons: dict[str, str],
+    onto: list[FileDifference],
+    merged: list[FileDifference],
+    others: list[FileDifference],
+) -> dict[str, Any]:
+    """What the Gate shows of one Conflict an Agent resolved (the API's `ResolutionRead`), stored
+    whole, as git may drop the commits once a `no` has put the branch back. `onto` and `merged` are
+    how each file in Conflict differs from the side merged onto and the one that was merged, and
+    `others` how the Agent changed any other file. An Attempt begun before cdeck noted the Child
+    Tasks of each side has none.
+    """
+    return {
+        "onto": {"branch": merging["branch"], "children": merging.get("onto", [])},
+        "merged": {"branch": merging["child_branch"], "children": merging.get("merged", [])},
+        "files": [
+            {
+                "path": against_onto.path,
+                "reason": reasons[against_onto.path],
+                "against_onto": _kept(against_onto),
+                "against_merged": _kept(against_merged),
+            }
+            for against_onto, against_merged in zip(onto, merged, strict=True)
+        ],
+        "other_files": [_kept(other) for other in others],
+    }
 
 
 def gate_message(branch: str, resolutions: list[dict[str, Any]]) -> str:
@@ -221,7 +271,11 @@ def answer_effects(gate: dict[str, Any]) -> dict[str, str]:
     """What each Answer of the Gate will do, by its name."""
     branch, start = gate["branch"], gate["start"][:8]
     return {
-        GO: f"Keeps the merges on {branch}, the Agent's included, and the Run carries on.",
+        GO: (
+            f"Keeps the merges on {branch}, the Agent's included, with any commit you have added "
+            "since, and the Run carries on. It is refused while a Session is open on the Task, or "
+            "if the Worktree has uncommitted or untracked files."
+        ),
         NO: (
             f"Puts {branch} back at {start}, where it was before the step, which drops every merge "
             "of the step, and fails the Run. If you have changed the branch or its files since, "

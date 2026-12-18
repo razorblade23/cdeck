@@ -126,6 +126,8 @@ def test_the_file_has_the_shape_it_promises() -> None:
     go = steps["plan-decided"]["cases"]["go"]
     assert [s["type"] for s in go] == ["task", "delegate", "join", "combine", "agent", "condition"]
     assert steps["combine"]["join"] == "wait"
+    assert steps["combine"]["resolve"] == {}  # an Agent may resolve Conflicts, with no Grants
+    assert "{{ combine.resolved }}" in steps["review"]["prompt"]
     assert "combined branch" in steps["review"]["prompt"]
     # The review is the orchestrator of ADR-0045: the skill, read-only, on Opus, with its limits.
     for name in ("review", "recheck"):
@@ -376,6 +378,7 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     assert git.worktrees[Path(parent["worktree_path"]).resolve()][1] == parent["worktree_branch"]
     assert [worktree for worktree, _ in git.merged] == [parent["worktree_path"]]
     assert "combined branch" in prompt
+    assert "there was no Conflict" in prompt and "{{" not in prompt
     # ...and the review read that Worktree, where the combined branch is checked out: a step that
     # may not change files is given its working directory as the one directory it is added.
     argv = seen["argv"]
@@ -440,6 +443,55 @@ def test_a_breakdown_whose_graph_has_several_blockers_runs_to_the_end_and_combin
     ]
     # Contained, not the tip: here each Agent commits, and that of the full test suite runs after.
     assert git.branch_contains(str(repository), parent["worktree_branch"], combine["output"]["tip"])
+    wait_for_supervisor_to_end(client)
+
+
+def test_a_conflict_is_resolved_shown_at_a_gate_and_pointed_out_to_the_review(
+    client: TestClient,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    git.agent_commits = True
+    task = installed(client, tmp_path, workflows)
+    apart = {**PLANNED, "subtasks": [{"title": t, "body": f"Do {t}."} for t in ("First", "Second")]}
+    resolved = {
+        "outcome": "resolved",
+        "files": [{"path": "shared.txt", "reason": "kept both"}],
+        "reason": "",
+    }
+    stand_in_claude.script(
+        claude,
+        sequence=[
+            {
+                "lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(r)],
+                "write_files": {"shared.txt": "both\n", "glue.txt": "x\n"} if r is resolved else {},
+            }
+            for r in (GRILLED, SPECCED, apart, SUMMARY, SUMMARY, resolved, CLEAN, SUITE)
+        ],
+    )
+
+    def second_conflicts() -> None:
+        git.agent_commits = False  # the Agent that resolves only edits files
+        branches = git.branches_of(tmp_path / "repository")
+        git.conflicts[branches[git.added[1].branch]] = ["shared.txt"]
+
+    git.during_merge = second_conflicts
+    run = dispatched(client, task["id"], "breakdown")
+    for _ in ("spec-gate", "plan-gate"):
+        at_a_gate(client, run["id"])
+        answer(client, run["id"], "go")
+
+    gated = settle(client, run["id"], "at_gate")
+
+    assert gated["gate"]["step_key"] == "cdeck:combine:combine"
+    assert "review" not in took(gated)
+    answer(client, run["id"], "go")
+    settle(client, run["id"], "completed")
+    prompt = stand_in_claude.calls(claude)[-2]["stdin"]  # the review's, before the suite's
+    second = tasks_under(client, task)[1]
+    assert f"T-{second['id']} Second: shared.txt; also changed glue.txt" in prompt
     wait_for_supervisor_to_end(client)
 
 

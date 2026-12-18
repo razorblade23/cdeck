@@ -40,6 +40,7 @@ from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import (
     activity,
     approval,
+    combine_steps,
     extending,
     files,
     old_branch,
@@ -195,6 +196,63 @@ class RefChangeRead(BaseModel):
     new: str | None
 
 
+class ConflictChildRead(BaseModel):
+    """A Child Task whose work one side of a Conflict held."""
+
+    task_id: int
+    run_id: int
+    issue_number: int | None
+    title: str
+
+
+class ConflictSideRead(BaseModel):
+    branch: str
+    children: list[ConflictChildRead]
+
+
+class DifferenceRead(BaseModel):
+    """How one file differs from one commit to another."""
+
+    path: str
+    change: Literal["changed", "added", "deleted", "same", "absent"]  # `absent`: in neither
+    binary: bool  # there is no text to show of it
+    text: str  # as `git diff` writes the hunks
+    lines_left_out: int  # of a very long one, which is cut; 0 for a whole one
+
+
+class ResolvedFileRead(BaseModel):
+    """A file that was in Conflict: the Agent's reason, and how the Resolution differs from each
+    side, so that work dropped from either shows.
+    """
+
+    path: str
+    reason: str
+    against_onto: DifferenceRead
+    against_merged: DifferenceRead
+
+
+class ResolutionRead(BaseModel):
+    """One Conflict an Agent resolved (ADR-0038)."""
+
+    merge_commit: str
+    onto: ConflictSideRead  # the Parent Task's branch, with the Child Tasks it held by then
+    merged: ConflictSideRead  # the Child Run's branch, with those the merge brought
+    files: list[ResolvedFileRead]
+    other_files: list[DifferenceRead]  # what the Agent changed elsewhere, from how git merged it
+
+
+class ResolutionsRead(BaseModel):
+    """What the Gate after a Combine step shows, and goes on showing once it is answered."""
+
+    resolutions: list[ResolutionRead]
+    left_at: str  # the commit cdeck left the branch at
+    # Where the branch is, or was when the Gate was answered; None if it is gone.
+    tip: str | None
+    # Whether that is not where cdeck left it, as `go` then takes the branch as it is; None if it
+    # can't be told.
+    moved: bool | None
+
+
 class StepRead(BaseModel):
     id: int
     key: str
@@ -218,6 +276,8 @@ class StepRead(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     attempts: list[AttemptRead]
+    # Of the Gate after a Combine step in which an Agent resolved Conflicts; None for any other.
+    resolutions: ResolutionsRead | None = None
 
 
 class ChildItemRead(BaseModel):
@@ -269,6 +329,8 @@ class GateRead(BaseModel):
     delegations: list[DelegationRead]
     # Set only for the Gate cdeck adds to a Track change that needs your go.
     track_change: TrackChangeRead | None = None
+    # Set only for the Gate after a Combine step in which an Agent resolved Conflicts (ADR-0038).
+    resolutions: ResolutionsRead | None = None
 
 
 class RunLinkRead(BaseModel):
@@ -474,6 +536,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             StepRead(
                 **step.model_dump(),
                 attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],
+                resolutions=combine_steps.resolutions_at(runs, db, run, step),
             )
         )
     gate = None
@@ -493,6 +556,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             workflow_name=run.workflow_name,
             workflow_gate_count=_gate_count(run),
             track_change=definition.get("track_change"),
+            resolutions=combine_steps.resolutions_at(runs, db, run, step),
             delegations=[
                 DelegationRead(
                     workflow_id=d.workflow_id,
