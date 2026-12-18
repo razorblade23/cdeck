@@ -285,6 +285,8 @@ steps:
                             passed:
                               - id: merge
                                 type: merge
+                                fix_checks:
+                                  grants: [python, node, tests]
                               - id: tell-merged
                                 type: notify
                                 message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ review.judgement }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} If the Project lets Runs merge without you, the Pull request was merged, and otherwise it waits for you to review it."
@@ -401,6 +403,8 @@ steps:
                                   passed:
                                     - id: merge-fixed
                                       type: merge
+                                      fix_checks:
+                                        grants: [python, node, tests]
                                     - id: tell-fixed-merged
                                       type: notify
                                       message: "{{ task.title }}: combined into {{ combine.branch }}, review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck says {{ recheck.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} If the Project lets Runs merge without you, the Pull request was merged, and otherwise it waits for you to review it."
