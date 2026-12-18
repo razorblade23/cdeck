@@ -23,13 +23,14 @@ from datetime import datetime
 from sqlmodel import Session, col, or_, select
 
 from cdeck.board import blockers, merge_finishes_children, parent_rules
+from cdeck.board.local_merge import LocalMerge, Merge
 from cdeck.board.models import Task, as_utc
 from cdeck.board.projects import same_repo
 from cdeck.board.task_tree import TaskTree
 from cdeck.board.tasks import place_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
-from cdeck.github import GitHub, GitHubError, MergedPullRequest
+from cdeck.github import GitHub, GitHubError
 from cdeck.workflows import occupancy, queue_wait
 
 logger = logging.getLogger(__name__)
@@ -42,7 +43,7 @@ class MergeRead:
     """
 
     asked: dict[int, str] = field(default_factory=dict)
-    found: dict[str, tuple[MergedPullRequest, ...]] = field(default_factory=dict)
+    found: dict[str, tuple[Merge, ...]] = field(default_factory=dict)
 
 
 def branches_to_ask(session: Session, project_id: int) -> dict[int, str]:
@@ -105,7 +106,9 @@ def finish_merged(
             key=lambda pull: pull.merged_at,
             default=None,
         )
-        finishing = newest is not None and newest.url != task.merged_pull_request_url
+        finishing = newest is not None and (
+            newest.url is None or newest.url != task.merged_pull_request_url
+        )
         recording = into_default is not None and not _recorded(task, into_default)
         if not finishing and not recording:
             continue
@@ -148,7 +151,7 @@ def record_for_children_in_done(
     if not read.asked:
         return []
     query = select(Task).where(Task.project_id == project_id, col(Task.id).in_(read.asked))
-    merges: list[tuple[int, MergedPullRequest]] = []
+    merges: list[tuple[int, Merge]] = []
     for task in session.exec(query):
         if task.worktree_branch != read.asked[task.id]:
             continue
@@ -161,7 +164,7 @@ def record_for_children_in_done(
         return []
     family = merge_finishes_children.FamilyRead.load(session, project_id)
     session.rollback()  # git is asked with no transaction open
-    found: list[tuple[int, MergedPullRequest]] = []
+    found: list[tuple[int, Merge]] = []
     claimed: set[int] = set()
     for task_id, pull in merges:
         boundary = merge_finishes_children.Boundary(pull.head_commit, pull.merged_at)
@@ -189,16 +192,16 @@ def record_for_children_in_done(
     return recorded
 
 
-def _merged_at(pull: MergedPullRequest) -> datetime:
+def _merged_at(pull: Merge) -> datetime:
     return pull.merged_at
 
 
-def _recorded(task: Task, merged: MergedPullRequest) -> bool:
+def _recorded(task: Task, merged: Merge) -> bool:
     at = task.merged_pull_request_at
     return at is not None and as_utc(at) == merged.merged_at
 
 
-def record_merge(task: Task, merged: MergedPullRequest) -> None:
+def record_merge(task: Task, merged: Merge) -> None:
     """Keep the merge that frees a Run waiting on the Task: only one into the default branch."""
     task.merged_pull_request_at = merged.merged_at
     task.merge_commit = merged.merge_commit
@@ -212,13 +215,14 @@ def _deepest_first(session: Session, project_id: int, tasks: list[Task]) -> list
     return sorted(tasks, key=lambda task: (-len(tree.ancestors(task.id)), task.id))
 
 
-def finish_for_merge(session: Session, task: Task, merged: MergedPullRequest) -> None:
+def finish_for_merge(session: Session, task: Task, merged: Merge) -> None:
     """Record the merge on the Task, and finish it as any finish does: its Claim ends and the
     Tasks it blocked are freed. A Task already in Done is only recorded, as is a Parent Task with
     a Child Task still open, which is neither finished nor lost with its Pull request: its Card
     says the Pull request was merged, and only you may move it.
     """
-    task.merged_pull_request_url = merged.url
+    if merged.url is not None:  # a merge made with git has no Pull request
+        task.merged_pull_request_url = merged.url
     if merged.into_default:
         record_merge(task, merged)
     session.add(task)
@@ -227,9 +231,7 @@ def finish_for_merge(session: Session, task: Task, merged: MergedPullRequest) ->
     place_task(session, task, "done", finished_at=merged.merged_at)
 
 
-def _its_own(
-    task: Task, repo: str, candidates: tuple[MergedPullRequest, ...]
-) -> list[MergedPullRequest]:
+def _its_own(task: Task, repo: str, candidates: tuple[Merge, ...]) -> list[Merge]:
     return own_merges(task.created_at, task.left_done_at, repo, candidates)
 
 
@@ -237,17 +239,21 @@ def own_merges(
     created_at: datetime,
     left_done_at: datetime | None,
     repo: str,
-    candidates: tuple[MergedPullRequest, ...],
-) -> list[MergedPullRequest]:
+    candidates: tuple[Merge, ...],
+) -> list[Merge]:
     """Of the merged Pull requests found for a Task's branch, those that are the Task's own, given
-    when the Task was made and when it last left Done, as Sync reads them.
+    when the Task was made and when it last left Done, as Sync reads them. A merge cdeck made
+    itself is the Task's own, as it was made just now.
     """
     made = as_utc(created_at)
     left = None if left_done_at is None else as_utc(left_done_at)
     return [
         pull
         for pull in candidates
-        if same_repo(pull.head_repo, repo)
-        and pull.created_at >= made
-        and (left is None or pull.merged_at > left)
+        if isinstance(pull, LocalMerge)
+        or (
+            same_repo(pull.head_repo, repo)
+            and pull.created_at >= made
+            and (left is None or pull.merged_at > left)
+        )
     ]

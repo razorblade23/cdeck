@@ -49,7 +49,8 @@ class Setup:
         git(where, "commit", "--quiet", "-m", f"change {name}")
 
     def merge(self) -> str:
-        return self.adapter.merge_branch(str(self.worktree), self.branch, MESSAGE)
+        head = self.adapter.branch_head(str(self.worktree), self.branch)
+        return self.adapter.merge_branch(str(self.worktree), self.branch, head, MESSAGE)
 
     def parents(self, repository: Path, commit: str) -> list[str]:
         return git(repository, "rev-list", "--parents", "-n1", commit).split()[1:]

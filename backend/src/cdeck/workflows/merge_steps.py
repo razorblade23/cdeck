@@ -321,7 +321,15 @@ def _assess(
     of one.
     """
     try:
-        found = merging.assess(db, git, github, facts.task_id, own_run=run_id, read_checks=False)
+        found = merging.assess(
+            db,
+            git,
+            github,
+            facts.task_id,
+            own_run=run_id,
+            read_checks=False,
+            pull_request_only=True,
+        )
     except UpstreamFailure as error:
         return Failed("merge_github_unavailable", error.message)
     except DomainError as error:

@@ -376,9 +376,9 @@ class Git(Protocol):
         """
         ...
 
-    def merge_branch(self, worktree: str, branch: str, message: str) -> str:
-        """Merge the branch's committed work into its `merge_target` with a merge commit that has
-        both as parents, even where the target has not moved, built without touching a checkout,
+    def merge_branch(self, worktree: str, branch: str, head: str, message: str) -> str:
+        """Merge the branch, at the commit `head`, into its `merge_target` with a merge commit that
+        has both as parents, even where the target has not moved, built without touching a checkout,
         and return that commit. With an `origin` it is fetched, built on, and pushed to `origin`'s
         default branch without forcing: the main checkout and the branch are not touched. Without
         one it is fast-forwarded into the main checkout, keeping uncommitted changes that don't
@@ -1139,7 +1139,7 @@ class GitCli:
             )
         return MergeTarget(target, False)
 
-    def merge_branch(self, worktree: str, branch: str, message: str) -> str:
+    def merge_branch(self, worktree: str, branch: str, head: str, message: str) -> str:
         version = _git_version(worktree)
         if version < MERGE_TREE_VERSION:
             raise GitTooOld(
@@ -1147,10 +1147,9 @@ class GitCli:
                 f"{'.'.join(map(str, MERGE_TREE_VERSION))}."
             )
         target = self.merge_target(worktree, branch)
-        ref = f"refs/heads/{branch}"
         if not target.pushes:
             main, _ = _main_checkout(worktree)
-            commit = _merge_commit(main, _commit(main, "HEAD"), ref, message)
+            commit = _merge_commit(main, _commit(main, "HEAD"), head, message)
             return _fast_forward(main, target.branch, commit)
         try:
             self._ask_remote(worktree, "fetch", "--quiet", "--no-recurse-submodules", REMOTE)
@@ -1159,7 +1158,7 @@ class GitCli:
                 "push_failed", f"Could not reach {REMOTE}, so nothing was merged: {error}"
             ) from error
         base = _commit(worktree, f"refs/remotes/{REMOTE}/{target.branch}")
-        commit = _merge_commit(worktree, base, ref, message)
+        commit = _merge_commit(worktree, base, head, message)
         try:  # no `--force`, and no `+`: only a fast-forward is pushed
             self._ask_remote(worktree, "push", "--", REMOTE, f"{commit}:refs/heads/{target.branch}")
         except GitError as error:
@@ -1292,7 +1291,9 @@ def _main_checkout(directory: str) -> tuple[str, str]:
     path = next((line[len("worktree ") :] for line in first if line.startswith("worktree ")), "")
     if not path or "bare" in first:
         raise GitError("The repository has no main checkout to merge into.")
-    branch = next((line[len("branch refs/heads/") :] for line in first if " refs/heads/" in line), "")
+    branch = next(
+        (line[len("branch refs/heads/") :] for line in first if " refs/heads/" in line), ""
+    )
     if not branch:
         raise MergeRefused(
             "no_target",

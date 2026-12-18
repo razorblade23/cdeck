@@ -18,9 +18,9 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
+from cdeck.board.local_merge import Merge
 from cdeck.board.models import Task, as_utc
 from cdeck.git import Git, GitError
-from cdeck.github import MergedPullRequest
 from cdeck.workflows.combining import entries
 from cdeck.workflows.models import Run, Step
 
@@ -45,7 +45,7 @@ class Combined:
 
 
 def children_in_pull_request(
-    session: Session, git: Git, directory: str, parent: Task, merged: MergedPullRequest
+    session: Session, git: Git, directory: str, parent: Task, merged: Merge
 ) -> list[Task]:
     """The Child Tasks of the Parent Task that are not in Done and were in its merged Pull
     request, oldest first.
@@ -169,7 +169,7 @@ def _left_done_after(left_done_at: datetime | None, boundary: Boundary) -> bool:
     return left_done_at is not None and as_utc(left_done_at) > boundary.at
 
 
-def left_done_after_merge(task: Task, merged: MergedPullRequest) -> bool:
+def left_done_after_merge(task: Task, merged: Merge) -> bool:
     return _left_done_after(task.left_done_at, Boundary(merged.head_commit, merged.merged_at))
 
 

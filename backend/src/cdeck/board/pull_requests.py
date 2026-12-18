@@ -50,7 +50,7 @@ def open_pull_request(
     if not title:
         raise InvalidInput("pull_request_title_missing", "A Pull request needs a title.")
     found = _assess(db, git, github, task_id)
-    if not found.state.available:
+    if not found.state.available or found.repo is None:
         raise RuleViolation(
             "project_without_repo", "This Task's Project has no GitHub repo.", task_id=task_id
         )
@@ -167,11 +167,13 @@ def reason_and_warning(git: Git, standing: Standing) -> tuple[str | None, str | 
         # Work left uncommitted reads as "no changes made", so say what is really the matter.
         return (
             "The branch has no commits yet, and the Worktree's work is not committed: "
-            f"{unfinished.rstrip('.')}. Commit it to open a Pull request.",
+            f"{unfinished.rstrip('.')}. Commit it to "
+            f"{'open a Pull request' if standing.repo is not None else 'merge it'}.",
             None,
         )
     if unfinished is not None:
-        return None, f"The Pull request will not hold all of the Worktree's work: {unfinished}"
+        what = "The Pull request" if standing.repo is not None else "The merge"
+        return None, f"{what} will not hold all of the Worktree's work: {unfinished}"
     return None, None
 
 
@@ -193,7 +195,16 @@ def _assess(db: Session, git: Git, github: GitHub, task_id: int) -> _Assessment:
         return _Assessment(shown, repo, branch, worktree)
 
     if repo is None:
-        return _Assessment(PullRequestState(False, None, None, None, title, body))
+        # Merge by git (ADR-0050) is offered for a Task with a branch, but no Pull request.
+        if branch is None or worktree is None:
+            return _Assessment(PullRequestState(False, None, None, None, title, body))
+        reason, warning = reason_and_warning(git, standing)
+        if reason is None:
+            try:
+                git.merge_target(worktree, branch)
+            except GitError as error:
+                reason = str(error)
+        return _Assessment(PullRequestState(True, None, reason, warning, title, body))
     if branch is None or worktree is None:
         return state(reason=NO_BRANCH)
     try:

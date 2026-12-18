@@ -61,7 +61,7 @@ class FindingRead(BaseModel):
 class MergeAssessmentRead(BaseModel):
     """What the Merge dialog shows: findings, the checks, the methods, and what to fill in."""
 
-    available: bool  # False where the action is hidden: the Project has no GitHub repo
+    available: bool  # False where the action is hidden: no GitHub repo and no branch to merge
     title: str
     body: str
     head: str | None  # the commit assessed; sent back as `expected_head`
@@ -74,22 +74,28 @@ class MergeAssessmentRead(BaseModel):
     default_method: str
     findings: list[FindingRead]
     refusal: str | None  # the words of the finding that refuses a press
+    local: bool  # no GitHub repo: Merge merges with git, with no title, checks or method
+    target_branch: str | None  # the branch a local merge goes into
+    pushes: bool  # a local merge is pushed to `origin`
+    remote_host: str | None  # the host of `origin`, where a local merge is pushed to it
 
 
 class MergeRequest(BaseModel):
     title: str = ""
     body: str = ""
-    method: str
+    method: str | None = None  # none for a merge made with git
     expected_head: str
 
 
 class MergeRead(BaseModel):
-    url: str
+    url: str | None  # of the Pull request; None for a merge made with git
     head: str
     method: str
     merge_commit: str | None
     finished: bool  # the Task is in Done
     note: str | None  # in words, when it is not
+    target_branch: str | None = None  # the branch a merge made with git went into
+    pushed: bool = False  # to `origin`
 
 
 @router.get("/tasks/{task_id}/merge", response_model=MergeAssessmentRead)
@@ -114,6 +120,10 @@ def assess_merge(task_id: int, session: SessionDep, git: GitDep, github: GitHubD
             for f in found.findings
         ],
         refusal=refusal.message if refusal else None,
+        local=found.local,
+        target_branch=found.target,
+        pushes=found.pushes,
+        remote_host=found.remote_host,
     )
 
 
@@ -131,8 +141,9 @@ def merge_task(
     runs: RunsDep,
     background: BackgroundTasks,
 ):
-    """Merge the Task's Pull request, opening or readying it first, then finish the Task and have
-    the Queue looked at again, so that a Run that waited for it begins at once.
+    """Merge the Task's Pull request, opening or readying it first, or with git where the Project
+    has no GitHub repo, then finish the Task and have the Queue looked at again, so that a Run
+    that waited for it begins at once.
     """
     outcome = merging.merge_by_hand(
         session,

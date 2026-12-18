@@ -421,14 +421,23 @@ def test_the_reason_shows_in_the_pull_request_read_even_where_one_is_open(
     assert "unfinished Run" in found["disabled_reason"]
 
 
-def test_no_merge_is_offered_for_a_project_without_a_github_repo(
-    client: TestClient, github: FakeGitHub, project: dict, task: dict
+def test_no_merge_is_offered_for_a_task_with_no_branch_in_a_project_without_a_github_repo(
+    client: TestClient, github: FakeGitHub, project: dict
 ) -> None:
     client.patch(f"/api/projects/{project['id']}", json={"github_repo": None})
+    branchless = make_task(client, project["id"], "no branch yet")
 
-    assert assessed(client, task["id"])["available"] is False
-    response = press(client, task["id"], head="x")
+    assert assessed(client, branchless["id"])["available"] is False
+    response = press(client, branchless["id"], head="x")
     assert (response.status_code, response.json()["reason"]) == (409, "project_without_repo")
+
+
+def test_a_project_with_a_github_repo_is_not_offered_a_local_merge(
+    client: TestClient, task: dict
+) -> None:
+    shown = assessed(client, task["id"])
+
+    assert (shown["local"], shown["target_branch"], shown["pushes"]) == (False, None, False)
 
 
 def test_an_agent_may_not_merge(client: TestClient, github: FakeGitHub, task: dict) -> None:
