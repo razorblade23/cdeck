@@ -38,7 +38,7 @@ class Example:
 
 
 def examples() -> list[Example]:
-    """The `cdeck task ...` and `cdeck run ...` commands in the guide's ```sh blocks, a here-document
+    """The `cdeck task ...` and `cdeck run ...` commands in the guide's ```sh blocks, a heredoc
     as its stdin.
     """
     found: list[Example] = []
