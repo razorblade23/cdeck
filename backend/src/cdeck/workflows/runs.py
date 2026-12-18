@@ -791,6 +791,16 @@ class Runs:
             )
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
+        # A Failed Child Run is retried while its Parent is unfinished (at its Join, which it
+        # holds): once the Parent has ended, its commits would land on a branch no Join combines.
+        if run.state == "failed" and run.parent_run_id is not None:
+            parent = db.get(Run, run.parent_run_id)
+            if parent is not None and parent.state not in UNFINISHED_RUN_STATES:
+                raise RuleViolation(
+                    "run_not_retryable",
+                    f"Its Parent Run {parent.id} has ended, so this Child Run is not retried on "
+                    "its own. Retry the Parent Run to carry it on.",
+                )
         steps = list(
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
