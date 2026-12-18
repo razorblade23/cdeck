@@ -4,10 +4,9 @@ import {
   newSessionRequest,
   requestTarget,
   sessionRequest,
-  withFinishChildren,
+  withAnswer,
   withStarterSkill,
   withStop,
-  withSwap,
 } from './sessionRequest.ts'
 
 const task = { id: 7, project_id: 3 }
@@ -42,7 +41,7 @@ test('the Starter skill, a Swap and Stop it and continue keep the model', () => 
   const chosen = withStarterSkill(start, 'plan')
   assert.equal(chosen.model, 'haiku')
   assert.equal(chosen.starter_skill, 'plan')
-  const swapped = withSwap(chosen, { swap_out_task_id: 9, swap_destination: 'next' })
+  const swapped = withAnswer(chosen, { swap_out_task_id: 9, swap_destination: 'next' })
   assert.equal(swapped.model, 'haiku')
   assert.equal(swapped.starter_skill, 'plan')
   assert.equal(swapped.swap_out_task_id, 9)
@@ -79,7 +78,7 @@ test('a New session goes to its Project, without the Task, Project or skill in t
 
 test('the answers to a New session keep its Agent and model, and it stays one', () => {
   const asked = withStop(
-    withSwap(newSessionRequest(3, 'haiku', 'codex'), {
+    withAnswer(newSessionRequest(3, 'haiku', 'codex'), {
       swap_out_task_id: 9,
       swap_destination: 'later',
     }),
@@ -105,10 +104,15 @@ test('a Start and a Resume go to their Task', () => {
   })
 })
 
-test('the answer about open Child Tasks keeps all the request asked for before', () => {
-  const swapped = withSwap(sessionRequest(task, false, 'haiku'), {
+test('the answers about open Child Tasks and Queued Runs keep all the request asked for before', () => {
+  const swapped = withAnswer(sessionRequest(task, false, 'haiku'), {
     swap_out_task_id: 9,
     swap_destination: 'done',
   })
-  assert.deepEqual(withFinishChildren(swapped), { ...swapped, finish_children: 'wontfix' })
+  const finishing = withAnswer(swapped, { finish_children: 'wontfix' })
+  assert.deepEqual(finishing, { ...swapped, finish_children: 'wontfix' })
+  assert.deepEqual(withAnswer(finishing, { runs_answered: [114] }), {
+    ...finishing,
+    runs_answered: [114],
+  })
 })

@@ -343,3 +343,251 @@ def test_a_delete_that_frees_no_run_goes_ahead_as_before(
 
     assert client.delete(f"/api/tasks/{task_id}").status_code == 204
     assert client.delete(f"/api/tasks/{blocker_id}").status_code == 204
+
+
+# Moving a Task to Done and finishing one (T-755)
+
+
+def to_done(client: TestClient, task_id: int, **more):
+    return client.post(f"/api/tasks/{task_id}/move", json={"column": "done", "position": 0, **more})
+
+
+def finish(client: TestClient, task_id: int, headers: dict | None = None, **more):
+    return client.post(f"/api/tasks/{task_id}/finish", json=more, headers=headers or {})
+
+
+def effects_of(response) -> list[tuple[int, str]]:
+    assert response.status_code in (403, 409), response.text
+    return [(r["id"], r["effect"]) for r in response.json()["runs"]]
+
+
+def dropped(client: TestClient, run_id: int) -> bool:
+    return get_run(client, run_id)["cancelled_by"] == "blocker_dropped"
+
+
+def full_now(client: TestClient, pid: int, outgoing: int) -> int:
+    """Fill Now with `outgoing` and another Task, returning a third that a Swap can bring in."""
+    other, entering = (make_task(client, pid, name)["id"] for name in ("busy", "entering"))
+    moved(client, outgoing, "now")
+    moved(client, other, "now")
+    return entering
+
+
+def into_now(client: TestClient, task_id: int, **more):
+    return client.post(f"/api/tasks/{task_id}/move", json={"column": "now", "position": 0, **more})
+
+
+def test_a_branchless_blocker_moved_or_finished_to_done_frees_the_run_without_asking(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, task_id, blocker_id, run = waiting(client, tmp_path, workflows)
+    other = make_task(client, pid, "other")["id"]
+    block(client, other, make_task(client, pid, "also branchless")["id"])
+    later = dispatched(client, other, "go")
+
+    assert to_done(client, blocker_id).status_code == 200
+    assert finish(client, read(client, other)["blocked_by"][0]["id"]).status_code == 200
+
+    assert freed(client, run["id"])
+    assert freed(client, later["id"])
+
+
+def test_moving_a_wontfix_task_to_done_asks_then_cancels(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, task_id, blocker_id, run = waiting(client, tmp_path, workflows)
+    assert add_label(client, blocker_id).status_code == 200  # not in Done: drops nothing yet
+
+    refused = to_done(client, blocker_id)
+
+    assert refused.json()["reason"] == "queued_runs"
+    assert refused.json()["runs"] == [
+        {"id": run["id"], "task_id": task_id, "task_title": "second", "effect": "cancel"}
+    ]
+    assert f"Moving T-{blocker_id} to Done would Cancel" in refused.json()["message"]
+    assert read(client, blocker_id)["column"] != "done"
+    assert get_run(client, run["id"])["state"] == "queued"
+
+    assert to_done(client, blocker_id, runs_answered=[run["id"]]).status_code == 200
+    assert dropped(client, run["id"])
+
+
+def test_a_swap_sending_a_wontfix_task_to_done_asks_then_cancels(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, _, blocker_id, run = waiting(client, tmp_path, workflows)
+    assert add_label(client, blocker_id).status_code == 200
+    entering = full_now(client, pid, blocker_id)
+    swap = {"swap_out_task_id": blocker_id, "swap_destination": "done"}
+
+    refused = into_now(client, entering, **swap)
+
+    assert refused.status_code == 409
+    assert effects_of(refused) == [(run["id"], "cancel")]
+    assert f"Swapping T-{blocker_id} out to Done" in refused.json()["message"]
+    assert read(client, blocker_id)["column"] == "now"
+
+    assert into_now(client, entering, **swap, runs_answered=[run["id"]]).status_code == 200
+    assert read(client, blocker_id)["column"] == "done"
+    assert dropped(client, run["id"])
+
+
+def test_creating_a_task_in_now_with_a_swap_to_done_asks_too(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, _, blocker_id, run = waiting(client, tmp_path, workflows)
+    assert add_label(client, blocker_id).status_code == 200
+    full_now(client, pid, blocker_id)
+    new = {
+        "title": "new",
+        "column": "now",
+        "swap_out_task_id": blocker_id,
+        "swap_destination": "done",
+    }
+
+    refused = client.post(f"/api/projects/{pid}/tasks", json=new)
+
+    assert effects_of(refused) == [(run["id"], "cancel")]
+    answered = {**new, "runs_answered": [run["id"]]}
+    assert client.post(f"/api/projects/{pid}/tasks", json=answered).status_code == 201
+    assert dropped(client, run["id"])
+
+
+def family_with_waiting_runs(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> tuple[int, int, list[dict]]:
+    """A Parent Task with two Child Tasks, each the blocker of a Task with a waiting Run."""
+    pid, _, _, _ = waiting(client, tmp_path, workflows)
+    parent = make_task(client, pid, "spec")["id"]
+    runs = []
+    for name in ("one", "two"):
+        child = make_task(client, pid, name, parent_id=parent)["id"]
+        waiter = make_task(client, pid, f"waits for {name}")["id"]
+        block(client, waiter, child)
+        runs.append(dispatched(client, waiter, "go"))
+    return pid, parent, runs
+
+
+def test_finishing_a_parent_with_its_children_as_wontfix_names_every_run_it_cancels(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, parent, runs = family_with_waiting_runs(client, tmp_path, workflows)
+
+    first = finish(client, parent)
+    assert (first.status_code, first.json()["reason"]) == (409, "children_open")
+    second = finish(client, parent, children="wontfix")
+    assert second.json()["reason"] == "queued_runs"
+    assert effects_of(second) == [(r["id"], "cancel") for r in runs]
+    assert read(client, parent)["column"] != "done"
+
+    answered = [r["id"] for r in runs]
+    done = finish(client, parent, children="wontfix", runs_answered=answered)
+
+    assert done.status_code == 200, done.text
+    assert all(dropped(client, r["id"]) for r in runs)
+
+
+def test_a_move_to_done_asks_about_children_first_then_the_runs(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, parent, runs = family_with_waiting_runs(client, tmp_path, workflows)
+
+    assert to_done(client, parent).json()["reason"] == "children_open"
+    asked = to_done(client, parent, finish_children="wontfix")
+    assert asked.json()["reason"] == "queued_runs"
+    assert effects_of(asked) == [(r["id"], "cancel") for r in runs]
+
+    answered = [r["id"] for r in runs]
+    assert to_done(client, parent, finish_children="wontfix", runs_answered=answered).is_success
+    assert all(dropped(client, r["id"]) for r in runs)
+
+
+def test_a_swap_asks_for_the_swap_then_about_children_then_the_runs(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, parent, runs = family_with_waiting_runs(client, tmp_path, workflows)
+    entering = full_now(client, pid, parent)
+    swap = {"swap_out_task_id": parent, "swap_destination": "done"}
+
+    assert into_now(client, entering).json()["reason"] == "wip_limit_reached"
+    assert into_now(client, entering, **swap).json()["reason"] == "children_open"
+    asked = into_now(client, entering, **swap, finish_children="wontfix")
+    assert asked.json()["reason"] == "queued_runs"
+    assert effects_of(asked) == [(r["id"], "cancel") for r in runs]
+
+    answered = [r["id"] for r in runs]
+    done = into_now(client, entering, **swap, finish_children="wontfix", runs_answered=answered)
+    assert done.status_code == 200, done.text
+    assert all(dropped(client, r["id"]) for r in runs)
+
+
+def test_a_move_whose_set_grew_is_refused_again_and_one_whose_set_shrank_goes_ahead(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, _, blocker_id, first = waiting(client, tmp_path, workflows)
+    assert add_label(client, blocker_id).status_code == 200
+    assert effects_of(to_done(client, blocker_id)) == [(first["id"], "cancel")]
+    later = make_task(client, pid, "later")["id"]
+    block(client, later, blocker_id)
+    second = dispatched(client, later, "go")
+
+    again = to_done(client, blocker_id, runs_answered=[first["id"]])
+
+    assert again.status_code == 409
+    assert effects_of(again) == [(first["id"], "cancel"), (second["id"], "cancel")]
+
+    assert client.post(f"/api/runs/{first['id']}/cancel").status_code in (200, 204)
+    shrank = to_done(client, blocker_id, runs_answered=[first["id"], second["id"]])
+    assert shrank.status_code == 200, shrank.text
+    assert dropped(client, second["id"])
+
+
+def test_an_agent_may_not_finish_as_wontfix_when_it_cancels_a_run_even_answering(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, _, blocker_id, run = waiting(client, tmp_path, workflows)
+
+    refused = finish(client, blocker_id, AGENT, wontfix=True, runs_answered=[run["id"]])
+
+    assert refused.status_code == 403
+    assert refused.json()["reason"] == "agent_forbidden"
+    assert effects_of(refused) == [(run["id"], "cancel")]
+    assert "on the board" in refused.json()["message"]
+    assert read(client, blocker_id)["column"] != "done"
+    assert get_run(client, run["id"])["state"] == "queued"
+
+
+def test_an_agent_may_not_finish_a_wontfix_task_when_it_cancels_a_run(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, _, blocker_id, run = waiting(client, tmp_path, workflows)
+    assert add_label(client, blocker_id).status_code == 200
+
+    refused = finish(client, blocker_id, AGENT)
+
+    assert refused.status_code == 403
+    assert effects_of(refused) == [(run["id"], "cancel")]
+    assert get_run(client, run["id"])["state"] == "queued"
+
+
+def test_an_agent_finishes_as_wontfix_when_no_run_is_affected(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, _, _, run = waiting(client, tmp_path, workflows)
+    free = make_task(client, pid, "free")["id"]
+
+    response = finish(client, free, AGENT, wontfix=True)
+
+    assert response.status_code == 200, response.text
+    assert get_run(client, run["id"])["state"] == "queued"
+
+
+def test_an_agents_plain_finish_is_not_asked_and_frees_a_branchless_blockers_run(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, _, blocker_id, run = waiting(client, tmp_path, workflows)
+
+    response = finish(client, blocker_id, AGENT)
+
+    assert response.status_code == 200, response.text
+    assert freed(client, run["id"])

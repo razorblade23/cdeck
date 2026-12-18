@@ -123,11 +123,8 @@ export function FocusView() {
     setSwitchedToId(taskId)
   }
 
-  function finishCurrent(
-    taskId: number,
-    stopSession: boolean,
-    finishChildren?: TaskMove['finish_children'],
-  ) {
+  /** `answers`: those given to its refusals so far, each kept as the next is asked. */
+  function finishCurrent(taskId: number, stopSession: boolean, answers: Partial<TaskMove> = {}) {
     // The Task that takes its place is one the user has asked for.
     setAskedFor(now.find((t) => t.id !== taskId)?.id ?? null)
     finish.mutate(
@@ -136,13 +133,15 @@ export function FocusView() {
         column: 'done',
         position: 0,
         stop_session: stopSession,
-        ...(finishChildren && { finish_children: finishChildren }),
+        ...answers,
       },
       {
         onError: (error) => {
           // Refused, so the Task stays: it is no longer one the user is moving on from.
           setAskedFor(null)
-          handleRefusal(error, () => finishCurrent(taskId, stopSession, 'wontfix'))
+          handleRefusal(error, (more) =>
+            finishCurrent(taskId, stopSession, { ...answers, ...more }),
+          )
         },
       },
     )

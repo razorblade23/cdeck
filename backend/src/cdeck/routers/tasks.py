@@ -33,7 +33,12 @@ from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting, below_for_delet
 from cdeck.board.sessions import SessionStates
 from cdeck.db import lock_out_other_changes
 from cdeck.routers import desk
-from cdeck.routers.agent_rules import agent_may, refuse_agent, user_only
+from cdeck.routers.agent_rules import (
+    agent_may,
+    refuse_agent,
+    refuse_agent_affecting_runs,
+    user_only,
+)
 from cdeck.routers.deps import (
     AgentsDep,
     ChangedDep,
@@ -226,6 +231,8 @@ class TaskCreate(BaseModel):
     finish_children: ChildrenAnswer | None = None
     # Tasks of the same Project it waits on; any one refused refuses all.
     blocked_by: list[int] | None = None
+    # The Queued Runs you agreed to start or Cancel, the answer to the refusal `queued_runs`.
+    runs_answered: list[int] | None = None
 
 
 class ParentSet(BaseModel):
@@ -241,6 +248,8 @@ class TaskMove(BaseModel):
     # What to do with the open Child Tasks of the Task sent to Done, by this move or by its Swap;
     # the answer to the refusal `children_open`.
     finish_children: ChildrenAnswer | None = None
+    # The Queued Runs you agreed to start or Cancel, the answer to the refusal `queued_runs`.
+    runs_answered: list[int] | None = None
 
 
 class TaskOpenSession(BaseModel):
@@ -249,6 +258,7 @@ class TaskOpenSession(BaseModel):
     swap_out_task_id: int | None = None
     swap_destination: ColumnName | None = None
     finish_children: ChildrenAnswer | None = None  # as for a move that makes a Swap
+    runs_answered: list[int] | None = None  # as for a move that makes a Swap
     # The Tasks whose Sessions the user confirmed stopping, should the Project be busy.
     stop_session_task_ids: list[int] = []
 
@@ -500,6 +510,7 @@ def create_task(
         parent_id=body.parent_id,
         finish_children=body.finish_children,
         blocked_by=body.blocked_by or (),
+        runs_answered=body.runs_answered,
     )
     return _read_task(task, host)
 
@@ -728,6 +739,7 @@ def move_task(
         body.stop_session,
         body.finish_children,
         agent_name=launcher.display_name,
+        runs_answered=body.runs_answered,
     )
     return _read_task(task, host)
 
@@ -736,6 +748,9 @@ class TaskFinish(BaseModel):
     wontfix: bool = False
     # What to do with open Child Tasks, which only you may say; an Agent is refused instead.
     children: ChildrenAnswer | None = None
+    # The Queued Runs you agreed to start or Cancel, the answer to the refusal `queued_runs`;
+    # an Agent's is ignored.
+    runs_answered: list[int] | None = None
 
 
 @router.post(
@@ -753,6 +768,13 @@ def finish_task(
     author: RequestAuthor,
     caller_session: CallerSession,
 ):
+    """Your finish that starts or Cancels a Queued Run is refused with `queued_runs` until you
+    answer with every such Run in `runs_answered`. An Agent's that Cancels one, finishing as
+    `wontfix` or a Task that carries it, is refused with `agent_forbidden`; its plain finish never
+    asks, as it frees only the Runs a Task with no branch, or with merged work, held.
+    """
+    if author is Author.AGENT:
+        _refuse_agent_dropping_blocker(session, task_id, body.wontfix)
     task = finishing.finish_task(
         session,
         host,
@@ -763,8 +785,28 @@ def finish_task(
         children=body.children,
         author=author,
         caller_session=caller_session,
+        runs_answered=None if author is Author.AGENT else body.runs_answered,
     )
     return _read_task(task, host)
+
+
+def _refuse_agent_dropping_blocker(session: Session, task_id: int, wontfix: bool) -> None:
+    """Refuse an Agent's finish that Cancels Queued Runs by putting a blocker in Done as
+    `wontfix`, whether it gives the Label or the Task carries it already (ADR-0039).
+    """
+    lock_out_other_changes(session)  # what the Runs wait for must not change before it's saved
+    task = tasks.read_task(session, task_id)
+    act = queued_runs.Act(
+        done_by_you=(task_id,) if task.column != "done" else (),
+        wontfix_added=(task_id,) if wontfix else (),
+    )
+    if not (act.done_by_you or act.wontfix_added):
+        return
+    # Only the Cancels: the Runs an Agent's finish frees are freed by the Unmerged rule alone.
+    runs = queued_runs.affected(session, task.project_id, act)
+    cancels = [r for r in runs if r.effect == "cancel"]
+    what = f"finish T-{task_id} as wontfix" if wontfix else f"finish T-{task_id}, which is wontfix"
+    refuse_agent_affecting_runs(Author.AGENT, what, cancels)
 
 
 @router.post(
