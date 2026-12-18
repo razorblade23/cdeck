@@ -211,3 +211,17 @@ test("an error in a Combine step's resolve is shown at the setting it is about",
   assert.deepEqual(slot('resolve', 'agent'), [['resolve', 'agent'], null])
   assert.deepEqual(slot('resolve', 'model'), [['resolve', 'model'], null])
 })
+
+test("an error in a Delegate step's resolve is shown at the setting it is about", () => {
+  const tree = readStepTree(
+    'steps:\n  - {id: d, type: delegate, tasks: t, workflow: w, approved_by: a, resolve: {}}\n',
+  ).tree!
+  const slot = (...field: (string | number)[]) => {
+    const found = panelSlot(placeError(tree, 'Wrong.', { step: [0], field }))
+    return found && [found.path.slice(2), found.item]
+  }
+  assert.deepEqual(slot('resolve'), [['resolve'], null])
+  assert.deepEqual(slot('resolve', 'grants', 1), [['resolve', 'grants'], 1])
+  assert.deepEqual(slot('resolve', 'limits', 'usd'), [['resolve', 'limits', 'usd'], null])
+  assert.equal(slot('tasks'), null)
+})
