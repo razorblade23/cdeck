@@ -57,6 +57,8 @@ export type StepContent =
       tasks: string | null
       workflow: string | null
       approvedBy: string | null
+      /** There where an Agent may resolve the Conflicts a Child Run meets, with no Gate after. */
+      resolve?: true
     }
   | { kind: 'join'; delegate: string | null }
   | {
@@ -262,6 +264,7 @@ function readSteps(document: Document): StepList {
           tasks: one('tasks'),
           workflow: one('workflow'),
           approvedBy: one('approved_by'),
+          ...(isMap(meant(field('resolve'))) && { resolve: true as const }),
         }
       case 'join':
         return { kind, delegate: one('delegate') }

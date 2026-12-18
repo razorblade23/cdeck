@@ -665,7 +665,8 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 | Issue step | the comment |
 | Task step | the labels to add, the labels to remove and the Note |
 | Combine step | its **Join**, chosen among the Join steps that come before it on every path, and whether an Agent may [resolve its Conflicts](#a-combine-steps-conflicts) |
-| Delegate and Join steps | nothing: the tree shows them, and the YAML view edits them |
+| Delegate step | whether an Agent may [resolve the Conflicts](#a-delegate-steps-conflicts) its Child Runs meet; the rest the tree shows and the YAML view edits |
+| Join step | nothing: the tree shows it, and the YAML view edits it |
 
 - A Model step's **Backend** picker lists Claude, which leaves out `backend:`, and the Backends set in [Settings](../setup.md).
   A name the file has that Settings lacks stays in the list marked as not set, and the file is invalid until it is set or changed.
@@ -746,6 +747,14 @@ While it is on, the panel has the four settings, and the Step's card in the tree
 - **Agent** is the file's unless you pick one.
 - Taking out the last setting leaves `resolve: {}`, so it stays on.
 - An empty `resolve:` shows as off, with its error, until you turn the switch on or take the key out in the YAML view.
+
+#### A Delegate step's Conflicts
+
+**Let an Agent resolve Conflicts** in a Delegate step's panel writes `resolve: {}`, from the same control as a Combine step's, with the same four settings.
+The Agent resolves the Conflicts a Child Run meets when merging its blockers, and cannot ask.
+No Gate follows, so the Resolution counts at once, and the Child Run's own tests, review and Merge checks verify it.
+The Step's card in the tree says that an Agent may resolve Conflicts and that no Gate follows.
+Adding a Grant here asks for the usual confirmation when you save.
 
 #### A Merge step's failed checks
 

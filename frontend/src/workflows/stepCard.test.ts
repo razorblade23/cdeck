@@ -125,3 +125,20 @@ test('a Combine card says that an Agent may resolve Conflicts and that a Gate th
     ],
   )
 })
+
+test('a Delegate card says that an Agent may resolve Conflicts and that no Gate follows', () => {
+  assert.deepEqual(
+    facts(`
+  - { id: a, type: delegate, tasks: t, workflow: w, approved_by: g, resolve: {} }
+`),
+    [
+      [
+        'Delegate step',
+        'Child Tasks from: t',
+        'Workflow: w',
+        'Approved by: g',
+        'Conflicts: An Agent may resolve them, and no Gate follows',
+      ],
+    ],
+  )
+})
