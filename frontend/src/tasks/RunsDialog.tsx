@@ -7,6 +7,8 @@ type Props = {
   runs: QueuedRun[]
   /** The act asked about, as its button begins: "Remove", "Finish as wontfix". */
   act: string
+  /** The heading, if not what happens to the Runs: `Delete "…"? It would start Run 114 on T-690`. */
+  question?: string
   onConfirm: () => void
   /** Do nothing. */
   onKeep: () => void
@@ -17,7 +19,7 @@ type Props = {
  * answers, the act with what it does to them, or **Keep the blocker**, which does nothing. The
  * same for every act that asks it, in the phone layout too.
  */
-export function RunsDialog({ runs, act, onConfirm, onKeep }: Props) {
+export function RunsDialog({ runs, act, question, onConfirm, onKeep }: Props) {
   const dialogProps = useDialogProps()
   useBackToClose(onKeep)
   // Cancelling a Run loses its place, so then Enter keeps things as they are.
@@ -36,7 +38,7 @@ export function RunsDialog({ runs, act, onConfirm, onKeep }: Props) {
           onConfirm()
         }}
       >
-        <h2>{runsQuestion(runs)}</h2>
+        <h2>{question ?? runsQuestion(runs)}</h2>
         <ul className="runs-dialog-list">
           {runs.map((run) => (
             <li key={run.id}>

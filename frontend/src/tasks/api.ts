@@ -9,6 +9,7 @@ import {
 import { useCallback } from 'react'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
+import { deleteTaskPath, type DeleteConfirmations } from './deleteTask'
 import type { Models } from './modelChoices'
 import type { MergeAssessment, MergeResult, PullRequestState } from './pullRequest'
 import { requestTarget } from './sessionRequest'
@@ -395,30 +396,16 @@ function useRefetchBoardsWhenSettled() {
 }
 
 /**
- * What the user has confirmed of a deletion of a Task. `children` says what becomes of its Child
- * Tasks: kept, which is the default, or deleted with it.
- */
-export type DeleteConfirmations = {
-  stopSession: boolean
-  discardUnfinished: boolean
-  children?: 'keep' | 'delete'
-}
-
-/**
  * Delete a Task, removing its Worktree. One with a live Session is only deleted if `stopSession`
- * confirms stopping it, and one whose Worktree holds unfinished work only if `discardUnfinished`
- * confirms discarding that (see `unfinishedWorkRefusal`). A refusal's message says why.
+ * confirms stopping it, one whose Worktree holds unfinished work only if `discardUnfinished`
+ * confirms discarding that (see `unfinishedWorkRefusal`), and one whose deletion would start Queued
+ * Runs only once `runsAnswered` names them all (see `askingAboutRuns`). A refusal's message says why.
  */
 export function useDeleteTask(taskId: number) {
   const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({
-    mutationFn: ({ stopSession, discardUnfinished, children }: DeleteConfirmations) => {
-      const query = new URLSearchParams()
-      if (stopSession) query.set('stop_session', 'true')
-      if (discardUnfinished) query.set('discard_unfinished', 'true')
-      if (children === 'delete') query.set('children', 'delete')
-      return apiDelete(`/tasks/${taskId}${query.size > 0 ? `?${query}` : ''}`)
-    },
+    mutationFn: (confirmations: DeleteConfirmations) =>
+      apiDelete(deleteTaskPath(taskId, confirmations)),
     // Also after a refusal, so the board shows a Session it didn't know of and the next try warns.
     onSettled: refetchBoards,
   })

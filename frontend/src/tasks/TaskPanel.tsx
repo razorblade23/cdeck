@@ -40,6 +40,8 @@ import type { NoteDrafts } from './noteDrafts'
 import { changedText, type TaskText } from './panelParts'
 import { PublishAsIssue } from './PublishAsIssue'
 import { PullRequestSection } from './PullRequestSection'
+import { askingAboutRuns, deleteQuestion, queuedRunsRefusal } from './queuedRuns'
+import { useRunsConfirmation } from './useRunsConfirmation'
 import { StateMarkers } from './StateMarkers'
 import { TaskPath } from './TaskPath'
 import { SessionControls, type Opening } from './SessionControls'
@@ -153,6 +155,7 @@ export function TaskPanel({
   const placement = usePanelPlacement()
   const twoColumns = usePanes() === 3
   const remove = useDeleteTask(task.id)
+  const runs = useRunsConfirmation()
   const [editing, setEditing] = useState(false)
   const titleRow = useRef<HTMLDivElement>(null)
   // The question about a Parent Task's Child Tasks, while it is being asked.
@@ -182,22 +185,32 @@ export function TaskPanel({
     else if (window.confirm(question)) deleteTask(running, false)
   }
 
+  /**
+   * Deletes the Task as confirmed so far. If that would start Queued Runs, for it or a Task deleted
+   * with it, asks about them once in the Runs dialog, which takes the place of any other question.
+   */
   function deleteTask(
     stopSession: boolean,
     discardUnfinished: boolean,
     children: 'keep' | 'delete' = 'keep',
+    runsAnswered?: number[],
   ) {
-    remove.mutate(
-      { stopSession, discardUnfinished, children },
-      {
-        onSuccess: onDeleted,
-        onError: (error) =>
-          confirmDiscard(error, task, 'Delete the Task', {
-            // The stop stays confirmed, though the Session may have been stopped by now.
-            discard: () => deleteTask(stopSession, true, children),
-            decline: () => remove.reset(), // which cancels the deletion: nothing to report
-          }),
+    let answered = runsAnswered
+    askingAboutRuns(
+      (again) => {
+        answered = again ?? answered
+        return remove.mutateAsync({ stopSession, discardUnfinished, children, runsAnswered: answered })
       },
+      runs.ask('Delete', (affected) => deleteQuestion(task.title, affected)),
+    ).then(
+      // Keep the blocker cancels the deletion: nothing to report.
+      (result) => (result.done ? onDeleted() : remove.reset()),
+      (error: Error) =>
+        confirmDiscard(error, task, 'Delete the Task', {
+          // The stop and the Runs stay confirmed, though either may have changed by now.
+          discard: () => deleteTask(stopSession, true, children, answered),
+          decline: () => remove.reset(), // which cancels the deletion: nothing to report
+        }),
     )
   }
 
@@ -322,6 +335,7 @@ export function TaskPanel({
           <Fragment key={part}>{parts[part]}</Fragment>
         ))}
       </div>
+      {runs.dialog}
       {askingChildren !== null && (
         <DeleteParentDialog
           question={askingChildren}
@@ -512,9 +526,13 @@ function confirmDiscard(
   else answers.decline()
 }
 
-/** An error's message to show; null for a refusal to discard unfinished work, which is asked. */
+/**
+ * An error's message to show; null for a refusal to discard unfinished work, or one for Queued
+ * Runs, which are asked.
+ */
 function otherError(error: Error | null): string | null {
-  return error && unfinishedWorkRefusal(error) === null ? error.message : null
+  if (!error || unfinishedWorkRefusal(error) !== null || queuedRunsRefusal(error) !== null) return null
+  return error.message
 }
 
 /** Ties a Local Task to an open Issue by its number. */

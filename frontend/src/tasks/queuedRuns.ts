@@ -78,3 +78,8 @@ export async function askingAboutRuns<T>(
     }
   }
 }
+
+/** The heading when deleting a Task would: `Delete "Title"? It would start Run 114 on T-690`. */
+export function deleteQuestion(title: string, runs: QueuedRun[]): string {
+  return `Delete "${title}"? It would ${effects(runs)}`
+}
