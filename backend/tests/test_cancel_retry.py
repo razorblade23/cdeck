@@ -512,12 +512,14 @@ def test_an_older_failed_run_is_not_retried_but_the_latest_one_is(
     returns(claude, SETTLED)
     newer = finished(client, dispatched(client, older["task_id"], "triage")["id"])
     assert newer["state"] == "completed"
+    before = get_run(client, older["id"])
 
     response = retry(client, older["id"])
 
     assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
     assert "later Run" in response.json()["message"]
     assert get_run(client, older["id"])["state"] == "failed"
+    assert get_run(client, older["id"])["steps"] == before["steps"]
     assert get_run(client, older["id"])["superseded"] is True
     assert get_run(client, newer["id"])["superseded"] is False
 
