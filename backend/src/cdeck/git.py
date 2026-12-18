@@ -335,6 +335,19 @@ class Git(Protocol):
         """
         ...
 
+    def checked_out_branch(self, worktree: str) -> str | None:
+        """The branch the Worktree, given its top directory, has checked out, by its short name;
+        None if it has none (a detached HEAD). Raises GitError if it can't be read.
+        """
+        ...
+
+    def changed_files(self, directory: str, old: str, new: str) -> list[str]:
+        """The paths, from the top of the repository, of the files that differ between two commits
+        or trees of it, in order. A renamed file is both its old and its new path. Raises GitError
+        if they can't be read.
+        """
+        ...
+
     def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
         """Merge the commits, in order, onto the branch the Worktree, given its top directory,
         has checked out, all or nothing, and the commits it merged. A commit the branch already
@@ -385,7 +398,7 @@ class Git(Protocol):
         """
         ...
 
-    def put_back(self, worktree: str, commit: str) -> None:
+    def put_back(self, worktree: str, commit: str, branch: str | None = None) -> None:
         """Put the branch the Worktree, given its top directory, has checked out back at the
         commit, whatever that loses: an open merge is ended, the commits after it are dropped from
         the branch, and uncommitted changes and untracked files are removed, repositories made
@@ -393,6 +406,9 @@ class Git(Protocol):
         itself has a file at their place or the merge being ended or dropped brought them. What is
         ignored is settled by the rules as of the commit: what only rules made since then ignore is
         removed. No other branch is changed.
+
+        With `branch`, that one is put back, by its short name, and checked out whatever the
+        Worktree has checked out now. It is made anew if it is gone.
 
         Whether that is allowed is the caller's to decide.
 
@@ -727,6 +743,18 @@ class GitCli:
         base = self._default_branch_ref(worktree)
         return sorted(_clashing_files(worktree, f"refs/heads/{branch}", base))
 
+    def checked_out_branch(self, worktree: str) -> str | None:
+        _check_top(worktree)
+        try:
+            ref = _query(worktree, "symbolic-ref", "--quiet", "HEAD").strip()
+        except _Refused:  # detached
+            return None
+        return ref.removeprefix("refs/heads/")
+
+    def changed_files(self, directory: str, old: str, new: str) -> list[str]:
+        listed = _query(directory, "diff-tree", "-r", "--no-renames", "--name-only", "-z", old, new)
+        return sorted(path for path in listed.split("\0") if path)
+
     def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
         start = _query(worktree, "rev-parse", "HEAD").strip()
         merged: list[str] = []
@@ -818,10 +846,13 @@ class GitCli:
         self._run_long(worktree, "reset", "--quiet", "--mixed", made)
         return made
 
-    def put_back(self, worktree: str, commit: str) -> None:
+    def put_back(self, worktree: str, commit: str, branch: str | None = None) -> None:
         try:
             _check_top(worktree)
             target = _commit(worktree, commit)
+            ref = f"refs/heads/{branch}"
+            if branch is not None and ref not in self.refs(worktree):
+                self._run_long(worktree, "update-ref", ref, target)
             brought = _added_by_open_merge(worktree)
             # An ignored file that was added to the index would be deleted as a tracked one.
             self._renew_index(worktree, "HEAD")
@@ -832,6 +863,9 @@ class GitCli:
                 for start in range(0, len(there), 100):
                     paths = there[start : start + 100]
                     self._run_long(worktree, "--literal-pathspecs", "add", "--force", "--", *paths)
+            if branch is not None:
+                # Only now, as the files above are those of the commit that was checked out.
+                self._run_long(worktree, "symbolic-ref", "HEAD", ref)
             self._run_long(worktree, "reset", "--quiet", "--hard", target)
             # Forced twice: once spares a repository inside the Worktree.
             self._run_long(worktree, "clean", "--quiet", "-d", "--force", "--force")

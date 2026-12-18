@@ -215,6 +215,62 @@ def test_an_open_conflict_is_put_back(world: World) -> None:
     assert left_open(world, target, theirs) == conflict  # as if for the first time
 
 
+def test_what_was_changed_besides_the_conflict_is_told_from_the_record(world: World) -> None:
+    target, theirs = conflicting_branches(world)
+    conflict = left_open(world, target, theirs)
+    (target / "shared.txt").write_text("both\n")
+    (target / "sub folder").mkdir()
+    (target / "sub folder" / "é.txt").write_text("new\n")
+
+    made = world.adapter.finish_conflict(str(target), conflict, "Resolved")
+
+    changed = world.adapter.changed_files(str(target), conflict.tree, made)
+    assert changed == ["shared.txt", "sub folder/é.txt"]
+    assert world.adapter.changed_files(str(target), made, made) == []
+
+
+def test_the_branch_checked_out_is_named(world: World) -> None:
+    target, theirs = conflicting_branches(world)
+    assert world.adapter.checked_out_branch(str(target)) == "target"
+    left_open(world, target, theirs)
+    assert world.adapter.checked_out_branch(str(target)) == "target"
+    with pytest.raises(GitError):
+        world.adapter.checked_out_branch(str(world.repository / "nowhere"))
+
+
+def test_a_detached_head_is_on_no_branch(real: World) -> None:
+    target, _ = conflicting_branches(real)
+    git(target, "checkout", "--quiet", "--detach")
+
+    assert real.adapter.checked_out_branch(str(target)) is None
+
+
+def test_a_branch_the_worktree_has_left_is_put_back_and_checked_out(world: World) -> None:
+    target, theirs = conflicting_branches(world)
+    conflict = left_open(world, target, theirs)
+    made = world.adapter.finish_conflict(str(target), conflict, "Combine other")
+    world.repositories.switch_branch(target, "elsewhere")
+
+    world.adapter.put_back(str(target), conflict.into, "target")
+
+    assert world.adapter.checked_out_branch(str(target)) == "target"
+    assert world.repositories.head_of(target) == conflict.into
+    assert world.repositories.branches_of(world.repository)["elsewhere"] == made
+    assert world.adapter.unfinished_work(str(target)) is None
+
+
+def test_a_branch_deleted_under_an_open_merge_is_made_anew_by_a_put_back(real: World) -> None:
+    target, theirs = conflicting_branches(real)
+    conflict = left_open(real, target, theirs)
+    git(target, "update-ref", "-d", "refs/heads/target")
+
+    real.adapter.put_back(str(target), conflict.into, "target")
+
+    assert real.adapter.checked_out_branch(str(target)) == "target"
+    assert real.repositories.head_of(target) == conflict.into
+    assert real.adapter.unfinished_work(str(target)) is None
+
+
 def test_a_finished_conflict_is_put_back(world: World) -> None:
     target, theirs = conflicting_branches(world)
     before = world.repositories.branches_of(world.repository)

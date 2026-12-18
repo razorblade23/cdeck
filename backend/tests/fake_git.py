@@ -275,6 +275,13 @@ class FakeGit:
                 waiting += [p for p in (self._parents.get(commit), self._joined.get(commit)) if p]
         return found
 
+    def checked_out_branch(self, worktree: str) -> str | None:
+        return self._branch_checked_out(worktree)[1]
+
+    def changed_files(self, directory: str, old: str, new: str) -> list[str]:
+        before, after = self._files_of(old), self._files_of(new)
+        return sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p))
+
     def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
         key = self._branch_checked_out(worktree)
         hook, self.during_merge = self.during_merge, None
@@ -356,7 +363,7 @@ class FakeGit:
         self.merged.append((worktree, conflict.commit))
         return made
 
-    def put_back(self, worktree: str, commit: str) -> None:
+    def put_back(self, worktree: str, commit: str, branch: str | None = None) -> None:
         try:
             key, top = self._branch_checked_out(worktree), Path(worktree).resolve()
         except GitError as error:
@@ -376,6 +383,8 @@ class FakeGit:
         for path, content in files.items():
             (top / path).parent.mkdir(parents=True, exist_ok=True)
             (top / path).write_bytes(content)
+        if branch is not None:
+            key = self.worktrees[top] = (key[0], branch)
         self.branches[key] = commit
         self.merging.discard(top)
 
