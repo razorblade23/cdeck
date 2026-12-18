@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from dataclasses import field as dataclass_field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -853,6 +854,8 @@ class Runs:
         step.checks_wait_started_at = step.checks_looked_at = None  # a fresh look at the checks
         step.checks_seen = False
         step.accepted = False
+        # The Step begins again: a look begun before (see `_Look`) is told by this that it is stale.
+        step.started_at = utcnow()
         if recorded:
             step.state, step.finished_at = "succeeded", utcnow()
             step.output = merged_record(task)
@@ -2110,6 +2113,7 @@ class Runs:
         commented fails, writing nothing, with what a Task step is to say in its place.
         """
         definition = _definition(run, step.key)
+        look = _Look(step.id, step.started_at)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         task = db.get(Task, run.task_id)
         project = db.get(Project, task.project_id) if task else None
@@ -2140,7 +2144,7 @@ class Runs:
             db.commit()  # no transaction stays open while GitHub is written to
             try:
                 wrote = True
-                self._comment_on_issue(repo, number, run_id, step.key, comment, marker)
+                self._comment_on_issue(repo, number, run_id, step.key, comment, marker, look)
             except _RunEnded:  # cancelled meanwhile: nothing further is written
                 # Nor is the Step settled, even if the Run has been Retried since: it was not
                 # written whole, so a later look carries it out.
@@ -2151,7 +2155,7 @@ class Runs:
         self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
-        if run.state not in ("queued", "running") or step.state != "running":
+        if run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step):
             return False
         if failure is not None:
             self._fail_step(run, step, *failure)
@@ -2239,6 +2243,7 @@ class Runs:
         """
         assert run.id is not None
         run_id = run.id
+        look = _Look(step.id, step.started_at)
         waiting = step.checks_wait_started_at is not None
         if waiting and self._looked_lately(step) and self._merge_stands(run_id) is None:
             return False  # GitHub is asked about the checks no oftener than that
@@ -2257,7 +2262,7 @@ class Runs:
                 self._github,
                 facts,
                 run_id,
-                lambda: self._merge_stands(run_id),
+                lambda: self._merge_stands(run_id, look),
                 lambda: utcnow(),
                 kept,
             )
@@ -2265,7 +2270,10 @@ class Runs:
         self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
-        ended = run.state not in ("queued", "running") or step.state != "running"
+        # A Retry since the look began makes it stale, as a Cancel ends it: it settles nothing.
+        ended = (
+            run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step)
+        )
         if isinstance(outcome, merge_steps.Merged):
             step.output = outcome.output
             step.finish_owed = True  # in the commit that records the merge
@@ -2309,13 +2317,17 @@ class Runs:
             stored.url, stored.head, stored.method, step.checks_wait_started_at, step.checks_seen
         )
 
-    def _merge_stands(self, run_id: int) -> merge_steps.Skipped | merge_steps.Stopped | None:
+    def _merge_stands(
+        self, run_id: int, look: "_Look | None" = None
+    ) -> merge_steps.Skipped | merge_steps.Stopped | None:
         """Read afresh, just before a Merge step writes to GitHub: whether it may still go on, or
         what it comes to now. The Project is read in a session of its own, with no lock held.
         """
         with Session(self._engine) as fresh:
             run = fresh.get(Run, run_id)
             if run is None or run.state not in ("queued", "running"):
+                return merge_steps.Stopped()
+            if look is not None and look.is_stale(fresh.get(Step, look.step_id)):
                 return merge_steps.Stopped()
             task = fresh.get(Task, run.task_id)
             project = fresh.get(Project, task.project_id) if task else None
@@ -2390,15 +2402,25 @@ class Runs:
         db.commit()
         return finished
 
-    def _still_unfinished(self, run_id: int | None) -> None:
-        """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel."""
+    def _still_unfinished(self, run_id: int | None, look: "_Look | None" = None) -> None:
+        """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel, or the
+        Step begun again by a Retry since the look began.
+        """
         with Session(self._engine) as fresh:
             state = fresh.exec(select(Run.state).where(Run.id == run_id)).first()
-        if state not in ("queued", "running"):
+            stale = look is not None and look.is_stale(fresh.get(Step, look.step_id))
+        if state not in ("queued", "running") or stale:
             raise _RunEnded
 
     def _comment_on_issue(
-        self, repo: str, number: int, run_id: int | None, key: str, comment: str, marker: str
+        self,
+        repo: str,
+        number: int,
+        run_id: int | None,
+        key: str,
+        comment: str,
+        marker: str,
+        look: "_Look | None" = None,
     ) -> None:
         """Post the Comment, unless the Issue has one with this marker already. Nothing else is
         ever written to GitHub by an Issue step.
@@ -2409,7 +2431,7 @@ class Runs:
         github = self._github
         assert github is not None
         posted = any(marker in c.body for c in github.comments(repo, number).visible)
-        self._still_unfinished(run_id)
+        self._still_unfinished(run_id, look)
         if not posted:
             github.post_comment(repo, number, _comment_body(comment, run_id, key, marker))
 
@@ -2427,6 +2449,21 @@ class Runs:
 
 class _BackendNotSet(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class _Look:
+    """The token of a look at a Step carried out outside the write lock (an Issue or Merge step):
+    the Step's `started_at` when the look began, which a Retry sets anew. A look whose Step has
+    since been begun again is stale, and is dropped like one whose Run was Cancelled, so that it
+    never carries on beside the look the Retry makes.
+    """
+
+    step_id: int | None
+    token: datetime | None
+
+    def is_stale(self, step: Step | None) -> bool:
+        return step is None or step.started_at != self.token
 
 
 class _RunEnded(Exception):
