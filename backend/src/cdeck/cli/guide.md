@@ -30,6 +30,10 @@ The API refuses an Agent some actions, with "An Agent may not ..." and the reaso
 
 Work is closed with `cdeck task finish`, never through a pull request. `finish` moves the Task to Done and leaves your Session running. `--wontfix` also sets the `wontfix` Label.
 
+## Keeping Tasks current
+
+Whatever skill or request you are working from, the Task is the record of the work. When you complete a Task, whether it is one the user gave you or a sub-issue created from a spec or parent Task, finish it with `cdeck task finish` as soon as its work is done, before you start the next one. Do this one Task at a time as you go, not for all of them at the end. Post a Note first if there is something to say (see **Close**). Finish the child Tasks before their parent: a parent with open children is refused.
+
 ## Claims
 
 A Claim holds a Task for one Session, so that another Session working the same list doesn't take it. A Task with a live Session of its own can be Claimed by that Session only. Claims keep Sessions apart, not the subagents of one Session: a subagent counts as the Session it works in, so a second claim from it succeeds. Divide work between your subagents yourself.

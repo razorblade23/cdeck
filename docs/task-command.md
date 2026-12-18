@@ -40,7 +40,7 @@ Every subcommand but `guide` takes `--project NAME` and `--json`.
 
 ## As the issue tracker
 
-**guide** prints one Markdown document, shipped with the installed cdeck, on how an Agent uses cdeck as the issue tracker: every operation of a tracker document with its exact command (create, read, list, sub-issue, blocking, comment, Labels, close, and the map, ticket, frontier, claim and resolve of wayfinding), what an Agent may not do and to ask you instead, that work is closed with `finish` and never through a pull request, that Claims keep Sessions apart and not the subagents of one Session, and that `T-42` is the Task and `#42` the Issue. It needs no running cdeck and no Project. Every command in it is run by a test, taken from the document, so it can't go out of date.
+**guide** prints one Markdown document, shipped with the installed cdeck, on how an Agent uses cdeck as the issue tracker: every operation of a tracker document with its exact command (create, read, list, sub-issue, blocking, comment, Labels, close, and the map, ticket, frontier, claim and resolve of wayfinding), what an Agent may not do and to ask you instead, that work is closed with `finish` and never through a pull request, and that each Task, sub-issues of a spec included, is finished as soon as its work is done, not all at the end, that Claims keep Sessions apart and not the subagents of one Session, and that `T-42` is the Task and `#42` the Issue. It needs no running cdeck and no Project. Every command in it is run by a test, taken from the document, so it can't go out of date.
 
 A repository that switches to cdeck as its tracker makes `docs/agents/issue-tracker.md` read:
 
