@@ -14,6 +14,7 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import IO, Literal, Protocol
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from cdeck.data_dir import data_directory
@@ -48,8 +49,27 @@ class BranchNotRestored(GitError):
         self.start = start  # the commit the branch was to be put back at
 
 
+class MergeRefused(GitError):
+    """A local merge (ADR-0050) was refused and changed nothing: no ref, checkout or remote.
+    `kind` is no_target, conflict, uncommitted_changes or push_failed; the message says why.
+    """
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
 class GitTooOld(GitError):
     """The git on cdeck's `PATH` is older than a command it was asked to run needs."""
+
+
+@dataclass(frozen=True)
+class MergeTarget:
+    """Where a local merge of a branch goes (ADR-0050)."""
+
+    branch: str  # the short name of the branch merged into
+    pushes: bool  # the merge is pushed to `origin`; otherwise it is made in the main checkout
+    remote_host: str | None = None  # the host of `origin`'s URL, if it has one that names a host
 
 
 @dataclass(frozen=True)
@@ -345,6 +365,26 @@ class Git(Protocol):
     def push_branch(self, worktree: str, branch: str) -> None:
         """Push the branch to the remote `origin` as it is, under its own name, never forcing:
         a remote branch that has diverged refuses it. Raises GitError, saying why, if it fails.
+        """
+        ...
+
+    def merge_target(self, worktree: str, branch: str) -> MergeTarget:
+        """Where a local merge of the branch goes: the default branch of `origin`, pushed, if the
+        repository has an `origin`; else the branch the main checkout has checked out. Raises
+        MergeRefused (no_target) if the main checkout is on no branch or on the branch itself, and
+        GitError if it can't be found out.
+        """
+        ...
+
+    def merge_branch(self, worktree: str, branch: str, message: str) -> str:
+        """Merge the branch's committed work into its `merge_target` with a merge commit that has
+        both as parents, even where the target has not moved, built without touching a checkout,
+        and return that commit. With an `origin` it is fetched, built on, and pushed to `origin`'s
+        default branch without forcing: the main checkout and the branch are not touched. Without
+        one it is fast-forwarded into the main checkout, keeping uncommitted changes that don't
+        overlap it. Raises MergeRefused, changing nothing, for a conflict, changes that would be
+        overwritten, a push that fails or an `origin` that can't be reached, and GitError for any
+        other failure, GitTooOld if git is older than 2.38.
         """
         ...
 
@@ -1085,6 +1125,56 @@ class GitCli:
         except OSError as error:
             raise GitError(f"Could not delete {worktree}: {error}") from error
 
+    def merge_target(self, worktree: str, branch: str) -> MergeTarget:
+        if self._has_origin(worktree):
+            ref = self._default_branch_ref(worktree)
+            host = _remote_host(_query(worktree, "remote", "get-url", REMOTE).strip())
+            return MergeTarget(ref.removeprefix(f"refs/remotes/{REMOTE}/"), True, host)
+        _, target = _main_checkout(worktree)
+        if target == branch:
+            raise MergeRefused(
+                "no_target",
+                f"The main checkout has the branch {branch} itself checked out, so there is "
+                "nothing to merge it into: check out the branch to merge into there.",
+            )
+        return MergeTarget(target, False)
+
+    def merge_branch(self, worktree: str, branch: str, message: str) -> str:
+        version = _git_version(worktree)
+        if version < MERGE_TREE_VERSION:
+            raise GitTooOld(
+                f"git {'.'.join(map(str, version))} is older than "
+                f"{'.'.join(map(str, MERGE_TREE_VERSION))}."
+            )
+        target = self.merge_target(worktree, branch)
+        ref = f"refs/heads/{branch}"
+        if not target.pushes:
+            main, _ = _main_checkout(worktree)
+            commit = _merge_commit(main, _commit(main, "HEAD"), ref, message)
+            return _fast_forward(main, target.branch, commit)
+        try:
+            self._ask_remote(worktree, "fetch", "--quiet", "--no-recurse-submodules", REMOTE)
+        except GitError as error:
+            raise MergeRefused(
+                "push_failed", f"Could not reach {REMOTE}, so nothing was merged: {error}"
+            ) from error
+        base = _commit(worktree, f"refs/remotes/{REMOTE}/{target.branch}")
+        commit = _merge_commit(worktree, base, ref, message)
+        try:  # no `--force`, and no `+`: only a fast-forward is pushed
+            self._ask_remote(worktree, "push", "--", REMOTE, f"{commit}:refs/heads/{target.branch}")
+        except GitError as error:
+            raise MergeRefused(
+                "push_failed", f"Could not push to {REMOTE}, so nothing was merged: {error}"
+            ) from error
+        return commit
+
+    def _has_origin(self, directory: str) -> bool:
+        try:
+            _query(directory, "remote", "get-url", REMOTE)  # git takes no remote's name for a path
+        except GitError:
+            return False
+        return True
+
     def _base(self, directory: str) -> str:
         """The commit a new branch is to start from: that of the default branch of `origin`,
         just fetched, or else the HEAD of the checkout holding the directory.
@@ -1101,8 +1191,11 @@ class GitCli:
         """The ref that follows the default branch of `origin`: the branch `origin` names now,
         or, if it can't be asked or names none, the one the repository has noted for it.
 
-        Raises GitError if neither is known.
+        With no `origin` it is the branch the main checkout has checked out, as a local ref
+        (ADR-0050). Raises GitError if neither is known.
         """
+        if not self._has_origin(directory):
+            return f"refs/heads/{_main_checkout(directory)[1]}"
         try:
             listed = self._ask_remote(directory, "ls-remote", "--symref", REMOTE, "HEAD")
         except GitError:
@@ -1188,6 +1281,81 @@ def _places(directory: str) -> _Places:
     )
     folder, top, repository = output.split("\n")[:3]
     return _Places(top, repository, folder.rstrip("/"))
+
+
+def _main_checkout(directory: str) -> tuple[str, str]:
+    """The top directory of the main checkout of the repository the directory is in, and the
+    branch it has checked out. Raises MergeRefused (no_target) if it is on none.
+    """
+    listed = _query(directory, "worktree", "list", "--porcelain")
+    first = listed.split("\n\n", 1)[0].splitlines()
+    path = next((line[len("worktree ") :] for line in first if line.startswith("worktree ")), "")
+    if not path or "bare" in first:
+        raise GitError("The repository has no main checkout to merge into.")
+    branch = next((line[len("branch refs/heads/") :] for line in first if " refs/heads/" in line), "")
+    if not branch:
+        raise MergeRefused(
+            "no_target",
+            f"The main checkout {path} is on no branch, so there is nothing to merge into: check "
+            "out the branch to merge into there.",
+        )
+    return path, branch
+
+
+def _remote_host(url: str) -> str | None:
+    """The host a remote's URL names; None for a path on this machine."""
+    if "://" in url:
+        return urlsplit(url).hostname
+    found = re.match(r"^(?:[^@/]+@)?([^/:@]+):(?!//)", url)
+    return found[1] if found and not url.startswith(("/", ".")) else None
+
+
+def _merge_commit(directory: str, ours: str, ref: str, message: str) -> str:
+    """A merge commit of the ref onto the commit, with both as parents, built by a trial merge
+    that touches no branch, index or checkout. Raises MergeRefused (conflict) if they clash.
+    """
+    status, printed = _run_to_status(
+        directory,
+        "merge-tree",
+        "--write-tree",
+        "--no-messages",
+        ours,
+        ref,
+        timeout_seconds=QUERY_TIMEOUT_SECONDS,
+    )
+    if status == 1:
+        files = sorted(_clashing_files(directory, ours, ref))
+        raise MergeRefused(
+            "conflict",
+            f"The branch conflicts with the target in {', '.join(files)}. Resolve it in a "
+            "Session, then merge.",
+        )
+    if status != 0:
+        raise GitError(f"git merge-tree failed with status {status}.")
+    tree = printed.split()[0]
+    made = _query(
+        directory, *_identity(directory), "commit-tree", tree, "-p", ours, "-p", ref, "-m", message
+    )
+    return made.strip()
+
+
+def _fast_forward(main: str, branch: str, commit: str) -> str:
+    """Move the main checkout, on the branch, to the commit, which holds what it is at. Changes
+    to its files that don't overlap are kept. Raises MergeRefused (uncommitted_changes) where git
+    would overwrite some, and GitError if it can't be done, as where the branch has moved on.
+    """
+    status, _, why = _run_to_end(
+        main, "merge", "--ff-only", commit, timeout_seconds=WORKTREE_TIMEOUT_SECONDS
+    )
+    if status == 0:
+        return commit
+    if status > 0 and "would be overwritten" in why:
+        raise MergeRefused(
+            "uncommitted_changes",
+            f"Nothing was merged: the merge would overwrite uncommitted changes. Commit or stash "
+            f"your changes in {main}, then merge. git said: {why}",
+        )
+    raise GitError(f"Could not merge into {branch} in {main}: {why or f'git exited with {status}'}")
 
 
 def _same_path(one: str, other: str) -> bool:

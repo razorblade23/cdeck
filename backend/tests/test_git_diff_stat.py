@@ -81,8 +81,19 @@ def test_a_binary_file_counts_no_lines(tmp_path: Path) -> None:
     assert adapter.diff_stat(str(worktree), branch) == [FileDiff("pic.bin", added=0, removed=0)]
 
 
-def test_a_repository_with_no_known_default_branch_raises(tmp_path: Path) -> None:
+def test_with_no_origin_the_diff_is_against_the_branch_the_main_checkout_is_on(
+    tmp_path: Path,
+) -> None:
     adapter, worktree, branch = make(tmp_path, with_origin=False)
+    commit_file(worktree, "a.txt", "a\n")
+
+    assert adapter.diff_stat(str(worktree), branch) == [FileDiff("a.txt", added=1, removed=0)]
+
+
+def test_an_origin_with_no_known_default_branch_raises(tmp_path: Path) -> None:
+    adapter, worktree, branch = make(tmp_path)
+    git(worktree, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
+    git(worktree, "remote", "set-head", "origin", "--delete")
 
     with pytest.raises(GitError):
         adapter.diff_stat(str(worktree), branch)
