@@ -796,14 +796,19 @@ class Runs:
         # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
         # Step failed, has none that ended with it.
         step = next((s for s in steps if s.state == run.state), None)
-        if step is None:
+        # Not yet retried when Cancelled: a Parent Run At a Join (its Child Runs were cancelled
+        # with it, so the Join would pass at once), and a Child Run (its Parent's Join passes
+        # without it, and a stacked one would wait for good).
+        if step is None or (
+            run.state == "cancelled" and (step.type == "join" or run.parent_run_id is not None)
+        ):
             raise RuleViolation(
                 "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
             )
         # A Merge step that Failed, its Task since merged from cdeck or finished by a Sync: the
         # Retry is the user's word that it is dealt with, and it succeeds from that record.
         recorded = step.type == "merge" and merged_record(task) is not None
-        self._check_task(db, task, may_be_done=recorded)
+        self._check_task(db, task, may_be_done=recorded and run.state == "failed")
         last = last_attempt(db, step.id)
         if step.type in ATTEMPT_STEP_TYPES:
             agent = _agent_of_step(run, _definition(run, step.key))
@@ -853,8 +858,6 @@ class Runs:
             )
         elif step.type == "gate":
             self._wait_at_gate(db, run, step)
-        elif step.type == "join":
-            run.state = "at_join"  # carried on when the Run is next looked at
         elif step.type == "notify":
             if self._send_message(run, step, definition, self._values(db, run, steps)):
                 self._begin_next(db, run, task)

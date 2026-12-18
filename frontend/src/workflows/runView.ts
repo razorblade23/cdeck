@@ -807,7 +807,8 @@ const asField = (value: unknown) => (typeof value === 'number' ? String(value) :
  * What is pinned at the bottom of the Run page of a Run that Failed or was Cancelled: the reason
  * (for a Cancelled one, who cancelled it), the Step to Retry from, the one where it ended, and the
  * limits its last Attempt ran under, to raise. Null for any other Run, and for one with no Step
- * that ended with it (one Cancelled before it reached a Step, or Given up). A Step that has no
+ * that ended with it (one Cancelled before it reached a Step, or Given up), for a Run Cancelled
+ * At a Join and for a Cancelled Child Run, which can't be retried yet. A Step that has no
  * Attempt (a Gate, a Condition, a Notify or an Issue step, or an Agent step that never began) has
  * no limits to raise, nor has one whose Answer began none.
  */
@@ -816,11 +817,14 @@ export function failureDock(run: {
   cancelled_by: string | null
   dropped_blocker_id?: number | null
   dropped_blocker_title?: string | null
+  parent_run_id?: number | null
   steps: DockStep[]
 }): FailureDock | null {
   if (run.state !== 'failed' && run.state !== 'cancelled') return null
   const step = run.steps.find((s) => s.state === run.state)
   if (!step) return null
+  // As the backend: not yet retried when Cancelled At a Join, or as a Child Run.
+  if (run.state === 'cancelled' && (step.type === 'join' || run.parent_run_id != null)) return null
   const last = retryBaseLimits(step)
   const stopped = run.state === 'failed' && step.failure_reason === 'stopped_by_plan_limit'
   const planLimitReset = stopped ? (step.attempts.at(-1)?.reset ?? null) : null

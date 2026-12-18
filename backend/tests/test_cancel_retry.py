@@ -330,45 +330,91 @@ def test_retry_of_a_run_cancelled_before_it_reached_a_step_is_refused(
     assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
 
 
-def test_retry_of_a_run_cancelled_at_a_join_waits_at_the_join_again(
-    client: TestClient, tmp_path: Path
-) -> None:
+def made_run(
+    client: TestClient,
+    tmp_path: Path,
+    steps: list[tuple[dict, str]],
+    state: str,
+    cancelled_by: str | None = None,
+    parent: bool = False,
+) -> int:
+    """A Run, as the database could hold it, whose Steps are the definitions with their states."""
     project = make_project(client, tmp_path, "mine")
     task = make_task(client, project["id"])
-    steps = [
-        {"id": "hand", "type": "delegate"},
-        {"id": "join", "type": "join", "delegate": "hand"},
-    ]
     with Session(client.app.state.engine) as db:
+        parent_id = None
+        if parent:
+            parent_run = Run(
+                task_id=make_task(client, project["id"])["id"],
+                workflow_id="w",
+                workflow_name="w",
+                workflow={"steps": []},
+                task_title="parent",
+                state="completed",
+            )
+            db.add(parent_run)
+            db.commit()
+            parent_id = parent_run.id
         run = Run(
             task_id=task["id"],
             workflow_id="w",
             workflow_name="w",
-            workflow={"steps": steps},
+            workflow={"steps": [definition for definition, _ in steps]},
             task_title=task["title"],
-            state="cancelled",
-            cancelled_by="user",
+            state=state,
+            cancelled_by=cancelled_by,
+            parent_run_id=parent_id,
         )
         db.add(run)
         db.commit()
-        for position, (definition, state) in enumerate(
-            zip(steps, ("succeeded", "cancelled"), strict=True)
-        ):
+        for position, (definition, step_state) in enumerate(steps):
             db.add(
                 Step(
                     run_id=run.id,
                     key=definition["id"],
                     position=position,
                     type=definition["type"],
-                    state=state,
+                    state=step_state,
                     definition=definition,
-                    output={"runs": []} if position == 0 else None,
+                    output={"runs": []} if definition["type"] == "delegate" else None,
                 )
             )
         db.commit()
-        run_id = run.id
+        return run.id
 
-    again = retry(client, run_id)
 
-    assert again.status_code == 200, again.text
-    assert finished(client, run_id)["state"] == "completed"
+NOTIFY = {"id": "tell", "type": "notify", "message": "hi"}
+
+
+def test_retry_of_a_parent_run_cancelled_at_a_join_is_refused(
+    client: TestClient, tmp_path: Path
+) -> None:
+    steps = [
+        ({"id": "hand", "type": "delegate"}, "succeeded"),
+        ({"id": "join", "type": "join", "delegate": "hand"}, "cancelled"),
+    ]
+    run_id = made_run(client, tmp_path, steps, "cancelled", "user")
+
+    response = retry(client, run_id)
+
+    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
+    assert get_run(client, run_id)["state"] == "cancelled"
+
+
+@pytest.mark.parametrize("by", ["user", "blocker_cancelled"])
+def test_retry_of_a_cancelled_child_run_is_refused(
+    client: TestClient, tmp_path: Path, by: str
+) -> None:
+    run_id = made_run(client, tmp_path, [(NOTIFY, "cancelled")], "cancelled", by, parent=True)
+
+    response = retry(client, run_id)
+
+    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
+
+
+def test_retry_of_a_failed_child_run_still_works(client: TestClient, tmp_path: Path) -> None:
+    run_id = made_run(client, tmp_path, [(NOTIFY, "failed")], "failed", parent=True)
+
+    response = retry(client, run_id)
+
+    assert response.status_code == 200, response.text

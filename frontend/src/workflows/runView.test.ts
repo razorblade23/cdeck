@@ -455,6 +455,16 @@ test('a Run cancelled at a Gate has no limits to raise, and no Cancelled Run is 
   assert.equal(acceptOffer(changed), null)
 })
 
+test('a Run cancelled At a Join, and a Cancelled Child Run, have no dock; a Failed Child Run has', () => {
+  const join = cancelledRun()
+  join.steps[1] = { ...join.steps[1], type: 'join', attempts: [] }
+  assert.equal(failureDock(join), null)
+  for (const by of ['user', 'blocker_cancelled']) {
+    assert.equal(failureDock({ ...cancelledRun(by), parent_run_id: 7 }), null)
+  }
+  assert.equal(failureDock({ ...failedRun(), parent_run_id: 7 })?.outcome, 'Failed')
+})
+
 test('a Cancelled Run with no Step that ended with it has no dock', () => {
   const run = { ...cancelledRun('blocker_dropped'), steps: [] }
   assert.equal(failureDock(run), null)
