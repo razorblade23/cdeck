@@ -17,8 +17,13 @@ The API refuses an Agent some actions, with "An Agent may not ..." and the reaso
 - finishing a Task that still has open Child Tasks (`children_open`): the user says whether they are finished as `wontfix`
 - finishing a Task another Session has Claimed (`task_claimed`)
 - finishing a Task that has an unfinished Run: finishing would cancel it, and that is the user's to decide
-- removing a blocker that would let a Run waiting in the Queue start, or adding `wontfix` to a Task in Done that would Cancel the Runs waiting for it: the refusal names the Runs
-- finishing a Task as `wontfix`, or one that carries `wontfix`, while Runs wait in the Queue for it: that would Cancel them, and the refusal names them. A plain finish is never refused for this.
+- starting or Cancelling a Run that waits in the Queue for a blocker, which is the user's to decide; the refusal names the Runs, and there is no flag to override it. Refused when they would do so:
+  - `cdeck task block --remove`, which would let a waiting Run start
+  - `cdeck task finish --wontfix`, the Child Tasks it finishes as `wontfix` included, which would Cancel the Runs waiting for them
+  - `cdeck task finish` of a Task that already carries `wontfix`, which would Cancel them too
+  - `cdeck task label` adding `wontfix` to a Task in Done, which would Cancel them too
+
+  A plain `cdeck task finish` is never refused for this: Runs waiting for the Task start once its work is merged.
 - Project settings, Ideas, syncing, Workflow files
 
 ## Closing work
