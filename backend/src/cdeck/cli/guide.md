@@ -18,6 +18,7 @@ The API refuses an Agent some actions, with "An Agent may not ..." and the reaso
 - finishing a Task another Session has Claimed (`task_claimed`)
 - finishing a Task that has an unfinished Run: finishing would cancel it, and that is the user's to decide
 - removing a blocker that would let a Run waiting in the Queue start, or adding `wontfix` to a Task in Done that would Cancel the Runs waiting for it: the refusal names the Runs
+- finishing a Task as `wontfix`, or one that carries `wontfix`, while Runs wait in the Queue for it: that would Cancel them, and the refusal names them. A plain finish is never refused for this.
 - Project settings, Ideas, syncing, Workflow files
 
 ## Closing work

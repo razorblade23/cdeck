@@ -325,7 +325,8 @@ def test_retry_of_a_run_cancelled_before_it_reached_a_step_is_refused(
 ) -> None:
     _, _, blocker_id, run = waiting(client, tmp_path, workflows)
     label(client, blocker_id)
-    moved(client, blocker_id, "done")
+    to_done = {"column": "done", "position": 0, "runs_answered": [run["id"]]}
+    assert client.post(f"/api/tasks/{blocker_id}/move", json=to_done).status_code == 200
     assert get_run(client, run["id"])["cancelled_by"] == "blocker_dropped"
 
     response = retry(client, run["id"])
