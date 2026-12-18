@@ -1,8 +1,8 @@
 # Workflow reviews are an orchestrator that runs the two-axis review and briefs one fixer
 
-Status: accepted. Amends ADR-0044.
+Status: accepted. Amends ADR-0046.
 
-In an interactive Session the orchestrator runs the code review (Standards and Spec, two reviewers), judges every finding itself, and sends the ones worth fixing as one agent brief to a single fixer. A Workflow's review step only reported gaps (ADR-0044), so every finding reached the fixer unjudged, and the Standards axis was never run. The `trivial` Workflow now has the same shape, and its `small` and Breakdown counterparts reuse the prompt and the output.
+In an interactive Session the orchestrator runs the code review (Standards and Spec, two reviewers), judges every finding itself, and sends the ones worth fixing as one agent brief to a single fixer. A Workflow's review step only reported gaps (ADR-0046), so every finding reached the fixer unjudged, and the Standards axis was never run. The `trivial` Workflow now has the same shape, and its `small` and Breakdown counterparts reuse the prompt and the output.
 
 **One review step that is the orchestrator.** `review` is a read-only Agent step that uses the skill `mattpocock-skills:code-review` as it is. Its prompt answers what the skill would ask a person (the merge-base as the fixed point, the Task's text as the spec with no look in an issue tracker, Standards on Sonnet and Spec on Opus, and that only `needs_info` reaches anyone). After the skill reports, the same Agent reads the code behind every finding and marks it `fix`, `reject` or `defer` with a reason. Its output holds the `verdict`, the `brief` for one fixer, the `judgement`, the two reports apart and the `questions`. It never sets the Track: a finding does not make a Task bigger.
 
