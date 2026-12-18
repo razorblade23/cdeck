@@ -134,6 +134,14 @@ class RunRetry(BaseModel):
     children: dict[int, ApprovedText] | None = None
 
 
+class AttemptMergeRead(BaseModel):
+    """The merge an Attempt of a Combine step is for (ADR-0038)."""
+
+    child_branch: str
+    branch: str  # the Parent Task's, which it is merged onto
+    files: list[str]  # those in Conflict
+
+
 class AttemptRead(BaseModel):
     id: int
     number: int
@@ -160,6 +168,7 @@ class AttemptRead(BaseModel):
     plan_limits: dict[str, Any] | None
     started_at: datetime
     finished_at: datetime | None
+    merge: AttemptMergeRead | None = None  # of an Attempt of a Combine step; None for any other
     # A round of asking: what this Attempt asked and the user's Answer, None where there is none.
     questions: str | None
     answer: str | None
@@ -429,6 +438,12 @@ class EventsRead(BaseModel):
 def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> AttemptRead:
     read = AttemptRead(**{**attempt.model_dump(), "activity_line": None, "activity_at": None})
     read.activity_line, read.activity_at = activity.shown(attempt, activity_on)
+    if (merging := attempt.merging) is not None:
+        read.merge = AttemptMergeRead(
+            child_branch=merging["child_branch"],
+            branch=merging["branch"],
+            files=merging["conflict"]["paths"],
+        )
     directory = Path(attempt.directory)
     read.can_steer = can_steer(run, step, attempt)
     refused = extending.refusal(run, step, attempt)
@@ -520,7 +535,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         gate=gate,
         asking=asking,
         outline=outline(run.workflow["steps"]),
-        reached_file_changing_step=reached_file_changing_step(run, steps),
+        reached_file_changing_step=reached_file_changing_step(db, run, steps),
     )
 
 

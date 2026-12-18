@@ -59,9 +59,18 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
         step.waiting_limits = None  # a step waiting to start has no Attempt, and now none will
         step.clear_waiting()
         db.add(step)
-        for attempt in db.exec(
+        running = db.exec(
             select(Attempt).where(Attempt.step_id == step.id, Attempt.state == "running")
-        ):
+        ).all()
+        if step.combining is not None and not running and by != USER:
+            # Only your own Cancel puts the branch back (see `Runs.cancel`): a Task that is Done or
+            # gone loses its Worktree, and git is not asked here.
+            step.failure_message = (
+                f"cdeck left {step.combining['branch']} as it is. It was at "
+                f"{step.combining['start']} before the step."
+            )
+            step.combining = None
+        for attempt in running:
             _tell_to_stop(attempt, by)
             _note_stopping(db, run.task_id, attempt, step_changes_files)
             attempt.state, attempt.finished_at = "cancelled", now

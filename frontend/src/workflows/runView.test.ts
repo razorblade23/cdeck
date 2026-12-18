@@ -26,7 +26,9 @@ import {
   cancelQuestion,
   cardRunLinks,
   combineView,
+  mergeLine,
   mergeView,
+  resolvedLines,
   checksWaitLine,
   mergeApprovalLine,
   pullRequestName,
@@ -1177,6 +1179,37 @@ test('only a Combine step with a result has a combined view', () => {
   assert.equal(combineView({ type: 'join', output: { branch: 'x', combined: [] } }), null)
   assert.equal(combineView({ type: 'combine', output: null }), null)
   assert.equal(combineView({ type: 'combine' }), null)
+})
+
+test('a Combine step lists the Conflicts an Agent resolved, with the files', () => {
+  const entry = { task_id: 3, issue_number: null, title: 'First piece', files: ['a.txt', 'b.txt'] }
+  const resolved = [
+    { ...entry, other_files: [] },
+    { ...entry, issue_number: 13, files: ['c.txt'], other_files: ['d.txt'] },
+  ]
+  assert.deepEqual(resolvedLines({ type: 'combine', output: { branch: 'b', resolved } }), [
+    'T-3 First piece: a.txt, b.txt',
+    '#13 First piece: c.txt; also changed d.txt',
+  ])
+  // A Run from before there were any, a step with no result yet, and any other step.
+  assert.deepEqual(resolvedLines({ type: 'combine', output: { branch: 'b' } }), [])
+  assert.deepEqual(resolvedLines({ type: 'combine', output: null }), [])
+  assert.deepEqual(resolvedLines({ type: 'agent', output: { resolved } }), [])
+})
+
+test('an Attempt of a Combine step says which merge it is for', () => {
+  assert.equal(
+    mergeLine({ child_branch: 'cdeck/3-first', files: ['a.txt', 'b.txt'] }),
+    'Resolves the Conflict of merging cdeck/3-first, in: a.txt, b.txt',
+  )
+  assert.equal(mergeLine(null), null)
+})
+
+test('a Combine step that failed offers neither Accept nor limits to raise', () => {
+  const run = refsFailedRun()
+  ;(run.steps[1] as { [key: string]: unknown }).type = 'combine'
+  assert.equal(acceptOffer(run), null)
+  assert.deepEqual(failureDock(run)?.names, [])
 })
 
 test('a Card shows the Combine step by name while it runs, and only then', () => {

@@ -46,11 +46,18 @@ def start_waiting(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     it has none.
     Whether anything changed.
     """
-    from cdeck.workflows.runs import _changes_files, _definition  # here: `runs` imports this module
+    from cdeck.workflows.runs import (  # here: `runs` imports this module
+        _attempt_definition,
+        _changes_files,
+    )
 
     assert run.id is not None and step.id is not None
+    if step.type == "combine":  # its Attempt is started as it is carried out
+        from cdeck.workflows import combine_steps  # here: it imports this module
+
+        return combine_steps.carry_out_combine_step(runs, db, run, step)
     run_id, step_id, task_id = run.id, step.id, run.task_id
-    definition = local_steps.carried_out_by(_definition(run, step.key), step)
+    definition = local_steps.carried_out_by(_attempt_definition(run, step), step)
     failure: tuple[str, str] | None = None
     task = get_task(db, task_id)
     project = get_project(db, task.project_id)
@@ -186,11 +193,11 @@ def _coming_definition(runs: "Runs", db: Session, run: Run) -> dict[str, Any] | 
     place it could use.
     """
     # here, and not at the top: `runs` imports this module
-    from cdeck.workflows.runs import _definition, _next_definition
+    from cdeck.workflows.runs import _attempt_definition, _next_definition
 
     step = runs._waiting_step(db, run)
     if step is not None:
-        return local_steps.carried_out_by(_definition(run, step.key), step)
+        return local_steps.carried_out_by(_attempt_definition(run, step), step)
     if run.state != "queued" or run.parent_run_id is not None:
         return None
     if not queue_wait.reached_no_step(db, run) or queue_wait.waits_for_task(db, run):

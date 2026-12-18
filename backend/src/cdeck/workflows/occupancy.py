@@ -54,8 +54,11 @@ def _any_stopping(db: Session, *where) -> bool:
 
 def changes_files(definition: dict[str, Any]) -> bool:
     """Whether the Step may change files: an Agent step does unless it says not, and a Model step,
-    which has no tools, never does.
+    which has no tools, never does. So does the Agent of a Combine step that has one (ADR-0038),
+    which is asked only of a step with an Attempt: without one it takes no place.
     """
+    if definition["type"] == "combine":
+        return "resolve" in definition
     return definition["type"] == "agent" and definition.get("changes_files", True)
 
 

@@ -130,7 +130,7 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
 - **combine:** `join`, required: the id of a Join step that comes before it on every path.
   cdeck, with no Agent, merges the Completed Child Runs' branches onto the Parent Task's branch (see [Combining](#combining-adr-0029)).
   It may say with `resolve` that an Agent may [resolve the Conflicts](#letting-an-agent-resolve-conflicts-adr-0038) it meets.
-  Later Steps read `{{ <combine>.combined }}`, `{{ <combine>.branch }}` and `{{ <combine>.tip }}`.
+  Later Steps read `{{ <combine>.combined }}`, `{{ <combine>.branch }}`, `{{ <combine>.tip }}` and `{{ <combine>.resolved }}`.
 - **merge:** no field beyond `id`.
   cdeck, with no Agent, merges the Task's branch through its Pull request if the Project allows it (see [Merging](#merging-adr-0042)).
   The Project says how (its Merge method), and when it is read: as the step begins.
@@ -299,7 +299,7 @@ A Combine step gathers the work of a Breakdown onto the Parent Task's own branch
 - `join` must name a Join step that comes before the Combine step on every path.
   A file where it doesn't is invalid, with the reason stated, so that combining never runs while a Child Run may still be committing.
 - cdeck does the work itself, in the Parent Task's Worktree.
-  The step is not an Agent step: it runs no Agent and takes no place under the Agent step limit.
+  The step is not an Agent step: it runs no Agent and takes no place under the Agent step limit, unless it says that [an Agent may resolve its Conflicts](#letting-an-agent-resolve-conflicts-adr-0038) and meets one.
   It pushes nothing and writes nothing to GitHub; you open the Pull request yourself.
 - If the Parent Task has no Worktree the step makes one by the usual rule, from the freshly fetched default branch.
   It waits, as an Agent step that changes files does, for a cancelled step of the Task to stop, for the Task's Session to end and for a Worktree to be made (`queued_for` `stopping`, `session` or `worktree`).
@@ -309,18 +309,19 @@ A Combine step gathers the work of a Breakdown onto the Parent Task's own branch
   Nothing is rebased, cherry-picked or squashed, no child's branch is touched, and commits already on the Parent Task's branch stay.
   If a child's branch no longer holds the commit its Run Completed with, the step fails with `base_unavailable` and merges nothing.
 - The merge is all or nothing.
-  If a branch does not merge cleanly the step fails with `combine_conflict`, naming the child's branch, the Parent Task's branch and the files that clash, and the Parent Task's branch, index and Worktree are left as they were.
+  Where no Agent may resolve Conflicts, if a branch does not merge cleanly the step fails with `combine_conflict`, naming the child's branch, the Parent Task's branch and the files that clash, and the Parent Task's branch, index and Worktree are left as they were.
   If putting them back fails too, the step fails with `branch_not_restored`, naming the commit the branch began at, and the branch should be checked by hand.
   If the Parent Task's Worktree has uncommitted or untracked files the step fails with `worktree_dirty` before merging anything: cdeck never commits, stashes or discards for you.
   Resolve either by hand in a Session on the Parent Task and Retry: once its branch holds every tip the step succeeds having merged nothing.
   A Cancel during the merge waits for it to finish or roll back, so the branch is never left half merged.
 - If the branch already holds every commit, the step succeeds having merged nothing.
-- The step's result has `combined`, `left_out`, `branch` and `tip`.
+- The step's result has `combined`, `left_out`, `branch`, `tip` and `resolved`.
   `combined` lists each Completed Child Run, in list order, as `{index, task_id, run_id, issue_number, title, commit}`, `commit` being the one its Run ended with; `left_out` lists each Cancelled Child Run in the same shape, and a Child Run whose Run is gone with only its `index`.
   Only Completed children are combined: a Cancelled child is left out, and a Failed one can't be, because it holds the Join.
   A Workflow that would rather not go on when a child was Cancelled puts a Condition on the Join's `outcome` before the step.
   `branch` is the Parent Task's branch and `tip` its commit after combining.
-  Later Steps can use `{{ <id>.combined }}`, `{{ <id>.left_out }}`, `{{ <id>.branch }}` and `{{ <id>.tip }}`; a list renders one item to a line, as the Join's `summaries` do.
+  `resolved` lists the Conflicts [an Agent resolved](#letting-an-agent-resolve-conflicts-adr-0038), and is always there, empty where there were none.
+  Later Steps can use `{{ <id>.combined }}`, `{{ <id>.left_out }}`, `{{ <id>.branch }}`, `{{ <id>.tip }}` and `{{ <id>.resolved }}`; a list renders one item to a line, as the Join's `summaries` do.
 - The Run page shows the step with its branch, the Child Tasks it combined and those it left out.
   The Card names the step only while it runs.
 
@@ -328,8 +329,6 @@ A Combine step gathers the work of a Breakdown onto the Parent Task's own branch
 
 A Combine step may say beforehand that an Agent may resolve the Conflicts its merges meet.
 A Gate then always follows, and nothing in the file can leave it out.
-
-> Only the opt-in is built: the file is read and checked as below, but a Run with it still fails with `combine_conflict` on a Conflict, as one without it does.
 
 ```yaml
 - id: combine
@@ -355,6 +354,53 @@ A Gate then always follows, and nothing in the file can leave it out.
 - A save that adds a Grant to it [asks for confirmation](using.md#confirming-a-save-that-widens), as for an Agent step.
 - The Workflow's number of Gates does not count the one that may follow, as it may never come.
 - Run children has [a checkbox](run-children.md#letting-an-agent-resolve-conflicts) for the same.
+
+What happens in a Run:
+
+- **Merging.**
+  Nothing differs until a merge conflicts: the same waits, checks and order, and a merge that is clean runs no Agent.
+  The merges are made one by one, and cdeck keeps the commit the branch began at and the one it last left it at.
+- **Waiting.**
+  A Conflict makes the step wait its turn as an Agent step that changes files does: for the Agent step limit, the ceiling, older Queued Runs and the Plan limits.
+  While it waits the Worktree is clean, though the branch holds the merges made so far.
+  The merge is made again, and left open, only as the Attempt is about to start.
+  If you change the branch while the step waits, cdeck merges onto what you left where it had merged nothing yet, and otherwise fails the step and leaves the branch to you: with `worktree_dirty` where you left uncommitted or untracked files, else with `branch_moved`.
+- **The Attempt** is one of an [Agent step that changes files](#agent-steps), with the block's settings: the same sandbox, record, cost, Steering, Activity line, Resume and checks afterwards, and it counts under the Agent step limit while it runs.
+  Each merge that conflicts has an Attempt of its own, with its own limits, and the Run page says which merge it is for.
+  A Steering message is carried over only to a later Attempt on the same merge.
+  Its time limit can't be extended (ADR-0044), and the Pull request's summary is never taken from it.
+- **What the Agent is told** is cdeck's to write: the two branches and the files in Conflict; the text of the Parent Task; the text and summary of the Child Tasks whose work the branch holds already, and of those being merged, all as their Runs hold them and not as edited since; and the rules.
+  It only edits files, others than those in Conflict too where the combined code needs it.
+  It doesn't commit, merge or move branches, and it leaves no stray files.
+- **What it gives back** is `resolved` or `cannot_resolve`, with a reason for each file in Conflict, or why it can't.
+  cdeck takes it only if every such file has a reason, none still holds the markers the merge wrote, the Task's own branch hasn't moved and the checks after the step pass.
+  cdeck then makes the merge commit, with the branch as it was and the child's commit as its parents and a message that says an Agent resolved the Conflict.
+  The next merge follows.
+- **The Gate.**
+  Once all is merged and an Agent resolved something, the Run is At a Gate that cdeck adds (`cdeck:combine:<id>`, with a number after it where a Retry brings another), recorded in the Run only, as the Gate for a Track change is.
+  There is one however many Conflicts there were, and none if there was none.
+  Until `go` the Combine step has not Succeeded and has no result.
+  Its answers are `go` and `no`, and it brings a Notification and shows under Needs you as any Gate does.
+  See [Gates and Answers](using.md#gates-and-answers).
+- **`resolved`** has an entry for each Conflict: `{index, task_id, run_id, issue_number, title, child_branch, branch, files, other_files, merge_commit}`.
+  `files` are those that were in Conflict and `other_files` the others the Agent changed.
+  After `go`, `tip` is the branch as it stands then, with any commit you added.
+- **Failure.**
+  `combine_conflict` where the Agent can't resolve it, leaves markers or doesn't explain a file, and where you answer `no`.
+  `branch_moved` where the Agent moved the Task's own branch, naming the commit it had moved it to.
+  Anything else has its own reason, as for an Agent step: `time_limit`, `stopped_by_plan_limit`, `nested_configuration_changed`, `refs_changed` and so on.
+  A Retry merges again from the start, with the limits of the file.
+  Accept is not offered.
+- **Putting the branch back.**
+  After any failure, a `no`, or your Cancel At the Gate or while the step waits, the branch and files are as before the step: every merge of the step is dropped, earlier Resolutions included.
+  cdeck does that only if the branch and files are exactly as it left them, or as the Attempt that just ended made them, in which case it checks the branch out again if the Agent had left it.
+  Otherwise it leaves them alone, and the step says so and names the commit the branch began at.
+  If git fails to put them back the reason is `branch_not_restored`.
+  A Task moved to Done At the Gate keeps its branch as it is.
+
+Not built yet: a Cancel while the Agent runs leaves the Worktree as the Agent left it, with the merge open, for you to clean up, and a restart of cdeck in the middle of the step may leave it so too.
+A Conflict in a file no step may write, such as one in `.claude/`, still starts an Agent, which can't resolve it.
+Showing the differences at the Gate and in the Pull request, the Agent asking you, and Retry with a note or Accept for a Combine step are not built yet either.
 
 ### Merging (ADR-0042)
 
@@ -794,7 +840,7 @@ These values are sent only to the Backend or to Claude.
   Each Attempt can be Resumed in a Session once the Run has ended.
 - **Pinned at the bottom** is what needs you: a Gate (a sheet, evidence first: what the Run wants, then what each Answer will do, then the evidence, folded by default, then the Answers and the optional note, which stay at the bottom; a warning that is not blocking if the Issue changed).
   What each Answer will do is `gate.effects` of `GET /runs/{id}`, one entry for each answer, in order, each with the answer's name and its effect, which is cdeck's own words where it knows, else the file's `does`, else none.
-  cdeck derives it at a Delegate step's `approved_by` Gate (how many Child Tasks it creates, the child Workflow, that the Child Runs go one at a time or up to N at a time, N being the Agent step limit or the ceiling if lower, and how many build on an earlier one as a stack; for the answers of a Condition on the Gate that lead to the Delegate step, or every answer where none does) and at the Gate cdeck adds for a Track change (`go`: the old and new Track and the Workflow picked for the new one; `no`: the Track stays).
+  cdeck derives it at a Delegate step's `approved_by` Gate (how many Child Tasks it creates, the child Workflow, that the Child Runs go one at a time or up to N at a time, N being the Agent step limit or the ceiling if lower, and how many build on an earlier one as a stack; for the answers of a Condition on the Gate that lead to the Delegate step, or every answer where none does) at the Gate cdeck adds for a Track change (`go`: the old and new Track and the Workflow picked for the new one; `no`: the Track stays) and at the Gate it adds after an Agent resolved Conflicts (`go` keeps the merges, `no` puts the branch back).
   The Gate also carries the Task's Track, the Workflow's name and its number of Gates, shown in the evidence.
   Or it is an Asking Run (the questions as plain text, a box for your Answer, **Answer**, **Go with recommended** and **Carry on without answering**, and the same Issue warning), or Failed or Cancelled (the reason, **Retry from** with limits to raise, and, for a Failed Run, **Accept** with each ref's old and new value).
   The reason a Cancelled Run gives is who cancelled it.

@@ -1,0 +1,230 @@
+"""What an Agent that resolves a Combine step's Conflicts is told and has to give back, and what
+cdeck says of it (ADR-0038). Nothing here touches git or the database: `combine_steps` carries the
+step out.
+"""
+
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any, NamedTuple
+
+from cdeck.git import OpenConflict
+from cdeck.workflows.combining import entry_text
+
+# The key of the Gate cdeck adds to a Run whose Combine step has a Resolution begins with this. A
+# file's Step can't have a colon in its id, so no file's Step has such a key.
+GATE_PREFIX = "cdeck:combine:"
+# The Answers of that Gate: `go` keeps the step's Resolutions, `no` puts the branch back.
+GO, NO = "go", "no"
+
+RESOLVED, CANNOT_RESOLVE = "resolved", "cannot_resolve"
+
+# Why a Combine step that may have an Agent resolve its Conflicts failed, in words, where they
+# differ from those of a step that merges alone: once it has merged something, the branch is put
+# back, and what became of it is said after them.
+FAILURE_TEXT = {
+    "combine_conflict": "The Child Runs' branches do not merge.",
+    "worktree_dirty": "The Parent Task's Worktree has unfinished work.",
+    "branch_not_restored": "The Parent Task's branch could not be put back as it was.",
+}
+
+# What the Agent gives back. Every field is required and no other allowed, which Codex insists on.
+OUTPUT = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["outcome", "files", "reason"],
+    "properties": {
+        "outcome": {"type": "string", "enum": [RESOLVED, CANNOT_RESOLVE]},
+        "files": {
+            "type": "array",
+            "description": "One entry for each file in conflict.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["path", "reason"],
+                "properties": {
+                    "path": {"type": "string", "description": "The path as the prompt lists it."},
+                    "reason": {
+                        "type": "string",
+                        "description": "How you resolved this file, and why that way.",
+                    },
+                },
+            },
+        },
+        "reason": {
+            "type": "string",
+            "description": "Why the conflict can't be resolved. Empty where it is resolved.",
+        },
+    },
+}
+
+
+def agent_definition(definition: dict[str, Any]) -> dict[str, Any]:
+    """The Combine step as its Attempts are carried out: an Agent step that changes files, with the
+    settings of its `resolve` and cdeck's own output schema. cdeck writes the prompt of each.
+    """
+    return {
+        **definition["resolve"],
+        "id": definition["id"],
+        "type": "agent",
+        "changes_files": True,
+        "output": OUTPUT,
+    }
+
+
+class Child(NamedTuple):
+    """A Child Task as its Run held it: its text, and the `summary` its Run ended with."""
+
+    text: str
+    summary: str | None
+
+
+def prompt(
+    worktree: str,
+    branch: str,
+    child_branch: str,
+    paths: Iterable[str],
+    parent_text: str,
+    ours: list[Child],
+    theirs: list[Child],
+) -> str:
+    """What the Agent is told of one merge that met a Conflict. `ours` are the Child Tasks whose
+    work the Parent Task's branch holds already, `theirs` those the merge brings.
+    """
+    listed = "\n".join(f"- {path}" for path in paths)
+    return f"""\
+A merge met a conflict. Resolve it by editing files. cdeck began the merge and left it open in \
+this checkout, and commits the result itself once you are done.
+
+The branch `{child_branch}` is being merged onto the branch `{branch}`, which is checked out at \
+{worktree}. The files in conflict, by their path from there:
+
+{listed}
+
+In a file with conflict markers, the lines from `<<<<<<< HEAD` to `=======` are those of \
+`{branch}`, and the lines from there to `>>>>>>>` those of `{child_branch}`. A listed file without \
+markers is in conflict too, such as a binary one or one that a side deleted or renamed: decide \
+what it is to hold, or whether it is to be there. The result has to do what both sides set out \
+to do, which the Tasks below say.
+
+Rules:
+
+- Only edit files. Edit others than those in conflict too where the combined code needs it, and \
+no more than it needs.
+- Do not commit, do not merge or end the merge, and do not make, move or switch branches.
+- Leave no conflict marker and no stray file: every file that git does not ignore is committed.
+- Do not guess. If you can't tell what the result should do, answer `{CANNOT_RESOLVE}`.
+
+Give back:
+
+- `outcome`: `{RESOLVED}`, or `{CANNOT_RESOLVE}`.
+- `files`: for every file in conflict, its `path` as listed above and the `reason`: how you \
+resolved it, and why that way. The user reads these before they accept your work.
+- `reason`: why the conflict can't be resolved. Empty where it is resolved.
+
+# The Parent Task
+
+{parent_text}
+
+# Already on `{branch}`
+
+{_children(ours)}
+
+# Being merged from `{child_branch}`
+
+{_children(theirs)}
+"""
+
+
+def _children(children: list[Child]) -> str:
+    """The Child Tasks one after the other."""
+    if not children:
+        return "No Child Task's work: only what the branch held before."
+    return "\n\n---\n\n".join(
+        child.text
+        + (
+            f"\n\nWhat was done, as its Agent summed it up:\n{child.summary}"
+            if child.summary
+            else ""
+        )
+        for child in children
+    )
+
+
+def reasons_given(output: dict[str, Any]) -> dict[str, str]:
+    """The reason the Agent gave for each file, by path, without those that say nothing."""
+    return {
+        file["path"].strip().removeprefix("./"): reason
+        for file in output["files"]
+        if (reason := file["reason"].strip())
+    }
+
+
+def problem(output: dict[str, Any], conflict: OpenConflict, worktree: str) -> str | None:
+    """Why what the Agent gave back does not resolve the Conflict, in words, or None if it does as
+    far as cdeck can tell.
+    """
+    if output["outcome"] != RESOLVED:
+        why = output["reason"].strip() or "It gave no reason."
+        return f"The Agent could not resolve the Conflict: {why}"
+    given = reasons_given(output)
+    if unexplained := [path for path in conflict.paths if path not in given]:
+        return f"The Agent did not say how it resolved: {', '.join(unexplained)}."
+    if marked := [path for path in conflict.paths if _holds_markers(conflict, worktree, path)]:
+        return f"The Agent left conflict markers in: {', '.join(marked)}."
+    return None
+
+
+def _holds_markers(conflict: OpenConflict, worktree: str, path: str) -> bool:
+    file = Path(worktree, path)
+    if file.is_symlink() or not file.is_file():
+        return False
+    try:
+        return conflict.holds_markers(path, file.read_bytes())
+    except OSError:  # git can't commit it either, and says why
+        return False
+
+
+def commit_message(branch: str, child_branch: str, paths: Iterable[str]) -> str:
+    listed = "\n".join(f"- {path}" for path in paths)
+    return (
+        f"Merge {child_branch} onto {branch}, its Conflict resolved by an Agent\n\n"
+        f"An Agent resolved the Conflict that merging {child_branch} onto {branch} met, in:\n\n"
+        f"{listed}\n"
+    )
+
+
+def result_entry(resolution: dict[str, Any]) -> dict[str, Any]:
+    """A Resolution as the step's result lists it, which leaves the Agent's reasons out."""
+    return {key: value for key, value in resolution.items() if key != "reasons"}
+
+
+def gate_message(branch: str, resolutions: list[dict[str, Any]]) -> str:
+    """What the Gate says: each Conflict's branches and files, and the Agent's reasons."""
+    count = len(resolutions)
+    parts = [
+        f"An Agent resolved {count} {'Conflict' if count == 1 else 'Conflicts'} on {branch}. "
+        "Review the code as you would a stranger's Pull request before you answer."
+    ]
+    for resolution in resolutions:
+        lines = [
+            f"Merging {resolution['child_branch']} ({entry_text(resolution)}) onto {branch}, "
+            f"commit {resolution['merge_commit'][:8]}. The Agent's reasons:",
+            *(f"- {path}: {resolution['reasons'][path]}" for path in resolution["files"]),
+        ]
+        if resolution["other_files"]:
+            lines.append(f"It also changed: {', '.join(resolution['other_files'])}.")
+        parts.append("\n".join(lines))
+    return "\n\n".join(parts)
+
+
+def answer_effects(gate: dict[str, Any]) -> dict[str, str]:
+    """What each Answer of the Gate will do, by its name."""
+    branch, start = gate["branch"], gate["start"][:8]
+    return {
+        GO: f"Keeps the merges on {branch}, the Agent's included, and the Run carries on.",
+        NO: (
+            f"Puts {branch} back at {start}, where it was before the step, which drops every merge "
+            "of the step, and fails the Run. If you have changed the branch or its files since, "
+            "they are left alone."
+        ),
+    }

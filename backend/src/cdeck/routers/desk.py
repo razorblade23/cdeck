@@ -15,7 +15,7 @@ from cdeck.board.models import Project, Task, Track
 from cdeck.routers.deps import SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
 from cdeck.workflows import activity, cancelling, extending, queue_wait
-from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
+from cdeck.workflows.models import AGENT_STEP_TYPES, Attempt, Run, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.runs import TRACK_GATE_KEY, asking_attempt, reached_file_changing_step
 
@@ -263,7 +263,11 @@ def _running_agent_attempt(db: Db, run: Run) -> Attempt | None:
     query = (
         select(Attempt)
         .join(Step, col(Step.id) == col(Attempt.step_id))
-        .where(Step.run_id == run.id, Step.type == "agent", Attempt.state == "running")
+        .where(
+            Step.run_id == run.id,
+            col(Step.type).in_(AGENT_STEP_TYPES),
+            Attempt.state == "running",
+        )
     )
     return db.exec(query).first()
 
@@ -275,7 +279,7 @@ def _to_review(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[ToReview
         if run.state != "completed" or task.column == "done" or run.parent_run_id is not None:
             continue
         steps = _steps(db, run)
-        if not reached_file_changing_step(run, steps):
+        if not reached_file_changing_step(db, run, steps):
             continue
         items.append(
             ToReviewRun(

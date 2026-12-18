@@ -142,6 +142,25 @@ test('Failed shows the reason and the limits, and no CI checks or criteria', () 
   assert.ok(!kinds(run).some((k) => /ci|criteri/i.test(k)))
 })
 
+test('a Failed Combine step shows its reason and no limits, as it has none to raise', () => {
+  const run: EvidenceRun = {
+    ...base,
+    state: 'failed',
+    steps: [
+      {
+        key: 'combine',
+        type: 'combine',
+        state: 'failed',
+        failure_message: 'The Agent left conflict markers.',
+        attempts: [{ number: 1, agent: 'claude-code', limits: { minutes: 30 } }],
+      },
+    ],
+  }
+  assert.deepEqual(evidenceSections(run), [
+    { kind: 'failure', reason: 'The Agent left conflict markers.' },
+  ])
+})
+
 test('a Cancelled Run that changed files keeps its diff: its reason is in the dock', () => {
   const run: EvidenceRun = {
     ...base,

@@ -211,6 +211,7 @@ def test_a_chain_of_children_is_combined_by_fast_forwarding_the_parents_branch_t
         "left_out": [],
         "branch": parent_branch,
         "tip": branches[parent_branch],
+        "resolved": [],
     }
     # Only the last tip was merged: the others are in its history.
     tips = tips_of_children(client, git, tmp_path, done)

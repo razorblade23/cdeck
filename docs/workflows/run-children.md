@@ -62,7 +62,10 @@ This is no refusal: Run children can still begin without the Merge. The choice i
 A Gate then follows, where you keep or refuse what it made.
 The Agent has no network and may be unable to run tests.
 
-> Only the choice is built: the Run holds it, but a Conflict still fails the Combine step with `combine_conflict`, as without it.
+The Run page shows the Agent's work on the Combine step, an Attempt for each merge that conflicts.
+Once all is merged the Run waits [At a Gate](using.md#gates-and-answers): `go` keeps the result, and `no` or Cancel puts the Parent Task's branch back to where it was before the step.
+With no Conflict there is neither an Agent nor a Gate.
+Unticked, a Conflict fails the Combine step with `combine_conflict`.
 
 - Ticked, the Run's Combine step has [`resolve: {}`](spec.md#letting-an-agent-resolve-conflicts-adr-0038), with the defaults.
   No Grants, limits, Agent or model can be chosen here; a Workflow file can set them.

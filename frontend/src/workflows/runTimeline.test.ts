@@ -156,5 +156,6 @@ test('there is no Activity line before the first, with the setting Off, or once 
 
 test('no other Step gets an Activity line, nor a Step that is not running', () => {
   assert.equal(activityOf({ ...withAttempt('running'), type: 'model' }), null)
+  assert.ok(activityOf({ ...withAttempt('running'), type: 'combine' }))
   assert.equal(activityOf({ ...withAttempt('running'), state: 'succeeded' }), null)
 })

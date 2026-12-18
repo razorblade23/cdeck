@@ -31,7 +31,7 @@ from cdeck.agents.ollama import stepping
 from cdeck.board import backends
 from cdeck.board.models import utcnow
 from cdeck.db import lock_out_other_changes
-from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.models import AGENT_STEP_TYPES, Attempt, Run, Step
 
 logger = logging.getLogger(__name__)
 
@@ -213,7 +213,7 @@ class ActivityLines:
                         select(Attempt, Step, Run)
                         .join(Step, col(Step.id) == col(Attempt.step_id))
                         .join(Run, col(Run.id) == col(Step.run_id))
-                        .where(Attempt.state == "running", Step.type == "agent")
+                        .where(Attempt.state == "running", col(Step.type).in_(AGENT_STEP_TYPES))
                         .order_by(col(Attempt.id))
                     )
                 )
@@ -361,7 +361,7 @@ def running_line(db: Session, run_ids: Iterable[int]) -> tuple[str | None, str |
         .join(Step, col(Step.id) == col(Attempt.step_id))
         .where(
             col(Step.run_id).in_(list(run_ids)),
-            Step.type == "agent",
+            col(Step.type).in_(AGENT_STEP_TYPES),
             Attempt.state == "running",
             col(Attempt.activity_line).is_not(None),
         )

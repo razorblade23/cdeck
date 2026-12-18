@@ -902,7 +902,8 @@ export function failureDock(run: {
     stepKey: step.key,
     reason: cancelledNote(run) ?? failure,
     planLimitReset,
-    names: limitNames(step.attempts.at(-1)?.agent),
+    // A Retry of a Combine step merges anew, and each Attempt has the limits of the file.
+    names: step.type === 'combine' ? [] : limitNames(step.attempts.at(-1)?.agent),
     fields: {
       minutes: asField(last.minutes),
       usd: asField(last.usd),
@@ -1068,6 +1069,25 @@ export function combineView(step: OutputSource): CombineView | null {
     leftOut: lines(output.left_out),
   }
 }
+
+type ResolutionEntry = CombineEntry & { files?: string[]; other_files?: string[] }
+
+/** The Conflicts an Agent resolved in a Combine step, a line each; none for any other step. */
+export function resolvedLines(step: OutputSource): string[] {
+  const resolved = step.type === 'combine' ? step.output?.resolved : null
+  if (!Array.isArray(resolved)) return []
+  return resolved.map((entry: ResolutionEntry) => {
+    const others = entry.other_files ?? []
+    return (
+      `${combineLine(entry)}: ${(entry.files ?? []).join(', ')}` +
+      (others.length > 0 ? `; also changed ${others.join(', ')}` : '')
+    )
+  })
+}
+
+/** What an Attempt of a Combine step is for, in words; null for an Attempt of any other step. */
+export const mergeLine = (merge: { child_branch: string; files: string[] } | null | undefined) =>
+  merge ? `Resolves the Conflict of merging ${merge.child_branch}, in: ${merge.files.join(', ')}` : null
 
 /** What the Run page says of a Merge step that merged: the Pull request, the commit and the method. */
 export type MergeView = { pullRequest: string; commit: string; method: string }
@@ -1249,15 +1269,16 @@ export type AcceptOffer = { stepKey: string; changes: RefChangeLine[] }
 /**
  * Accept is offered only for a Run whose Step failed solely because branches or tags changed (the
  * reason `refs_changed`): not for a change of nested Agent configuration, nor for any other
- * failure. Null otherwise.
+ * failure, nor for a Combine step, whose merges were put back. Null otherwise.
  */
 export function acceptOffer(run: {
   state: string
-  steps: { key: string; state: string; failure_reason?: string | null; ref_changes?: RefChangeSource[] | null }[]
+  steps: { key: string; type?: string; state: string; failure_reason?: string | null; ref_changes?: RefChangeSource[] | null }[]
 }): AcceptOffer | null {
   if (run.state !== 'failed') return null
   const step = run.steps.find((s) => s.state === 'failed')
-  if (!step || step.failure_reason !== 'refs_changed' || !step.ref_changes?.length) return null
+  if (!step || step.type === 'combine') return null
+  if (step.failure_reason !== 'refs_changed' || !step.ref_changes?.length) return null
   return {
     stepKey: step.key,
     changes: step.ref_changes.map((change) => ({

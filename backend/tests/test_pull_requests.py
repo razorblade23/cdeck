@@ -256,6 +256,26 @@ def test_a_linked_tasks_body_closes_its_issue_and_holds_the_last_summary(
     assert found["body"] == "Closes #5\n\nFixed it."
 
 
+def test_the_summary_is_never_a_combine_steps_which_an_agent_may_have_resolved_for(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    github.open_issue(REPO, 5, "Fix the bug")
+    sync(client, project["id"])
+    board = client.get(f"/api/projects/{project['id']}/board").json()
+    [linked] = [t for t in board["next"] + board["later"] if t["issue_number"] == 5]
+    started(client, linked["id"])
+    session_host.end(linked["id"])
+    git.commit(Path(session_host.launches[-1].working_dir))
+    add_run(client, linked, "completed", {"summary": "Fixed it."})
+    add_run(client, linked, "completed", {"summary": "Resolved a.txt."}, kind="combine")
+
+    assert state(client, linked["id"])["body"] == "Closes #5\n\nFixed it."
+
+
 def test_a_run_whose_output_has_no_summary_leaves_only_closes(
     client: TestClient,
     session_host: FakeSessionHost,

@@ -67,7 +67,9 @@ import {
   recommendedBlocked,
   refusedReply,
   combineView,
+  mergeLine,
   mergeView,
+  resolvedLines,
   checksWaitLine,
   pullRequestName,
   failureDock,
@@ -1033,6 +1035,7 @@ function AskingDockBody({
 
 function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineRow }) {
   const combined = combineView(step)
+  const resolved = resolvedLines(step)
   const merged = mergeView(step)
   const waitingForChecks = checksWaitLine(step)
   const latest = step.attempts.at(-1)
@@ -1071,6 +1074,16 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
               </ul>
             </>
           )}
+        </div>
+      )}
+      {resolved.length > 0 && (
+        <div>
+          <p className="muted">Conflicts an Agent resolved</p>
+          <ul aria-label="Resolved Conflicts">
+            {resolved.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
         </div>
       )}
       {waitingForChecks && <p className="run-step-note">{waitingForChecks}</p>}
@@ -1219,6 +1232,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const log = useAttemptLog(runId, attempt.id, open, watching)
   const now = useNow(15_000)
   const figures = attemptFigures(attempt, now)
+  const merge = mergeLine(attempt.merge)
   const round = attemptRound(attempt)
   const lines = logLines(log.data?.events ?? [], undefined, attempt.state !== 'running')
   return (
@@ -1242,6 +1256,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         </p>
       ))}
       {attempt.note && <p className="muted">{attempt.note}</p>}
+      {merge && <p className="muted">{merge}</p>}
       {attempt.reason && <p className="muted">Ended by: {attempt.reason.replaceAll('_', ' ')}</p>}
       {canResumeAttempt(run.state, attempt) && (
         <p>

@@ -2019,6 +2019,18 @@ export interface components {
             /** Text */
             text?: string | null;
         };
+        /**
+         * AttemptMergeRead
+         * @description The merge an Attempt of a Combine step is for (ADR-0038).
+         */
+        AttemptMergeRead: {
+            /** Child Branch */
+            child_branch: string;
+            /** Branch */
+            branch: string;
+            /** Files */
+            files: string[];
+        };
         /** AttemptRead */
         AttemptRead: {
             /** Id */
@@ -2070,6 +2082,7 @@ export interface components {
             started_at: string;
             /** Finished At */
             finished_at: string | null;
+            merge?: components["schemas"]["AttemptMergeRead"] | null;
             /** Questions */
             questions: string | null;
             /** Answer */

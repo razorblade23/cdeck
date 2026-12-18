@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from helpers import moved, sync_later_by_number
 from run_helpers import approved_text, dispatch, finished, get_run, retry_run
 from sqlmodel import Session
+from test_combine_resolutions import resolving
 from test_combine_steps import ended, step_of
 from test_delegate_steps import (
     CHILD,
@@ -21,6 +22,7 @@ from test_delegate_steps import (
     children_of,
     hang,
 )
+from test_gate_steps import answer
 from test_join_steps import settle
 from test_projects import make_project
 from test_tasks import make_task
@@ -578,21 +580,27 @@ def test_the_run_lets_an_agent_resolve_conflicts_only_if_you_said_so(
     assert "resolve" not in str(client.get(f"/api/projects/{project['id']}").json())
 
 
-def test_a_retry_keeps_that_an_agent_may_resolve_conflicts(
+def test_with_the_checkbox_an_agent_resolves_a_conflict_and_a_retry_keeps_that(
     client: TestClient, project: dict, git: FakeGit, tmp_path: Path, claude: Path
 ) -> None:
     parent, kids = family(client, project, None, None)
-    stand_in_claude.script(claude, sequence=[BUILT, BUILT])
+    stand_in_claude.script(
+        claude,
+        sequence=[BUILT, BUILT, resolving("a.txt", outcome="cannot_resolve"), resolving("a.txt")],
+    )
     conflict_on_combining(client, git, tmp_path, kids)
     run = begin(client, parent["id"], plan_of(client, parent["id"]), resolve=True).json()
     failed = ended(client, run["id"])
-    # Carrying the opt-in out is not built yet, so the step fails as it does without it.
     assert step_of(failed, "combine")["failure_reason"] == "combine_conflict"
-    git.conflicts.clear()
 
     assert retry_run(client, run["id"]).status_code == 200
 
-    assert ended(client, run["id"])["state"] == "completed"
+    at_gate = settle(client, run["id"], "at_gate")
+    assert "a.txt" in at_gate["gate"]["message"]
+    assert answer(client, run["id"], "go").status_code == 200
+    done = get_run(client, run["id"])
+    assert done["state"] == "completed"
+    assert [r["files"] for r in step_of(done, "combine")["output"]["resolved"]] == [["a.txt"]]
     assert combine_of(client, run["id"])["resolve"] == {}
 
 

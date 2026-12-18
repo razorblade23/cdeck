@@ -287,7 +287,7 @@ What needs you is pinned at the bottom.
 
 ## Steering a running step
 
-While an Agent step's current Attempt is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike.
+While the current Attempt of an Agent step, or of a Combine step an Agent resolves Conflicts for, is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike.
 Type a Steering message and **Send**.
 The Agent reads it once its current tool call finishes and acts on it in the same conversation: the step doesn't restart, no new Attempt begins, and no Notification is sent.
 It widens nothing: Grants, limits, the sandbox, the output schema and `fails_on` stay as approved.
@@ -350,6 +350,7 @@ Pressing one answers at once, without a confirmation, and **the Answer is final*
 The note goes with it, and later Steps can use both.
 
 What an Answer will do is written by cdeck where it knows: at a Gate a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, how many Child Tasks it creates, the Workflow of the Child Runs, that they run one at a time (or up to N at a time) and how many are stacked on an earlier one; at the Gate for a Track change, the old and new Track and the Workflow picked for the new one.
+At the Gate after an Agent resolved Conflicts, what becomes of the branch.
 At any other Gate it is the `does` the file gives that answer, written as `{answer: no, does: Nothing is written.}` in place of `no` in `answers` (see [the file reference](spec.md)).
 An Answer that nothing says anything of is simply not listed there.
 The step tree, the step cards and the values a Condition may read show the names only.
@@ -359,6 +360,18 @@ Your Answer there is the Approval of every Child Run.
 
 A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy.
 No warning shows if cdeck can't read the Issue, or it has been closed.
+
+After a Combine step in which [an Agent resolved Conflicts](spec.md#letting-an-agent-resolve-conflicts-adr-0038), cdeck adds a Gate of its own, which no Workflow file lists and none can leave out.
+Its message names, for each Conflict, the two branches, the files and the Agent's reasons, and the other files it changed.
+Review the code in the Parent Task's Worktree before you answer:
+
+- **go** keeps the merges and carries the Run on.
+  Commits you made on the branch meanwhile are kept, and are part of the step's result.
+- **no** puts the branch back to where it was before the step, which drops all its merges, and fails the Run at the Combine step.
+  Your note is kept with the Answer.
+- **Cancel** puts the branch back too.
+
+If you have committed on the branch, changed a file or checked out another branch in the Worktree, `no` and Cancel leave all of it alone, and the Combine step says so and names the commit the branch began at.
 
 A Gate waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel.
 You can only answer in cdeck, not on GitHub.
@@ -482,7 +495,11 @@ The bottom of the page shows which Step the Run failed at and why, or which Step
     If the Step fails again before that Attempt begins, they are lost: the next Retry uses the last Attempt's limits, or the file's if there is none.
   - A Step that failed after an [Answer](#asking) before its new Attempt began is treated the same: Retry uses the file's limits, not those of the Attempt that asked, and shows no limit fields.
   - A Retry keeps every earlier round of questions and Answers in the new Attempt's prompt.
+- A Combine step whose Conflicts [an Agent may resolve](spec.md#letting-an-agent-resolve-conflicts-adr-0038) is retried by merging the children again from the start, so an Agent resolves each Conflict anew, under the file's limits: there are none to raise on the page.
+  What you merged by hand first is not merged again.
+  Its failure says what became of the branch: that it is back where it was before the step, or that cdeck left it alone because you had changed it, with the commit it began at.
 - **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed.
+  It is never offered for a Combine step, whose merges are gone.
   It lists each one's old and new value, counts the Step as succeeded and carries on without running it again.
   cdeck restores nothing.
   If the Step's result also [asks](#asking), the Run is Asking instead.
