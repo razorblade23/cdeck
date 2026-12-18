@@ -6,7 +6,7 @@ from typing import Any
 
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
-from cdeck.cli.run_commands.names import find_run
+from cdeck.cli.run_commands.names import find_run, step_named
 from cdeck.cli.run_references import run_name
 
 NAME = "log"
@@ -57,11 +57,7 @@ def _pick(
     steps = found["steps"]
     name = run_name(found["id"])
     if key is not None:
-        chosen = [s for s in steps if s["key"] == key]
-        if not chosen:
-            keys = ", ".join(s["key"] for s in steps) or "none"
-            raise CliError(f"{name} has no Step {key!r}. Its Steps are: {keys}.")
-        step = chosen[0]
+        step = step_named(found, key)
     else:
         with_attempts = [s for s in steps if s["attempts"]]
         failed = [s for s in with_attempts if s["state"] == "failed"]

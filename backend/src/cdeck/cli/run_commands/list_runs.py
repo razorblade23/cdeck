@@ -6,6 +6,7 @@ from typing import Any
 from cdeck.cli.commands.names import task_id_named
 from cdeck.cli.context import Context
 from cdeck.cli.projects import resolve_project
+from cdeck.cli.run_commands.names import refuse_other_project
 from cdeck.cli.run_references import run_name
 
 NAME = "list"
@@ -23,10 +24,13 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(ctx: Context, args: argparse.Namespace) -> None:
     if args.task is not None:
-        found = ctx.api.get(f"/tasks/{task_id_named(ctx, args.task, args.project)}/runs")
+        task_id = task_id_named(ctx, args.task, args.project)
         if args.project is not None:
-            project = resolve_project(ctx, args.project)
-            found = [r for r in found if r["project_id"] == project["id"]]
+            task = ctx.api.get(f"/tasks/{task_id}")
+            refuse_other_project(
+                ctx, args.project, task["project_id"], f"T-{task_id} is not a Task of the Project"
+            )
+        found = ctx.api.get(f"/tasks/{task_id}/runs")
     else:
         project = resolve_project(ctx, args.project)
         found = ctx.api.get(f"/projects/{project['id']}/runs")

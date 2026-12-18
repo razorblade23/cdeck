@@ -1,4 +1,4 @@
-"""What the `cdeck run` subcommands share: finding the Run a command is about."""
+"""What the `cdeck run` subcommands share: finding the Run or Step a command is about."""
 
 import argparse
 from typing import Any
@@ -23,8 +23,28 @@ def find_run(ctx: Context, args: argparse.Namespace) -> dict[str, Any]:
         run = runs[0]
     else:
         run = ctx.api.get(f"/runs/{ref.number}")
-    if args.project is not None:
-        project = resolve_project(ctx, args.project)
-        if run["project_id"] != project["id"]:
-            raise CliError(f"{run_name(run['id'])} is not a Run of the Project {args.project!r}.")
+    refuse_other_project(
+        ctx, args.project, run["project_id"], f"{run_name(run['id'])} is not a Run of the Project"
+    )
     return run
+
+
+def refuse_other_project(
+    ctx: Context, project_name: str | None, project_id: int, refusal: str
+) -> None:
+    """Refuse, with `refusal` and the Project's name, what belongs to another Project than the one
+    `--project` names. Nothing is refused when `--project` is not given.
+    """
+    if project_name is None:
+        return
+    if project_id != resolve_project(ctx, project_name)["id"]:
+        raise CliError(f"{refusal} {project_name!r}.")
+
+
+def step_named(run: dict[str, Any], key: str) -> dict[str, Any]:
+    """The Step of `run` whose key is `key`, refused with the Run's Step keys if there is none."""
+    for step in run["steps"]:
+        if step["key"] == key:
+            return step
+    keys = ", ".join(step["key"] for step in run["steps"]) or "none"
+    raise CliError(f"{run_name(run['id'])} has no Step {key!r}. Its Steps are: {keys}.")

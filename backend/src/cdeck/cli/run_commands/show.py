@@ -5,8 +5,7 @@ import json
 from typing import Any
 
 from cdeck.cli.context import Context
-from cdeck.cli.errors import CliError
-from cdeck.cli.run_commands.names import find_run
+from cdeck.cli.run_commands.names import find_run, step_named
 from cdeck.cli.run_references import run_name
 
 NAME = "show"
@@ -29,20 +28,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def run(ctx: Context, args: argparse.Namespace) -> None:
     found = find_run(ctx, args)
     if args.output is not None:
-        step = _step(found, args.output)
+        step = step_named(found, args.output)
         ctx.say(json.dumps(step["output"], indent=2, ensure_ascii=False))
     elif args.json:
         ctx.say_json(found)
     else:
         ctx.say(_text(found))
-
-
-def _step(found: dict[str, Any], key: str) -> dict[str, Any]:
-    for step in found["steps"]:
-        if step["key"] == key:
-            return step
-    keys = ", ".join(step["key"] for step in found["steps"]) or "none"
-    raise CliError(f"{run_name(found['id'])} has no Step {key!r}. Its Steps are: {keys}.")
 
 
 def _text(found: dict[str, Any]) -> str:

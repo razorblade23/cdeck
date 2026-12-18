@@ -228,6 +228,20 @@ def test_a_run_of_another_project_than_the_one_named_is_refused(
         assert result.err == f"cdeck: R-{run['id']} is not a Run of the Project 'other'.\n"
 
 
+def test_listing_the_runs_of_a_task_of_another_project_than_the_one_named_is_refused(
+    client: TestClient, cdeck_cli: CdeckCli, setup: dict, tmp_path: Path
+) -> None:
+    task, _ = make_run(client, setup)
+    idle = make_task(client, setup["project"]["id"], "idle")
+    make_project(client, tmp_path, "other")
+
+    for target in (task, idle):
+        result = cdeck_cli.run("list", f"T-{target['id']}", "-p", "other")
+
+        assert (result.code, result.out) == (1, "")
+        assert result.err == f"cdeck: T-{target['id']} is not a Task of the Project 'other'.\n"
+
+
 def test_the_sandbox_message_gives_the_rules_for_both_groups() -> None:
     assert 'pattern = ["cdeck", "task"]' in SANDBOX_RULES[0]
     assert 'pattern = ["cdeck", "run"], decision = "allow"' in SANDBOX_RULES[1]
