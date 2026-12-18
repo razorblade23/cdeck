@@ -435,6 +435,8 @@ def can_accept(step: Step, last: Attempt | None) -> bool:
     """
     if step.state != "failed" or step.failure_reason != "refs_changed":
         return False
+    if step.type == "merge":  # a round's commit that was not pushed (ADR-0048)
+        return merge_fixes.has_kept(step)
     return step.type != "combine" or combine_steps.has_kept(last)
 
 
@@ -2292,6 +2294,12 @@ class Runs:
         task_text.hold_text(run, text)
         if step.type == "combine":
             combine_steps.begin_accept(step, task, last)
+        elif step.type == "merge":
+            # The round counts and its commit is pushed, its checks awaited, at the next look.
+            if last is not None:
+                last.state, last.reason = "succeeded", None
+            step.state, step.accepted, step.finished_at = "running", True, None
+            step.started_at = utcnow()  # a look begun before is stale now
         else:
             if last is not None:
                 last.state, last.reason = "succeeded", None
@@ -2306,7 +2314,7 @@ class Runs:
             raise _already_has_a_run() from error
         self._forget_what_is_due()
         ask = _definition(run, step.key).get("ask")
-        if step.type != "combine":  # a Combine step is carried out when the Run is next looked at
+        if step.type not in ("combine", "merge"):  # those are carried out at the next look
             if last is not None and (questions := questions_of(ask, step.output)) is not None:
                 step.finished_at = None
                 self._wait_while_asking(run, step, last, questions)

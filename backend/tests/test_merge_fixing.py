@@ -12,11 +12,12 @@ import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from run_helpers import get_run
+from run_helpers import get_run, retry_run
 from test_combine_steps import ended, step_of
 from test_join_steps import settle
 from test_merge_steps import BUILD_GATE_MERGE, Scene, kinds, run_of, task_of
 from test_merge_waiting import Clock, clock, look, number_of, the_step, waits  # noqa: F401
+from test_post_step_checks import accept
 from test_sync import REPO
 from worktree_helpers import updated
 
@@ -446,3 +447,99 @@ def test_a_non_actions_check_has_no_excerpt_and_an_unreadable_log_does_not_stop_
     assert github.job_log_reads == [(REPO, "5")]
     assert "The end of the log" not in text
     assert step_of(get_run(client, scene.run["id"]), "merge")["attempts"]
+
+
+def fix_that_changes_a_tag(scene: Scene, clock: Clock, claude: Path, tmp_path: Path) -> dict:
+    """The checks fail, the Agent commits a fix, and a tag changes meanwhile: the failed step."""
+    gate = tmp_path / "gate"
+    step = the_step(scene.client, scene)
+    stand_in_claude.script(
+        claude,
+        lines=[stand_in_claude.init(), stand_in_claude.result(FIXED)],
+        wait_for=str(gate),
+    )
+    scene.github.set_checks(REPO, step["output"]["head"], FAILED)
+    scene.git.agent_commits = True
+    clock.advance(seconds=16)
+    deadline = time.monotonic() + 10
+    while len(stand_in_claude.calls(claude)) < 2:  # the build step called it once
+        scene.client.app.state.runs.look()  # which starts the round's Attempt
+        assert time.monotonic() < deadline, "the Attempt did not start"
+        time.sleep(0.02)
+    scene.git.make_tag(tmp_path / "repository", "v1")
+    gate.touch()
+    done = ended(scene.client, scene.run["id"])
+    scene.git.agent_commits = False
+    return step_of(done, "merge")
+
+
+def test_accept_takes_a_fix_that_failed_only_on_changed_tags_pushes_it_and_merges(
+    clock: Clock, scene: Scene, github: FakeGitHub, claude: Path, tmp_path: Path
+) -> None:
+    waits(scene, github)
+    first_head = scene.head
+    pushes = len(scene.git.pushed)
+
+    merge = fix_that_changes_a_tag(scene, clock, claude, tmp_path)
+
+    assert merge["failure_reason"] == "refs_changed"
+    assert merge["can_accept"] is True
+    assert len(scene.git.pushed) == pushes  # the fix is pushed only once you Accept
+    assert accept(scene.client, scene.run["id"]).status_code == 200
+
+    step = until_step(scene, lambda s: s["output"] and s["output"].get("head") != first_head)
+    fixed_head = pushed_fix(scene, step)
+    assert step["state"] == "running" and step["accepted"] is True
+    assert len(scene.git.pushed) == pushes + 1
+    github.set_checks(REPO, fixed_head, Checks("passed"))
+    clock.advance(seconds=61)
+    done = ended(scene.client, scene.run["id"])
+
+    assert done["state"] == "completed", done
+    merged = step_of(done, "merge")
+    assert [f["commit"] for f in merged["output"]["fixes"]] == [fixed_head]
+    assert kinds(github).count("merge") == 1
+    assert [a["state"] for a in merged["attempts"]] == ["succeeded"]
+
+
+def test_accept_is_not_offered_for_a_fix_that_failed_for_another_reason(
+    clock: Clock, scene: Scene, github: FakeGitHub, claude: Path, client: TestClient
+) -> None:
+    waits(scene, github)
+    fail_the_checks(scene, clock, claude)  # fixed, it says, but nothing committed
+
+    done = ended(client, scene.run["id"])
+
+    merge = step_of(done, "merge")
+    assert (merge["failure_reason"], merge["can_accept"]) == ("merge_check_failed", False)
+    assert accept(client, scene.run["id"]).json()["reason"] == "accept_not_offered"
+
+
+def test_a_retry_runs_the_rounds_again_from_the_full_count_and_keeps_the_pushed_commits(
+    clock: Clock, one_round: Scene, github: FakeGitHub, git: FakeGit, claude: Path
+) -> None:
+    scene = one_round
+    waits(scene, github)
+    first_head = scene.head
+    fail_the_checks(scene, clock, claude)
+    git.agent_commits = True
+    step = until_step(scene, lambda s: s["output"] and s["output"].get("head") != first_head)
+    git.agent_commits = False
+    fixed_head = pushed_fix(scene, step)
+    github.set_checks(REPO, fixed_head, FAILED)
+    clock.advance(seconds=16)
+    failed = step_of(ended(scene.client, scene.run["id"]), "merge")
+    assert failed["failure_reason"] == "merge_check_failed"
+
+    assert retry_run(scene.client, scene.run["id"]).status_code == 200
+    again = until_step(scene, lambda s: s["state"] == "running" and s["output"] is not None)
+    assert again["output"]["fixes"] == []
+    assert again["output"]["head"] == fixed_head  # the commit already pushed stays
+    stand_in_claude.script(claude, lines=[stand_in_claude.init(), stand_in_claude.result(FIXED)])
+    git.agent_commits = True
+    clock.advance(seconds=16)
+    second = until_step(scene, lambda s: s["output"] and s["output"].get("head") != fixed_head)
+    git.agent_commits = False
+
+    assert len(second["output"]["fixes"]) == 1
+    assert len(second["attempts"]) == 2
