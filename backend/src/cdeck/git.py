@@ -13,7 +13,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
-from typing import Literal, Protocol
+from typing import IO, Literal, Protocol
 from uuid import uuid4
 
 from cdeck.data_dir import data_directory
@@ -418,6 +418,31 @@ class Git(Protocol):
 
         Raises GitError if it can't, as when the branch is no longer where the merge began. The
         branch is then where it was and the files are untouched.
+        """
+        ...
+
+    def keep_resolution(
+        self, worktree: str, conflict: OpenConflict, message: str, since: str, file: str
+    ) -> str:
+        """Make the commit that `finish_conflict` would, and its id, but leave the branch, the files
+        and the open merge as they are. No ref holds the commit, so git may drop it. The file, at
+        this path, then holds all that it has beyond the commit `since`, which it has to build on:
+        the commits in between and the merged ones, with their files. `restore_resolution` needs
+        nothing else but `since`.
+
+        Raises GitError if it can't.
+        """
+        ...
+
+    def restore_resolution(self, worktree: str, commit: str, file: str) -> None:
+        """Move the branch the Worktree, given its top directory, has checked out up to a commit
+        that `keep_resolution` made, its files too, taking from the file what git has dropped since.
+        No other branch is changed, and no merge is made or opened. Changes to tracked files are
+        lost, so the caller sees to it that there are none. A call that was stopped half way, at
+        whatever point, can be made again.
+
+        Raises GitError if it can't, as when the branch is not at a commit that one builds on. The
+        branch is then where it was, but files may have been changed if git failed to write them.
         """
         ...
 
@@ -866,6 +891,55 @@ class GitCli:
             raise
 
     def finish_conflict(self, worktree: str, conflict: OpenConflict, message: str) -> str:
+        made = self._commit_resolution(worktree, conflict, message)
+        self._renew_index(worktree, made)
+        # Moves the branch and ends the merge, and touches no file.
+        self._run_long(worktree, "reset", "--quiet", "--mixed", made)
+        return made
+
+    def keep_resolution(
+        self, worktree: str, conflict: OpenConflict, message: str, since: str, file: str
+    ) -> str:
+        made = self._commit_resolution(worktree, conflict, message)
+        try:
+            with tempfile.TemporaryFile() as wanted, open(file, "wb") as pack:
+                wanted.write(f"{made}\n^{_commit(worktree, since)}\n".encode())
+                wanted.seek(0)
+                _run(
+                    worktree,
+                    *("pack-objects", "--quiet", "--revs", "--stdout"),
+                    timeout_seconds=self._add_timeout_seconds,
+                    stdin=wanted,
+                    stdout=pack,
+                )
+        except OSError as error:
+            raise GitError(f"Could not write {file}: {error}") from error
+        return made
+
+    def restore_resolution(self, worktree: str, commit: str, file: str) -> None:
+        _check_top(worktree)
+        head = _commit(worktree, "HEAD")
+        try:
+            with open(file, "rb") as pack:
+                _run(
+                    worktree,
+                    *("index-pack", "--stdin"),
+                    timeout_seconds=self._add_timeout_seconds,
+                    stdin=pack,
+                )
+        except OSError as error:
+            raise GitError(f"Could not read {file}: {error}") from error
+        if not self.commit_contains(worktree, _commit(worktree, commit), head):
+            raise GitError(f"The branch is at {head}, which {commit} does not build on.")
+        # Fails if anything of it is missing, before any file is touched.
+        self._run_long(worktree, "rev-list", "--objects", "--quiet", commit, "--not", head)
+        # It writes the index once the files are there, and moves the branch last.
+        self._run_long(worktree, "reset", "--quiet", "--hard", commit)
+
+    def _commit_resolution(self, worktree: str, conflict: OpenConflict, message: str) -> str:
+        """Make the merge commit of the files as they are in the Worktree. It changes nothing
+        there, and no ref.
+        """
         _check_top(worktree)
         head = _commit(worktree, "HEAD")
         if head != conflict.into:
@@ -880,16 +954,12 @@ class GitCli:
             tree = self._write_tree(worktree, index)
         # As a merge does where git is configured to sign every commit.
         signing = ["-S"] if _is_set(worktree, "commit.gpgSign") else []
-        made = self._run_long(
+        return self._run_long(
             worktree,
             *_identity(worktree),
             *("commit-tree", *signing, "-p", conflict.into, "-p", conflict.commit),
             *("-m", message, tree),
         ).strip()
-        self._renew_index(worktree, made)
-        # Moves the branch and ends the merge, and touches no file.
-        self._run_long(worktree, "reset", "--quiet", "--mixed", made)
-        return made
 
     def merge_made(self, directory: str, tip: str, into: str, commit: str) -> str | None:
         if self.commit_contains(directory, into, commit) or not self.commit_contains(
@@ -1948,14 +2018,27 @@ def _clashing_files(directory: str, ref: str, other: str) -> set[str]:
     return set(fields[: fields.index("")] if "" in fields else fields)
 
 
-def _run(directory: str, *args: str, timeout_seconds: float, index: str | None = None) -> str:
+def _run(
+    directory: str,
+    *args: str,
+    timeout_seconds: float,
+    index: str | None = None,
+    stdin: IO[bytes] | None = None,
+    stdout: IO[bytes] | None = None,
+) -> str:
     """What `git` prints when run in the directory with these arguments, on the index file at the
-    path `index`, if given, instead of the checkout's own.
+    path `index`, if given, instead of the checkout's own. It reads the file `stdin`, if given, and
+    nothing otherwise. With a file `stdout` it prints there, and this is empty.
 
     Raises GitError if it can't be run, fails, or takes longer than this.
     """
     status, printed, why = _run_to_end(
-        directory, *args, timeout_seconds=timeout_seconds, index=index
+        directory,
+        *args,
+        timeout_seconds=timeout_seconds,
+        index=index,
+        stdin=stdin,
+        stdout=stdout,
     )
     if status != 0:
         # A negative status is that of a git ended by a signal, before it was through.
@@ -1976,9 +2059,15 @@ def _run_to_status(directory: str, *args: str, timeout_seconds: float) -> tuple[
 
 
 def _run_to_end(
-    directory: str, *args: str, timeout_seconds: float, index: str | None = None
+    directory: str,
+    *args: str,
+    timeout_seconds: float,
+    index: str | None = None,
+    stdin: IO[bytes] | None = None,
+    stdout: IO[bytes] | None = None,
 ) -> tuple[int, str, str]:
-    """The exit status of `git`, what it printed and, if it failed, why. `index` is as in `_run`.
+    """The exit status of `git`, what it printed and, if it failed, why. `index`, `stdin` and
+    `stdout` are as in `_run`.
 
     Raises GitError if it can't be run or takes longer than this.
     """
@@ -1994,8 +2083,8 @@ def _run_to_end(
                 ["git", *args],
                 cwd=directory,
                 env=environment,
-                stdin=subprocess.DEVNULL,
-                stdout=out,
+                stdin=subprocess.DEVNULL if stdin is None else stdin,
+                stdout=out if stdout is None else stdout,
                 stderr=err,
                 # No terminal to prompt on, and a process group by which all it starts can be
                 # ended.

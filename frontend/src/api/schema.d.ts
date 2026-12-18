@@ -3750,6 +3750,11 @@ export interface components {
             ref_changes: components["schemas"]["RefChangeRead"][] | null;
             /** Accepted */
             accepted: boolean;
+            /**
+             * Can Accept
+             * @default false
+             */
+            can_accept: boolean;
             /** Skip Reason */
             skip_reason: string | null;
             /** Checks Wait Started At */

@@ -522,15 +522,18 @@ The bottom of the page shows which Step the Run failed at and why, or which Step
     If the Step fails again before that Attempt begins, they are lost: the next Retry uses the last Attempt's limits, or the file's if there is none.
   - A Step that failed after an [Answer](#asking) before its new Attempt began is treated the same: Retry uses the file's limits, not those of the Attempt that asked, and shows no limit fields.
   - A Retry keeps every earlier round of questions and Answers in the new Attempt's prompt.
-- A Combine step whose Conflicts [an Agent may resolve](spec.md#letting-an-agent-resolve-conflicts-adr-0038) is retried by merging the children again from the start, so an Agent resolves each Conflict anew, under the file's limits: there are none to raise on the page.
+- A Combine step whose Conflicts [an Agent may resolve](spec.md#letting-an-agent-resolve-conflicts-adr-0038) is retried by merging the children again from the start, so an Agent resolves each Conflict anew.
+  Once an Agent has been at work on it, the page offers its limits to raise, which hold for each Attempt of that Retry.
+  After a `no` with a note, the Agent is given the note, which is about all the Conflicts of the step.
   A Conflict in `.claude/`, `.codex/`, `.agents/` or `.mcp.json` fails the step with `combine_conflict` without an Agent, naming the files, and only you can resolve it, in a Session: merge the child's branch there, then Retry.
   A Resolution that stays on the branch (as after a `no` with your commits on it) is taken up again by the Retry, with or without a Gate as it says.
   What you merged by hand first is not merged again.
   Its failure says what became of the branch: that it is back where it was before the step, or that cdeck left it alone because you had changed it, with the commit it began at.
 - **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed.
-  It is never offered for a Combine step, whose merges are gone.
   It lists each one's old and new value, counts the Step as succeeded and carries on without running it again.
   cdeck restores nothing.
+  For a Combine step an Agent resolved Conflicts for, whose merges were put back as it failed, Accept puts what the Agent resolved back onto the branch, then goes on to the merges that are left and the Gate.
+  It is refused, with the reason and nothing changed, if the branch has moved or the Worktree has unfinished work, and it is offered only where the step failed for those branches or tags alone.
   If the Step's result also [asks](#asking), the Run is Asking instead.
   Commits that another Task of the Project, busy meanwhile with a step, a Combine step or a Session, added to its own branch are not counted, so parallel steps do not fail each other.
   A Session that began and ended during the step is not known, so its commits still fail the step, and you may Accept them.

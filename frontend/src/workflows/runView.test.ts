@@ -1206,10 +1206,21 @@ test('an Attempt of a Combine step says which merge it is for', () => {
   assert.equal(mergeLine(null), null)
 })
 
-test('a Combine step that failed offers neither Accept nor limits to raise', () => {
+test('a Combine step that failed offers Accept only where it kept what its Agent resolved', () => {
+  const run = refsFailedRun()
+  const step = run.steps[1] as { [key: string]: unknown }
+  step.type = 'combine'
+  assert.equal(acceptOffer(run), null)
+  step.can_accept = true
+  assert.deepEqual(acceptOffer(run)?.changes.length, 3)
+})
+
+test('a Combine step offers the limits of its Agent to raise once one has been at work', () => {
   const run = refsFailedRun()
   ;(run.steps[1] as { [key: string]: unknown }).type = 'combine'
-  assert.equal(acceptOffer(run), null)
+  assert.deepEqual(failureDock(run)?.names, ['minutes', 'usd', 'turns'])
+  assert.deepEqual(failureDock(run)?.fields, { minutes: '30', usd: '5', turns: '', tokens: '' })
+  run.steps[1].attempts = []
   assert.deepEqual(failureDock(run)?.names, [])
 })
 

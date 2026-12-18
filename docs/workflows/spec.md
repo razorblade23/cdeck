@@ -421,7 +421,25 @@ What happens in a Run:
 - **Other Tasks' steps.**
   The branch check after another Task's file-changing step leaves out the moves of this branch that cdeck made itself, a put-back included, whether the Combine step has ended or is still going on; a rewrite cdeck did not make still counts (see [the checks after a step](#agent-steps)).
 
-The Agent asking you, and Retry with a note or Accept for a Combine step are not built yet.
+- **Retry.**
+  It carries out the whole step again, from the branch as it is.
+  After a `no` with a note, each Attempt of the Retry has the note in its prompt, which says it is about all the step's Conflicts, so a part of it may be about another merge.
+  Without a note, or if the last Answer was not a `no`, the prompt is as the first time.
+  The Retry may raise the limits, as for an Agent step, and a limit the step's Agent doesn't take is refused (`limit_not_taken`).
+  They hold for every Attempt of that Retry, the merges after an Accept included.
+  If you merged every child by hand in a Session, the step succeeds with no Attempt and no Gate, and one the branch holds that no Gate has shown still gets its Gate.
+  A Retry that needs a Gate records a new one (`cdeck:combine:<id>:2`), and the earlier one stays.
+  A Run from Run children keeps its opt-in, and a Retry of a Parent Run or a Child Run changes nothing in the step.
+- **Accept.**
+  An Attempt that failed with `refs_changed` alone, where the Agent's result would have been taken, saves what is needed to make its merge commit again, and those of the step's earlier Resolutions, in its record before the branch is put back.
+  It does not depend on commits git may delete.
+  Accept (ADR-0013) then puts them back onto the branch, makes the merge commits with the same parents and messages, and goes on to the merges that are left and the Gate, which it never skips.
+  It is refused (`changed_since`) if the branch has moved since or the Worktree isn't clean, and nothing is changed; a Worktree that is gone is made anew.
+  The usual rules stay: you approve the text again, and each changed branch or tag is listed.
+  It is not offered for `combine_conflict`, `branch_moved`, the limits or `refs_changed` together with another problem, nor where git could not save the work.
+  A stopped Accept that left the Resolution on the branch has its Gate; one that could not begin (the Worktree can't be made, Parallel Sessions are off, or you changed files meanwhile) fails the step as `refs_changed` again, so Accept is offered again.
+
+The Agent asking you is not built yet.
 
 ### Merging (ADR-0042)
 

@@ -1,6 +1,7 @@
 import contextlib
 import difflib
 import hashlib
+import json
 import os
 import shutil
 from collections.abc import Callable, Container, Sequence
@@ -135,6 +136,12 @@ class FakeGit:
         self.merge_failure_leaves_branch_unrestored: str | None = None
         # Set to make every `put_back` fail, having changed nothing.
         self.put_back_fails = False
+        # Set to make every `keep_resolution` fail with this message.
+        self.keep_failure: str | None = None
+        # An exception that the next call of `restore_resolution` raises once its work is done, as
+        # cdeck stopping right then would leave it, by the name `restore_resolution`, or
+        # `restore_files` for the files written and the branch not moved yet.
+        self.crash_after: dict[str, Exception] = {}
         # The Worktrees, by their top directory, in which a merge is open.
         self.merging: set[Path] = set()
         self._merging_commit: dict[Path, str] = {}  # the commit each open merge is merging
@@ -378,6 +385,69 @@ class FakeGit:
 
     def finish_conflict(self, worktree: str, conflict: OpenConflict, message: str) -> str:
         key, top = self._branch_checked_out(worktree), Path(worktree).resolve()
+        made = self._commit_resolution(worktree, conflict, message)
+        self.branches[key] = made
+        self.merging.discard(top)
+        self.merged.append((worktree, conflict.commit))
+        return made
+
+    def keep_resolution(
+        self, worktree: str, conflict: OpenConflict, message: str, since: str, file: str
+    ) -> str:
+        if self.keep_failure is not None:
+            raise GitError(self.keep_failure)
+        made = self._commit_resolution(worktree, conflict, message)
+        kept = {
+            commit: {
+                "parent": self._parents.get(commit),
+                "joined": self._joined.get(commit),
+                "message": self.messages.get(commit),
+                "files": {path: content.hex() for path, content in self._files_of(commit).items()},
+            }
+            for commit in self._history(made) - self._history(since)
+        }
+        Path(file).write_text(json.dumps(kept))
+        return made
+
+    def restore_resolution(self, worktree: str, commit: str, file: str) -> None:
+        key, top = self._branch_checked_out(worktree), Path(worktree).resolve()
+        try:
+            kept = json.loads(Path(file).read_text())
+        except (OSError, ValueError) as error:
+            raise GitError(f"Could not read {file}: {error}") from error
+        for id_, held in kept.items():
+            for table, name in ((self._parents, "parent"), (self._joined, "joined")):
+                if held[name] is not None:
+                    table[id_] = held[name]
+            if held["message"] is not None:
+                self.messages[id_] = held["message"]
+            self._files[id_] = {path: bytes.fromhex(text) for path, text in held["files"].items()}
+        head = self.branches[key]
+        if head not in self._history(commit):
+            raise GitError(f"The branch is at {head}, which {commit} does not build on.")
+        files = self._files_of(commit)
+        for path in self._files_of(head).keys() - files.keys():
+            (top / path).unlink(missing_ok=True)
+        for path, content in files.items():
+            (top / path).parent.mkdir(parents=True, exist_ok=True)
+            (top / path).write_bytes(content)
+        if (crash := self.crash_after.pop("restore_files", None)) is not None:
+            raise crash
+        self.branches[key] = commit
+        if (crash := self.crash_after.pop("restore_resolution", None)) is not None:
+            raise crash
+
+    def collect_garbage(self) -> None:
+        """Drop every commit that no branch, tag or HEAD holds, and every tree, as git may."""
+        tips = {r.head for r in self._repositories.values()}
+        tips |= {*self.branches.values(), *self.tags.values()}
+        held = {commit for tip in tips for commit in self._history(tip)}
+        for table in (self._parents, self._joined, self._files, self.messages):
+            for commit in table.keys() - held:
+                del table[commit]
+
+    def _commit_resolution(self, worktree: str, conflict: OpenConflict, message: str) -> str:
+        key, top = self._branch_checked_out(worktree), Path(worktree).resolve()
         if self.branches[key] != conflict.into:
             raise GitError(
                 f"The merge of {conflict.commit} began at {conflict.into}, but the branch is at "
@@ -388,9 +458,6 @@ class FakeGit:
         self._files[made] = files
         self._parents[made], self._joined[made] = conflict.into, conflict.commit
         self.messages[made] = message
-        self.branches[key] = made
-        self.merging.discard(top)
-        self.merged.append((worktree, conflict.commit))
         return made
 
     def merge_made(self, directory: str, tip: str, into: str, commit: str) -> str | None:

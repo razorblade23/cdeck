@@ -903,8 +903,12 @@ export function failureDock(run: {
     stepKey: step.key,
     reason: cancelledNote(run) ?? failure,
     planLimitReset,
-    // A Retry of a Combine step merges anew, and each Attempt has the limits of the file.
-    names: step.type === 'combine' ? [] : limitNames(step.attempts.at(-1)?.agent),
+    // A Retry of a Combine step merges anew, and the limits it raises hold for each Attempt of it:
+    // a Combine step that no Agent has been at work for has none to raise.
+    names:
+      step.type === 'combine' && step.attempts.length === 0
+        ? []
+        : limitNames(step.attempts.at(-1)?.agent),
     fields: {
       minutes: asField(last.minutes),
       usd: asField(last.usd),
@@ -1274,15 +1278,23 @@ export type AcceptOffer = { stepKey: string; changes: RefChangeLine[] }
 /**
  * Accept is offered only for a Run whose Step failed solely because branches or tags changed (the
  * reason `refs_changed`): not for a change of nested Agent configuration, nor for any other
- * failure, nor for a Combine step, whose merges were put back. Null otherwise.
+ * failure. A Combine step's merges were put back as it failed, so Accept is offered for it only
+ * where the backend says it holds what its Agent resolved (`can_accept`). Null otherwise.
  */
 export function acceptOffer(run: {
   state: string
-  steps: { key: string; type?: string; state: string; failure_reason?: string | null; ref_changes?: RefChangeSource[] | null }[]
+  steps: {
+    key: string
+    type?: string
+    state: string
+    failure_reason?: string | null
+    ref_changes?: RefChangeSource[] | null
+    can_accept?: boolean
+  }[]
 }): AcceptOffer | null {
   if (run.state !== 'failed') return null
   const step = run.steps.find((s) => s.state === 'failed')
-  if (!step || step.type === 'combine') return null
+  if (!step || (step.type === 'combine' && !step.can_accept)) return null
   if (step.failure_reason !== 'refs_changed' || !step.ref_changes?.length) return null
   return {
     stepKey: step.key,

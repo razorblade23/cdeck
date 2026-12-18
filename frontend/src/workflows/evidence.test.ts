@@ -142,7 +142,7 @@ test('Failed shows the reason and the limits, and no CI checks or criteria', () 
   assert.ok(!kinds(run).some((k) => /ci|criteri/i.test(k)))
 })
 
-test('a Failed Combine step shows its reason and no limits, as it has none to raise', () => {
+test('a Failed Combine step whose Agent was at work shows its reason and the limits to raise', () => {
   const run: EvidenceRun = {
     ...base,
     state: 'failed',
@@ -158,6 +158,7 @@ test('a Failed Combine step shows its reason and no limits, as it has none to ra
   }
   assert.deepEqual(evidenceSections(run), [
     { kind: 'failure', reason: 'The Agent left conflict markers.' },
+    { kind: 'limits', text: 'minutes 30' },
   ])
 })
 

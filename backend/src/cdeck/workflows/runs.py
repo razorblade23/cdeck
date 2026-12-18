@@ -427,6 +427,16 @@ def can_steer(run: Run, step: Step, attempt: Attempt) -> bool:
     return steering_refusal(run, step, attempt) is None
 
 
+def can_accept(step: Step, last: Attempt | None) -> bool:
+    """Whether the Step, whose last Attempt this is, failed only because branches or tags changed,
+    so that the user may Accept them: of a Combine step, whose merges were put back then, only with
+    what the Attempt resolved kept to make them again (ADR-0038).
+    """
+    if step.state != "failed" or step.failure_reason != "refs_changed":
+        return False
+    return step.type != "combine" or combine_steps.has_kept(last)
+
+
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     """The Step of a Run that is Asking and the Attempt that asked, whose questions await the
     user's Answer, or None for a Run that is not Asking.
@@ -894,8 +904,8 @@ class Runs:
                 "run_not_retryable",
                 "A later Run of this Task exists, so only that one can be retried once Cancelled.",
             )
-        if step.type in ATTEMPT_STEP_TYPES:
-            agent = _agent_of_step(run, _definition(run, step.key))
+        if step.type in ATTEMPT_STEP_TYPES or _resolves(run, step):
+            agent = _agent_of_step(run, _attempt_definition(run, step))
             if (refused := files.refused_limit(agent, limits)) is not None:
                 raise InvalidInput("limit_not_taken", refused)
         returning = []
@@ -962,6 +972,10 @@ class Runs:
                 (last.number if last else 0) + 1,
                 {**base, **limits},
             )
+        elif _resolves(run, step):
+            # A Combine step an Agent resolves Conflicts for: carried out anew when the Run is next
+            # looked at, and the limits are those of each Attempt it then starts.
+            step.waiting_limits = {**base, **limits}
         elif step.type == "gate":
             self._wait_at_gate(db, run, step)
         elif step.type == "join":
@@ -1596,7 +1610,9 @@ class Runs:
         assert run.id is not None and step.id is not None
         agent = _agent_of_step(run, definition)
         changes_files = _changes_files(definition)
-        run.state, step.waiting_limits = "running", None
+        run.state = "running"
+        if merging is None:  # those of a Combine step are for each of its Attempts since a Retry
+            step.waiting_limits = None
         step.clear_waiting()
         # The Run's copy of the file passed this when it was read, but links change.
         grants = run.workflow.get("grants", {})
@@ -1964,7 +1980,8 @@ class Runs:
         found = None if result == "cancelled" else self._findings(db, run, step, attempt)
         note = found.note() if found else ""
         if found is not None:
-            step.ref_changes = list(found.refs) or None
+            if found.refs or not step.accepted:  # those Accepted earlier stay to look at
+                step.ref_changes = list(found.refs) or None
             note = combine_steps.note_moves(self, step, attempt, note)
         if result == "succeeded":
             output = facts.get("structured_output")
@@ -2204,8 +2221,11 @@ class Runs:
         """Count the Step that failed the Run as succeeded and carry the Run on past it, which the
         user may do only where it failed solely because branches or tags changed (ADR-0013). Where
         its output also asks by its `ask`, the Run is Asking instead (ADR-0021).
-        Nothing is restored. Like Retry it is an Approval: a Linked Task's Issue is read again and
-        must be as approved.
+        A Combine step's merges were put back as it failed, so Accept rebuilds the Resolution its
+        Agent made, and goes on to the merges that are left and then the Gate; it is refused, with
+        nothing changed, if the branch or its files changed since (ADR-0038).
+        Nothing else is restored. Like Retry it is an Approval: a Linked Task's Issue is read again
+        and must be as approved.
 
         Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
         """
@@ -2231,13 +2251,28 @@ class Runs:
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         self._check_task(db, task)
-        task_text.hold_text(run, text)
         last = last_attempt(db, step.id)
-        if last is not None:
-            last.state, last.reason = "succeeded", None
-        step.state, step.accepted, step.finished_at = "succeeded", True, utcnow()
+        if step.type == "combine":
+            assert last is not None and last.merging is not None
+            project = get_project(db, task.project_id)
+            if (refused := combine_steps.rebuild_refusal(self, task, project, last)) is not None:
+                raise RuleViolation(*refused)  # nothing is changed yet
+        task_text.hold_text(run, text)
+        if step.type == "combine":
+            # Not over with that: what its Agent resolved is put back onto the branch, whose merges
+            # went when it failed, before the merges that are left and the Gate. That is carried
+            # out when the Run is next looked at, as every merge is.
+            assert last is not None and last.merging is not None
+            at = last.merging["kept"]["at"]
+            step.combining = {**at, "worktree": task.worktree_path or at["worktree"]}
+            step.state, step.finished_at = "running", None
+            step.started_at = utcnow()  # a look begun before is stale now
+        else:
+            if last is not None:
+                last.state, last.reason = "succeeded", None
+            step.state, step.accepted, step.finished_at = "succeeded", True, utcnow()
+            self._note_head(db, run, step)  # the branch as it stands at Accept
         step.failure_reason = step.failure_message = None
-        self._note_head(db, run, step)  # the branch as it stands at Accept
         run.state, run.finished_at = "running", None
         try:
             db.flush()
@@ -2246,7 +2281,9 @@ class Runs:
             raise _already_has_a_run() from error
         self._forget_what_is_due()
         ask = _definition(run, step.key).get("ask")
-        if last is not None and (questions := questions_of(ask, step.output)) is not None:
+        if step.type == "combine":
+            pass
+        elif last is not None and (questions := questions_of(ask, step.output)) is not None:
             step.finished_at = None
             self._wait_while_asking(run, step, last, questions)
         else:
@@ -2262,8 +2299,7 @@ class Runs:
             step = db.exec(
                 select(Step).where(Step.run_id == run.id, Step.state == "failed")
             ).first()
-        # A Combine step's merges were put back as it failed, so there is nothing to carry on with.
-        if step is None or step.failure_reason != "refs_changed" or step.type == "combine":
+        if step is None or not can_accept(step, last_attempt(db, step.id)):
             raise RuleViolation(
                 "accept_not_offered",
                 "Accept is only for a Step that failed because branches or tags changed.",
@@ -2760,6 +2796,11 @@ def _named(run: Run) -> str:
 def _definition(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
+
+
+def _resolves(run: Run, step: Step) -> bool:
+    """Whether the Step is a Combine step whose Conflicts an Agent may resolve."""
+    return step.type == "combine" and "resolve" in _definition(run, step.key)
 
 
 def _attempt_definition(run: Run, step: Step) -> dict[str, Any]:

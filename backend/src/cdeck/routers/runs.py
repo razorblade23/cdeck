@@ -56,6 +56,7 @@ from cdeck.workflows.runs import (
     Runs,
     answer_effects,
     asking_attempt,
+    can_accept,
     can_steer,
     is_superseded,
     reached_file_changing_step,
@@ -268,6 +269,7 @@ class StepRead(BaseModel):
     # The branches and tags a file-changing step changed, which Accept shows; kept once accepted.
     ref_changes: list[RefChangeRead] | None
     accepted: bool
+    can_accept: bool = False  # whether Accept is offered, as the Step failed only for those
     # Of a Skipped step that says why, as a Merge step does (ADR-0042); the Run page shows it.
     skip_reason: str | None
     # Of a Merge step waiting for checks: since when, and whether any check has been seen.
@@ -531,10 +533,11 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
     for step in steps:
         attempts = db.exec(
             select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number))
-        )
+        ).all()
         reads.append(
             StepRead(
                 **step.model_dump(),
+                can_accept=can_accept(step, attempts[-1] if attempts else None),
                 attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],
                 resolutions=combine_steps.resolutions_at(runs, db, run, step),
             )

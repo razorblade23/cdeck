@@ -758,6 +758,8 @@ function AcceptOffer({
     <section aria-label="Accept">
       <p className="run-warning" role="status">
         These branches or tags changed while {offer.stepKey} ran. cdeck restores nothing.
+        {run.steps.find((s) => s.key === offer.stepKey)?.type === 'combine' &&
+          ' Accepting puts what the Agent resolved back onto the branch, then goes on to the merges that are left and the Gate.'}
       </p>
       <ul className="run-plain">
         {offer.changes.map((change) => (

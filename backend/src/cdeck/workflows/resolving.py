@@ -90,9 +90,11 @@ def prompt(
     parent_text: str,
     ours: list[Child],
     theirs: list[Child],
+    refusal: str | None = None,
 ) -> str:
     """What the Agent is told of one merge that met a Conflict. `ours` are the Child Tasks whose
-    work the Parent Task's branch holds already, `theirs` those the merge brings.
+    work the Parent Task's branch holds already, `theirs` those the merge brings. `refusal` is the
+    note the user turned the step's last Resolutions down with.
     """
     listed = "\n".join(f"- {path}" for path in paths)
     return f"""\
@@ -124,7 +126,7 @@ Give back:
 - `files`: for every file in conflict, its `path` as listed above and the `reason`: how you \
 resolved it, and why that way. The user reads these before they accept your work.
 - `reason`: why the conflict can't be resolved. Empty where it is resolved.
-
+{_refusal(refusal)}
 # The Parent Task
 
 {parent_text}
@@ -136,6 +138,20 @@ resolved it, and why that way. The user reads these before they accept your work
 # Being merged from `{child_branch}`
 
 {_children(theirs)}
+"""
+
+
+def _refusal(note: str | None) -> str:
+    if note is None:
+        return ""
+    return f"""
+# The user's note on the last try
+
+The conflicts of combining these branches were resolved before, and the user turned that down. It \
+was undone, and this is another try. Their note is about all of those conflicts, so a part of it \
+may be about another merge than this one:
+
+{note}
 """
 
 

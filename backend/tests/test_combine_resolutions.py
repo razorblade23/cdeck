@@ -484,7 +484,7 @@ def test_an_agent_that_moves_the_tasks_own_branch_fails_the_step_without_accept(
     assert accepted.json()["reason"] == "accept_not_offered"
 
 
-def test_another_branch_that_changed_fails_the_step_and_accept_is_not_offered(
+def test_another_branch_that_changed_fails_the_step_and_accept_is_offered(
     client: TestClient, git: FakeGit, parent: Parent, tmp_path: Path
 ) -> None:
     carry_on = tmp_path / "carry-on"
@@ -495,10 +495,12 @@ def test_another_branch_that_changed_fails_the_step_and_accept_is_not_offered(
     git.make_tag(tmp_path, "v1")
     carry_on.touch()
 
-    assert parent.failed()["failure_reason"] == "refs_changed"
-    approved = client.get(f"/api/runs/{parent.id}/text").json()
-    accepted = client.post(f"/api/runs/{parent.id}/accept", json={"approved": approved})
-    assert accepted.json()["reason"] == "accept_not_offered"
+    combine = parent.failed()
+
+    assert (combine["failure_reason"], combine["can_accept"]) == ("refs_changed", True)
+    assert (
+        combine["ref_changes"][0]["ref"] == "refs/tags/v1"
+    )  # Accept itself: test_combine_retry_accept
 
 
 def at_the_gate(parent: Parent, *agents: dict) -> dict:

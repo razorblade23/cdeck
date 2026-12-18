@@ -762,3 +762,144 @@ def test_a_sparse_checkout_stays_sparse_and_loses_nothing(real: World) -> None:
     real.adapter.put_back(str(target), conflict.into)
     assert real.adapter.unfinished_work(str(target)) is None
     assert not (target / "outside").exists()
+
+
+# A Resolution that is kept in a file, for a branch that is put back.
+
+
+def collect_garbage(world: World) -> None:
+    """Have git drop all that no ref holds."""
+    if isinstance(world.repositories, FakeGit):
+        world.repositories.collect_garbage()
+        return
+    for path in world.repositories.worktrees_of(world.repository):
+        git(path, "update-ref", "-d", "ORIG_HEAD")
+    git(world.repository, "reflog", "expire", "--expire=now", "--all")
+    git(world.repository, "gc", "--quiet", "--prune=now")
+
+
+def test_a_kept_resolution_is_made_again_after_git_dropped_it(world: World, tmp_path: Path) -> None:
+    git_, file = world.adapter, str(tmp_path / "kept")
+    target, theirs = conflicting_branches(world)
+    into = world.repositories.head_of(target)
+    others = {k: v for k, v in git_.refs(str(target)).items() if k != "refs/heads/target"}
+    conflict = left_open(world, target, theirs)
+    (target / "shared.txt").write_text("resolved\n")
+    (target / "new.txt").write_text("new\n")
+
+    made = git_.keep_resolution(str(target), conflict, "Combine it", into, file)
+
+    assert world.repositories.head_of(target) == into  # nothing has moved
+    assert git_.unfinished_work(str(target)) is not None
+    git_.put_back(str(target), into, "target")
+    collect_garbage(world)
+    assert not git_.has_commit(str(target), made)
+    for _ in range(2):  # as after a call that was stopped
+        git_.restore_resolution(str(target), made, file)
+        assert world.repositories.head_of(target) == made
+        assert git_.unfinished_work(str(target)) is None
+        assert (target / "shared.txt").read_text() == "resolved\n"
+        assert (target / "new.txt").read_text() == "new\n"
+    assert git_.merge_made(str(target), made, into, theirs) == made
+    assert others == {k: v for k, v in git_.refs(str(target)).items() if k != "refs/heads/target"}
+
+
+def test_a_kept_resolution_goes_onto_no_branch_it_does_not_build_on(
+    world: World, tmp_path: Path
+) -> None:
+    git_, file = world.adapter, str(tmp_path / "kept")
+    target, theirs = conflicting_branches(world)
+    into = world.repositories.head_of(target)
+    made = git_.keep_resolution(
+        str(target), left_open(world, target, theirs), "Combine it", into, file
+    )
+    git_.put_back(str(target), into)
+    commit_on_top(world, target)
+    tip = world.repositories.head_of(target)
+
+    with pytest.raises(GitError):
+        git_.restore_resolution(str(target), made, file)
+    with pytest.raises(GitError):
+        git_.restore_resolution(str(target), made, str(tmp_path / "missing"))
+
+    assert world.repositories.head_of(target) == tip
+    assert git_.unfinished_work(str(target)) is None
+
+
+def test_every_resolution_since_the_start_is_kept_with_every_kind_of_file(
+    real: World, tmp_path: Path
+) -> None:
+    git_, file = real.adapter, str(tmp_path / "kept")
+    target, first = worktree_on(real, "target"), worktree_on(real, "first")
+    start = commit_all(
+        target, **{"shared.txt": "ours\n", "gone.txt": "x\n", "crlf.txt": "a\r\n", "b.bin": b"\0\1"}
+    )
+    one = commit_all(first, **{"shared.txt": "theirs\n", "from_first.txt": "first\n"})
+    second = worktree_on(real, "second")
+    two = commit_all(second, **{"shared.txt": "second\n"})
+    conflict = left_open(real, target, one)
+    (target / "shared.txt").write_text("both\n")
+    (target / "gone.txt").unlink()
+    (target / "b.bin").write_bytes(bytes(range(256)))
+    (target / "run.sh").write_text("#!/bin/sh\n")
+    (target / "run.sh").chmod(0o755)
+    (target / "link").symlink_to("shared.txt")
+    earlier = git_.finish_conflict(str(target), conflict, "The first\n\nWith a body")
+    conflict = left_open(real, target, two)
+    (target / "shared.txt").write_text("all three\r\n")
+    made = git_.keep_resolution(str(target), conflict, "The second", start, file)
+    git_.put_back(str(target), start, "target")
+    # Not even the branches that were merged are needed.
+    for path in (first, second):
+        git_.remove_worktree(str(real.repository), str(path), discard=True)
+    git(real.repository, "branch", "-D", "first", "second")
+    collect_garbage(real)
+    assert not git_.has_commit(str(target), one)
+
+    git_.restore_resolution(str(target), made, file)
+
+    assert git(target, "rev-parse", "HEAD", "HEAD^1", "HEAD^2").split() == [made, earlier, two]
+    assert git(target, "rev-parse", "HEAD^1^1", "HEAD^1^2").split() == [start, one]
+    assert git(target, "log", "-1", "--format=%B", earlier).strip() == "The first\n\nWith a body"
+    assert (target / "shared.txt").read_bytes() == b"all three\r\n"
+    assert (target / "b.bin").read_bytes() == bytes(range(256))
+    assert not (target / "gone.txt").exists()
+    assert (target / "run.sh").stat().st_mode & 0o111
+    assert (target / "link").is_symlink()
+    assert git(target, "status", "--porcelain") == ""
+
+
+def test_a_kept_resolution_that_is_damaged_changes_nothing(real: World, tmp_path: Path) -> None:
+    git_, file = real.adapter, tmp_path / "kept"
+    target, theirs = conflicting_branches(real)
+    into = real.repositories.head_of(target)
+    conflict = left_open(real, target, theirs)
+    (target / "shared.txt").write_text("resolved\n")
+    made = git_.keep_resolution(str(target), conflict, "Combine it", into, str(file))
+    git_.put_back(str(target), into)
+    file.write_bytes(file.read_bytes()[:-30])
+
+    with pytest.raises(GitError):
+        git_.restore_resolution(str(target), made, str(file))
+
+    assert real.repositories.head_of(target) == into
+    assert git_.unfinished_work(str(target)) is None
+
+
+def test_a_restore_that_was_stopped_half_way_is_made_again(real: World, tmp_path: Path) -> None:
+    git_, file = real.adapter, str(tmp_path / "kept")
+    target, theirs = conflicting_branches(real)
+    into = real.repositories.head_of(target)
+    conflict = left_open(real, target, theirs)
+    (target / "shared.txt").write_text("resolved\n")
+    (target / "new.txt").write_text("new\n")
+    made = git_.keep_resolution(str(target), conflict, "Combine it", into, file)
+    git_.put_back(str(target), into)
+    (target / "new.txt").write_text("ne")  # files written, and the branch not moved yet
+    (target / "shared.txt").write_text("resolved\n")
+
+    git_.restore_resolution(str(target), made, file)
+
+    assert (target / "new.txt").read_text() == "new\n"
+    assert real.repositories.head_of(target) == made
+    assert git_.unfinished_work(str(target)) is None
