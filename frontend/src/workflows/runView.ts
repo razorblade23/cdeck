@@ -1293,13 +1293,13 @@ export type RefChangeLine = {
 }
 
 /** What Accept shows: the Step it carries the Run past and each ref that changed. */
-export type AcceptOffer = { stepKey: string; changes: RefChangeLine[] }
+export type AcceptOffer = { stepKey: string; changes: RefChangeLine[]; note: string | null }
 
 /**
  * Accept is offered only for a Run whose Step failed solely because branches or tags changed (the
  * reason `refs_changed`): not for a change of nested Agent configuration, nor for any other
- * failure. A Combine step's merges were put back as it failed, so Accept is offered for it only
- * where the backend says it holds what its Agent resolved (`can_accept`). Null otherwise.
+ * failure. Whether it is, is the backend's to say (`can_accept`), as a Combine step's merges were
+ * put back as it failed; `accept_note` is what it adds about Accepting. Null otherwise.
  */
 export function acceptOffer(run: {
   state: string
@@ -1310,14 +1310,16 @@ export function acceptOffer(run: {
     failure_reason?: string | null
     ref_changes?: RefChangeSource[] | null
     can_accept?: boolean
+    accept_note?: string | null
   }[]
 }): AcceptOffer | null {
   if (run.state !== 'failed') return null
   const step = run.steps.find((s) => s.state === 'failed')
-  if (!step || (step.type === 'combine' && !step.can_accept)) return null
+  if (!step || !step.can_accept) return null
   if (step.failure_reason !== 'refs_changed' || !step.ref_changes?.length) return null
   return {
     stepKey: step.key,
+    note: step.accept_note ?? null,
     changes: step.ref_changes.map((change) => ({
       ref: change.ref,
       kind: change.old === null ? 'created' : change.new === null ? 'deleted' : 'moved',

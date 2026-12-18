@@ -620,15 +620,8 @@ def test_what_you_commit_while_the_step_waits_its_turn_is_not_lost(
     mine = parent.head
     client.app.state.runs._agent_step_limit = 1
 
-    failed = step_of(settle(client, parent.id, "failed"), "combine")
+    settle(client, parent.id, "at_gate")  # goes on above the commit, which is not merged again
 
-    assert failed["failure_reason"] == "branch_moved"
-    assert parent.start in failed["failure_message"]
-    assert parent.head == mine
-
-    # A Retry goes on from there: the two children the branch holds are not merged again.
-    assert retry_run(client, parent.id).status_code == 200
-    settle(client, parent.id, "at_gate")
     assert parent.git.commit_contains(str(parent.tmp_path), parent.head, mine)
 
 

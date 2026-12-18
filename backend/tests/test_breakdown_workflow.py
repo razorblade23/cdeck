@@ -460,6 +460,7 @@ def test_a_conflict_is_resolved_shown_at_a_gate_and_pointed_out_to_the_review(
         "outcome": "resolved",
         "files": [{"path": "shared.txt", "reason": "kept both"}],
         "reason": "",
+        "questions": "",
     }
     stand_in_claude.script(
         claude,

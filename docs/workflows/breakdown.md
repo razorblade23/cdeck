@@ -137,7 +137,11 @@ steps:
                   fix, reject or defer. `brief` covers only what is marked fix.
                   {{ spec.spec }}
                   {{ wait.summaries }}
-                  Look closely at the files an Agent resolved Conflicts in:
+                  ## Conflicts an Agent resolved
+                  Each line below is a Child Task whose branch conflicted as it was merged, with the
+                  files an Agent resolved or changed for it. With no line, there was no Conflict.
+                  Look closely at those files: the work of every Child Task that changed them must
+                  still be there, and work together.
                   {{ combine.resolved }}
                 output: &review-output { ... verdict: [clean, fix, needs_info, escalate], required: [verdict, brief, judgement, standards, spec, questions, track, reason] ... }
                 ask: { when: { verdict: [needs_info] }, questions: questions }

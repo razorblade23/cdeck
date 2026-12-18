@@ -355,10 +355,13 @@ def _begin(
             # An Agent that asked left the branch as just before its merge, whatever the user did
             # to it since is theirs, and the step goes on from there.
             asked = at.get("asked") and _not_checked_out(runs, at) is None
-            if at["left_at"] != target and not asked:
+            added = not asked and at["left_at"] != target and _only_added_to(runs, at)
+            if at["left_at"] != target and not asked and not added:
                 _check_worktree_is_clean(runs, task)
                 raise _BadCombine("branch_moved", changed)
-            if asked or at.get("floor"):
+            # A commit of the user's on top of the merges: the step goes on above it, and nothing
+            # is put back past it for the rest of the step (`floor`, set below).
+            if asked or added or at.get("floor"):
                 began_at = at["start"]
         if began_at is None:
             step.combining = None
@@ -399,6 +402,23 @@ def _begin(
         resolved=kept,
         seen=seen,
     )
+
+
+def _only_added_to(runs: "Runs", at: dict[str, Any]) -> bool:
+    """Whether the branch of a step with no Attempt at work holds all that cdeck left on it, with
+    commits of the user's on top, and is checked out in its Worktree: a branch moved any other way
+    is not the user committing, and fails the step.
+    """
+    try:
+        tip = _tip_of_branch(runs, at)
+        return (
+            tip is not None
+            and at["left_at"] is not None
+            and _not_checked_out(runs, at) is None
+            and runs._git.commit_contains(at["worktree"], tip, at["left_at"])
+        )
+    except GitError:
+        return False
 
 
 def _tip_of(runs: "Runs", directory: str, branch: str) -> str | None:
@@ -794,6 +814,40 @@ def _keep_questions(
     return {**merging, "kept": {"at": after, "questions": questions, "note": note}}
 
 
+def accept_note(step: Step, last: Attempt | None) -> str | None:
+    """What Accepting the failed Combine step does, for the Run page to show with the offer; None
+    for any other Step or where Accept is not offered.
+    """
+    if step.type != "combine" or step.state != "failed" or not has_kept(last):
+        return None
+    return (
+        "Accepting puts what the Agent resolved back onto the branch, then goes on to the merges "
+        "that are left and the Gate."
+    )
+
+
+def check_accept(runs: "Runs", db: Session, task: Task, last: Attempt | None) -> None:
+    """Refuse an Accept of the failed Combine step whose last Attempt this is, if what the Attempt
+    resolved can't be put back onto the branch. Nothing is changed.
+    """
+    assert last is not None and last.merging is not None
+    project = get_project(db, task.project_id)
+    if (refused := rebuild_refusal(runs, task, project, last)) is not None:
+        raise RuleViolation(*refused)
+
+
+def begin_accept(step: Step, task: Task, last: Attempt | None) -> None:
+    """Not over with an Accept: what the step's Agent resolved is put back onto the branch, whose
+    merges went when it failed, before the merges that are left and the Gate. That is carried out
+    when the Run is next looked at, as every merge is.
+    """
+    assert last is not None and last.merging is not None
+    at = last.merging["kept"]["at"]
+    step.combining = {**at, "worktree": task.worktree_path or at["worktree"]}
+    step.state, step.finished_at = "running", None
+    step.started_at = utcnow()  # a look begun before is stale now
+
+
 def rebuild_refusal(
     runs: "Runs", task: Task, project: Project, attempt: Attempt
 ) -> tuple[str, str] | None:
@@ -1026,7 +1080,7 @@ def _finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task) -> None
     shown = [resolution["merge_commit"] for resolution in at["resolved"]]
     step.combining = {**at, "seen": [*at["seen"], *shown]}  # from the moment the Gate is there
     steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
-    key = f"{resolving.GATE_PREFIX}{step.key}"
+    key = resolving.gate_key(step.key)
     # A Retry after a `no` may bring another, and the one answered stays.
     before = sum((s.definition or {}).get("combine") == step.key for s in steps)
     if before:
@@ -1140,7 +1194,7 @@ def _tip_to_keep(runs: "Runs", db: Session, task: Task, at: dict[str, Any]) -> s
 
 def shows_resolutions(step: Step) -> bool:
     """Whether the Step is the Gate of a Combine step and holds what an Agent resolved."""
-    return step.key.startswith(resolving.GATE_PREFIX) and "resolutions" in (step.definition or {})
+    return resolving.is_gate_key(step.key) and "resolutions" in (step.definition or {})
 
 
 def resolutions_at(runs: "Runs", db: Session, run: Run, step: Step) -> dict[str, Any] | None:

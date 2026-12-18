@@ -782,6 +782,7 @@ const refsFailedRun = () => {
   const run = failedRun()
   const step = run.steps[1] as { [key: string]: unknown }
   step.failure_reason = 'refs_changed'
+  step.can_accept = true
   step.ref_changes = [
     { ref: 'refs/heads/main', old: 'aaaaaaaa11112222', new: 'bbbbbbbb33334444' },
     { ref: 'refs/tags/v2', old: null, new: 'cccccccc55556666' },
@@ -1223,8 +1224,11 @@ test('a Combine step that failed offers Accept only where it kept what its Agent
   const run = refsFailedRun()
   const step = run.steps[1] as { [key: string]: unknown }
   step.type = 'combine'
+  step.can_accept = false
   assert.equal(acceptOffer(run), null)
   step.can_accept = true
+  step.accept_note = 'Accepting puts it back.'
+  assert.equal(acceptOffer(run)?.note, 'Accepting puts it back.')
   assert.deepEqual(acceptOffer(run)?.changes.length, 3)
 })
 

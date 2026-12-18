@@ -3757,6 +3757,8 @@ export interface components {
              * @default false
              */
             can_accept: boolean;
+            /** Accept Note */
+            accept_note?: string | null;
             /** Skip Reason */
             skip_reason: string | null;
             /** Checks Wait Started At */

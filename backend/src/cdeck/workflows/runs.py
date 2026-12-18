@@ -340,7 +340,7 @@ TRACK_GO, TRACK_NO = "go", "no"
 
 def _is_cdecks_gate(key: str) -> bool:
     """Whether cdeck wrote the Gate with this key itself."""
-    return key == TRACK_GATE_KEY or key.startswith(resolving.GATE_PREFIX)
+    return key == TRACK_GATE_KEY or resolving.is_gate_key(key)
 
 
 def values_of(
@@ -1055,7 +1055,7 @@ class Runs:
         self._forget_what_is_due()
         if step.key == TRACK_GATE_KEY:
             track_changes.settle_track_gate(self, db, run, step)
-        elif step.key.startswith(resolving.GATE_PREFIX):
+        elif resolving.is_gate_key(step.key):
             combine_steps.settle_gate(self, db, run, step, definition["combine"])
         else:
             self._begin_next(db, run, get_task(db, run.task_id))
@@ -2280,20 +2280,10 @@ class Runs:
         self._check_task(db, task)
         last = last_attempt(db, step.id)
         if step.type == "combine":
-            assert last is not None and last.merging is not None
-            project = get_project(db, task.project_id)
-            if (refused := combine_steps.rebuild_refusal(self, task, project, last)) is not None:
-                raise RuleViolation(*refused)  # nothing is changed yet
+            combine_steps.check_accept(self, db, task, last)  # nothing is changed yet
         task_text.hold_text(run, text)
         if step.type == "combine":
-            # Not over with that: what its Agent resolved is put back onto the branch, whose merges
-            # went when it failed, before the merges that are left and the Gate. That is carried
-            # out when the Run is next looked at, as every merge is.
-            assert last is not None and last.merging is not None
-            at = last.merging["kept"]["at"]
-            step.combining = {**at, "worktree": task.worktree_path or at["worktree"]}
-            step.state, step.finished_at = "running", None
-            step.started_at = utcnow()  # a look begun before is stale now
+            combine_steps.begin_accept(step, task, last)
         else:
             if last is not None:
                 last.state, last.reason = "succeeded", None
@@ -2308,13 +2298,12 @@ class Runs:
             raise _already_has_a_run() from error
         self._forget_what_is_due()
         ask = _definition(run, step.key).get("ask")
-        if step.type == "combine":
-            pass
-        elif last is not None and (questions := questions_of(ask, step.output)) is not None:
-            step.finished_at = None
-            self._wait_while_asking(run, step, last, questions)
-        else:
-            self._after_output(db, run, step)
+        if step.type != "combine":  # a Combine step is carried out when the Run is next looked at
+            if last is not None and (questions := questions_of(ask, step.output)) is not None:
+                step.finished_at = None
+                self._wait_while_asking(run, step, last, questions)
+            else:
+                self._after_output(db, run, step)
         db.commit()
         self._do_what_is_due()
         self._changed()
@@ -2726,7 +2715,7 @@ def answer_effects(
     names = files.answer_names(definition)
     says = files.answer_does(definition)
     effects: dict[str, str | None] = {name: says.get(name) for name in names}
-    if gate_key.startswith(resolving.GATE_PREFIX):
+    if resolving.is_gate_key(gate_key):
         said = resolving.answer_effects(definition)
         return [(name, said[name]) for name in names]
     if gate_key == TRACK_GATE_KEY:

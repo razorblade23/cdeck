@@ -17,6 +17,17 @@ GATE_PREFIX = "cdeck:combine:"
 # The Answers of that Gate: `go` keeps the step's Resolutions, `no` puts the branch back.
 GO, NO = "go", "no"
 
+
+def is_gate_key(key: str) -> bool:
+    """Whether a Step with this key is the Gate cdeck wrote for a Combine step."""
+    return key.startswith(GATE_PREFIX)
+
+
+def gate_key(combine_key: str) -> str:
+    """The key of the Gate cdeck writes after the Combine step with this key."""
+    return f"{GATE_PREFIX}{combine_key}"
+
+
 # The most characters kept of the difference of one file, which are stored with the Run.
 MAX_DIFFERENCE_CHARACTERS = 20_000
 
@@ -310,8 +321,9 @@ def answer_effects(gate: dict[str, Any]) -> dict[str, str]:
     return {
         GO: (
             f"Keeps the merges on {branch}, the Agent's included, with any commit you have added "
-            "since, and the Run carries on. It is refused while a Session is open on the Task, or "
-            "if the Worktree has uncommitted or untracked files."
+            "since, and the Run carries on. It is refused while a Session is open on the Task, if "
+            "the Worktree has uncommitted or untracked files, or if the branch no longer holds the "
+            "commit of a combined Child Task."
         ),
         NO: (
             f"Puts {branch} back at {start}, where it was before the step, which drops every merge "

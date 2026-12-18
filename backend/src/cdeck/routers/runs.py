@@ -270,6 +270,7 @@ class StepRead(BaseModel):
     ref_changes: list[RefChangeRead] | None
     accepted: bool
     can_accept: bool = False  # whether Accept is offered, as the Step failed only for those
+    accept_note: str | None = None  # what Accepting does beyond that, where the Step is special
     # Of a Skipped step that says why, as a Merge step does (ADR-0042); the Run page shows it.
     skip_reason: str | None
     # Of a Merge step waiting for checks: since when, and whether any check has been seen.
@@ -541,6 +542,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             StepRead(
                 **step.model_dump(),
                 can_accept=can_accept(step, attempts[-1] if attempts else None),
+                accept_note=combine_steps.accept_note(step, attempts[-1] if attempts else None),
                 attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],
                 resolutions=combine_steps.resolutions_at(runs, db, run, step),
             )

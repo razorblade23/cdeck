@@ -364,7 +364,7 @@ What happens in a Run:
   A Conflict makes the step wait its turn as an Agent step that changes files does: for the Agent step limit, the ceiling, older Queued Runs and the Plan limits.
   While it waits the Worktree is clean, though the branch holds the merges made so far.
   The merge is made again, and left open, only as the Attempt is about to start.
-  If you change the branch while the step waits, cdeck merges onto what you left where it had merged nothing yet, and otherwise fails the step and leaves the branch to you: with `worktree_dirty` where you left uncommitted or untracked files, else with `branch_moved`.
+  If you commit on the branch while the step waits, cdeck merges onto what you left, and puts nothing back past your commit for the rest of the step, even if it merged more on top. If you leave uncommitted or untracked files, or move the branch any other way (reset it, check out another one), cdeck fails the step and leaves the branch to you: with `worktree_dirty` for files, else with `branch_moved`.
 - **The Attempt** is one of an [Agent step that changes files](#agent-steps), with the block's settings: the same sandbox, record, cost, Steering, Activity line, Resume and checks afterwards, and it counts under the Agent step limit while it runs.
   Each merge that conflicts has an Attempt of its own, with its own limits, and the Run page says which merge it is for.
   Every later Attempt of the step is told of the earlier Steering messages and of the questions and Answers, each marked with the merge it was about.

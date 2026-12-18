@@ -236,11 +236,10 @@ def test_a_commit_of_the_users_after_cdeck_went_down_is_told_from_its_merge(
     mine = parent.head
 
     with restarted(tmp_path, database_file, github, parent.git, push_sender) as again:
-        failed = step_of(settle(again, parent.id, "failed"), "combine")
+        at_gate = settle(again, parent.id, "at_gate")
 
-    assert failed["failure_reason"] == "branch_moved"
-    assert parent.start in failed["failure_message"]
-    assert parent.head == mine  # nothing was put back past it
+    assert at_gate["gate"]["step_key"] == GATE
+    assert parent.git.commit_contains(str(parent.path), parent.head, mine)  # carried on above it
 
 
 def test_a_restart_with_a_merge_left_open_ends_that_merge(
@@ -384,16 +383,13 @@ def test_a_resolution_no_gate_has_shown_gets_one_though_a_retry_finds_everything
     mine = parent.head
     runs._agent_step_limit = 1
 
-    failed = step_of(settle(client, parent.id, "failed"), "combine")
-    assert failed["failure_reason"] == "branch_moved" and parent.head == mine
-    assert "shows it At a Gate" in failed["failure_message"]
+    at_gate = settle(client, parent.id, "at_gate")  # the step carries on above the commit
+    assert at_gate["gate"]["step_key"] == GATE
+    assert parent.git.commit_contains(str(parent.path), parent.head, mine)
 
-    parent.git.conflicts.pop(parent.tips[1])  # nothing left to resolve
-    assert retry_run(client, parent.id).status_code == 200
-    at_gate = settle(client, parent.id, "at_gate")
-
-    assert at_gate["gate"]["step_key"] == f"{GATE}"
-    assert "a.txt" in at_gate["gate"]["message"]
+    assert answer(client, parent.id, "no").status_code == 200  # puts nothing back past it
+    assert parent.git.commit_contains(str(parent.path), parent.head, mine)
+    assert parent.start in step_of(parent.run, "combine")["failure_message"]
 
 
 # --- the Worktree removed ----------------------------------------------------------------------

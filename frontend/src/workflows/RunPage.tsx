@@ -38,7 +38,8 @@ import { ApprovedText } from './DispatchSheet'
 import { atCancelledJoin, childrenToSend, isIssueChanged, parentRetryView } from './parentRetry'
 import { conflictRows, diffRows, evidenceSections, type EvidenceSection } from './evidence'
 import { runTrackParts, trackHandover } from './trackRun'
-import { gateSheet, resolutionsAfterGate, type DifferenceView, type ResolutionsView } from './gateSheet'
+import { gateSheet, resolutionsAfterGate } from './gateSheet'
+import { Resolutions } from './Resolutions'
 import { useNow } from '../useNow'
 import { onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
@@ -759,8 +760,7 @@ function AcceptOffer({
     <section aria-label="Accept">
       <p className="run-warning" role="status">
         These branches or tags changed while {offer.stepKey} ran. cdeck restores nothing.
-        {run.steps.find((s) => s.key === offer.stepKey)?.type === 'combine' &&
-          ' Accepting puts what the Agent resolved back onto the branch, then goes on to the merges that are left and the Gate.'}
+        {offer.note && ` ${offer.note}`}
       </p>
       <ul className="run-plain">
         {offer.changes.map((change) => (
@@ -1042,97 +1042,6 @@ function AskingDockBody({
       <p className="muted">Your choice is final.</p>
       {refusal}
     </footer>
-  )
-}
-
-/** The Conflicts an Agent resolved, each with its files; the differences are folded until opened. */
-function Resolutions({ view }: { view: ResolutionsView }) {
-  return (
-    <div className="run-resolutions">
-      {view.moved && (
-        <p className="run-warning" role="status">
-          {view.moved}
-        </p>
-      )}
-      {view.resolutions.map((resolution) => (
-        <section key={resolution.key} aria-label={`Conflict resolved in ${resolution.heading}`}>
-          <dl className="run-conflict-sides" aria-label="Branches">
-            {resolution.sides.map((side) => (
-              <div key={side.label}>
-                <dt>{side.label}</dt>
-                <dd>
-                  <code>{side.branch}</code>
-                  {side.children.length > 0 && (
-                    <ul aria-label={`Child Tasks of ${side.branch}`}>
-                      {side.children.map((child) => (
-                        <li key={child}>{child}</li>
-                      ))}
-                    </ul>
-                  )}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <p className="muted">{resolution.heading}</p>
-          <ul className="run-resolved-files" aria-label="Files in Conflict">
-            {resolution.files.map((file) => (
-              <li key={file.path}>
-                <code>{file.path}</code>
-                <p className="run-gate-message">{file.reason}</p>
-                {file.differences.map((difference, index) => (
-                  <Difference key={index} view={difference} />
-                ))}
-              </li>
-            ))}
-          </ul>
-          {resolution.otherFiles.length > 0 && (
-            <>
-              <p className="run-other-files">Other files the Agent changed</p>
-              <ul className="run-resolved-files" aria-label="Other files the Agent changed">
-                {resolution.otherFiles.map((file) => (
-                  <li key={file.path}>
-                    <code>{file.path}</code>
-                    <Difference view={file.difference} />
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
-      ))}
-    </div>
-  )
-}
-
-/** One difference. Its lines, which may be many, are drawn only once it is opened. */
-function Difference({ view }: { view: DifferenceView }) {
-  const [open, setOpen] = useState(false)
-  if (view.lines.length === 0) {
-    return (
-      <p className="muted">
-        {view.heading}: {view.note ?? 'it differs.'}
-      </p>
-    )
-  }
-  return (
-    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{view.heading}</summary>
-      {view.note && <p className="muted">{view.note}</p>}
-      {open && (
-        <pre className="run-diff" tabIndex={0} aria-label={view.heading}>
-          {view.lines.map((line, index) => (
-            <span key={index} data-kind={line.kind}>
-              {line.text + '\n'}
-            </span>
-          ))}
-        </pre>
-      )}
-      {view.cut && (
-        <p className="run-warning" role="note">
-          {view.cut}
-        </p>
-      )}
-    </details>
   )
 }
 
