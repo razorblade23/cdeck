@@ -803,6 +803,9 @@ class Runs:
             run.state == "cancelled"
             and (
                 step.type == "join"  # whose Child Runs may be gone with their Tasks
+                # The Gate cdeck added for a Track change: `go` picks the Project's Workflow anew,
+                # so a Retry could show an Approval for another Workflow than it begins.
+                or step.key == TRACK_GATE_KEY
                 or run.parent_run_id is not None
                 or db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first() is not None
             )
@@ -869,7 +872,7 @@ class Runs:
         except IntegrityError as error:  # an unfinished Run another request began meanwhile
             db.rollback()
             raise _already_has_a_run() from error
-        definition = step_definition(run, step)
+        definition = _definition(run, step.key)
         self._forget_what_is_due()
         if step.type in ATTEMPT_STEP_TYPES:
             self._launch(

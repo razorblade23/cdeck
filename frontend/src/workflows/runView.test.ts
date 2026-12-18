@@ -480,6 +480,10 @@ test('a Cancelled Parent Run and a Cancelled Child Run have no dock; a Failed on
   assert.equal(failureDock(merge), null) // recorded without a commit
   merge.steps[1] = { ...base, type: 'merge', output: { pull_request: 'u' } } as never
   assert.equal(failureDock(merge)?.outcome, 'Cancelled')
+  // Cancelled at the Gate cdeck adds for a Track change: Dispatch again.
+  const track = cancelledRun()
+  track.steps[1] = { ...track.steps[1], type: 'gate', key: 'cdeck:track', attempts: [] }
+  assert.equal(failureDock(track), null)
   // Cancelled At a Join whose Child Runs are gone with their Tasks.
   const join = cancelledRun()
   join.steps[1] = { ...join.steps[1], type: 'join', attempts: [] }

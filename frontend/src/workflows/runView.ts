@@ -832,7 +832,9 @@ export function failureDock(run: {
   if (run.state === 'cancelled' && step.type === 'merge' && step.output && 'merge_commit' in (step.output as object)) {
     return null
   }
-  // As the backend: not yet retried when Cancelled as a Child Run or with Child Runs begun.
+  // As the backend: not yet retried when Cancelled at the Track Gate, as a Child Run or with Child
+  // Runs begun.
+  if (run.state === 'cancelled' && step.key === 'cdeck:track') return null
   if (
     run.state === 'cancelled' &&
     (step.type === 'join' ||
