@@ -1,4 +1,4 @@
-"""A merge cdeck made itself with git (ADR-0050), as the record a finish needs: what a merged
+"""A Local merge (ADR-0050), as the record a finish needs: what a merged
 Pull request is to `merged_pull_requests`, for a Project with no GitHub repo.
 """
 
@@ -21,5 +21,5 @@ class LocalMerge:
     into_default: bool = True
 
 
-# What a finish is handed: a merged Pull request GitHub reported, or a merge cdeck made.
+# What a finish is handed: a merged Pull request GitHub reported, or a Local merge.
 Merge = MergedPullRequest | LocalMerge

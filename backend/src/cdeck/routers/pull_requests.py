@@ -83,25 +83,27 @@ class MergeAssessmentRead(BaseModel):
 class MergeRequest(BaseModel):
     title: str = ""
     body: str = ""
-    method: str | None = None  # none for a merge made with git
+    method: str | None = None  # none for a Local merge
     expected_head: str
 
 
 class MergeRead(BaseModel):
-    url: str | None  # of the Pull request; None for a merge made with git
+    url: str | None  # of the Pull request; None for a Local merge
     head: str
     method: str
     merge_commit: str | None
     finished: bool  # the Task is in Done
     note: str | None  # in words, when it is not
-    target_branch: str | None = None  # the branch a merge made with git went into
+    target_branch: str | None = None  # the branch a Local merge went into
     pushed: bool = False  # to `origin`
 
 
 @router.get("/tasks/{task_id}/merge", response_model=MergeAssessmentRead)
-def assess_merge(task_id: int, session: SessionDep, git: GitDep, github: GitHubDep):
+def assess_merge(
+    task_id: int, session: SessionDep, git: GitDep, github: GitHubDep, host: SessionHostDep
+):
     """Look at the Task's branch for the Merge dialog. Writes nothing."""
-    found = merging.assess(session, git, github, task_id)
+    found = merging.assess(session, git, github, task_id, host=host)
     refusal = merging.press_refusal(found)
     return MergeAssessmentRead(
         available=found.available,

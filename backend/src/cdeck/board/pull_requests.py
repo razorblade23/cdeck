@@ -13,7 +13,7 @@ from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
-from cdeck.git import Git, GitError, deleted_by_hand
+from cdeck.git import Git, GitError, MergeTarget, deleted_by_hand
 from cdeck.github import GitHub, GitHubError
 from cdeck.workflows import occupancy
 from cdeck.workflows.combining import completed_combine, entries, entry_text
@@ -177,6 +177,25 @@ def reason_and_warning(git: Git, standing: Standing) -> tuple[str | None, str | 
     return None, None
 
 
+def local_merge_reason(
+    git: Git, standing: Standing
+) -> tuple[str | None, str | None, MergeTarget | None]:
+    """For a Standing with no GitHub repo (ADR-0050): why its branch may not have a Local merge
+    now, in words, if so; what is in the Worktree that the merge will not hold; and the target the
+    merge goes into, where it may be had. The Pull request section and the Merge dialog both ask
+    this, so that they say the same. Asks git.
+    """
+    reason, warning = reason_and_warning(git, standing)
+    if reason is not None:
+        return reason, None, None
+    assert standing.worktree is not None and standing.branch is not None
+    try:
+        target = git.merge_target(standing.worktree, standing.branch)
+    except GitError as error:
+        return str(error), None, None
+    return None, warning, target
+
+
 @dataclass(frozen=True)
 class _Assessment:
     state: PullRequestState
@@ -195,15 +214,10 @@ def _assess(db: Session, git: Git, github: GitHub, task_id: int) -> _Assessment:
         return _Assessment(shown, repo, branch, worktree)
 
     if repo is None:
-        # Merge by git (ADR-0050) is offered for a Task with a branch, but no Pull request.
+        # A Local merge (ADR-0050) is offered for a Task with a branch, but no Pull request.
         if branch is None or worktree is None:
             return _Assessment(PullRequestState(False, None, None, None, title, body))
-        reason, warning = reason_and_warning(git, standing)
-        if reason is None:
-            try:
-                git.merge_target(worktree, branch)
-            except GitError as error:
-                reason = str(error)
+        reason, warning, _ = local_merge_reason(git, standing)
         return _Assessment(PullRequestState(True, None, reason, warning, title, body))
     if branch is None or worktree is None:
         return state(reason=NO_BRANCH)

@@ -19,11 +19,12 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from cdeck.board import merged_pull_requests, pull_requests, sync
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
 from cdeck.board.local_merge import LocalMerge, Merge
+from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
@@ -36,7 +37,7 @@ from cdeck.github import (
     MergedPullRequest,
     OpenPullRequest,
 )
-from cdeck.session_host import SessionHost
+from cdeck.session_host import SessionHost, SessionHostError
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,8 @@ class Finding:
     """One thing found of a branch about to be merged, with words for the user."""
 
     code: str  # stable: unavailable, conflict, conflict_unchecked, wrong_base, github_changes,
-    # github_changes_unchecked, uncommitted_work, checks_running, checks_failed
+    # github_changes_unchecked, uncommitted_work, checks_running, checks_failed,
+    # main_checkout_session
     message: str
     detail: str = ""  # what a Merge step adds to its own words: files, checks or an error
 
@@ -101,13 +103,13 @@ class Finished:
 
 @dataclass(frozen=True)
 class MergeOutcome:
-    url: str | None  # of the Pull request; None for a merge made with git
+    url: str | None  # of the Pull request; None for a Local merge
     head: str
     method: str
     merge_commit: str | None
     finished: bool
     note: str | None
-    target_branch: str | None = None  # the branch a merge made with git went into
+    target_branch: str | None = None  # the branch a Local merge went into
     pushed: bool = False  # to `origin`
 
 
@@ -125,6 +127,7 @@ def assess(
     own_run: int | None = None,
     read_checks: bool = True,
     pull_request_only: bool = False,
+    host: SessionHost | None = None,
 ) -> Assessment:
     """Ask GitHub and git about the Task's branch. Writes nothing. Raises UpstreamFailure where
     GitHub can't say what Pull request the branch has; what else it can't say is a finding or
@@ -134,18 +137,22 @@ def assess(
     count as an unfinished Run in the way. Any other does, and a press never gives it. It reads the
     checks itself (`read_checks=False` where the caller reads them, or must not), and only by
     Pull request (`pull_request_only`): a Project with no GitHub repo is then unavailable, and no
-    local merge is looked at.
+    Local merge is looked at.
+
+    With `host`, a Local merge into the main checkout warns of a live Session running there.
     """
     standing = pull_requests.read_standing(db, task_id, own_run)
     task = get_task(db, task_id)
     created_at, left_done_at = task.created_at, task.left_done_at
-    db.commit()
     repo, branch, worktree = standing.repo, standing.branch, standing.worktree
     title, body = standing.title, standing.body
+    local = repo is None and not pull_request_only and branch is not None and worktree is not None
+    in_main = _main_checkout_session(db, host, task.project_id) if local else None
+    db.commit()
     if repo is None:
-        if pull_request_only or branch is None or worktree is None:
+        if not local:
             return Assessment(False, title, body)
-        return _assess_local(git, standing)
+        return _assess_local(git, standing, in_main)
     base = Assessment(True, title, body, repo=repo, branch=branch, worktree=worktree)
     if (reason := pull_requests.board_reason(standing)) is not None:
         return _with(base, [Finding("unavailable", reason)])
@@ -209,9 +216,33 @@ def assess(
         pool.shutdown(wait=True, cancel_futures=True)
 
 
-def _assess_local(git: Git, standing: pull_requests.Standing) -> Assessment:
+def _main_checkout_session(db: Session, host: SessionHost | None, project_id: int) -> str | None:
+    """The Project's main checkout, if a live Session runs in it: that of a Task of the Project
+    with no Worktree. None where there is none, or the Sessions can't be asked.
+    """
+    if host is None:
+        return None
+    try:
+        live = {session.task_id for session in host.live_sessions()}
+    except SessionHostError as error:
+        logger.warning("Could not ask which Sessions are live: %s", error)
+        return None
+    if not live:
+        return None
+    query = select(Task.id).where(
+        Task.project_id == project_id, col(Task.id).in_(live), col(Task.worktree_path).is_(None)
+    )
+    if db.exec(query).first() is None:
+        return None
+    return get_project(db, project_id).working_dir
+
+
+def _assess_local(
+    git: Git, standing: pull_requests.Standing, in_main: str | None = None
+) -> Assessment:
     """The assessment of a Project with no GitHub repo (ADR-0050): the same findings that git and
-    the board give, with where the merge would go; nothing is asked of GitHub.
+    the board give, with where the Local merge would go; nothing is asked of GitHub. `in_main` is
+    the main checkout where a live Session runs in it.
     """
     branch, worktree = standing.branch, standing.worktree
     assert branch is not None and worktree is not None
@@ -226,10 +257,9 @@ def _assess_local(git: Git, standing: pull_requests.Standing) -> Assessment:
         head = git.branch_head(worktree, branch)
     except GitError as error:
         return _with(base, [Finding("unavailable", f"Could not read the branch {branch}: {error}")])
-    try:
-        target = git.merge_target(worktree, branch)
-    except GitError as error:
-        return _with(base, [Finding("unavailable", str(error))], head=head)
+    reason, warning, target = pull_requests.local_merge_reason(git, standing)
+    if reason is not None or target is None:
+        return _with(base, [Finding("unavailable", str(reason))], head=head)
     base = _with(
         base,
         [],
@@ -238,12 +268,16 @@ def _assess_local(git: Git, standing: pull_requests.Standing) -> Assessment:
         pushes=target.pushes,
         remote_host=target.remote_host,
     )
-    reason, warning = pull_requests.reason_and_warning(git, standing)
-    if reason is not None:
-        return _with(base, [Finding("unavailable", reason)])
     findings = _conflict_findings(git, worktree, branch)
     if warning is not None:
         findings.append(Finding("uncommitted_work", warning))
+    if in_main is not None and not target.pushes:  # it fast-forwards the main checkout
+        findings.append(
+            Finding(
+                "main_checkout_session",
+                f"A Session is running in {in_main}: the merge will change its files under it.",
+            )
+        )
     return _with(base, findings)
 
 
@@ -576,7 +610,7 @@ def finish_after_local_merge(
     merged: LocalMerge,
 ) -> Finished:
     """Finish the Task, and the Child Tasks its merge combined, as `finish_after_merge` does for
-    a merged Pull request, from the merge cdeck made itself (ADR-0050). The merge is recorded on
+    a merged Pull request, from a Local merge (ADR-0050). The merge is recorded on
     the Task as its own act, so that the Runs waiting for it are freed (ADR-0040) even where git
     can't be read for it.
     """
@@ -595,7 +629,7 @@ def _finish(
     project = get_project(db, task.project_id)
     project_id, repo, branch, directory = (
         project.id,
-        project.github_repo or "",  # none for a merge made with git
+        project.github_repo or "",  # none for a Local merge
         task.worktree_branch,
         project.working_dir,
     )
@@ -652,7 +686,7 @@ def merge_by_hand(
 
     The checks are not read again: they never refuse a press, and the dialog has shown them.
     """
-    assessment = assess(db, git, github, task_id, read_checks=False)
+    assessment = assess(db, git, github, task_id, read_checks=False, host=host)
     if not assessment.available:
         raise RuleViolation(
             "project_without_repo", "This Task's Project has no GitHub repo.", task_id=task_id

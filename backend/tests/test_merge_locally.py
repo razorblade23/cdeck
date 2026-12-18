@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlmodel import Session
 from test_pull_requests import add_run, committed, with_worktree
+from test_tasks import make_task
 from test_unmerged_blockers import (  # noqa: F401  (the fixtures)
     AGENT,
     a_workflow,
@@ -262,6 +263,93 @@ def test_an_unfinished_run_is_refused(client: TestClient, git: FakeGit, task: di
     body = refused(client, task, git, "unavailable")
 
     assert "unfinished Run" in body["message"]
+
+
+def test_a_stopping_step_is_refused(
+    client: TestClient,
+    git: FakeGit,
+    project: dict,
+    task: dict,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cdeck.workflows import occupancy
+    from cdeck.workflows.models import StoppingAgent
+
+    with Session(client.app.state.engine) as db:
+        db.add(
+            StoppingAgent(
+                project_id=project["id"],
+                task_id=task["id"],
+                supervisor_pid=1,
+                directory=str(tmp_path / "gone"),
+            )
+        )
+        db.commit()
+    monkeypatch.setattr(occupancy, "is_stopping", lambda agent: True)
+    head = git.branch_head(task["worktree_path"], task["worktree_branch"])
+
+    body = refused(client, task, git, "unavailable")
+
+    assert "still stopping" in body["message"]
+    assert git.branch_head(task["worktree_path"], task["worktree_branch"]) == head
+    assert not git.default_branch_holds(project["working_dir"], head)
+    assert task_of(client, task)["column"] == task["column"]
+
+
+def in_the_main_checkout(client: TestClient, session_host: FakeSessionHost, project: dict) -> None:
+    """A live Session of another Task of the Project, which has no Worktree."""
+    other = make_task(client, project["id"], "in main")
+    assert other["worktree_path"] is None
+    session_host.open(other["id"])
+
+
+def test_a_session_in_the_main_checkout_is_a_warning(
+    client: TestClient, session_host: FakeSessionHost, project: dict, task: dict
+) -> None:
+    in_the_main_checkout(client, session_host, project)
+
+    shown = assessed(client, task["id"])
+
+    [warning] = shown["findings"]
+    assert warning["code"] == "main_checkout_session"
+    assert warning["message"] == (
+        f"A Session is running in {project['working_dir']}: the merge will change its files "
+        "under it."
+    )
+    assert (warning["refuses"], shown["refusal"]) == (False, None)
+
+
+def test_a_session_in_the_main_checkout_does_not_stop_the_press(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict, task: dict
+) -> None:
+    in_the_main_checkout(client, session_host, project)
+
+    response = press(client, task["id"])
+
+    assert response.status_code == 200, response.text
+    assert len(git.local_merges) == 1
+    assert task_of(client, task)["column"] == "done"
+
+
+def test_a_session_in_the_main_checkout_draws_no_warning_where_the_merge_is_pushed(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict, task: dict
+) -> None:
+    git.merge_targets[repository(project)] = MergeTarget("trunk", True, None)
+    in_the_main_checkout(client, session_host, project)
+
+    assert assessed(client, task["id"])["findings"] == []
+
+
+def test_sessions_that_cannot_be_asked_draw_no_warning_and_refuse_nothing(
+    client: TestClient, session_host: FakeSessionHost, project: dict, task: dict
+) -> None:
+    in_the_main_checkout(client, session_host, project)
+    session_host.listing_failure = "tmux is gone"
+
+    shown = assessed(client, task["id"])
+
+    assert (shown["findings"], shown["refusal"]) == ([], None)
 
 
 def test_uncommitted_work_in_the_worktree_is_a_warning_in_words_about_the_merge(

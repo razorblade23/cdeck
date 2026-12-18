@@ -221,7 +221,7 @@ def finish_for_merge(session: Session, task: Task, merged: Merge) -> None:
     a Child Task still open, which is neither finished nor lost with its Pull request: its Card
     says the Pull request was merged, and only you may move it.
     """
-    if merged.url is not None:  # a merge made with git has no Pull request
+    if merged.url is not None:  # a Local merge has no Pull request
         task.merged_pull_request_url = merged.url
     if merged.into_default:
         record_merge(task, merged)
@@ -242,8 +242,8 @@ def own_merges(
     candidates: tuple[Merge, ...],
 ) -> list[Merge]:
     """Of the merged Pull requests found for a Task's branch, those that are the Task's own, given
-    when the Task was made and when it last left Done, as Sync reads them. A merge cdeck made
-    itself is the Task's own, as it was made just now.
+    when the Task was made and when it last left Done, as Sync reads them. A Local merge is the
+    Task's own, as it was made just now.
     """
     made = as_utc(created_at)
     left = None if left_done_at is None else as_utc(left_done_at)
