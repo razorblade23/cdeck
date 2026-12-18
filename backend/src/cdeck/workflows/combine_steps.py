@@ -283,18 +283,28 @@ def _merge_recorded(merging: dict[str, Any]) -> resolving.Merge:
     return resolving.Merge.of(merging, gate=True, asking=True)
 
 
-_Plan = tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
+Plan = tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
+
+# The type of the step that merges a Child Run's blockers (`blockers_steps.TYPE`), named here as
+# that module imports this one.
+BLOCKERS_TYPE = "blockers"
+
+# The step types whose merges an Agent may resolve: a Combine step, and that step.
+MERGING_STEP_TYPES = ("combine", BLOCKERS_TYPE)
 
 
 class _How(NamedTuple):
     """What differs between the merges of a Combine step and those of a Child Run's blockers: the
     reason a Conflict that no Agent may resolve fails the step with, the merge as Attempts record
-    it, and what starts the Attempt that resolves a Conflict.
+    it, the heading and text of the Tasks the Agent is told of, the note of a refusal it is told
+    of, and which of the Runs the step lists the Agent is told of.
     """
 
     conflict_reason: str
     merge_of: Callable[[dict[str, Any], str], resolving.Merge]
-    start: Callable[..., None]
+    tasks: Callable[[Session, Run], tuple[str, str]]
+    refusal: Callable[[Session, Step], str | None]
+    belongs: Callable[[Run, Run], bool]
 
 
 class _BadCombine(Exception):
@@ -375,7 +385,7 @@ def _begin(
     task: Task,
     definition: dict[str, Any],
     project: Project,
-    plan: "Callable[[], _Plan] | None" = None,
+    plan: "Callable[[], Plan] | None" = None,
 ) -> bool:
     """Note where the branch is before anything is merged, or, for a step that goes on, see to
     it that the branch is as cdeck left it: whoever changed it while the step waited is not to
@@ -583,7 +593,7 @@ def _merge_children(
         except GitError as error:
             raise _BadCombine("worktree_failed", str(error)) from error
         if conflict is not None:
-            how.start(runs, db, run, step, task, agent, project, merge, conflict)
+            _start_resolving(runs, db, run, step, task, agent, project, merge, conflict, how)
             db.commit()
             runs._do_what_is_due()
             return False
@@ -611,6 +621,7 @@ def _start_resolving(
     project: Project,
     merge: dict[str, Any],
     conflict: OpenConflict,
+    how: "_How",
 ) -> None:
     """Start the Attempt that resolves the Conflict just left open, or fail the step."""
     from cdeck.workflows.runs import _agent_of_step, last_attempt  # here: `runs` imports this
@@ -619,7 +630,8 @@ def _start_resolving(
     at = step.combining = {**step.combining, "waits": False, "open": True, "asked": False}
     if (key := _agent_of_step(run, agent)) not in runs._adapters:
         raise _BadCombine("agent_not_available", f"There is no step adapter for {key}.")
-    onto, merged = _children_involved(runs, db, run, at, project.working_dir, conflict)
+    onto, merged = _involved(runs, db, run, at, project.working_dir, conflict, how.belongs)
+    heading, text = how.tasks(db, run)
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     last = last_attempt(db, step.id)
     runs._start_attempt(
@@ -640,18 +652,24 @@ def _start_resolving(
             "merged": [entry for entry, _ in merged],
         },
         prompt=resolving.prompt(
-            _merge_of(merge, at["branch"]),
+            how.merge_of(merge, at["branch"]),
             at["worktree"],
             conflict.paths,
             resolving.Context(
-                task_text.held(run), [told for _, told in onto], [told for _, told in merged]
+                heading, text, [told for _, told in onto], [told for _, told in merged]
             ),
-            _note_of_refusal(db, step),
+            how.refusal(db, step),
         ),
     )
 
 
-_COMBINE = _How("combine_conflict", _merge_of, _start_resolving)
+def _parent_task(db: Session, run: Run) -> tuple[str, str]:
+    """The Task a Combine step's Agent is told of: the Parent Task, as its Run holds it."""
+    return "The Parent Task", task_text.held(run)
+
+
+def _is_child_of(child: Run, run: Run) -> bool:
+    return child.parent_run_id == run.id
 
 
 def _gates_of(db: Session, step: Step) -> list[Step]:
@@ -673,24 +691,25 @@ def _note_of_refusal(db: Session, step: Step) -> str | None:
     return (last.get("note") or None) if last.get("answer") == resolving.NO else None
 
 
-def _children_involved(
+def _involved(
     runs: "Runs",
     db: Session,
     run: Run,
     at: dict[str, Any],
     directory: str,
     conflict: OpenConflict,
+    belongs: Callable[[Run, Run], bool],
 ) -> tuple["_Children", "_Children"]:
-    """The combined Child Tasks whose work the branch holds already, and those that the merge
-    brings, each with the entry the step lists it by and as its Run holds it. One whose Run is
-    gone is left out.
+    """The Child Tasks the step merged whose work the branch holds already, and those that the
+    merge brings, each with the entry the step lists it by and as its Run holds it. One whose Run
+    is gone, or that `belongs` says is not the step's, is left out.
     """
     onto: _Children = []
     merged: _Children = []
     try:
         for entry in at["combined"]:
             child = db.get(Run, entry["run_id"]) if entry["run_id"] is not None else None
-            if child is None or child.parent_run_id != run.id:
+            if child is None or not belongs(child, run):
                 continue
             told = resolving.Child(task_text.held(child), delegating._summary_of(db, child))
             if runs._git.commit_contains(directory, conflict.into, entry["commit"]):
@@ -700,6 +719,9 @@ def _children_involved(
     except GitError as error:
         raise _BadCombine("worktree_failed", str(error)) from error
     return onto, merged
+
+
+_COMBINE = _How("combine_conflict", _merge_of, _parent_task, _note_of_refusal, _is_child_of)
 
 
 def take_resolution(
@@ -874,7 +896,7 @@ def accept_note(step: Step, last: Attempt | None) -> str | None:
     """What Accepting the failed Combine step does, for the Run page to show with the offer; None
     for any other Step or where Accept is not offered.
     """
-    if step.type not in ("combine", "blockers") or step.state != "failed" or not has_kept(last):
+    if step.type not in MERGING_STEP_TYPES or step.state != "failed" or not has_kept(last):
         return None
     after = "the Gate" if step.type == "combine" else "the Run"
     return (

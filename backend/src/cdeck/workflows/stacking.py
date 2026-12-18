@@ -26,10 +26,13 @@ it is left alone, and the message names the commit the Worktree began at.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cdeck.board.errors import RuleViolation
 from cdeck.git import BranchNotRestored, Git, GitError, MergeConflict
+
+if TYPE_CHECKING:
+    from cdeck.workflows.models import Run
 
 
 @dataclass(frozen=True)
@@ -43,7 +46,7 @@ class BlockerTip:
     name: str
 
 
-def blocker_resolve(run: Any) -> dict[str, Any] | None:
+def blocker_resolve(run: "Run") -> dict[str, Any] | None:
     """What lets an Agent resolve the Conflicts met merging the Run's blockers: the `resolve` its
     Delegate step had when the Run began, and the Grants it names; None if there was none.
     """

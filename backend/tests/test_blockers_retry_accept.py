@@ -15,7 +15,7 @@ from test_combine_resolutions import until
 from test_combine_steps import step_of
 from test_join_steps import settle
 from test_post_step_checks import accept
-from test_several_blockers import branch_of, stored
+from test_several_blockers import BUILT, branch_of, stored
 
 from cdeck.workflows.models import Run
 
@@ -195,6 +195,41 @@ def test_accept_is_unavailable_whenever_retry_is(client: TestClient, clash: Clas
     assert (retried.status_code, retried.json()["reason"]) == (409, "run_not_retryable")
     assert (accepted.status_code, accepted.json()["reason"]) == (409, "run_not_retryable")
     assert get_run(client, failed["id"])["state"] == "failed"
+
+
+def test_accept_of_a_child_runs_own_step_still_works_once_its_parent_ended(
+    client: TestClient, clash: Clash
+) -> None:
+    """Only Accept on `cdeck:blockers` follows Retry's rule on the Parent Run: on the Child Run's
+    own steps it is offered as it was before.
+    """
+    held = clash.tmp_path / "on-build"
+    clash.begin({1: ["a.txt"]}, resolving("a.txt"), {**BUILT, "linger_until": str(held)})
+    clash.host.end(clash.last["task_id"])
+
+    def building() -> bool:
+        clash.client.app.state.runs.look()
+        steps = get_run(client, clash.last["id"])["steps"]  # `build` is made once merged
+        return any(
+            a["state"] == "running" for s in steps if s["key"] == "build" for a in s["attempts"]
+        )
+
+    until(building)
+    clash.git.make_tag(clash.tmp_path, "v1")
+    held.touch()
+    failed = settle(client, clash.last["id"], "failed")
+    build = step_of(failed, "build")
+    assert (build["failure_reason"], build["can_accept"]) == ("refs_changed", True)
+    parent_ended(client, failed)
+
+    accepted = accept(client, failed["id"])
+
+    assert accepted.status_code == 200, accepted.text
+    done = settle(client, failed["id"], "completed")
+    assert (step_of(done, "build")["state"], step_of(done, "build")["accepted"]) == (
+        "succeeded",
+        True,
+    )
 
 
 def test_accept_is_not_offered_for_a_conflict_the_agent_gave_up(

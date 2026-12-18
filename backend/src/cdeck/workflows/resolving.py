@@ -64,14 +64,15 @@ class Merge(NamedTuple):
 
 
 class Context(NamedTuple):
-    """What the Agent's prompt carries of the work on each side of the merge: the text of the Task
-    the merge is for, and the Child Tasks whose work `onto` holds already and those `merged` brings.
+    """What the Agent's prompt carries of the work on each side of the merge: the heading and text
+    of the Task the merge is for, and the Child Tasks whose work `onto` holds already and those
+    `merged` brings.
     """
 
+    task_heading: str
     task_text: str
     onto: list["Child"]
     merged: list["Child"]
-    task_heading: str = "The Parent Task"
 
 
 def output_schema(asking: bool) -> dict[str, Any]:
@@ -163,6 +164,12 @@ def prompt(
     )
     empty_files = " Empty where you ask." if asking else ""
     rule = _ASKING_RULE if asking else _NO_ASKING_RULE
+    no_help = " and no answer of the user's would help" if asking else ""
+    read = (
+        "The user reads these before they accept your work."
+        if merge.gate
+        else "The user reads these on the Run page afterwards."
+    )
     listed = "\n".join(f"- {path}" for path in paths)
     return f"""\
 A merge met a conflict. Resolve it by editing files. cdeck began the merge and left it open in \
@@ -185,14 +192,13 @@ Rules:
 no more than it needs.
 - Do not commit, do not merge or end the merge, and do not make, move or switch branches.
 - Leave no conflict marker and no stray file: every file that git does not ignore is committed.
-{rule}- Do not guess. If you can't resolve the conflict and no answer of the user's would help, \
-answer `{CANNOT_RESOLVE}`.
+{rule}- Do not guess. If you can't resolve the conflict{no_help}, answer `{CANNOT_RESOLVE}`.
 
 Give back:
 
 - `outcome`: {outcomes}.
 - `files`: for every file in conflict, its `path` as listed above and the `reason`: how you \
-resolved it, and why that way. The user reads these before they accept your work.{empty_files}
+resolved it, and why that way. {read}{empty_files}
 - `reason`: why the conflict can't be resolved. Empty otherwise.
 {_QUESTIONS if asking else ""}{_refusal(refusal)}
 # {context.task_heading}
