@@ -151,11 +151,20 @@ implement it. Answer `no` and nothing is written: the Run is Completed. Answer `
 Condition on `category` adds the Label `bug` or `enhancement`, a Task step removes
 `needs-triage` and adds `ready-for-agent`, another adds the brief to the Task as a Note, and then the `/implement` Agent step runs with the brief
 in its prompt through `{{ brief.brief }}`; it commits what it changed to the Task's branch whatever
-the outcome, and never pushes. The `suite` step, the Merge step after a passed suite and the Notify
-steps are as in `trivial.yaml`.
+the outcome, and never pushes. Its prompt says not to run `code-review`.
 `/implement` may return
 `needs_info`, so the Run is Asking (carry on without answering and the Notify step only reports
 it), or `escalate` to `large` or `human`.
+
+When `/implement` is `done`, the review, fix and recheck are those of
+[`trivial.yaml`](#trivialyaml) ([ADR-0045](../adr/0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md)),
+with the same prompts and output, the same limits, and the same `suite`, Merge and Notify steps. The
+one difference is the spec: the `review` and the `recheck` check the work against the Task's text
+and the agent brief you approved at the Gate (`{{ brief.brief }}`), so what you approved is checked
+against what was built. The `fix` step still sees only the review's `brief`. A merge needs the last
+review `clean` and the suite `passed`; every Notify step lists the findings, with the rejected and
+deferred ones and their reasons. A review left at `needs_info` after carrying on without answering
+merges nothing and only notifies, as in `trivial`.
 
 ## breakdown.yaml
 
