@@ -93,12 +93,15 @@ steps:
               - id: implement
                 type: agent
                 skill: mattpocock-skills:implement
+                model: sonnet
                 grants: [python, node, tests]
                 limits: { minutes: 60, usd: 10 }
                 prompt: |
                   Implement the Task below, following the agent brief.
-                  Before you return, whatever the outcome, commit every change you made to the
-                  branch you are on, so that a Pull request can be opened from it. Do not push.
+                  Commit as soon as the tests your change affects pass, before any review, and
+                  commit again after each round of fixes. Before you return, whatever the outcome,
+                  commit every change you made to the branch you are on, so that a Pull request can
+                  be opened from it. Do not push.
                   Run one `cd` per command and do not override UV_CACHE_DIR.
                   Never run the repository's full test suite, though the skill says to at the end: it is run
                   once before the Pull request, not by you. Do not run `code-review` either: a later step
@@ -190,6 +193,7 @@ steps:
                           # affects. It reports failures and repairs nothing.
                           - id: suite
                             type: agent
+                            model: haiku
                             grants: [python, node, tests]
                             limits: { minutes: 60, usd: 3 }
                             prompt: &suite-prompt |
@@ -306,6 +310,7 @@ steps:
                             ask: { when: { verdict: [needs_info] }, questions: questions }
                           - id: suite-fixed
                             type: agent
+                            model: haiku
                             grants: [python, node, tests]
                             limits: { minutes: 60, usd: 3 }
                             prompt: *suite-prompt

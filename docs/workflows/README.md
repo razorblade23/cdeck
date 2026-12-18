@@ -56,6 +56,24 @@ returns `escalate`, the Run ends there as Completed with the later Steps Skipped
 bigger Track asks you at a Gate that cdeck adds, whatever the file says. The `track` and `reason`
 fields are required by the declaration, so the prompts say they only matter when escalating.
 
+## Models
+
+A step with no `model:` takes the Default model, which may be the most expensive one, so the
+examples choose where it matters:
+
+- The steps that implement (`implement` in `trivial.yaml` and `small.yaml`, `build` in
+  `implement.yaml`) run on Sonnet, which writes code from a settled Task or brief well enough.
+- The `suite` and `suite-fixed` steps run on Haiku: they only run the tests and report.
+- The `review` and `recheck` steps run on Opus, and so does the Spec reviewer they start, as the
+  Spec review finds the wrong behaviour. The Standards reviewer runs on Sonnet: in the
+  retrospective of T-670 a Standards review on Opus cost an estimated $1.44, against $0.24 on Sonnet.
+- The `fix` steps keep the Default model.
+
+A model chosen at Dispatch overrides all of these.
+The steps that implement commit as soon as the tests their change affects pass, before any review,
+and again after each round of fixes, so that a step stopped at its time limit leaves its work on the
+branch.
+
 ## triage.yaml
 
 The Workflow for Triage. A read-only `/triage` Agent step returns `outcome`, `category`,
@@ -128,7 +146,7 @@ Agent reviews the work, as an interactive Session's orchestrator would
    affects, and returns `fixed`, `partial` or `needs_info`. There is no Gate before it. A
    **`recheck`**, the same orchestrator as `review`, then confirms each item of the brief and judges
    what is new. It runs once: a recheck that still says `fix` fixes nothing more.
-3. A **`suite`** Agent step runs the repository's full test suite once, as the steps that implement
+3. A **`suite`** Agent step (model Haiku) runs the repository's full test suite once, as the steps that implement
    and fix run only the tests their change affects. It repairs nothing. It runs after the review when
    it was `clean`, and after the recheck when there was a fix.
 4. A [Merge step](spec.md#merging-adr-0042) follows only where the last review was `clean` and the
@@ -142,7 +160,7 @@ Where the work was `blocked`, escalated or has questions, none of this runs and 
 how it ended. The Notify step after the Merge step is the same whether it merged or was Skipped, so
 it says the Pull request was merged if the Project lets Runs merge, and otherwise that it waits for
 you; it reads no output of the Merge step. A model chosen at Dispatch overrides the models of the
-review, fix and recheck steps as of every Agent step. To trust `trivial` less, pick a Workflow with a
+implement, review, fix, recheck and suite steps as of every Agent step (see [Models](#models)). To trust `trivial` less, pick a Workflow with a
 Gate.
 
 ## small.yaml
