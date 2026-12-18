@@ -797,9 +797,11 @@ class Runs:
         # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
         # Step failed, has none that ended with it.
         step = next((s for s in steps if s.state == run.state), None)
-        # Not yet retried when Cancelled: a Parent Run that has begun Child Runs (they were
-        # cancelled with it, so its Join would drop them all), and a Child Run (its Parent's Join
-        # passes without it, and a stacked one would wait for good).
+        # Not yet retried when Cancelled: a Parent Run that has begun Child Runs and ended before
+        # its Join is done (they were cancelled with it, so its Join would drop them all), and a
+        # Child Run (its Parent's Join passes without it, and a stacked one would wait for good).
+        # One that ended after its Join is retried from its Step: its children's work is combined
+        # or counted, and nothing is done to them.
         if step is None or (
             run.state == "cancelled"
             and (
@@ -808,7 +810,13 @@ class Runs:
                 # so a Retry could show an Approval for another Workflow than it begins.
                 or step.key == TRACK_GATE_KEY
                 or run.parent_run_id is not None
-                or db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first() is not None
+                or (
+                    db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first() is not None
+                    and not any(
+                        s.type == "join" and s.position < step.position and s.state == "succeeded"
+                        for s in steps
+                    )
+                )
             )
         ):
             raise RuleViolation(

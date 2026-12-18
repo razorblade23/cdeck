@@ -804,12 +804,18 @@ export function limitNames(agent: string | undefined): (keyof LimitFields)[] {
 
 const asField = (value: unknown) => (typeof value === 'number' ? String(value) : '')
 
+/** Whether a Step ended after a Join that was passed: its Child Runs' work is combined or counted. */
+function endedAfterJoin(steps: DockStep[], step: DockStep): boolean {
+  const at = steps.indexOf(step)
+  return steps.slice(0, at).some((s) => s.type === 'join' && s.state === 'succeeded')
+}
+
 /**
  * What is pinned at the bottom of the Run page of a Run that Failed or was Cancelled: the reason
  * (for a Cancelled one, who cancelled it), the Step to Retry from, the one where it ended, and the
  * limits its last Attempt ran under, to raise. Null for any other Run, and for one with no Step
  * that ended with it (one Cancelled before it reached a Step, or Given up), for a Cancelled Run
- * that has begun Child Runs and for a Cancelled Child Run or one that its Task has a later Run than, which can't be retried. A Step that
+ * that has begun Child Runs and ended before its Join, and for a Cancelled Child Run or one that its Task has a later Run than, which can't be retried. A Step that
  * has no Attempt (a Gate, a Condition, a Notify or an Issue step, or an Agent step that never began) has
  * no limits to raise, nor has one whose Answer began none.
  */
@@ -839,7 +845,7 @@ export function failureDock(run: {
     run.state === 'cancelled' &&
     (step.type === 'join' ||
       run.parent !== null ||
-      run.children.length > 0 ||
+      (run.children.length > 0 && !endedAfterJoin(run.steps, step)) ||
       run.superseded)
   ) {
     return null
