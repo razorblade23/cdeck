@@ -596,7 +596,12 @@ class Runs:
         the Tasks of Follow-on Runs begun in it, which may free them before the observer's look.
         """
         due, self._due.due = self._what_is_due(), _Due()
+        # A settled message must never close a newer Notification about the same Run, which
+        # replaces the old one anyway.
+        newer = {n.run_id for n in due.notifications if n.event != "settled"}
         for notification in due.notifications:
+            if notification.event == "settled" and notification.run_id in newer:
+                continue
             if self._notifier is not None:
                 self._notifier.send(notification)
         for task_id in due.git_checks:
@@ -737,10 +742,13 @@ class Runs:
         combining = combine_branch.step_to_put_back(self, db, run_id)
         for step in db.exec(select(Step).where(Step.run_id == run_id, Step.state == "waiting")):
             combine_gate.keep_where_branch_is(self, db, run, step)  # before a put back moves it
+        self._forget_what_is_due()
         cancelling.cancel_run(db, run, cancelling.USER)
         if combining is not None:  # At its Gate, or between two merges
             combine_branch.put_back_cancelled(self, combining)
+        self._notify("settled", run, "")  # whatever it last showed is dealt with
         db.commit()
+        self._do_what_is_due()
         self._changed()
 
     # --- Steer ---------------------------------------------------------------------------
@@ -787,9 +795,15 @@ class Runs:
         if refusal := extending.refusal(run, step, attempt, attempt_id):
             raise RuleViolation(*refusal)
         assert attempt is not None
+        marker = Path(attempt.directory) / extending.NOTIFIED_FILE
+        was_notified = marker.exists()
+        self._forget_what_is_due()
         extending.extended(attempt, minutes)
+        if was_notified and not marker.exists():  # out of the near-limit range
+            self._notify("settled", run, "")
         db.add(attempt)
         db.commit()
+        self._do_what_is_due()
         self._changed()
 
     # --- Retry ---------------------------------------------------------------------------
@@ -925,6 +939,7 @@ class Runs:
             texts = retrying_children.check_under_lock(db, plan, children, child_texts)
             returning = [(child, texts[child.task_id]) for child in plan.returning]
         self._forget_what_is_due()
+        self._notify("settled", run, "")  # the failure it showed is dealt with
         self._resume(db, run, task, step, steps, text, limits, recorded=recorded)
         for child, child_text in returning:  # in the order of their ids: a blocker before its own
             self._resume_child(db, child, child_text)
@@ -1088,6 +1103,7 @@ class Runs:
         step.output = {"answer": answer, "note": (note or "").strip()}
         step.state, step.finished_at = "succeeded", utcnow()
         self._forget_what_is_due()
+        self._notify("settled", run, "")  # the Gate is answered
         if step.key == TRACK_GATE_KEY:
             track_changes.settle_track_gate(self, db, run, step)
         elif resolving.is_gate_key(step.key):
@@ -1121,6 +1137,7 @@ class Runs:
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         self._forget_what_is_due()
+        self._notify("settled", run, "")  # the questions are answered
         if step.type != "combine":
             self._launch(
                 db,
@@ -1149,6 +1166,7 @@ class Runs:
         """
         run, step, attempt = self._lock_asking_round(db, run_id, attempt_id)
         self._forget_what_is_due()
+        self._notify("settled", run, "")  # the questions are dealt with
         if combine_steps.is_resolving_combine(step):
             message = (
                 "You carried on without answering what the Agent asked about "
@@ -2036,6 +2054,8 @@ class Runs:
         """Record how the Attempt ended, and carry the Run on or end it."""
         step = db.get(Step, attempt.step_id)
         assert step is not None
+        if (Path(attempt.directory) / extending.NOTIFIED_FILE).exists():
+            self._notify("settled", run, "")  # the near-limit Notification is dealt with
         facts = outcome.get("facts") or {}
         attempt.record_facts(facts)
         if attempt.conversation_id is None and attempt.backend is None:

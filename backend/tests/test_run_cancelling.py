@@ -1,5 +1,6 @@
 """Cancelling a Run, and what cancels one or refuses a change while it is unfinished."""
 
+import json
 import time
 from pathlib import Path
 
@@ -141,7 +142,7 @@ def test_a_run_cancelled_by_its_task_going_to_done_sends_a_notification(
     )
 
 
-def test_a_run_you_cancel_sends_no_notification(
+def test_a_run_you_cancel_sends_only_a_settled_message(
     client: TestClient,
     tmp_path: Path,
     workflows: Path,
@@ -154,10 +155,10 @@ def test_a_run_you_cancel_sends_no_notification(
     client.app.state.runs.look()
     time.sleep(0.3)
 
-    assert push_sender.sent == []
+    assert [json.loads(p)["event"] for _, p in push_sender.sent] == ["settled"]
 
 
-def test_a_run_at_a_gate_is_cancelled_by_the_user_with_its_gate_and_sends_nothing_more(
+def test_a_run_at_a_gate_is_cancelled_by_the_user_with_its_gate_and_settles_its_notification(
     client: TestClient, tmp_path: Path, workflows: Path, push_sender: FakePushSender
 ) -> None:
     _, task, run = at_a_gate(client, tmp_path, workflows)
@@ -173,7 +174,7 @@ def test_a_run_at_a_gate_is_cancelled_by_the_user_with_its_gate_and_sends_nothin
     assert cancelled["gate"] is None
     assert client.get(f"/api/tasks/{task['id']}").json()["has_unfinished_run"] is False
     time.sleep(0.3)
-    assert len(push_sender.sent) == 1
+    assert [json.loads(p)["event"] for _, p in push_sender.sent] == ["gate", "settled"]
 
 
 def test_a_run_at_a_gate_is_cancelled_by_its_task_going_to_done_and_that_notifies(

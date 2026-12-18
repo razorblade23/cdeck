@@ -74,7 +74,7 @@ The **Workflows** button carries no count.
 
 ### Notifications
 
-With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, when a Notify step runs, and once when an Agent step comes [near its Time limit](#extending-a-running-steps-time).
+With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, when a Notify step runs, and once when an Agent step comes [near its Time limit](#extending-a-running-steps-time). The Notification of a Gate, of Asking, of a failure and of a near limit disappears in every enabled browser once you have answered, carried on, retried, cancelled or extended, or the Attempt has ended: see [settled](../notifications.md#what-notifies).
 Each is titled with the Task's id and title and says in one short line whether you are needed; a Notify step's message is cut to one line of 200 characters, so keep it short and leave details to the Run page. Tapping one opens that Run's page, at `/runs/<id>`; the near-limit one lands on the step's **+15 min** and **+30 min**.
 Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
 

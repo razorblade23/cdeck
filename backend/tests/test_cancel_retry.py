@@ -184,8 +184,9 @@ def test_retry_of_a_run_cancelled_at_a_gate_asks_the_gate_again(
     assert (again["state"], again["finished_at"]) == ("at_gate", None)
     assert [(s["key"], s["state"]) for s in again["steps"]] == [("ask", "waiting")]
     assert again["gate"]["step_key"] == "ask"
-    messages = sent(push_sender, 2)
-    assert (messages[1]["event"], messages[1]["run_id"], messages[1]["task_id"]) == (
+    messages = sent(push_sender, 3)  # the cancel settled the first
+    assert messages[1]["event"] == "settled"
+    assert (messages[2]["event"], messages[2]["run_id"], messages[2]["task_id"]) == (
         "gate",
         run["id"],
         task["id"],

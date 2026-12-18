@@ -92,7 +92,11 @@ class App:
 
     def told(self, endpoint: str = ADDRESS) -> list[tuple[int, str]]:
         """The Task and state of each Session Notification the browser got."""
-        return [(m["task_id"], m["state"]) for m in self.messages(endpoint)]
+        return [(m["task_id"], m["state"]) for m in self.messages(endpoint) if not settles(m)]
+
+    def settled(self, endpoint: str = ADDRESS) -> list[dict]:
+        """The settled messages the browser got, which close a Notification."""
+        return [m for m in self.messages(endpoint) if settles(m)]
 
     def wait_for_told(self, expected: list[tuple[int, str]], endpoint: str = ADDRESS) -> None:
         wait_until(lambda: len(self.told(endpoint)) >= len(expected))
@@ -111,6 +115,10 @@ class App:
         self.wait_for_told([*expected, (sentinel, "ready")])
         self.settle()
         assert self.told() == [*expected, (sentinel, "ready")]
+
+
+def settles(message: dict) -> bool:
+    return message["state"] == "settled"
 
 
 def settings_for(tmp_path: Path, delay_seconds: float, **changes: object) -> Settings:
@@ -283,6 +291,42 @@ def test_the_same_state_begun_anew_notifies_again(app: App) -> None:
     app.wait_for_told([(task_id, "ready")] * 2)
 
 
+def test_a_notified_session_that_goes_back_to_work_settles_once(app: App) -> None:
+    task_id = app.session()
+    app.host.report(task_id, "needs_input", long_ago())
+    app.wait_for_told([(task_id, "needs_input")])
+
+    app.host.report(task_id, "working")
+
+    wait_until(lambda: app.settled())
+    app.settle()
+    assert app.settled() == [{"kind": "session", "state": "settled", "task_id": task_id}]
+    assert app.sender.topics[-1] == f"task{task_id:012}"
+
+
+def test_a_notified_session_that_ends_settles(app: App) -> None:
+    task_id = app.session()
+    app.host.report(task_id, "ready", long_ago())
+    app.wait_for_told([(task_id, "ready")])
+
+    app.host.end(task_id)
+
+    wait_until(lambda: app.settled())
+    assert app.settled()[0]["task_id"] == task_id
+
+
+def test_a_move_between_needs_input_and_ready_does_not_settle(app: App) -> None:
+    task_id = app.session()
+    app.host.report(task_id, "needs_input", long_ago())
+    app.wait_for_told([(task_id, "needs_input")])
+    app.host.report(task_id, "ready", long_ago() + timedelta(seconds=1))
+    app.wait_for_told([(task_id, "needs_input"), (task_id, "ready")])
+
+    app.expect_only([(task_id, "needs_input"), (task_id, "ready")])
+
+    assert app.settled() == []
+
+
 def test_working_sends_nothing(app: App) -> None:
     task_id = app.session()
 
@@ -405,6 +449,24 @@ def test_what_is_waiting_at_startup_sends_nothing(
         wait_out_the_delay()
 
         app.expect_only([])
+
+
+def test_a_session_waiting_at_startup_that_goes_to_work_does_not_settle(
+    tmp_path: Path, session_host: FakeSessionHost, push_sender: FakePushSender
+) -> None:
+    session_host.open(1)
+    session_host.report(1, "needs_input", long_ago())
+
+    with running(tmp_path, session_host, push_sender) as client:
+        app = App(client, session_host, push_sender, tmp_path)
+        assert app.task() == 1
+        register(client)
+        wait_for_looks(session_host)
+
+        session_host.report(1, "working")
+
+        app.expect_only([])
+        assert app.settled() == []
 
 
 def test_what_is_waiting_at_the_first_successful_look_sends_nothing(

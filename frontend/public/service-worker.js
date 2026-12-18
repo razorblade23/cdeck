@@ -27,11 +27,18 @@ function readMessage(data) {
 const SESSION_STATE_LABELS = { needs_input: 'Needs input', ready: 'Ready' }
 
 /**
- * Shows what a push brought. Browsers limit silent pushes, so every one ends in something shown,
- * but for a Session's while you are looking at cdeck here. One that you come to look at only
- * as it is being shown is closed again.
+ * Shows what a push brought, but for a Session's while you are looking at cdeck here. One that
+ * you come to look at only as it is being shown is closed again. A "settled" message, sent once
+ * what a Notification asked has been done, only closes it and shows nothing (browsers may limit
+ * such silent pushes).
  */
 function receive(message) {
+  if (message?.kind === 'run' && message.event === 'settled') {
+    return closeNotifications(`run-${message.run_id}`)
+  }
+  if (message?.kind === 'session' && message.state === 'settled') {
+    return inTurn(() => closeNotifications(`task-${message.task_id}`))
+  }
   if (message?.kind === 'session' && Object.hasOwn(SESSION_STATE_LABELS, message.state)) {
     return inTurn(() => showSession(message))
   }

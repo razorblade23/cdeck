@@ -222,7 +222,7 @@ A Session in **Needs input** or **Ready** is waiting on you. cdeck shows them, a
 - The [Desk](desk.md#needs-you) lists them, and its header button counts them with the Runs that need you.
 - The browser tab title reads like **(2) cdeck**, and has no count when none is waiting.
 
-A Session counts for as long as it is in either state, whether or not you have looked at it, in the browser or with `tmux attach`. The count drops once Claude Code gets going again, within the limits of what [Claude Code reports](#session-state).
+A Session counts for as long as it is in either state, whether or not you have looked at it, in the browser or with `tmux attach`. The count drops once Claude Code gets going again, within the limits of what [Claude Code reports](#session-state). A [Notification](notifications.md#what-notifies) already shown for it is closed in every enabled browser then, or when the Session ends.
 
 The **Sessions** list puts those in Needs input first, then Ready, then Working, then those that show only Running. Within each group the Session longest in that state comes first, and among the Running ones the one that started earliest, so the top entry is where to go next.
 

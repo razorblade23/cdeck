@@ -7,7 +7,7 @@ Sessions are taken as dealt with, so that a restart sends nothing.
 """
 
 import logging
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime, timedelta
 from itertools import count
 from threading import Thread
@@ -42,6 +42,8 @@ class SessionNotifier:
         # The latest waiting state dealt with of each Task, by its id. None until the Session
         # host has first been queried.
         self._announced: dict[int, ReportedState] | None = None
+        # The Tasks whose Notification this process sent and which have not settled since.
+        self._sent: set[int] = set()
 
     def look(self, found: Collection[LiveSession] | None) -> None:
         """Send a Notification for each waiting state among these Sessions that has now held for
@@ -60,20 +62,37 @@ class SessionNotifier:
         if self._announced is None:
             self._announced = waiting
             return
+        for task_id in self._sent - waiting.keys():  # went back to work, or ended
+            self._sent.discard(task_id)
+            self._start(self._send_settled, task_id)
         now = datetime.now(UTC)
         for task_id, reported in waiting.items():
             if self._announced.get(task_id) == reported or now - reported.since < self._delay:
                 continue
             self._announced[task_id] = reported  # whether or not it gets through
-            try:
-                Thread(
-                    target=self._send,
-                    args=(task_id, reported.state, next(self._numbers)),
-                    name="web-push-session",
-                    daemon=True,
-                ).start()
-            except Exception:  # the watch must go on
-                logger.exception("Could not send a Notification about Task %s", task_id)
+            self._sent.add(task_id)
+            self._start(self._send, task_id, reported.state)
+
+    def _start(self, target: Callable[..., None], task_id: int, *args: str) -> None:
+        try:
+            Thread(
+                target=target,
+                args=(task_id, *args, next(self._numbers)),
+                name="web-push-session",
+                daemon=True,
+            ).start()
+        except Exception:  # the watch must go on
+            logger.exception("Could not send a Notification about Task %s", task_id)
+
+    def _send_settled(self, task_id: int, number: int) -> None:
+        """Close the Notification about the Task's Session in every browser, showing nothing.
+        Never raises.
+        """
+        try:
+            message = {"kind": "session", "state": "settled", "task_id": task_id}
+            self._outbox.send_to_all(message, _topic(task_id), number)
+        except Exception:
+            logger.exception("Could not settle the Notification about Task %s", task_id)
 
     def _send(self, task_id: int, state: str, number: int) -> None:
         """Send the Notification that the Task's Session is in this state, unless a later one
