@@ -55,6 +55,9 @@ EVENTS = (
     *TOOL_ENDED,
     BATCH_ENDED,
 )
+# "elicitation_url_dialog" is left out on purpose: an MCP server's request for input is tracked
+# through the Elicitation hook (INPUT_ASKED), so counting that notification would matter only if
+# the hook were missed. Do not add it.
 PROMPT_NOTIFICATIONS = ("permission_prompt", "elicitation_dialog")  # its types that tell of one
 # The tools that start background work, each with the key of its response that holds the id of the
 # task a call started.
