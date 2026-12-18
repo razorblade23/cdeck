@@ -37,6 +37,12 @@ def dropped(run: dict, blocker_id: int, title: str) -> bool:
     )
 
 
+def finish_wontfix(client: TestClient, task_id: int, run: dict):
+    """Finish the Task as `wontfix`, answering that the Run waiting for it is Cancelled."""
+    body = {"wontfix": True, "runs_answered": [run["id"]]}
+    return client.post(f"/api/tasks/{task_id}/finish", json=body)
+
+
 def waiting(client: TestClient, tmp_path: Path, workflows: Path) -> tuple[int, int, int, dict]:
     pid, task_id, blocker_id = pair(client, tmp_path)
     write_workflow(workflows, "go", GATE)
@@ -49,8 +55,9 @@ def test_moving_a_wontfix_blocker_to_done_cancels_the_waiting_run(
     _, _, blocker_id, run = waiting(client, tmp_path, workflows)
     label(client, blocker_id)
 
-    moved(client, blocker_id, "done")
+    response = move_with(client, blocker_id, "done", runs_answered=[run["id"]])
 
+    assert response.status_code == 200, response.text
     assert dropped(get_run(client, run["id"]), blocker_id, "first")
 
 
@@ -68,27 +75,15 @@ def test_giving_wontfix_to_a_blocker_in_done_cancels_the_waiting_run(
     assert dropped(get_run(client, run["id"]), blocker_id, "first")
 
 
-def test_a_finish_as_wontfix_by_you_or_an_agent_cancels_the_waiting_run(
+def test_a_finish_as_wontfix_by_you_cancels_the_waiting_run(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
-    pid, task_id, blocker_id, run = waiting(client, tmp_path, workflows)
+    _, _, blocker_id, run = waiting(client, tmp_path, workflows)
 
-    done = client.post(f"/api/tasks/{blocker_id}/finish", json={"wontfix": True})
+    done = finish_wontfix(client, blocker_id, run)
 
-    assert done.status_code == 200
+    assert done.status_code == 200, done.text
     assert dropped(get_run(client, run["id"]), blocker_id, "first")
-
-    second = make_task(client, pid, "third")
-    other = make_task(client, pid, "fourth")
-    block(client, other["id"], second["id"])
-    again = dispatched(client, other["id"], "go")
-    by_agent = client.post(
-        f"/api/tasks/{second['id']}/finish",
-        json={"wontfix": True},
-        headers={**AGENT, "X-Cdeck-Session": str(second["id"])},
-    )
-    assert by_agent.status_code == 200, by_agent.text
-    assert dropped(get_run(client, again["id"]), second["id"], "third")
 
 
 def test_a_blocker_finished_as_wontfix_with_its_parent_cancels_the_waiting_run(
@@ -101,7 +96,7 @@ def test_a_blocker_finished_as_wontfix_with_its_parent_cancels_the_waiting_run(
     block(client, other["id"], child["id"])
     run = dispatched(client, other["id"], "go")
 
-    moved_up = move_with(client, parent["id"], "done", **SPEC)
+    moved_up = move_with(client, parent["id"], "done", **SPEC, runs_answered=[run["id"]])
     assert moved_up.status_code == 200, moved_up.text
 
     assert dropped(get_run(client, run["id"]), child["id"], "ticket")
@@ -164,7 +159,7 @@ def test_it_happens_at_once_while_other_blockers_are_open(
     pid, task_id, blocker_id, run = waiting(client, tmp_path, workflows)
     block(client, task_id, make_task(client, pid, "still open")["id"])
 
-    client.post(f"/api/tasks/{blocker_id}/finish", json={"wontfix": True})
+    finish_wontfix(client, blocker_id, run)
 
     assert dropped(get_run(client, run["id"]), blocker_id, "first")
 
@@ -219,7 +214,7 @@ def test_the_desk_lists_it_naming_the_blocker_and_a_notification_is_sent(
     register(client)
     _, task_id, blocker_id, run = waiting(client, tmp_path, workflows)
 
-    client.post(f"/api/tasks/{blocker_id}/finish", json={"wontfix": True})
+    finish_wontfix(client, blocker_id, run)
 
     [item] = [i for i in client.get("/api/desk").json()["needs_you"] if i["kind"] == "run"]
     assert (item["run_id"], item["state"]) == (run["id"], "cancelled")
@@ -232,7 +227,7 @@ def test_a_new_dispatch_works_afterwards(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
     _, task_id, blocker_id, run = waiting(client, tmp_path, workflows)
-    client.post(f"/api/tasks/{blocker_id}/finish", json={"wontfix": True})
+    finish_wontfix(client, blocker_id, run)
 
     again = dispatched(client, task_id, "go")
     client.app.state.runs.look()

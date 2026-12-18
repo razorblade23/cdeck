@@ -1,4 +1,4 @@
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -39,7 +39,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import Issue
 from cdeck.session_host import SessionHost
-from cdeck.workflows import cancelling, created_tasks
+from cdeck.workflows import cancelling, created_tasks, queued_runs
 from cdeck.workflows.models import TriggerNote
 from cdeck.workflows.occupancy import unfinished_task_ids
 
@@ -204,6 +204,43 @@ class Swap:
         `remove_done_worktree`).
         """
         return [self.task_id, *self.finished_children] if self.destination == "done" else []
+
+
+def runs_before(session: Session, *task_ids: int | None) -> queued_runs.Snapshot:
+    """The waiting Runs and blockers of the Projects of these Tasks (None and unknown ids left
+    out), as they are before an act that may send them to Done: see `ask_about_runs`.
+    """
+    found = (session.get(Task, i) for i in task_ids if i is not None)
+    return queued_runs.Snapshot.load(session, {t.project_id for t in found if t is not None})
+
+
+def ask_about_runs(
+    before: queued_runs.Snapshot | None,
+    answered: Collection[int] | None,
+    *,
+    moved: Sequence[int] = (),
+    swap: Swap | None = None,
+    finished_children: Sequence[int] = (),
+    wontfix: Sequence[int] = (),
+    doing: str = "",
+) -> None:
+    """Refuse with `queued_runs`, unless `answered` names them all, the Runs that your act starts
+    or Cancels, read against `before`: the Tasks `moved` to Done by you, with the Child Tasks
+    `finished_children` as `wontfix`, the Tasks given `wontfix`, and the Swap's, if it sent
+    one to Done. `doing` names the act, as "Moving T-5 to Done"; a Swap names itself. Call it
+    once the act is done but not yet committed, before anything outside the database is touched.
+    """
+    done = [*moved, *finished_children]
+    dropped = [*finished_children, *wontfix]
+    if swap is not None:
+        done += swap.done_task_ids
+        dropped += swap.finished_children if swap.destination == "done" else ()
+        if swap.destination == "done" and not moved:
+            doing = f"Swapping T-{swap.task_id} out to Done"
+    if before is None or not (done or dropped):
+        return
+    act = queued_runs.Act(done_by_you=tuple(done), wontfix_added=tuple(dropped))
+    queued_runs.check_answered(before.affected(act), answered, doing)
 
 
 def _make_room_in_now(
@@ -492,13 +529,16 @@ def create_task(
     parent_id: int | None = None,
     finish_children: ChildrenAnswer | None = None,
     blocked_by: Sequence[int] = (),
+    runs_answered: Collection[int] | None = None,
 ) -> Task:
     """Create a Task at the bottom of its Column (Now is counted across all Projects), under the
     Task `parent_id` if one is given and waiting on the Tasks `blocked_by`, all of the same Project.
     If the parent or a blocker is refused, nothing is created.
 
-    Once it is saved, the Worktree of a Task a Swap sent to Done is removed if it can be (see
-    `remove_done_worktree`, which `changed` is for).
+    A Swap that sends a Task to Done is refused with `queued_runs` unless `runs_answered` names
+    every Queued Run it would start or Cancel (see `ask_about_runs`). Once it is saved, the
+    Worktree of a Task a Swap sent to Done is removed if it can be (see `remove_done_worktree`,
+    which `changed` is for).
     """
     lock_out_other_changes(session)  # the Columns must not change before the Task is saved
     if parent_id is not None:
@@ -506,6 +546,8 @@ def create_task(
         if column == "next":
             raise _child_not_in_next()
     blocker_ids = blockers.check_new_blockers(session, project_id, parent_id, blocked_by)
+    swapping_to_done = column == "now" and swap_destination == "done"
+    before = runs_before(session, swap_out_task_id) if swapping_to_done else None
     task, swap = _add_task(
         session,
         project_id,
@@ -520,6 +562,7 @@ def create_task(
     )
     for blocker_id in blocker_ids:
         blockers.put_blocker(session, task.id, blocker_id)
+    ask_about_runs(before, runs_answered, swap=swap)
     session.commit()
     _remove_swapped_done_worktree(session, host, git, changed, swap)
     session.refresh(task)
@@ -782,6 +825,7 @@ def move_task(
     finish_children: ChildrenAnswer | None = None,
     *,
     agent_name: str,
+    runs_answered: Collection[int] | None = None,
 ) -> Task:
     """Move a Task to `column` at `position` (past the end means the bottom).
 
@@ -792,6 +836,9 @@ def move_task(
     A Task with open Child Tasks is only moved to Done once `finish_children` says to finish them
     as `wontfix` (see `parent_rules.settle_children`), which is refused if one has a Session or
     an unfinished Run. The same holds for a Task a Swap sends there.
+
+    A move that sends Tasks to Done, itself or by its Swap, is then refused with `queued_runs`
+    unless `runs_answered` names every Queued Run it would start or Cancel (see `ask_about_runs`).
 
     A move leaves Sessions running. Only a move to Done with `stop_session` also stops the Task's
     own Session, and if that fails nothing is moved.
@@ -811,20 +858,32 @@ def move_task(
     if task.parent_id is not None and column in ("next", "later") and source not in ("now", "done"):
         raise _child_not_in_next()  # out of Now it goes back into its parent, and nowhere else
     parent_finish = ParentFinish(host, finish_children)
+    to_done = column == "done" and source != "done"
     swap = None
+    before = None
+    if to_done or (column == "now" and source != "now" and swap_destination == "done"):
+        before = runs_before(session, task_id, swap_out_task_id)
     if column == "now" and source != "now":
         swap = _make_room_in_now(
             session, task, swap_out_task_id, swap_destination, agent_name, parent_finish
         )
     finished: list[int] = []
-    if column == "done" and source != "done":
+    if to_done:
         finished = parent_rules.settle_children(session, task, parent_finish, _place_done)
     place_task(session, task, column, position, by_user=True)  # an Agent may not move to Done
+    ask_about_runs(
+        before,
+        runs_answered,
+        moved=[task_id] if to_done else [],
+        swap=swap,
+        finished_children=finished,
+        doing=f"Moving T-{task_id} to Done",
+    )
     stopping = stop_session and column == "done"
     if stopping:
         end_session_storing_conversation(session, host, task.id)
     session.commit()
-    if column == "done" and (source != "done" or stopping):
+    if column == "done" and (to_done or stopping):
         remove_done_worktree(session, host, git, changed, task_id)
     for child_id in finished:
         remove_done_worktree(session, host, git, changed, child_id)
