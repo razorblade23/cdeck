@@ -149,12 +149,14 @@ steps:
               - id: create-subtasks
                 type: task
                 create: { from: decompose.subtasks, add: [ready-for-agent], max: 8 }
-              # Your "go" at plan-gate is the Approval of every Child Run.
+              # Your "go" at plan-gate is the Approval of every Child Run. `resolve: {}` lets an
+              # Agent resolve a Conflict a Child Run meets when it merges its blockers.
               - id: build
                 type: delegate
                 tasks: create-subtasks
                 workflow: implement
                 approved_by: plan-gate
+                resolve: {}
               - id: wait
                 type: join
                 delegate: build

@@ -119,6 +119,7 @@ steps:
                 tasks: create-subtasks
                 workflow: implement
                 approved_by: plan-gate
+                resolve: {}
               - id: wait
                 type: join
                 delegate: build
@@ -240,5 +241,5 @@ Each is its own decision, for later:
 ## Decisions on the open questions
 
 - **The spec stays a Note only.** It lives as a Note on the Task and in the parent Run's `spec` output, not as a file on any branch. The Parent Task has no branch until the Combine step gives it one, and each Child Task body stands alone, so a Child Run never needs the spec.
-- **Any number of blockers per item.** An item names the earlier items it builds on, one index or a list. The Task step makes them all blockers, and a Child Run starts from the work of all of them: its branch starts at the first one's and the others are merged in (see [Delegating](spec.md#delegating-adr-0024)). A conflict between two of them Fails that Child Run, and you resolve it in a Session on its Task and Retry.
+- **Any number of blockers per item.** An item names the earlier items it builds on, one index or a list. The Task step makes them all blockers, and a Child Run starts from the work of all of them: its branch starts at the first one's and the others are merged in (see [Delegating](spec.md#delegating-adr-0024)). A conflict between two of them is resolved by an Agent, in a step cdeck adds ("Merging blockers"), because the Delegate step has `resolve: {}` and no Gate follows (ADR-0049); where it can't, or the files are protected, that Child Run Fails with `blockers_conflict` and you resolve it in a Session on its Task and Retry. A copy of the file you made before it had `resolve: {}` on the Delegate step fails there: add that line to opt in.
 - **The Join waits on an Asking child.** The child's own Notification is how you are asked. Only a Failed child holds the Join, and any Cancelled child counts toward `some_cancelled`.
