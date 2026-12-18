@@ -104,6 +104,7 @@ def delegating(
     after: str = "",
     plan: list | None = None,
     model: str | None = None,
+    parent: str = PARENT,
 ) -> tuple[dict, dict]:
     """A Local Task and a Run of the Workflow that delegates, At its first Gate with the list
     planned. Returns the Project and the Run.
@@ -112,7 +113,7 @@ def delegating(
     project = updated(client, project["id"], parallel_sessions=True)
     task = make_task(client, project["id"], "the big one")
     write_workflow(workflows, "child", CHILD)
-    write_workflow(workflows, "flow", PARENT + after)
+    write_workflow(workflows, "flow", parent + after)
     plan_then(claude, *children, plan=plan)
     run = dispatched(client, task["id"], "flow", model=model)
     at_gate = finished(client, run["id"], timeout=60)

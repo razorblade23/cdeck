@@ -107,6 +107,12 @@ class Run(SQLModel, table=True):
     # blocker's branch tip and moved after the other blockers are merged in; and, of a Child Run
     # that Completed, the tip of its Task's branch then, which a Child Run stacked on it must still
     # find on that branch.
+    # Of a Child Run whose Delegate step has a `resolve` (ADR-0038): a copy of it as the Parent Run
+    # held it when the Child Run began, {"resolve": the block, "grants": the Grants it names, from
+    # the parent's file}. Never changed after, not by a Retry. None for any other Run.
+    blocker_resolve: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     blocked_by_run_id: int | None = None
     base: str | None = None
     end_commit: str | None = None

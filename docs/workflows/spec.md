@@ -355,6 +355,13 @@ A Gate then always follows, and nothing in the file can leave it out.
 - The Workflow's number of Gates does not count the one that may follow, as it may never come.
 - Run children has [a checkbox](run-children.md#letting-an-agent-resolve-conflicts) for the same.
 
+A Delegate step may carry the same `resolve:` block, with the same keys, defaults and errors, to let an Agent resolve the Conflicts met when a Child Run merges its blockers, without asking: no Gate follows.
+Its Grants are the ones the file that holds the Delegate step defines, and a save that adds one asks for confirmation as above.
+Each Child Run keeps a copy of the block as the Parent Run held it when the Child Run began, with those Grants as they were then.
+The copy stays as it is: a Retry does not read it again, and later edits to either file do not change it.
+A Delegate step with no `resolve:` gives its Child Runs none.
+Nothing yet uses the copy.
+
 What happens in a Run:
 
 - **Merging.**
