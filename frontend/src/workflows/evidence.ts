@@ -75,7 +75,7 @@ export function evidenceSections(run: EvidenceRun): EvidenceSection[] {
   const asking = askingDock(run)
   if (asking) return [{ kind: 'questions', text: asking.questions }, ...spec]
   // A Cancelled Run keeps the evidence of the work it did: its reason is in the dock.
-  const failed = run.state === 'failed' ? failureDock({ ...run, cancelled_by: null }) : null
+  const failed = run.state === 'failed' ? failureDock({ ...run, cancelled_by: null, parent: null, children: [] }) : null
   if (failed) {
     const set = failed.names.filter((name) => failed.fields[name] !== '')
     return [

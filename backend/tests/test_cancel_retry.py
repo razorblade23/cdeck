@@ -337,6 +337,7 @@ def made_run(
     state: str,
     cancelled_by: str | None = None,
     parent: bool = False,
+    children: int = 0,
 ) -> int:
     """A Run, as the database could hold it, whose Steps are the definitions with their states."""
     project = make_project(client, tmp_path, "mine")
@@ -380,25 +381,51 @@ def made_run(
                 )
             )
         db.commit()
+        for _ in range(children):
+            child_task = make_task(client, project["id"])
+            db.add(
+                Run(
+                    task_id=child_task["id"],
+                    workflow_id="w",
+                    workflow_name="w",
+                    workflow={"steps": []},
+                    task_title="child",
+                    state="cancelled",
+                    cancelled_by="user",
+                    parent_run_id=run.id,
+                )
+            )
+        db.commit()
         return run.id
 
 
 NOTIFY = {"id": "tell", "type": "notify", "message": "hi"}
 
 
-def test_retry_of_a_parent_run_cancelled_at_a_join_is_refused(
+def test_retry_of_a_parent_run_cancelled_after_beginning_child_runs_is_refused(
     client: TestClient, tmp_path: Path
 ) -> None:
     steps = [
         ({"id": "hand", "type": "delegate"}, "succeeded"),
-        ({"id": "join", "type": "join", "delegate": "hand"}, "cancelled"),
+        (NOTIFY, "cancelled"),  # a step between the Delegate step and the Join
     ]
-    run_id = made_run(client, tmp_path, steps, "cancelled", "user")
+    run_id = made_run(client, tmp_path, steps, "cancelled", "user", children=1)
 
     response = retry(client, run_id)
 
     assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
     assert get_run(client, run_id)["state"] == "cancelled"
+
+
+def test_retry_of_a_cancelled_run_with_no_child_runs_still_works(
+    client: TestClient, tmp_path: Path
+) -> None:
+    steps = [({"id": "hand", "type": "delegate"}, "succeeded"), (NOTIFY, "cancelled")]
+    run_id = made_run(client, tmp_path, steps, "cancelled", "user")
+
+    response = retry(client, run_id)
+
+    assert response.status_code == 200, response.text
 
 
 @pytest.mark.parametrize("by", ["user", "blocker_cancelled"])

@@ -386,6 +386,9 @@ const failedRun = (
 ) => ({
   state: 'failed',
   cancelled_by: null as string | null,
+  // As a Run is read: the Run it is a Child of, and its Child Runs.
+  parent: null as { run_id: number } | null,
+  children: [] as { run_id: number }[],
   steps: [
     { key: 'triage', type: 'agent', state: 'succeeded', failure_message: null, attempts: [] },
     {
@@ -455,14 +458,15 @@ test('a Run cancelled at a Gate has no limits to raise, and no Cancelled Run is 
   assert.equal(acceptOffer(changed), null)
 })
 
-test('a Run cancelled At a Join, and a Cancelled Child Run, have no dock; a Failed Child Run has', () => {
-  const join = cancelledRun()
-  join.steps[1] = { ...join.steps[1], type: 'join', attempts: [] }
-  assert.equal(failureDock(join), null)
+test('a Cancelled Parent Run and a Cancelled Child Run have no dock; a Failed one has', () => {
+  const link = { run_id: 7 }
+  assert.equal(failureDock({ ...cancelledRun(), children: [link] }), null) // at a Step before its Join
   for (const by of ['user', 'blocker_cancelled']) {
-    assert.equal(failureDock({ ...cancelledRun(by), parent_run_id: 7 }), null)
+    assert.equal(failureDock({ ...cancelledRun(by), parent: link }), null)
   }
-  assert.equal(failureDock({ ...failedRun(), parent_run_id: 7 })?.outcome, 'Failed')
+  assert.equal(failureDock({ ...failedRun(), parent: link })?.outcome, 'Failed')
+  assert.equal(failureDock({ ...failedRun(), children: [link] })?.outcome, 'Failed')
+  assert.equal(failureDock(cancelledRun())?.outcome, 'Cancelled')
 })
 
 test('a Cancelled Run with no Step that ended with it has no dock', () => {

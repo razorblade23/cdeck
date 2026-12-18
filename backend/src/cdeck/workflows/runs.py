@@ -796,11 +796,15 @@ class Runs:
         # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
         # Step failed, has none that ended with it.
         step = next((s for s in steps if s.state == run.state), None)
-        # Not yet retried when Cancelled: a Parent Run At a Join (its Child Runs were cancelled
-        # with it, so the Join would pass at once), and a Child Run (its Parent's Join passes
-        # without it, and a stacked one would wait for good).
+        # Not yet retried when Cancelled: a Parent Run that has begun Child Runs (they were
+        # cancelled with it, so its Join would drop them all), and a Child Run (its Parent's Join
+        # passes without it, and a stacked one would wait for good).
         if step is None or (
-            run.state == "cancelled" and (step.type == "join" or run.parent_run_id is not None)
+            run.state == "cancelled"
+            and (
+                run.parent_run_id is not None
+                or db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first() is not None
+            )
         ):
             raise RuleViolation(
                 "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
