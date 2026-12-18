@@ -537,7 +537,9 @@ export function useTaskLabels(taskId: number) {
   const queryClient = useQueryClient()
   const onSuccess = () => queryClient.invalidateQueries({ queryKey: allBoards })
   const add = useMutation({
-    mutationFn: (name: string) => apiPost<Task>(`/tasks/${taskId}/labels`, { name }),
+    // `runsAnswered`: the Runs you agreed to Cancel, after a refusal for Queued Runs (`wontfix`).
+    mutationFn: ({ name, runsAnswered }: { name: string; runsAnswered?: number[] }) =>
+      apiPost<Task>(`/tasks/${taskId}/labels`, { name, runs_answered: runsAnswered }),
     onSuccess,
   })
   const remove = useMutation({
@@ -613,7 +615,12 @@ export function useTaskBlockers(taskId: number) {
     onSuccess,
   })
   const remove = useMutation({
-    mutationFn: (blockerId: number) => apiDelete(`/tasks/${taskId}/blockers/${blockerId}`),
+    // `runsAnswered`: the Runs you agreed to start, after a refusal for Queued Runs.
+    mutationFn: ({ blockerId, runsAnswered }: { blockerId: number; runsAnswered?: number[] }) =>
+      apiDelete(
+        `/tasks/${taskId}/blockers/${blockerId}`,
+        runsAnswered ? { runs_answered: runsAnswered } : undefined,
+      ),
     onSuccess,
   })
   return { add, remove }

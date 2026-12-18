@@ -124,6 +124,8 @@ The request goes ahead once `runs_answered` holds every one of them; a Run that 
 A Run still held by another blocker, open or unmerged, is not named, and a Run that `wontfix` Cancels is named as Cancelled whatever else holds it.
 An Agent is refused outright, with `agent_forbidden` and the same `runs`, whatever it answers: you do it on the board.
 Taking `wontfix` off never asks, and what affects no waiting Run is done at once, for you and an Agent alike.
+On the page, **Remove** in the Task panel's **Blocked by** row and adding `wontfix` in its **Labels** row then open the Runs dialog, the same at every width: each Run as "Run 114 on T-690" over its Task's Card, "It then takes its turn in the Queue." for one it would start, and two buttons, the act with what it does, as **Remove and start Run 114 on T-690**, **Remove and start Runs 114 and 116** or **Finish as wontfix and Cancel Run 114 on T-690**, and **Keep the blocker**, which sends nothing and leaves the blocker and the Labels as they were.
+Confirming sends the request again with those Runs answered; if more came along meanwhile, the dialog opens again with the new list.
 
 **Other ways to begin.**
 A Label (Trigger) you add to a Blocked Task makes such a Run too, with no note on the Card, holding the text the Label approved (a Linked Task's Issue is read when the Run is made, not again when it starts).
