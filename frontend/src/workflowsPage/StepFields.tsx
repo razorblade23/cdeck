@@ -2,6 +2,7 @@
  * The fields of each kind of Step in the editor's panel.
  */
 import type { StepKind, TreeStep } from '../workflows/stepTree'
+import { FixChecksFields } from './FixChecksFields'
 import { ListField, type Source, TextField } from './Fields'
 
 export type Props<K extends StepKind> = { source: Source; step: Extract<TreeStep, { kind: K }> }
@@ -102,14 +103,20 @@ export function JoinFields({ step }: Props<'join'>) {
   )
 }
 
-/** A Merge step has no fields: the Project says whether it may merge, and how. */
-export function MergeFields() {
+/**
+ * A Merge step's fields: the Project says whether it may merge and how, so what is set here is
+ * whether an Agent fixes its failed checks.
+ */
+export function MergeFields({ source, step }: Props<'merge'>) {
   return (
-    <small className="muted">
-      Merges the Task&apos;s Pull request. How it merges (the Merge method) and whether it waits for
-      checks come from the Project, not from this Step. It is Skipped while the Project&apos;s Let
-      Runs merge without you is off. Only a Condition or a Notify Step may come after it, and an
-      Agent Step that changes files, or a Combine Step, must come before it.
-    </small>
+    <>
+      <small className="muted">
+        Merges the Task&apos;s Pull request. How it merges (the Merge method) and whether it waits
+        for checks come from the Project, not from this Step. It is Skipped while the Project&apos;s
+        Let Runs merge without you is off. Only a Condition or a Notify Step may come after it, and
+        an Agent Step that changes files, or a Combine Step, must come before it.
+      </small>
+      <FixChecksFields source={source} path={step.path} />
+    </>
   )
 }

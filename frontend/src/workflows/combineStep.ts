@@ -65,12 +65,15 @@ export type Resolve = {
 /** Where the `resolve:` of the Combine step at `path` stands. */
 export const resolvePath = (path: Path): Path => [...path, 'resolve']
 
+/** Where an Agent block of the step at `path` stands: its `resolve:` or its `fix_checks:`. */
+export type BlockKey = 'resolve' | 'fix_checks'
+
 /**
  * The `resolve:` of the Combine step at `path`, or null where it has none. One that is written but
  * is no mapping, such as an empty one, is none: the file is invalid until it is put right.
  */
-export function readResolve(text: string, path: Path): Resolve | null {
-  const at = resolvePath(path)
+export function readResolve(text: string, path: Path, key: BlockKey = 'resolve'): Resolve | null {
+  const at = [...path, key]
   const file = mapping(parseCore(text).toJS({ maxAliasCount: -1 }))
   const block = at.reduce<unknown>(
     (node, key) => (node as Record<string, unknown> | null | undefined)?.[String(key)],
@@ -98,11 +101,9 @@ export function readResolve(text: string, path: Path): Resolve | null {
 }
 
 /** Let an Agent resolve Conflicts, with no settings yet, or take `resolve:` out with all it has. */
-export const setResolve = (path: Path, on: boolean): Edit =>
-  on
-    ? { op: 'set', path: resolvePath(path), value: {} }
-    : { op: 'remove', path: resolvePath(path) }
+export const setResolve = (path: Path, on: boolean, key: BlockKey = 'resolve'): Edit =>
+  on ? { op: 'set', path: [...path, key], value: {} } : { op: 'remove', path: [...path, key] }
 
 /** Name the Agent that resolves Conflicts; the empty name leaves it to the file. */
-export const setResolveAgent = (path: Path, agent: string): Edit =>
-  setText([...resolvePath(path), 'agent'], agent, true)
+export const setResolveAgent = (path: Path, agent: string, key: BlockKey = 'resolve'): Edit =>
+  setText([...path, key, 'agent'], agent, true)
