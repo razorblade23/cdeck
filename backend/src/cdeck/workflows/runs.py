@@ -63,6 +63,7 @@ from cdeck.workflows import (
     cancelling,
     checks,
     combine_branch,
+    combine_resolutions,
     combine_steps,
     delegating,
     extending,
@@ -371,7 +372,7 @@ def reached_file_changing_step(db: Session, run: Run, steps: list[Step]) -> bool
     """
     return any(
         last_attempt(db, cast(int, step.id)) is not None
-        if step.type in combine_steps.MERGING_STEP_TYPES
+        if step.type in combine_resolutions.MERGING_STEP_TYPES
         else step.type == "agent"
         and step.state != "skipped"
         and _definition(run, step.key).get("changes_files", True)
@@ -442,7 +443,9 @@ def can_accept(step: Step, last: Attempt | None) -> bool:
         return False
     if step.type == "merge":  # a round's commit that was not pushed (ADR-0048)
         return merge_fixes.has_kept(step)
-    return step.type not in combine_steps.MERGING_STEP_TYPES or combine_steps.has_kept(last)
+    return step.type not in combine_resolutions.MERGING_STEP_TYPES or combine_resolutions.has_kept(
+        last
+    )
 
 
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
@@ -2189,7 +2192,7 @@ class Runs:
             or_(col(Attempt.finished_at).is_(None), Attempt.finished_at >= start),
         )
         combined = others.where(
-            col(Step.type).in_(combine_steps.MERGING_STEP_TYPES),
+            col(Step.type).in_(combine_resolutions.MERGING_STEP_TYPES),
             Step.finished_at >= start,
             Step.finished_at <= end,
         )
@@ -2323,11 +2326,11 @@ class Runs:
             self._check_parent_unfinished(db, run)  # as for a Retry
         self._check_task(db, task)
         last = last_attempt(db, step.id)
-        if step.type in combine_steps.MERGING_STEP_TYPES:
-            combine_steps.check_accept(self, db, task, last)  # nothing is changed yet
+        if step.type in combine_resolutions.MERGING_STEP_TYPES:
+            combine_resolutions.check_accept(self, db, task, last)  # nothing is changed yet
         task_text.hold_text(run, text)
-        if step.type in combine_steps.MERGING_STEP_TYPES:
-            combine_steps.begin_accept(step, task, last)
+        if step.type in combine_resolutions.MERGING_STEP_TYPES:
+            combine_resolutions.begin_accept(step, task, last)
         elif step.type == "merge":
             # The round counts and its commit is pushed, its checks awaited, at the next look.
             if last is not None:

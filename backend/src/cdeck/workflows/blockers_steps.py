@@ -19,6 +19,7 @@ from cdeck.workflows import (
     admission,
     checks,
     combine_branch,
+    combine_resolutions,
     combine_steps,
     resolving,
     run_blockers,
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
 
 KEY = "cdeck:blockers"
 LABEL = "Merging blockers"
-TYPE = combine_steps.BLOCKERS_TYPE
+TYPE = combine_resolutions.BLOCKERS_TYPE
 
 
 def agent_definition(run: Run) -> dict[str, Any]:
