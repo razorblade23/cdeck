@@ -43,6 +43,7 @@ SKILLS = [
     "breakdown-spec",
     "breakdown-tickets",
     "mattpocock-skills:implement",
+    "mattpocock-skills:code-review",
 ]
 GRILLED = {
     "outcome": "done",
@@ -52,6 +53,22 @@ GRILLED = {
     "reason": "-",
 }
 SPECCED = {"outcome": "done", "spec": SPEC, "questions": ""}
+CLEAN = {
+    "verdict": "clean",
+    "brief": "",
+    "judgement": "Nothing to fix. Deferred: the README typo, outside this spec.",
+    "standards": "No findings.",
+    "spec": "No findings.",
+    "questions": "",
+    "track": "human",
+    "reason": "-",
+}
+FIX = {
+    **CLEAN,
+    "verdict": "fix",
+    "brief": "Add B, which the spec asks for.",
+    "judgement": "Spec: B is missing (fix).",
+}
 PLANNED = {"outcome": "done", "subtasks": SUBTASKS, "questions": ""}
 
 
@@ -110,6 +127,36 @@ def test_the_file_has_the_shape_it_promises() -> None:
     assert [s["type"] for s in go] == ["task", "delegate", "join", "combine", "agent", "condition"]
     assert steps["combine"]["join"] == "wait"
     assert "combined branch" in steps["review"]["prompt"]
+    # The review is the orchestrator of ADR-0045: the skill, read-only, on Opus, with its limits.
+    for name in ("review", "recheck"):
+        orchestrator = steps[name]
+        assert orchestrator["skill"] == "mattpocock-skills:code-review"
+        assert orchestrator["changes_files"] is False
+        assert orchestrator["model"] == "opus"
+        assert orchestrator["limits"] == {"minutes": 30, "usd": 5}
+        assert "{{ spec.spec }}" in orchestrator["prompt"]
+        assert "{{ wait.summaries }}" in orchestrator["prompt"]
+        assert orchestrator["ask"] == {
+            "when": {"verdict": ["needs_info"]},
+            "questions": "questions",
+        }
+        assert orchestrator["track"]["when"] == {"verdict": ["escalate"]}
+    assert steps["review"]["output"]["required"] == [
+        "verdict",
+        "brief",
+        "judgement",
+        "standards",
+        "spec",
+        "questions",
+        "track",
+        "reason",
+    ]
+    assert steps["review"]["output"]["properties"]["verdict"]["enum"] == [
+        "clean",
+        "fix",
+        "needs_info",
+        "escalate",
+    ]
     # Only a Cancelled child is left out, and only then does the message name them.
     assert steps["told"]["value"] == "wait.outcome"
     assert [s["id"] for s in steps["told"]["cases"]["some_cancelled"]] == [
@@ -123,16 +170,16 @@ def test_the_file_has_the_shape_it_promises() -> None:
     suites = ["suite-left-out", "suite", "suite-fixed", "suite-unreviewed"]
     assert len({steps[s]["prompt"] for s in suites}) == 1
     assert "full test suite" in steps["suite"]["prompt"]
-    # A Merge step where nothing was left out, the last review found no gaps and the suite passed.
+    # A Merge step where nothing was left out, the last review was clean and the suite passed.
     assert [s["type"] for s in steps.values()].count("merge") == 2
     assert steps["reviewed"]["value"] == "review.verdict"
-    assert list(steps["reviewed"]["cases"]) == ["matches", "gaps"]
-    assert [s["id"] for s in steps["reviewed"]["cases"]["matches"]] == ["suite", "tested"]
+    assert list(steps["reviewed"]["cases"]) == ["clean", "fix"]
+    assert [s["id"] for s in steps["reviewed"]["cases"]["clean"]] == ["suite", "tested"]
     assert steps["tested"]["value"] == "suite.outcome"
     assert [s["id"] for s in steps["tested"]["cases"]["passed"]] == ["merge", "tell-merged"]
     assert "merge." not in steps["tell-merged"]["message"]
     # Gaps are fixed in one step that changes files, rechecked once, and the suite runs after.
-    assert [s["id"] for s in steps["reviewed"]["cases"]["gaps"]] == [
+    assert [s["id"] for s in steps["reviewed"]["cases"]["fix"]] == [
         "fix",
         "recheck",
         "suite-fixed",
@@ -145,7 +192,7 @@ def test_the_file_has_the_shape_it_promises() -> None:
     assert "fails_on" not in fix
     assert fix["ask"] == {"when": {"outcome": ["needs_info"]}, "questions": "questions"}
     assert fix["output"]["properties"]["outcome"]["enum"] == ["fixed", "partial", "needs_info"]
-    for reference in ("{{ spec.spec }}", "{{ review.findings }}", "{{ wait.summaries }}"):
+    for reference in "{{ review.brief }}":
         assert reference in fix["prompt"]
     assert "Commit" in fix["prompt"]
     assert "Do not push" in fix["prompt"]
@@ -155,15 +202,16 @@ def test_the_file_has_the_shape_it_promises() -> None:
     assert recheck["output"] == steps["review"]["output"]
     assert recheck["track"] == steps["review"]["track"]
     assert "{{ fix.summary }}" in recheck["prompt"]
+    assert "{{ review.brief }}" in recheck["prompt"]
     assert steps["rechecked"]["value"] == "recheck.verdict"
     assert steps["fixed-tested"]["value"] == "suite-fixed.outcome"
     assert [s["id"] for s in steps["fixed-tested"]["cases"]["passed"]] == [
         "merge-fixed",
         "tell-fixed-merged",
     ]
-    for name in ("tell-fixed-tests", "tell-fixed-gaps"):
+    for name in ("tell-fixed-tests", "tell-fixed-left"):
         message = steps[name]["message"]
-        for reference in ("fix.outcome", "fix.summary", "recheck.verdict", "recheck.findings"):
+        for reference in ("fix.outcome", "fix.summary", "recheck.verdict", "recheck.judgement"):
             assert "{{ " + reference + " }}" in message
         assert "{{ suite-fixed.outcome }}" in message
         assert "Nothing was merged" in message
@@ -246,6 +294,8 @@ def test_the_implement_workflow_commits_and_delegates_nothing() -> None:
     assert [s["type"] for s in steps.values()] == ["agent", "notify"]
     assert steps["build"].get("changes_files", True) is True
     assert "Commit" in steps["build"]["prompt"]
+    # The parent reviews the combined work once, so a Child Run neither reviews nor is asked to.
+    assert "Do not run `code-review`" in steps["build"]["prompt"]
 
 
 def test_the_shipped_file_is_valid_and_listed_for_a_task_of_its_project(
@@ -273,8 +323,7 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     task = installed(client, tmp_path, workflows)
     repository = tmp_path / "repository"
     built = [{"outcome": "done", "summary": "built A"}, {"outcome": "done", "summary": "built B"}]
-    review = {"verdict": "matches", "findings": "Nothing missing.", "track": "human", "reason": "-"}
-    script(claude, GRILLED, SPECCED, PLANNED, *built, review, SUITE)
+    script(claude, GRILLED, SPECCED, PLANNED, *built, CLEAN, SUITE)
     run = dispatched(client, task["id"], "breakdown")
     gated = at_a_gate(client, run["id"])
     assert gated["gate"]["step_key"] == "spec-gate"
@@ -332,7 +381,8 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     argv = seen["argv"]
     assert argv[argv.index("--add-dir") + 1] == parent["worktree_path"]
     message = [json.loads(p)["text"] for _, p in push_sender.sent][-1]
-    assert "review says matches" in message
+    assert "review says clean" in message
+    assert "Deferred: the README typo" in message
     assert "Full test suite: passed" in message
     assert "cancelled" not in message
     assert "waits for you to review it" in message
@@ -359,7 +409,7 @@ def test_a_breakdown_whose_graph_has_several_blockers_runs_to_the_end_and_combin
     ]
     planned = {"outcome": "done", "subtasks": diamond, "questions": ""}
     built = [{"outcome": "done", "summary": f"built {name}"} for name in "ABCD"]
-    review = {"verdict": "matches", "findings": "Nothing missing.", "track": "human", "reason": "-"}
+    review = CLEAN
     script(claude, GRILLED, SPECCED, planned, *built, review, SUITE)
     run = dispatched(client, task["id"], "breakdown")
     at_a_gate(client, run["id"])
@@ -405,7 +455,7 @@ def test_a_cancelled_child_is_named_in_the_notify_message(
     git.commits_on_add = True
     task = installed(client, tmp_path, workflows)
     built = {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(SUMMARY)]}
-    review = {"verdict": "gaps", "findings": "B is missing.", "track": "human", "reason": "-"}
+    review = FIX
     stand_in_claude.script(
         claude,
         sequence=[
@@ -458,7 +508,7 @@ def test_a_cancelled_child_is_named_in_the_notify_message(
     message = [json.loads(p)["text"] for _, p in push_sender.sent][-1]
     assert f"T-{first_task} First" in message
     assert "Second" not in message
-    assert "Review says gaps" in message
+    assert "Review says fix" in message
     wait_for_supervisor_to_end(client)
 
 
@@ -489,7 +539,7 @@ def test_no_at_either_gate_completes_without_going_further(
 
 # --- the Merge step ---------------------------------------------------------------------------
 
-REVIEWED = {"verdict": "matches", "findings": "Nothing missing.", "track": "human", "reason": "-"}
+REVIEWED = CLEAN
 
 
 def broken_down(
@@ -652,7 +702,7 @@ def test_a_cancelled_child_task_keeps_the_branch_from_being_merged(
 
 # --- fixing what the review found -------------------------------------------------------------
 
-GAPS = {**REVIEWED, "verdict": "gaps", "findings": "B is missing."}
+GAPS = FIX
 FIXED = {"outcome": "fixed", "summary": "Added B.", "questions": ""}
 
 
@@ -700,7 +750,7 @@ def test_gaps_are_fixed_rechecked_and_the_suite_runs_on_the_fixed_branch(
     ]
     calls = stand_in_claude.calls(claude)
     fix, recheck = (c["stdin"] + " ".join(c["argv"]) for c in calls[-3:-1])
-    for seen in (SPEC, "B is missing.", "built A", "built B"):
+    for seen in ("Add B, which the spec asks for.", "built A", "built B"):
         assert seen in fix
     assert "Added B." in recheck
     # The fix changed files in the Parent Task's Worktree, where the combined branch is.
@@ -773,7 +823,7 @@ def test_work_the_fix_step_left_uncommitted_fails_the_merge_step(
 @pytest.mark.parametrize(
     ("recheck", "suite", "told"),
     [
-        ({**GAPS, "findings": "C is still missing."}, SUITE, "tell-fixed-gaps"),
+        ({**GAPS, "brief": "C is still missing."}, SUITE, "tell-fixed-left"),
         (REVIEWED, {"outcome": "failed", "summary": "It broke."}, "tell-fixed-tests"),
         (REVIEWED, {"outcome": "not_run", "summary": "No suite."}, "tell-fixed-tests"),
     ],
@@ -804,8 +854,39 @@ def test_a_fix_that_left_gaps_or_failed_the_suite_merges_nothing(
     message = last_message(push_sender)
     assert "Nothing was merged" in message
     assert "Fix: partial. Added half of B." in message
-    assert f"Recheck says {recheck['verdict']}. {recheck['findings']}" in message
+    assert f"Recheck says {recheck['verdict']}." in message
+    if recheck["verdict"] == "fix":
+        assert f"What is left: {recheck['brief']}" in message
+    assert recheck["judgement"] in message
     assert f"Full test suite: {suite['outcome']}. {suite['summary']}" in message
+    assert github.writes == []
+
+
+def test_a_review_that_needs_info_makes_the_run_asking_with_its_questions(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    asked = {**REVIEWED, "verdict": "needs_info", "questions": "Is C in scope? Recommended: yes."}
+
+    asking = broken_down(
+        client,
+        git,
+        github,
+        tmp_path,
+        workflows,
+        claude,
+        allowed=True,
+        review=asked,
+        after=[],
+        ends="asking",
+    )
+
+    assert asking["asking"]["step_key"] == "review"
+    assert asking["asking"]["questions"] == "Is C in scope? Recommended: yes."
     assert github.writes == []
 
 

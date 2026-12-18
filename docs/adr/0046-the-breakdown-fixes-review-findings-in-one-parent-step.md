@@ -1,6 +1,8 @@
 # The Breakdown fixes review findings in one parent step, rechecks once, and never fixes when a child was Cancelled
 
-Status: accepted. Amends ADR-0029.
+Status: accepted. Amends ADR-0029. It was numbered 0044 until it was renumbered because 0044 was taken twice.
+
+Amended by [ADR-0045](0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md) (built): the review is an orchestrator that runs `code-review` and judges each finding, and the `fix` step gets its `brief` and the `clean` or `fix` verdict instead of `gaps` and `findings`.
 
 After the Combine step, the Breakdown's review reads the combined branch against the spec and reports `findings`, which you then had to fix by hand. `/implement-spec`, which the Breakdown mirrors, fixes every finding of its review in one implementer.
 

@@ -4,6 +4,7 @@ the stand-in Agent. Triage and Breakdown have their own files.
 """
 
 import json
+import re
 import shutil
 import time
 from pathlib import Path
@@ -27,7 +28,11 @@ from worktree_helpers import updated
 
 WORKFLOWS = Path(__file__).parents[2] / "docs" / "workflows"
 BRIEF = "## Agent brief\nFix the crash on startup."
-SKILLS = ["mattpocock-skills:triage", "mattpocock-skills:implement"]
+SKILLS = [
+    "mattpocock-skills:triage",
+    "mattpocock-skills:implement",
+    "mattpocock-skills:code-review",
+]
 NOT_ESCALATING = {"track": "large", "reason": "-"}
 
 
@@ -66,6 +71,25 @@ def implemented(outcome: str = "done", **more: str) -> dict:
 
 
 SUITE = {"outcome": "passed", "summary": "No test failed."}
+
+
+def reviewed(verdict: str = "clean", **more: str) -> dict:
+    """The output of a review or recheck: every field is required."""
+    found = {
+        "verdict": verdict,
+        "brief": "" if verdict == "clean" else "Fix the off-by-one in parse().",
+        "judgement": (
+            "1. Spec: fix. 2. Standards: reject, tooling enforces it. 3. Spec: defer, other module."
+        ),
+        "standards": "One nit.",
+        "spec": "All met.",
+        "questions": "",
+    }
+    return {**found, **more}
+
+
+def fixed(outcome: str = "fixed") -> dict:
+    return {"outcome": outcome, "summary": "Fixed parse().", "questions": ""}
 
 
 def at_a_gate(client: TestClient, run_id: int) -> dict:
@@ -171,7 +195,7 @@ def test_trivial_implements_at_once_with_no_gate_and_reports(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     _, task = installed(client, github, tmp_path, workflows, "trivial")
-    script(claude, implemented(), SUITE)
+    script(claude, implemented(), reviewed(), SUITE)
     run = dispatched(client, task["id"], "trivial", approved_text("It crashes", "Help."))
 
     done = finished(client, run["id"])
@@ -180,20 +204,37 @@ def test_trivial_implements_at_once_with_no_gate_and_reports(
     assert took(done) == {
         "implement": "succeeded",
         "implemented": "succeeded",
+        "review": "succeeded",
+        "reviewed": "succeeded",
         "suite": "succeeded",
         "tested": "succeeded",
         "merge": "skipped",  # the Project's switch is off
         "report-merged": "succeeded",
         "report-tested": "skipped",
         "report": "skipped",
+        "report-unreviewed": "skipped",
+        **{k: "skipped" for k in FIX_PATH},
     }
-    implement, suite = stand_in_claude.calls(claude)
+    implement, _review, suite = stand_in_claude.calls(claude)
     assert "Implement the Task below" in implement["stdin"] + " ".join(implement["argv"])
     assert "full test suite once" in suite["stdin"] + " ".join(suite["argv"])
     assert github.writes == []
 
 
 # --- the Merge step of trivial and small ------------------------------------------------------
+
+
+FIX_PATH = (
+    "fix",
+    "recheck",
+    "suite-fixed",
+    "rechecked",
+    "fixed-tested",
+    "merge-fixed",
+    "report-fixed-merged",
+    "report-fixed-tested",
+    "report-fixed-left",
+)
 
 
 def kinds(github: FakeGitHub) -> list[str]:
@@ -227,7 +268,9 @@ def a_run_of(
 
 
 def the_passing_path(name: str) -> list[dict]:
-    return [implemented(), SUITE] if name == "trivial" else [brief(), implemented(), SUITE]
+    if name == "trivial":
+        return [implemented(), reviewed(), SUITE]
+    return [brief(), implemented(), reviewed(), SUITE]
 
 
 @pytest.mark.parametrize("name", ["trivial", "small"])
@@ -417,7 +460,7 @@ def test_go_labels_notes_the_brief_then_implements_with_the_brief_in_the_worktre
     claude: Path,
 ) -> None:
     _, task = installed(client, github, tmp_path, workflows, "small")
-    script(claude, brief(category), implemented(), SUITE)
+    script(claude, brief(category), implemented(), reviewed(), SUITE)
     run = dispatched(client, task["id"], "small", approved_text("It crashes", "Help."))
     at_a_gate(client, run["id"])
 
@@ -437,7 +480,7 @@ def test_go_labels_notes_the_brief_then_implements_with_the_brief_in_the_worktre
     [note] = client.get(f"/api/tasks/{task['id']}/notes").json()
     assert (note["author"], note["text"]) == ("cdeck", BRIEF)
     assert github.writes == []
-    _, call, _suite = stand_in_claude.calls(claude)
+    _, call, _review, _suite = stand_in_claude.calls(claude)
     prompt = call["stdin"] + " ".join(call["argv"])
     assert "{{" not in prompt
     assert BRIEF in prompt
@@ -502,3 +545,404 @@ def test_small_escalating_up_to_large_is_held_at_a_gate_cdeck_adds(
 def test_the_implement_workflow_has_no_merge_step() -> None:
     # It runs no checks, and as a Child Run's Workflow its step would always be Skipped.
     assert "merge" not in [s["type"] for s in steps_of("implement").values()]
+
+
+# --- the review, fix and recheck of trivial (ADR-0045) ------------------------------------------
+
+
+def prompt_of(call: dict) -> str:
+    return call["stdin"] + " ".join(call["argv"])
+
+
+def a_trivial_run(*args, results: list[dict], allowed: bool = True) -> dict:
+    client, git, github, tmp_path, workflows, claude = args
+    return a_run_of(
+        "trivial", client, git, github, tmp_path, workflows, claude, results, allowed=allowed
+    )
+
+
+def the_message(push_sender: FakePushSender) -> str:
+    return [json.loads(p)["text"] for _, p in push_sender.sent][-1]
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_fix_review_fixes_on_the_brief_alone_rechecks_runs_the_suite_and_merges(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    brief_text = "Fix the off-by-one in parse()."
+    results = [
+        implemented(),
+        reviewed("fix", brief=brief_text),
+        fixed(),
+        reviewed("clean"),
+        SUITE,
+    ]
+
+    done = a_trivial_run(client, git, github, tmp_path, workflows, claude, results=results)
+
+    assert done["state"] == "completed", done
+    state = took(done)
+    assert [state[k] for k in ("review", "fix", "recheck", "suite-fixed", "merge-fixed")] == [
+        "succeeded"
+    ] * 5
+    assert (state["suite"], state["merge"]) == ("skipped", "skipped")
+    assert kinds(github) == ["create_ready_pull_request", "merge"]
+    _, review, fix, recheck, _suite = stand_in_claude.calls(claude)
+    assert brief_text in prompt_of(fix)
+    assert "{{" not in prompt_of(fix)
+    # Nothing else of the review reaches the fixer.
+    assert "One nit." not in prompt_of(fix)
+    assert "reject, tooling enforces it" not in prompt_of(fix)
+    assert brief_text in prompt_of(recheck)
+    assert "Fixed parse()." in prompt_of(recheck)
+    assert "code-review" in prompt_of(review)
+    message = the_message(push_sender)
+    assert "reject, tooling enforces it" in message
+    assert "defer, other module" in message
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_recheck_that_still_says_fix_merges_nothing_and_the_report_says_what_is_left(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    results = [
+        implemented(),
+        reviewed("fix"),
+        fixed("partial"),
+        reviewed("fix", brief="The second item is still wrong."),
+        SUITE,
+    ]
+
+    done = a_trivial_run(client, git, github, tmp_path, workflows, claude, results=results)
+
+    assert done["state"] == "completed", done
+    assert took(done)["report-fixed-left"] == "succeeded"
+    assert (took(done)["merge-fixed"], took(done)["fix"]) == ("skipped", "succeeded")
+    assert len(stand_in_claude.calls(claude)) == 5  # no second fix
+    assert github.writes == []
+    message = the_message(push_sender)
+    assert "The second item is still wrong." in message
+    assert "Nothing was merged" in message
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_failed_suite_after_a_fix_merges_nothing(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    results = [
+        implemented(),
+        reviewed("fix"),
+        fixed(),
+        reviewed(),
+        {"outcome": "failed", "summary": "test_parse failed."},
+    ]
+
+    done = a_trivial_run(client, git, github, tmp_path, workflows, claude, results=results)
+
+    assert took(done)["report-fixed-tested"] == "succeeded"
+    assert github.writes == []
+    assert "Full test suite: failed" in the_message(push_sender)
+
+
+@pytest.mark.parametrize("step", ["review", "recheck"])
+def test_a_review_that_needs_info_makes_the_run_asking_with_its_questions(
+    step: str,
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    asking_review = reviewed("needs_info", questions="Is 0 valid? Recommended: yes.")
+    results = (
+        [implemented(), asking_review]
+        if step == "review"
+        else [implemented(), reviewed("fix"), fixed(), asking_review]
+    )
+
+    done = a_trivial_run(client, git, github, tmp_path, workflows, claude, results=results)
+
+    assert done["state"] == "asking"
+    assert done["asking"]["step_key"] == step
+    assert "Is 0 valid?" in json.dumps(done["asking"])
+    assert github.writes == []
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_carrying_on_without_answering_a_review_fixes_and_merges_nothing_and_says_what_waits(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    questions = "Is 0 valid? Recommended: yes."
+    asking = a_trivial_run(
+        client,
+        git,
+        github,
+        tmp_path,
+        workflows,
+        claude,
+        results=[implemented(), reviewed("needs_info", questions=questions)],
+    )
+    assert asking["state"] == "asking"
+
+    response = client.post(
+        f"/api/runs/{asking['id']}/asking",
+        json={"attempt_id": asking["asking"]["attempt_id"], "choice": "carry_on"},
+    )
+    assert response.status_code == 200, response.text
+    done = finished(client, asking["id"])
+
+    assert done["state"] == "completed"
+    steps = took(done)
+    assert steps["review"] == "succeeded"
+    assert steps["report-unreviewed"] == "succeeded"
+    for skipped in ("fix", "recheck", "suite", "merge", "report-merged"):
+        assert steps.get(skipped, "skipped") == "skipped"
+    message = the_message(push_sender)
+    assert "waiting on your decisions" in message
+    assert questions in message
+    assert "Session" in message
+    assert github.writes == []
+
+
+def test_a_fix_that_needs_info_makes_the_run_asking(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    asking = {"outcome": "needs_info", "summary": "-", "questions": "Which one? Recommended: A."}
+
+    done = a_trivial_run(
+        client,
+        git,
+        github,
+        tmp_path,
+        workflows,
+        claude,
+        results=[implemented(), reviewed("fix"), asking],
+    )
+
+    assert done["state"] == "asking"
+    assert done["asking"]["step_key"] == "fix"
+
+
+def test_the_review_and_the_recheck_are_the_same_read_only_orchestrator() -> None:
+    steps = steps_of("trivial")
+
+    for key in ("review", "recheck"):
+        step = steps[key]
+        assert step["skill"] == "mattpocock-skills:code-review"
+        assert step["changes_files"] is False
+        assert step["model"] == "opus"
+        assert step["limits"] == {"minutes": 30, "usd": 5}
+        assert step["grants"] == ["python"]
+        assert "track" not in step  # a finding never escalates the Track
+        required = set(step["output"]["required"])
+        assert required == {"verdict", "brief", "judgement", "standards", "spec", "questions"}
+        assert step["output"]["properties"]["verdict"]["enum"] == ["clean", "fix", "needs_info"]
+        assert step["ask"]["when"] == {"verdict": ["needs_info"]}
+        assert "Sonnet" in step["prompt"] and "Opus" in step["prompt"]
+        assert "issue tracker" in step["prompt"]
+        assert "merge-base" in step["prompt"]
+
+
+def test_the_fixer_takes_the_default_model_and_works_from_the_brief_alone() -> None:
+    fix = steps_of("trivial")["fix"]
+
+    assert "model" not in fix
+    assert fix["limits"] == {"minutes": 60, "usd": 10}
+    assert fix.get("changes_files", True) is True
+    assert "gate" not in [s["type"] for s in steps_of("trivial").values()]
+    assert re.findall(r"{{ *([^}]*?) *}}", fix["prompt"]) == ["review.brief"]
+
+
+def test_the_agent_that_implements_is_told_not_to_run_the_review() -> None:
+    assert "Do not run `code-review`" in steps_of("trivial")["implement"]["prompt"]
+
+
+# --- the review, fix and recheck of small (T-686): checked against the Task and the brief ------
+
+
+def a_small_run(*args, results: list[dict], allowed: bool = True) -> dict:
+    client, git, github, tmp_path, workflows, claude = args
+    return a_run_of(
+        "small", client, git, github, tmp_path, workflows, claude, results, allowed=allowed
+    )
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_small_review_is_given_the_task_and_the_brief_and_a_clean_one_merges(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    done = a_small_run(
+        client, git, github, tmp_path, workflows, claude, results=the_passing_path("small")
+    )
+
+    assert done["state"] == "completed", done
+    state = took(done)
+    assert (state["review"], state["suite"], state["merge"]) == ("succeeded",) * 3
+    assert all(state[k] == "skipped" for k in FIX_PATH)
+    assert kinds(github) == ["create_ready_pull_request", "merge"]
+    _, implement, review, _suite = stand_in_claude.calls(claude)
+    assert "code-review" in prompt_of(review)
+    assert "It crashes" in prompt_of(review)
+    assert BRIEF in prompt_of(review)
+    assert "{{" not in prompt_of(review)
+    assert "Do not run `code-review`" in prompt_of(implement)
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_small_fix_review_fixes_on_the_brief_rechecks_against_the_same_spec_and_merges(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    fix_brief = "Fix the off-by-one in parse()."
+    results = [
+        brief(),
+        implemented(),
+        reviewed("fix", brief=fix_brief),
+        fixed(),
+        reviewed("clean"),
+        SUITE,
+    ]
+
+    done = a_small_run(client, git, github, tmp_path, workflows, claude, results=results)
+
+    assert done["state"] == "completed", done
+    assert took(done)["merge-fixed"] == "succeeded"
+    assert (took(done)["suite"], took(done)["merge"]) == ("skipped", "skipped")
+    assert kinds(github) == ["create_ready_pull_request", "merge"]
+    _, _implement, _review, fix, recheck, _suite = stand_in_claude.calls(claude)
+    assert fix_brief in prompt_of(fix)
+    assert BRIEF not in prompt_of(fix)
+    assert fix_brief in prompt_of(recheck)
+    assert BRIEF in prompt_of(recheck)
+    assert "It crashes" in prompt_of(recheck)
+    message = the_message(push_sender)
+    assert "reject, tooling enforces it" in message
+    assert "defer, other module" in message
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_small_recheck_that_still_says_fix_merges_nothing_and_says_what_is_left(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    results = [
+        brief(),
+        implemented(),
+        reviewed("fix"),
+        fixed("partial"),
+        reviewed("fix", brief="The second item is still wrong."),
+        SUITE,
+    ]
+
+    done = a_small_run(client, git, github, tmp_path, workflows, claude, results=results)
+
+    assert took(done)["report-fixed-left"] == "succeeded"
+    assert took(done)["merge-fixed"] == "skipped"
+    assert github.writes == []
+    assert "The second item is still wrong." in the_message(push_sender)
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_small_failed_suite_after_a_clean_review_merges_nothing(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    results = [brief(), implemented(), reviewed(), {"outcome": "failed", "summary": "Broke."}]
+
+    done = a_small_run(client, git, github, tmp_path, workflows, claude, results=results)
+
+    assert took(done)["report-tested"] == "succeeded"
+    assert github.writes == []
+
+
+def test_small_review_that_needs_info_makes_the_run_asking(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    asking = reviewed("needs_info", questions="Is 0 valid? Recommended: yes.")
+
+    done = a_small_run(
+        client, git, github, tmp_path, workflows, claude, results=[brief(), implemented(), asking]
+    )
+
+    assert done["state"] == "asking"
+    assert done["asking"]["step_key"] == "review"
+    assert "Is 0 valid?" in json.dumps(done["asking"])
+
+
+def test_small_review_and_recheck_match_the_trivial_ones_and_take_the_brief_as_well() -> None:
+    small, trivial = steps_of("small"), steps_of("trivial")
+
+    for key in ("review", "recheck"):
+        step = small[key]
+        assert step["skill"] == "mattpocock-skills:code-review"
+        assert step["changes_files"] is False
+        assert step["limits"] == {"minutes": 30, "usd": 5}
+        assert step["output"] == trivial[key]["output"]
+        assert step["ask"] == trivial[key]["ask"]
+        assert re.findall(r"{{ *([^}]*?) *}}", step["prompt"]).count("brief.brief") >= 1
+        assert "task" in re.findall(r"{{ *([^}]*?) *}}", step["prompt"])
+    assert re.findall(r"{{ *([^}]*?) *}}", small["fix"]["prompt"]) == ["review.brief"]
+
+
+def test_the_small_agent_that_implements_is_told_not_to_run_the_review() -> None:
+    assert "Do not run `code-review`" in steps_of("small")["implement"]["prompt"]

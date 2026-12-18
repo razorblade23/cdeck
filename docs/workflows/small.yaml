@@ -8,12 +8,19 @@
 # It is unusable where Parallel Sessions are off, because /implement changes files. A Merge step
 # follows a passed full test suite and merges the Task's Pull request, but only where the Project's
 # "Let Runs merge without you" is on: otherwise it is Skipped and the Task waits to be reviewed.
+#
+# Before the suite, a fresh orchestrator Agent reviews the work with the skill code-review, as in
+# trivial.yaml (ADR-0045), but against the Task's text and the agent brief you approved at the Gate.
+# It judges each finding and briefs one fixer; a fix step, a recheck against the same spec and the
+# suite follow, and the Merge step only if the last review was clean and the suite passed.
 version: 1
 name: small
 description: >-
   Write an agent brief for the Task, then you are asked at a Gate to note it and implement it. On
   go the brief is added as a Note and /implement runs in the Task's Worktree. The Agent may
-  escalate if the work is bigger than it looked.
+  escalate if the work is bigger than it looked. A fresh Agent then reviews it against the brief,
+  a fixer fixes what the review marked fix, and the full test suite runs before the Pull request is
+  merged.
 # Projects are named, never "all". Change this to the name of your Project.
 projects: [cdeck]
 
@@ -94,7 +101,8 @@ steps:
                   branch you are on, so that a Pull request can be opened from it. Do not push.
                   Run one `cd` per command and do not override UV_CACHE_DIR.
                   Never run the repository's full test suite, though the skill says to at the end: it is run
-                  once before the Pull request, not by you. Run only the test files you changed and those that
+                  once before the Pull request, not by you. Do not run `code-review` either: a later step
+                  reviews your work. Run only the test files you changed and those that
                   cover the code you changed, one command at a time. If a test fails outside what you changed,
                   run that test alone once more: if it passes, name it in `summary` as flaky; if it fails
                   again, name it as failing. Never run everything again for it.
@@ -126,45 +134,209 @@ steps:
                 value: implement.outcome
                 cases:
                   done:
-                    # The one run of the full test suite, as the Agent that implements runs only the tests its change
-                    # affects. It reports failures and repairs nothing.
-                    - id: suite
+                    - id: review
                       type: agent
-                      grants: [python, node, tests]
-                      limits: { minutes: 60, usd: 3 }
+                      skill: mattpocock-skills:code-review
+                      changes_files: false
+                      model: opus
+                      grants: [python]
+                      limits: { minutes: 30, usd: 5 }
                       prompt: |
-                        Run this repository's full test suite once, with the command its documentation gives for
-                        that, on the branch you are on. Change nothing, fix nothing and commit nothing: you only
-                        report. The run may first wait for another one on this machine to end; let it. Don't start
-                        anything else beside it.
-                        If tests fail, run only those once more, each alone, and never the whole suite again: one
-                        that then passes is flaky, one that fails again has failed. Return passed if none failed
-                        twice, failed if any did, and not_run if you could not run the suite or the repository
-                        documents none. In `summary`, name each failed and each flaky test with the line that says
-                        why, or say why the suite was not run.
-                        Run one `cd` per command and do not override UV_CACHE_DIR. Nobody can answer you.
-                      output:
+                        Review the work on the branch you are on, with the skill code-review, and judge what it
+                        finds. Change nothing. Nobody can answer you while you work, so you answer the skill's
+                        questions yourself, as below:
+                        - The fixed point is the merge-base of this branch with the repository's default branch.
+                        - The spec is the Task below and the agent brief approved at the Gate. Do not look for it in
+                          an issue tracker.
+                        - The Standards reviewer runs on Sonnet and the Spec reviewer on Opus.
+                        When the skill has reported, read the code behind every finding yourself and mark it:
+                        fix for a real defect against the spec or a documented standard, or a smell in the changed
+                        code that is cheap and clearly worth fixing now; reject for a false positive, something
+                        tooling already enforces, or something outside this Task; defer for a real problem outside
+                        this change. Give each mark a one-line reason.
+                        Return verdict clean if no finding is marked fix, and fix if any is. `brief` is the agent
+                        brief for one fixer, who sees nothing else of this review: it covers only the findings
+                        marked fix, each with where it is, what is wrong and what it should be instead, and is
+                        empty when the verdict is clean. `judgement` lists every finding with its axis (Standards
+                        or Spec), its mark and its reason. `standards` and `spec` are the skill's two reports,
+                        kept apart.
+                        If a finding needs the user's decision, return needs_info with the questions in `questions`,
+                        each with a recommended answer. When this prompt carries the user's Answers to earlier rounds
+                        (including "Go with recommended"), follow them and end with verdict clean or fix.
+                        `questions` is empty if you have none.
+                        Run one `cd` per command and do not override UV_CACHE_DIR.
+
+                        {{ task }}
+
+                        ## Agent brief
+                        {{ brief.brief }}
+                      output: &review-output
                         type: object
-                        required: [outcome, summary]
+                        required: [verdict, brief, judgement, standards, spec, questions]
                         properties:
-                          outcome: { type: string, enum: [passed, failed, not_run] }
-                          summary: { type: string, description: "The failed and the flaky tests, or why it was not run" }
-                    # Merges the Task's Pull request only where the suite passed, and only if the
-                    # Project lets Runs merge without you: otherwise the step is Skipped.
-                    - id: tested
+                          verdict: { type: string, enum: [clean, fix, needs_info] }
+                          brief: { type: string, description: "The agent brief for one fixer, covering only the findings marked fix; empty when clean" }
+                          judgement: { type: string, description: "Every finding with its axis, its mark (fix, reject or defer) and its reason" }
+                          standards: { type: string, description: "The Standards report" }
+                          spec: { type: string, description: "The Spec report" }
+                          questions: { type: string, description: "Your questions, each with a recommended answer, when you need info" }
+                      ask: { when: { verdict: [needs_info] }, questions: questions }
+                    - id: reviewed
                       type: condition
-                      value: suite.outcome
+                      value: review.verdict
                       cases:
-                        passed:
-                          - id: merge
-                            type: merge
-                          - id: report-merged
-                            type: notify
-                            message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Full test suite: passed. {{ suite.summary }} The work is on the Task's branch: if the Project lets Runs merge without you, it was merged, and otherwise it waits for you to review it."
+                        clean:
+                          # The one run of the full test suite, as the Agent that implements runs only the tests its change
+                          # affects. It reports failures and repairs nothing.
+                          - id: suite
+                            type: agent
+                            grants: [python, node, tests]
+                            limits: { minutes: 60, usd: 3 }
+                            prompt: &suite-prompt |
+                              Run this repository's full test suite once, with the command its documentation gives for
+                              that, on the branch you are on. Change nothing, fix nothing and commit nothing: you only
+                              report. The run may first wait for another one on this machine to end; let it. Don't start
+                              anything else beside it.
+                              If tests fail, run only those once more, each alone, and never the whole suite again: one
+                              that then passes is flaky, one that fails again has failed. Return passed if none failed
+                              twice, failed if any did, and not_run if you could not run the suite or the repository
+                              documents none. In `summary`, name each failed and each flaky test with the line that says
+                              why, or say why the suite was not run.
+                              Run one `cd` per command and do not override UV_CACHE_DIR. Nobody can answer you.
+                            output: &suite-output
+                              type: object
+                              required: [outcome, summary]
+                              properties:
+                                outcome: { type: string, enum: [passed, failed, not_run] }
+                                summary: { type: string, description: "The failed and the flaky tests, or why it was not run" }
+                          # Merges the Task's Pull request only where the suite passed, and only if the Project lets
+                          # Runs merge without you: otherwise the step is Skipped. Only a Condition or a Notify step
+                          # may follow it, which is why the Notify steps are in the branches.
+                          - id: tested
+                            type: condition
+                            value: suite.outcome
+                            cases:
+                              passed:
+                                - id: merge
+                                  type: merge
+                                - id: report-merged
+                                  type: notify
+                                  message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review: {{ review.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ review.judgement }} Full test suite: passed. {{ suite.summary }} The work is on the Task's branch: if the Project lets Runs merge without you, it was merged, and otherwise it waits for you to review it."
+                            otherwise:
+                              - id: report-tested
+                                type: notify
+                                message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review: {{ review.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ review.judgement }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} Nothing was merged."
+                        # No Gate before it: the Track you trust an Agent with includes fixing what its review finds.
+                        fix:
+                          - id: fix
+                            type: agent
+                            changes_files: true
+                            grants: [python, node, tests]
+                            limits: { minutes: 60, usd: 10 }
+                            prompt: |
+                              A review of the work on the branch you are on found what the brief below lists. Fix
+                              every item of it on this branch, and nothing else.
+                              Commit your work to the branch you are on when it is done: work left uncommitted keeps
+                              the branch from being merged. Do not push.
+                              Run one `cd` per command and do not override UV_CACHE_DIR.
+                              Never run the repository's full test suite: it is run once after you, not by you. Run
+                              only the test files you changed and those that cover the code you changed, one command
+                              at a time.
+                              Return fixed if you fixed every item, and partial if some are left, naming them in
+                              `summary`. In `summary`, say what you fixed and how.
+                              Nobody can answer you while you work. If you need a decision from the user, return
+                              needs_info with your questions in `questions`, and give a recommended answer with every
+                              question.
+
+                              ## Brief
+                              {{ review.brief }}
+                            output:
+                              type: object
+                              required: [outcome, summary, questions]
+                              properties:
+                                outcome: { type: string, enum: [fixed, partial, needs_info] }
+                                summary: { type: string, description: "What was fixed, and what is left" }
+                                questions: { type: string, description: "Your questions, when you need info" }
+                            ask: { when: { outcome: [needs_info] }, questions: questions }
+                          # The same orchestrator, once more: it confirms each item of the brief and judges what is new.
+                          # If it still says fix, nothing is fixed again.
+                          - id: recheck
+                            type: agent
+                            skill: mattpocock-skills:code-review
+                            changes_files: false
+                            model: opus
+                            grants: [python]
+                            limits: { minutes: 30, usd: 5 }
+                            prompt: |
+                              Review the work on the branch you are on, which holds a fix of an earlier review's
+                              findings, with the skill code-review, and judge what it finds. Change nothing. Nobody
+                              can answer you while you work, so you answer the skill's questions yourself, as below:
+                              - The fixed point is the merge-base of this branch with the repository's default branch.
+                              - The spec is the Task below and the agent brief approved at the Gate. Do not look for it in
+                                an issue tracker.
+                              - The Standards reviewer runs on Sonnet and the Spec reviewer on Opus.
+                              Confirm that each item of the brief below was fixed. When the skill has reported, read
+                              the code behind every finding yourself, new ones and any item not fixed, and mark it:
+                              fix for a real defect against the spec or a documented standard, or a smell in the
+                              changed code that is cheap and clearly worth fixing now; reject for a false positive,
+                              something tooling already enforces, or something outside this Task; defer for a real
+                              problem outside this change. Give each mark a one-line reason.
+                              Return verdict clean if no finding is marked fix and every item was fixed, and fix
+                              otherwise. Nothing is fixed after you, so `brief` is what is left, and empty when the
+                              verdict is clean. `judgement` lists every finding with its axis (Standards or Spec),
+                              its mark and its reason. `standards` and `spec` are the skill's two reports, kept apart.
+                              If a finding needs the user's decision, return needs_info with the questions in `questions`,
+                              each with a recommended answer. When this prompt carries the user's Answers to earlier rounds
+                              (including "Go with recommended"), follow them and end with verdict clean or fix.
+                              `questions` is empty if you have none.
+                              Run one `cd` per command and do not override UV_CACHE_DIR.
+
+                              ## Task
+                              {{ task }}
+
+                              ## Agent brief
+                              {{ brief.brief }}
+
+                              ## The brief the fixer was given
+                              {{ review.brief }}
+
+                              ## What the fixer reported
+                              {{ fix.summary }}
+                            output: *review-output
+                            ask: { when: { verdict: [needs_info] }, questions: questions }
+                          - id: suite-fixed
+                            type: agent
+                            grants: [python, node, tests]
+                            limits: { minutes: 60, usd: 3 }
+                            prompt: *suite-prompt
+                            output: *suite-output
+                          - id: rechecked
+                            type: condition
+                            value: recheck.verdict
+                            cases:
+                              clean:
+                                - id: fixed-tested
+                                  type: condition
+                                  value: suite-fixed.outcome
+                                  cases:
+                                    passed:
+                                      - id: merge-fixed
+                                        type: merge
+                                      - id: report-fixed-merged
+                                        type: notify
+                                        message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck: {{ recheck.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: passed. {{ suite-fixed.summary }} The work is on the Task's branch: if the Project lets Runs merge without you, it was merged, and otherwise it waits for you to review it."
+                                  otherwise:
+                                    - id: report-fixed-tested
+                                      type: notify
+                                      message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck: {{ recheck.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} Nothing was merged: finish it in a Session on this Task."
+                            otherwise:
+                              - id: report-fixed-left
+                                type: notify
+                                message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck: {{ recheck.verdict }}. What is left: {{ recheck.brief }} Questions the recheck waits on you for: {{ recheck.questions }} Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} Nothing was merged: finish it in a Session on this Task."
                       otherwise:
-                        - id: report-tested
+                        - id: report-unreviewed
                           type: notify
-                          message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} Nothing was merged."
+                          message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review: {{ review.verdict }}. {{ review.judgement }} The review is waiting on your decisions: {{ review.questions }} Nothing was merged: finish it in a Session on this Task."
                 otherwise:
                   - id: report
                     type: notify
