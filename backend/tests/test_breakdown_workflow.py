@@ -125,6 +125,7 @@ def test_the_file_has_the_shape_it_promises() -> None:
     # runs the full test suite once and notifies.
     go = steps["plan-decided"]["cases"]["go"]
     assert [s["type"] for s in go] == ["task", "delegate", "join", "combine", "agent", "condition"]
+    assert steps["build"]["resolve"] == {}  # Child Runs resolve blockers_conflict, with no Gate
     assert steps["combine"]["join"] == "wait"
     assert steps["combine"]["resolve"] == {}  # an Agent may resolve Conflicts, with no Grants
     assert "{{ combine.resolved }}" in steps["review"]["prompt"]
