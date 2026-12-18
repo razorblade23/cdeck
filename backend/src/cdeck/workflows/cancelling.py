@@ -21,6 +21,7 @@ from cdeck.board.blockers import TaskBlocker
 from cdeck.board.labels import WONTFIX, TaskLabel
 from cdeck.board.models import Task, utcnow
 from cdeck.workflows import created_tasks, occupancy, queue_wait, records, run_blockers
+from cdeck.workflows.combine_record import combining_of, set_combining
 from cdeck.workflows.models import (
     UNFINISHED_RUN_STATES,
     Attempt,
@@ -67,15 +68,16 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
         running = db.exec(
             select(Attempt).where(Attempt.step_id == step.id, Attempt.state == "running")
         ).all()
-        if step.combining is not None and (by == TASK_DELETED or (at_gate and by == TASK_DONE)):
+        if (at := combining_of(step)) is not None and (
+            by == TASK_DELETED or (at_gate and by == TASK_DONE)
+        ):
             # All was merged, and the user finished the Task with that on its branch; or the Task
             # is gone, and its branch with it. git is not asked, so the branch stays as it is.
             if by == TASK_DONE:
                 step.failure_message = (
-                    f"cdeck left {step.combining['branch']} as it is. It was at "
-                    f"{step.combining['start']} before the step."
+                    f"cdeck left {at.branch} as it is. It was at {at.start} before the step."
                 )
-            step.combining = None
+            set_combining(step, None)
         for attempt in running:
             _tell_to_stop(attempt, by)
             _note_stopping(db, run.task_id, attempt, step_changes_files)

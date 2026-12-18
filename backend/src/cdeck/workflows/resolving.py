@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from cdeck.git import FileDifference, OpenConflict
+from cdeck.workflows.combine_record import CombineMerge
 from cdeck.workflows.combining import entry_text
 
 # The key of the Gate cdeck adds to a Run whose Combine step has a Resolution begins with this. A
@@ -58,9 +59,9 @@ class Merge(NamedTuple):
     asking: bool
 
     @classmethod
-    def of(cls, merging: dict[str, Any], *, gate: bool, asking: bool) -> "Merge":
+    def of(cls, merging: CombineMerge, *, gate: bool, asking: bool) -> "Merge":
         """The merge an Attempt's `merging` records."""
-        return cls(merging["branch"], merging["child_branch"], gate, asking)
+        return cls(merging.branch, merging.child_branch, gate, asking)
 
 
 class Context(NamedTuple):
@@ -265,11 +266,13 @@ def _children(children: list[Child]) -> str:
     )
 
 
-def merge_named(merging: dict[str, Any] | None) -> str | None:
-    """The merge an Attempt is for, in words, or None for one that is for none."""
-    if merging is None or "child_branch" not in merging:  # an Attempt of a Merge step has none
+def merge_named(merging: CombineMerge | None) -> str | None:
+    """The merge an Attempt is for, in words, or None for one that is for none (an Attempt of a
+    Merge step has none).
+    """
+    if merging is None:
         return None
-    return f"merging {merging['child_branch']} onto {merging['branch']}"
+    return f"merging {merging.child_branch} onto {merging.branch}"
 
 
 def reasons_given(output: dict[str, Any]) -> dict[str, str]:
@@ -338,7 +341,7 @@ def _kept(difference: FileDifference) -> dict[str, Any]:
 
 
 def shown(
-    merging: dict[str, Any],
+    merging: CombineMerge,
     reasons: dict[str, str],
     onto: list[FileDifference],
     merged: list[FileDifference],
@@ -351,8 +354,8 @@ def shown(
     Tasks of each side has none.
     """
     return {
-        "onto": {"branch": merging["branch"], "children": merging.get("onto", [])},
-        "merged": {"branch": merging["child_branch"], "children": merging.get("merged", [])},
+        "onto": {"branch": merging.branch, "children": merging.onto},
+        "merged": {"branch": merging.child_branch, "children": merging.merged},
         "files": [
             {
                 "path": against_onto.path,

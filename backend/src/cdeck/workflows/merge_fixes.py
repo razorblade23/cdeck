@@ -23,6 +23,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import GitError
 from cdeck.github import FailedCheck, GitHub, GitHubError
 from cdeck.workflows import admission, combine_branch
+from cdeck.workflows.combine_record import fix_merging
 from cdeck.workflows.merge_steps import failed_checks_message
 from cdeck.workflows.models import Attempt, Run, Step
 
@@ -277,7 +278,7 @@ def carry_on(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
         steps,
         number,
         step.waiting_limits or {},
-        merging={"fix": {"round": len(_fixes(step)) + 1, "checks": _without_job(fixing["checks"])}},
+        merging=fix_merging(len(_fixes(step)) + 1, _without_job(fixing["checks"])),
         prompt=prompt(task.worktree_path, task.worktree_branch, checks, excerpts),
     )
     db.commit()

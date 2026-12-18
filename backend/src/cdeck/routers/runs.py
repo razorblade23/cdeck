@@ -51,6 +51,7 @@ from cdeck.workflows import (
     records,
     task_text,
 )
+from cdeck.workflows.combine_record import merge_of
 from cdeck.workflows.delegating import delegations_at
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
@@ -508,11 +509,11 @@ class EventsRead(BaseModel):
 def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> AttemptRead:
     read = AttemptRead(**{**attempt.model_dump(), "activity_line": None, "activity_at": None})
     read.activity_line, read.activity_at = activity.shown(attempt, activity_on)
-    if (merging := attempt.merging) is not None and "child_branch" in merging:
+    if (merging := merge_of(attempt)) is not None:
         read.merge = AttemptMergeRead(
-            child_branch=merging["child_branch"],
-            branch=merging["branch"],
-            files=merging["conflict"]["paths"],
+            child_branch=merging.child_branch,
+            branch=merging.branch,
+            files=merging.conflict.paths,
         )
     directory = Path(attempt.directory)
     read.can_steer = can_steer(run, step, attempt)

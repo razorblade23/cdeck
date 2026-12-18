@@ -11,6 +11,7 @@ This module may import `combine_branch` and `combine_resolutions`, and no other 
 on, and only the git Protocol where git is all they use.
 """
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session, col, select
@@ -22,6 +23,7 @@ from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git, deleted_by_hand
 from cdeck.workflows import combine_branch, resolving
+from cdeck.workflows.combine_record import Combining, combining_of, set_combining
 from cdeck.workflows.combining import entry_text
 from cdeck.workflows.models import Run, Step
 
@@ -53,16 +55,16 @@ def finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task, gate: bo
     resolved something, unless the merge is one that no `gate` follows. Till its `go` the step has
     no result, so nothing can read one.
     """
-    at = step.combining
+    at = combining_of(step)
     assert at is not None and run.id is not None
     step.clear_waiting()
     # A Resolution that no Gate has shown always gets one, also where a Retry found it on the
     # branch, and one that a Gate showed does not.
-    if not gate or all(resolution["merge_commit"] in at["seen"] for resolution in at["resolved"]):
-        succeed(runs, db, run, step, task, at["left_at"])
+    if not gate or all(resolution["merge_commit"] in at.seen for resolution in at.resolved):
+        succeed(runs, db, run, step, task, at.left_at)
         return
-    shown = [resolution["merge_commit"] for resolution in at["resolved"]]
-    step.combining = {**at, "seen": [*at["seen"], *shown]}  # from the moment the Gate is there
+    shown = [resolution["merge_commit"] for resolution in at.resolved]
+    set_combining(step, replace(at, seen=[*at.seen, *shown]))  # from the moment the Gate is there
     steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
     key = resolving.gate_key(step.key)
     # A Retry after a `no` may bring another, and the one answered stays.
@@ -77,17 +79,17 @@ def finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task, gate: bo
         definition={
             "id": key,
             "type": "gate",
-            "message": resolving.gate_message(at["branch"], at["resolved"]),
+            "message": resolving.gate_message(at.branch, at.resolved),
             "answers": [resolving.GO, resolving.NO],
             "combine": step.key,
-            "branch": at["branch"],
-            "start": at["start"],
-            "floor": at.get("floor"),
+            "branch": at.branch,
+            "start": at.start,
+            "floor": at.floor,
             "shown": shown,
-            "left_at": at["left_at"],
+            "left_at": at.left_at,
             "resolutions": [
                 {"merge_commit": resolution["merge_commit"], **resolution["shown"]}
-                for resolution in at["resolved"]
+                for resolution in at.resolved
                 if "shown" in resolution  # not in one made before cdeck kept them
             ],
         },
@@ -99,16 +101,16 @@ def finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task, gate: bo
 
 def succeed(runs: "Runs", db: Session, run: Run, step: Step, task: Task, tip: str | None) -> None:
     """Give the step its result, with the branch at `tip`, and begin the Run's next step."""
-    at = step.combining
+    at = combining_of(step)
     assert at is not None
     step.output = {
-        "combined": at["combined"],
-        "left_out": at["left_out"],
-        "branch": at["branch"],
+        "combined": at.combined,
+        "left_out": at.left_out,
+        "branch": at.branch,
         "tip": tip,
-        "resolved": [resolving.result_entry(resolution) for resolution in at["resolved"]],
+        "resolved": [resolving.result_entry(resolution) for resolution in at.resolved],
     }
-    step.combining = None
+    set_combining(step, None)
     step.state, step.finished_at = "succeeded", utcnow()
     run.state = "running"
     runs._begin_next(db, run, task)
@@ -122,10 +124,11 @@ def settle_gate(runs: "Runs", db: Session, run: Run, gate: Step, combine_key: st
     step = db.exec(
         select(Step).where(Step.run_id == run.id, Step.key == combine_key, Step.state == "waiting")
     ).one()
-    assert step.combining is not None
+    at = combining_of(step)
+    assert at is not None
     if (gate.output or {}).get("answer") == resolving.GO:
         task = get_task(db, run.task_id)
-        tip = _tip_to_keep(runs, db, task, step.combining)
+        tip = _tip_to_keep(runs, db, task, at)
         keep_where_branch_is(runs, db, run, gate)
         succeed(runs, db, run, step, task, tip)
     else:
@@ -135,7 +138,7 @@ def settle_gate(runs: "Runs", db: Session, run: Run, gate: Step, combine_key: st
         )
 
 
-def _tip_to_keep(runs: "Runs", db: Session, task: Task, at: dict[str, Any]) -> str:
+def _tip_to_keep(runs: "Runs", db: Session, task: Task, at: Combining) -> str:
     """Where the branch of the Combine step is, which `go` takes as it is. Raises RuleViolation
     while a Session is open on the Task, if the Worktree, where it is still there, has work that
     is not on the branch, or if the branch no longer holds the work of every combined child, and
@@ -147,7 +150,7 @@ def _tip_to_keep(runs: "Runs", db: Session, task: Task, at: dict[str, Any]) -> s
             "A Session is open on this Task and may still change its files. End it, then "
             "answer go.",
         )
-    branch = at["branch"]
+    branch = at.branch
     if task.worktree_path is not None and not deleted_by_hand(task.worktree_path):
         unfinished = runs._git.unfinished_work(task.worktree_path)
         if unfinished is not None:
@@ -165,7 +168,7 @@ def _tip_to_keep(runs: "Runs", db: Session, task: Task, at: dict[str, Any]) -> s
         raise RuleViolation("branch_gone", f"There is no branch {branch} any more.")
     missing = [
         f"{entry_text(entry)} ({entry['commit'][:8]})"
-        for entry in at["combined"]
+        for entry in at.combined
         if not runs._git.commit_contains(directory, tip, entry["commit"])
     ]
     if missing:
