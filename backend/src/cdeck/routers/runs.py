@@ -376,6 +376,8 @@ class AskingRead(BaseModel):
 class RunAnswer(BaseModel):
     answer: str
     note: str | None = Field(default=None, max_length=2000)
+    # The Gate's Step, as a Notification was told: refused if the Run waits at another Gate now.
+    expected_step: int | None = None
 
 
 # What "Go with recommended" answers, before anything the user typed (ADR-0021).
@@ -968,7 +970,7 @@ def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHub
 )
 def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep):
     """Answer the Gate the Run waits at. The Answer is final."""
-    runs.answer(session, run_id, body.answer, body.note)
+    runs.answer(session, run_id, body.answer, body.note, body.expected_step)
     return read_run(session, _get_run(session, run_id), runs)
 
 

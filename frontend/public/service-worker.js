@@ -11,7 +11,10 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  event.waitUntil(follow(event.notification.data ?? {}))
+  const data = event.notification.data ?? {}
+  const index = answerButtons(data.answers).findIndex((button) => button.action === event.action)
+  // A tap on the body, or on a button this worker doesn't know, goes back to cdeck.
+  event.waitUntil(index === -1 ? follow(data) : answerFromNotification(data, data.answers[index]))
 })
 
 /** What cdeck sent, as `{ kind, ... }`, or null if it can't be read. */
@@ -60,7 +63,17 @@ const RUN_EVENT_LABELS = {
  * Shows a Run's Notification, in place of one the Run already has. Unlike a Session's it is shown
  * while you look at cdeck, as a Notify step's message is only to be read here.
  */
-async function showRun({ event, run_id, task_title, project_name, text, title, body }) {
+async function showRun({
+  event,
+  run_id,
+  task_title,
+  project_name,
+  text,
+  title,
+  body,
+  step_id,
+  answers,
+}) {
   const tag = `run-${run_id}`
   await closeNotifications(tag)
   const label = RUN_EVENT_LABELS[event]
@@ -69,13 +82,85 @@ async function showRun({ event, run_id, task_title, project_name, text, title, b
     label ? `${label} · ${task_title}` : task_title,
     [text, project_name].filter(Boolean).join('\n'),
   ]
+  // A Gate with two answers offers them as buttons (ADR-0051). Browsers that show none, such as
+  // Firefox on the desktop, show the Notification without them.
+  const buttons =
+    event === 'gate' && Number.isInteger(step_id) ? answerButtons(answers) : []
   await show(shownTitle, {
     body: shownBody,
     tag,
     renotify: true,
+    ...(buttons.length ? { actions: buttons } : {}),
     // Near the time limit, tapping it lands on the step's +15 min and +30 min.
-    data: { runId: run_id, focus: event === 'time_limit' ? 'time-limit' : undefined },
+    data: {
+      runId: run_id,
+      focus: event === 'time_limit' ? 'time-limit' : undefined,
+      ...(buttons.length
+        ? { answers, stepId: step_id, shownTitle, taskTitle: task_title }
+        : {}),
+    },
   })
+}
+
+/** The buttons for a Gate's two answers, or none if `answers` is not two strings. */
+function answerButtons(answers) {
+  if (!Array.isArray(answers) || answers.length !== 2) return []
+  if (!answers.every((answer) => typeof answer === 'string')) return []
+  return answers.map((answer, index) => ({ action: `answer-${index}`, title: answer }))
+}
+
+/**
+ * Answers the Gate from its Notification, unless the Task's text has changed since the Run began
+ * (then the Gate is for you to look at). It does not bring a cdeck window forward. Whatever
+ * happens, the Notification is replaced by what did, and tapping that goes to the Run page.
+ */
+async function answerFromNotification({ runId, stepId, taskTitle, shownTitle }, answer) {
+  const replace = (body) =>
+    replaceRun(runId, shownTitle, taskTitle ? `${body}\n${taskTitle}` : body)
+  try {
+    const change = await fetch(`/api/runs/${runId}/text-change`, { credentials: 'same-origin' })
+    if (!change.ok) throw new Error('the Task could not be checked')
+    if ((await change.json()).changed !== false) {
+      try {
+        await follow({ runId })
+      } catch {
+        // The browser no longer lets a window be opened or focused: say so here instead.
+        await replaceRun(
+          runId,
+          shownTitle,
+          'The Task changed since the Run started. Open the Gate in cdeck.',
+        )
+      }
+      return
+    }
+    // No `X-Cdeck-Author`: the author is the user. No note, either.
+    const response = await fetch(`/api/runs/${runId}/answer`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answer, expected_step: stepId }),
+    })
+    if (response.ok) return await replace(`Answered ${answer}.`)
+    const error = await response.json().catch(() => null)
+    if (error?.reason === 'run_not_at_gate' || error?.reason === 'gate_moved_on') {
+      return await replace('Already answered in cdeck.')
+    }
+    return await replace(`Couldn't answer: ${errorMessage(error)}`)
+  } catch (error) {
+    await replace(`Couldn't answer: ${errorMessage(error)}`)
+  }
+}
+
+function errorMessage(error) {
+  const message = error?.message
+  return typeof message === 'string' && message ? message : 'cdeck could not be reached.'
+}
+
+/** Puts a plain Notification, without buttons and not announced again, in place of the Run's. */
+async function replaceRun(runId, title, body) {
+  const tag = `run-${runId}`
+  await closeNotifications(tag)
+  await show(title ?? 'cdeck', { body, tag, data: { runId } })
 }
 
 /** The title and body cdeck worded, if it sent both as text, and otherwise null. */

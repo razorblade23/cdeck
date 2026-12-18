@@ -3518,6 +3518,8 @@ export interface components {
             answer: string;
             /** Note */
             note?: string | null;
+            /** Expected Step */
+            expected_step?: number | null;
         };
         /** RunChildrenBegin */
         RunChildrenBegin: {

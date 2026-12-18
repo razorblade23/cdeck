@@ -35,6 +35,9 @@ class RunNotification:
     run_id: int
     task_id: int
     text: str
+    # For a Gate whose Notification offers its two answers as buttons: its Step, and the answers.
+    step_id: int | None = None
+    answers: list[str] | None = None
 
 
 class RunNotifier:
@@ -72,6 +75,9 @@ class RunNotifier:
                         project_name,
                     ),
                 }
+                if notification.step_id is not None and notification.answers is not None:
+                    message["step_id"] = notification.step_id
+                    message["answers"] = notification.answers
             self._outbox.send_to_all(message, _topic(notification.run_id), next(self._numbers))
         except Exception:
             logger.exception("Could not send a Notification about Run %s", notification.run_id)

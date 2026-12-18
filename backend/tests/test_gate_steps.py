@@ -85,7 +85,7 @@ def test_a_run_reaching_a_gate_waits_there_with_its_message_and_answers(
     assert (summary["task_id"], summary["state"]) == (task["id"], "at_gate")
 
 
-def test_reaching_a_gate_sends_a_notification_that_names_the_task_only(
+def test_reaching_a_gate_sends_a_notification_that_shows_the_gates_message_and_its_answers(
     client: TestClient, tmp_path: Path, workflows: Path, push_sender: FakePushSender
 ) -> None:
     _, task, run = at_a_gate(client, tmp_path, workflows)
@@ -96,7 +96,8 @@ def test_reaching_a_gate_sends_a_notification_that_names_the_task_only(
     assert message["event"] == "gate"
     assert (message["run_id"], message["task_id"]) == (run["id"], task["id"])
     assert message["task_title"] == "Fix it"
-    assert "brief" not in message["text"]
+    assert message["text"] == "Post the brief for Fix it?"
+    assert message["answers"] == ["go", "no"]
 
 
 def test_answering_resumes_the_run_and_later_steps_and_conditions_read_the_answer(
@@ -280,3 +281,60 @@ def test_a_gate_step_records_its_definition_from_the_runs_file_copy(
             "message": "Post the brief for {{ task.title }}?",
             "answers": ["go", "no"],
         }
+
+
+def answer_expecting(client: TestClient, run_id: int, text: str, step: int, headers=None):
+    return client.post(
+        f"/api/runs/{run_id}/answer",
+        json={"answer": text, "expected_step": step},
+        headers=headers or {},
+    )
+
+
+def test_an_answer_naming_the_gates_step_answers_it(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, _, run = at_a_gate(client, tmp_path, workflows)
+
+    response = answer_expecting(client, run["id"], "no", run["steps"][0]["id"])
+
+    assert response.status_code == 200
+    assert get_run(client, run["id"])["steps"][0]["output"]["answer"] == "no"
+
+
+def test_an_answer_naming_another_step_is_refused_and_changes_nothing(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, _, run = at_a_gate(client, tmp_path, workflows)
+
+    response = answer_expecting(client, run["id"], "no", run["steps"][0]["id"] + 100)
+
+    assert (response.status_code, response.json()["reason"]) == (409, "gate_moved_on")
+    after = get_run(client, run["id"])
+    assert (after["state"], after["steps"][0]["state"]) == ("at_gate", "waiting")
+    assert after["steps"][0]["output"] is None
+
+
+def test_an_answer_naming_a_step_for_a_run_not_at_a_gate_is_run_not_at_gate(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, _, run = at_a_gate(client, tmp_path, workflows)
+    assert answer(client, run["id"], "go").status_code == 200
+
+    response = answer_expecting(client, run["id"], "go", run["steps"][0]["id"])
+
+    assert response.json()["reason"] == "run_not_at_gate"
+
+
+def test_an_agent_is_refused_with_or_without_the_step(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, _, run = at_a_gate(client, tmp_path, workflows)
+    agent = {"X-Cdeck-Author": "agent"}
+
+    assert (
+        answer_expecting(client, run["id"], "go", run["steps"][0]["id"], agent).status_code == 403
+    )
+    plain = client.post(f"/api/runs/{run['id']}/answer", json={"answer": "go"}, headers=agent)
+    assert plain.status_code == 403
+    assert get_run(client, run["id"])["state"] == "at_gate"
