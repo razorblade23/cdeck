@@ -11,7 +11,10 @@ from cdeck.cli.errors import CliError
 
 AUTHOR_HEADER = {"X-Cdeck-Author": "agent"}
 SESSION_HEADER = "X-Cdeck-Session"
-SANDBOX_RULE = 'prefix_rule(pattern = ["cdeck", "task"], decision = "allow")'
+SANDBOX_RULES = (
+    'prefix_rule(pattern = ["cdeck", "task"], decision = "allow")',
+    'prefix_rule(pattern = ["cdeck", "run"], decision = "allow")',
+)
 TIMEOUT_SECONDS = 30
 
 
@@ -125,10 +128,12 @@ class Api:
             )
         except Unreachable as error:
             if error.blocked:
+                rules = " ".join(SANDBOX_RULES)
                 raise CliError(
                     f"The sandbox blocks this command from reaching cdeck at {self._base_url}; "
                     "cdeck is probably running. Allow it outside the sandbox. For Codex, put "
-                    f"this rule in `.codex/rules/cdeck.rules` of the project: {SANDBOX_RULE}"
+                    f"these rules in `.codex/rules/cdeck.rules` of the project: {rules}. "
+                    "For Claude Code, allow `Bash(cdeck task *)` and `Bash(cdeck run *)`."
                 ) from error
             raise CliError(
                 f"cdeck is not answering at {self._base_url}. Start it with `cdeck`, "

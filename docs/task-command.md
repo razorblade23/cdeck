@@ -16,6 +16,9 @@ cdeck task block T-42 --by T-41 [--by T-43]... [--remove]
 cdeck task export T-42 [--with-children] --to DIR   # or: cdeck task export --all --to DIR
 cdeck task claim T-42 [--release]
 cdeck task guide
+cdeck run list [T-42]
+cdeck run show RUN [--output STEP_KEY]
+cdeck run log RUN [--step KEY] [--attempt N] [--all]
 ```
 
 Every subcommand but `guide` takes `--project NAME` and `--json`.
@@ -51,12 +54,22 @@ the sections "When a skill says 'publish to the issue tracker'", "fetch the rele
 
 Skills read the file the repository points them at, so they find those headings through the one command. Nothing else is needed from cdeck: it does not change a repository's files.
 
+## Reading a Run: `cdeck run`
+
+A second group, **read-only**: it sends nothing but GET, so there is no Dispatch, retry, resume, cancel, steer, Gate answer or Accept (ADR-0013, ADR-0016, ADR-0036; the API refuses them to an Agent with `agent_forbidden`). It makes no API change. Each subcommand takes `--project/-p NAME` and `--json` as `task` does. Agent steps of a Workflow still get no `cdeck` (ADR-0036): this is for an Agent in a Session.
+
+**Naming a Run.** `17` and `R-17` (or `r-17`) are Run 17. `T-42`, or `'#42'` for a Linked Task, is that Task's latest Run; a Task with no Runs is an error. With `--project`, a Run of another Project is refused, as `task show` does.
+
+- `cdeck run list [TASK]`: the Task's Runs, newest first; with no Task, the Project's Runs: every unfinished Run and at most 20 finished ones. One line each: Run, Task, Workflow, state, the Track (only where the source has it; the Project's list does not) and when it started. `--json` prints the API's list unchanged.
+- `cdeck run show RUN`: a header (Run, Task and title, Workflow, state, Track and its reason, model, created, finished), one line for each Step (key, type, state, the branch a Condition took, the failure reason and message) and under each its Attempts (number, state, reason, agent and model, turns, duration, cost). A Skipped Step is left out unless it has a `skip_reason`. `--output STEP_KEY` prints only that Step's output as indented JSON (`null` if none); an unknown key is an error that lists the keys. `--json` prints the Run unchanged.
+- `cdeck run log RUN [--step KEY] [--attempt N] [--all]`: an Attempt's events, each on one line cut to 200 characters, after a line naming the Run, Step and Attempt picked. The API takes an Attempt's id, so the command reads the Run first and resolves the Step key and the Attempt number (which count for each Step). Without `--step` it takes the failed Step if the Run failed, else the last Step that has Attempts; without `--attempt`, that Step's last Attempt. It prints the last 200 events and says how many it left out; `--all` prints every one. `--json` prints the raw `events` list, with the same limit. A Step or Attempt that does not exist, or a Step with no Attempts, is an error.
+
 ## Letting an Agent run it
 
 The command has to run without asking each time, and, in a sandbox, to reach cdeck on this machine. cdeck sets up neither by itself: it changes no settings of either Agent and passes no permission flags. Add the rule yourself.
 
-- **Claude Code**: the allow rule `Bash(cdeck task *)`, in `.claude/settings.json` of the repository or in your own settings.
-- **Codex**: a `.codex/rules/cdeck.rules` file in a trusted project, or in your own rules, holding `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")`. Without it the sandbox blocks the command. It matches `cdeck task` only, not the server.
+- **Claude Code**: the allow rules `Bash(cdeck task *)` and `Bash(cdeck run *)`, in `.claude/settings.json` of the repository or in your own settings.
+- **Codex**: a `.codex/rules/cdeck.rules` file in a trusted project, or in your own rules, holding `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")` and `prefix_rule(pattern = ["cdeck", "run"], decision = "allow")`. Without them the sandbox blocks the command. They match `cdeck task` and `cdeck run` only, not the server.
 
 ## Export
 
@@ -94,7 +107,7 @@ The refusal is the API's own, so it holds for any caller that sends the header, 
 
 ## Output and errors
 
-Text by default, JSON with `--json`. A failure prints one line to standard error that says what to do, writes nothing to standard output and exits with 1, also when cdeck isn't running. When the connection is refused by a sandbox rather than by nobody listening, it says that the sandbox blocks it and gives the rule that allows it. For Codex, put this in `.codex/rules/cdeck.rules` of a trusted project (it matches `cdeck task` only, not the server): `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")`. For Claude Code, the rule is `Bash(cdeck task *)`. A command line it doesn't understand exits with 2.
+Text by default, JSON with `--json`. A failure prints one line to standard error that says what to do, writes nothing to standard output and exits with 1, also when cdeck isn't running. When the connection is refused by a sandbox rather than by nobody listening, it says that the sandbox blocks it and gives the rules that allow it. For Codex, put these in `.codex/rules/cdeck.rules` of a trusted project (they match `cdeck task` and `cdeck run` only, not the server): `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")` and `prefix_rule(pattern = ["cdeck", "run"], decision = "allow")`. For Claude Code, the rules are `Bash(cdeck task *)` and `Bash(cdeck run *)`. A command line it doesn't understand exits with 2.
 
 ## How a Session finds it
 

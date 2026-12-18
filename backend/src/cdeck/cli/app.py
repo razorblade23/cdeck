@@ -1,4 +1,4 @@
-"""The `cdeck` command of a Session: `cdeck task ...`.
+"""The `cdeck` command of a Session: `cdeck task ...` and, to read a Run, `cdeck run ...`.
 
 It starts fast, so it imports nothing of the server.
 """
@@ -7,22 +7,22 @@ import argparse
 import os
 import sys
 from collections.abc import Mapping, Sequence
-from typing import TextIO
+from typing import Any, TextIO
 
 from cdeck.cli.address import cdeck_url
 from cdeck.cli.api import Api, RequestsTransport, Transport
 from cdeck.cli.commands import COMMANDS
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
+from cdeck.cli.run_commands import RUN_COMMANDS
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="cdeck", description="Work with cdeck's Tasks from a Session."
+        prog="cdeck",
+        description="Work with cdeck's Tasks (`task`) and read their Runs (`run`) from a Session.",
     )
-    groups = parser.add_subparsers(dest="group", metavar="task", required=True)
-    task = groups.add_parser("task", help="create, show, list and change Tasks")
-    commands = task.add_subparsers(dest="command", metavar="COMMAND", required=True)
+    groups = parser.add_subparsers(dest="group", metavar="task|run", required=True)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--project",
@@ -31,14 +31,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="the Project, by name; by default the one the current directory belongs to",
     )
     common.add_argument("--json", action="store_true", help="print JSON rather than text")
-    for module in COMMANDS:
+    _add_group(groups, common, "task", "create, show, list and change Tasks", COMMANDS)
+    _add_group(groups, common, "run", "read a Task's Runs, Steps, output and logs", RUN_COMMANDS)
+    return parser
+
+
+def _add_group(
+    groups: Any, common: argparse.ArgumentParser, name: str, help: str, modules: Sequence[Any]
+) -> None:
+    group = groups.add_parser(name, help=help)
+    commands = group.add_subparsers(dest="command", metavar="COMMAND", required=True)
+    for module in modules:
         takes_options = getattr(module, "TAKES_OPTIONS", True)
         sub = commands.add_parser(
             module.NAME, help=module.HELP, parents=[common] if takes_options else []
         )
         module.add_arguments(sub)
         sub.set_defaults(run=module.run)
-    return parser
 
 
 def main(
