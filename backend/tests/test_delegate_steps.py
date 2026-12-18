@@ -382,7 +382,9 @@ def test_cancelling_the_parent_run_cancels_its_unfinished_child_runs(
     assert client.post(f"/api/runs/{parent['id']}/cancel").status_code == 200
 
     children = children_of(client, parent)
-    assert [(c["state"], c["cancelled_by"]) for c in children] == [("cancelled", "user")] * 3
+    assert [(c["state"], c["cancelled_by"]) for c in children] == [
+        ("cancelled", "parent_cancelled")
+    ] * 3
     wait_for_supervisor_to_end(client)
 
 
