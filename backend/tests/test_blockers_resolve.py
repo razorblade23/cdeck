@@ -175,6 +175,24 @@ def test_an_agent_that_cannot_resolve_fails_the_child_with_its_reason_and_the_wo
     assert clash.git.merging == set()
 
 
+def test_an_agent_that_asks_anyway_fails_the_child_with_no_gate_and_the_worktree_goes_back(
+    client: TestClient, clash: Clash
+) -> None:
+    asking = resolving("a.txt", outcome="asking", write={})
+    clash.begin({1: ["a.txt"]}, asking)
+
+    failed = clash.settled("failed")
+
+    step = blockers_step(failed)
+    # The Agent's answer has no way to ask, so it does not match the schema.
+    assert (step["state"], step["failure_reason"]) == ("failed", "output_not_matching_schema")
+    assert failed["gate"] is None
+    assert all(s["type"] != "gate" for s in failed["steps"])
+    assert clash.git.head_of(Path(clash.path)) == clash.end_of(0)
+    assert clash.git.unfinished_work(clash.path) is None
+    assert clash.git.merging == set()
+
+
 def test_a_worktree_the_agent_leaves_with_markers_fails_the_child(
     client: TestClient, clash: Clash
 ) -> None:
