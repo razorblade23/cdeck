@@ -15,6 +15,7 @@ import {
   replyToAsking,
   resumeAttempt,
   retryRun,
+  getParentRetry,
   runOnTrack,
   steerRun,
 } from './runRequests'
@@ -27,6 +28,7 @@ export type WorkflowEntry = components['schemas']['WorkflowRead']
 export type WorkflowOverview = components['schemas']['WorkflowOverviewRead']
 export type WorkflowSheet = components['schemas']['SheetRead']
 export type ApprovedTaskText = components['schemas']['ApprovedText']
+export type ParentRetry = components['schemas']['ParentRetryRead']
 export type Run = components['schemas']['RunRead']
 export type RunStep = components['schemas']['StepRead']
 export type RunAttempt = components['schemas']['AttemptRead']
@@ -229,8 +231,24 @@ export function useRetry(runId: number) {
     mutationFn: (vars: {
       limits: RaisedLimits
       approved: ApprovedTaskText | null
+      children?: { [taskId: string]: ApprovedTaskText }
     }) => retryRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/**
+ * What a Retry of a Parent Run cancelled At a Join would bring back, read once and again only when
+ * `refetch` is called: the texts on screen are those a press approves. Not read for any other Run.
+ */
+export function useParentRetry(runId: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [SHEET_KEY, 'parent-retry', runId],
+    queryFn: () => getParentRetry(runId),
+    enabled,
+    staleTime: 'static',
+    gcTime: 0,
+    retry: false,
   })
 }
 

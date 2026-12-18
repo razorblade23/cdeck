@@ -837,7 +837,7 @@ export function failureDock(run: {
   children: unknown[]
   superseded: boolean
   steps: DockStep[]
-}): FailureDock | null {
+}, parentRetryOffered = false): FailureDock | null {
   if (run.state !== 'failed' && run.state !== 'cancelled') return null
   const step = run.steps.find((s) => s.state === run.state)
   if (!step) return null
@@ -852,9 +852,9 @@ export function failureDock(run: {
   if (run.state === 'cancelled' && step.key === 'cdeck:track') return null
   if (
     run.state === 'cancelled' &&
-    (step.type === 'join' ||
+    ((step.type === 'join' && !parentRetryOffered) ||
       run.parent !== null ||
-      run.children.length > 0 ||
+      (run.children.length > 0 && !(parentRetryOffered && step.type === 'join')) ||
       run.superseded)
   ) {
     return null

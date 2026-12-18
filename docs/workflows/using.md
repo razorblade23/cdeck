@@ -499,7 +499,12 @@ A Parent Run you Cancelled while it waited At its Join can be retried: its Retry
 One press approves the Parent's text and the text of every child that comes back, and it is all or nothing: if any of that text changed since you were shown it, nothing is restored and you look again.
 Each child carries on from the Step where it ended, one that was waiting its turn goes back to waiting for what it builds on, and they keep their places in the Queue.
 A child you Cancelled yourself before the Parent, one whose Task is in Done or deleted or has a later Run, one whose own Retry would be refused, and any child that builds on one of these stay Cancelled: the Join counts them as Cancelled, and Combine lists them as left out.
-A Parent cancelled before this existed has no child to bring back and isn't offered a Retry.
+The Parent's Retry form keeps the Parent's own text and limit fields, and adds what the one press approves.
+Under **Come back with this Retry** it lists each returning child by its Task title, with its text collapsed as a Linked Task's is; the children have no limit fields.
+Under **Stays Cancelled** it lists each child that doesn't return with the reason, such as "builds on Child 4, which stays Cancelled".
+Where Child Runs were cancelled with the Parent but none comes back, a warning says so and that the Join goes on without them; the Retry is still allowed.
+If any text or the set of returning children changed since the form was read, nothing is restored: the form reads the list again and you Retry again once you've looked it over.
+A Parent cancelled before this existed has no child to bring back and isn't offered a Retry: it shows no Retry button, and its note says to Dispatch the Workflow again.
 A Failed Child Run can't be retried while its Parent Run is Cancelled; once the Parent is back At its Join, it can.
 A Cancelled Run that has begun Child Runs at any other Step, a Cancelled Child Run on its own and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried either: Dispatch the Workflow again.
 Once Cancelled, only the Task's latest Run can be retried: after a later Run, the older one shows no Retry (a Failed Child Run is retried as any Run).
