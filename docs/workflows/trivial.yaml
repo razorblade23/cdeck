@@ -42,6 +42,8 @@ steps:
       after each round of fixes. Before you return, whatever the outcome, commit every change you
       made to the branch you are on, so that a Pull request can be opened from it. Do not push.
       Run one `cd` per command and do not override UV_CACHE_DIR.
+      Before you return, run the lint and format checks that the repository itself defines, in its CI
+      under `.github/workflows` or in its documentation, fix what they find, and commit the fixes.
       Never run the repository's full test suite, though the skill says to at the end: it is run
       once before the Pull request, not by you. Do not run `code-review` either: a later step reviews
       your work. Run only the test files you changed and those that
@@ -155,6 +157,8 @@ steps:
                   passed:
                     - id: merge
                       type: merge
+                      fix_checks:
+                        grants: [python, node, tests]
                     - id: report-merged
                       type: notify
                       message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review: {{ review.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ review.judgement }} Full test suite: passed. {{ suite.summary }} The work is on the Task's branch: if the Project lets Runs merge without you, it was merged, and otherwise it waits for you to review it."
@@ -175,6 +179,8 @@ steps:
                   Commit your work to the branch you are on when it is done: work left uncommitted keeps
                   the branch from being merged. Do not push.
                   Run one `cd` per command and do not override UV_CACHE_DIR.
+                  Before you return, run the lint and format checks that the repository itself defines, in its CI
+                  under `.github/workflows` or in its documentation, fix what they find, and commit the fixes.
                   Never run the repository's full test suite: it is run once after you, not by you. Run
                   only the test files you changed and those that cover the code you changed, one command
                   at a time.
@@ -255,6 +261,8 @@ steps:
                         passed:
                           - id: merge-fixed
                             type: merge
+                            fix_checks:
+                              grants: [python, node, tests]
                           - id: report-fixed-merged
                             type: notify
                             message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck: {{ recheck.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: passed. {{ suite-fixed.summary }} The work is on the Task's branch: if the Project lets Runs merge without you, it was merged, and otherwise it waits for you to review it."

@@ -506,7 +506,7 @@ class EventsRead(BaseModel):
 def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> AttemptRead:
     read = AttemptRead(**{**attempt.model_dump(), "activity_line": None, "activity_at": None})
     read.activity_line, read.activity_at = activity.shown(attempt, activity_on)
-    if (merging := attempt.merging) is not None:
+    if (merging := attempt.merging) is not None and "child_branch" in merging:
         read.merge = AttemptMergeRead(
             child_branch=merging["child_branch"],
             branch=merging["branch"],

@@ -197,7 +197,7 @@ def _children(children: list[Child]) -> str:
 
 def merge_named(merging: dict[str, Any] | None) -> str | None:
     """The merge an Attempt is for, in words, or None for one that is for none."""
-    if merging is None:
+    if merging is None or "child_branch" not in merging:  # an Attempt of a Merge step has none
         return None
     return f"merging {merging['child_branch']} onto {merging['branch']}"
 

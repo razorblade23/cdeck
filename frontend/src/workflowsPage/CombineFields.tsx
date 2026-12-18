@@ -4,18 +4,16 @@
  */
 import { useId } from 'react'
 import {
-  FILE_AGENTS,
   joinChoices,
   readResolve,
-  type Resolve,
   resolvePath,
   setJoin,
   setResolve,
   setResolveAgent,
 } from '../workflows/combineStep'
 import { type Path, readStepTree } from '../workflows/stepTree'
-import { Grants, Limits } from './AgentFields'
-import { ErrorAt, FieldProblem, type Source, TextField } from './Fields'
+import { AgentBlock } from './AgentBlock'
+import { ErrorAt, FieldProblem, type Source } from './Fields'
 import type { Props } from './StepFields'
 import { useControl } from './useFieldEdits'
 
@@ -64,79 +62,16 @@ function JoinPicker({ source, step }: Props<'combine'>) {
 
 /** The switch that writes `resolve:` or takes it out, and while it is there its four settings. */
 function ResolveFields({ source, path }: { source: Source; path: Path }) {
-  const at = resolvePath(path)
-  const { edits, disabled, problem } = useControl(source, at)
-  const resolve = readResolve(source.text, path)
   return (
-    <fieldset className="side-panel-list">
-      <legend>Conflicts</legend>
-      <label className="side-panel-check">
-        <input
-          type="checkbox"
-          role="switch"
-          className="switch"
-          checked={resolve !== null}
-          disabled={disabled}
-          onChange={(e) => edits.make(setResolve(path, e.target.checked))}
-        />
-        Let an Agent resolve Conflicts
-      </label>
-      <small className="muted">
-        Without it a Conflict fails the step. With it a Gate follows whatever the Agent resolved,
-        for your go or no, before any later Step.
-      </small>
-      <ErrorAt source={source} path={at} />
-      <FieldProblem reason={problem} />
-      {resolve && (
-        <>
-          <Grants source={source} path={at} agent={resolve} />
-          <Limits
-            source={source}
-            path={at}
-            limits={resolve.limits}
-            note={`For each Attempt. Where none is set: ${resolve.defaultLimits}.`}
-          />
-          <AgentPicker source={source} path={path} resolve={resolve} />
-          <TextField
-            source={source}
-            path={[...at, 'model']}
-            label="Model"
-            value={resolve.model}
-            optional
-          />
-        </>
-      )}
-    </fieldset>
-  )
-}
-
-function AgentPicker({ source, path, resolve }: { source: Source; path: Path; resolve: Resolve }) {
-  const id = useId()
-  const at = [...resolvePath(path), 'agent']
-  const { edits, disabled, problem } = useControl(source, at)
-  const named = resolve.agent ?? ''
-  return (
-    <div className="run-stack">
-      <label htmlFor={id}>Agent</label>
-      <select
-        id={id}
-        value={named}
-        disabled={disabled}
-        onChange={(e) => edits.make(setResolveAgent(path, e.target.value))}
-      >
-        <option value="">The file’s ({resolve.fileAgent})</option>
-        {Object.entries(FILE_AGENTS).map(([key, name]) => (
-          <option key={key} value={key}>
-            {name}
-          </option>
-        ))}
-        {/* One the file names that there isn't is still shown, so that it can be seen. */}
-        {named !== '' && !Object.keys(FILE_AGENTS).includes(named) && (
-          <option value={named}>{named}</option>
-        )}
-      </select>
-      <ErrorAt source={source} path={at} />
-      <FieldProblem reason={problem} />
-    </div>
+    <AgentBlock
+      source={source}
+      at={resolvePath(path)}
+      block={readResolve(source.text, path)}
+      legend="Conflicts"
+      label="Let an Agent resolve Conflicts"
+      note="Without it a Conflict fails the step. With it a Gate follows whatever the Agent resolved, for your go or no, before any later Step."
+      setOn={(on) => setResolve(path, on)}
+      setAgent={(agent) => setResolveAgent(path, agent)}
+    />
   )
 }

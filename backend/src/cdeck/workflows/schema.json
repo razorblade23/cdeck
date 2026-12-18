@@ -343,10 +343,22 @@
     "merge": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Merges the Task's branch through its Pull request by the Project's merge method, if the Project lets Runs merge without you (otherwise the step is Skipped). It takes no field of its own. Only Condition and Notify steps may follow it, and an earlier step that changes files or a Combine step must come before it on every path.",
+      "description": "Merges the Task's branch through its Pull request by the Project's merge method, if the Project lets Runs merge without you (otherwise the step is Skipped). Only Condition and Notify steps may follow it, and an earlier step that changes files or a Combine step must come before it on every path.",
       "properties": {
         "id": true,
-        "type": true
+        "type": true,
+        "fix_checks": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rounds": { "type": "integer", "minimum": 1, "maximum": 3, "default": 2, "description": "How many times at most an Agent is asked to fix the failed checks." },
+            "grants": { "$ref": "#/$defs/agent/properties/grants" },
+            "limits": { "$ref": "#/$defs/agent/properties/limits", "description": "For each Attempt, with an Agent step's defaults." },
+            "agent": { "$ref": "#/$defs/agent/properties/agent" },
+            "model": { "$ref": "#/$defs/agent/properties/model" }
+          },
+          "description": "Lets an Agent fix the checks that failed (ADR-0048). cdeck builds the prompt, so there is no `prompt`. With no settings it is written `{}`. Left out, a failed check fails the step."
+        }
       }
     },
     "gate": {

@@ -549,3 +549,96 @@ def test_a_waiting_step_takes_no_place_under_the_step_limit(
             break
     assert get_run(client, run["id"])["state"] == "completed"
     assert the_step(client, scene)["state"] == "running"
+
+
+# An Agent that says it fixed the checks, and commits nothing: its round ends the step at once.
+FIXED_NOTHING = {
+    "lines": [
+        stand_in_claude.init(),
+        stand_in_claude.result(
+            {"outcome": "fixed", "summary": "Done.", "reason": "", "questions": ""}
+        ),
+    ]
+}
+FIXING = BUILD_GATE_MERGE.replace("    type: merge\n", "    type: merge\n    fix_checks: {}\n")
+STILL_RUNNING = Checks("failed", (FailedCheck("ci / test"),), running=True)
+
+
+@pytest.fixture
+def fixing_scene(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    workflows: Path,
+    claude: Path,
+) -> Scene:
+    """As `scene`, with a Merge step that has `fix_checks`."""
+    updated(client, project["id"], merge_without_you=True)
+    github.add_repo(REPO)
+    task, run = run_of(client, project, workflows, claude, FIXING)
+    run = settle(client, run["id"], "at_gate")
+    return Scene(client, git, github, project, task, run)
+
+
+def test_with_fix_checks_a_failure_keeps_the_step_waiting_while_another_check_runs(
+    clock: Clock, fixing_scene: Scene, github: FakeGitHub, client: TestClient, claude: Path
+) -> None:
+    waits(fixing_scene, github)
+    github.set_checks(REPO, fixing_scene.head, STILL_RUNNING)
+    clock.advance(seconds=16)
+    look(client)
+
+    assert settled(client, fixing_scene)["state"] == "running"
+    assert the_step(client, fixing_scene)["state"] == "running"
+
+    github.set_checks(
+        REPO, fixing_scene.head, Checks("failed", (FailedCheck("ci / test"), FailedCheck("lint")))
+    )
+    stand_in_claude.script(claude, **FIXED_NOTHING)
+    clock.advance(seconds=16)
+    done = ended(client, fixing_scene.run["id"])
+
+    step = step_of(done, "merge")
+    assert (done["state"], step["failure_reason"]) == ("failed", "merge_check_failed")
+    assert step["failure_message"].endswith("Failed:\nci / test\nlint")
+    assert "merge" not in kinds(github)
+
+
+def test_with_fix_checks_the_wait_limit_with_checks_still_running_gives_up_and_starts_no_round(
+    clock: Clock, fixing_scene: Scene, github: FakeGitHub, client: TestClient
+) -> None:
+    waits(fixing_scene, github)
+    github.set_checks(REPO, fixing_scene.head, STILL_RUNNING)
+    clock.advance(minutes=61)
+
+    done = ended(client, fixing_scene.run["id"])
+
+    step = step_of(done, "merge")
+    assert (done["state"], step["failure_reason"]) == ("failed", "merge_check_failed")
+    assert "ci / test" in step["failure_message"]
+    assert step["attempts"] == []
+
+
+def test_without_fix_checks_the_step_fails_at_the_first_failed_check(
+    clock: Clock, scene: Scene, github: FakeGitHub, client: TestClient
+) -> None:
+    waits(scene, github)
+    github.set_checks(REPO, scene.head, STILL_RUNNING)
+    clock.advance(seconds=16)
+
+    done = ended(client, scene.run["id"])
+
+    assert step_of(done, "merge")["failure_reason"] == "merge_check_failed"
+
+
+def test_a_merged_step_has_an_empty_fixes_in_its_output(
+    clock: Clock, fixing_scene: Scene, github: FakeGitHub, client: TestClient
+) -> None:
+    waits(fixing_scene, github)
+    github.set_checks(REPO, fixing_scene.head, Checks("passed"))
+    clock.advance(seconds=61)
+
+    done = ended(client, fixing_scene.run["id"])
+
+    assert step_of(done, "merge")["output"]["fixes"] == []

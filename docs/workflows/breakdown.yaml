@@ -285,6 +285,8 @@ steps:
                             passed:
                               - id: merge
                                 type: merge
+                                fix_checks:
+                                  grants: [python, node, tests]
                               - id: tell-merged
                                 type: notify
                                 message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ review.judgement }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} If the Project lets Runs merge without you, the Pull request was merged, and otherwise it waits for you to review it."
@@ -306,6 +308,8 @@ steps:
                             Commit your work to the branch you are on when it is done: work left
                             uncommitted keeps the branch from being merged. Do not push.
                             Run one `cd` per command and do not override UV_CACHE_DIR.
+                            Before you return, run the lint and format checks that the repository itself defines, in its CI
+                            under `.github/workflows` or in its documentation, fix what they find, and commit the fixes.
                             Never run the repository's full test suite: it is run once after you, not by
                             you. Run only the test files you changed and those that cover the code you
                             changed, one command at a time.
@@ -401,6 +405,8 @@ steps:
                                   passed:
                                     - id: merge-fixed
                                       type: merge
+                                      fix_checks:
+                                        grants: [python, node, tests]
                                     - id: tell-fixed-merged
                                       type: notify
                                       message: "{{ task.title }}: combined into {{ combine.branch }}, review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck says {{ recheck.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} If the Project lets Runs merge without you, the Pull request was merged, and otherwise it waits for you to review it."

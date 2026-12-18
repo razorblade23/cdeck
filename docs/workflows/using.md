@@ -463,7 +463,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
   A Merge step that was Skipped is shown with its reason; any other Skipped Step stays hidden, as before.
   A Failed one shows its text as other Steps do, with Retry.
 - In the editor a file with a Merge step opens in the tree, as a card with no fields, and is saved as it was; a misplaced one is flagged on the Step that breaks the rule.
-  **Add Step** offers a **Merge step** among the kinds, with no fields: its panel says the method and the waiting come from the Project, and that it is Skipped while the switch is off.
+  **Add Step** offers a **Merge step** among the kinds: its panel says the method and the waiting come from the Project, and that it is Skipped while the switch is off, and has the switch for [fixing failed checks](#a-merge-steps-failed-checks).
   Where it is put is checked when you save, by the file validator, and the reason is shown on the Step: only a Condition or a Notify Step may come after it, it is the only one on a path, and an Agent Step that changes files, or a Combine Step, must come before it on every path (a Condition whose every branch has one counts).
 - The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run.
   A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
@@ -746,6 +746,18 @@ While it is on, the panel has the four settings, and the Step's card in the tree
 - **Agent** is the file's unless you pick one.
 - Taking out the last setting leaves `resolve: {}`, so it stays on.
 - An empty `resolve:` shows as off, with its error, until you turn the switch on or take the key out in the YAML view.
+
+#### A Merge step's failed checks
+
+**Let an Agent fix failed checks** in a Merge step's panel, under **Failed checks**, writes [`fix_checks: {}`](spec.md#merging-adr-0042).
+Turning it off removes the key with all its settings.
+While it is on, the panel has the same settings as a Combine step's Conflicts, from the same controls, and **Rounds**.
+
+- **Rounds** offers 1, 2 and 3; 2 is the default and is not written, so `fix_checks: { rounds: 3 }` shows 3 and picking 2 again takes the key out.
+  A number the file gives that is not offered is shown, to be changed.
+- **Grants**, **Limits**, **Agent** and **Model** work as [a Combine step's](#a-combine-steps-conflicts) do.
+- Taking out the last setting leaves `fix_checks: {}`, so it stays on.
+- An empty `fix_checks:` shows as off, with its error, until you turn the switch on or take the key out in the YAML view.
 
 #### A Condition's value and cases
 

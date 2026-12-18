@@ -319,6 +319,11 @@ def _schema_problem(document: dict) -> _Problem | None:
             "it is empty, which says neither yes nor no. Write `resolve: {}` to let an Agent "
             "resolve Conflicts, or take it out."
         )
+    if error.instance is None and of_step and path[-1] == "fix_checks":
+        message = (
+            "it is empty, which says neither yes nor no. Write `fix_checks: {}` to let an Agent "
+            "fix failed checks, or take it out."
+        )
     if error.validator == "anyOf" and all(e.validator == "required" for e in error.context):
         names = ", ".join(repr(e.message.split("'")[1]) for e in error.context)
         message = f"One of {names} is required."
@@ -452,14 +457,20 @@ _AGENT_NAMES = {CLAUDE_CODE: "Claude Code", CODEX: "Codex"}
 _REFUSED_LIMITS = {CLAUDE_CODE: ("tokens",), CODEX: ("usd", "turns")}
 
 
+_SETTINGS_KEY = {"combine": "resolve", "merge": "fix_checks"}
+
+
 def agent_settings(step: dict) -> dict | None:
     """What says how a Step's Agent works (its `agent`, `model`, `grants` and `limits`): an Agent
-    step itself, and the `resolve` of a Combine step that has one (ADR-0038). None for a Step that
+    step itself, the `resolve` of a Combine step that has one (ADR-0038) and the `fix_checks` of a
+    Merge step that has one (ADR-0048). None for a Step that
     no Agent works on.
     """
     if step["type"] == "agent":
         return step
-    return step.get("resolve") if step["type"] == "combine" else None
+    if step["type"] == "combine":
+        return step.get("resolve")
+    return step.get("fix_checks") if step["type"] == "merge" else None
 
 
 def agent_of(document: dict, settings: dict) -> str:
@@ -481,7 +492,9 @@ def _placed_agent_settings(
     """The `agent_settings` of the Steps that have them, each with its own place and its Step."""
     for path, step in steps:
         if (settings := agent_settings(step)) is not None:
-            yield (path if settings is step else (*path, "resolve")), step, settings
+            yield (
+                path if settings is step else (*path, _SETTINGS_KEY[step["type"]])
+            ), step, settings
 
 
 def refused_limit(agent: str, limits: dict[str, Any]) -> str | None:
@@ -589,6 +602,10 @@ def _reference_problem(
         elif step["type"] == "combine":
             known[step["id"]] = {
                 name: {} for name in ("combined", "left_out", "branch", "tip", "resolved")
+            }
+        elif step["type"] == "merge":
+            known[step["id"]] = {
+                name: {} for name in ("pull_request", "head", "merge_commit", "method", "fixes")
             }
     return None
 

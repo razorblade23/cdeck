@@ -60,6 +60,8 @@ def changes_files(definition: dict[str, Any]) -> bool:
     """
     if definition["type"] == "combine":
         return "resolve" in definition
+    if definition["type"] == "merge":  # likewise with `fix_checks` (ADR-0048)
+        return "fix_checks" in definition
     return definition["type"] == "agent" and definition.get("changes_files", True)
 
 
