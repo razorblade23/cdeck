@@ -808,7 +808,7 @@ const asField = (value: unknown) => (typeof value === 'number' ? String(value) :
  * (for a Cancelled one, who cancelled it), the Step to Retry from, the one where it ended, and the
  * limits its last Attempt ran under, to raise. Null for any other Run, and for one with no Step
  * that ended with it (one Cancelled before it reached a Step, or Given up), for a Cancelled Run
- * that has begun Child Runs and for a Cancelled Child Run, which can't be retried yet. A Step that
+ * that has begun Child Runs and for a Cancelled Child Run or one that its Task has a later Run than, which can't be retried. A Step that
  * has no Attempt (a Gate, a Condition, a Notify or an Issue step, or an Agent step that never began) has
  * no limits to raise, nor has one whose Answer began none.
  */
@@ -819,6 +819,7 @@ export function failureDock(run: {
   dropped_blocker_title?: string | null
   parent: unknown | null
   children: unknown[]
+  superseded: boolean
   steps: DockStep[]
 }): FailureDock | null {
   if (run.state !== 'failed' && run.state !== 'cancelled') return null
@@ -827,7 +828,10 @@ export function failureDock(run: {
   // As the backend: not yet retried when Cancelled as a Child Run or with Child Runs begun.
   if (
     run.state === 'cancelled' &&
-    (step.type === 'join' || run.parent !== null || run.children.length > 0)
+    (step.type === 'join' ||
+      run.parent !== null ||
+      run.children.length > 0 ||
+      run.superseded)
   ) {
     return null
   }

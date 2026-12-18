@@ -3453,6 +3453,8 @@ export interface components {
             issue_edit_note: string | null;
             /** Children */
             children: components["schemas"]["RunLinkRead"][];
+            /** Superseded */
+            superseded: boolean;
             /** Reached File Changing Step */
             reached_file_changing_step: boolean;
             /** Outline */

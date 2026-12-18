@@ -814,6 +814,14 @@ class Runs:
         # Retry is the user's word that it is dealt with, and it succeeds from that record.
         recorded = step.type == "merge" and merged_record(task) is not None
         self._check_task(db, task, may_be_done=recorded and run.state == "failed")
+        # A Cancelled Run is retried only as its Task's latest Run (the largest id, as the Card and
+        # the Desk take it): since the user was told to Dispatch again after a Cancel, an older one
+        # would run its old copy of the Workflow and text on top of later work.
+        if run.state == "cancelled" and is_superseded(db, run):
+            raise RuleViolation(
+                "run_not_retryable",
+                "A later Run of this Task exists, so only that one can be retried once Cancelled.",
+            )
         last = last_attempt(db, step.id)
         if step.type in ATTEMPT_STEP_TYPES:
             agent = _agent_of_step(run, _definition(run, step.key))
@@ -2525,6 +2533,12 @@ def _named(run: Run) -> str:
 def _definition(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
+
+
+def is_superseded(db: Session, run: Run) -> bool:
+    """Whether the Task has a later Run than this one (Run ids rise as Runs are begun)."""
+    later = select(Run.id).where(Run.task_id == run.task_id, col(Run.id) > run.id)
+    return db.exec(later).first() is not None
 
 
 def step_definition(run: Run, step: Step) -> dict[str, Any]:

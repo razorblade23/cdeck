@@ -389,6 +389,7 @@ const failedRun = (
   // As a Run is read: the Run it is a Child of, and its Child Runs.
   parent: null as { run_id: number } | null,
   children: [] as { run_id: number }[],
+  superseded: false,
   steps: [
     { key: 'triage', type: 'agent', state: 'succeeded', failure_message: null, attempts: [] },
     {
@@ -467,6 +468,9 @@ test('a Cancelled Parent Run and a Cancelled Child Run have no dock; a Failed on
   assert.equal(failureDock({ ...failedRun(), parent: link })?.outcome, 'Failed')
   assert.equal(failureDock({ ...failedRun(), children: [link] })?.outcome, 'Failed')
   assert.equal(failureDock(cancelledRun())?.outcome, 'Cancelled')
+  // An older Cancelled Run, with a later Run of its Task, has no dock; a Failed one has.
+  assert.equal(failureDock({ ...cancelledRun(), superseded: true }), null)
+  assert.equal(failureDock({ ...failedRun(), superseded: true })?.outcome, 'Failed')
   // Cancelled At a Join whose Child Runs are gone with their Tasks.
   const join = cancelledRun()
   join.steps[1] = { ...join.steps[1], type: 'join', attempts: [] }
