@@ -1,6 +1,6 @@
 # A waiting Run needs its blockers merged, not only Done
 
-Status: accepted, all built. Builds on ADR-0039.
+Status: accepted, all built. Builds on ADR-0039. Amended by [ADR-0050](0050-a-project-with-no-github-repo-merges-a-task-with-git.md): a Local merge counts as a merge, and without `origin` the default branch is the checked-out one.
 
 A new Worktree starts from the default branch. A Run that waits for a blocker is there to find the blocker's work, and Done doesn't promise that: an Agent may finish a Task with `cdeck task finish` while its Pull request is open, and an Issue can be closed before its branch is merged. Starting then would spend a Run on old code, which is what the blocker was set to prevent.
 

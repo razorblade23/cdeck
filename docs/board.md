@@ -152,7 +152,7 @@ Sync never deletes a Task. An Issue closed as not planned or as a duplicate move
 
 ## Done when the Pull request was merged
 
-A [Merge from cdeck](worktrees.md#merging-a-task) reads the merged Pull request back and finishes the Task by the same code, so what follows holds for it too, and a Sync after it finds nothing left to do.
+A [Merge from cdeck](worktrees.md#merging-a-task) reads the merged Pull request back (a [Local merge](worktrees.md#merging-a-task-with-git) hands in its own record) and finishes the Task by the same code, so what follows holds for it too, and a Sync after it finds nothing left to do.
 
 A Task whose unfinished Run has a [Merge step](workflows/spec.md#merging-adr-0042) that is running or has merged is left alone by a Sync, on both of its paths (a merged Pull request, and the Issue the merge closed): nothing is recorded, so that a later Sync still can, and the Task is finished when its Run has ended, as above. A Run whose Merge step Failed has ended, so a Sync acts as usual.
 
@@ -218,7 +218,8 @@ A Run waiting for a blocker needs the blocker's work in the default branch, as t
 
 - you put it in Done yourself, from the board, **Move**, the Focus view or a Swap: you have the last word, merged or not. An Agent's `cdeck task finish` and a Sync that moves it for a closed Issue do not count as you. Moving the Task out of Done forgets this;
 - Sync saw a Pull request from its branch merged into the default branch, after the Task last left Done, with any kind of merge, a squash included. A merge into any other branch finishes a Task that isn't in Done, as before, but doesn't free a Run. A Child Task combined into its Parent Task's Pull request counts as merged with it;
-- git shows the tip of its branch in the history of the commit a new Worktree would start at. That covers a branch merged without a Pull request, a Project with no GitHub repo, and a branch with no commits of its own.
+- a [Local merge](worktrees.md#merging-a-task-with-git) made it, in a Project with no GitHub repo ([ADR-0050](adr/0050-a-project-with-no-github-repo-merges-a-task-with-git.md)): cdeck records its time and merge commit on the Task as its own act, so the Run is freed even where git can't be read;
+- git shows the tip of its branch in the history of the commit a new Worktree would start at. That covers a branch merged without a Pull request, a Project with no GitHub repo, and a branch with no commits of its own. Where there is no `origin`, that commit is the `HEAD` of the main checkout, and the check reads the branch it has checked out.
 
 A blocker with no branch has nothing to merge, so Done is enough, and so it is for Tasks that were already in Done when this was added. A blocker dropped as `wontfix` never holds a Run. If the branch can't be found, as when it was deleted before a merge was seen, the blocker stays Unmerged: waiting is cheap, and running on old code is not. Remove the blocker, or move it out of Done and back, to go on.
 

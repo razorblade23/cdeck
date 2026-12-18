@@ -4,6 +4,8 @@ Status: accepted. Amends ADR-0010, ADR-0013, ADR-0020, ADR-0029, ADR-0036 and AD
 
 Amended by [ADR-0048](0048-a-merge-step-fixes-its-own-failed-checks-opt-in-instead-of-routing-to-a-fix-step.md): a Merge step may opt in, with `fix_checks:`, to having an Agent fix its failed checks.
 
+Amended by [ADR-0050](0050-a-project-with-no-github-repo-merges-a-task-with-git.md): a Project with no GitHub repo merges with git, by your press.
+
 See also [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-gate-always-follows.md): an Agent may resolve a Combine step's Conflicts, with an opt-in and a Gate. That is not a Merge step's conflict with the default branch, which no Agent resolves.
 
 Only a merge into the default branch frees a Run that waits for a blocker (ADR-0040), and cdeck could only open a draft. Each Task therefore needed you three times on GitHub, and then a Sync, before the next one could begin. The last 40 Pull requests here were merged a median of 43 seconds after they were opened, none with a review on GitHub: what held up the work was that you had to be there, not the reviewing.
@@ -39,7 +41,7 @@ It merges only the exact commit it looked at. No setting turns these off. You ca
 - **The Merge step alone, with no switch**: one key fewer, but copying someone's Workflow file would be enough to have code merged unread.
 - **A target branch setting, such as `dev`, with a button to promote it**: cdeck follows the branch `origin` names as its default, so making `dev` the default on GitHub gives the same with nothing to build, and `Closes #N` goes on working. A second idea of where work lands would touch Worktrees, Evidence, conflicts and blockers.
 - **GitHub's own auto-merge**: it would do the waiting, but it has to be allowed in the repository, isn't there for every private one, and merges at once where no check is required.
-- **Merging locally and pushing**: works without GitHub, but leaves no record and goes around branch protection. T-661 looks at it for Projects with no GitHub repo.
+- **Merging locally and pushing**: works without GitHub, but leaves no record and goes around branch protection. ADR-0050 does it for Projects with no GitHub repo only.
 - **Letting an Agent resolve conflicts**: fewer stops, but it would settle a disagreement with nobody looking, as ADR-0029 and ADR-0037 turned down. ADR-0038 allows it for a Combine step only, with an opt-in and a Gate, which a Merge step has no place for.
 
 ## Consequences
@@ -49,5 +51,5 @@ It merges only the exact commit it looked at. No setting turns these off. You ca
 - The switch is kept in cdeck's database. What reaches cdeck's API from outside a Session can set it, as with the Track picks (ADR-0026).
 - A repository whose checks take over a minute to appear can be merged without them, unless GitHub requires them.
 - The Task moves to Done only when the Run ends, as reaching Done cancels an Unfinished Run. After a Merge step a Workflow may only have Condition and Notify steps.
-- Merge is hidden, and the step Skipped, for a Project with no GitHub repo.
+- The Merge step is Skipped for a Project with no GitHub repo. The button there merges with git instead (ADR-0050).
 - Two Tasks that merge cleanly one after the other can still break each other. Only checks on the default branch would show it.
