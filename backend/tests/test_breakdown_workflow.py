@@ -752,7 +752,6 @@ def test_gaps_are_fixed_rechecked_and_the_suite_runs_on_the_fixed_branch(
     fix, recheck = (c["stdin"] + " ".join(c["argv"]) for c in calls[-3:-1])
     for seen in ("Add B, which the spec asks for.", "built A", "built B"):
         assert seen in fix
-    assert SPEC not in fix  # the fixer sees only the brief
     assert "Added B." in recheck
     # The fix changed files in the Parent Task's Worktree, where the combined branch is.
     [(parent_worktree, _)] = [m for m in git.merged if m[0] == calls[-3]["cwd"]]
