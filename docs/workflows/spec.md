@@ -499,7 +499,8 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   The Run observer looks again on its usual round, but GitHub is asked at most once in 15 seconds for each waiting step, and nothing is asked while it waits between those looks, so other Runs are not slowed.
   A waiting step takes no place under any step limit.
   At a look, in this order: the Run is still unfinished and the Project's switch still on (else Stopped, or Skipped with nothing merged); the Task's branch is not already merged (you may merge by hand meanwhile: the step then succeeds without merging); the checks are read.
-  A failed check Fails the step (`merge_check_failed`). Its message names each failing check, the step that failed where GitHub Actions reports one, and the URL of the check's page, one line per check.
+  A failed check Fails the step (`merge_check_failed`).
+  Its message names each failing check, the step that failed where GitHub Actions reports one, and the URL of the check's page, one line per check.
   Checks that passed count at a look made 60 seconds or more after the wait began, as a quick check passes before a slower one has appeared, and while a suite with a check in it is unfinished they are still running, as a job that waits for another is listed only once that one ended.
   The step then assesses the branch afresh, as it did when it began, once more just before merging (the head locally and on GitHub, a conflict, uncommitted work, the base, changes under `.github/`) and Fails on what it finds, with the codes above; it does not push or open anything again.
   If no check has appeared at a look made 60 seconds or more after the wait began, there are none (a Project with no CI works) and it goes on.
