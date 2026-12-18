@@ -605,12 +605,11 @@ def test_with_fix_checks_a_failure_keeps_the_step_waiting_while_another_check_ru
     assert "merge" not in kinds(github)
 
 
-def test_with_fix_checks_the_wait_limit_with_checks_still_running_gives_up_and_fixes_what_failed(
-    clock: Clock, fixing_scene: Scene, github: FakeGitHub, client: TestClient, claude: Path
+def test_with_fix_checks_the_wait_limit_with_checks_still_running_gives_up_and_starts_no_round(
+    clock: Clock, fixing_scene: Scene, github: FakeGitHub, client: TestClient
 ) -> None:
     waits(fixing_scene, github)
     github.set_checks(REPO, fixing_scene.head, STILL_RUNNING)
-    stand_in_claude.script(claude, **FIXED_NOTHING)
     clock.advance(minutes=61)
 
     done = ended(client, fixing_scene.run["id"])
@@ -618,6 +617,7 @@ def test_with_fix_checks_the_wait_limit_with_checks_still_running_gives_up_and_f
     step = step_of(done, "merge")
     assert (done["state"], step["failure_reason"]) == ("failed", "merge_check_failed")
     assert "ci / test" in step["failure_message"]
+    assert step["attempts"] == []
 
 
 def test_without_fix_checks_the_step_fails_at_the_first_failed_check(

@@ -124,7 +124,7 @@ def done(name: str, conclusion: str) -> dict:
         (
             [done("build", "failure"), {"name": "t", "status": "queued", "conclusion": None}],
             [],
-            Checks("failed", (FailedCheck("build"),)),
+            Checks("failed", (FailedCheck("build"),), running=True),
         ),
     ],
 )
@@ -152,7 +152,7 @@ def suite(status: str, count: int) -> dict:
         (
             [done("first", "failure")],
             [suite("in_progress", 1)],
-            Checks("failed", (FailedCheck("first"),)),
+            Checks("failed", (FailedCheck("first"),), running=True),
         ),
         # An app that checks nothing here: its suite stays queued and empty.
         ([], [suite("queued", 0)], Checks("none")),

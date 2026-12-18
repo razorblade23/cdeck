@@ -517,7 +517,8 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   It is shaped like a Combine step's `resolve:`: `rounds` (an integer from 1 to 3, default 2), `grants`, `limits`, `agent` and `model`, and `fix_checks: {}` takes every default.
   It takes no `prompt`, as cdeck builds it; a `prompt`, any other key or `rounds` outside 1 to 3 makes the file invalid.
   With it, a failed check does not end the wait while another check on that commit is still running, so that every failure is known together.
-  Once none is running, or at the 60 minutes with checks still running after a failure, a round begins.
+  Once none is running, within the 60 minutes, a round begins.
+  If checks are still running after a failure when the 60 minutes run out, the step Fails with `merge_check_failed` and no round begins: the failure is known and the wait is spent.
   Only `merge_check_failed` begins one: a timeout, a conflict with the default branch and changes under `.github/` Fail the step as without the block.
   A round is an Attempt of the Merge step, in the Task's own Worktree on the Task's branch, with the `agent`, `model`, `grants` and `limits` of the block, as for a Combine step's `resolve:`.
   It waits for a place under the parallel cap and the Plan limits like any Agent Attempt; the wait for checks takes none.

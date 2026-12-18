@@ -379,10 +379,11 @@ def _judge(
 ) -> Go | Failed | Waiting | Fix:
     """Read the checks of the pushed commit and say what they come to at `at`: the checks are
     read first and the 60 minutes applied after, so checks that passed while cdeck was down count.
-    With `fix_checks` (ADR-0048) a failed check ends the wait only once none is still running, or
-    at the 60 minutes. A check that was seen and is gone is not none. Checks that passed count
-    once the time for one to appear is over: a quick one passes before a slower one is there.
-    Where a round of fixing may follow (`may_fix`), the failed checks are given back to start it
+    With `fix_checks` (ADR-0048) a failed check ends the wait only once none is still running; if
+    the 60 minutes run out while some still run, the step Fails and no round starts. A check that
+    was seen and is gone is not none. Checks that passed count once the time for one to appear is
+    over: a quick one passes before a slower one is there. Where a round of fixing may follow
+    (`may_fix`) and nothing is still running, the failed checks are given back to start it
     instead of failing.
     """
     checks = merging.read_commit_checks(github, repo, wait.head)
@@ -393,8 +394,10 @@ def _judge(
         return Waiting(wait)
     if checks.state == "failed":
         failure = Failed("merge_check_failed", failed_checks_message(checks.failed))
-        if fix_checks and checks.running and age < GIVE_UP_AFTER:
-            return Waiting(replace(wait, seen=True))
+        if fix_checks and checks.running:
+            if age < GIVE_UP_AFTER:
+                return Waiting(replace(wait, seen=True))
+            return failure  # the wait is spent: no round starts
         if may_fix:
             return Fix(wait, checks.failed)
         return failure

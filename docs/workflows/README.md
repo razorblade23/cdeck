@@ -268,7 +268,9 @@ The Merge step of `small`, `trivial` and `breakdown` has `fix_checks:` (ADR-0048
 rounds and the grants of the Workflow's `fix` step. The Merge step that Run children adds has none. Without
 the block, a failed check Fails the step with `merge_check_failed`. With it:
 
-- The step waits until no check on the commit is running, so that every failure is known together.
+- The step waits until no check on the commit is running, so that every failure is known together. If
+  checks are still running when the 60 minutes run out, it Fails with `merge_check_failed` and no
+  round starts.
 - It then runs an Agent Attempt on the Task's branch. Its prompt lists each failing check and an excerpt
   of its log. The Agent fixes and commits, or says it can't. It may not ask.
 - The step pushes the new commit, waits for that commit's checks (a fresh 60 minutes) and merges only
