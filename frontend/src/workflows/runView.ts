@@ -827,8 +827,11 @@ export function failureDock(run: {
   const step = run.steps.find((s) => s.state === run.state)
   if (!step) return null
   // A Merge step Cancelled after its merge was made: the Task is finished at the next Sync.
-  const merged = (step.output as { merge_commit?: unknown } | null | undefined)?.merge_commit
-  if (run.state === 'cancelled' && step.type === 'merge' && typeof merged === 'string') return null
+  // Only a merge has an entry for its commit, as `mergeView` takes it, null where GitHub could not
+  // be read back.
+  if (run.state === 'cancelled' && step.type === 'merge' && step.output && 'merge_commit' in (step.output as object)) {
+    return null
+  }
   // As the backend: not yet retried when Cancelled as a Child Run or with Child Runs begun.
   if (
     run.state === 'cancelled' &&

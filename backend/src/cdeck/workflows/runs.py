@@ -812,13 +812,17 @@ class Runs:
             )
         # A Merge step Cancelled while GitHub's merge was in flight has the merge recorded: the
         # Task is finished at the next Sync, and a Retry would merge a merged Pull request again.
-        if run.state == "cancelled" and step.type == "merge":
-            stored = merge_steps.stored_output(step.output)
-            if step.finish_owed or (stored is not None and stored.merge_commit is not None):
-                raise RuleViolation(
-                    "run_not_retryable",
-                    "The merge was already made, so the Task is finished at the next Sync.",
-                )
+        # Only a merge has an entry for its commit, which is None where GitHub could not be read
+        # back; `finish_owed` is cleared once the Task is finished, the entry stays.
+        if (
+            run.state == "cancelled"
+            and step.type == "merge"
+            and (step.finish_owed or "merge_commit" in (step.output or {}))
+        ):
+            raise RuleViolation(
+                "run_not_retryable",
+                "The merge was already made, so the Task is finished at the next Sync.",
+            )
         # A Merge step that Failed, its Task since merged from cdeck or finished by a Sync: the
         # Retry is the user's word that it is dealt with, and it succeeds from that record.
         recorded = step.type == "merge" and merged_record(task) is not None

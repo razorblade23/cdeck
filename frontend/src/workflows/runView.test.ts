@@ -476,7 +476,9 @@ test('a Cancelled Parent Run and a Cancelled Child Run have no dock; a Failed on
   const base = merge.steps[1]
   merge.steps[1] = { ...base, type: 'merge', output: { merge_commit: 'a'.repeat(40) } } as never
   assert.equal(failureDock(merge), null)
-  merge.steps[1] = { ...base, type: 'merge', output: null } as never
+  merge.steps[1] = { ...base, type: 'merge', output: { merge_commit: null } } as never
+  assert.equal(failureDock(merge), null) // recorded without a commit
+  merge.steps[1] = { ...base, type: 'merge', output: { pull_request: 'u' } } as never
   assert.equal(failureDock(merge)?.outcome, 'Cancelled')
   // Cancelled At a Join whose Child Runs are gone with their Tasks.
   const join = cancelledRun()

@@ -854,6 +854,24 @@ def test_a_cancelled_merge_step_with_its_merge_recorded_is_not_retried(
     assert (step.state, step.output, step.finish_owed) == ("cancelled", output, True)
 
 
+def test_a_cancelled_merge_step_whose_record_has_no_commit_is_not_retried(
+    client: TestClient, scene: Scene, git: FakeGit
+) -> None:
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
+    scene.stopped("merge_conflict")
+    output = {
+        "pull_request": f"https://github.com/{REPO}/pull/7",
+        "head": scene.head,
+        "method": "squash",
+        "merge_commit": None,
+    }
+    _cancelled_at_merge(client, scene, output=output)  # finish_owed already cleared
+
+    response = retry_run(client, scene.run["id"])
+
+    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
+
+
 def test_a_cancelled_merge_step_with_nothing_merged_is_retried(
     client: TestClient, scene: Scene, git: FakeGit
 ) -> None:
