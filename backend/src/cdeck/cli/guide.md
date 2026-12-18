@@ -32,7 +32,7 @@ Work is closed with `cdeck task finish`, never through a pull request. `finish` 
 
 ## Keeping Tasks current
 
-Whatever skill or request you are working from, the Task is the record of the work. When you complete a Task, whether it is one the user gave you or a sub-issue created from a spec or parent Task, finish it with `cdeck task finish` as soon as its work is done, before you start the next one. Do this one Task at a time as you go, not for all of them at the end. Post a Note first if there is something to say (see **Close**). Finish the child Tasks before their parent: a parent with open children is refused.
+Whatever skill or request you are working from, the Task is the record of the work. This holds for a Task the user gave you and for a sub-issue created from a spec or Parent Task. Finish each with `cdeck task finish` as soon as its work is done, before you start the next one. Do this one Task at a time as you go, not for all of them at the end. Post a Note first if there is something to say (see **Close** under Triage Notes). Finish the Child Tasks before their Parent Task. If `finish` is refused, that is the answer: see **What an Agent may not do** and ask the user.
 
 ## Claims
 

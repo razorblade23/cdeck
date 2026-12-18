@@ -124,6 +124,8 @@ def test_the_guide_says_what_an_agent_needs_to_be_told() -> None:
     assert "An Agent may not" in GUIDE
     assert "agent_forbidden" in GUIDE
     assert "`cdeck task finish`, never through a pull request" in GUIDE
+    assert "## Keeping Tasks current" in GUIDE
+    assert "as soon as its work is done" in GUIDE
     assert "not the subagents of one Session" in GUIDE
     assert "`T-42` is a Task. `#42` is the GitHub Issue" in GUIDE
 
