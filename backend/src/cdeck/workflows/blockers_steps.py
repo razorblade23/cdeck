@@ -49,6 +49,15 @@ def agent_definition(run: Run) -> dict[str, Any]:
     }
 
 
+def next_key(steps: list[Step]) -> str:
+    """The key of the step to add: `cdeck:blockers` for the first of the Run, and a number after
+    it for each later one, which a Retry that meets a Conflict again adds so that every try keeps
+    its own history.
+    """
+    count = sum(1 for step in steps if step.type == TYPE)
+    return KEY if count == 0 else f"{KEY}:{count + 1}"
+
+
 def take_over(
     runs: "Runs", db: Session, run: Run, task: Task, step: Step, error: stacking.StackingFailed
 ) -> bool:
@@ -75,17 +84,32 @@ def take_over(
     position = step.position
     db.delete(step)
     db.flush()
-    db.add(
-        Step(
-            run_id=run.id,
-            key=KEY,
-            position=position,
-            type=TYPE,
-            definition={"id": KEY, "type": TYPE, "label": LABEL},
-        )
-    )
+    steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
+    db.add(_new_step(run, next_key(steps), position))
     run.state = "running"
     return True
+
+
+def _new_step(run: Run, key: str, position: int) -> Step:
+    assert run.id is not None
+    return Step(
+        run_id=run.id,
+        key=key,
+        position=position,
+        type=TYPE,
+        definition={"id": key, "type": TYPE, "label": LABEL},
+    )
+
+
+def begin_again(db: Session, run: Run, steps: list[Step], limits: dict[str, Any]) -> None:
+    """A Retry of the Child Run that ended at one of these steps, which stays as it ended, with its
+    Attempts: the blockers are merged anew, in a step of its own, with `limits` for each Attempt.
+    It is carried out at the next look, and if no merge conflicts any more, as after a merge you
+    made by hand, it starts no Agent and is gone, the Run going on to the step that follows.
+    """
+    step = _new_step(run, next_key(steps), len(steps))
+    step.waiting_limits = limits
+    db.add(step)
 
 
 def carry_out(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
@@ -286,6 +310,12 @@ def _finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task) -> None
     assert at is not None
     step.clear_waiting()
     run.base = at["left_at"]
+    if not runs._attempts_of(db, step.id):  # nothing conflicted: no step to show
+        db.delete(step)
+        db.flush()
+        run.state = "running"
+        runs._begin_next(db, run, task)
+        return
     step.output = {
         "branch": at["branch"],
         "tip": at["left_at"],

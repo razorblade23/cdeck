@@ -158,13 +158,16 @@ FAILURE_TEXT = {
     "child_workflow_unusable": "The Workflow the Child Runs are to carry out can't be used.",
     "child_task_unavailable": "A Task the step hands over can't take a Run.",
     "combine_conflict": "The Child Runs' branches do not merge: nothing was changed.",
-    "branch_moved": "The Parent Task's branch moved while the step was at work on it.",
+    "branch_moved": (
+        "The Task's branch moved, other than by a commit of yours on top, while the step waited "
+        "or was at work on it, so cdeck left it alone. Look at it in a Session, then Retry."
+    ),
     "branch_not_restored": (
-        "A merge failed and the Parent Task's branch could not be put back as it was: it may "
+        "A merge failed and the Task's branch could not be put back as it was: it may "
         "hold some of the merges."
     ),
     "worktree_dirty": (
-        "The Parent Task's Worktree has unfinished work: nothing was merged. Commit or discard "
+        "The Task's Worktree has unfinished work: nothing was merged. Commit or discard "
         "it, then Retry."
     ),
     "parallel_sessions_off": "The step changes files, which needs Parallel Sessions: they are off.",
@@ -436,11 +439,9 @@ def can_accept(step: Step, last: Attempt | None) -> bool:
     """
     if step.state != "failed" or step.failure_reason != "refs_changed":
         return False
-    if step.type == "blockers":  # Accept is no part of it (ADR-0049)
-        return False
     if step.type == "merge":  # a round's commit that was not pushed (ADR-0048)
         return merge_fixes.has_kept(step)
-    return step.type != "combine" or combine_steps.has_kept(last)
+    return step.type not in ("combine", "blockers") or combine_steps.has_kept(last)
 
 
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
@@ -832,24 +833,14 @@ class Runs:
         # one holds): once the Parent has ended, its commits would land on a branch no Join
         # combines, its Join passes without a Cancelled one, and a stacked one would wait for good
         # (ADR-0024).
-        if run.parent_run_id is not None:
-            parent = db.get(Run, run.parent_run_id)
-            if parent is None:
-                raise RuleViolation(
-                    "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
-                )
-            if parent.state not in UNFINISHED_RUN_STATES:
-                raise RuleViolation(
-                    "run_not_retryable",
-                    f"Its Parent Run {parent.id} has ended, so this Child Run is not retried on "
-                    "its own. Retry the Parent Run to carry it on.",
-                )
+        self._check_parent_unfinished(db, run)
         steps = list(
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
         # Step failed, has none that ended with it.
-        step = next((s for s in steps if s.state == run.state), None)
+        # The last: a Child Run's `cdeck:blockers` step that a Retry left behind failed, and stays.
+        step = next((s for s in reversed(steps) if s.state == run.state), None)
         if step is not None and step.combining is not None and run.state == "cancelled":
             raise RuleViolation(
                 "run_not_retryable",
@@ -928,6 +919,24 @@ class Runs:
         self._do_what_is_due()
         self._changed()
 
+    def _check_parent_unfinished(self, db: Session, run: Run) -> None:
+        """A Child Run is retried, and its Accept taken, only with its Parent Run unfinished (see
+        `retry`). Raises RuleViolation.
+        """
+        if run.parent_run_id is None:
+            return
+        parent = db.get(Run, run.parent_run_id)
+        if parent is None:
+            raise RuleViolation(
+                "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
+            )
+        if parent.state not in UNFINISHED_RUN_STATES:
+            raise RuleViolation(
+                "run_not_retryable",
+                f"Its Parent Run {parent.id} has ended, so this Child Run is not retried on "
+                "its own. Retry the Parent Run to carry it on.",
+            )
+
     def _resume(
         self,
         db: Session,
@@ -949,6 +958,13 @@ class Runs:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
         base = last.limits if last is not None and last.answer is None else {}
         task_text.hold_text(run, text)
+        if step.type == "blockers":
+            # The step stays as it ended, with its Attempts. The merges are made anew in a step
+            # of its own, which there is only if one conflicts (ADR-0049).
+            run.state, run.finished_at, run.cancelled_by = "running", None, None
+            self._flush_run(db)
+            blockers_steps.begin_again(db, run, steps, {**base, **limits})
+            return
         step.state, step.finished_at = "running", None
         step.failure_reason = step.failure_message = step.output = step.ref_changes = None
         step.fallback_note = None  # a Retry starts on the Step's own Backend
@@ -2300,12 +2316,13 @@ class Runs:
         step = self._acceptable_step(db, run)
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
+        self._check_parent_unfinished(db, run)  # as for a Retry
         self._check_task(db, task)
         last = last_attempt(db, step.id)
-        if step.type == "combine":
+        if step.type in ("combine", "blockers"):
             combine_steps.check_accept(self, db, task, last)  # nothing is changed yet
         task_text.hold_text(run, text)
-        if step.type == "combine":
+        if step.type in ("combine", "blockers"):
             combine_steps.begin_accept(step, task, last)
         elif step.type == "merge":
             # The round counts and its commit is pushed, its checks awaited, at the next look.
@@ -2326,8 +2343,8 @@ class Runs:
             db.rollback()
             raise _already_has_a_run() from error
         self._forget_what_is_due()
-        ask = _definition(run, step.key).get("ask")
-        if step.type not in ("combine", "merge"):  # those are carried out at the next look
+        if step.type not in ("combine", "merge", "blockers"):  # carried out at the next look
+            ask = _definition(run, step.key).get("ask")
             if last is not None and (questions := questions_of(ask, step.output)) is not None:
                 step.finished_at = None
                 self._wait_while_asking(run, step, last, questions)
@@ -2342,7 +2359,9 @@ class Runs:
         step = None
         if run.state == "failed":
             step = db.exec(
-                select(Step).where(Step.run_id == run.id, Step.state == "failed")
+                select(Step)
+                .where(Step.run_id == run.id, Step.state == "failed")
+                .order_by(col(Step.position).desc())
             ).first()
         if step is None or not can_accept(step, last_attempt(db, step.id)):
             raise RuleViolation(

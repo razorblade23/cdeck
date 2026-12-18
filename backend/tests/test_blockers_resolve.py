@@ -263,5 +263,7 @@ def test_a_retry_after_the_agent_gave_up_goes_on_when_the_files_no_longer_clash(
     assert retried.status_code == 200, retried.text
 
     done = settle(client, failed["id"], "completed")
-    assert blockers_step(done)["state"] == "succeeded"
+    # The step of the try that failed stays as it ended, and no Agent was needed for the next.
+    assert blockers_step(done)["state"] == "failed"
+    assert [s["key"] for s in done["steps"]].count("cdeck:blockers") == 1
     assert get_run(client, done["id"])["state"] == "completed"

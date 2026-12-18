@@ -728,7 +728,7 @@ def take_resolution(
         failure = ("blockers_conflict" if step.type == "blockers" else "combine_conflict", problem)
     elif found is not None and (code := found.reason()) is not None:
         failure = (code, None)
-        if code == "refs_changed" and step.type == "combine":  # alone: it would have been taken
+        if code == "refs_changed":  # alone: it would have been taken
             attempt.merging = _keep_resolution(runs, step, attempt, given, found.note())
     else:
         try:
@@ -874,11 +874,12 @@ def accept_note(step: Step, last: Attempt | None) -> str | None:
     """What Accepting the failed Combine step does, for the Run page to show with the offer; None
     for any other Step or where Accept is not offered.
     """
-    if step.type != "combine" or step.state != "failed" or not has_kept(last):
+    if step.type not in ("combine", "blockers") or step.state != "failed" or not has_kept(last):
         return None
+    after = "the Gate" if step.type == "combine" else "the Run"
     return (
         "Accepting puts what the Agent resolved back onto the branch, then goes on to the merges "
-        "that are left and the Gate."
+        f"that are left and {after}."
     )
 
 

@@ -38,8 +38,8 @@ RESOLVED, CANNOT_RESOLVE, ASKING = "resolved", "cannot_resolve", "asking"
 # back, and what became of it is said after them.
 FAILURE_TEXT = {
     "combine_conflict": "The Child Runs' branches do not merge.",
-    "worktree_dirty": "The Parent Task's Worktree has unfinished work.",
-    "branch_not_restored": "The Parent Task's branch could not be put back as it was.",
+    "worktree_dirty": "The Task's Worktree has unfinished work.",
+    "branch_not_restored": "The Task's branch could not be put back as it was.",
     # Of a Child Run's step that merges its blockers (ADR-0049): all of the merges are put back.
     "blockers_conflict": "The Child Runs this one builds on do not merge.",
 }
