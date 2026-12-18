@@ -1,32 +1,55 @@
 # Using Workflows
 
-A **Workflow** is a file of Steps that cdeck carries out on a Task, and a **Run** is one carrying out of it. This page is about using them in cdeck. To write one, see the [file format](spec.md#workflow-files-adr-0014) and the [example](README.md); the terms are those of the [glossary](../../GLOSSARY.md#workflows).
+A **Workflow** is a file of Steps that cdeck carries out on a Task, and a **Run** is one carrying out of it.
+This page is about using them in cdeck.
+To write one, see the [file format](spec.md#workflow-files-adr-0014) and the [example](README.md); the terms are those of the [glossary](../../GLOSSARY.md#workflows).
 
-A Run never moves a Card, counts toward the WIP limit or stops a Session. It is about one Task, a Task has at most one unfinished Run (Queued, Running, At a Gate, [At a Join](#child-runs) or [Asking](#asking)), and no Run begins on a Task in Done.
+A Run never moves a Card, counts toward the WIP limit or stops a Session.
+It is about one Task, a Task has at most one unfinished Run (Queued, Running, At a Gate, [At a Join](#child-runs) or [Asking](#asking)), and no Run begins on a Task in Done.
 
 ## Dispatch
 
 A Task that is [Blocked](../board.md#blockers) can be Dispatched, and a Trigger's Label can be added to it: the Run [waits in the Queue](#queued-runs) for its blockers.
 
-A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run. It begins the Workflow the Project picked for the Task's [Track](tracks.md), or for Triage while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set it). It is disabled, with the reason in its tooltip, when the Track is `human`, its pick is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task. Nothing falls back to another Workflow. The picks are in the Project's settings.
+A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run.
+It begins the Workflow the Project picked for the Task's [Track](tracks.md), or for Triage while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set it).
+It is disabled, with the reason in its tooltip, when the Track is `human`, its pick is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task.
+Nothing falls back to another Workflow.
+The picks are in the Project's settings.
 
-**Run another Workflow…** beside it Dispatches any Workflow by hand. It lists the Workflows that name the Task's Project, with any file whose `projects` can't be read. One that can't be used stays in the list, disabled, with its reason:
+**Run another Workflow…** beside it Dispatches any Workflow by hand.
+It lists the Workflows that name the Task's Project, with any file whose `projects` can't be read.
+One that can't be used stays in the list, disabled, with its reason:
 
 - the file is invalid;
-- it has an Issue step, which needs an Issue, and the Task is a Local Task. Naming `{{ task }}` or `{{ issue }}` in a Step's text does not count: both give a Local Task's own text;
+- it has an Issue step, which needs an Issue, and the Task is a Local Task.
+  Naming `{{ task }}` or `{{ issue }}` in a Step's text does not count: both give a Local Task's own text;
 - it has a Step that changes files, and [Parallel Sessions](../worktrees.md) are off for the Project.
 
-Picking one opens a sheet with the outline of its Steps and the **text you approve**: the Task's title, body, [Notes](../comments.md) with who wrote each and, for a Linked Task, the Issue's visible Comments. Anyone, an Agent included, may have written that text, so read it. It is shown exactly as written, with no [markdown rendering](../markdown.md#where-it-is-not), so nothing in it is hidden. **Dispatch** begins the Run with exactly that text and opens its [page](#the-run-page). If the text has changed since the sheet read it (a Note added, an edit, a new Comment), or a Linked Task's Issue is no longer open, nothing starts. A Local Task is held to this exactly like a Linked one, and nothing is read from GitHub for it.
+Picking one opens a sheet with the outline of its Steps and the **text you approve**: the Task's title, body, [Notes](../comments.md) with who wrote each and, for a Linked Task, the Issue's visible Comments.
+Anyone, an Agent included, may have written that text, so read it.
+It is shown exactly as written, with no [markdown rendering](../markdown.md#where-it-is-not), so nothing in it is hidden.
+**Dispatch** begins the Run with exactly that text and opens its [page](#the-run-page).
+If the text has changed since the sheet read it (a Note added, an edit, a new Comment), or a Linked Task's Issue is no longer open, nothing starts.
+A Local Task is held to this exactly like a Linked one, and nothing is read from GitHub for it.
 
-The sheet also has a **Model** picker, Default first. It starts at Default each time the sheet opens, as nothing remembers the last choice. The picker offers the models of each Agent the Workflow's Agent steps use (a step or file with no `agent:` is Claude Code), each group under the Agent's name, or just that Agent's models where it uses one. One model is chosen in all, and it is used by the Agent steps of its Agent, over their own `model:`; the steps of another Agent keep their own `model:`, or else their Agent's Default model. A [Retry](#a-run-that-failed-or-was-cancelled) keeps it, and the [child Runs](breakdown.md) and the [follow-on Run](tracks.md#what-approves-the-next-run) of a Run inherit it, with its Agent. `▷ Run` on a Card opens this sheet too. With Default, each Agent step uses its own `model:`, or else its Agent's [Default model](../sessions.md#default-model), or else the Agent's own.
+The sheet also has a **Model** picker, Default first.
+It starts at Default each time the sheet opens, as nothing remembers the last choice.
+The picker offers the models of each Agent the Workflow's Agent steps use (a step or file with no `agent:` is Claude Code), each group under the Agent's name, or just that Agent's models where it uses one.
+One model is chosen in all, and it is used by the Agent steps of its Agent, over their own `model:`; the steps of another Agent keep their own `model:`, or else their Agent's Default model.
+A [Retry](#a-run-that-failed-or-was-cancelled) keeps it, and the [child Runs](breakdown.md) and the [follow-on Run](tracks.md#what-approves-the-next-run) of a Run inherit it, with its Agent.
+`▷ Run` on a Card opens this sheet too.
+With Default, each Agent step uses its own `model:`, or else its Agent's [Default model](../sessions.md#default-model), or else the Agent's own.
 
-A Run keeps its own copy of the Workflow file and of the Task's text, so editing either, or adding a Note, doesn't change a Run already begun. Only a [Retry or an Accept](#a-run-that-failed-or-was-cancelled) takes in the Task's text again.
+A Run keeps its own copy of the Workflow file and of the Task's text, so editing either, or adding a Note, doesn't change a Run already begun.
+Only a [Retry or an Accept](#a-run-that-failed-or-was-cancelled) takes in the Task's text again.
 
 ## Following a Run
 
 ### On the Card
 
-A Card shows its Task's latest Run in one line under its title, and pressing the line opens the Run's page. The line begins with the Run's state; only a Run that needs you is tinted:
+A Card shows its Task's latest Run in one line under its title, and pressing the line opens the Run's page.
+The line begins with the Run's state; only a Run that needs you is tinted:
 
 | Run | The Card shows |
 | --- | --- |
@@ -42,100 +65,201 @@ A Card whose latest Run is a [Child Run](#child-runs) also has a line that opens
 
 ### In the header
 
-The [Desk](../desk.md), where cdeck opens, lists the Runs that need you, across all Projects: those whose Task's latest Run is At a Gate, [Asking](#asking), Failed, or Cancelled by something other than you. An Asking Run reads **Has questions**, and each opens its page. The **Desk** button in the header carries their number, with the Sessions that are waiting on you. A Failed or Cancelled Run stays listed until its Task has a newer Run, reaches Done or is deleted, or its Project is archived. If the Task leaves Done while that Run is still its latest, it is listed again. The **Workflows** button carries no count.
+The [Desk](../desk.md), where cdeck opens, lists the Runs that need you, across all Projects: those whose Task's latest Run is At a Gate, [Asking](#asking), Failed, or Cancelled by something other than you.
+An Asking Run reads **Has questions**, and each opens its page.
+The **Desk** button in the header carries their number, with the Sessions that are waiting on you.
+A Failed or Cancelled Run stays listed until its Task has a newer Run, reaches Done or is deleted, or its Project is archived.
+If the Task leaves Done while that Run is still its latest, it is listed again.
+The **Workflows** button carries no count.
 
 ### Notifications
 
-With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, when a Notify step runs, and once when an Agent step comes [near its Time limit](#extending-a-running-steps-time). Tapping one opens that Run's page, at `/runs/<id>`; the near-limit one lands on the step's **+15 min** and **+30 min**. Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
+With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, when a Notify step runs, and once when an Agent step comes [near its Time limit](#extending-a-running-steps-time).
+Tapping one opens that Run's page, at `/runs/<id>`; the near-limit one lands on the step's **+15 min** and **+30 min**.
+Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
 
 ### Queued Runs
 
-A Run Dispatched on a Blocked Task (or begun by ▷ Run) is Queued from the start, and **reaches no Step at all**, not even a Gate or a Notify step, for any Workflow, Triage and other read-only ones included. It is the Task's one unfinished Run and you can Cancel it, but it takes no place under any limit and holds up no other Run, so a younger Run that is free passes it. It survives a restart of cdeck.
+A Run Dispatched on a Blocked Task (or begun by ▷ Run) is Queued from the start, and **reaches no Step at all**, not even a Gate or a Notify step, for any Workflow, Triage and other read-only ones included.
+It is the Task's one unfinished Run and you can Cancel it, but it takes no place under any limit and holds up no other Run, so a younger Run that is free passes it.
+It survives a restart of cdeck.
 
-**What holds it.** Every blocker not in Done holds it, and so does one in Done whose branch isn't merged yet, unless you put it there yourself (see [Unmerged blockers](../board.md#unmerged-blockers)). The Dispatch sheet says which ones, with no extra confirmation. While it waits, the Card and the Desk say "waiting for T-4", "waiting for T-4 and 2 more", or "waiting for T-4 to be merged" where every one is in Done but unmerged; the Run's page and the sheet name each with its title. The blockers are read afresh until its first Step begins: one you add holds it, one you remove or delete no longer does, and one that leaves Done holds it again.
+**What holds it.**
+Every blocker not in Done holds it, and so does one in Done whose branch isn't merged yet, unless you put it there yourself (see [Unmerged blockers](../board.md#unmerged-blockers)).
+The Dispatch sheet says which ones, with no extra confirmation.
+While it waits, the Card and the Desk say "waiting for T-4", "waiting for T-4 and 2 more", or "waiting for T-4 to be merged" where every one is in Done but unmerged; the Run's page and the sheet name each with its title.
+The blockers are read afresh until its first Step begins: one you add holds it, one you remove or delete no longer does, and one that leaves Done holds it again.
 
-**When it starts.** When the last blocker is in Done and merged, the Run takes its turn by when it was begun, as any Queued Run does, and the limits, the Plan threshold and a live Session hold it then as they hold any Run. Until cdeck's next look it shows Queued with no reason, and a younger Run begun meanwhile doesn't take the place it could use. No Notification is sent when it starts. Once its first Step has begun no blocker stops the Run, and a Retry never looks at them.
+**When it starts.**
+When the last blocker is in Done and merged, the Run takes its turn by when it was begun, as any Queued Run does, and the limits, the Plan threshold and a live Session hold it then as they hold any Run.
+Until cdeck's next look it shows Queued with no reason, and a younger Run begun meanwhile doesn't take the place it could use.
+No Notification is sent when it starts.
+Once its first Step has begun no blocker stops the Run, and a Retry never looks at them.
 
-**What it holds.** It keeps the Task's text, Notes and Workflow file as they were when you Dispatched, however long it waits. To give it newer text, Cancel it and Dispatch again. Its page says so if the Task's text, Notes or Issue Comments have changed since, as a Gate does (or that this can't be told, where the Issue can't be read), and that doesn't stop it.
+**What it holds.**
+It keeps the Task's text, Notes and Workflow file as they were when you Dispatched, however long it waits.
+To give it newer text, Cancel it and Dispatch again.
+Its page says so if the Task's text, Notes or Issue Comments have changed since, as a Gate does (or that this can't be told, where the Issue can't be read), and that doesn't stop it.
 
-**An older branch.** A Task that already has a branch keeps it, and cdeck merges nothing into it. If a blocker is in Done and known to be merged (its Pull request was merged, or the branch's last commit is in your local copy of the default branch), whoever moved it there, but the Task's branch holds neither the blocker's last commit nor the commit its Pull request was merged as, the page of the Run warns that the branch lacks that work. It goes on saying so after the Run has begun, until the Run is finished, and it is read again when a blocker is merged or the Run moves on. A blocker you put in Done with nothing showing it merged gives no warning. That includes one you moved to Done and that was squash merged, as cdeck doesn't ask GitHub about Tasks you moved there yourself and git can't tell. Nor does one whose branch is gone and whose Pull request wasn't recorded. Child Runs show none. The warning doesn't stop the Run.
+**An older branch.**
+A Task that already has a branch keeps it, and cdeck merges nothing into it.
+If a blocker is in Done and known to be merged (its Pull request was merged, or the branch's last commit is in your local copy of the default branch), whoever moved it there, but the Task's branch holds neither the blocker's last commit nor the commit its Pull request was merged as, the page of the Run warns that the branch lacks that work.
+It goes on saying so after the Run has begun, until the Run is finished, and it is read again when a blocker is merged or the Run moves on.
+A blocker you put in Done with nothing showing it merged gives no warning.
+That includes one you moved to Done and that was squash merged, as cdeck doesn't ask GitHub about Tasks you moved there yourself and git can't tell.
+Nor does one whose branch is gone and whose Pull request wasn't recorded.
+Child Runs show none.
+The warning doesn't stop the Run.
 
-**A dropped blocker** is one in Done with the `wontfix` Label, whichever came first and whoever did it: you, an Agent running `cdeck task finish --wontfix`, or a Sync of an Issue closed as not planned. It never holds a Run. When a blocker becomes dropped while a Run waits, the work the Run was to build on will never exist, so cdeck Cancels the Run at once, even while other blockers are still open. The [Desk](../desk.md) lists it as needing you, naming the blocker, a [Notification](../notifications.md) is sent, and you may Dispatch again. A blocker already dropped when the Run was begun, or when you added it, is ignored, a `wontfix` on a blocker not yet in Done Cancels nothing, and neither a Run that has begun its first Step nor a Child Run is ever Cancelled this way.
+**A dropped blocker** is one in Done with the `wontfix` Label, whichever came first and whoever did it: you, an Agent running `cdeck task finish --wontfix`, or a Sync of an Issue closed as not planned.
+It never holds a Run.
+When a blocker becomes dropped while a Run waits, the work the Run was to build on will never exist, so cdeck Cancels the Run at once, even while other blockers are still open.
+The [Desk](../desk.md) lists it as needing you, naming the blocker, a [Notification](../notifications.md) is sent, and you may Dispatch again.
+A blocker already dropped when the Run was begun, or when you added it, is ignored, a `wontfix` on a blocker not yet in Done Cancels nothing, and neither a Run that has begun its first Step nor a Child Run is ever Cancelled this way.
 
-**Other ways to begin.** A Label (Trigger) you add to a Blocked Task makes such a Run too, with no note on the Card, holding the text the Label approved (a Linked Task's Issue is read when the Run is made, not again when it starts). Taking the Label off doesn't Cancel it. A Follow-on Run waits the same way if its Task became Blocked during the Run before it. A Child Run of Run children keeps waiting for the Child Runs of its blockers.
+**Other ways to begin.**
+A Label (Trigger) you add to a Blocked Task makes such a Run too, with no note on the Card, holding the text the Label approved (a Linked Task's Issue is read when the Run is made, not again when it starts).
+Taking the Label off doesn't Cancel it.
+A Follow-on Run waits the same way if its Task became Blocked during the Run before it.
+A Child Run of Run children keeps waiting for the Child Runs of its blockers.
 
 An Agent step waits, and its Run is **Queued**, while:
 
 - a cancelled Agent step on its Task is [still stopping](#a-cancelled-step-that-is-still-stopping);
-- it changes files, or runs on a local Backend, and as many Agent steps that change files are running in its Project as the [Agent step limit](../setup.md#workflows) (`CDECK_AGENT_STEP_LIMIT`) allows, 1 by default (Sessions don't count), so a Run waits for another Project's step only through the ceiling. A Local Attempt waits for the cap on local Attempts instead. It says it waits for a free place;
-- it is read-only (an Agent step with `changes_files: false`, or a Model step on Claude) and as many such steps are running in its Project as the Read-only step limit (`CDECK_READ_ONLY_STEP_LIMIT`) allows, 3 by default. It says it waits for a free place for read-only steps, on the Card, the Run's page, the Queue, the Desk and the Dispatch sheet. A read-only step doesn't wait for a step that changes files, nor the other way round;
-- as many steps of both kinds are running across all Projects as the optional Agent step ceiling (`CDECK_AGENT_STEP_CEILING`) allows. The Card says it waits for a free place across all Projects, and the Run's page says so too;
+- it changes files, or runs on a local Backend, and as many Agent steps that change files are running in its Project as the [Agent step limit](../setup.md#workflows) (`CDECK_AGENT_STEP_LIMIT`) allows, 1 by default (Sessions don't count), so a Run waits for another Project's step only through the ceiling.
+  A Local Attempt waits for the cap on local Attempts instead.
+  It says it waits for a free place;
+- it is read-only (an Agent step with `changes_files: false`, or a Model step on Claude) and as many such steps are running in its Project as the Read-only step limit (`CDECK_READ_ONLY_STEP_LIMIT`) allows, 3 by default.
+  It says it waits for a free place for read-only steps, on the Card, the Run's page, the Queue, the Desk and the Dispatch sheet.
+  A read-only step doesn't wait for a step that changes files, nor the other way round;
+- as many steps of both kinds are running across all Projects as the optional Agent step ceiling (`CDECK_AGENT_STEP_CEILING`) allows.
+  The Card says it waits for a free place across all Projects, and the Run's page says so too;
 - its Task has a Session, or cdeck can't tell whether it has one;
 - the optional [Plan limit hold](#plan-limits) applies;
 - the Task's Worktree is still to be made, for a Step that changes files.
 
-It then starts by itself. A Run never stops a Session. While a Step is running, you can't open a Session on its Task or remove the Task's Worktree.
+It then starts by itself.
+A Run never stops a Session.
+While a Step is running, you can't open a Session on its Task or remove the Task's Worktree.
 
 Queued Runs start oldest first, across all Projects, where they compete for a place: the oldest is the one begun first, so a Run you Answer or Retry takes its old place again, not the last one.
 
-- A Run you have just Dispatched, Answered, Retried or Accepted, or that a Trigger began, doesn't take a free place that an older Queued Run could use, when starting the older one would leave no room for it, where they compete: in their shared Project under the same limit (both read-only, or both changing files), under the ceiling, or both on local Backends. An older Run on another Project never holds a newer one back while the ceiling has room for both, nor does an older read-only Run hold back a newer file-changing one, or the other way round. A Run held back for an older one shows what its own step waits for, `a free place` or `a free place for read-only steps`. It is Queued, waiting for a free place, even while one is free for a moment. With a limit above 1 the newer one goes ahead where there is a free place for each.
-- With no such older Run and nothing else to wait for, the Step starts at once. Where it still needs the Task's Worktree made, it does so only after a Dispatch, a Trigger or an Answer to an Asking Run. After an Answer at a Gate, carrying on without an Answer, a Retry or an Accept, the Run shows Queued until cdeck next looks at it, which makes the Worktree and starts the Step.
-- **The exception:** a Run going straight on by itself from one Agent step to its next, with only Condition or Notify steps between, may take the free place ahead of older Queued Runs, but only where its next step counts under the same limit as the step it just finished (changing files, read-only, or local); a step of another kind queues by age. An Answer, carrying on without one, a Retry or an Accept is not going straight on, and neither is passing an Issue step, which is written a moment later, by when an older Queued Run may have the place. If the next Step has to wait, for a Worktree among other things, the Run is Queued and takes its turn by age.
+- A Run you have just Dispatched, Answered, Retried or Accepted, or that a Trigger began, doesn't take a free place that an older Queued Run could use, when starting the older one would leave no room for it, where they compete: in their shared Project under the same limit (both read-only, or both changing files), under the ceiling, or both on local Backends.
+  An older Run on another Project never holds a newer one back while the ceiling has room for both, nor does an older read-only Run hold back a newer file-changing one, or the other way round.
+  A Run held back for an older one shows what its own step waits for, `a free place` or `a free place for read-only steps`.
+  It is Queued, waiting for a free place, even while one is free for a moment.
+  With a limit above 1 the newer one goes ahead where there is a free place for each.
+- With no such older Run and nothing else to wait for, the Step starts at once.
+  Where it still needs the Task's Worktree made, it does so only after a Dispatch, a Trigger or an Answer to an Asking Run.
+  After an Answer at a Gate, carrying on without an Answer, a Retry or an Accept, the Run shows Queued until cdeck next looks at it, which makes the Worktree and starts the Step.
+- **The exception:** a Run going straight on by itself from one Agent step to its next, with only Condition or Notify steps between, may take the free place ahead of older Queued Runs, but only where its next step counts under the same limit as the step it just finished (changing files, read-only, or local); a step of another kind queues by age.
+  An Answer, carrying on without one, a Retry or an Accept is not going straight on, and neither is passing an Issue step, which is written a moment later, by when an older Queued Run may have the place.
+  If the next Step has to wait, for a Worktree among other things, the Run is Queued and takes its turn by age.
 - An older Queued Run that can't start for a reason of its own (a cancelled step still stopping, its Task's Session, or a Worktree that can't be made while its Project is busy, such as while a Session is being opened) holds up no other.
 
-Moving a Task to Done Cancels its unfinished Run, whether you or Sync moved it. Deleting or Dismissing a Task Cancels it too, and removes all the Task's Runs and their logs (a log an Agent is still writing is left on disk). A Project with an unfinished Run, or a cancelled step still stopping, can't be archived or have its working directory changed.
+Moving a Task to Done Cancels its unfinished Run, whether you or Sync moved it.
+Deleting or Dismissing a Task Cancels it too, and removes all the Task's Runs and their logs (a log an Agent is still writing is left on disk).
+A Project with an unfinished Run, or a cancelled step still stopping, can't be archived or have its working directory changed.
 
 ### A cancelled step that is still stopping
 
-Cancel, by you or by cdeck, shows the Run as Cancelled at once, but ending the Agent can take a while. Until it has stopped, even if cdeck restarts meanwhile, the step counts as running:
+Cancel, by you or by cdeck, shows the Run as Cancelled at once, but ending the Agent can take a while.
+Until it has stopped, even if cdeck restarts meanwhile, the step counts as running:
 
-- You can't open a Session on its Task, Resume included, or remove the Task's Worktree. cdeck says that the cancelled step is still stopping.
-- You can't [open a Pull request](../worktrees.md#opening-a-pull-request) for the Task, as the Agent may still be committing to its branch. One that is already open is still linked.
+- You can't open a Session on its Task, Resume included, or remove the Task's Worktree.
+  cdeck says that the cancelled step is still stopping.
+- You can't [open a Pull request](../worktrees.md#opening-a-pull-request) for the Task, as the Agent may still be committing to its branch.
+  One that is already open is still linked.
 - It keeps its place under the limit of its own kind, the [Agent step limit or Read-only step limit, and the ceiling](../setup.md#workflows), in its Task's Project.
 - A new Run on the Task, by Dispatch, Retry or Trigger, is Queued even if the limit has room, and starts by itself.
 - If the Task is in Done, its Worktree is removed once the step has stopped, on the terms of [removal on Done](../worktrees.md#removal-on-done).
-- A Task without a Worktree can be deleted or Dismissed at once, though its Agent still counts under the limit until it stops. One with a Worktree can't be until the step has stopped.
+- A Task without a Worktree can be deleted or Dismissed at once, though its Agent still counts under the limit until it stops.
+  One with a Worktree can't be until the step has stopped.
 - The Project can't be archived or have its working directory changed.
 
 The cancelled Run's Card and page show nothing more of this, and there is no way to hurry it: an Agent that doesn't end when asked is killed.
 
-A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, and so do its turns, duration, tokens and Plan limit readings, which count for the [Plan limit hold](#plan-limits) like any other. The Run and the Attempt stay Cancelled. What the Agent didn't report stays unknown. A cancelled Codex step reports no usage of its own, but its tokens are read from its conversation file, so they and its conversation id are kept.
+A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, and so do its turns, duration, tokens and Plan limit readings, which count for the [Plan limit hold](#plan-limits) like any other.
+The Run and the Attempt stay Cancelled.
+What the Agent didn't report stays unknown.
+A cancelled Codex step reports no usage of its own, but its tokens are read from its conversation file, so they and its conversation id are kept.
 
 ## The Run page
 
-Every Run has a page of its own at `/runs/<id>`, which fills the window in the [phone layout](../phone.md#phone-layout) and is the middle pane of the Desk in a wider one (see [panes](../desk.md#panes)). You can link to it and reload it; an id that names no Run shows "This Run was not found." Everything that shows a Run opens it: the Card's Run line, the Desk, the Workflows page's Runs and Queue tabs, the Dispatch sheet after **Dispatch**, and a Notification. **Close**, and the browser's back button on a phone, return to the page you came from, or to the Desk where the page was the first this tab showed.
+Every Run has a page of its own at `/runs/<id>`, which fills the window in the [phone layout](../phone.md#phone-layout) and is the middle pane of the Desk in a wider one (see [panes](../desk.md#panes)).
+You can link to it and reload it; an id that names no Run shows "This Run was not found."
+Everything that shows a Run opens it: the Card's Run line, the Desk, the Workflows page's Runs and Queue tabs, the Dispatch sheet after **Dispatch**, and a Notification.
+**Close**, and the browser's back button on a phone, return to the page you came from, or to the Desk where the page was the first this tab showed.
 
-Its top names the Task, the Workflow it picked with its number of Gates ("Small change · 2 Gates") and the Run's state, and the Track with why it is so: a long reason shows its first two lines, and all of it when pressed, as the top stays in place while the timeline scrolls. **Track picks** beside the Track opens the edit form of the Run's Project, where the Workflow per Track is picked. It has **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done. Below come why a Queued Run is so, who Cancelled a Run that can't be retried, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
+Its top names the Task, the Workflow it picked with its number of Gates ("Small change · 2 Gates") and the Run's state, and the Track with why it is so: a long reason shows its first two lines, and all of it when pressed, as the top stays in place while the timeline scrolls.
+**Track picks** beside the Track opens the edit form of the Run's Project, where the Workflow per Track is picked.
+It has **Close**, and with **Cancel Run** while the Run is unfinished.
+Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done.
+Below come why a Queued Run is so, who Cancelled a Run that can't be retried, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
 
 Once the Run has an Attempt, the page shows its total cost: the estimated cost of all its Attempts, those before a Retry included, but not of the Task's other Runs.
 
-- Where only some costs are known, the total is "At least" the known sum. It says how many Attempts ended with no cost reported, and whether one is still running.
+- Where only some costs are known, the total is "At least" the known sum.
+  It says how many Attempts ended with no cost reported, and whether one is still running.
 - Where no cost is known, it reads "Total cost unknown".
 
-The timeline is a vertical list of the Steps the Run reached, in order, with no graph. Each Step is a dot on a line down the left, in the colour of its state: green Succeeded, blue Running, amber Waiting and red Failed; a Skipped or Cancelled Step, and one not reached, is a ring. A Condition says which branch it took. The running Step is open, with its live activity and, for an Agent step, its [time against its Time limit](#extending-a-running-steps-time) and the Steering composer, which says that the Agent acts on a message after its current tool call; the other Steps keep their detail folded under **Details**. **Show Steps not reached** adds the rest, which stay hidden otherwise. A Step with structured output has it under **Result**.
+The timeline is a vertical list of the Steps the Run reached, in order, with no graph.
+Each Step is a dot on a line down the left, in the colour of its state: green Succeeded, blue Running, amber Waiting and red Failed; a Skipped or Cancelled Step, and one not reached, is a ring.
+A Condition says which branch it took.
+The running Step is open, with its live activity and, for an Agent step, its [time against its Time limit](#extending-a-running-steps-time) and the Steering composer, which says that the Agent acts on a message after its current tool call; the other Steps keep their detail folded under **Details**.
+**Show Steps not reached** adds the rest, which stay hidden otherwise.
+A Step with structured output has it under **Result**.
 
 ### Activity lines
 
-With **Activity lines** set to a local Backend in [Settings](../setup.md#backends), a running Agent step (Claude Code or Codex) gets a one-line summary of what it is doing now, such as "running tests on the marker helper". It shows above the live log on the running Step's row in the timeline, and on the Run's item under the Desk's **In progress**. A Child Run's line shows on its [Parent Run's item](../desk.md#in-progress) there. Hover it (on a desktop) for its age; it shows no time. Until the first line is made, and while the setting is Off, both look as they always have. The Card's Run line does not show it.
+With **Activity lines** set to a local Backend in [Settings](../setup.md#backends), a running Agent step (Claude Code or Codex) gets a one-line summary of what it is doing now, such as "running tests on the marker helper".
+It shows above the live log on the running Step's row in the timeline, and on the Run's item under the Desk's **In progress**.
+A Child Run's line shows on its [Parent Run's item](../desk.md#in-progress) there.
+Hover it (on a desktop) for its age; it shows no time.
+Until the first line is made, and while the setting is Off, both look as they always have.
+The Card's Run line does not show it.
 
-It is a direct call to the Backend, not a Step: it has no Attempt, no Retry and never runs on Claude. For each running Agent step a round starts at most a minute after the previous one ended, and only if the Agent has used a tool or written text since the last line, whether or not anyone is looking at the Run. It shares the cap on local Attempts but yields to Model steps: a round starts only when a place is free and no local Model step is Queued, and is skipped, never queued, otherwise. Only the latest line is kept, with the Attempt, and it is not shown once the Attempt has ended. If the Backend doesn't answer within a minute or its answer is no line, the previous line stays, the failure goes to the server log only, and the next round tries again later; the Step and Run are not affected. Each failed round in a row doubles the wait before the next (2, 4, 8 minutes, then 10 at most), and one line sets it back to a minute; the wait is kept in memory only, so a restart clears it. The answer is limited to about 100 tokens, with the model's thinking turned off. A line may be a minute or two old, older while the Backend keeps failing, and is cut to 80 characters.
+It is a direct call to the Backend, not a Step: it has no Attempt, no Retry and never runs on Claude.
+For each running Agent step a round starts at most a minute after the previous one ended, and only if the Agent has used a tool or written text since the last line, whether or not anyone is looking at the Run.
+It shares the cap on local Attempts but yields to Model steps: a round starts only when a place is free and no local Model step is Queued, and is skipped, never queued, otherwise.
+Only the latest line is kept, with the Attempt, and it is not shown once the Attempt has ended.
+If the Backend doesn't answer within a minute or its answer is no line, the previous line stays, the failure goes to the server log only, and the next round tries again later; the Step and Run are not affected.
+Each failed round in a row doubles the wait before the next (2, 4, 8 minutes, then 10 at most), and one line sets it back to a minute; the wait is kept in memory only, so a restart clears it.
+The answer is limited to about 100 tokens, with the model's thinking turned off.
+A line may be a minute or two old, older while the Backend keeps failing, and is cut to 80 characters.
 
-Under a Delegate step the timeline lists its [Child Runs](#child-runs), each with its Task, its state, its branch base and its time. The base is the commit its branch builds on, such as the tip of the Child Run it was stacked on, "starts from the default branch" for one that builds on nothing, or "base set when it starts" while it is Queued. The time is how long it has run or took, and "not started" while it is Queued. Each is a link to that Child Run's page.
+Under a Delegate step the timeline lists its [Child Runs](#child-runs), each with its Task, its state, its branch base and its time.
+The base is the commit its branch builds on, such as the tip of the Child Run it was stacked on, "starts from the default branch" for one that builds on nothing, or "base set when it starts" while it is Queued.
+The time is how long it has run or took, and "not started" while it is Queued.
+Each is a link to that Child Run's page.
 
 ### Evidence
 
-Above the timeline, a fold named **Evidence** shows what cdeck chooses for what the Run is, whatever the Workflow file says. It reads nothing until you open it, and then once: the page's refreshing does not read it again.
+Above the timeline, a fold named **Evidence** shows what cdeck chooses for what the Run is, whatever the Workflow file says.
+It reads nothing until you open it, and then once: the page's refreshing does not read it again.
 
 - **At a Gate**: the Delegate list or the Track change, the spec and Comments of a Linked Task's Issue, with a warning if the Issue changed since you approved it, and the [Plan limit](#plan-limits) readings.
 - **Asking**: the questions, and the Task's text, Notes included, with the same warning.
-- **Failed**: the reason and the limits the Step ran under. **Retry** and **Accept** stay pinned at the bottom.
+- **Failed**: the reason and the limits the Step ran under.
+  **Retry** and **Accept** stay pinned at the bottom.
 - **Any other Run that reached a Step that changes files**, running or ended: the files its Task's branch changes against the default branch, each with the lines added and removed and the totals; the latest Agent step's summary; Plan limit readings; and **Merge** with **Open draft** (see [Merging a Task](../worktrees.md#merging-a-task)), and the link to the Pull request GitHub shows for the branch, beside them.
 
-Above the changed files, that Evidence names the other Tasks whose branch conflicts with this Run's Task branch ([ADR-0035](../adr/0035-agent-steps-run-in-parallel-and-conflicts-are-shown-not-prevented.md)), one line each, such as "Conflicts with #356 Task title in `workflows/runs.py`", with every file that clashes. A line links to the Task's latest Run page if it has one. cdeck compares the branch with that of every other Task of the Project that is not in Done and still has its branch, whether a Run or a Session worked on it, even if its Worktree directory is gone, by a trial merge of their committed work (`git merge-tree`), which touches no branch, index or checkout. Only files that both branches change are named, and two branches where one holds the other (stacked or combined) are skipped. Uncommitted work, and changes that merge cleanly but break each other, are not seen. A branch that was squash merged cannot be told from one that was not, so it can be named until its Task reaches Done. A Task in Done, or with no branch, shows none. Nothing is shown when there are no conflicts. This only informs: it puts no marker on a Card, sends no Notification and never holds or fails a Run.
+Above the changed files, that Evidence names the other Tasks whose branch conflicts with this Run's Task branch ([ADR-0035](../adr/0035-agent-steps-run-in-parallel-and-conflicts-are-shown-not-prevented.md)), one line each, such as "Conflicts with #356 Task title in `workflows/runs.py`", with every file that clashes.
+A line links to the Task's latest Run page if it has one.
+cdeck compares the branch with that of every other Task of the Project that is not in Done and still has its branch, whether a Run or a Session worked on it, even if its Worktree directory is gone, by a trial merge of their committed work (`git merge-tree`), which touches no branch, index or checkout.
+Only files that both branches change are named, and two branches where one holds the other (stacked or combined) are skipped.
+Uncommitted work, and changes that merge cleanly but break each other, are not seen.
+A branch that was squash merged cannot be told from one that was not, so it can be named until its Task reaches Done.
+A Task in Done, or with no branch, shows none.
+Nothing is shown when there are no conflicts.
+This only informs: it puts no marker on a Card, sends no Notification and never holds or fails a Run.
 
-The check needs git 2.38 or newer. With an older git, or when a branch can't be read, a sentence says that conflicts with other Tasks can't be checked, and the conflicts found for the other branches are still shown. The check never makes the request fail.
+The check needs git 2.38 or newer.
+With an older git, or when a branch can't be read, a sentence says that conflicts with other Tasks can't be checked, and the conflicts found for the other branches are still shown.
+The check never makes the request fail.
 
-It shows no CI checks and no acceptance criteria. The diff comes from `GET /api/runs/{id}/evidence` (its `conflicts` and `conflicts_unchecked` hold the above), which is empty for a Task with no Worktree branch, and answers a 502 if git cannot read the branch.
+It shows no CI checks and no acceptance criteria.
+The diff comes from `GET /api/runs/{id}/evidence` (its `conflicts` and `conflicts_unchecked` hold the above), which is empty for a Task with no Worktree branch, and answers a 502 if git cannot read the branch.
 
 An Agent step has a fold for each Attempt, with its time and its estimated spend against its limits (while it runs, the time so far, as on its row), and inside it:
 
@@ -144,129 +268,254 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 - for one that [asked](#asking), its questions and your Answer, if you gave one;
 - the log, read-only: what the Agent said, the tools it used and what it was denied, and any [Steering message](#steering-a-running-step) you sent and any [time you added](#extending-a-running-steps-time) ("You added 15 min · limit now 75 min"), in line with their time;
 - a composer, while the Attempt can be [steered](#steering-a-running-step);
-- **Resume in a Session**, once the Run has ended. After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox. The Session opens with the Attempt's own Agent, and the confirmation names it: a Codex Attempt resumes with `codex resume <id>`. An Attempt that has no conversation id (a Codex step that died before Codex gave one) offers no Resume.
+- **Resume in a Session**, once the Run has ended.
+  After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox.
+  The Session opens with the Attempt's own Agent, and the confirmation names it: a Codex Attempt resumes with `codex resume <id>`.
+  An Attempt that has no conversation id (a Codex step that died before Codex gave one) offers no Resume.
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Merge**](../worktrees.md#merging-a-task) where that applies.
 
-For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Child Task, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then give the latest Agent step's summary. Both buttons stay disabled while the Run is unfinished; **Open draft** opens a draft against the default branch, and **Merge** merges it. See [Opening a Pull request](../worktrees.md#opening-a-pull-request).
+For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Child Task, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then give the latest Agent step's summary.
+Both buttons stay disabled while the Run is unfinished; **Open draft** opens a draft against the default branch, and **Merge** merges it.
+See [Opening a Pull request](../worktrees.md#opening-a-pull-request).
 
-A Child Run's page starts with a link to its Parent Run and says which Answer approved it. A Parent Run's page lists its Child Runs, each with its state and a link. **Cancel Run** on a Parent Run says that its unfinished Child Runs are cancelled too.
+A Child Run's page starts with a link to its Parent Run and says which Answer approved it.
+A Parent Run's page lists its Child Runs, each with its state and a link.
+**Cancel Run** on a Parent Run says that its unfinished Child Runs are cancelled too.
 
 What needs you is pinned at the bottom.
 
 ## Steering a running step
 
-While an Agent step's current Attempt is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike. Type a Steering message and **Send**. The Agent reads it once its current tool call finishes and acts on it in the same conversation: the step doesn't restart, no new Attempt begins, and no Notification is sent. It widens nothing: Grants, limits, the sandbox, the output schema and `fails_on` stay as approved.
+While an Agent step's current Attempt is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike.
+Type a Steering message and **Send**.
+The Agent reads it once its current tool call finishes and acts on it in the same conversation: the step doesn't restart, no new Attempt begins, and no Notification is sent.
+It widens nothing: Grants, limits, the sandbox, the output schema and `fails_on` stay as approved.
 
-- The message shows in the log, in line with the Agent's text and tool calls, with its time. It is **Pending** until the Agent's own stream shows it went into the conversation, then **Delivered**. Writing it to the Agent isn't enough.
-- The composer goes while a message is Pending, and comes back once it is Delivered, so there is at most one Pending message at a time, even where two are sent at once. While one is Pending, the page reads the Run and the log every 2 seconds. On an Attempt that has ended, a message never shows as Pending: if nothing says the Agent took it in, it is Not delivered.
-- A message and the end of the step can cross. The step's supervisor closes the Agent's input at its first result that no written message is still waiting behind, and a message it hadn't written by then, or that comes later, is **Not delivered**: the log shows it so, and it never starts a Retry or anything else. A message written just as a turn ends starts one more turn, as in Claude Code: that turn's structured output is the Attempt's (a last turn with none fails the Attempt with `no_structured_output`, as a single-turn step would, and an earlier turn's is never used instead), its cost and turns are counted in the Attempt, and the time and spend limits cover the whole Attempt.
-- **Later Attempts carry them over.** When the Step gets a new Attempt, after your Answer to an Asking Run or after a Retry, its prompt includes every Steering message from the Step's earlier Attempts, oldest first and each marked delivered or not, after the rounds of questions and Answers. They are never carried into other Steps. A Step that was never Steered has the prompt it always had.
-- There is no composer while the Run is Queued, Asking, At a Gate or At a Join, once the step has been cancelled, or where the step's supervisor can't take messages. The API refuses a message in those cases, with the reason, and writes nothing. A message names the Attempt it is for (`attempt_id`, as an Answer does) and is refused with 409 unless that is the Run's running Attempt. A message has 1 to 2,000 characters; the composer shows the count and won't send more. You can't edit or withdraw a message once sent.
+- The message shows in the log, in line with the Agent's text and tool calls, with its time.
+  It is **Pending** until the Agent's own stream shows it went into the conversation, then **Delivered**.
+  Writing it to the Agent isn't enough.
+- The composer goes while a message is Pending, and comes back once it is Delivered, so there is at most one Pending message at a time, even where two are sent at once.
+  While one is Pending, the page reads the Run and the log every 2 seconds.
+  On an Attempt that has ended, a message never shows as Pending: if nothing says the Agent took it in, it is Not delivered.
+- A message and the end of the step can cross.
+  The step's supervisor closes the Agent's input at its first result that no written message is still waiting behind, and a message it hadn't written by then, or that comes later, is **Not delivered**: the log shows it so, and it never starts a Retry or anything else.
+  A message written just as a turn ends starts one more turn, as in Claude Code: that turn's structured output is the Attempt's (a last turn with none fails the Attempt with `no_structured_output`, as a single-turn step would, and an earlier turn's is never used instead), its cost and turns are counted in the Attempt, and the time and spend limits cover the whole Attempt.
+- **Later Attempts carry them over.**
+  When the Step gets a new Attempt, after your Answer to an Asking Run or after a Retry, its prompt includes every Steering message from the Step's earlier Attempts, oldest first and each marked delivered or not, after the rounds of questions and Answers.
+  They are never carried into other Steps.
+  A Step that was never Steered has the prompt it always had.
+- There is no composer while the Run is Queued, Asking, At a Gate or At a Join, once the step has been cancelled, or where the step's supervisor can't take messages.
+  The API refuses a message in those cases, with the reason, and writes nothing.
+  A message names the Attempt it is for (`attempt_id`, as an Answer does) and is refused with 409 unless that is the Run's running Attempt.
+  A message has 1 to 2,000 characters; the composer shows the count and won't send more.
+  You can't edit or withdraw a message once sent.
 
-A Steering message is a file in the Attempt's directory, as Cancel is, which the supervisor writes to the Agent; nothing is stored in the database. It is kept with the Attempt's log (`steering_sent`, `steering_delivered` and `steering_not_delivered` events in `events.jsonl`). The supervisor is detached, so a message sent just before cdeck restarts still goes through.
+A Steering message is a file in the Attempt's directory, as Cancel is, which the supervisor writes to the Agent; nothing is stored in the database.
+It is kept with the Attempt's log (`steering_sent`, `steering_delivered` and `steering_not_delivered` events in `events.jsonl`).
+The supervisor is detached, so a message sent just before cdeck restarts still goes through.
 
 ## Extending a running step's time
 
-While an Agent step's current Attempt is Running, its row in the timeline shows how long it has run against its [Time limit](../../GLOSSARY.md), in whole minutes and read again every 15 seconds: "42 min of 60 min · 18 min left", "under 1 min left" in the last minute, and "time limit reached" while the step is being stopped for it. With no Time limit it shows only "42 min". Once the Attempt ends, its fold shows the time it took, as before. The Run's item under the Desk's [In progress](../desk.md#in-progress) shows the same, shorter: "42 of 60 min".
+While an Agent step's current Attempt is Running, its row in the timeline shows how long it has run against its [Time limit](../../GLOSSARY.md), in whole minutes and read again every 15 seconds: "42 min of 60 min · 18 min left", "under 1 min left" in the last minute, and "time limit reached" while the step is being stopped for it.
+With no Time limit it shows only "42 min".
+Once the Attempt ends, its fold shows the time it took, as before.
+The Run's item under the Desk's [In progress](../desk.md#in-progress) shows the same, shorter: "42 of 60 min".
 
-The step is **near its limit** with 10 minutes or less left, or a fifth of the limit or less where the limit is under 50 minutes. The time left then shows in amber, on the Run page and on the Desk item, and cdeck sends one [Notification](#notifications) for the Attempt, such as "8 min of 60 min left on implement".
+The step is **near its limit** with 10 minutes or less left, or a fifth of the limit or less where the limit is under 50 minutes.
+The time left then shows in amber, on the Run page and on the Desk item, and cdeck sends one [Notification](#notifications) for the Attempt, such as "8 min of 60 min left on implement".
 
-**+15 min** and **+30 min** beside the time raise the limit at once, with no question: the time line shows the new limit ("of 75 min"), and the amber goes if the step is no longer near. Press them as often as you like. Only the time limit changes: spend, turns, tokens, Grants and the sandbox stay as approved.
+**+15 min** and **+30 min** beside the time raise the limit at once, with no question: the time line shows the new limit ("of 75 min"), and the amber goes if the step is no longer near.
+Press them as often as you like.
+Only the time limit changes: spend, turns, tokens, Grants and the sandbox stay as approved.
 
 - The new limit is the Attempt's own, so the Evidence of a failed Run shows it, and a **Retry** starts with it, which you can lower in the Retry form.
-- An extension that takes the step out of near its limit lets it notify once more; otherwise an Attempt notifies once. Ended or cancelled Attempts never notify.
-- The buttons are not shown for a step with no Time limit, an Attempt that has ended, one past its limit, or a step started by an earlier cdeck whose supervisor can't take more time. While the step is being cancelled they are disabled, with the reason.
-- The API is `POST /api/runs/{id}/extend` with `{attempt_id, minutes}`, 1 to 240 minutes, for you alone. It answers 409 with the reason unless the Attempt named is the Run's running one and can be extended, and returns the Run. An Attempt's `can_extend` says whether it can be now, and `extend_blocked` why not while it is being cancelled.
+- An extension that takes the step out of near its limit lets it notify once more; otherwise an Attempt notifies once.
+  Ended or cancelled Attempts never notify.
+- The buttons are not shown for a step with no Time limit, an Attempt that has ended, one past its limit, or a step started by an earlier cdeck whose supervisor can't take more time.
+  While the step is being cancelled they are disabled, with the reason.
+- The API is `POST /api/runs/{id}/extend` with `{attempt_id, minutes}`, 1 to 240 minutes, for you alone.
+  It answers 409 with the reason unless the Attempt named is the Run's running one and can be extended, and returns the Run.
+  An Attempt's `can_extend` says whether it can be now, and `extend_blocked` why not while it is being cancelled.
 
-Like a Steering message, an extension is a file in the Attempt's directory, `time-limit.json`, which the step's supervisor reads as it runs and moves its deadline by ([ADR-0044](../adr/0044-a-running-steps-time-limit-is-extended-through-a-file.md)). It logs a `time_limit_extended` event. An extension made in the last instant before the old deadline may come too late, and the step then ends with `time_limit`, and a Retry starts with the extended limit.
+Like a Steering message, an extension is a file in the Attempt's directory, `time-limit.json`, which the step's supervisor reads as it runs and moves its deadline by ([ADR-0044](../adr/0044-a-running-steps-time-limit-is-extended-through-a-file.md)).
+It logs a `time_limit_extended` event.
+An extension made in the last instant before the old deadline may come too late, and the step then ends with `time_limit`, and a Retry starts with the extended limit.
 
 ## Gates and Answers
 
-At a Gate the page shows a sheet that puts the evidence first. In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Track picks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or the reason for a Track change); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists. Pressing one answers at once, without a confirmation, and **the Answer is final**. The note goes with it, and later Steps can use both.
+At a Gate the page shows a sheet that puts the evidence first.
+In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Track picks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or the reason for a Track change); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists.
+Pressing one answers at once, without a confirmation, and **the Answer is final**.
+The note goes with it, and later Steps can use both.
 
-What an Answer will do is written by cdeck where it knows: at a Gate a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, how many Child Tasks it creates, the Workflow of the Child Runs, that they run one at a time (or up to N at a time) and how many are stacked on an earlier one; at the Gate for a Track change, the old and new Track and the Workflow picked for the new one. At any other Gate it is the `does` the file gives that answer, written as `{answer: no, does: Nothing is written.}` in place of `no` in `answers` (see [the file reference](spec.md)). An Answer that nothing says anything of is simply not listed there. The step tree, the step cards and the values a Condition may read show the names only.
+What an Answer will do is written by cdeck where it knows: at a Gate a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, how many Child Tasks it creates, the Workflow of the Child Runs, that they run one at a time (or up to N at a time) and how many are stacked on an earlier one; at the Gate for a Track change, the old and new Track and the Workflow picked for the new one.
+At any other Gate it is the `does` the file gives that answer, written as `{answer: no, does: Nothing is written.}` in place of `no` in `answers` (see [the file reference](spec.md)).
+An Answer that nothing says anything of is simply not listed there.
+The step tree, the step cards and the values a Condition may read show the names only.
 
-At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, in the evidence, the Workflow the Child Runs will carry out and the Child Tasks as they will be made, whatever the Gate's message says. Your Answer there is the Approval of every Child Run.
+At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, in the evidence, the Workflow the Child Runs will carry out and the Child Tasks as they will be made, whatever the Gate's message says.
+Your Answer there is the Approval of every Child Run.
 
-A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. No warning shows if cdeck can't read the Issue, or it has been closed.
+A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy.
+No warning shows if cdeck can't read the Issue, or it has been closed.
 
-A Gate waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. You can only answer in cdeck, not on GitHub.
+A Gate waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel.
+You can only answer in cdeck, not on GitHub.
 
 ## Child Runs
 
-A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks that its creating step made to another Workflow. At the Gate before the creating step you see the list, and your Answer begins one Child Run on each Child Task, in the order of the list. The Parent Run goes on once they are Queued.
+A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks that its creating step made to another Workflow.
+At the Gate before the creating step you see the list, and your Answer begins one Child Run on each Child Task, in the order of the list.
+The Parent Run goes on once they are Queued.
 
-- The children run as any Runs do, with no special case: independent ones run side by side as far as the Agent step limit (one per Project by default), the ceiling and the Plan threshold allow, so one at a time at the default, in the order of the list. The Gate says "one at a time", or "up to N at a time", N being the Agent step limit, or the ceiling if that is lower. A child that builds on another waits for it. Each shows as Queued, with what it waits for, until its turn.
-- A child holds the title and body cdeck wrote. If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
-- Cancelling the Parent Run cancels the children that haven't ended. Cancelling one child leaves the Parent Run, and the other children, going.
+- The children run as any Runs do, with no special case: independent ones run side by side as far as the Agent step limit (one per Project by default), the ceiling and the Plan threshold allow, so one at a time at the default, in the order of the list.
+  The Gate says "one at a time", or "up to N at a time", N being the Agent step limit, or the ceiling if that is lower.
+  A child that builds on another waits for it.
+  Each shows as Queued, with what it waits for, until its turn.
+- A child holds the title and body cdeck wrote.
+  If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
+- Cancelling the Parent Run cancels the children that haven't ended.
+  Cancelling one child leaves the Parent Run, and the other children, going.
 - A failed Child Run is [retried](#a-run-that-failed-or-was-cancelled) like any Run.
-- A Workflow may then have a [Join step](spec.md#joining-adr-0024). The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, on its page and in the Runs tab, in a group of its own. It is not waiting for you, so it adds nothing to the Desk's **Needs you**, and it holds no place under the limit, so the children run in turn as before. A Failed child holds the Join until you Retry it. A child that is Asking keeps it waiting until you answer. Cancelling the Parent Run cancels the children that haven't ended.
-- The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done. `summaries` has each child's last summary.
-- A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches. A Child Run that finishes without a commit of its own counts as Failed.
+- A Workflow may then have a [Join step](spec.md#joining-adr-0024).
+  The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, on its page and in the Runs tab, in a group of its own.
+  It is not waiting for you, so it adds nothing to the Desk's **Needs you**, and it holds no place under the limit, so the children run in turn as before.
+  A Failed child holds the Join until you Retry it.
+  A child that is Asking keeps it waiting until you answer.
+  Cancelling the Parent Run cancels the children that haven't ended.
+- The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done.
+  `summaries` has each child's last summary.
+- A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches.
+  A Child Run that finishes without a commit of its own counts as Failed.
 
-The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Child Tasks, runs the `implement` Workflow on each as a stack, waits At a Join, combines the children's branches into one, and has a read-only Agent step review that branch against the spec, which stays a Note on the Task, before it Notifies you. Where every child Completed and the review said `fix`, an Agent step fixes its brief on that branch and commits, and a read-only step reviews it once more. Its Merge step, where the last review was `clean` and the suite passed, merges the one Pull request for the whole Breakdown if the Project allows it; otherwise that stays yours (with **Merge**).
+The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Child Tasks, runs the `implement` Workflow on each as a stack, waits At a Join, combines the children's branches into one, and has a read-only Agent step review that branch against the spec, which stays a Note on the Task, before it Notifies you.
+Where every child Completed and the review said `fix`, an Agent step fixes its brief on that branch and commits, and a read-only step reviews it once more.
+Its Merge step, where the last review was `clean` and the suite passed, merges the one Pull request for the whole Breakdown if the Project allows it; otherwise that stays yours (with **Merge**).
 
 ## Merging by itself
 
-A Workflow can end with a **Merge step**, which merges the Task's branch through its Pull request ([the spec](spec.md#merging-adr-0042)). It does so only if the Project allows it: **Let Runs merge without you**, under the **Merging** heading of Edit project, is off for every Project until you turn it on, and is unavailable, with the reason, for one with no GitHub repo. The switch's text says what it allows: code nobody has read can reach the default branch. The Dispatch sheet says, in a line, when the Run may merge without you (the Workflow has a Merge step, the switch is on and the Project has a repo; otherwise it says nothing), so that you know what your Approval covers; put a Gate before the Merge step to approve each merge from cdeck.
+A Workflow can end with a **Merge step**, which merges the Task's branch through its Pull request ([the spec](spec.md#merging-adr-0042)).
+It does so only if the Project allows it: **Let Runs merge without you**, under the **Merging** heading of Edit project, is off for every Project until you turn it on, and is unavailable, with the reason, for one with no GitHub repo.
+The switch's text says what it allows: code nobody has read can reach the default branch.
+The Dispatch sheet says, in a line, when the Run may merge without you (the Workflow has a Merge step, the switch is on and the Project has a repo; otherwise it says nothing), so that you know what your Approval covers; put a Gate before the Merge step to approve each merge from cdeck.
 
-- While the switch is off, the Project has no repo, or the Run is a Child Run, the step is Skipped, with its reason on the Run page, and the Task waits To review with its Merge button. Turning the switch off while a Run is under way stops the merge at once.
-- A Merge step **waits for the checks** of the commit it merges, unless the Project's **Wait for checks** (on by default, under Merging on Edit project) is off. The Run stays Running, and its page says "waiting for checks" and since when. It merges once they passed, but no sooner than 60 seconds after it began to wait, so that every check has time to appear; it Fails if one failed, and gives up after 60 minutes (the Run is listed under Needs you; Retry starts a fresh wait). If no check appears in the first 60 seconds, it takes it there are none and merges. With the setting off it reads no checks, and GitHub may still refuse the merge. See [Waiting for checks](spec.md#waiting-for-checks).
-- A Merge step **holds back rather than guesses**: it Fails, lists the Run under Needs you and sends a Notification, and leaves the branch as it is, when the branch conflicts with the default branch, changes anything under `.github/`, has uncommitted work, moved after the Run's last step that changes files, or has a check that failed, and when git or GitHub can't say whether any of that is so. The failure says what to do. Deal with the cause, in a Session on the Task, then **Retry from** the step: it takes the branch as it then stands. If you merge by hand instead, a Retry finds the branch merged and goes on without merging again, even after the Task was finished by that merge. A merge that GitHub took but has not made, as with a merge queue, Fails the step with words saying so; once GitHub merges it, a Sync finishes the Task.
-- The Run page shows the merged Step with a link to its Pull request, the merge commit (short) and the method. A Merge step that was Skipped is shown with its reason; any other Skipped Step stays hidden, as before. A Failed one shows its text as other Steps do, with Retry.
-- In the editor a file with a Merge step opens in the tree, as a card with no fields, and is saved as it was; a misplaced one is flagged on the Step that breaks the rule. **Add Step** offers a **Merge step** among the kinds, with no fields: its panel says the method and the waiting come from the Project, and that it is Skipped while the switch is off. Where it is put is checked when you save, by the file validator, and the reason is shown on the Step: only a Condition or a Notify Step may come after it, it is the only one on a path, and an Agent Step that changes files, or a Combine Step, must come before it on every path (a Condition whose every branch has one counts).
-- The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run. A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
-- The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, and for `breakdown` the last review, after any fix, was `clean` and no Child Task was left out), so turning on **Let Runs merge without you** is all it takes. A blocked, escalated, failing or questioning path never reaches it, and their closing Notify says so. `implement.yaml` has none: it runs no checks, and as a Child Run's Workflow its step would always be Skipped.
-- **Run children** can add a Merge step to the Run it begins: tick **Merge when all children are done** in its dialog (unticked each time, and disabled with the reason when the switch is off, the Project has no repo, or a Child Task is left out for another reason than being in Done). One confirmation then carries the children through to the merge. A Child Task cancelled or left out makes the Merge step Skipped, and the set stays one Pull request for you to Merge. See [Run children](run-children.md#merging-when-all-children-are-done).
+- While the switch is off, the Project has no repo, or the Run is a Child Run, the step is Skipped, with its reason on the Run page, and the Task waits To review with its Merge button.
+  Turning the switch off while a Run is under way stops the merge at once.
+- A Merge step **waits for the checks** of the commit it merges, unless the Project's **Wait for checks** (on by default, under Merging on Edit project) is off.
+  The Run stays Running, and its page says "waiting for checks" and since when.
+  It merges once they passed, but no sooner than 60 seconds after it began to wait, so that every check has time to appear; it Fails if one failed, and gives up after 60 minutes (the Run is listed under Needs you; Retry starts a fresh wait).
+  If no check appears in the first 60 seconds, it takes it there are none and merges.
+  With the setting off it reads no checks, and GitHub may still refuse the merge.
+  See [Waiting for checks](spec.md#waiting-for-checks).
+- A Merge step **holds back rather than guesses**: it Fails, lists the Run under Needs you and sends a Notification, and leaves the branch as it is, when the branch conflicts with the default branch, changes anything under `.github/`, has uncommitted work, moved after the Run's last step that changes files, or has a check that failed, and when git or GitHub can't say whether any of that is so.
+  The failure says what to do.
+  Deal with the cause, in a Session on the Task, then **Retry from** the step: it takes the branch as it then stands.
+  If you merge by hand instead, a Retry finds the branch merged and goes on without merging again, even after the Task was finished by that merge.
+  A merge that GitHub took but has not made, as with a merge queue, Fails the step with words saying so; once GitHub merges it, a Sync finishes the Task.
+- The Run page shows the merged Step with a link to its Pull request, the merge commit (short) and the method.
+  A Merge step that was Skipped is shown with its reason; any other Skipped Step stays hidden, as before.
+  A Failed one shows its text as other Steps do, with Retry.
+- In the editor a file with a Merge step opens in the tree, as a card with no fields, and is saved as it was; a misplaced one is flagged on the Step that breaks the rule.
+  **Add Step** offers a **Merge step** among the kinds, with no fields: its panel says the method and the waiting come from the Project, and that it is Skipped while the switch is off.
+  Where it is put is checked when you save, by the file validator, and the reason is shown on the Step: only a Condition or a Notify Step may come after it, it is the only one on a path, and an Agent Step that changes files, or a Combine Step, must come before it on every path (a Condition whose every branch has one counts).
+- The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run.
+  A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
+- The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, and for `breakdown` the last review, after any fix, was `clean` and no Child Task was left out), so turning on **Let Runs merge without you** is all it takes.
+  A blocked, escalated, failing or questioning path never reaches it, and their closing Notify says so.
+  `implement.yaml` has none: it runs no checks, and as a Child Run's Workflow its step would always be Skipped.
+- **Run children** can add a Merge step to the Run it begins: tick **Merge when all children are done** in its dialog (unticked each time, and disabled with the reason when the switch is off, the Project has no repo, or a Child Task is left out for another reason than being in Done).
+  One confirmation then carries the children through to the merge.
+  A Child Task cancelled or left out makes the Merge step Skipped, and the set stays one Pull request for you to Merge.
+  See [Run children](run-children.md#merging-when-all-children-are-done).
 
 ## Asking
 
-An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have questions for you. The Run is then **Asking**, and the bottom of the page shows the questions as plain text, a box for your reply and three buttons, on a wide screen and on a phone:
+An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have questions for you.
+The Run is then **Asking**, and the bottom of the page shows the questions as plain text, a box for your reply and three buttons, on a wide screen and on a phone:
 
-- **Answer** sends what you typed. It is disabled while the box is empty.
-- **Go with recommended** sends `Go with recommended`, followed by anything you typed, such as an exception. It is always there, whether or not the questions recommend anything: cdeck can't tell.
-- **Carry on without answering** sends nothing, and ignores what you typed. The Step succeeds with its output as it stands, no Attempt is added, and the Run carries on to the next Step, so the Workflow file decides what happens with the questions, such as adding them to the Task as a Note.
+- **Answer** sends what you typed.
+  It is disabled while the box is empty.
+- **Go with recommended** sends `Go with recommended`, followed by anything you typed, such as an exception.
+  It is always there, whether or not the questions recommend anything: cdeck can't tell.
+- **Carry on without answering** sends nothing, and ignores what you typed.
+  The Step succeeds with its output as it stands, no Attempt is added, and the Run carries on to the next Step, so the Workflow file decides what happens with the questions, such as adding them to the Task as a Note.
 
-Each acts at once, without a confirmation, and **is final**. A press for questions that have since been dealt with, such as on a second device, is refused: the page says why and still shows what you typed, so that you can copy it. To drop the Run instead, **Cancel** it. An Answer holds up to 10,000 characters, the phrase of **Go with recommended** included; where your text leaves no room for the phrase, that button is disabled and says so.
+Each acts at once, without a confirmation, and **is final**.
+A press for questions that have since been dealt with, such as on a second device, is refused: the page says why and still shows what you typed, so that you can copy it.
+To drop the Run instead, **Cancel** it.
+An Answer holds up to 10,000 characters, the phrase of **Go with recommended** included; where your text leaves no room for the phrase, that button is disabled and says so.
 
-As at a Gate, a warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. If they matter, Cancel and Dispatch again.
+As at a Gate, a warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy.
+If they matter, Cancel and Dispatch again.
 
-After **Answer** or **Go with recommended**, the same Step runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers. It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step. If it still has questions you are asked again; otherwise the Run carries on from the new result. Each round's questions and your Answer stay on the [Run page](#the-run-page), with the Attempt that asked. A [Retry](#a-run-that-failed-or-was-cancelled) of a later failure keeps every round.
+After **Answer** or **Go with recommended**, the same Step runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers.
+It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step.
+If it still has questions you are asked again; otherwise the Run carries on from the new result.
+Each round's questions and your Answer stay on the [Run page](#the-run-page), with the Attempt that asked.
+A [Retry](#a-run-that-failed-or-was-cancelled) of a later failure keeps every round.
 
-An Asking Run waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. Nothing is written to GitHub because a step asked. Answering keeps the Issue text you approved.
+An Asking Run waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel.
+Nothing is written to GitHub because a step asked.
+Answering keeps the Issue text you approved.
 
-A Run that is Asking shows **Has questions** on its Card, [on the Desk](#in-the-header) and on the Runs tab. Each time it starts Asking it sends a [Notification](#notifications), which names the Task and does not hold the questions.
+A Run that is Asking shows **Has questions** on its Card, [on the Desk](#in-the-header) and on the Runs tab.
+Each time it starts Asking it sends a [Notification](#notifications), which names the Task and does not hold the questions.
 
 ## A Run that failed or was cancelled
 
 The bottom of the page shows which Step the Run failed at and why, or which Step it was cancelled at and who cancelled it.
 
-- **Retry from** that Step runs it again. For an Agent step that is a new Attempt, with a new conversation. For an Agent step with limits you can first raise its limits: `minutes`, `usd` and `turns` for Claude Code, `minutes` and `tokens` for Codex (which is how a step that failed as `token_limit` gets more); a field left empty keeps the last limit. Asking for a limit the step's Agent doesn't take (`tokens` of Claude Code, `usd` or `turns` of Codex) is refused with `limit_not_taken`, and nothing is retried.
+- **Retry from** that Step runs it again.
+  For an Agent step that is a new Attempt, with a new conversation.
+  For an Agent step with limits you can first raise its limits: `minutes`, `usd` and `turns` for Claude Code, `minutes` and `tokens` for Codex (which is how a step that failed as `token_limit` gets more); a field left empty keeps the last limit.
+  Asking for a limit the step's Agent doesn't take (`tokens` of Claude Code, `usd` or `turns` of Codex) is refused with `limit_not_taken`, and nothing is retried.
   - An Agent step that failed before it had an Attempt has no last limit: Retry runs it under the limits in the Run's copy of the Workflow file, with the defaults where that gives none.
   - Such a step has no limit fields, so you can't see or raise its limits on the Run's page.
-  - Raised limits are kept by the Attempt that runs under them. If the Step fails again before that Attempt begins, they are lost: the next Retry uses the last Attempt's limits, or the file's if there is none.
+  - Raised limits are kept by the Attempt that runs under them.
+    If the Step fails again before that Attempt begins, they are lost: the next Retry uses the last Attempt's limits, or the file's if there is none.
   - A Step that failed after an [Answer](#asking) before its new Attempt began is treated the same: Retry uses the file's limits, not those of the Attempt that asked, and shows no limit fields.
   - A Retry keeps every earlier round of questions and Answers in the new Attempt's prompt.
-- **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed. It lists each one's old and new value, counts the Step as succeeded and carries on without running it again. cdeck restores nothing. If the Step's result also [asks](#asking), the Run is Asking instead. Commits that another Task of the Project, busy meanwhile with a step, a Combine step or a Session, added to its own branch are not counted, so parallel steps do not fail each other. A Session that began and ended during the step is not known, so its commits still fail the step, and you may Accept them.
+- **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed.
+  It lists each one's old and new value, counts the Step as succeeded and carries on without running it again.
+  cdeck restores nothing.
+  If the Step's result also [asks](#asking), the Run is Asking instead.
+  Commits that another Task of the Project, busy meanwhile with a step, a Combine step or a Session, added to its own branch are not counted, so parallel steps do not fail each other.
+  A Session that began and ended during the step is not known, so its commits still fail the step, and you may Accept them.
 
-For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue and the Notes as they are now, and they are refused if they change again or the Issue is closed. The same holds for a Local Task, whose text is its own: Retry and Accept send the text shown and are refused without it. Editing, removing or breaking the Workflow file doesn't stop either, as the Run has its own copy. If the Issue's text can't be read, the dock says why and neither button works.
+For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue and the Notes as they are now, and they are refused if they change again or the Issue is closed.
+The same holds for a Local Task, whose text is its own: Retry and Accept send the text shown and are refused without it.
+Editing, removing or breaking the Workflow file doesn't stop either, as the Run has its own copy.
+If the Issue's text can't be read, the dock says why and neither button works.
 
-Both are refused for a Task in Done or with another unfinished Run. Nothing is retried by itself.
+Both are refused for a Task in Done or with another unfinished Run.
+Nothing is retried by itself.
 
-A Cancelled Run is retried in the same way, with the same limits and the same Approval, whether you cancelled it, cdeck did because its Task went to Done (once the Task has left Done) or something else did. There is no **Accept** for it. A Run Cancelled before it reached a Step, or Given up as a Failed Child Run, has no Step to retry from, so it has no dock and Retry refuses it: Dispatch the Workflow again. A Cancelled Run that has begun Child Runs, a Cancelled Child Run and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried yet either: Dispatch the Workflow again. Once Cancelled, only the Task's latest Run can be retried: after a later Run, the older one shows no Retry (a Failed Child Run is retried as any Run). What **Retry from** does depends on where the Run was:
+A Cancelled Run is retried in the same way, with the same limits and the same Approval, whether you cancelled it, cdeck did because its Task went to Done (once the Task has left Done) or something else did.
+There is no **Accept** for it.
+A Run Cancelled before it reached a Step, or Given up as a Failed Child Run, has no Step to retry from, so it has no dock and Retry refuses it: Dispatch the Workflow again.
+A Cancelled Run that has begun Child Runs, a Cancelled Child Run and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried yet either: Dispatch the Workflow again.
+Once Cancelled, only the Task's latest Run can be retried: after a later Run, the older one shows no Retry (a Failed Child Run is retried as any Run).
+What **Retry from** does depends on where the Run was:
 
-- **An Agent step that was Queued or Running** gets a new Attempt, with a new conversation. If the cancelled one is [still stopping](#a-cancelled-step-that-is-still-stopping), the Run is Queued and starts by itself.
-- **An Agent step that was [Asking](#asking)** runs again as a new Attempt. Earlier answered rounds stay in its prompt; the unanswered questions stay with the old Attempt.
+- **An Agent step that was Queued or Running** gets a new Attempt, with a new conversation.
+  If the cancelled one is [still stopping](#a-cancelled-step-that-is-still-stopping), the Run is Queued and starts by itself.
+- **An Agent step that was [Asking](#asking)** runs again as a new Attempt.
+  Earlier answered rounds stay in its prompt; the unanswered questions stay with the old Attempt.
 - **A Gate** waits for your Answer again, and its [Notification](#notifications) is sent again.
-- **An Issue step** is carried out again. A Comment already posted by that Step of the Run is not posted twice.
-- **A [Merge step](#merging-by-itself)** begins again, and takes the Task's branch as it stands at the Retry, as after a failure: commits pushed to it since the Cancel are merged too, without the step saying the branch moved. Look at the branch before you retry. Where the merge was already made when the Run was Cancelled, nothing is retried: the Task is finished at the next Sync.
+- **An Issue step** is carried out again.
+  A Comment already posted by that Step of the Run is not posted twice.
+- **A [Merge step](#merging-by-itself)** begins again, and takes the Task's branch as it stands at the Retry, as after a failure: commits pushed to it since the Cancel are merged too, without the step saying the branch moved.
+  Look at the branch before you retry.
+  Where the merge was already made when the Run was Cancelled, nothing is retried: the Task is finished at the next Sync.
 
 The branch, tag and configuration checks that follow a file-changing step are not run on a cancelled Attempt, and a Retry compares against the branches and tags as they are when it begins.
 
 ## The Workflows page
 
-**Workflows** opens it, at `/workflows`. The button is in the header, beside **Desk** and **Board**, and carries no count. In the [phone layout](../phone.md#bottom-tabs) it is the **Workflows** bottom tab instead, and the page's own header has a **Board** button that goes there.
+**Workflows** opens it, at `/workflows`.
+The button is in the header, beside **Desk** and **Board**, and carries no count.
+In the [phone layout](../phone.md#bottom-tabs) it is the **Workflows** bottom tab instead, and the page's own header has a **Board** button that goes there.
 
 | Tab | What it lists |
 | --- | --- |
@@ -274,45 +523,64 @@ The branch, tag and configuration checks that follow a file-changing step are no
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
 | **Workflows** | Every Workflow file, whatever its Project: its name (the file's `name:`, or else its id) with the file name under it, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 
-Each group on the Runs tab carries the number of its Runs. A Run waiting on you is edged in amber, a Failed one in red.
+Each group on the Runs tab carries the number of its Runs.
+A Run waiting on you is edged in amber, a Failed one in red.
 
-Runs and Queue have a Project switcher, beside the page's title. The Project chosen is the one the Board shows next, and the other way round. The Agent step limit and the Read-only step limit count each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling. Pressing a Run opens its page.
+Runs and Queue have a Project switcher, beside the page's title.
+The Project chosen is the one the Board shows next, and the other way round.
+The Agent step limit and the Read-only step limit count each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling.
+Pressing a Run opens its page.
 
 ## Editing a Workflow file
 
-**Edit** on the **Workflows** tab opens any file, valid or not, on the desktop and on a phone, as a [tree of its Steps](#the-step-tree) or as its YAML in a plain text box. **Tree** and **YAML** switch between them, and unsaved changes are carried across. What you save is the text of the YAML view, comments and formatting included; [editing a Step](#editing-a-step), [the settings and Grants](#editing-settings-and-grants) or [changing the Steps](#adding-moving-and-deleting-steps) in the tree changes that text. You can still edit the files on disk: they are read afresh.
+**Edit** on the **Workflows** tab opens any file, valid or not, on the desktop and on a phone, as a [tree of its Steps](#the-step-tree) or as its YAML in a plain text box.
+**Tree** and **YAML** switch between them, and unsaved changes are carried across.
+What you save is the text of the YAML view, comments and formatting included; [editing a Step](#editing-a-step), [the settings and Grants](#editing-settings-and-grants) or [changing the Steps](#adding-moving-and-deleting-steps) in the tree changes that text.
+You can still edit the files on disk: they are read afresh.
 
-The heading is the Workflow's name as saved (its `name:`, or else its id), with the file name under it, as on the list. Both change when you save, not as you type.
+The heading is the Workflow's name as saved (its `name:`, or else its id), with the file name under it, as on the list.
+Both change when you save, not as you type.
 
-- The text is checked as you type, with the same checks and the same error as the list. **Valid** or the error stands above the box; the tree [shows it at its Step](#errors-in-the-tree) where it can.
-- **Save** writes the file. It stays at the foot of the window while the Steps scroll, with **Unsaved changes** beside it, in amber, until you save. A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same. An invalid file can't be Dispatched.
+- The text is checked as you type, with the same checks and the same error as the list.
+  **Valid** or the error stands above the box; the tree [shows it at its Step](#errors-in-the-tree) where it can.
+- **Save** writes the file.
+  It stays at the foot of the window while the Steps scroll, with **Unsaved changes** beside it, in amber, until you save.
+  A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same.
+  An invalid file can't be Dispatched.
 - A save that [widens a Grant or a Trigger](#confirming-a-save-that-widens) lists what changes and writes nothing until you press **Confirm and save**.
-- If the file has changed on disk since you opened it, the save is refused. **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it. A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
+- If the file has changed on disk since you opened it, the save is refused.
+  **Reload** reads it again, dropping your changes after asking; **Overwrite** writes yours over it.
+  A file removed or renamed meanwhile can't be saved: copy your text elsewhere.
 - The text box is never refreshed behind your back.
 - With unsaved changes you are asked before you leave: by another tab, **← All Workflows**, anything in the header or the bottom tabs that opens another page, the browser's or Android's back button, a tapped Notification, or closing or reloading the page.
 - A save keeps the file's name and extension, writes through a symlink to its target, and keeps CRLF line endings where the file has them.
-- A file whose [name isn't allowed](spec.md#workflow-files-adr-0014) opens read-only: [rename it](#creating-renaming-duplicating-and-deleting) first. A file that isn't UTF-8 text can't be edited here.
+- A file whose [name isn't allowed](spec.md#workflow-files-adr-0014) opens read-only: [rename it](#creating-renaming-duplicating-and-deleting) first.
+  A file that isn't UTF-8 text can't be edited here.
 
 A Run keeps the copy of the file it began with, so saving changes nothing about Runs already begun.
 
 ### The Step tree
 
-The tree shows the Steps of the text as you have it, from top to bottom, the same at every width. Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and [edit](#editing-a-step) each kind of Step, as well as [the Workflow's settings and Grants](#editing-settings-and-grants); change anything else in the YAML view.
+The tree shows the Steps of the text as you have it, from top to bottom, the same at every width.
+Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and [edit](#editing-a-step) each kind of Step, as well as [the Workflow's settings and Grants](#editing-settings-and-grants); change anything else in the YAML view.
 
 - Each card has the Step's id and kind, and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; an Issue step's comment; the labels a Task step adds and removes and its Note; a Notify step's message; a Gate's message and answers.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
 - Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
-- A file the tree can show opens in it, valid or not. A Step still missing fields is shown with what it has.
+- A file the tree can show opens in it, valid or not.
+  A Step still missing fields is shown with what it has.
 
 Some files open in the YAML view instead, which says why, and **Tree** stays unavailable until that is put right:
 
 - the text can't be read as YAML;
 - it is not the shape of a Workflow: `steps` is not a list, a Step has no id or kind, or a field the tree shows holds the wrong sort of value;
-- a key is written twice in one mapping, or a `<<` merge key is used. cdeck accepts both, but only the YAML view can edit them.
+- a key is written twice in one mapping, or a `<<` merge key is used.
+  cdeck accepts both, but only the YAML view can edit them.
 
 #### Editing a Step
 
-Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at the bottom. **Done**, Escape or Android's back button closes it.
+Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at the bottom.
+**Done**, Escape or Android's back button closes it.
 
 | Step | What you can edit |
 | --- | --- |
@@ -326,34 +594,58 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 | Combine step | its **Join**, chosen among the Join steps that come before it on every path |
 | Delegate and Join steps | nothing: the tree shows them, and the YAML view edits them |
 
-- A Model step's **Backend** picker lists Claude, which leaves out `backend:`, and the Backends set in [Settings](../setup.md). A name the file has that Settings lacks stays in the list marked as not set, and the file is invalid until it is set or changed. A new Model step starts empty and shows its errors at the field they are about, like any Step.
-- A new Combine step starts with no Join. Its picker lists only the Join steps before it in its list, or in a list that holds the Condition it is in; a Join inside a branch is not offered to a step after the Condition. With none to offer it says "No Join before this step".
+- A Model step's **Backend** picker lists Claude, which leaves out `backend:`, and the Backends set in [Settings](../setup.md).
+  A name the file has that Settings lacks stays in the list marked as not set, and the file is invalid until it is set or changed.
+  A new Model step starts empty and shows its errors at the field they are about, like any Step.
+- A new Combine step starts with no Join.
+  Its picker lists only the Join steps before it in its list, or in a list that holds the Condition it is in; a Join inside a branch is not offered to a step after the Condition.
+  With none to offer it says "No Join before this step".
 - What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
-- Only what you change is written anew. Comments, key order, block scalars and `[]` and `{}` lists stay as they were. Comments of something you remove stay in the file. Text is quoted where cdeck would otherwise read it as something else, and text of several lines becomes a block; a `>` block you edit is folded again.
-- Emptying an Issue step's comment, an Agent step's skill, prompt, model or a limit, or removing the last label of one of a Task step's lists, removes the key. A new Issue step starts with an empty comment, which the file is invalid until it has. Other fields stay, empty, and the file is invalid until they are filled in.
-- Where an anchor or alias has a part in a field, the field can't be changed here, and says so: edit it in the YAML view. So too for the rare change the editor can't make without harm to the rest of the file.
+- Only what you change is written anew.
+  Comments, key order, block scalars and `[]` and `{}` lists stay as they were.
+  Comments of something you remove stay in the file.
+  Text is quoted where cdeck would otherwise read it as something else, and text of several lines becomes a block; a `>` block you edit is folded again.
+- Emptying an Issue step's comment, an Agent step's skill, prompt, model or a limit, or removing the last label of one of a Task step's lists, removes the key.
+  A new Issue step starts with an empty comment, which the file is invalid until it has.
+  Other fields stay, empty, and the file is invalid until they are filled in.
+- Where an anchor or alias has a part in a field, the field can't be changed here, and says so: edit it in the YAML view.
+  So too for the rare change the editor can't make without harm to the rest of the file.
 - A file that can't be saved here can't be edited in the tree either.
 
 #### Offered values
 
-Typing `{{` in a prompt (a Model step's too), a message or an Issue step's comment lists below the box the [values](spec.md#grants-and-values) that Step may name. Choosing one writes the whole reference, such as `{{ triage.comment }}`.
+Typing `{{` in a prompt (a Model step's too), a message or an Issue step's comment lists below the box the [values](spec.md#grants-and-values) that Step may name.
+Choosing one writes the whole reference, such as `{{ triage.comment }}`.
 
 - `issue`, `task.title` and the local context names (`open_issues`, `files`, `commits`, `glossary`, `tracks`; see [Context for Model steps](spec.md#context-for-model-steps)) are always listed.
-- `<step>.<field>` is listed for each output field of an Agent step, and `answer` and `note` of a Gate, of the Steps certain to have run, as for [a Condition's value](#a-conditions-value-and-cases). A reference needs no `enum` or required field.
+- `<step>.<field>` is listed for each output field of an Agent step, and `answer` and `note` of a Gate, of the Steps certain to have run, as for [a Condition's value](#a-conditions-value-and-cases).
+  A reference needs no `enum` or required field.
 - A field whose name a reference can't hold, one with a space, `-` or `.`, say, is not listed.
-- Typing on after `{{` narrows the list. Escape closes it until you type again.
+- Typing on after `{{` narrows the list.
+  Escape closes it until you type again.
 - The YAML view offers nothing.
 
 #### An Agent step's fields
 
-- **Changes files** is on unless the file says `changes_files: false`. Ticking it removes the key.
-- **Grants** are ticked from those the file's `grants` defines. A Grant the Step names but the file doesn't define is marked, and can be unticked. Grants are defined in [Settings and Grants](#editing-settings-and-grants).
-- **Output fields** write the Step's `output`, a JSON Schema, for you. Each has a name, a type (text, choice, number, whole number, true or false, list or object), whether it is required, and for a choice its values. **Add field** adds a required text field to be renamed.
-  - Anything else in the schema, such as a `description` or what a list holds, is kept as written. Changing a choice to another type removes its values (`enum`). A schema of a type not listed shows as **Other**.
-  - A name is written as you type it. The Step's `fails_on`, `ask` and `track` follow it; `{{ }}` references and Conditions elsewhere don't, and the check says which no longer fit. While what is in the box can't be the name (empty, another field's, or only digits), the file keeps the name the field had, and the box says so.
+- **Changes files** is on unless the file says `changes_files: false`.
+  Ticking it removes the key.
+- **Grants** are ticked from those the file's `grants` defines.
+  A Grant the Step names but the file doesn't define is marked, and can be unticked.
+  Grants are defined in [Settings and Grants](#editing-settings-and-grants).
+- **Output fields** write the Step's `output`, a JSON Schema, for you.
+  Each has a name, a type (text, choice, number, whole number, true or false, list or object), whether it is required, and for a choice its values.
+  **Add field** adds a required text field to be renamed.
+  - Anything else in the schema, such as a `description` or what a list holds, is kept as written.
+    Changing a choice to another type removes its values (`enum`).
+    A schema of a type not listed shows as **Other**.
+  - A name is written as you type it.
+    The Step's `fails_on`, `ask` and `track` follow it; `{{ }}` references and Conditions elsewhere don't, and the check says which no longer fit.
+    While what is in the box can't be the name (empty, another field's, or only digits), the file keeps the name the field had, and the box says so.
   - Removing a field leaves `fails_on`, `ask` and `track` as they are, so untick what named it.
-- **Limits** are minutes, cost in USD and turns. Text that is not a number is not written.
-- **Fails on** ticks the values of each choice, or true-or-false, field that fail the Step. For a field of another type you write the values.
+- **Limits** are minutes, cost in USD and turns.
+  Text that is not a number is not written.
+- **Fails on** ticks the values of each choice, or true-or-false, field that fail the Step.
+  For a field of another type you write the values.
 - **Ask** names the questions field (a required text field) and ticks the values of a required choice field that mean the Step is asking.
 - A list or block that loses its last entry (`grants`, `limits`, `fails_on`, `ask`) is removed.
 
@@ -361,30 +653,48 @@ Typing `{{` in a prompt (a Model step's too), a message or an Issue step's comme
 
 Agent steps and Model steps have a **Track** section for their [`track:`](spec.md#tracks-adr-0026), which says which Track the Task is put on from the Step's output.
 
-- **Add track** writes an empty `track:` with `when`, `value` and `reason`, so the file is invalid until they are filled in, and the check shows its errors at the section. **Remove track** removes the whole key.
+- **Add track** writes an empty `track:` with `when`, `value` and `reason`, so the file is invalid until they are filled in, and the check shows its errors at the section.
+  **Remove track** removes the whole key.
 - **Track when** ticks, like **Fails on**, the values of each output field that put the Task on the Track; only required choice fields are listed, with their values to tick, as the check accepts no other; a field the file names that does not qualify is still shown, to untick.
-- **Value field**, **Reason field** and **Overlaps field** each pick one output field. They list every output field, not only those that qualify: the value is a required choice of Track names, the reason a required text field and overlaps a required list of whole numbers, and the check says at the picker when the one chosen is not. **None** for overlaps removes the key, which is optional.
-- Renaming an output field renames it in `track:` too. Removing one leaves `track:` as it is, and the check then reports at the section.
+- **Value field**, **Reason field** and **Overlaps field** each pick one output field.
+  They list every output field, not only those that qualify: the value is a required choice of Track names, the reason a required text field and overlaps a required list of whole numbers, and the check says at the picker when the one chosen is not.
+  **None** for overlaps removes the key, which is optional.
+- Renaming an output field renames it in `track:` too.
+  Removing one leaves `track:` as it is, and the check then reports at the section.
 
 #### A Condition's value and cases
 
-- **Reads** offers the values a Condition here may read: each required choice (`enum`) in the output of an Agent step, and the `answer` of a Gate, of the Steps certain to have run. Those are the Steps before it in its list and before each Condition around it; what is made inside a branch isn't read after the Condition.
-- Cases are chosen from the values of the field read, so none is misspelled. **Add case** adds an empty one for a value that has none, each case can be given another value, keeping its Steps, and ✕ removes it, telling you first if it has Steps.
-- A case that isn't one of the values, for instance after you change what the Condition reads, is marked so. cdeck's check says what is wrong with it until you change or remove it.
-- A new Condition has an empty `otherwise`. One written without it gets it in the YAML view.
+- **Reads** offers the values a Condition here may read: each required choice (`enum`) in the output of an Agent step, and the `answer` of a Gate, of the Steps certain to have run.
+  Those are the Steps before it in its list and before each Condition around it; what is made inside a branch isn't read after the Condition.
+- Cases are chosen from the values of the field read, so none is misspelled.
+  **Add case** adds an empty one for a value that has none, each case can be given another value, keeping its Steps, and ✕ removes it, telling you first if it has Steps.
+- A case that isn't one of the values, for instance after you change what the Condition reads, is marked so.
+  cdeck's check says what is wrong with it until you change or remove it.
+- A new Condition has an empty `otherwise`.
+  One written without it gets it in the YAML view.
 
 #### Adding, moving and deleting Steps
 
-- **Add Step**, at the end of every list, branches and empty ones included, asks for the kind. **Add Step above**, in an open Step's panel, puts the new one before it. The new Step opens.
-- A new Step has an id of its own, such as `gate-1`, and empty fields, so the file may be invalid until you fill them in. Ids are changed in the YAML view.
-- **Move up** and **Move down** in the panel change places with the next Step of the same list. To put a Step in another branch, use the YAML view. There is no dragging.
-- A Step's comments move with it: those within it, those directly above it and those indented under it. A comment above it that a blank line sets apart stays where it is.
-- **Delete Step** takes the Step out. For a Condition with branches it tells you first that they, and the Steps in them, go too. Comments of what is deleted stay in the file.
-- As with fields, where an anchor or alias has a part in the Steps concerned, the change isn't made and the panel says to make it in the YAML view. So too for moving a Step in a `[]` list that has comments in it.
+- **Add Step**, at the end of every list, branches and empty ones included, asks for the kind.
+  **Add Step above**, in an open Step's panel, puts the new one before it.
+  The new Step opens.
+- A new Step has an id of its own, such as `gate-1`, and empty fields, so the file may be invalid until you fill them in.
+  Ids are changed in the YAML view.
+- **Move up** and **Move down** in the panel change places with the next Step of the same list.
+  To put a Step in another branch, use the YAML view.
+  There is no dragging.
+- A Step's comments move with it: those within it, those directly above it and those indented under it.
+  A comment above it that a blank line sets apart stays where it is.
+- **Delete Step** takes the Step out.
+  For a Condition with branches it tells you first that they, and the Steps in them, go too.
+  Comments of what is deleted stay in the file.
+- As with fields, where an anchor or alias has a part in the Steps concerned, the change isn't made and the panel says to make it in the YAML view.
+  So too for moving a Step in a `[]` list that has comments in it.
 
 #### Editing settings and Grants
 
-**Settings and Grants**, above the tree, opens them in the same panel or sheet as a Step. What you change there is written to the text as [a Step's fields](#editing-a-step) are, and saved the same way, with the same check, version check and [confirmation](#confirming-a-save-that-widens).
+**Settings and Grants**, above the tree, opens them in the same panel or sheet as a Step.
+What you change there is written to the text as [a Step's fields](#editing-a-step) are, and saved the same way, with the same check, version check and [confirmation](#confirming-a-save-that-widens).
 
 | Part | What you can edit |
 | --- | --- |
@@ -392,26 +702,42 @@ Agent steps and Model steps have a **Track** section for their [`track:`](spec.m
 | Trigger | add or remove it, its label, and whether it is enabled |
 | Grants | define, rename and remove them; each one's domains, read paths, web tools, Unix sockets and command timeout in minutes |
 
-- A Project the file names that isn't in the list, such as an archived one, is shown ticked after the others. To name it again once unticked, use the YAML view.
+- A Project the file names that isn't in the list, such as an archived one, is shown ticked after the others.
+  To name it again once unticked, use the YAML view.
 - A key the file didn't have is put where the [format](spec.md#workflow-files-adr-0014) lists it, so a new name or Trigger doesn't land below the Steps.
-- Emptying the name or description removes the key, as does emptying the command timeout, removing a Grant's last domain or read path, or unticking web tools or Unix sockets. Enabling a Trigger removes `enabled: false`. Removing the last Grant removes `grants`.
+- Emptying the name or description removes the key, as does emptying the command timeout, removing a Grant's last domain or read path, or unticking web tools or Unix sockets.
+  Enabling a Trigger removes `enabled: false`.
+  Removing the last Grant removes `grants`.
 - A command timeout that isn't a number stays in its field and out of the file.
-- A Grant is renamed as you type its name. While what is in the box can't be the name, the file keeps the name the Grant had, and the box says so. A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
-- Renaming or removing a Grant leaves the Steps that name it as they are. The check then says the file is invalid until you change them: an Agent step's Grants are [ticked in the tree](#an-agent-steps-fields).
-- A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view. The same goes for what an anchor or alias has a part in.
+- A Grant is renamed as you type its name.
+  While what is in the box can't be the name, the file keeps the name the Grant had, and the box says so.
+  A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
+- Renaming or removing a Grant leaves the Steps that name it as they are.
+  The check then says the file is invalid until you change them: an Agent step's Grants are [ticked in the tree](#an-agent-steps-fields).
+- A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view.
+  The same goes for what an anchor or alias has a part in.
 
 #### Errors in the tree
 
-An error about one Step is shown on that Step's card, in the same words as in the list, and the line above the tree names the Step. A folded branch that hides the card says that it has the error.
+An error about one Step is shown on that Step's card, in the same words as in the list, and the line above the tree names the Step.
+A folded branch that hides the card says that it has the error.
 
-Any other error stands at the top: one about the file's name or YAML, its settings or a Grant's definition (such as a refused read path), or the list of Steps itself. The YAML view always shows the error at the top. Only the first error is reported, so another may appear once it is put right.
+Any other error stands at the top: one about the file's name or YAML, its settings or a Grant's definition (such as a refused read path), or the list of Steps itself.
+The YAML view always shows the error at the top.
+Only the first error is reported, so another may appear once it is put right.
 
 The panels show it at the field too, down to the item of a list or the case of a Condition:
 
 - in the [panel](#editing-a-step) of the Step it is about, or at the top of that panel where no field there is the one;
-- in [**Settings and Grants**](#editing-settings-and-grants), for one about the name, description, Projects, Trigger or a Grant. It stays at the top of the page as well.
+- in [**Settings and Grants**](#editing-settings-and-grants), for one about the name, description, Projects, Trigger or a Grant.
+  It stays at the top of the page as well.
 
-> **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022). An Agent step given certain Grants can reach cdeck's own API, which has no login. Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox. This exists today; the write endpoints add self-widening of Grants. cdeck will **not** refuse such Grants. The widening confirmation is no defence, as a request to the API can confirm itself.
+> **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022).
+> An Agent step given certain Grants can reach cdeck's own API, which has no login.
+> Through it the step could write Workflow files, Dispatch, answer Gates and open Terminals, which is a shell outside the sandbox.
+> This exists today; the write endpoints add self-widening of Grants.
+> cdeck will **not** refuse such Grants.
+> The widening confirmation is no defence, as a request to the API can confirm itself.
 >
 > - With no domain Grant and no web tools: not reachable (documented, and observed by the containment prototype).
 > - `domains` naming `localhost` or `127.0.0.1`: reachable by shell commands (from docs and source, not run).
@@ -424,30 +750,48 @@ The panels show it at the field too, down to the item of a list or the case of a
 cdeck compares the file on disk with what you save, and asks you to confirm a save that:
 
 - adds a [Grant](spec.md#grants-and-values), or gives one another domain or read path, web tools, Unix sockets or a longer command timeout (giving a command timeout where there was none counts);
-- takes from a Grant a command timeout of less than 10 minutes. Without one, Claude Code gives a command 2 minutes unless the Agent asks for longer, and lets it ask for up to 10;
+- takes from a Grant a command timeout of less than 10 minutes.
+  Without one, Claude Code gives a command 2 minutes unless the Agent asks for longer, and lets it ask for up to 10;
 - makes an Agent step name a Grant it did not before, a Step with a new id included;
-- adds a Trigger, switched on or off, switches one on or gives it another label. A change of case only is not another label.
+- adds a Trigger, switched on or off, switches one on or gives it another label.
+  A change of case only is not another label.
 
 Other narrowing or removing is not asked about, and neither are changes to a Step's limits or to `changes_files`, or to anything else in the file.
 
-Where the file on disk is not valid, everything in what you save counts as added, so saving something invalid first doesn't get around the question. With **Save anyway**, what can be read of the Grants and the Trigger is compared as usual. A text that can't be read as YAML is saved without asking, as it can't run, and the next valid save counts everything as added.
+Where the file on disk is not valid, everything in what you save counts as added, so saving something invalid first doesn't get around the question.
+With **Save anyway**, what can be read of the Grants and the Trigger is compared as usual.
+A text that can't be read as YAML is saved without asking, as it can't run, and the next valid save counts everything as added.
 
 [Creating](#creating-renaming-duplicating-and-deleting) a file that has a Grant or a Trigger, as one from a template may, asks in the same way, everything in it counting as added.
 
-The confirmation is there so that you don't widen anything unawares. It is no defence against a request to the API, which can confirm itself.
+The confirmation is there so that you don't widen anything unawares.
+It is no defence against a request to the API, which can confirm itself.
 
 ## Creating, renaming, duplicating and deleting
 
-**New Workflow** on the **Workflows** tab asks for a file name, without `.yaml`, what to start from and the Projects. It writes the file and opens it. **Rename**, **Duplicate** and **Delete** are on an open file.
+**New Workflow** on the **Workflows** tab asks for a file name, without `.yaml`, what to start from and the Projects.
+It writes the file and opens it.
+**Rename**, **Duplicate** and **Delete** are on an open file.
 
 What you can start from:
 
 - **Minimal file**: a valid file of one Notify step.
-- **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own. Its Grants are listed and nothing is written until you press **Confirm and create**. All else is the example's, comments included, so change what you want to differ for your Project. The example only triages: it changes no files, and routes a Task to the Workflow the Project picked for its Track.
+- **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own.
+  Its Grants are listed and nothing is written until you press **Confirm and create**.
+  All else is the example's, comments included, so change what you want to differ for your Project.
+  The example only triages: it changes no files, and routes a Task to the Workflow the Project picked for its Track.
 
-- **Rename** changes the file name, which is the Workflow's id. The extension and permissions stay. Where the `name:` in the file was the old id, it becomes the new one; any other `name:` is kept, so change it under [Settings and Grants](#editing-settings-and-grants). Use it also to fix a name that isn't allowed.
-- **Duplicate** asks for the copy's name, with `<name>-copy` filled in, and opens the copy. It copies the file as saved, comments and formatting included, except that a [Trigger](#triggers) is given `enabled: false` so that the two don't clash, and a `name:` becomes the copy's id, so that the two are told apart in the list. A file without `name:` is shown by its file name anyway. A `name:` that can't be changed without rewriting the file (it is made with YAML aliases) is kept as it is. Where the Trigger can't be switched off without rewriting the file (it is made with YAML aliases or merge keys), the copy is refused: give it `enabled: false` in the original first.
-- **Delete** asks first. There is no undo.
+- **Rename** changes the file name, which is the Workflow's id.
+  The extension and permissions stay.
+  Where the `name:` in the file was the old id, it becomes the new one; any other `name:` is kept, so change it under [Settings and Grants](#editing-settings-and-grants).
+  Use it also to fix a name that isn't allowed.
+- **Duplicate** asks for the copy's name, with `<name>-copy` filled in, and opens the copy.
+  It copies the file as saved, comments and formatting included, except that a [Trigger](#triggers) is given `enabled: false` so that the two don't clash, and a `name:` becomes the copy's id, so that the two are told apart in the list.
+  A file without `name:` is shown by its file name anyway.
+  A `name:` that can't be changed without rewriting the file (it is made with YAML aliases) is kept as it is.
+  Where the Trigger can't be switched off without rewriting the file (it is made with YAML aliases or merge keys), the copy is refused: give it `enabled: false` in the original first.
+- **Delete** asks first.
+  There is no undo.
 - A name that isn't allowed, or is taken by a `.yaml` or `.yml` file, is refused: nothing is written over.
 - A rename or deletion is refused if the file has changed on disk since you opened it; **Reload**, then try again.
 - With unsaved changes you are asked before any of the three loses them.
@@ -456,9 +800,13 @@ What you can start from:
 
 ## Moving your own Workflow files
 
-To use a file with an Issue step on Local Tasks too, replace each `type: issue` step that has a `comment` with a Task step that has the same text as its `note`: the text is then added to the Task in cdeck and nothing is posted on GitHub. The [example Workflows](README.md) do this.
+To use a file with an Issue step on Local Tasks too, replace each `type: issue` step that has a `comment` with a Task step that has the same text as its `note`: the text is then added to the Task in cdeck and nothing is posted on GitHub.
+The [example Workflows](README.md) do this.
 
-An Issue step only comments on the Issue now. Labels and Child Tasks are cdeck's own (ADR-0036), and a [Task step](spec.md#steps) writes them in cdeck, so an Issue step that still has `add`, `remove` or `create` makes its file invalid. You get the error in the Workflows list, in the editor and when you Dispatch, naming each such step and showing the steps to write instead, so you can copy them from the message. Your files are never changed for you.
+An Issue step only comments on the Issue now.
+Labels and Child Tasks are cdeck's own (ADR-0036), and a [Task step](spec.md#steps) writes them in cdeck, so an Issue step that still has `add`, `remove` or `create` makes its file invalid.
+You get the error in the Workflows list, in the editor and when you Dispatch, naming each such step and showing the steps to write instead, so you can copy them from the message.
+Your files are never changed for you.
 
 | An Issue step with | Write instead |
 | --- | --- |
@@ -488,41 +836,71 @@ becomes
   comment: "{{ triage.comment }}"
 ```
 
-The labels a Task step writes are cdeck's own: they are on the Task, not on the Issue in GitHub, and nothing needs creating in the repository. A Trigger fires only on a Label you add yourself, so a step that labels a Task never begins another Run.
+The labels a Task step writes are cdeck's own: they are on the Task, not on the Issue in GitHub, and nothing needs creating in the repository.
+A Trigger fires only on a Label you add yourself, so a step that labels a Task never begins another Run.
 
-A Run that began with the old file and is between steps when you upgrade fails at the old Issue step with the same explanation, and writes nothing to GitHub. Its page and record open as before. Fix the file and Dispatch again. Runs that have ended keep their record, including the Issues an old creating step made.
+A Run that began with the old file and is between steps when you upgrade fails at the old Issue step with the same explanation, and writes nothing to GitHub.
+Its page and record open as before.
+Fix the file and Dispatch again.
+Runs that have ended keep their record, including the Issues an old creating step made.
 
 ## Triggers
 
-A Trigger begins a Run without a Dispatch when you add its Label to a Task in cdeck. It is set in the [Workflow file](spec.md#triggers-adr-0036-adr-0018):
+A Trigger begins a Run without a Dispatch when you add its Label to a Task in cdeck.
+It is set in the [Workflow file](spec.md#triggers-adr-0036-adr-0018):
 
 ```yaml
 trigger:
   label: needs-triage
 ```
 
-> **Only your own Label in cdeck fires.** A label added on GitHub, by anyone, never begins a Run: cdeck does not read an Issue's labels after copying them once. Nor does a Label that an Agent, a Task step, a Track or an Issue closing set. That is what keeps a Run, which reads text others may have written, from beginning without you.
+> **Only your own Label in cdeck fires.**
+> A label added on GitHub, by anyone, never begins a Run: cdeck does not read an Issue's labels after copying them once.
+> Nor does a Label that an Agent, a Task step, a Track or an Issue closing set.
+> That is what keeps a Run, which reads text others may have written, from beginning without you.
 
-- Add the Label in the Task's Labels list, Linked or Local. The Run begins straight away, without waiting for a Sync. Where the picker offers a Label that a live Trigger names, it says which Workflow adding it begins.
-- If the Task already has the Label from an Agent, cdeck or the copy of its Issue's labels, the Labels list offers **Make it yours (begins the Workflow)**: one action that makes it yours and fires. A Label that is already yours does nothing; remove it and add it again to run again.
-- The Run holds the title and body as cdeck held them when you added the Label, and leaves out Comments and Notes written or edited after that. For a Linked Task the Issue is read as the Run begins: if its title or body were edited since, no Run begins and the Card's note says why.
-- Several Labels added each get a Run, which [queue](#queued-runs) in the order added. A restart between adding a Label and its Run beginning loses nothing and begins one Run.
-- A Label on a Task that has an unfinished Run or is in Done, or whose Workflow can't be used on it, or whose Issue is closed, begins nothing and is not queued. The Task's Card then shows a quiet note under its Run line, naming the Label and why no Run began; press its **×** to dismiss it. Add the Label again to try again.
+- Add the Label in the Task's Labels list, Linked or Local.
+  The Run begins straight away, without waiting for a Sync.
+  Where the picker offers a Label that a live Trigger names, it says which Workflow adding it begins.
+- If the Task already has the Label from an Agent, cdeck or the copy of its Issue's labels, the Labels list offers **Make it yours (begins the Workflow)**: one action that makes it yours and fires.
+  A Label that is already yours does nothing; remove it and add it again to run again.
+- The Run holds the title and body as cdeck held them when you added the Label, and leaves out Comments and Notes written or edited after that.
+  For a Linked Task the Issue is read as the Run begins: if its title or body were edited since, no Run begins and the Card's note says why.
+- Several Labels added each get a Run, which [queue](#queued-runs) in the order added.
+  A restart between adding a Label and its Run beginning loses nothing and begins one Run.
+- A Label on a Task that has an unfinished Run or is in Done, or whose Workflow can't be used on it, or whose Issue is closed, begins nothing and is not queued.
+  The Task's Card then shows a quiet note under its Run line, naming the Label and why no Run began; press its **×** to dismiss it.
+  Add the Label again to try again.
 
-The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`) or **Clashing**. Two enabled Triggers for one label on one Project clash, and neither fires there; Dispatch still works. An invalid file's Trigger doesn't fire, and fixing the file doesn't fire it for Labels already there.
+The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`) or **Clashing**.
+Two enabled Triggers for one label on one Project clash, and neither fires there; Dispatch still works.
+An invalid file's Trigger doesn't fire, and fixing the file doesn't fire it for Labels already there.
 
 ## Plan limits
 
-Agent steps draw on the same 5-hour and weekly [Plan limits](../sessions.md#context-use-and-plan-limits) as your Sessions of the same Agent. Claude Code and Codex each have limits of their own, which cdeck keeps and shows apart. cdeck sets no spend limit across Runs. Each Attempt has time and spend limits of its own, and its cost is an estimate. Where the Agent reported readings of the Plan limits, the Attempt shows them as at its start and end, which is not its own use alone.
+Agent steps draw on the same 5-hour and weekly [Plan limits](../sessions.md#context-use-and-plan-limits) as your Sessions of the same Agent.
+Claude Code and Codex each have limits of their own, which cdeck keeps and shows apart.
+cdeck sets no spend limit across Runs.
+Each Attempt has time and spend limits of its own, and its cost is an estimate.
+Where the Agent reported readings of the Plan limits, the Attempt shows them as at its start and end, which is not its own use alone.
 
 ### Holding Steps back
 
-[`CDECK_PLAN_HOLD_PERCENT`](../setup.md#workflows) is off unless set. With it set, an Agent step doesn't start while either Plan limit of its own Agent reads at or above it: a Claude Code step is held only by Claude Code's readings and a Codex step only by Codex's. The one threshold applies to both. The Run is Queued, the Run page says when the limit resets, and the Step starts by itself. A hold never stops a running Step and sends no Notification.
+[`CDECK_PLAN_HOLD_PERCENT`](../setup.md#workflows) is off unless set.
+With it set, an Agent step doesn't start while either Plan limit of its own Agent reads at or above it: a Claude Code step is held only by Claude Code's readings and a Codex step only by Codex's.
+The one threshold applies to both.
+The Run is Queued, the Run page says when the limit resets, and the Step starts by itself.
+A hold never stops a running Step and sends no Notification.
 
-cdeck runs nothing to find out the figures. For each limit of the step's Agent it takes the highest that a live Session of that Agent reported, or else the final reading of the Agent's latest Attempt that has one, if that finished within 30 minutes. A Codex Attempt's reading is the last one in its conversation file. A limit past its reset time is ignored, and with nothing known **nothing is held**.
+cdeck runs nothing to find out the figures.
+For each limit of the step's Agent it takes the highest that a live Session of that Agent reported, or else the final reading of the Agent's latest Attempt that has one, if that finished within 30 minutes.
+A Codex Attempt's reading is the last one in its conversation file.
+A limit past its reset time is ignored, and with nothing known **nothing is held**.
 
 ### Stopped by Plan limit
 
-An Agent step that the Agent could not go on with because a Plan limit was reached ends **Stopped by Plan limit**: the Run is Failed, with the reset time if known, and the usual failure Notification is sent. cdeck doesn't wait for the reset and carry on by itself. [Retry](#a-run-that-failed-or-was-cancelled) after it.
+An Agent step that the Agent could not go on with because a Plan limit was reached ends **Stopped by Plan limit**: the Run is Failed, with the reset time if known, and the usual failure Notification is sent.
+cdeck doesn't wait for the reset and carry on by itself.
+[Retry](#a-run-that-failed-or-was-cancelled) after it.
 
 How cdeck recognises such a hit is [not yet confirmed against a real one](https://github.com/razorblade23/cdeck/issues/222), so one may show as an ordinary failure, or the other way round.

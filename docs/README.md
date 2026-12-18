@@ -2,6 +2,9 @@
 
 How cdeck behaves and how it works. For what it is and how to get started, see the [README](../README.md).
 
+Docs are written one sentence to a line, so that two edits to one paragraph seldom conflict.
+[Using Workflows](workflows/using.md) and the [Workflow spec](workflows/spec.md) already are; the others are not yet.
+
 ## Running it
 
 - [Setup](setup.md): requirements, the settings reference, allowed hosts, Tailscale, systemd and security.
