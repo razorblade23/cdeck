@@ -75,7 +75,7 @@ The **Workflows** button carries no count.
 ### Notifications
 
 With [Notifications](../notifications.md#enabling) enabled, a browser is told when a Run reaches a Gate, each time it starts [Asking](#asking), when it fails or is Cancelled by something other than you, when a Notify step runs, and once when an Agent step comes [near its Time limit](#extending-a-running-steps-time).
-Tapping one opens that Run's page, at `/runs/<id>`; the near-limit one lands on the step's **+15 min** and **+30 min**.
+Each is titled with the Task's id and title and says in one short line whether you are needed; a Notify step's message is cut to one line of 200 characters, so keep it short and leave details to the Run page. Tapping one opens that Run's page, at `/runs/<id>`; the near-limit one lands on the step's **+15 min** and **+30 min**.
 Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
 
 ### Queued Runs
@@ -342,7 +342,7 @@ Once the Attempt ends, its fold shows the time it took, as before.
 The Run's item under the Desk's [In progress](../desk.md#in-progress) shows the same, shorter: "42 of 60 min".
 
 The step is **near its limit** with 10 minutes or less left, or a fifth of the limit or less where the limit is under 50 minutes.
-The time left then shows in amber, on the Run page and on the Desk item, and cdeck sends one [Notification](#notifications) for the Attempt, such as "8 min of 60 min left on implement".
+The time left then shows in amber, on the Run page and on the Desk item, and cdeck sends one [Notification](#notifications) for the Attempt, such as "8 min of 60 min left on implement. Add time to keep it running.".
 
 **+15 min** and **+30 min** beside the time raise the limit at once, with no question: the time line shows the new limit ("of 75 min"), and the amber goes if the step is no longer near.
 Press them as often as you like.

@@ -12,7 +12,7 @@ from typing import Literal
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board import web_push
+from cdeck.board import notification_text, web_push
 from cdeck.board.models import Project, Task
 from cdeck.board.session_notifications import (
     MAX_PROJECT_NAME_CHARACTERS,
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 RunEvent = Literal["notify", "failed", "cancelled", "gate", "asking", "time_limit"]
 # The most of a message's text, in characters: see the limits in session_notifications.
-MAX_TEXT_CHARACTERS = 500
+MAX_TEXT_CHARACTERS = 200
 
 
 @dataclass(frozen=True)
@@ -57,14 +57,20 @@ class RunNotifier:
                 project = db.get(Project, task.project_id)
                 assert project is not None
                 # The service worker writes the Notification from this.
+                project_name = _shortened(project.name, MAX_PROJECT_NAME_CHARACTERS)
                 message = {
                     "kind": "run",
                     "event": notification.event,
                     "run_id": notification.run_id,
                     "task_id": task.id,
                     "task_title": _shortened(task.title, MAX_TITLE_CHARACTERS),
-                    "project_name": _shortened(project.name, MAX_PROJECT_NAME_CHARACTERS),
+                    "project_name": project_name,
                     "text": _shortened(notification.text, MAX_TEXT_CHARACTERS),
+                    "title": notification_text.title(task.id, task.title),
+                    "body": notification_text.body(
+                        notification_text.run_line(notification.event, notification.text),
+                        project_name,
+                    ),
                 }
             self._outbox.send_to_all(message, _topic(notification.run_id), next(self._numbers))
         except Exception:

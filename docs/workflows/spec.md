@@ -109,7 +109,7 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
   A Triage label it adds takes the other one off; a Label the Task has already keeps its author.
   A step carried out again, after a restart or a Retry, adds no second Note: its Note is found by its Run and step.
   The Task step writes the Labels and the Note together with its own success, so a step is carried out whole or not at all: a Note that comes out empty or longer than 200,000 characters fails the step, with nothing written.
-- **notify:** sends its message, naming the Task.
+- **notify:** sends its message, naming the Task. The Notification shows the message as one line of at most 200 characters, so keep it short, say what you need to do or that nothing needs you, and leave the details to the Run page.
 - **gate:** `message` and `answers` (at least one, no default), both required.
   Later Steps read `{{ <gate>.answer }}` and `{{ <gate>.note }}` (ADR-0016).
   Each item of `answers` is a name, or an object `{answer, does}` where `answer` is the name and `does` is optional plain text saying what that Answer will do.

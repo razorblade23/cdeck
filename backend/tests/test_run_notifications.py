@@ -55,7 +55,25 @@ def test_a_notify_step_sends_its_message_naming_the_task_and_the_run(
         "task_title": "Fix the thing",
         "project_name": "mine",
         "text": "Looked at Fix the thing.",
+        "title": f"T-{task['id']} · Fix the thing",
+        "body": "Looked at Fix the thing.\nmine",
     }
+
+
+def test_a_long_notify_message_shows_as_one_cut_line(
+    client: TestClient, tmp_path: Path, workflows: Path, push_sender: FakePushSender
+) -> None:
+    long = "**Backend:**\\n- `thing` " + "changed a lot of things\\n" * 200
+    write_workflow(workflows, "tell", NOTIFY.replace("Looked at {{ task.title }}.", long))
+    task = a_task(client, tmp_path)
+
+    dispatched(client, task["id"], "tell")
+
+    [message] = sent(push_sender)
+    first, project = message["body"].split("\n")
+    assert len(first) <= 200
+    assert first.endswith("…")
+    assert project == "mine"
 
 
 def test_a_run_that_fails_sends_a_notification(

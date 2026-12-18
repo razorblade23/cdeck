@@ -344,7 +344,7 @@ def test_a_suite_that_did_not_pass_merges_nothing_and_the_report_says_so(
     assert took(done)["report-merged"] == "skipped"
     assert github.writes == []
     message = [json.loads(p)["text"] for _, p in push_sender.sent][-1]
-    assert f"Full test suite: {suite}" in message
+    assert f"full test suite {suite}" in message
     assert "Nothing was merged" in message
 
 
@@ -384,7 +384,7 @@ def test_nothing_but_a_condition_or_a_notify_step_follows_the_merge_step(name: s
     assert [s["type"] for s in tested["otherwise"]] == ["notify"]
     assert tested["value"] == "suite.outcome"
     # What the Notify steps read must exist on their path: the Merge step has no output to read.
-    assert "merge." not in tested["cases"]["passed"][1]["message"]
+    assert "{{ merge." not in tested["cases"]["passed"][1]["message"]
 
 
 @pytest.mark.parametrize("name", ["trivial", "small", "implement"])
@@ -604,8 +604,8 @@ def test_a_fix_review_fixes_on_the_brief_alone_rechecks_runs_the_suite_and_merge
     assert "Fixed parse()." in prompt_of(recheck)
     assert "code-review" in prompt_of(review)
     message = the_message(push_sender)
-    assert "reject, tooling enforces it" in message
-    assert "defer, other module" in message
+    assert "full test suite passed" in message
+    assert "reject, tooling" not in message  # free Agent output is left to the Run page
 
 
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
@@ -635,7 +635,8 @@ def test_a_recheck_that_still_says_fix_merges_nothing_and_the_report_says_what_i
     assert len(stand_in_claude.calls(claude)) == 5  # no second fix
     assert github.writes == []
     message = the_message(push_sender)
-    assert "The second item is still wrong." in message
+    assert "recheck fix" in message
+    assert "The second item" not in message
     assert "Nothing was merged" in message
 
 
@@ -662,7 +663,7 @@ def test_a_failed_suite_after_a_fix_merges_nothing(
 
     assert took(done)["report-fixed-tested"] == "succeeded"
     assert github.writes == []
-    assert "Full test suite: failed" in the_message(push_sender)
+    assert "full test suite failed" in the_message(push_sender)
 
 
 @pytest.mark.parametrize("step", ["review", "recheck"])
@@ -727,8 +728,8 @@ def test_carrying_on_without_answering_a_review_fixes_and_merges_nothing_and_say
     for skipped in ("fix", "recheck", "suite", "merge", "report-merged"):
         assert steps.get(skipped, "skipped") == "skipped"
     message = the_message(push_sender)
-    assert "waiting on your decisions" in message
-    assert questions in message
+    assert "waits on your decisions" in message
+    assert questions not in message
     assert "Session" in message
     assert github.writes == []
 
@@ -861,8 +862,8 @@ def test_small_fix_review_fixes_on_the_brief_rechecks_against_the_same_spec_and_
     assert BRIEF in prompt_of(recheck)
     assert "It crashes" in prompt_of(recheck)
     message = the_message(push_sender)
-    assert "reject, tooling enforces it" in message
-    assert "defer, other module" in message
+    assert "full test suite passed" in message
+    assert "reject, tooling" not in message
 
 
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
@@ -890,7 +891,7 @@ def test_small_recheck_that_still_says_fix_merges_nothing_and_says_what_is_left(
     assert took(done)["report-fixed-left"] == "succeeded"
     assert took(done)["merge-fixed"] == "skipped"
     assert github.writes == []
-    assert "The second item is still wrong." in the_message(push_sender)
+    assert "recheck fix" in the_message(push_sender)
 
 
 @pytest.mark.usefixtures("no_ci_is_found_at_once")

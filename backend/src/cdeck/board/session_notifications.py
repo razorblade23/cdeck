@@ -15,7 +15,7 @@ from threading import Thread
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board import web_push
+from cdeck.board import notification_text, web_push
 from cdeck.board.models import Project, Task
 from cdeck.push_sender import PushSender
 from cdeck.session_host import LiveSession, ReportedState
@@ -25,8 +25,8 @@ logger = logging.getLogger(__name__)
 WAITING_STATES = ("needs_input", "ready")  # those of a Session waiting on you
 # The most of a title and of a name that a message carries, in characters. A push service takes
 # some 4,000 bytes, and a character takes up to 12 of them in JSON.
-MAX_TITLE_CHARACTERS = 200
-MAX_PROJECT_NAME_CHARACTERS = 100
+MAX_TITLE_CHARACTERS = 80
+MAX_PROJECT_NAME_CHARACTERS = 50
 
 
 class SessionNotifier:
@@ -86,12 +86,17 @@ class SessionNotifier:
                     return
                 project = db.get(Project, task.project_id)
                 # The service worker writes the Notification from this.
+                project_name = _shortened(project.name, MAX_PROJECT_NAME_CHARACTERS)
                 message = {
                     "kind": "session",
                     "state": state,
                     "task_id": task_id,
                     "task_title": _shortened(task.title, MAX_TITLE_CHARACTERS),
-                    "project_name": _shortened(project.name, MAX_PROJECT_NAME_CHARACTERS),
+                    "project_name": project_name,
+                    "title": notification_text.title(task_id, task.title),
+                    "body": notification_text.body(
+                        notification_text.session_line(state), project_name
+                    ),
                 }
             self._outbox.send_to_all(message, _topic(task_id), number)
         except Exception:

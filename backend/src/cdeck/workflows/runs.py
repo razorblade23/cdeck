@@ -577,9 +577,8 @@ class Runs:
         if self._notifier is None:
             return
         for run_id, task_id in pending:
-            self._notifier.send(
-                RunNotification("cancelled", run_id, task_id, "The Run was cancelled.")
-            )
+            text = "The Run was cancelled. Nothing needs you."
+            self._notifier.send(RunNotification("cancelled", run_id, task_id, text))
 
     def _notify(self, event: RunEvent, run: Run, text: str) -> None:
         """Call for a Notification, to be sent when the transaction in hand commits."""
@@ -1806,7 +1805,7 @@ class Runs:
         step.state = "waiting"
         run.state = "at_gate"
         db.flush()
-        self._notify("gate", run, "A Run is waiting for your Answer.")
+        self._notify("gate", run, "Waiting at a Gate for your Answer.")
 
     def _wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
         """Leave the Run Asking, where it waits for the user's Answer however long it takes. The
@@ -1815,7 +1814,7 @@ class Runs:
         attempt.questions = questions
         step.state = "waiting"
         run.state = "asking"
-        self._notify("asking", run, "A Run has questions for you.")
+        self._notify("asking", run, "An Agent step has questions for you.")
 
     def _values(self, db: Session, run: Run, steps: list[Step]) -> rendering.Values:
         """What the Run's Steps may name, with the local context filled in from the Project."""
@@ -2104,7 +2103,7 @@ class Runs:
                 run.cancelled_by = cancelling.USER
             else:
                 run.cancelled_by = cancelling.OTHER
-                self._notify("cancelled", run, "The Run was cancelled.")
+                self._notify("cancelled", run, "The Run was cancelled. Nothing needs you.")
             cancelling.cancel_dependants(db, run)
         else:
             reason = (
@@ -2747,7 +2746,7 @@ class Runs:
         step.finished_at = utcnow()
         run.state = "failed"
         run.finished_at = utcnow()
-        self._notify("failed", run, step.failure_message or "The Run failed.")
+        self._notify("failed", run, step.failure_message or "")
 
 
 class _BackendNotSet(Exception):

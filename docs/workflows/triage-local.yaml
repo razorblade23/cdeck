@@ -107,19 +107,19 @@ steps:
           note: "{{ triage.comment }}"
         - id: tell-questions
           type: notify
-          message: "{{ task.title }}: triage has questions"
+          message: "Triage has questions. It needs your Answer."
 
       wontfix:
         - id: tell-wontfix
           type: notify
-          message: "{{ task.title }}: triage says wontfix, your call. Overlapping Issues, if any: {{ triage.overlaps }}"
+          message: "Triage says wontfix. It needs your decision. Overlapping Issues: {{ triage.overlaps }}"
 
       blocked:
         - id: tell-blocked
           type: notify
-          message: "{{ task.title }}: triage says blocked, your call. Overlapping Issues, if any: {{ triage.overlaps }}"
+          message: "Triage says blocked. It needs your decision. Overlapping Issues: {{ triage.overlaps }}"
 
     otherwise:
       - id: tell-other
         type: notify
-        message: "{{ task.title }}: triage says {{ triage.outcome }}, your call. Overlapping Issues, if any: {{ triage.overlaps }}"
+        message: "Triage says {{ triage.outcome }}. It needs your decision. Overlapping Issues: {{ triage.overlaps }}"

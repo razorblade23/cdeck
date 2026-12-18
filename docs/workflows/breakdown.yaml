@@ -267,7 +267,7 @@ steps:
                           summary: { type: string, description: "The failed and the flaky tests, or why it was not run" }
                     - id: tell-left-out
                       type: notify
-                      message: "{{ task.title }}: combined into {{ combine.branch }}, but these Child Tasks were cancelled and are not in it:\n{{ combine.left_out }}\nReview says {{ review.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ review.judgement }} Full test suite: {{ suite-left-out.outcome }}. {{ suite-left-out.summary }} Nothing was merged."
+                      message: "Combined into {{ combine.branch }}. Some Child Tasks were cancelled and are not in it. Review {{ review.verdict }}, full test suite {{ suite-left-out.outcome }}. Nothing was merged: it needs you."
                 otherwise:
                   - id: reviewed
                     type: condition
@@ -291,11 +291,11 @@ steps:
                                   grants: [python, node, tests]
                               - id: tell-merged
                                 type: notify
-                                message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ review.judgement }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} If the Project lets Runs merge without you, the Pull request was merged, and otherwise it waits for you to review it."
+                                message: "Combined into {{ combine.branch }}. Review {{ review.verdict }}, full test suite {{ suite.outcome }}. Merged, or waiting for your review if the Project doesn't let Runs merge."
                           otherwise:
                             - id: tell-tests
                               type: notify
-                              message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ review.judgement }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} Nothing was merged."
+                              message: "Combined into {{ combine.branch }}. Review {{ review.verdict }}, full test suite {{ suite.outcome }}. Nothing was merged: it needs you."
                       # No Gate before it: your "go" at plan-gate approved Agents changing files.
                       fix:
                         - id: fix
@@ -411,15 +411,15 @@ steps:
                                         grants: [python, node, tests]
                                     - id: tell-fixed-merged
                                       type: notify
-                                      message: "{{ task.title }}: combined into {{ combine.branch }}, review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck says {{ recheck.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} If the Project lets Runs merge without you, the Pull request was merged, and otherwise it waits for you to review it."
+                                      message: "Combined into {{ combine.branch }}. Fix {{ fix.outcome }}, recheck {{ recheck.verdict }}, full test suite {{ suite-fixed.outcome }}. Merged, or waiting for your review if the Project doesn't let Runs merge."
                                 otherwise:
                                   - id: tell-fixed-tests
                                     type: notify
-                                    message: "{{ task.title }}: combined into {{ combine.branch }}, review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck says {{ recheck.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} Nothing was merged: finish it in a Session on this Task."
+                                    message: "Combined into {{ combine.branch }}. Fix {{ fix.outcome }}, recheck {{ recheck.verdict }}, full test suite {{ suite-fixed.outcome }}. Nothing was merged: finish it in a Session on this Task."
                           otherwise:
                             - id: tell-fixed-left
                               type: notify
-                              message: "{{ task.title }}: combined into {{ combine.branch }}, review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck says {{ recheck.verdict }}. What is left: {{ recheck.brief }} Questions the recheck waits on you for: {{ recheck.questions }} Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} Nothing was merged: finish it in a Session on this Task."
+                              message: "Combined into {{ combine.branch }}. Fix {{ fix.outcome }}, recheck {{ recheck.verdict }}, full test suite {{ suite-fixed.outcome }}. Nothing was merged: finish it in a Session on this Task."
                     otherwise:
                       - id: suite-unreviewed
                         type: agent
@@ -429,7 +429,7 @@ steps:
                         output: *suite-output
                       - id: tell-done
                         type: notify
-                        message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.judgement }} Full test suite: {{ suite-unreviewed.outcome }}. {{ suite-unreviewed.summary }} The review is waiting on your decisions: {{ review.questions }} Nothing was merged: finish it in a Session on this Task."
+                        message: "Combined into {{ combine.branch }}. The review waits on your decisions. Nothing was merged: finish it in a Session on this Task."
             no: []
           otherwise: []
       no: []

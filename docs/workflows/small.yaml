@@ -229,11 +229,11 @@ steps:
                                     grants: [python, node, tests]
                                 - id: report-merged
                                   type: notify
-                                  message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review: {{ review.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ review.judgement }} Full test suite: passed. {{ suite.summary }} The work is on the Task's branch: if the Project lets Runs merge without you, it was merged, and otherwise it waits for you to review it."
+                                  message: "Implement {{ implement.outcome }}, review {{ review.verdict }}, full test suite passed. Merged, or waiting for your review if the Project doesn't let Runs merge."
                             otherwise:
                               - id: report-tested
                                 type: notify
-                                message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review: {{ review.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ review.judgement }} Full test suite: {{ suite.outcome }}. {{ suite.summary }} Nothing was merged."
+                                message: "Implement {{ implement.outcome }}, review {{ review.verdict }}, full test suite {{ suite.outcome }}. Nothing was merged: it needs you."
                         # No Gate before it: the Track you trust an Agent with includes fixing what its review finds.
                         fix:
                           - id: fix
@@ -337,27 +337,27 @@ steps:
                                           grants: [python, node, tests]
                                       - id: report-fixed-merged
                                         type: notify
-                                        message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck: {{ recheck.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: passed. {{ suite-fixed.summary }} The work is on the Task's branch: if the Project lets Runs merge without you, it was merged, and otherwise it waits for you to review it."
+                                        message: "Implement {{ implement.outcome }}, fix {{ fix.outcome }}, recheck {{ recheck.verdict }}, full test suite passed. Merged, or waiting for your review if the Project doesn't let Runs merge."
                                   otherwise:
                                     - id: report-fixed-tested
                                       type: notify
-                                      message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck: {{ recheck.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} Nothing was merged: finish it in a Session on this Task."
+                                      message: "Implement {{ implement.outcome }}, fix {{ fix.outcome }}, recheck {{ recheck.verdict }}, full test suite {{ suite-fixed.outcome }}. Nothing was merged: finish it in a Session on this Task."
                             otherwise:
                               - id: report-fixed-left
                                 type: notify
-                                message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck: {{ recheck.verdict }}. What is left: {{ recheck.brief }} Questions the recheck waits on you for: {{ recheck.questions }} Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} Nothing was merged: finish it in a Session on this Task."
+                                message: "Implement {{ implement.outcome }}, fix {{ fix.outcome }}, recheck {{ recheck.verdict }}, full test suite {{ suite-fixed.outcome }}. Nothing was merged: finish it in a Session on this Task."
                       otherwise:
                         - id: report-unreviewed
                           type: notify
-                          message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review: {{ review.verdict }}. {{ review.judgement }} The review is waiting on your decisions: {{ review.questions }} Nothing was merged: finish it in a Session on this Task."
+                          message: "Implement {{ implement.outcome }}, but the review waits on your decisions. Nothing was merged: finish it in a Session on this Task."
                 otherwise:
                   - id: report
                     type: notify
-                    message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }}"
+                    message: "Implement {{ implement.outcome }}. Check the result on the Run page."
             no: []
           otherwise: []
     # Carrying on without answering the brief's questions only tells you.
     otherwise:
       - id: tell-questions
         type: notify
-        message: "{{ task.title }}: the brief has questions"
+        message: "The brief has questions. It needs your Answer."

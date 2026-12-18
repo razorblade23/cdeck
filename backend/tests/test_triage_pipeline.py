@@ -125,7 +125,7 @@ def test_every_other_outcome_only_notifies_and_writes_nothing(
     assert took(run)["ask"] == "skipped"
     assert github.writes == []
     [text] = sent(push_sender)
-    assert text.startswith("It crashes: triage says")
+    assert text.startswith("Triage says")
 
 
 def reply(client: TestClient, run: dict, choice: str, text: str | None = None) -> dict:
@@ -206,7 +206,7 @@ def test_carrying_on_after_triage_notes_the_questions_relabels_notifies_and_comp
     [note] = client.get(f"/api/tasks/{task['id']}/notes").json()
     assert (note["author"], note["text"]) == ("cdeck", QUESTIONS)
     assert github.writes == []
-    assert sent(push_sender)[-1] == "It crashes: triage has questions"
+    assert sent(push_sender)[-1] == "Triage has questions. It needs your Answer."
     # The Task is free again.
     [card] = board(client, project["id"])["later"]
     assert {x["name"] for x in card["labels"]} == {category, "needs-info"}

@@ -15,7 +15,7 @@ the Project's settings: `triage.yaml` for Triage, `trivial.yaml` for `trivial`, 
 `breakdown.yaml` and is not picked. cdeck ships no Workflow for a Track you add in Settings, such as
 `design`: write or copy one and pick it for that Track. `triage.yaml` offers the Tracks with
 `{{ tracks }}` and leaves its `track` field without an `enum`, so it is offered every Track you add.
-A copy you made before lists its Tracks by hand: delete the `enum: [trivial, small, large, human]`
+Copies you made before keep their long Notify messages, which Notifications cut to one line, until you copy the files again or edit them. A copy you made before lists its Tracks by hand: delete the `enum: [trivial, small, large, human]`
 line of its `track` field and replace its list of Tracks in the prompt with `{{ tracks }}`. The `trivial`, `small` and `breakdown` files need Parallel
 Sessions on for the Project, because `/implement` changes files in the Task's Worktree. Where
 they are off the file is listed as unusable and can't be Dispatched. `triage.yaml` and
