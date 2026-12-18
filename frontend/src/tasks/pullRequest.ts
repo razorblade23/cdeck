@@ -152,3 +152,33 @@ export function mergeButtonLabel(mode: MergeMode, pending: boolean): string {
   if (mode === 'finish') return pending ? 'Finishing…' : 'Finish Task'
   return pending ? 'Merging…' : 'Merge'
 }
+
+/** How long a wait goes unremarked before the line says how long it has taken. */
+const QUIET_SECONDS = 10
+
+/** A line of what is under way, with the seconds it has taken once it takes long. */
+function waitingLine(text: string, seconds: number): string {
+  return seconds >= QUIET_SECONDS ? `${text} · ${seconds} s` : text
+}
+
+/** What the dialog says while a press of Merge is under way, by what the press does. */
+export function mergingLine(mode: MergeMode, draft: boolean, seconds: number): string {
+  if (mode === 'finish') return waitingLine('Finishing the Task…', seconds)
+  if (mode === 'merge-new') {
+    return waitingLine(
+      'Pushing the branch, opening the Pull request and merging it on GitHub…',
+      seconds,
+    )
+  }
+  return waitingLine(
+    draft
+      ? 'Marking the draft ready and merging it on GitHub…'
+      : 'Merging the Pull request on GitHub…',
+    seconds,
+  )
+}
+
+/** What the dialog says while a draft is being opened. */
+export function openingDraftLine(seconds: number): string {
+  return waitingLine('Pushing the branch and opening a draft on GitHub…', seconds)
+}

@@ -9,6 +9,7 @@ import os
 import subprocess
 import time
 from collections.abc import Callable, Collection, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -485,15 +486,19 @@ class GhCli:
             raise GitHubError(NOT_UNDERSTOOD) from error
 
     def checks(self, repo: str, commit: str) -> Checks:
-        runs = self._rest(
-            "GET", f"repos/{repo}/commits/{commit}/check-runs", ["-F", "per_page=100"]
-        )
-        statuses = self._rest(
-            "GET", f"repos/{repo}/commits/{commit}/status", ["-F", "per_page=100"]
-        )
-        suites = self._rest(
-            "GET", f"repos/{repo}/commits/{commit}/check-suites", ["-F", "per_page=100"]
-        )
+        # The three are asked at once, and a failure is raised in the order they are listed.
+        kinds = ("check-runs", "status", "check-suites")
+        with ThreadPoolExecutor(max_workers=len(kinds), thread_name_prefix="cdeck-checks") as pool:
+            asked = [
+                pool.submit(
+                    self._rest,
+                    "GET",
+                    f"repos/{repo}/commits/{commit}/{kind}",
+                    ["-F", "per_page=100"],
+                )
+                for kind in kinds
+            ]
+            runs, statuses, suites = (answer.result() for answer in asked)
         try:
             if suites["total_count"] > len(suites["check_suites"]):
                 raise GitHubError("GitHub did not send all the checks of the commit.")

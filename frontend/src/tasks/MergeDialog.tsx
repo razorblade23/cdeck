@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 import { useDialogProps } from '../dialogProps'
 import { useBackToClose } from '../navigation'
 import { useMergeAssessment, useMergeTask, useOpenPullRequest } from './api'
@@ -12,7 +12,9 @@ import {
   mergeOutcome,
   mergeRefusal,
   mergeRequest,
+  mergingLine,
   needsLookingAgain,
+  openingDraftLine,
   pullRequestRequest,
   splitFindings,
   type MergeAssessment,
@@ -104,8 +106,8 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
             Could not look at the branch: {assessment.error.message}
           </p>
         ) : (
-          <p className="muted merge-plain" role="status">
-            Loading…
+          <p role="status" className="muted merge-plain loading-line">
+            Looking at the branch and asking GitHub…
           </p>
         )}
         {(result || !assessment.data) && (
@@ -172,6 +174,7 @@ function Assessed({
   const refusal = mergeRefusal(assessment)
   const method = chosenMethod(assessment, chosen)
   const pending = merging || open.isPending
+  const seconds = useSecondsWhile(pending)
   const checks = mode !== 'finish' && mode !== 'refused' ? checksLine(assessment) : null
 
   return (
@@ -258,8 +261,15 @@ function Assessed({
         </p>
       )}
       {looking && !merging && (
-        <p className="muted merge-plain" role="status">
+        <p className="muted merge-plain loading-line" role="status">
           Looking at the branch again…
+        </p>
+      )}
+      {pending && (
+        <p className="muted merge-plain loading-line" role="status">
+          {merging
+            ? mergingLine(mode, assessment.pull_request_draft ?? false, seconds)
+            : openingDraftLine(seconds)}
         </p>
       )}
       <div className="merge-row">
@@ -290,4 +300,19 @@ function Assessed({
       </div>
     </>
   )
+}
+
+/** The whole seconds `active` has been true for; 0 while it is not. */
+function useSecondsWhile(active: boolean): number {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    if (!active) return
+    const began = Date.now()
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - began) / 1000)), 1000)
+    return () => {
+      clearInterval(timer)
+      setSeconds(0)
+    }
+  }, [active])
+  return seconds
 }

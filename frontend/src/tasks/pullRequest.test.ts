@@ -11,7 +11,9 @@ import {
   mergeOutcome,
   mergeRefusal,
   mergeRequest,
+  mergingLine,
   needsLookingAgain,
+  openingDraftLine,
   pullRequestOffer,
   pullRequestRequest,
   splitFindings,
@@ -214,4 +216,33 @@ test('a merge that did not finish the Task says why', () => {
   })
   assert.equal(left.done, false)
   assert.equal(left.lines.at(-1), 'The next Sync will finish the Task.')
+})
+
+test('a press under way says what it does, by what the dialog merges', () => {
+  assert.equal(
+    mergingLine('merge-new', false, 0),
+    'Pushing the branch, opening the Pull request and merging it on GitHub…',
+  )
+  assert.equal(mergingLine('merge-open', false, 3), 'Merging the Pull request on GitHub…')
+  assert.equal(
+    mergingLine('merge-open', true, 3),
+    'Marking the draft ready and merging it on GitHub…',
+  )
+  assert.equal(mergingLine('finish', false, 9), 'Finishing the Task…')
+  assert.equal(openingDraftLine(0), 'Pushing the branch and opening a draft on GitHub…')
+})
+
+test('a wait of 10 seconds or more says how long it has taken', () => {
+  assert.equal(mergingLine('merge-open', false, 9), 'Merging the Pull request on GitHub…')
+  assert.equal(mergingLine('merge-open', false, 10), 'Merging the Pull request on GitHub… · 10 s')
+  assert.equal(
+    mergingLine('merge-open', true, 14),
+    'Marking the draft ready and merging it on GitHub… · 14 s',
+  )
+  assert.equal(
+    mergingLine('merge-new', false, 31),
+    'Pushing the branch, opening the Pull request and merging it on GitHub… · 31 s',
+  )
+  assert.equal(mergingLine('finish', false, 12), 'Finishing the Task… · 12 s')
+  assert.equal(openingDraftLine(14), 'Pushing the branch and opening a draft on GitHub… · 14 s')
 })

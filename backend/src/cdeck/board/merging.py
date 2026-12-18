@@ -13,6 +13,7 @@ cdeck never deletes a branch and never uses administrator rights to pass a rule 
 
 import logging
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
 from sqlmodel import Session
@@ -141,40 +142,72 @@ def assess(
     except GitError as error:
         return _with(base, [Finding("unavailable", f"Could not read the branch {branch}: {error}")])
     base = _with(base, [], head=head)
+    # Every remote read is asked at once, and each answer is taken where it was taken when they
+    # were asked one after another, so that what is found, and what fails, stays the same. The git
+    # commands run in one worker, in order: two in the same repository at once can fight over its
+    # locks. No worker touches the database, and none outlives the assessment.
+    pool = ThreadPoolExecutor(max_workers=6, thread_name_prefix="cdeck-assess")
     try:
-        pull = github.pull_request(repo, branch)
-        merged_before = github.merged_pull_requests(repo, {branch}).get(branch, ())
-    except GitHubError as error:
-        raise UpstreamFailure(
-            "github_unavailable", f"Could not ask GitHub about the branch {branch}: {error}"
-        ) from error
-    own = merged_pull_requests.own_merges(created_at, left_done_at, repo, merged_before)
-    merged = max(
-        (p for p in own if p.into_default and p.head_commit == head),
-        key=lambda p: p.merged_at,
-        default=None,
-    )
-    methods = _methods(github, repo)
-    chosen = standing.merge_method if standing.merge_method in methods else methods[0]
-    base = _with(base, [], pull_request=pull, merged=merged, methods=methods, default_method=chosen)
-    # Before asking for new commits: once the merge commit was fetched, the branch has none.
-    if merged is not None:  # nothing else matters: merging it again is no more than finishing
-        return base
+        pull_asked = pool.submit(github.pull_request, repo, branch)
+        merged_asked = pool.submit(github.merged_pull_requests, repo, {branch})
+        methods_asked = pool.submit(_methods, github, repo)
+        default_asked = pool.submit(github.default_branch, repo)
+        git_asked = pool.submit(_git_findings, git, standing, worktree, branch)
+        try:
+            pull = pull_asked.result()
+            checks_asked = (
+                pool.submit(github.checks, repo, pull.head_commit)
+                if pull is not None and read_checks
+                else None
+            )
+            merged_before = merged_asked.result().get(branch, ())
+        except GitHubError as error:
+            raise UpstreamFailure(
+                "github_unavailable", f"Could not ask GitHub about the branch {branch}: {error}"
+            ) from error
+        own = merged_pull_requests.own_merges(created_at, left_done_at, repo, merged_before)
+        merged = max(
+            (p for p in own if p.into_default and p.head_commit == head),
+            key=lambda p: p.merged_at,
+            default=None,
+        )
+        methods = methods_asked.result()
+        chosen = standing.merge_method if standing.merge_method in methods else methods[0]
+        base = _with(
+            base, [], pull_request=pull, merged=merged, methods=methods, default_method=chosen
+        )
+        if merged is not None:  # nothing else matters: merging it again is no more than finishing
+            return base
+        reason, git_findings = git_asked.result()
+        if reason is not None:
+            return _with(base, [Finding("unavailable", reason)])
+        findings: list[Finding] = []
+        checks, unread = None, False
+        if pull is not None:
+            findings += _base_findings(default_asked, repo, pull)
+            if checks_asked is not None:
+                checks, unread = _read_checks(checks_asked, pull)
+                findings += _check_findings(checks)
+        findings += git_findings
+        return _with(base, findings, checks=checks, checks_unread=unread)
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
+def _git_findings(
+    git: Git, standing: pull_requests.Standing, worktree: str, branch: str
+) -> tuple[str | None, list[Finding]]:
+    """What git says of the branch, asked in order: the reason it can't be merged, if it can't,
+    or else the findings of git, in the order they are shown.
+    """
     reason, warning = pull_requests.reason_and_warning(git, standing)
     if reason is not None:
-        return _with(base, [Finding("unavailable", reason)])
-    findings: list[Finding] = []
-    checks, unread = None, False
-    if pull is not None:
-        findings += _base_findings(github, repo, pull)
-        if read_checks:
-            checks, unread = _read_checks(github, repo, pull)
-            findings += _check_findings(checks)
-    findings += _conflict_findings(git, worktree, branch)
+        return reason, []
+    findings = _conflict_findings(git, worktree, branch)
     findings += _github_folder_findings(git, worktree, branch)
     if warning is not None:
         findings.append(Finding("uncommitted_work", warning))
-    return _with(base, findings, checks=checks, checks_unread=unread)
+    return None, findings
 
 
 def _with(found: Assessment, findings: list[Finding], **changes) -> Assessment:
@@ -217,9 +250,9 @@ def read_methods(db: Session, github: GitHub, project_id: int) -> MethodsRead:
     return MethodsRead(True, methods, asked)
 
 
-def _base_findings(github: GitHub, repo: str, pull: OpenPullRequest) -> list[Finding]:
+def _base_findings(default_asked: Future[str], repo: str, pull: OpenPullRequest) -> list[Finding]:
     try:
-        default = github.default_branch(repo)
+        default = default_asked.result()
     except GitHubError as error:
         raise UpstreamFailure(
             "github_unavailable", f"Could not ask GitHub for the default branch of {repo}: {error}"
@@ -235,9 +268,9 @@ def _base_findings(github: GitHub, repo: str, pull: OpenPullRequest) -> list[Fin
     ]
 
 
-def _read_checks(github: GitHub, repo: str, pull: OpenPullRequest) -> tuple[Checks | None, bool]:
+def _read_checks(checks_asked: Future[Checks], pull: OpenPullRequest) -> tuple[Checks | None, bool]:
     try:
-        return github.checks(repo, pull.head_commit), False
+        return checks_asked.result(), False
     except GitHubError as error:
         logger.warning("Could not read the checks of %s: %s", pull.url, error)
         return None, True
@@ -533,8 +566,10 @@ def merge_by_hand(
 ) -> MergeOutcome:
     """The press of Merge: assess the branch, refuse if a finding of `press_refusal` or a moved
     branch says so, merge, and finish the Task. The caller has the Queue looked at.
+
+    The checks are not read again: they never refuse a press, and the dialog has shown them.
     """
-    assessment = assess(db, git, github, task_id)
+    assessment = assess(db, git, github, task_id, read_checks=False)
     if not assessment.available:
         raise RuleViolation(
             "project_without_repo", "This Task's Project has no GitHub repo.", task_id=task_id

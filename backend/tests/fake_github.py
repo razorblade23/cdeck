@@ -31,7 +31,11 @@ class _WatchedIssue:
 
 
 class FakeGitHub:
-    """An in-memory GitHub. A test changes it, then syncs over HTTP."""
+    """An in-memory GitHub. A test changes it, then syncs over HTTP.
+
+    The reads that assessing a merge asks at once may be called from several threads: they only
+    read what a test set up, and record their calls with `list.append`, which is atomic.
+    """
 
     def __init__(self) -> None:
         self._open: dict[str, dict[int, Issue]] = {}
@@ -92,6 +96,8 @@ class FakeGitHub:
         self._checks: dict[tuple[str, str], Checks] = {}
         # Set to make reading checks fail with this message.
         self.checks_failure: str | None = None
+        # Each read of checks, as (repo, commit), one for each call.
+        self.check_reads: list[tuple[str, str]] = []
         # Set to make marking as ready, and merging, fail with this message.
         self.ready_failure: str | None = None
         self.merge_failure: str | None = None
@@ -332,6 +338,7 @@ class FakeGitHub:
         return self.allowed_methods.get(repo, ("merge", "squash", "rebase"))
 
     def checks(self, repo: str, commit: str) -> Checks:
+        self.check_reads.append((repo, commit))
         self._fail_if_asked(repo)
         if self.checks_failure is not None:
             raise GitHubError(self.checks_failure)

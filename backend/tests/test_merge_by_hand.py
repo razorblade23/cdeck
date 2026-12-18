@@ -3,6 +3,8 @@ and the fake git: what the dialog is shown, what reaches GitHub and git, and whe
 """
 
 import shutil
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -621,3 +623,100 @@ def test_a_merge_github_took_but_has_not_made_is_refused_in_words_and_records_no
     assert "merge queue" in response.json()["message"]
     assert task_of(client, task)["column"] != "done"
     assert task_of(client, task)["merged_pull_request_url"] is None
+
+
+GITHUB_READS = ("pull_request", "merged_pull_requests", "allowed_merge_methods", "default_branch")
+GIT_READS = (
+    "branch_head",
+    "commits_ahead_of_default",
+    "unfinished_work",
+    "default_branch_conflicts",
+    "diff_stat",
+)
+
+
+def slowed(
+    monkeypatch: pytest.MonkeyPatch, fake: object, names: tuple[str, ...], seconds: float
+) -> dict[str, list[tuple[float, float]]]:
+    """Have each named call of the fake take `seconds`, and record when each call began and ended,
+    by name.
+    """
+    spans: dict[str, list[tuple[float, float]]] = {name: [] for name in names}
+
+    for name in names:
+        real = getattr(fake, name)
+
+        def slow(*arguments, real=real, name=name, **options):
+            began = time.monotonic()
+            time.sleep(seconds)
+            try:
+                return real(*arguments, **options)
+            finally:
+                spans[name].append((began, time.monotonic()))
+
+        monkeypatch.setattr(fake, name, slow)
+    return spans
+
+
+def assess_threads() -> list[threading.Thread]:
+    return [t for t in threading.enumerate() if t.name.startswith("cdeck-assess")]
+
+
+def test_the_dialogs_reads_of_github_are_asked_at_once_and_git_one_command_at_a_time(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+    task: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pause = 0.3
+    github.open_pull_request_on(REPO, task["worktree_branch"], head=head_of(git, project, task))
+    remote = slowed(monkeypatch, github, (*GITHUB_READS, "checks"), pause)
+    local = slowed(monkeypatch, git, GIT_READS, 0.02)
+
+    began = time.monotonic()
+    shown = assessed(client, task["id"])
+    took = time.monotonic() - began
+
+    assert (shown["checks"], shown["findings"]) == ("none", [])
+    first = [remote[name][0] for name in GITHUB_READS]
+    assert max(start for start, _ in first) < min(end for _, end in first), "asked one by one"
+    # The checks wait only for the Pull request; asked one by one, the five took 5 pauses.
+    assert took < 3.5 * pause, took
+    spans = sorted(span for name in GIT_READS for span in local[name])
+    assert len(spans) >= len(GIT_READS)
+    pairs = zip(spans, spans[1:], strict=False)
+    assert all(end <= after for (_, end), (after, _) in pairs), "git overlapped"
+    assert assess_threads() == []
+
+
+def test_no_thread_of_the_assessment_is_left_when_github_cannot_be_asked(
+    client: TestClient, github: FakeGitHub, task: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slowed(monkeypatch, github, ("allowed_merge_methods", "default_branch"), 0.2)
+    github.merged_failure = "rate limited"
+
+    response = client.get(f"/api/tasks/{task['id']}/merge")
+
+    assert response.status_code == 502, response.text
+    assert "rate limited" in response.json()["message"]
+    assert assess_threads() == []
+
+
+def test_a_press_does_not_read_the_checks_again(
+    client: TestClient, git: FakeGit, github: FakeGitHub, project: dict, task: dict
+) -> None:
+    head = head_of(git, project, task)
+    github.open_pull_request_on(REPO, task["worktree_branch"], head=head)
+    github.set_checks(REPO, head, Checks("failed", ("build",)))
+    shown = assessed(client, task["id"])
+    assert github.check_reads == [(REPO, head)]
+
+    response = client.post(
+        f"/api/tasks/{task['id']}/merge",
+        json={"title": "t", "body": "", "method": "merge", "expected_head": shown["head"]},
+    )
+
+    assert response.status_code == 200, response.text
+    assert github.check_reads == [(REPO, head)]

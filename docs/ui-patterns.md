@@ -62,13 +62,13 @@ The phone comes first: design the 390px layout, then give the wide one more room
 Every list and panel has all three:
 
 - **Empty:** one muted sentence. "Nothing needs you." Where there is a next step, say it: "Nothing to triage. Tap Capture idea to capture an Idea." Keep the heading, so that the place stays known.
-- **Loading:** a muted "Loading…" in place, with no skeletons and no full-page spinner. While data is refreshed, what was there stays.
+- **Loading:** a muted "Loading…" in place, with no skeletons and no full-page spinner. While data is refreshed, what was there stays. A wait of seconds on GitHub or git says instead what it waits for, with the [loading ring](../DESIGN.md#loading-ring) after it: "Looking at the branch and asking GitHub…".
 - **Failed:** what went wrong, in the danger colour with `role="alert"`, beside what failed. The rest of the page goes on working.
 
 ## Acting
 
 - **The result shows where you pressed.** cdeck has no toasts: a change shows in the thing changed, and a refusal under the control that was refused, with the reason and what to do about it.
-- **While it works**, the button is disabled and says so: **Publish** becomes **Publishing…**.
+- **While it works**, the button is disabled and says so: **Publish** becomes **Publishing…**. Where it waits seconds on GitHub, a muted status line with the [loading ring](../DESIGN.md#loading-ring) above the buttons also says what it is doing, and after 10 seconds how long it has taken (" · 14 s"). It goes as soon as the answer comes.
 - **A control that can't be used now** is disabled and says why, in its tooltip or beside it. One that could never apply here isn't shown.
 - **A control opens in place** (pickers under the row, a fold, the panel) before it opens a dialog.
 - **Only you decide.** Approving a Run, answering a Gate, opening a Pull request and merging one are always a press of yours, with the text you approve in view, or a Merge step you allowed on a Project (ADR-0042). Where it can't be taken back, say so before: "Your Answer is final."
