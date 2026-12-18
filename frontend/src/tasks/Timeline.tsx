@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Icon, type IconName } from '../icons'
 import { Markdown } from '../markdown/Markdown'
 import {
@@ -10,12 +11,16 @@ import {
   type Note,
 } from './api'
 import { openRun } from '../navigation'
-import { mergeTimeline, noteAuthor } from './timeline'
+import { mergeTimeline, noteAuthor, visibleTimeline } from './timeline'
+import { ClampedBody } from './ClampedBody'
+import { TIMELINE_LINES } from './panelParts'
 import { useReportUnsaved, type UnsavedText } from './unsavedText'
 
 /**
  * A Task's timeline, oldest first: its Notes, which are only in cdeck and marked so, and, for a
- * Linked Task, its Issue's Comments, merged by time, all rendered as markdown. Notes can be
+ * Linked Task, its Issue's Comments, merged by time, all rendered as markdown. A long one shows
+ * its first lines, and of 3 or more Comments only the newest until the earlier are asked for;
+ * both stay as they are while this is shown, and not after. Notes can be
  * written, edited and deleted here. The Comments are read when this appears, so render it only
  * where they are to be seen; if they can't be read, that is said here, and the Notes still show.
  */
@@ -43,10 +48,20 @@ export function Timeline({
   const comments = useComments(taskId, issueNumber)
   const linked = issueNumber !== null
   const hidden = comments.data?.hidden_count ?? 0
-  const entries = mergeTimeline(
-    notes.data ?? [],
-    comments.data?.comments ?? [],
+  const [showEarlier, setShowEarlier] = useState(false)
+  const { entries, earlier } = visibleTimeline(
+    mergeTimeline(notes.data ?? [], comments.data?.comments ?? []),
+    showEarlier,
   )
+  const listId = useId()
+  const earlierToggle = useRef<HTMLButtonElement>(null)
+
+  function toggleEarlier() {
+    if (!showEarlier) return setShowEarlier(true)
+    // As with Show less: the list shrinks below the button, which is kept in view.
+    flushSync(() => setShowEarlier(false))
+    earlierToggle.current?.scrollIntoView({ block: 'nearest' })
+  }
 
   return (
     <section aria-label="Timeline" style={{ display: 'grid', gap: '0.5rem' }}>
@@ -95,8 +110,24 @@ export function Timeline({
             </em>
           </p>
         )}
+      {earlier > 0 && (
+        <button
+          ref={earlierToggle}
+          type="button"
+          className="quiet-button earlier-comments"
+          aria-expanded={showEarlier}
+          aria-controls={listId}
+          onClick={toggleEarlier}
+        >
+          <Icon name="chevronDown" className="fold-chevron" />
+          {showEarlier
+            ? 'Hide earlier Comments'
+            : `Show ${earlier} earlier ${earlier === 1 ? 'Comment' : 'Comments'}`}
+        </button>
+      )}
       {entries.length > 0 && (
         <ol
+          id={listId}
           style={{
             display: 'grid',
             gap: '0.75rem',
@@ -130,11 +161,13 @@ export function Timeline({
                     {new Date(entry.comment.created_at).toLocaleString()}
                   </time>
                 </small>
-                <Markdown
-                  text={entry.comment.text}
-                  baseUrl={issueUrl ?? undefined}
-                  repo={repo}
-                />
+                <ClampedBody lines={TIMELINE_LINES}>
+                  <Markdown
+                    text={entry.comment.text}
+                    baseUrl={issueUrl ?? undefined}
+                    repo={repo}
+                  />
+                </ClampedBody>
               </li>
             ),
           )}
@@ -217,7 +250,9 @@ function NoteItem({
         />
       ) : (
         <>
-          <Markdown text={note.text} repo={repo} />
+          <ClampedBody lines={TIMELINE_LINES}>
+            <Markdown text={note.text} repo={repo} />
+          </ClampedBody>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <button type="button" onClick={() => setEditing(true)}>
               Edit
