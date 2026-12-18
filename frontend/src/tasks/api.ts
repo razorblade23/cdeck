@@ -51,34 +51,11 @@ export function sessionOffer(task: Task): 'resume' | 'start' | null {
   return task.has_conversation ? 'resume' : 'start'
 }
 
-/** The Now Tasks carried by a WIP refusal (409 `wip_limit_reached`), or null for any other error. */
-export function wipRefusal(error: unknown): NowTask[] | null {
-  if (error instanceof ApiError && error.status === 409 && error.reason === 'wip_limit_reached') {
-    return (error.data?.now_tasks as NowTask[] | undefined) ?? []
-  }
-  return null
-}
-
 /** A Task that is open below a Parent Task being finished. */
 export type OpenChild = { id: number; title: string; column: ColumnName }
 
 /** A Parent Task whose finishing waits for your answer about its open Child Tasks. */
 export type ChildrenOpen = { taskId: number; title: string; children: OpenChild[] }
-
-/**
- * The Parent Task refused for having open Child Tasks (409 `children_open`), with those, or null
- * for any other error. The page asks, then repeats the request with `finish_children: 'wontfix'`.
- */
-export function childrenOpenRefusal(error: unknown): ChildrenOpen | null {
-  if (error instanceof ApiError && error.status === 409 && error.reason === 'children_open') {
-    return {
-      taskId: error.data?.task_id as number,
-      title: (error.data?.task_title as string | undefined) ?? '',
-      children: (error.data?.children as OpenChild[] | undefined) ?? [],
-    }
-  }
-  return null
-}
 
 /** A Task whose Session keeps its Project busy. */
 export type HoldingTask = { id: number; title: string; agent: string }

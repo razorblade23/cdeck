@@ -4,10 +4,8 @@ import { useStarterSkills } from '../settings/api'
 import { CLAUDE_CODE_KEY, offeredSkills } from '../settings/starterSkills'
 import {
   busyRefusal,
-  childrenOpenRefusal,
   launchFailed,
   useOpenSession,
-  wipRefusal,
   type ChildrenOpen,
   type HoldingTask,
   type NowTask,
@@ -17,14 +15,16 @@ import {
 import { BlockedStartDialog } from './BlockedStartDialog'
 import { FinishChildrenDialog } from './FinishChildrenDialog'
 import { openBlockers } from './blockers'
+import type { QueuedRun } from './queuedRuns'
+import { isAskedRefusal, refusalQuestion, type Answer } from './refusals'
+import { RunsDialog } from './RunsDialog'
 import type { Opening } from './SessionControls'
 import {
   newSessionRequest,
   sessionRequest,
+  withAnswer,
   withStarterSkill,
-  withFinishChildren,
   withStop,
-  withSwap,
   type Swap,
 } from './sessionRequest'
 import { StarterSkillDialog } from './StarterSkillDialog'
@@ -38,8 +38,16 @@ export type PendingSwap = { nowTasks: NowTask[]; retry: (swap: Swap) => void }
  * hear whether to finish them as `wontfix`; `confirm` repeats the request with that answer.
  */
 export type PendingChildren = { refusal: ChildrenOpen; confirm: () => void }
-/** What a request refused for a full Now or for open Child Tasks is repeated with. */
-export type Retry = Swap | { finish_children: 'wontfix' }
+/**
+ * A move to Done that would start or Cancel Queued Runs, refused until you answer; `confirm`
+ * repeats the request with them in `runs_answered`. `act` is what its button begins with.
+ */
+type PendingRuns = { runs: QueuedRun[]; act: string; confirm: () => void }
+/**
+ * What a request refused for a full Now, for open Child Tasks or for Queued Runs is repeated with,
+ * on top of the answers given before.
+ */
+export type Retry = Answer
 /** Asks about a refusal that has a question, and repeats the request with the answer. */
 export type Refusal = (error: unknown, retry: (more: Retry) => void) => void
 
@@ -67,10 +75,11 @@ type PendingChoice = { skills: string[]; request: OpenSessionRequest; turn: numb
  * full Now asks for a Swap, and a busy Project whether to stop its Sessions and continue.
  *
  * `dialogs` is to be rendered, and asks those questions. `handleRefusal` has it ask on behalf of
- * another request too, as the Swap for a full Now or the question about open Child Tasks, and
- * repeat that request with the answer through `retry`; it gives up a Start still to be asked about
+ * another request too, as the Swap for a full Now, the question about open Child Tasks or the one
+ * about the Queued Runs a move to Done starts or Cancels, and repeat that request with the answer
+ * through `retry`; it gives up a Start still to be asked about
  * its skill, and what was waiting to hear whether to stop Sessions and continue. `isAsked` says
- * whether an error is one of those two, which is then no error to show.
+ * whether an error is one of those, which is then no error to show.
  * `refusal` is why the last Start or Resume was otherwise refused, with the Task it was for, or null
  * for a New session, and `onStartFresh` if that is to be offered. `onOpened` is called with the Task's id once its
  * Session is open, unless the caller has been unmounted meanwhile.
@@ -90,6 +99,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
   const [pendingStop, setPendingStop] = useState<PendingStop | null>(null)
   const [pendingChoice, setPendingChoice] = useState<PendingChoice | null>(null)
   const [pendingChildren, setPendingChildren] = useState<PendingChildren | null>(null)
+  const [pendingRuns, setPendingRuns] = useState<PendingRuns | null>(null)
   const [pendingBlocked, setPendingBlocked] = useState<PendingBlocked | null>(null)
   // A Start that came before the Starter skills had been read, waiting for them.
   const [reading, setReading] = useState<OpenSessionRequest | null>(null)
@@ -112,11 +122,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     session.mutate(request, {
       onSuccess: (task) => onOpened?.(task.id),
       onError: (error) => {
-        handleRefusal(error, (more) =>
-          openSession(
-            'finish_children' in more ? withFinishChildren(request) : withSwap(request, more),
-          ),
-        )
+        handleRefusal(error, (more) => openSession(withAnswer(request, more)))
         const holdingTasks = busyRefusal(error)
         // Not if something has been asked for since, such as a Swap by `askForSwap`.
         if (holdingTasks && turn === asked.current) {
@@ -163,45 +169,38 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     setPendingBlocked(null)
   }
 
-  /** Asks about a full Now or open Child Tasks, if that is why `error` is one; `retry` repeats it. */
+  /**
+   * Asks about a full Now, open Child Tasks or Queued Runs, if that is why `error` is one; `retry`
+   * repeats it with the answer.
+   */
   function handleRefusal(error: unknown, retry: (more: Retry) => void) {
-    const nowTasks = wipRefusal(error)
-    if (nowTasks) askForSwap({ nowTasks, retry })
-    const children = childrenOpenRefusal(error)
-    if (children) {
-      askAboutChildren({
-        refusal: children,
-        confirm: () => retry({ finish_children: 'wontfix' }),
-      })
-    }
-  }
-
-  function isAsked(error: unknown) {
-    return wipRefusal(error) !== null || childrenOpenRefusal(error) !== null
-  }
-
-  function askForSwap(swap: PendingSwap) {
+    const question = refusalQuestion(error, retry)
+    if (!question) return
     // So that one question is asked at a time.
     abandonStart()
-    setPendingStop(null)
-    setPendingChildren(null)
-    setPendingSwap(swap)
+    clearQuestions()
+    if (question.kind === 'swap') {
+      setPendingSwap({ nowTasks: question.nowTasks, retry: question.answer })
+    } else if (question.kind === 'children') {
+      setPendingChildren({ refusal: question.refusal, confirm: question.answer })
+    } else setPendingRuns({ runs: question.runs, act: question.act, confirm: question.answer })
   }
 
-  function askAboutChildren(children: PendingChildren) {
-    abandonStart()
-    setPendingStop(null)
+  const isAsked = isAskedRefusal
+
+  /** Gives up what was being asked, as the questions after a refusal and Stop and continue. */
+  function clearQuestions() {
     setPendingSwap(null)
-    setPendingChildren(children)
+    setPendingStop(null)
+    setPendingChildren(null)
+    setPendingRuns(null)
   }
 
   const opening: Opening = {
     pending: session.isPending ? session.variables : reading,
     onNewSession: (projectId, model, agent) => {
       abandonStart()
-      setPendingSwap(null)
-      setPendingStop(null)
-      setPendingChildren(null)
+      clearQuestions()
       setUnread(null)
       // Each retry after a question sends this same request, which makes its Task afresh.
       openSession(newSessionRequest(projectId, model, agent))
@@ -209,9 +208,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
     onOpenSession: (task, resume, model, agent) => {
       // What was asked before no longer stands: a holding Task, say, may not hold any more.
       abandonStart()
-      setPendingSwap(null)
-      setPendingStop(null)
-      setPendingChildren(null)
+      clearQuestions()
       setUnread(null)
       lastTask.current = task
       const request = sessionRequest(task, resume, model, agent)
@@ -300,6 +297,19 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
           onConfirm={() => {
             pendingChildren.confirm()
             setPendingChildren(null)
+          }}
+        />
+      )}
+      {pendingRuns && (
+        <RunsDialog
+          // A new list is a new question: its focus starts afresh.
+          key={pendingRuns.runs.map((r) => r.id).join(',')}
+          runs={pendingRuns.runs}
+          act={pendingRuns.act}
+          onKeep={() => setPendingRuns(null)}
+          onConfirm={() => {
+            pendingRuns.confirm()
+            setPendingRuns(null)
           }}
         />
       )}

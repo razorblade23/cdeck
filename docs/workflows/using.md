@@ -130,6 +130,8 @@ A Pull request merged, a Combine, a merge without one and an Issue closed as not
 Taking `wontfix` off never asks, and what affects no waiting Run is done at once, for you and an Agent alike.
 On the page, **Remove** in the Task panel's **Blocked by** row and adding `wontfix` in its **Labels** row then open the Runs dialog, the same at every width: each Run as "Run 114 on T-690" over its Task's Card, "It then takes its turn in the Queue." for one it would start, and two buttons, the act with what it does, as **Remove and start Run 114 on T-690**, **Remove and start Runs 114 and 116** or **Finish as wontfix and Cancel Run 114 on T-690**, and **Keep the blocker**, which sends nothing and leaves the blocker and the Labels as they were.
 Confirming sends the request again with those Runs answered; if more came along meanwhile, the dialog opens again with the new list.
+A move to Done on the board or in the Focus view, by a drag, the Task panel's **Move** or a Swap's destination (in a move, a new Task, Start, Resume or New session), asks in the same dialog after the Child Tasks and Swap questions, with **Move to Done and start Run 114 on T-690**, or **Finish as wontfix and …** where it Cancels Runs; the last request carries every answer given.
+**Keep the blocker** there sends nothing more: a dragged Card is back where it was.
 
 **Other ways to begin.**
 A Label (Trigger) you add to a Blocked Task makes such a Run too, with no note on the Card, holding the text the Label approved (a Linked Task's Issue is read when the Run is made, not again when it starts).
