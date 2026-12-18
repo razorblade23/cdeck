@@ -799,6 +799,16 @@ class Runs:
             )
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
+        # A Failed Child Run is retried while its Parent is unfinished (at its Join, which it
+        # holds): once the Parent has ended, its commits would land on a branch no Join combines.
+        if run.state == "failed" and run.parent_run_id is not None:
+            parent = db.get(Run, run.parent_run_id)
+            if parent is not None and parent.state not in UNFINISHED_RUN_STATES:
+                raise RuleViolation(
+                    "run_not_retryable",
+                    f"Its Parent Run {parent.id} has ended, so this Child Run is not retried on "
+                    "its own. Retry the Parent Run to carry it on.",
+                )
         steps = list(
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
@@ -821,8 +831,11 @@ class Runs:
                 raise RuleViolation(
                     "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
                 )
-        # Not yet retried when Cancelled: a Parent Run that has begun Child Runs (they were
-        # cancelled with it, so its Join would drop them all), and a Child Run.
+        # Not yet retried when Cancelled: a Parent Run that has begun Child Runs and ended before
+        # its Join is done (they were cancelled with it, so its Join would drop them all), and a
+        # Child Run (its Parent's Join passes without it, and a stacked one would wait for good).
+        # One that ended after its Join is retried from its Step: its children's work is combined
+        # or counted, and nothing is done to them.
         if step is None or (
             run.state == "cancelled"
             and (
@@ -834,6 +847,10 @@ class Runs:
                     plan is None
                     and db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first()
                     is not None
+                    and not any(
+                        s.type == "join" and s.position < step.position and s.state == "succeeded"
+                        for s in steps
+                    )
                 )
                 or (plan is None and step.type == "join")
             )

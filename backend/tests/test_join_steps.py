@@ -166,6 +166,31 @@ def test_a_failed_child_holds_the_join_until_it_is_retried(
     assert output_of(at_gate, "wait") == {"outcome": "completed", "summaries": ["built"] * 3}
 
 
+def test_a_failed_child_is_not_retried_once_its_parent_was_cancelled(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, run = delegating(
+        client, tmp_path, workflows, claude, BROKEN, BUILT, BUILT, BUILT, after=JOIN
+    )
+    at_a_join(client, run)
+    first, *others = children_of(client, run)
+    settle(client, first["id"], "failed")
+    for other in others:
+        settle(client, other["id"], "completed")
+    keeps_waiting(client, run["id"])
+
+    assert client.post(f"/api/runs/{run['id']}/cancel").status_code == 200
+
+    task = client.get(f"/api/tasks/{first['task_id']}").json()
+    body = {"approved": approved_text(task["title"], task["body"])}
+    response = retry_run(client, first["id"], body)
+    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
+    assert f"Parent Run {run['id']}" in response.json()["message"]
+    assert "Retry the Parent Run" in response.json()["message"]
+    assert get_run(client, first["id"])["state"] == "failed"
+    wait_for_supervisor_to_end(client)
+
+
 def test_an_asking_child_keeps_the_join_waiting_until_it_is_answered(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
