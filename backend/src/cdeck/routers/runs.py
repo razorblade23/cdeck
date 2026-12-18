@@ -489,8 +489,8 @@ class RunRead(BaseModel):
     issue_edit_note: str | None
     # The Child Runs a Delegate step of this Run began, in the order of its list.
     children: list[RunLinkRead]
-    # Whether the Task has a later Run than this one, which a Cancelled Run can't then be
-    # retried from (a Retry is of the latest only).
+    # Whether the Task has a later Run than this one, which a Failed or Cancelled Run can't
+    # then be retried from (a Retry is of the latest only).
     superseded: bool
     # Whether the Run reached a step that may change files: the Run page then tells the user to
     # review the code like a stranger's pull request (ADR-0013).

@@ -505,18 +505,23 @@ def test_an_older_cancelled_run_is_not_retried_but_the_latest_one_is(
     assert get_run(client, newer["id"])["superseded"] is False
 
 
-def test_an_older_failed_run_is_still_retried(
+def test_an_older_failed_run_is_not_retried_but_the_latest_one_is(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     older = failed_run(client, tmp_path, workflows, claude)
     returns(claude, SETTLED)
     newer = finished(client, dispatched(client, older["task_id"], "triage")["id"])
     assert newer["state"] == "completed"
-    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+    before = get_run(client, older["id"])
 
     response = retry(client, older["id"])
 
-    assert response.status_code == 200, response.text
+    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
+    assert "later Run" in response.json()["message"]
+    assert get_run(client, older["id"])["state"] == "failed"
+    assert get_run(client, older["id"])["steps"] == before["steps"]
+    assert get_run(client, older["id"])["superseded"] is True
+    assert get_run(client, newer["id"])["superseded"] is False
 
 
 def _look_of(client: TestClient, run_id: int, key: str) -> _Look:

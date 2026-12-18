@@ -583,7 +583,7 @@ If any text or the set of returning children changed since the form was read, no
 A Parent cancelled before this existed has no child to bring back and isn't offered a Retry: it shows no Retry button, and its note says to Dispatch the Workflow again.
 A Failed Child Run can't be retried while its Parent Run is Cancelled; once the Parent is back At its Join, it can.
 A Cancelled Run that has begun Child Runs at any other Step, a Cancelled Child Run on its own and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried either: Dispatch the Workflow again.
-Once Cancelled, only the Task's latest Run can be retried: after a later Run, the older one shows no Retry (a Failed Child Run is retried as any Run).
+A Failed or Cancelled Run can be retried only while it is its Task's latest Run: after a later Run, the older one shows no Retry.
 What **Retry from** does depends on where the Run was:
 
 - **An Agent step that was Queued or Running** gets a new Attempt, with a new conversation.

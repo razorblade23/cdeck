@@ -849,9 +849,10 @@ function endedAfterJoin(steps: DockStep[], step: DockStep): boolean {
  * (for a Cancelled one, who cancelled it), the Step to Retry from, the one where it ended, and the
  * limits its last Attempt ran under, to raise. Null for any other Run, and for one with no Step
  * that ended with it (one Cancelled before it reached a Step, or Given up), for a Cancelled Run
- * that has begun Child Runs and ended before its Join, and for a Cancelled Child Run or one that its Task has a later Run than, which can't be retried. A Step that
- * has no Attempt (a Gate, a Condition, a Notify or an Issue step, or an Agent step that never began) has
- * no limits to raise, nor has one whose Answer began none.
+ * that has begun Child Runs and ended before its Join, for a Cancelled Child Run, and for a
+ * Failed or Cancelled Run whose Task has a later Run, none of which can be retried. A Step that
+ * has no Attempt (a Gate, a Condition, a Notify or an Issue step, or an Agent step that never
+ * began) has no limits to raise, nor has one whose Answer began none.
  */
 export function failureDock(run: {
   state: string
@@ -866,6 +867,8 @@ export function failureDock(run: {
   if (run.state !== 'failed' && run.state !== 'cancelled') return null
   // A Failed Child Run whose Parent has ended is not retried on its own, as the backend refuses it.
   if (failedWithEndedParent(run)) return null
+  // A Run with a later Run of its Task is not retried, as the backend refuses it.
+  if (run.superseded) return null
   const step = run.steps.find((s) => s.state === run.state)
   if (!step) return null
   // A Merge step Cancelled after its merge was made: the Task is finished at the next Sync.
@@ -883,8 +886,7 @@ export function failureDock(run: {
       run.parent !== null ||
       (run.children.length > 0 &&
         !(parentRetryOffered && step.type === 'join') &&
-        !endedAfterJoin(run.steps, step)) ||
-      run.superseded)
+        !endedAfterJoin(run.steps, step)))
   ) {
     return null
   }
