@@ -311,12 +311,18 @@ def _schema_problem(document: dict) -> _Problem | None:
     error = best_match(Draft202012Validator(schema()).iter_errors(document))
     if error is None:
         return None
-    message = error.message
+    message, path = error.message, tuple(error.absolute_path)
+    # A Step's own, not a case or a Grant of that name.
+    of_step = len(path) > 1 and isinstance(path[-2], int)
+    if error.instance is None and of_step and path[-1] == "resolve":
+        message = (
+            "it is empty, which says neither yes nor no. Write `resolve: {}` to let an Agent "
+            "resolve Conflicts, or take it out."
+        )
     if error.validator == "anyOf" and all(e.validator == "required" for e in error.context):
         names = ", ".join(repr(e.message.split("'")[1]) for e in error.context)
         message = f"One of {names} is required."
-    where = _where(error.absolute_path)
-    path = tuple(error.absolute_path)
+    where = _where(path)
     if error.validator == "required":  # about the field that isn't there
         path += tuple(
             name
@@ -363,8 +369,9 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
                 )
             seen.add(name)
     grants = document.get("grants", {})
-    for path, step in steps:
-        for index, name in enumerate(step.get("grants", [])):
+    agent_settings = list(_placed_agent_settings(steps))
+    for path, step, settings in agent_settings:
+        for index, name in enumerate(settings.get("grants", [])):
             if name not in grants:
                 return _Problem(
                     f"Step {step['id']!r} uses grants {name!r}, which the file doesn't define.",
@@ -400,8 +407,8 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
                 f"Step {step['id']!r}: `output.required` must be a list.",
                 (*path, "output", "required"),
             )
-    for path, step in steps:
-        if step["type"] == "agent" and (problem := _agent_problem(document, step, path)):
+    for path, step, settings in agent_settings:
+        if problem := _agent_problem(document, step["id"], settings, path):
             return problem
     for path, step in steps:
         if "backend" in step and step["backend"] not in context.backend_names:
@@ -445,11 +452,36 @@ _AGENT_NAMES = {CLAUDE_CODE: "Claude Code", CODEX: "Codex"}
 _REFUSED_LIMITS = {CLAUDE_CODE: ("tokens",), CODEX: ("usd", "turns")}
 
 
-def agent_of(document: dict, step: dict) -> str:
-    """The key of the Agent that runs an Agent step: its own `agent`, else the file's, else Claude
-    Code. Absent never means the user's default Agent (ADR-0030).
+def agent_settings(step: dict) -> dict | None:
+    """What says how a Step's Agent works (its `agent`, `model`, `grants` and `limits`): an Agent
+    step itself, and the `resolve` of a Combine step that has one (ADR-0038). None for a Step that
+    no Agent works on.
     """
-    return step.get("agent") or document.get("agent") or CLAUDE_CODE
+    if step["type"] == "agent":
+        return step
+    return step.get("resolve") if step["type"] == "combine" else None
+
+
+def agent_of(document: dict, settings: dict) -> str:
+    """The key of the Agent that some `agent_settings` are for: their own `agent`, else the file's,
+    else Claude Code. Absent never means the user's default Agent (ADR-0030).
+    """
+    return settings.get("agent") or document.get("agent") or CLAUDE_CODE
+
+
+def agents_used(document: dict) -> list[str]:
+    """The keys of the Agents a valid Workflow may put to work, in order of first use."""
+    found = (agent_settings(step) for step in walk(document["steps"]))
+    return list(dict.fromkeys(agent_of(document, s) for s in found if s is not None))
+
+
+def _placed_agent_settings(
+    steps: list[tuple[_Path, dict]],
+) -> Iterator[tuple[_Path, dict, dict]]:
+    """The `agent_settings` of the Steps that have them, each with its own place and its Step."""
+    for path, step in steps:
+        if (settings := agent_settings(step)) is not None:
+            yield (path if settings is step else (*path, "resolve")), step, settings
 
 
 def refused_limit(agent: str, limits: dict[str, Any]) -> str | None:
@@ -460,28 +492,28 @@ def refused_limit(agent: str, limits: dict[str, Any]) -> str | None:
     return None
 
 
-def _agent_problem(document: dict, step: dict, path: _Path) -> _Problem | None:
-    """What an Agent step asks of its Agent that it doesn't have."""
-    agent = agent_of(document, step)
+def _agent_problem(document: dict, step_id: str, settings: dict, path: _Path) -> _Problem | None:
+    """What a Step's `agent_settings`, at this place, ask of its Agent that it doesn't have."""
+    agent = agent_of(document, settings)
     name = _AGENT_NAMES[agent]
     for limit in _REFUSED_LIMITS[agent]:
-        if limit in step.get("limits", {}):
+        if limit in settings.get("limits", {}):
             return _Problem(
-                f"Step {step['id']!r}: {name} takes no `{limit}` limit.",
+                f"Step {step_id!r}: {name} takes no `{limit}` limit.",
                 (*path, "limits", limit),
             )
     if agent == CODEX:
         grants = document.get("grants", {})
-        for index, grant in enumerate(step.get("grants", [])):
+        for index, grant in enumerate(settings.get("grants", [])):
             if grants.get(grant, {}).get("unix_sockets"):
                 return _Problem(
-                    f"Step {step['id']!r}: Grant {grant!r} gives `unix_sockets`, which a Codex "
+                    f"Step {step_id!r}: Grant {grant!r} gives `unix_sockets`, which a Codex "
                     "step can't be granted: its sandbox blocks every socket.",
                     (*path, "grants", index),
                 )
             if grants.get(grant, {}).get("command_minutes") is not None:
                 return _Problem(
-                    f"Step {step['id']!r}: Grant {grant!r} gives `command_minutes`, which Codex "
+                    f"Step {step_id!r}: Grant {grant!r} gives `command_minutes`, which Codex "
                     "has no counterpart of: limit the step with `limits: {minutes: ...}` instead.",
                     (*path, "grants", index),
                 )

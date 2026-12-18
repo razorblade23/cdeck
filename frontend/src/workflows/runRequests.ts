@@ -77,13 +77,20 @@ export const resumeAttempt = (runId: number, attemptId: number) =>
 export const getRunChildren = (taskId: number) =>
   apiGet<RunChildrenPlan>(`/tasks/${taskId}/run-children`)
 
+export type RunChildrenStart = {
+  workflowId: string
+  digest: string
+  /** Whether to merge when all children are done. */
+  merge: boolean
+  /** Whether an Agent may resolve the Conflicts of combining, which a Gate then follows. */
+  resolveConflicts: boolean
+}
+
 /** Begin Run children with the Workflow chosen, approving the plan the digest stands for. */
-export const beginRunChildren = (
-  taskId: number,
-  vars: { workflowId: string; digest: string; merge: boolean },
-) =>
+export const beginRunChildren = (taskId: number, vars: RunChildrenStart) =>
   apiPost<Run>(`/tasks/${taskId}/run-children`, {
     workflow_id: vars.workflowId,
     digest: vars.digest,
     merge: vars.merge,
+    resolve_conflicts: vars.resolveConflicts,
   })

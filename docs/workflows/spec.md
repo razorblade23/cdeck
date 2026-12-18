@@ -129,6 +129,7 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
   Later Steps and Conditions read `{{ <join>.outcome }}` and `{{ <join>.summaries }}`.
 - **combine:** `join`, required: the id of a Join step that comes before it on every path.
   cdeck, with no Agent, merges the Completed Child Runs' branches onto the Parent Task's branch (see [Combining](#combining-adr-0029)).
+  It may say with `resolve` that an Agent may [resolve the Conflicts](#letting-an-agent-resolve-conflicts-adr-0038) it meets.
   Later Steps read `{{ <combine>.combined }}`, `{{ <combine>.branch }}` and `{{ <combine>.tip }}`.
 - **merge:** no field beyond `id`.
   cdeck, with no Agent, merges the Task's branch through its Pull request if the Project allows it (see [Merging](#merging-adr-0042)).
@@ -322,6 +323,38 @@ A Combine step gathers the work of a Breakdown onto the Parent Task's own branch
   Later Steps can use `{{ <id>.combined }}`, `{{ <id>.left_out }}`, `{{ <id>.branch }}` and `{{ <id>.tip }}`; a list renders one item to a line, as the Join's `summaries` do.
 - The Run page shows the step with its branch, the Child Tasks it combined and those it left out.
   The Card names the step only while it runs.
+
+#### Letting an Agent resolve Conflicts (ADR-0038)
+
+A Combine step may say beforehand that an Agent may resolve the Conflicts its merges meet.
+A Gate then always follows, and nothing in the file can leave it out.
+
+> Only the opt-in is built: the file is read and checked as below, but a Run with it still fails with `combine_conflict` on a Conflict, as one without it does.
+
+```yaml
+- id: combine
+  type: combine
+  join: wait
+  resolve:               # or `resolve: {}`, with no settings
+    grants: [node]
+    limits: { minutes: 20, usd: 3 }
+    agent: claude-code
+    model: opus
+```
+
+- All four settings are optional and follow the rules they have on an Agent step: each Grant is one the file defines, the limits are ones that Agent takes, and Codex refuses a Grant with `unix_sockets` or `command_minutes`.
+  An error names the setting it is about.
+- `agent` falls back to the file's `agent:`, then to Claude Code.
+  With no `grants` the Agent has none.
+  Limits are for each Attempt, by default those of an Agent step: 30 minutes and 5 USD for Claude Code, 30 minutes and 2,000,000 tokens for Codex.
+- The model is the one chosen at Dispatch for that Agent, else the block's `model`, else the Agent's Default model.
+  The Dispatch sheet therefore counts the block's Agent among those the Workflow uses.
+- Nothing else is allowed in it, above all no `prompt` and nothing about the Gate.
+- Opting in with no settings is written `resolve: {}`.
+  A bare `resolve:` makes the file invalid, so that it never silently counts as on or off.
+- A save that adds a Grant to it [asks for confirmation](using.md#confirming-a-save-that-widens), as for an Agent step.
+- The Workflow's number of Gates does not count the one that may follow, as it may never come.
+- Run children has [a checkbox](run-children.md#letting-an-agent-resolve-conflicts) for the same.
 
 ### Merging (ADR-0042)
 

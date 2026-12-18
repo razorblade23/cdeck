@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import {
   acceptRun,
   answerRun,
+  beginRunChildren,
   dispatchRun,
   getIssueChange,
   getOldBranch,
@@ -114,6 +115,16 @@ test('a Run on the Track posts to /api/tasks/<id>/track-run with the chosen mode
 test('a Run on the Track with Default sends no model', async () => {
   const body = await postedBody(() => runOnTrack(5, { approved: null, model: null }))
   assert.deepEqual(body, { approved: null })
+})
+
+test('Run children sends whether an Agent may resolve conflicts, with the plan approved', async () => {
+  const start = { workflowId: 'w', digest: 'd', merge: false }
+  const calls = await requested(() => beginRunChildren(5, { ...start, resolveConflicts: false }))
+  assert.deepEqual(calls, [{ method: 'POST', url: '/api/tasks/5/run-children' }])
+  for (const resolveConflicts of [false, true]) {
+    const body = await postedBody(() => beginRunChildren(5, { ...start, resolveConflicts }))
+    assert.deepEqual(body, { workflow_id: 'w', digest: 'd', merge: false, resolve_conflicts: resolveConflicts })
+  }
 })
 
 function sourceFiles(dir: string): string[] {

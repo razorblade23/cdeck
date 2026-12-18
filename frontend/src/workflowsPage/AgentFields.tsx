@@ -5,11 +5,11 @@ import { useId } from 'react'
 import {
   addOutputField,
   addTrack,
+  type AgentLimit,
   type AgentStep,
   chooseGrant,
   chooseValue,
   type FieldType,
-  type Limit,
   LIMITS,
   nameOutputField,
   type OutputField,
@@ -46,10 +46,11 @@ const TYPE_NAMES: Record<FieldType, string> = {
   object: 'Object',
 }
 
-const LIMIT_NAMES: Record<Limit, string> = {
+const LIMIT_NAMES: Record<AgentLimit, string> = {
   minutes: 'Minutes',
   usd: 'Cost in USD',
   turns: 'Turns',
+  tokens: 'Tokens',
 }
 
 export type Part = { source: Source; path: Path; agent: AgentStep }
@@ -78,25 +79,11 @@ export function AgentFields({ source, step }: Props<'agent'>) {
       <ChangesFiles {...part} />
       <Grants {...part} />
       <Output {...part} />
-      <fieldset className="side-panel-list">
-        <legend>Limits</legend>
-        {LIMITS.map((limit) => (
-          <NumberField
-            key={limit}
-            source={source}
-            path={[...path, 'limits', limit]}
-            label={LIMIT_NAMES[limit]}
-            value={agent.limits[limit]}
-            inputMode={limit === 'turns' ? 'numeric' : 'decimal'}
-            edit={(typed) => {
-              const value = typedNumber(typed)
-              return value === undefined ? null : setLimit(source.text, path, limit, value)
-            }}
-            refusal="Not a number, so the file is not changed."
-          />
-        ))}
-        <ErrorAt source={source} path={[...path, 'limits']} />
-      </fieldset>
+      <Limits
+        source={source}
+        path={path}
+        limits={LIMITS.map((limit) => ({ limit, value: agent.limits[limit] }))}
+      />
       <TextField
         source={source}
         path={[...path, 'model']}
@@ -132,7 +119,48 @@ function ChangesFiles({ source, path, agent }: Part) {
   )
 }
 
-function Grants({ source, path, agent }: Part) {
+type LimitsProps = {
+  source: Source
+  path: Path
+  limits: { limit: AgentLimit; value: string | null }[]
+  /** What is said of them all. */
+  note?: string
+}
+
+/** The `limits` of what is at `path`, an Agent step or a Combine step's `resolve`. */
+export function Limits({ source, path, limits, note }: LimitsProps) {
+  return (
+    <fieldset className="side-panel-list">
+      <legend>Limits</legend>
+      {note && <small className="muted">{note}</small>}
+      {limits.map(({ limit, value }) => (
+        <NumberField
+          key={limit}
+          source={source}
+          path={[...path, 'limits', limit]}
+          label={LIMIT_NAMES[limit]}
+          value={value}
+          inputMode={limit === 'turns' || limit === 'tokens' ? 'numeric' : 'decimal'}
+          edit={(typed) => {
+            const number = typedNumber(typed)
+            return number === undefined ? null : setLimit(source.text, path, limit, number)
+          }}
+          refusal="Not a number, so the file is not changed."
+        />
+      ))}
+      <ErrorAt source={source} path={[...path, 'limits']} />
+    </fieldset>
+  )
+}
+
+type GrantsProps = {
+  source: Source
+  path: Path
+  agent: Pick<AgentStep, 'grants' | 'definedGrants'>
+}
+
+/** The `grants` of what is at `path`, an Agent step or a Combine step's `resolve`. */
+export function Grants({ source, path, agent }: GrantsProps) {
   return (
     <ChoicesField
       source={source}

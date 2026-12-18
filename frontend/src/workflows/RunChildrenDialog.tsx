@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useDialogProps } from '../dialogProps'
 import { openRun, useBackToClose } from '../navigation'
 import { taskNumber } from '../tasks/taskNumber'
@@ -38,6 +38,8 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
   const [picked, setPicked] = useState<string | null>(null)
   // Never remembered: the host remounts the dialog for each opening, so it starts unticked.
   const [mergeTicked, setMergeTicked] = useState(false)
+  const [resolveConflicts, setResolveConflicts] = useState(false)
+  const resolveNote = useId()
   const found = plan.data
   const workflow = found ? chosenWorkflow(found, picked) : null
   const changed = planChanged(begin.error)
@@ -46,7 +48,7 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
   function submit() {
     if (!found || workflow === null) return
     begin.mutate(
-      { workflowId: workflow, digest: found.digest, merge: merge.checked },
+      { workflowId: workflow, digest: found.digest, merge: merge.checked, resolveConflicts },
       {
         onSuccess: (run) => {
           closeRunChildren()
@@ -158,6 +160,23 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
                 )}
               </div>
             )}
+            <div className="run-stack">
+              <label className="side-panel-check">
+                <input
+                  type="checkbox"
+                  checked={resolveConflicts}
+                  disabled={begin.isPending}
+                  aria-describedby={resolveNote}
+                  onChange={(e) => setResolveConflicts(e.target.checked)}
+                />
+                Let an Agent resolve conflicts
+              </label>
+              <small id={resolveNote} className="muted">
+                If combining the children’s branches meets a Conflict, an Agent edits the files, and
+                a Gate then follows where you keep or refuse what it made. The Agent has no network
+                and may be unable to run tests. Left unticked, a Conflict fails the Run.
+              </small>
+            </div>
           </>
         )}
         {begin.error && !changed && <p role="alert">{begin.error.message}</p>}

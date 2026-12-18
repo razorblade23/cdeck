@@ -76,6 +76,9 @@ class RunChildrenBegin(BaseModel):
     workflow_id: str
     digest: str
     merge: bool = False  # Merge when all children are done
+    # Whether an Agent may resolve the Conflicts of the Combine step, after which a Gate follows
+    # (ADR-0038). It is no part of the digest, and the Project doesn't remember it.
+    resolve_conflicts: bool = False
 
 
 @router.get("/tasks/{task_id}/run-children", response_model=RunChildrenPlanRead)
@@ -149,6 +152,15 @@ def begin_run_children(
     refused with `plan_changed` if they are not what the digest was made from.
     """
     run_id = run_children.begin(
-        runs, session, github, host, read_paths, task_id, body.workflow_id, body.digest, body.merge
+        runs,
+        session,
+        github,
+        host,
+        read_paths,
+        task_id,
+        body.workflow_id,
+        body.digest,
+        body.merge,
+        body.resolve_conflicts,
     )
     return read_run(session, _get_run(session, run_id), runs)

@@ -609,7 +609,7 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 | Gate | its message and answers |
 | Issue step | the comment |
 | Task step | the labels to add, the labels to remove and the Note |
-| Combine step | its **Join**, chosen among the Join steps that come before it on every path |
+| Combine step | its **Join**, chosen among the Join steps that come before it on every path, and whether an Agent may [resolve its Conflicts](#a-combine-steps-conflicts) |
 | Delegate and Join steps | nothing: the tree shows them, and the YAML view edits them |
 
 - A Model step's **Backend** picker lists Claude, which leaves out `backend:`, and the Backends set in [Settings](../setup.md).
@@ -680,6 +680,18 @@ Agent steps and Model steps have a **Track** section for their [`track:`](spec.m
 - Renaming an output field renames it in `track:` too.
   Removing one leaves `track:` as it is, and the check then reports at the section.
 
+#### A Combine step's Conflicts
+
+**Let an Agent resolve Conflicts** in a Combine step's panel writes [`resolve: {}`](spec.md#letting-an-agent-resolve-conflicts-adr-0038).
+Turning it off removes the key with all its settings.
+While it is on, the panel has the four settings, and the Step's card in the tree says that an Agent may resolve Conflicts and that a Gate then follows.
+
+- **Grants**, **Limits** and **Model** work as [an Agent step's](#an-agent-steps-fields) do.
+  The limits shown are those the Agent takes (minutes, cost in USD and turns for Claude Code, minutes and tokens for Codex), and any other the file gives, to be taken out.
+- **Agent** is the file's unless you pick one.
+- Taking out the last setting leaves `resolve: {}`, so it stays on.
+- An empty `resolve:` shows as off, with its error, until you turn the switch on or take the key out in the YAML view.
+
 #### A Condition's value and cases
 
 - **Reads** offers the values a Condition here may read: each required choice (`enum`) in the output of an Agent step, and the `answer` of a Gate, of the Steps certain to have run.
@@ -731,7 +743,7 @@ What you change there is written to the text as [a Step's fields](#editing-a-ste
   While what is in the box can't be the name, the file keeps the name the Grant had, and the box says so.
   A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
 - Renaming or removing a Grant leaves the Steps that name it as they are.
-  The check then says the file is invalid until you change them: an Agent step's Grants are [ticked in the tree](#an-agent-steps-fields).
+  The check then says the file is invalid until you change them: the Grants of an Agent step, and of a Combine step's `resolve:`, are [ticked in the tree](#an-agent-steps-fields).
 - A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view.
   The same goes for what an anchor or alias has a part in.
 
@@ -770,7 +782,7 @@ cdeck compares the file on disk with what you save, and asks you to confirm a sa
 - adds a [Grant](spec.md#grants-and-values), or gives one another domain or read path, web tools, Unix sockets or a longer command timeout (giving a command timeout where there was none counts);
 - takes from a Grant a command timeout of less than 10 minutes.
   Without one, Claude Code gives a command 2 minutes unless the Agent asks for longer, and lets it ask for up to 10;
-- makes an Agent step name a Grant it did not before, a Step with a new id included;
+- makes an Agent step, or a Combine step's `resolve:`, name a Grant it did not before, a Step with a new id included;
 - adds a Trigger, switched on or off, switches one on or gives it another label.
   A change of case only is not another label.
 

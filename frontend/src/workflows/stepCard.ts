@@ -63,7 +63,12 @@ function essentials(step: TreeStep): StepCardView['facts'] {
     case 'join':
       return [fact('Waits for', step.delegate || 'Not set')]
     case 'combine':
-      return [fact('Joins', step.join || 'Not set')]
+      return [
+        fact('Joins', step.join || 'Not set'),
+        ...(step.resolve
+          ? [fact('Conflicts', 'An Agent may resolve them, and a Gate then follows')]
+          : []),
+      ]
     case 'merge':
       return []
   }

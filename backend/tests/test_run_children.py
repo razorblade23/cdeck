@@ -58,8 +58,17 @@ def plan_of(client: TestClient, task_id: int) -> dict:
     return response.json()
 
 
-def begin(client: TestClient, task_id: int, plan: dict, workflow_id: str = "child", **kwargs):
-    body = {"workflow_id": workflow_id, "digest": plan["digest"]}
+def begin(
+    client: TestClient,
+    task_id: int,
+    plan: dict,
+    workflow_id: str = "child",
+    resolve: bool | None = None,
+    **kwargs,
+):
+    body: dict = {"workflow_id": workflow_id, "digest": plan["digest"]}
+    if resolve is not None:
+        body["resolve_conflicts"] = resolve
     return client.post(f"/api/tasks/{task_id}/run-children", json=body, **kwargs)
 
 
@@ -542,6 +551,49 @@ def get_run_row(client: TestClient, run_id: int) -> Run:
         assert found is not None
         db.expunge(found)
         return found
+
+
+def combine_of(client: TestClient, run_id: int) -> dict:
+    return next(s for s in get_run_row(client, run_id).workflow["steps"] if s["id"] == "combine")
+
+
+@pytest.mark.parametrize("resolve", [None, False, True])
+def test_the_run_lets_an_agent_resolve_conflicts_only_if_you_said_so(
+    client: TestClient, project: dict, claude: Path, resolve: bool | None
+) -> None:
+    parent, _ = family(client, project, None)
+    stand_in_claude.script(claude, sequence=[BUILT])
+    plan = plan_of(client, parent["id"])
+
+    started = begin(client, parent["id"], plan, resolve=resolve)
+
+    assert started.status_code == 201, started.text
+    run = started.json()
+    expected = {"id": "combine", "type": "combine", "join": "join"}
+    assert combine_of(client, run["id"]) == expected | ({"resolve": {}} if resolve else {})
+    assert run["gate_count"] == 0  # the Gate that may follow is not one of the Workflow's
+    assert plan_of(client, parent["id"])["digest"] == plan["digest"]
+    done = ended(client, run["id"])
+    assert done["state"] == "completed", done
+    assert "resolve" not in str(client.get(f"/api/projects/{project['id']}").json())
+
+
+def test_a_retry_keeps_that_an_agent_may_resolve_conflicts(
+    client: TestClient, project: dict, git: FakeGit, tmp_path: Path, claude: Path
+) -> None:
+    parent, kids = family(client, project, None, None)
+    stand_in_claude.script(claude, sequence=[BUILT, BUILT])
+    conflict_on_combining(client, git, tmp_path, kids)
+    run = begin(client, parent["id"], plan_of(client, parent["id"]), resolve=True).json()
+    failed = ended(client, run["id"])
+    # Carrying the opt-in out is not built yet, so the step fails as it does without it.
+    assert step_of(failed, "combine")["failure_reason"] == "combine_conflict"
+    git.conflicts.clear()
+
+    assert retry_run(client, run["id"]).status_code == 200
+
+    assert ended(client, run["id"])["state"] == "completed"
+    assert combine_of(client, run["id"])["resolve"] == {}
 
 
 def test_a_child_that_had_a_worktree_before_still_starts_from_its_blockers_work(

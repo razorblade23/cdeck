@@ -90,12 +90,19 @@ def _minutes(minutes: float) -> str:
 
 
 def _step_grants(steps: Any) -> dict[str, list[str]]:
-    """The Grants each Agent step names, by the id of the Step, branches included."""
+    """The Grants each Agent step names, and each Combine step's `resolve`, by the Step in words,
+    branches included.
+    """
     found: dict[str, list[str]] = {}
     for step in _steps(steps):
         if step.get("type") == "agent":
-            names = found.setdefault(str(step.get("id")), [])
-            names += [name for name in _strings(step, "grants") if name not in names]
+            kind, settings = "Agent", step
+        elif step.get("type") == "combine":
+            kind, settings = "Combine", _mapping(step, "resolve")
+        else:
+            continue
+        names = found.setdefault(f"{kind} step {str(step.get('id'))!r}", [])
+        names += [name for name in _strings(settings, "grants") if name not in names]
     return found
 
 
@@ -111,10 +118,10 @@ def _steps(steps: Any) -> Iterator[Mapping]:
 
 
 def _step_changes(before: dict[str, list[str]], after: dict[str, list[str]]) -> Iterator[str]:
-    for step_id, names in after.items():
+    for step, names in after.items():
         for name in names:
-            if name not in before.get(step_id, []):
-                yield f"Agent step {step_id!r} now names the Grant {name!r}."
+            if name not in before.get(step, []):
+                yield f"{step} now names the Grant {name!r}."
 
 
 def _trigger_changes(before: Any, after: Any) -> Iterator[str]:

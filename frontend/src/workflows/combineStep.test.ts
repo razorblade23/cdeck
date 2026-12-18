@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { joinChoices, setJoin } from './combineStep.ts'
+import { chooseGrant, setLimit } from './agentStep.ts'
+import {
+  joinChoices,
+  readResolve,
+  resolvePath,
+  setJoin,
+  setResolve,
+  setResolveAgent,
+} from './combineStep.ts'
+import { setText } from './fieldEdits.ts'
 import { addStep } from './stepOps.ts'
 import { readStepTree } from './stepTree.ts'
-import { editYaml } from './yamlEdit.ts'
+import { type Edit, editYaml } from './yamlEdit.ts'
 
 const tree = (text: string) => readStepTree(text).tree!
 
@@ -49,4 +58,114 @@ test('a Combine step is added with an empty join', () => {
   const text = 'steps:\n  - { id: j, type: join, delegate: d }\n'
   const added = addStep(text, ['steps'], 1, 'combine')
   assert.equal(added.text, `${text}  - id: combine-1\n    type: combine\n    join: ""\n`)
+})
+
+const COMBINE = ['steps', 1]
+const RESOLVE = resolvePath(COMBINE)
+
+const edited = (text: string, ...edits: Edit[]): string => {
+  const result = editYaml(text, ...edits)
+  assert.equal(result.reason, null)
+  return result.text!
+}
+
+/** A file whose Combine step ends in this, between comments and a Step that must stay as written. */
+const combining = (resolve: string) => `# Mine.
+grants:
+  net: { domains: [a.example] }   # the registry
+  docs: {}
+steps:
+  - { id: j, type: join, delegate: d }
+  # Gathers the work.
+  - id: c
+    type: combine
+    join: j   # waits
+${resolve}  - { id: n, type: notify, message: 'Done' }
+`
+
+test('resolve: is turned on as {} and off again, keeping the rest of the file', () => {
+  const on = edited(combining(''), setResolve(COMBINE, true))
+  assert.equal(on, combining('    resolve: {}\n'))
+  assert.equal(edited(on, setResolve(COMBINE, false)), combining(''))
+  const set = combining('    resolve:\n      model: opus\n      grants: [net]\n')
+  assert.equal(edited(set, setResolve(COMBINE, false)), combining(''))
+})
+
+test('an empty resolve: is neither on nor off, and turning it on writes {}', () => {
+  const bare = combining('    resolve:\n')
+  assert.equal(readResolve(bare, COMBINE), null)
+  assert.equal(edited(bare, setResolve(COMBINE, true)), combining('    resolve: {}\n'))
+})
+
+test('each setting of resolve: is written, and {} is left once none is set', () => {
+  const none = combining('    resolve: {}\n')
+  const settings: [Edit[], string, (text: string) => Edit[]][] = [
+    [
+      chooseGrant(none, RESOLVE, 'net', true),
+      '{ grants: [net] }',
+      (text) => chooseGrant(text, RESOLVE, 'net', false),
+    ],
+    [
+      [setLimit(none, RESOLVE, 'minutes', 10)],
+      '{ limits: { minutes: 10 } }',
+      (text) => [setLimit(text, RESOLVE, 'minutes', null)],
+    ],
+    [
+      [setResolveAgent(COMBINE, 'codex')],
+      '{ agent: codex }',
+      () => [setResolveAgent(COMBINE, '')],
+    ],
+    [
+      [setText([...RESOLVE, 'model'], 'opus', true)],
+      '{ model: opus }',
+      () => [setText([...RESOLVE, 'model'], '', true)],
+    ],
+  ]
+  for (const [edits, written, undo] of settings) {
+    const text = edited(none, ...edits)
+    assert.equal(text, combining(`    resolve: ${written}\n`))
+    assert.equal(edited(text, ...undo(text)), none)
+  }
+  // As a block too.
+  const block = combining('    resolve:\n      limits:\n        usd: 2\n')
+  assert.equal(edited(block, setLimit(block, RESOLVE, 'usd', null)), none)
+})
+
+test('the settings of resolve: are read, with the limits its Agent takes', () => {
+  const limitsOf = (text: string) => readResolve(text, COMBINE)!.limits.map(({ limit }) => limit)
+  assert.equal(readResolve(combining(''), COMBINE), null)
+  assert.deepEqual(readResolve(combining('    resolve: {}\n'), COMBINE), {
+    grants: [],
+    definedGrants: ['net', 'docs'],
+    limits: [
+      { limit: 'minutes', value: null },
+      { limit: 'usd', value: null },
+      { limit: 'turns', value: null },
+    ],
+    defaultLimits: '30 minutes and 5 USD',
+    agent: null,
+    fileAgent: 'Claude Code',
+    model: null,
+  })
+  const codex = combining(
+    '    resolve: { agent: codex, grants: [net], limits: { tokens: 5 }, model: gpt }\n',
+  )
+  const found = readResolve(codex, COMBINE)!
+  assert.deepEqual([found.agent, found.grants, found.model], ['codex', ['net'], 'gpt'])
+  assert.deepEqual(found.limits, [
+    { limit: 'minutes', value: null },
+    { limit: 'tokens', value: '5' },
+  ])
+  // With none of its own the Agent is the file's.
+  assert.deepEqual(limitsOf(`agent: codex\n${combining('    resolve: {}\n')}`), [
+    'minutes',
+    'tokens',
+  ])
+  // A limit the Agent doesn't take is shown where the file gives it, to be taken out.
+  assert.deepEqual(limitsOf(combining('    resolve: { limits: { tokens: 5 } }\n')), [
+    'minutes',
+    'usd',
+    'turns',
+    'tokens',
+  ])
 })

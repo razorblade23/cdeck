@@ -3389,6 +3389,11 @@ export interface components {
              * @default false
              */
             merge: boolean;
+            /**
+             * Resolve Conflicts
+             * @default false
+             */
+            resolve_conflicts: boolean;
         };
         /**
          * RunChildrenPlanRead

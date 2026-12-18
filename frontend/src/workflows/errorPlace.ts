@@ -4,7 +4,7 @@
  */
 import type { components } from '../api/schema'
 // The `.ts` extension lets node's test runner load this file.
-import { LIMITS } from './agentStep.ts'
+import { AGENT_LIMITS, LIMITS } from './agentStep.ts'
 import type { Branch, Path, StepKind, StepList, TreeStep } from './stepTree'
 
 export type ErrorLocation = components['schemas']['ErrorLocationRead']
@@ -79,7 +79,7 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
   // Shown, not edited: the error is on the card.
   delegate: [],
   join: [],
-  combine: ['join'],
+  combine: ['join', 'resolve'],
   merge: [],
 }
 
@@ -101,6 +101,9 @@ function slotLength([key, second, third]: (string | number)[]): number {
       return LIMITS.some((limit) => limit === second) ? 2 : 1
     case 'fails_on':
       return second === undefined ? 1 : 2
+    case 'resolve':
+      if (second === 'limits') return AGENT_LIMITS.some((limit) => limit === third) ? 3 : 2
+      return second === 'grants' || second === 'agent' || second === 'model' ? 2 : 1
     case 'output':
       return second === 'properties' && third !== undefined ? 3 : 1
     case 'ask':

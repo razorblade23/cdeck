@@ -27,6 +27,11 @@ export const LIMITS = ['minutes', 'usd', 'turns'] as const
 
 export type Limit = (typeof LIMITS)[number]
 
+/** Every limit an Agent may take: Codex counts `tokens` in place of `usd` and `turns`. */
+export type AgentLimit = Limit | 'tokens'
+
+export const AGENT_LIMITS: AgentLimit[] = [...LIMITS, 'tokens']
+
 export type AgentStep = {
   skill: string | null
   prompt: string | null
@@ -163,7 +168,12 @@ export function typedNumber(typed: string): number | null | undefined {
   return String(number).includes('e') ? undefined : number
 }
 
-export function setLimit(text: string, path: Path, limit: Limit, value: number | null): Edit {
+export function setLimit(
+  text: string,
+  path: Path,
+  limit: AgentLimit,
+  value: number | null,
+): Edit {
   if (value !== null) return { op: 'set', path: [...path, 'limits', limit], value }
   const { step } = read(text, path)
   return limit in mapping(step.limits)
