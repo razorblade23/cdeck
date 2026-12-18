@@ -107,10 +107,12 @@ def test_only_a_combine_step_takes_resolve(client: TestClient, workflows: Path, 
 
 
 def test_the_workflow_schema_knows_resolve(client: TestClient) -> None:
-    combine = client.get("/api/workflow-schema").json()["$defs"]["combine"]
+    defs = client.get("/api/workflow-schema").json()["$defs"]
+    combine = defs["combine"]
 
     assert combine["required"] == ["join"]
-    resolve = combine["properties"]["resolve"]
+    assert combine["properties"]["resolve"]["$ref"] == "#/$defs/resolve"  # shared with Delegate
+    resolve = defs["resolve"]
     assert set(resolve["properties"]) == {"grants", "limits", "agent", "model"}
     assert resolve["additionalProperties"] is False
 

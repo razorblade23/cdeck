@@ -169,3 +169,25 @@ test('the settings of resolve: are read, with the limits its Agent takes', () =>
     'tokens',
   ])
 })
+
+const DELEGATE = ['steps', 0]
+
+/** A file whose Delegate step ends in this. */
+const delegating = (resolve: string) => `steps:
+  - id: d
+    type: delegate
+    tasks: t
+    workflow: w
+    approved_by: g
+${resolve}  - { id: j, type: join, delegate: d }
+`
+
+test('a Delegate step writes resolve: as a Combine step does, and reads it back', () => {
+  const on = edited(delegating(''), setResolve(DELEGATE, true))
+  assert.equal(on, delegating('    resolve: {}\n'))
+  const set = edited(on, setResolveAgent(DELEGATE, 'codex'))
+  assert.equal(set, delegating('    resolve: { agent: codex }\n'))
+  assert.equal(readResolve(set, DELEGATE)?.agent, 'codex')
+  assert.equal(edited(set, setResolve(DELEGATE, false)), delegating(''))
+  assert.equal(readResolve(delegating(''), DELEGATE), null)
+})

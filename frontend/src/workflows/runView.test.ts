@@ -28,6 +28,7 @@ import {
   cardRunLinks,
   combineView,
   mergeLine,
+  stepLabel,
   mergeView,
   resolvedLines,
   checksWaitLine,
@@ -1210,6 +1211,12 @@ test('a Combine step lists the Conflicts an Agent resolved, with the files', () 
   assert.deepEqual(resolvedLines({ type: 'combine', output: { branch: 'b' } }), [])
   assert.deepEqual(resolvedLines({ type: 'combine', output: null }), [])
   assert.deepEqual(resolvedLines({ type: 'agent', output: { resolved } }), [])
+})
+
+test('the step cdeck adds for a Child Run’s blockers is labelled for what it does', () => {
+  assert.equal(stepLabel({ key: 'cdeck:blockers', type: 'blockers' }), 'Merging blockers')
+  assert.equal(stepLabel({ key: 'cdeck:blockers:2', type: 'blockers' }), 'Merging blockers')
+  assert.equal(stepLabel({ key: 'build', type: 'agent' }), 'agent')
 })
 
 test('an Attempt of a Combine step says which merge it is for', () => {

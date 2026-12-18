@@ -281,6 +281,16 @@
       "required": ["message"],
       "properties": { "id": true, "type": true, "message": { "type": "string", "minLength": 1 } }
     },
+    "resolve": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "grants": { "$ref": "#/$defs/agent/properties/grants" },
+        "limits": { "$ref": "#/$defs/agent/properties/limits", "description": "For each Attempt, with an Agent step's defaults." },
+        "agent": { "$ref": "#/$defs/agent/properties/agent" },
+        "model": { "$ref": "#/$defs/agent/properties/model" }
+      }
+    },
     "delegate": {
       "type": "object",
       "additionalProperties": false,
@@ -300,6 +310,10 @@
         "approved_by": {
           "$ref": "#/$defs/name",
           "description": "The id of the Gate whose Answer approves the Child Runs. It must lie on every path between the Agent step that makes the list and the creating step."
+        },
+        "resolve": {
+          "$ref": "#/$defs/resolve",
+          "description": "Lets an Agent resolve the Conflicts met when a Child Run merges its blockers, without asking: no Gate follows. Each Child Run keeps a copy of it from when it began. With no settings it is written `{}`. Left out, a Conflict fails the Child Run's step."
         }
       }
     },
@@ -328,14 +342,7 @@
           "description": "The id of a Join step that comes before it on every path. cdeck, with no Agent, then merges the branches of the Completed Child Runs onto the Parent Task's branch."
         },
         "resolve": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "grants": { "$ref": "#/$defs/agent/properties/grants" },
-            "limits": { "$ref": "#/$defs/agent/properties/limits", "description": "For each Attempt, with an Agent step's defaults." },
-            "agent": { "$ref": "#/$defs/agent/properties/agent" },
-            "model": { "$ref": "#/$defs/agent/properties/model" }
-          },
+          "$ref": "#/$defs/resolve",
           "description": "Lets an Agent resolve the Conflicts the merges meet (ADR-0038). A Gate then always follows, which nothing here can leave out. With no settings it is written `{}`. Left out, a Conflict fails the step."
         }
       }

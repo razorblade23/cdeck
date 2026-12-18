@@ -59,6 +59,9 @@ function essentials(step: TreeStep): StepCardView['facts'] {
         fact('Child Tasks from', step.tasks || 'Not set'),
         fact('Workflow', step.workflow || 'Not set'),
         fact('Approved by', step.approvedBy || 'Not set'),
+        ...(step.resolve
+          ? [fact('Conflicts', 'An Agent may resolve them, and no Gate follows')]
+          : []),
       ]
     case 'join':
       return [fact('Waits for', step.delegate || 'Not set')]

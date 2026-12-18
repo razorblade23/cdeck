@@ -119,6 +119,17 @@ test('a Dispatch offers a group of models only for each Agent the Workflow uses,
   assert.deepEqual(dispatchModelGroups({ agents: [claude, codex] }, ['codex', 'missing']), [])
 })
 
+test('a Dispatch offers models for an Agent only a Delegate step’s resolve uses', () => {
+  // The sheet lists it after the Agents the steps use, as for a Combine step’s resolve.
+  const models = { agents: [claude, codexWithModels] }
+  const groups = dispatchModelGroups(models, ['claude-code', 'codex'])
+  assert.deepEqual(
+    groups.map((g) => g.key),
+    ['claude-code', 'codex'],
+  )
+  assert.deepEqual(groups[1].options, [{ value: 'gpt-5', label: 'GPT-5' }])
+})
+
 test('a Dispatch model holds its Agent in the option value, and Default none', () => {
   const choice = { agent: 'codex', model: 'org/gpt-5' }
   assert.deepEqual(fromDispatchOptionValue(dispatchOptionValue(choice)), choice)

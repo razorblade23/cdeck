@@ -15,13 +15,24 @@ first blocker's commit, and moved to the merged commit once the others are in. A
 `base` holds every commit it needs is settled. A conflict leaves the Worktree clean at the first
 blocker's commit with `base` there; when the user has merged the rest by hand and Retries, the
 commit the Worktree then stands at becomes `base`.
+
+A Run that holds a `resolve` (`blocker_resolve`) lets an Agent resolve such a Conflict, in a step of
+its own that `blockers_steps` carries out (ADR-0049). It fails all or nothing: every merge, those
+already resolved included, is put back, the Worktree going back to how it was before the merges
+(for a Worktree cdeck made, the first blocker's commit). That is done only if the branch is exactly
+as cdeck or its running Attempt left it, never past a commit of the user's (ADR-0038): otherwise
+it is left alone, and the message names the commit the Worktree began at.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 from cdeck.board.errors import RuleViolation
 from cdeck.git import BranchNotRestored, Git, GitError, MergeConflict
+
+if TYPE_CHECKING:
+    from cdeck.workflows.models import Run
 
 
 @dataclass(frozen=True)
@@ -35,13 +46,24 @@ class BlockerTip:
     name: str
 
 
+def blocker_resolve(run: "Run") -> dict[str, Any] | None:
+    """What lets an Agent resolve the Conflicts met merging the Run's blockers: the `resolve` its
+    Delegate step had when the Run began, and the Grants it names; None if there was none.
+    """
+    return run.blocker_resolve
+
+
 class StackingFailed(Exception):
     """The blockers can't be merged into the Worktree: `reason` is a failure code of the step."""
 
-    def __init__(self, reason: str, message: str) -> None:
+    def __init__(
+        self, reason: str, message: str, paths: Sequence[str] = (), merged: str | None = None
+    ) -> None:
         super().__init__(message)
         self.reason = reason
         self.message = message
+        self.paths = list(paths)  # of a clash, the files in Conflict
+        self.merged = merged  # and the branch (or commit) that was being merged
 
 
 def start_commit(git: Git, directory: str, blocker: BlockerTip) -> str:
@@ -86,7 +108,7 @@ def settle(
     needed = list(blockers)
     try:
         for blocker in needed:
-            _check_held(git, directory, blocker)
+            check_held(git, directory, blocker)
         if base is not None and all(
             git.commit_contains(directory, base, b.commit or "") for b in needed
         ):
@@ -113,6 +135,8 @@ def settle(
             f"Merging {named or error.commit} onto {branch} conflicts in: "
             f"{', '.join(error.paths)}. The Worktree is as it was: merge it in a Session on "
             "this Task, then Retry.",
+            error.paths,
+            named or error.commit,
         ) from error
     except BranchNotRestored as error:
         raise StackingFailed("branch_not_restored", str(error)) from error
@@ -120,7 +144,7 @@ def settle(
         raise StackingFailed("worktree_failed", str(error)) from error
 
 
-def _check_held(git: Git, directory: str, blocker: BlockerTip) -> None:
+def check_held(git: Git, directory: str, blocker: BlockerTip) -> None:
     """Refuse a blocker whose commit is on neither its own branch nor the default one, which holds
     it once its Pull request was merged and its branch deleted.
     """

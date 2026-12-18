@@ -3,17 +3,10 @@
  * Joins that come before it on every path, and whether and how an Agent may resolve its Conflicts.
  */
 import { useId } from 'react'
-import {
-  joinChoices,
-  readResolve,
-  resolvePath,
-  setJoin,
-  setResolve,
-  setResolveAgent,
-} from '../workflows/combineStep'
-import { type Path, readStepTree } from '../workflows/stepTree'
-import { AgentBlock } from './AgentBlock'
-import { ErrorAt, FieldProblem, type Source } from './Fields'
+import { joinChoices, setJoin } from '../workflows/combineStep'
+import { readStepTree } from '../workflows/stepTree'
+import { ErrorAt, FieldProblem } from './Fields'
+import { ResolveFields } from './ResolveFields'
 import type { Props } from './StepFields'
 import { useControl } from './useFieldEdits'
 
@@ -21,7 +14,11 @@ export function CombineFields(props: Props<'combine'>) {
   return (
     <>
       <JoinPicker {...props} />
-      <ResolveFields source={props.source} path={props.step.path} />
+      <ResolveFields
+        source={props.source}
+        path={props.step.path}
+        note="Without it a Conflict fails the step. With it a Gate follows whatever the Agent resolved, for your go or no, before any later Step."
+      />
     </>
   )
 }
@@ -57,21 +54,5 @@ function JoinPicker({ source, step }: Props<'combine'>) {
       <ErrorAt source={source} path={[...step.path, 'join']} />
       <FieldProblem reason={problem} />
     </div>
-  )
-}
-
-/** The switch that writes `resolve:` or takes it out, and while it is there its four settings. */
-function ResolveFields({ source, path }: { source: Source; path: Path }) {
-  return (
-    <AgentBlock
-      source={source}
-      at={resolvePath(path)}
-      block={readResolve(source.text, path)}
-      legend="Conflicts"
-      label="Let an Agent resolve Conflicts"
-      note="Without it a Conflict fails the step. With it a Gate follows whatever the Agent resolved, for your go or no, before any later Step."
-      setOn={(on) => setResolve(path, on)}
-      setAgent={(agent) => setResolveAgent(path, agent)}
-    />
   )
 }

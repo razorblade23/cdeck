@@ -72,3 +72,11 @@ export function mergeChoice(
 export function mergeRefused(error: unknown): boolean {
   return (error as { reason?: string } | null)?.reason === 'merge_unavailable'
 }
+
+/** The checkbox of the dialog: it turns on Resolution for the Combine step and for the Delegate step's Child Runs. */
+export const RESOLVE_LABEL = 'Let an Agent resolve conflicts'
+
+export const RESOLVE_HELP =
+  'If combining the children’s branches meets a Conflict, or a Child Run meets one merging its blockers, an Agent edits the files. ' +
+  'After the Combine step a Gate follows, where you keep or refuse what it made; a Child Run’s Resolution has no Gate. ' +
+  'The Agent has no network and may be unable to run tests. Left unticked, a Conflict fails the Run.'

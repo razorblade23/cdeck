@@ -14,6 +14,8 @@ import {
   mergeRefused,
   planChanged,
   planSummary,
+  RESOLVE_HELP,
+  RESOLVE_LABEL,
   type PlannedChild,
 } from './runChildren'
 
@@ -169,12 +171,10 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
                   aria-describedby={resolveNote}
                   onChange={(e) => setResolveConflicts(e.target.checked)}
                 />
-                Let an Agent resolve conflicts
+                {RESOLVE_LABEL}
               </label>
               <small id={resolveNote} className="muted">
-                If combining the children’s branches meets a Conflict, an Agent edits the files, and
-                a Gate then follows where you keep or refuse what it made. The Agent has no network
-                and may be unable to run tests. Left unticked, a Conflict fails the Run.
+                {RESOLVE_HELP}
               </small>
             </div>
           </>

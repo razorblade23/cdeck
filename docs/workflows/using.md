@@ -439,6 +439,17 @@ The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its
 Where every child Completed and the review said `fix`, an Agent step fixes its brief on that branch and commits, and a read-only step reviews it once more.
 Its Merge step, where the last review was `clean` and the suite passed, merges the one Pull request for the whole Breakdown if the Project allows it; otherwise that stays yours (with **Merge**).
 
+### Merging blockers (`cdeck:blockers`)
+
+Where a Delegate step has [`resolve:`](spec.md#letting-an-agent-resolve-conflicts-adr-0038) and a Child Run's blockers conflict, the Child Run's page has a step labelled **Merging blockers** just before its first step that changes files; it exists on that Run only, and no Workflow file lists it.
+
+- Each Attempt is a fold that names the merge it was for (the blocker's branch and the Child Task's) and the Agent's reason for each file in Conflict, or why it could not resolve them.
+  There is no composer and no question: the Agent can't ask, and its time limit can't be extended.
+- No Gate follows and a success sends no Notification and adds nothing under Needs you.
+- It fails all or nothing, with `blockers_conflict` and the Agent's reason: every merge is put back, unless you committed on the branch meanwhile, when it is left alone and the message names the commit it began at.
+  Files in `.claude/`, `.codex/`, `.agents/` or `.mcp.json` start no Agent: only you can resolve them, in a Session.
+- Uncommitted or untracked files in the Worktree fail it with `worktree_dirty`, and any other move of the branch, such as a reset or another branch checked out, with `branch_moved`.
+
 ## Merging by itself
 
 A Workflow can end with a **Merge step**, which merges the Task's branch through its Pull request ([the spec](spec.md#merging-adr-0042)).
@@ -535,6 +546,9 @@ The bottom of the page shows which Step the Run failed at and why, or which Step
   A Resolution that stays on the branch (as after a `no` with your commits on it) is taken up again by the Retry, with or without a Gate as it says.
   What you merged by hand first is not merged again.
   Its failure says what became of the branch: that it is back where it was before the step, or that cdeck left it alone because you had changed it, with the commit it began at.
+- A Child Run that failed with `blockers_conflict` is retried by merging its blockers again from the start (ADR-0049).
+  Its `cdeck:blockers` step ("Merging blockers") stays as it ended, with its Attempts; an Agent starts only if a merge still conflicts, and then in a new step, `cdeck:blockers:2` and on, so every try keeps its history.
+  After a merge you made by hand in a Session and committed, no Agent runs and no step is added.
 - **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed.
   It lists each one's old and new value, counts the Step as succeeded and carries on without running it again.
   cdeck restores nothing.
@@ -543,6 +557,7 @@ The bottom of the page shows which Step the Run failed at and why, or which Step
   If the Step's result also [asks](#asking), the Run is Asking instead.
   Commits that another Task of the Project, busy meanwhile with a step, a Combine step or a Session, added to its own branch are not counted, so parallel steps do not fail each other.
   A Session that began and ended during the step is not known, so its commits still fail the step, and you may Accept them.
+  On a `cdeck:blockers` step whose Attempt failed only with `refs_changed`, Accept puts back what the Agent resolved, finishes the merges that are left and the Child Run goes on; it is offered exactly when Retry is for that Child Run.
 
 For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue and the Notes as they are now, and they are refused if they change again or the Issue is closed.
 The same holds for a Local Task, whose text is its own: Retry and Accept send the text shown and are refused without it.
@@ -665,7 +680,8 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 | Issue step | the comment |
 | Task step | the labels to add, the labels to remove and the Note |
 | Combine step | its **Join**, chosen among the Join steps that come before it on every path, and whether an Agent may [resolve its Conflicts](#a-combine-steps-conflicts) |
-| Delegate and Join steps | nothing: the tree shows them, and the YAML view edits them |
+| Delegate step | whether an Agent may [resolve the Conflicts](#a-delegate-steps-conflicts) its Child Runs meet; the rest the tree shows and the YAML view edits |
+| Join step | nothing: the tree shows it, and the YAML view edits it |
 
 - A Model step's **Backend** picker lists Claude, which leaves out `backend:`, and the Backends set in [Settings](../setup.md).
   A name the file has that Settings lacks stays in the list marked as not set, and the file is invalid until it is set or changed.
@@ -746,6 +762,14 @@ While it is on, the panel has the four settings, and the Step's card in the tree
 - **Agent** is the file's unless you pick one.
 - Taking out the last setting leaves `resolve: {}`, so it stays on.
 - An empty `resolve:` shows as off, with its error, until you turn the switch on or take the key out in the YAML view.
+
+#### A Delegate step's Conflicts
+
+**Let an Agent resolve Conflicts** in a Delegate step's panel writes `resolve: {}`, from the same control as a Combine step's, with the same four settings.
+The Agent resolves the Conflicts a Child Run meets when merging its blockers, and cannot ask.
+No Gate follows, so the Resolution counts at once, and the Child Run's own tests, review and Merge checks verify it.
+The Step's card in the tree says that an Agent may resolve Conflicts and that no Gate follows.
+Adding a Grant here asks for the usual confirmation when you save.
 
 #### A Merge step's failed checks
 

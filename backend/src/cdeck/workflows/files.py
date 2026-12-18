@@ -457,18 +457,17 @@ _AGENT_NAMES = {CLAUDE_CODE: "Claude Code", CODEX: "Codex"}
 _REFUSED_LIMITS = {CLAUDE_CODE: ("tokens",), CODEX: ("usd", "turns")}
 
 
-_SETTINGS_KEY = {"combine": "resolve", "merge": "fix_checks"}
+_SETTINGS_KEY = {"combine": "resolve", "delegate": "resolve", "merge": "fix_checks"}
 
 
 def agent_settings(step: dict) -> dict | None:
     """What says how a Step's Agent works (its `agent`, `model`, `grants` and `limits`): an Agent
-    step itself, the `resolve` of a Combine step that has one (ADR-0038) and the `fix_checks` of a
-    Merge step that has one (ADR-0048). None for a Step that
-    no Agent works on.
+    step itself, the `resolve` of a Combine or Delegate step that has one (ADR-0038) and the
+    `fix_checks` of a Merge step that has one (ADR-0048). None for a Step that no Agent works on.
     """
     if step["type"] == "agent":
         return step
-    if step["type"] == "combine":
+    if step["type"] in ("combine", "delegate"):
         return step.get("resolve")
     return step.get("fix_checks") if step["type"] == "merge" else None
 
@@ -493,8 +492,10 @@ def _placed_agent_settings(
     for path, step in steps:
         if (settings := agent_settings(step)) is not None:
             yield (
-                path if settings is step else (*path, _SETTINGS_KEY[step["type"]])
-            ), step, settings
+                (path if settings is step else (*path, _SETTINGS_KEY[step["type"]])),
+                step,
+                settings,
+            )
 
 
 def refused_limit(agent: str, limits: dict[str, Any]) -> str | None:

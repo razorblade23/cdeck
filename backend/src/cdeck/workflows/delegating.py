@@ -4,6 +4,7 @@ made, and carrying a Run on once they have ended.
 Free functions that take the `Runs` instance, as in `run_children`.
 """
 
+import copy
 import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -267,6 +268,7 @@ def _begin_child_runs(
             "approved_answer": run_children.APPROVED_ANSWER,
             "approved_at": run.created_at,
         }
+    blocker_resolve = _blocker_resolve(run, step)
     ids = []
     begun: dict[int, int] = {}  # each Child Run's id, by its place in the list
     for child in plan.children:
@@ -285,6 +287,7 @@ def _begin_child_runs(
             **text,
             parent_run_id=run.id,
             parent_step_key=step.key,
+            blocker_resolve=copy.deepcopy(blocker_resolve),
             model=run.model,  # a Child Run runs with the model its parent was given
             model_agent=run.model_agent,
             **track_workflow.run_fields(task),
@@ -298,6 +301,21 @@ def _begin_child_runs(
         begun[child.index] = started.id
         runs._begin_next(db, started, task)
     return ids
+
+
+def _blocker_resolve(run: Run, step: Step) -> dict[str, Any] | None:
+    """The `resolve` of the Delegate step as the Parent Run holds it, with the Grants it names as
+    its Workflow defines them now, for each Child Run to keep; None where the step has none.
+    """
+    from cdeck.workflows.runs import _definition  # here: `runs` imports this module
+
+    block = _definition(run, step.key).get("resolve")
+    if block is None:
+        return None
+    grants = run.workflow.get("grants", {})
+    return copy.deepcopy(
+        {"resolve": block, "grants": {n: grants[n] for n in block.get("grants", []) if n in grants}}
+    )
 
 
 # What a Child Run has come to when a Join stops waiting for it.

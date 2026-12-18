@@ -12,7 +12,7 @@ from cdeck.db import MIGRATIONS_DIR
 # Written out on purpose. Two branches that each add a migration 0069 have no file in common, so
 # git would merge both without a word. Each changes this line too, so the second one conflicts
 # here. Then renumber yours and its `down_revision` (docs/agents/parallel-work.md).
-LATEST_MIGRATION = "0071"
+LATEST_MIGRATION = "0072"
 
 ADR_DIR = Path(__file__).resolve().parents[2] / "docs" / "adr"
 

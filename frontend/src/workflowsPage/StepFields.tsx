@@ -4,6 +4,7 @@
 import type { StepKind, TreeStep } from '../workflows/stepTree'
 import { FixChecksFields } from './FixChecksFields'
 import { ListField, type Source, TextField } from './Fields'
+import { ResolveFields } from './ResolveFields'
 
 export type Props<K extends StepKind> = { source: Source; step: Extract<TreeStep, { kind: K }> }
 
@@ -84,13 +85,23 @@ export function IssueFields({ source, step }: Props<'issue'>) {
   )
 }
 
-/** A Delegate step is shown as it is written; its fields are edited in the YAML view. */
-export function DelegateFields({ step }: Props<'delegate'>) {
+/**
+ * A Delegate step is shown as it is written, and whether an Agent resolves the Conflicts its Child
+ * Runs meet is set here; the rest is edited in the YAML view.
+ */
+export function DelegateFields({ source, step }: Props<'delegate'>) {
   return (
-    <small className="muted">
-      Child Tasks from {step.tasks || 'Not set'}, run on {step.workflow || 'Not set'}, approved by{' '}
-      {step.approvedBy || 'Not set'}. Edit it in the YAML view.
-    </small>
+    <>
+      <small className="muted">
+        Child Tasks from {step.tasks || 'Not set'}, run on {step.workflow || 'Not set'}, approved by{' '}
+        {step.approvedBy || 'Not set'}. Edit it in the YAML view.
+      </small>
+      <ResolveFields
+        source={source}
+        path={step.path}
+        note="Without it a Conflict a Child Run meets when merging its blockers fails that Run. With it an Agent resolves them, and cannot ask. No Gate follows, so the Resolution counts at once, and the Child Run's own tests, review and Merge checks verify it."
+      />
+    </>
   )
 }
 
