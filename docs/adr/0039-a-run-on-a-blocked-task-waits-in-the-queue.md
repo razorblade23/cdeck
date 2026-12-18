@@ -1,6 +1,6 @@
 # A Run on a Blocked Task waits in the Queue
 
-Status: accepted, all built. Amends ADR-0018, ADR-0026 and ADR-0036.
+Status: accepted, all built. Amends ADR-0018, ADR-0026 and ADR-0036. Amended by [ADR-0040's addendum Your own act asks first](0040-a-waiting-run-needs-its-blockers-merged-not-only-done.md#addendum-your-own-act-asks-first): a `wontfix` that you set, or finish with, and that would Cancel a waiting Run asks first, and an Agent's is refused.
 
 Blockers are how you say which Task goes after which, but cdeck refused a Dispatch on a Blocked Task and dropped a Label added to one. You had to come back after every merge to begin the next Task. Now the Run begins its wait at once: you set the blockers, Dispatch each Task, and each starts by itself when its turn comes.
 
@@ -10,7 +10,7 @@ Blockers are how you say which Task goes after which, but cdeck refused a Dispat
 
 **Blockers count until its first Step begins.** They are read afresh until then, so one added meanwhile holds the Run, and one that leaves Done holds it again. After that no blocker stops the Run, and Retry doesn't look at them.
 
-**A dropped blocker Cancels it.** When a blocker reaches Done as `wontfix` while the Run waits, the work it was to build on will never exist. cdeck Cancels the Run at once, whatever its other blockers, and lists it as needing you. You may Dispatch again. A blocker already dropped when the Run was begun doesn't count, as you could see it then.
+**A dropped blocker Cancels it.** When a blocker reaches Done as `wontfix` while the Run waits, the work it was to build on will never exist. cdeck Cancels the Run at once, whatever its other blockers, and lists it as needing you. You may Dispatch again. Where your own act sets the `wontfix`, cdeck asks first (ADR-0040's addendum). A blocker already dropped when the Run was begun doesn't count, as you could see it then.
 
 Child Runs are left out: they wait for the Child Runs of their blockers (ADR-0024, ADR-0037). Run children is still refused on a Blocked Parent Task.
 
