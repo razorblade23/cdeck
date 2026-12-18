@@ -1,5 +1,7 @@
 # You can run a Parent Task's children in the order their blockers set
 
+Amended by [ADR-0049](0049-an-agent-may-resolve-a-child-runs-blockers-conflict-and-no-gate-follows.md) (built): a Delegate step's `resolve:` lets an Agent resolve the Conflicts between blockers, with no Gate.
+
 Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md) (built): the confirmation can also cover merging the combined Pull request.
 
 Status: accepted, all built. Amends ADR-0013, ADR-0020, ADR-0023, ADR-0024 and ADR-0029.
@@ -23,7 +25,7 @@ A skill such as `/to-tickets` leaves a Parent Task with `ready-for-agent` Child 
 - **Letting an Agent's `ready-for-agent` begin a Run**: no confirmation at all, but an Agent would then approve its own work.
 - **The Workflow of each child's Track**: fits the process to the child, but every child would need a Track first, and Child Runs would have to be allowed to Escalate.
 - **Separate Runs with no Parent Run**: simpler to begin, but nothing would wait for them all or combine them, and you would review overlapping Pull requests.
-- **An Agent that resolves merge conflicts**: fewer stops, but it would settle a disagreement between two others' work with nobody looking. For the Combine step, ADR-0038 later allows it with an opt-in and a Gate; between blockers it stays turned down.
+- **An Agent that resolves merge conflicts**: fewer stops, but it would settle a disagreement between two others' work with nobody looking. For the Combine step, ADR-0038 later allows it with an opt-in and a Gate; between blockers ADR-0049 allows it, with an opt-in and no Gate.
 - **Starting a child with several blockers from the default branch**: no merging, but it would not find the code it builds on.
 
 ## Consequences

@@ -1,5 +1,7 @@
 # An Agent may resolve a Combine step's Conflicts, and a Gate always follows
 
+Amended by [ADR-0049](0049-an-agent-may-resolve-a-child-runs-blockers-conflict-and-no-gate-follows.md) (built): a Child Run's `blockers_conflict` may be resolved by an Agent too, in a step with no Gate; the paragraph "Only a Combine step" and the rejected "Covering `blockers_conflict` too" no longer hold.
+
 Status: accepted. Amends ADR-0029 and ADR-0037.
 
 A Conflict at the end of a Parent Run fails the Run until you resolve it by hand in a Session and Retry. ADR-0029 turned down an Agent doing it and left the question for a later decision, which this is. ADR-0037 turned one down too, for Conflicts between blockers. The reasons were that it would write resolutions nobody asked for, with nobody looking. ADR-0013's branch check is no obstacle, because the merge moves only the Parent Task's own branch.

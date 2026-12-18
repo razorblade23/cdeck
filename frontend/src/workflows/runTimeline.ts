@@ -89,7 +89,10 @@ export function runTimeline(
       expanded: step.state === 'running',
       activity:
         step.state === 'running' &&
-        (step.type === 'agent' || step.type === 'combine' || step.type === 'merge')
+        (step.type === 'agent' ||
+          step.type === 'combine' ||
+          step.type === 'merge' ||
+          step.type === 'blockers')
           ? activityLine(step.attempts?.find((a) => a.state === 'running'), now)
           : null,
       children: step.key === delegate ? children : [],
