@@ -40,6 +40,8 @@ FAILURE_TEXT = {
     "combine_conflict": "The Child Runs' branches do not merge.",
     "worktree_dirty": "The Parent Task's Worktree has unfinished work.",
     "branch_not_restored": "The Parent Task's branch could not be put back as it was.",
+    # Of a Child Run's step that merges its blockers (ADR-0049): all of the merges are put back.
+    "blockers_conflict": "The Child Runs this one builds on do not merge.",
 }
 
 
@@ -160,7 +162,7 @@ def prompt(
         else (f"`{RESOLVED}` or `{CANNOT_RESOLVE}`")
     )
     empty_files = " Empty where you ask." if asking else ""
-    rule = _ASKING_RULE if asking else ""
+    rule = _ASKING_RULE if asking else _NO_ASKING_RULE
     listed = "\n".join(f"- {path}" for path in paths)
     return f"""\
 A merge met a conflict. Resolve it by editing files. cdeck began the merge and left it open in \
@@ -212,6 +214,13 @@ _ASKING_RULE = f"""\
 only the user can say which is to hold, do not settle that yourself: answer `{ASKING}`. Never ask \
 because edits merely touch the same lines, nor about anything the Tasks, the code or an earlier \
 answer of the user settle.
+"""
+
+_NO_ASKING_RULE = f"""\
+- You cannot ask: nobody is there to answer, and no one reviews your work before the merge \
+is kept. \
+Settle it from what the Tasks and the code say, and where they leave it open, answer \
+`{CANNOT_RESOLVE}`.
 """
 
 _QUESTIONS = """\

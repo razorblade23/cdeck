@@ -40,6 +40,7 @@ from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import (
     activity,
     approval,
+    blockers_steps,
     combine_steps,
     extending,
     files,
@@ -544,7 +545,8 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
                 can_accept=can_accept(step, attempts[-1] if attempts else None),
                 accept_note=combine_steps.accept_note(step, attempts[-1] if attempts else None),
                 attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],
-                resolutions=combine_steps.resolutions_at(runs, db, run, step),
+                resolutions=combine_steps.resolutions_at(runs, db, run, step)
+                or blockers_steps.resolutions_of(db, step),
             )
         )
     gate = None
