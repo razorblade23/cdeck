@@ -260,6 +260,7 @@ A Cancelled Run is retried in the same way, with the same limits and the same Ap
 - **An Agent step that was [Asking](#asking)** runs again as a new Attempt. Earlier answered rounds stay in its prompt; the unanswered questions stay with the old Attempt.
 - **A Gate** waits for your Answer again, and its [Notification](#notifications) is sent again.
 - **An Issue step** is carried out again. A Comment already posted by that Step of the Run is not posted twice.
+- **A [Merge step](#merging-by-itself)** begins again, and takes the Task's branch as it stands at the Retry, as after a failure: commits pushed to it since the Cancel are merged too, without the step saying the branch moved. Look at the branch before you retry.
 
 The branch, tag and configuration checks that follow a file-changing step are not run on a cancelled Attempt, and a Retry compares against the branches and tags as they are when it begins.
 
