@@ -42,16 +42,49 @@ FAILURE_TEXT = {
     "branch_not_restored": "The Parent Task's branch could not be put back as it was.",
 }
 
-# What the Agent gives back. Every field is required and no other allowed, which Codex insists on.
-OUTPUT = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["outcome", "files", "reason", "questions"],
-    "properties": {
-        "outcome": {"type": "string", "enum": [RESOLVED, CANNOT_RESOLVE, ASKING]},
+
+class Merge(NamedTuple):
+    """The merge an Agent resolves, for whatever it merges: `merged`, a branch, is merged `onto`
+    another, which is checked out. The caller chooses what follows: whether a `gate` is added for
+    the user to answer after the Agent resolved it, and whether the Agent may ask (`asking`) where
+    only the user can settle what it is told.
+    """
+
+    onto: str
+    merged: str
+    gate: bool
+    asking: bool
+
+    @classmethod
+    def of(cls, merging: dict[str, Any], *, gate: bool, asking: bool) -> "Merge":
+        """The merge an Attempt's `merging` records."""
+        return cls(merging["branch"], merging["child_branch"], gate, asking)
+
+
+class Context(NamedTuple):
+    """What the Agent's prompt carries of the work on each side of the merge: the text of the Task
+    the merge is for, and the Child Tasks whose work `onto` holds already and those `merged` brings.
+    """
+
+    task_text: str
+    onto: list["Child"]
+    merged: list["Child"]
+    task_heading: str = "The Parent Task"
+
+
+def output_schema(asking: bool) -> dict[str, Any]:
+    """What the Agent gives back. Every field is required and no other allowed, which Codex
+    insists on. Where it may not ask, it has no `asking` outcome and no `questions`.
+    """
+    properties: dict[str, Any] = {
+        "outcome": {
+            "type": "string",
+            "enum": [RESOLVED, CANNOT_RESOLVE, ASKING] if asking else [RESOLVED, CANNOT_RESOLVE],
+        },
         "files": {
             "type": "array",
-            "description": "One entry for each file in conflict. Empty where you ask.",
+            "description": "One entry for each file in conflict."
+            + (" Empty where you ask." if asking else ""),
             "items": {
                 "type": "object",
                 "additionalProperties": False,
@@ -69,16 +102,25 @@ OUTPUT = {
             "type": "string",
             "description": "Why the conflict can't be resolved. Empty otherwise.",
         },
-        "questions": {
+    }
+    if asking:
+        properties["questions"] = {
             "type": "string",
             "description": "What you ask the user, each question with the answer you recommend. "
             "Empty where you don't ask.",
-        },
-    },
-}
+        }
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["outcome", "files", "reason", *(["questions"] if asking else [])],
+        "properties": properties,
+    }
 
 
-def agent_definition(definition: dict[str, Any]) -> dict[str, Any]:
+OUTPUT = output_schema(True)
+
+
+def agent_definition(definition: dict[str, Any], asking: bool = True) -> dict[str, Any]:
     """The Combine step as its Attempts are carried out: an Agent step that changes files, with the
     settings of its `resolve` and cdeck's own output schema. cdeck writes the prompt of each.
     """
@@ -87,7 +129,7 @@ def agent_definition(definition: dict[str, Any]) -> dict[str, Any]:
         "id": definition["id"],
         "type": "agent",
         "changes_files": True,
-        "output": OUTPUT,
+        "output": output_schema(asking),
     }
 
 
@@ -99,19 +141,26 @@ class Child(NamedTuple):
 
 
 def prompt(
+    merge: Merge,
     worktree: str,
-    branch: str,
-    child_branch: str,
     paths: Iterable[str],
-    parent_text: str,
-    ours: list[Child],
-    theirs: list[Child],
+    context: Context,
     refusal: str | None = None,
 ) -> str:
-    """What the Agent is told of one merge that met a Conflict. `ours` are the Child Tasks whose
-    work the Parent Task's branch holds already, `theirs` those the merge brings. `refusal` is the
-    note the user turned the step's last Resolutions down with.
+    """What the Agent is told of one merge that met a Conflict, with the work on each side as the
+    `context` has it. `refusal` is the note the user turned the step's last Resolutions down with.
+    It is told of `ASKING` only where the merge offers it.
     """
+    branch, child_branch = merge.onto, merge.merged
+    ours, theirs = context.onto, context.merged
+    asking = merge.asking
+    outcomes = (
+        f"`{RESOLVED}`, `{ASKING}` or `{CANNOT_RESOLVE}`"
+        if asking
+        else (f"`{RESOLVED}` or `{CANNOT_RESOLVE}`")
+    )
+    empty_files = " Empty where you ask." if asking else ""
+    rule = _ASKING_RULE if asking else ""
     listed = "\n".join(f"- {path}" for path in paths)
     return f"""\
 A merge met a conflict. Resolve it by editing files. cdeck began the merge and left it open in \
@@ -134,27 +183,19 @@ Rules:
 no more than it needs.
 - Do not commit, do not merge or end the merge, and do not make, move or switch branches.
 - Leave no conflict marker and no stray file: every file that git does not ignore is committed.
-- If the two sides contradict each other, so that the result can't do what both set out to do and \
-only the user can say which is to hold, do not settle that yourself: answer `{ASKING}`. Never ask \
-because edits merely touch the same lines, nor about anything the Tasks, the code or an earlier \
-answer of the user settle.
-- Do not guess. If you can't resolve the conflict and no answer of the user's would help, answer \
-`{CANNOT_RESOLVE}`.
+{rule}- Do not guess. If you can't resolve the conflict and no answer of the user's would help, \
+answer `{CANNOT_RESOLVE}`.
 
 Give back:
 
-- `outcome`: `{RESOLVED}`, `{ASKING}` or `{CANNOT_RESOLVE}`.
+- `outcome`: {outcomes}.
 - `files`: for every file in conflict, its `path` as listed above and the `reason`: how you \
-resolved it, and why that way. The user reads these before they accept your work. Empty where you \
-ask.
+resolved it, and why that way. The user reads these before they accept your work.{empty_files}
 - `reason`: why the conflict can't be resolved. Empty otherwise.
-- `questions`: what you ask, for someone who hasn't seen the code: where the two sides contradict \
-each other, what either choice means, and for every question the answer you recommend. Your edits \
-are dropped then, and the conflict is resolved afresh with the answer. Empty where you don't ask.
-{_refusal(refusal)}
-# The Parent Task
+{_QUESTIONS if asking else ""}{_refusal(refusal)}
+# {context.task_heading}
 
-{parent_text}
+{context.task_text}
 
 # Already on `{branch}`
 
@@ -163,6 +204,20 @@ are dropped then, and the conflict is resolved afresh with the answer. Empty whe
 # Being merged from `{child_branch}`
 
 {_children(theirs)}
+"""
+
+
+_ASKING_RULE = f"""\
+- If the two sides contradict each other, so that the result can't do what both set out to do and \
+only the user can say which is to hold, do not settle that yourself: answer `{ASKING}`. Never ask \
+because edits merely touch the same lines, nor about anything the Tasks, the code or an earlier \
+answer of the user settle.
+"""
+
+_QUESTIONS = """\
+- `questions`: what you ask, for someone who hasn't seen the code: where the two sides contradict \
+each other, what either choice means, and for every question the answer you recommend. Your edits \
+are dropped then, and the conflict is resolved afresh with the answer. Empty where you don't ask.
 """
 
 
@@ -333,8 +388,9 @@ def answer_effects(gate: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def protected_message(branch: str, child_branch: str, paths: Iterable[str]) -> str:
+def protected_message(merge: Merge, paths: Iterable[str]) -> str:
     """Why no Agent was begun for a Conflict with files in it that none may write."""
+    branch, child_branch = merge.onto, merge.merged
     return (
         f"Merging {child_branch} onto {branch} conflicts in files no Agent may write: "
         f"{', '.join(paths)}. Only you can resolve them: merge {child_branch} yourself in a "
