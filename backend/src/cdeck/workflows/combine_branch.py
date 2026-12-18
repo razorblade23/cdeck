@@ -280,7 +280,7 @@ def _tip_of_branch(git: Git, at: Combining) -> str | None:
     return git.refs(at.worktree).get(f"refs/heads/{at.branch}")
 
 
-# --- the floor --------------------------------------------------------------
+# --- the floor ------------------------------------------------------------------------------------
 
 
 def floor_at(git: Git, step: Step, tip: str) -> str | None:

@@ -1122,7 +1122,7 @@ class Runs:
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         self._forget_what_is_due()
-        if not combine_steps.is_resolving_combine(step):
+        if step.type != "combine":
             self._launch(
                 db,
                 run,
@@ -2911,7 +2911,11 @@ def _attempt_definition(run: Run, step: Step) -> dict[str, Any]:
     definition = _definition(run, step.key)
     if step.type == "merge":  # the Attempts of a round of fixing failed checks (ADR-0048)
         return merge_fixes.agent_definition(definition)
-    return resolving.agent_definition(definition) if step.type == "combine" else definition
+    return (
+        resolving.agent_definition(definition)
+        if combine_steps.is_resolving_combine(step)
+        else definition
+    )
 
 
 def is_track_gate(step: Step) -> bool:
