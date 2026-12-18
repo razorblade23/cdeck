@@ -839,8 +839,10 @@ class Runs:
         )
         # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
         # Step failed, has none that ended with it.
-        # The last: a Child Run's `cdeck:blockers` step that a Retry left behind failed, and stays.
-        step = next((s for s in reversed(steps) if s.state == run.state), None)
+        step = next(
+            (s for s in steps if s.state == run.state and not blockers_steps.is_retried(s, steps)),
+            None,
+        )
         if step is not None and step.combining is not None and run.state == "cancelled":
             raise RuleViolation(
                 "run_not_retryable",

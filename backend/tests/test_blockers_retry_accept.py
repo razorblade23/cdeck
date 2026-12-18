@@ -1,3 +1,4 @@
+# ruff: noqa: F811  (the `clash` fixture is imported, and the tests take it by name)
 """What becomes of a Child Run that failed at `cdeck:blockers`, and what you may change while the
 step waits (ADR-0049): a Retry merges the blockers anew, in a step of its own only if a merge still
 conflicts, Accept puts back what the Agent resolved where only other refs changed, and your own
@@ -41,13 +42,35 @@ def test_a_retry_that_still_conflicts_has_an_agent_resolve_it_in_a_new_numbered_
     # Each try keeps its history.
     assert (first["state"], first["failure_reason"]) == ("failed", "blockers_conflict")
     assert [a["state"] for a in first["attempts"]] == ["failed"]
-    assert (second["state"], [a["state"] for a in second["attempts"]]) == ("succeeded", ["succeeded"])
+    assert (second["state"], [a["state"] for a in second["attempts"]]) == (
+        "succeeded",
+        ["succeeded"],
+    )
     # It stands before the step that changes files, and the Run's work begins after the merge.
     order = [s["key"] for s in done["steps"]]
     assert order.index("cdeck:blockers:2") + 1 == order.index("build")
-    [merge] = [commit for commit in clash.git.messages if "An Agent resolved" in clash.git.messages[commit]]
+    [merge] = [
+        commit for commit in clash.git.messages if "An Agent resolved" in clash.git.messages[commit]
+    ]
     assert stored(client, done).base == merge
     assert len(clash.calls()) >= 2
+
+
+def test_a_second_retry_adds_a_third_step_and_the_earlier_ones_stay(
+    client: TestClient, clash: Clash
+) -> None:
+    gave_up = resolving("a.txt", outcome="cannot_resolve")
+    clash.begin({1: ["a.txt"]}, gave_up, gave_up, resolving("a.txt"))
+    failed = clash.settled("failed")
+    assert retry_run(client, failed["id"]).status_code == 200
+    again = settle(client, failed["id"], "failed")
+    assert keys(again) == ["cdeck:blockers", "cdeck:blockers:2"]
+
+    assert retry_run(client, failed["id"]).status_code == 200
+    done = settle(client, failed["id"], "completed")
+
+    assert keys(done) == ["cdeck:blockers", "cdeck:blockers:2", "cdeck:blockers:3"]
+    assert [step_of(done, key)["state"] for key in keys(done)] == ["failed", "failed", "succeeded"]
 
 
 def test_a_retry_takes_the_limits_it_raises_for_the_attempts_of_the_new_step(
@@ -126,7 +149,9 @@ def test_accept_after_refs_changed_puts_back_what_the_agent_resolved_and_the_run
     assert [a["state"] for a in step["attempts"]] == ["succeeded"]
     assert [c["ref"] for c in step["ref_changes"]] == ["refs/tags/v1"]  # still to look at
     assert keys(done) == ["cdeck:blockers"]
-    [merge] = [commit for commit in clash.git.messages if "An Agent resolved" in clash.git.messages[commit]]
+    [merge] = [
+        commit for commit in clash.git.messages if "An Agent resolved" in clash.git.messages[commit]
+    ]
     assert stored(client, done).base == merge
     assert clash.git.unfinished_work(clash.path) is None
     assert clash.git._files_of(merge)["a.txt"] == b"merged\n"
@@ -188,7 +213,9 @@ def test_accept_is_not_offered_for_a_conflict_the_agent_gave_up(
 def attempt_running(clash: Clash) -> bool:
     clash.client.app.state.runs.look()
     steps = get_run(clash.client, clash.last["id"])["steps"]
-    return any(a["state"] == "running" for s in steps if s["type"] == "blockers" for a in s["attempts"])
+    return any(
+        a["state"] == "running" for s in steps if s["type"] == "blockers" for a in s["attempts"]
+    )
 
 
 def waits_for_its_turn(clash: Clash, *agents: dict) -> None:

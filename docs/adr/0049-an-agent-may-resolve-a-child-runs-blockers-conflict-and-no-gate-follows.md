@@ -23,4 +23,5 @@ The Child Run's own tests, its review and the checks before its Merge verify the
 
 ## Consequences
 
-- A Retry of a Child Run that Failed at `cdeck:blockers` merges the blockers again from the start. Accept, and changes of yours while the step waits, are not handled yet.
+- A Retry of a Child Run that Failed at `cdeck:blockers` merges the blockers again from the start. The step it ended at stays as it ended; an Agent is started only if a merge still conflicts, and then in a new step with a number after its key (`cdeck:blockers:2`), so each try keeps its history. After a merge of yours, committed in a Session, there is no new step.
+- Accept is offered for an Attempt that failed only with `refs_changed`, as for a Combine step, and is available exactly when Retry is. A commit of yours while the step waits is kept, files you leave fail it with `worktree_dirty` and any other move of the branch with `branch_moved`, all by the Combine step's own machinery (ADR-0038), which this step reuses. `branch_moved` is thus a reason a Child Run can fail with.

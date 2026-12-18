@@ -58,6 +58,13 @@ def next_key(steps: list[Step]) -> str:
     return KEY if count == 0 else f"{KEY}:{count + 1}"
 
 
+def is_retried(step: Step, steps: list[Step]) -> bool:
+    """Whether the step is one of an earlier try, which stays as it ended: it is one of these and
+    a step follows it. The step a Run has ended at is the last.
+    """
+    return step.type == TYPE and any(other.position > step.position for other in steps)
+
+
 def take_over(
     runs: "Runs", db: Session, run: Run, task: Task, step: Step, error: stacking.StackingFailed
 ) -> bool:
