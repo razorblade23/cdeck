@@ -4,18 +4,21 @@ Notification they close, and never close a newer one.
 """
 
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
-from run_helpers import GOOD_OUTPUT, attempt_directory, dispatched, finished
+from helpers import moved
+from run_helpers import GOOD_OUTPUT, attempt_directory, dispatched, finished, get_run
 from sqlmodel import Session
 from test_asking import ASKS, asking_run, reply, returns
 from test_extending import extend_request
 from test_failure_retry import failed_run, retry
 from test_gate_steps import answer
 from test_projects import make_project
+from test_run_cancelling import hanging_run, wait_for_supervisor_to_end
 from test_run_notifications import hanging, sent
 from test_steering import attempt_of, steerable_run, until
 from test_sync_timer import wait_until
@@ -116,6 +119,20 @@ def test_carrying_on_settles(
     assert [m["event"] for m in sent(push_sender, 2)] == ["asking", "settled"]
 
 
+def test_cancelling_a_run_while_it_is_asking_settles(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
+) -> None:
+    register(client)
+    _, _, run = asking_run(client, tmp_path, workflows, claude)
+
+    assert client.post(f"/api/runs/{run['id']}/cancel").status_code == 200
+
+    messages = sent(push_sender, 2)
+    assert [m["event"] for m in messages] == ["asking", "settled"]
+    assert set(messages[1]) == SETTLED_KEYS
+    assert push_sender.topics == [f"runs{run['id']:012}"] * 2
+
+
 def test_retrying_a_failed_run_settles_its_failure(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
 ) -> None:
@@ -173,7 +190,7 @@ def test_the_end_of_a_notified_attempt_settles(
     register(client)
     run = steerable_run(client, tmp_path, workflows, claude)
     near_its_limit(client, push_sender, run)
-    (attempt_directory(get_attempt_run(client, run)) / "cancel").write_text("you")
+    (attempt_directory(get_run(client, run["id"])) / "cancel").write_text("you")
 
     finished(client, run["id"])
 
@@ -181,7 +198,31 @@ def test_the_end_of_a_notified_attempt_settles(
     assert [json.loads(p)["event"] for _, p in push_sender.sent] == ["time_limit", "settled"]
 
 
-def get_attempt_run(client: TestClient, run: dict) -> dict:
-    from run_helpers import get_run
+def test_the_end_of_an_attempt_that_was_never_notified_settles_nothing(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
+) -> None:
+    register(client)
+    run = steerable_run(client, tmp_path, workflows, claude)
+    (attempt_directory(get_run(client, run["id"])) / "cancel").write_text("you")
 
-    return get_run(client, run["id"])
+    finished(client, run["id"])
+    time.sleep(0.3)
+
+    assert "settled" not in [json.loads(p)["event"] for _, p in push_sender.sent]
+
+
+def test_retrying_a_run_cancelled_by_something_else_settles_nothing(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
+) -> None:
+    register(client)
+    _, task, run = hanging_run(client, tmp_path, workflows, claude)
+    moved(client, task["id"], "done")
+    assert [m["event"] for m in sent(push_sender)] == ["cancelled"]
+    wait_for_supervisor_to_end(client)
+    client.app.state.runs.look()
+    moved(client, task["id"], "now")
+
+    assert retry(client, run["id"]).status_code == 200
+    time.sleep(0.3)
+
+    assert "settled" not in [json.loads(p)["event"] for _, p in push_sender.sent]

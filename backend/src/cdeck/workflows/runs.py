@@ -939,7 +939,11 @@ class Runs:
             texts = retrying_children.check_under_lock(db, plan, children, child_texts)
             returning = [(child, texts[child.task_id]) for child in plan.returning]
         self._forget_what_is_due()
-        self._notify("settled", run, "")  # the failure it showed is dealt with
+        # The failure a Failed Run showed is dealt with. A Run you Cancelled was settled by its
+        # Cancel, and a Cancelled Notification sent by something else is never settled, only
+        # replaced by the Run's next one.
+        if run.state == "failed":
+            self._notify("settled", run, "")
         self._resume(db, run, task, step, steps, text, limits, recorded=recorded)
         for child, child_text in returning:  # in the order of their ids: a blocker before its own
             self._resume_child(db, child, child_text)
