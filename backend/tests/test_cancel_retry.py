@@ -353,7 +353,7 @@ def made_run(
                 workflow_name="w",
                 workflow={"steps": []},
                 task_title="parent",
-                state="completed",
+                state="at_join",  # a Child Run is retried only with its Parent unfinished
             )
             db.add(parent_run)
             db.commit()

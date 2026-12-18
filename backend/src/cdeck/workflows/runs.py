@@ -760,14 +760,21 @@ class Runs:
         run_id: int,
         limits: dict[str, Any],
         approved: approval.Approved | None,
+        children: dict[int, approval.Approved] | None = None,
     ) -> None:
         """Carry on a Failed or Cancelled Run from the Step where it ended, which the user approved
         by Retrying: a Linked Task's Issue is read again and must be as approved, and that text is
         what the Run then holds. An Agent step gets a new Attempt, for which `limits` raise (or
         set) what it may spend; a Gate waits again.
 
+        A Parent Run cancelled At a Join also brings back the Child Runs its Cancel took with it
+        (ADR-0024): `children` holds the text approved for each, by its Task's id, which must be
+        those that return. All of it is restored in one transaction, or none.
+
         Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
         """
+        from cdeck.workflows import parent_retry, retrying_children  # here: they import this
+
         run = db.get(Run, run_id)
         if run is None:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
@@ -778,6 +785,7 @@ class Runs:
                 raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
+        child_texts = retrying_children.read_linked(db, github, run, children)
 
         lock_out_other_changes(db)
         db.refresh(run)
@@ -797,18 +805,37 @@ class Runs:
         # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
         # Step failed, has none that ended with it.
         step = next((s for s in steps if s.state == run.state), None)
+        # A Child Run is retried only with its Parent Run unfinished: its Join passes without a
+        # Cancelled one, and a stacked one would wait for good (ADR-0024).
+        if run.parent_run_id is not None:
+            parent = db.get(Run, run.parent_run_id)
+            if parent is None or parent.state not in UNFINISHED_RUN_STATES:
+                raise RuleViolation(
+                    "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
+                )
+        # A Parent Run Cancelled At its Join brings back the Child Runs its Cancel took with it.
+        plan = None
+        if run.state == "cancelled" and step is not None and step.type == "join":
+            plan = parent_retry.plan(db, run)
+            if not plan.offered:  # also a Parent Cancelled before Child Runs were Cancelled so
+                raise RuleViolation(
+                    "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
+                )
         # Not yet retried when Cancelled: a Parent Run that has begun Child Runs (they were
-        # cancelled with it, so its Join would drop them all), and a Child Run (its Parent's Join
-        # passes without it, and a stacked one would wait for good).
+        # cancelled with it, so its Join would drop them all), and a Child Run.
         if step is None or (
             run.state == "cancelled"
             and (
-                step.type == "join"  # whose Child Runs may be gone with their Tasks
                 # The Gate cdeck added for a Track change: `go` picks the Project's Workflow anew,
                 # so a Retry could show an Approval for another Workflow than it begins.
-                or is_track_gate(step)
+                is_track_gate(step)
                 or run.parent_run_id is not None
-                or db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first() is not None
+                or (
+                    plan is None
+                    and db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first()
+                    is not None
+                )
+                or (plan is None and step.type == "join")
             )
         ):
             raise RuleViolation(
@@ -835,11 +862,39 @@ class Runs:
                 "run_not_retryable",
                 "A later Run of this Task exists, so only that one can be retried once Cancelled.",
             )
-        last = last_attempt(db, step.id)
         if step.type in ATTEMPT_STEP_TYPES:
             agent = _agent_of_step(run, _definition(run, step.key))
             if (refused := files.refused_limit(agent, limits)) is not None:
                 raise InvalidInput("limit_not_taken", refused)
+        returning = []
+        if plan is not None:
+            texts = retrying_children.check_under_lock(db, plan, children, child_texts)
+            returning = [(child, texts[child.task_id]) for child in plan.returning]
+        self._forget_what_is_due()
+        self._resume(db, run, task, step, steps, text, limits, recorded=recorded)
+        for child, child_text in returning:  # in the order of their ids: a blocker before its own
+            self._resume_child(db, child, child_text)
+        db.commit()
+        self._do_what_is_due()
+        self._changed()
+
+    def _resume(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        steps: list[Step],
+        text: approval.TaskText | None,
+        limits: dict[str, Any],
+        *,
+        recorded: bool = False,
+    ) -> None:
+        """Carry the Run on from `step`, where it ended, holding `text`. The caller commits, and
+        has forgotten what was due. Raises the refusal for a Task that already has a Run, with the
+        transaction rolled back.
+        """
+        last = last_attempt(db, step.id)
         # The file's apply where there is no Attempt yet, or none since the last one was answered:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
         base = last.limits if last is not None and last.answer is None else {}
@@ -856,23 +911,14 @@ class Runs:
             step.state, step.finished_at = "succeeded", utcnow()
             step.output = merged_record(task)
             run.state, run.finished_at, run.cancelled_by = "running", None, None
-            self._forget_what_is_due()
             self._begin_next(db, run, task)
-            db.commit()
-            self._do_what_is_due()
-            self._changed()
             return
         # A Merge step takes the branch as it stands at the Retry as the one accepted: the Retry
         # is your word, after you dealt with what stopped it. Another Step is not yet at an end.
         step.end_commit = self._branch_head(db, run) if step.type == "merge" else None
         run.state, run.finished_at, run.cancelled_by = "running", None, None
-        try:
-            db.flush()
-        except IntegrityError as error:  # an unfinished Run another request began meanwhile
-            db.rollback()
-            raise _already_has_a_run() from error
+        self._flush_run(db)
         definition = _definition(run, step.key)
-        self._forget_what_is_due()
         if step.type in ATTEMPT_STEP_TYPES:
             self._launch(
                 db,
@@ -886,15 +932,46 @@ class Runs:
             )
         elif step.type == "gate":
             self._wait_at_gate(db, run, step)
+        elif step.type == "join":
+            run.state = "at_join"  # waits for its Child Runs again, at its next look
         elif step.type == "notify":
             if self._send_message(run, step, definition, self._values(db, run, steps)):
                 self._begin_next(db, run, task)
         elif step.type == "condition" and self._take_branch(db, run, step, definition, steps):
             self._begin_next(db, run, task)
         # An Issue step stays Running: it is written to GitHub when the Run is next looked at.
-        db.commit()
-        self._do_what_is_due()
-        self._changed()
+
+    def _resume_child(self, db: Session, child: Run, text: approval.TaskText) -> None:
+        """Bring back a Child Run its Parent's Retry returns, exactly as a Retry of it would, but
+        for one that ended with no Step: it goes back to Queued, to wait for what it builds on.
+        """
+        task = get_task(db, child.task_id)
+        self._check_task_or_roll_back(db, task)
+        steps = list(
+            db.exec(select(Step).where(Step.run_id == child.id).order_by(col(Step.position)))
+        )
+        step = next((s for s in steps if s.state == "cancelled"), None)
+        if step is not None:
+            self._resume(db, child, task, step, steps, text, {})
+            return
+        task_text.hold_text(child, text)
+        child.state, child.finished_at, child.cancelled_by = "queued", None, None
+        self._flush_run(db)
+        self._begin_next(db, child, task)
+
+    def _check_task_or_roll_back(self, db: Session, task: Task) -> None:
+        try:
+            self._check_task(db, task)
+        except RuleViolation:
+            db.rollback()
+            raise
+
+    def _flush_run(self, db: Session) -> None:
+        try:
+            db.flush()
+        except IntegrityError as error:  # an unfinished Run another request began meanwhile
+            db.rollback()
+            raise _already_has_a_run() from error
 
     # --- Answer --------------------------------------------------------------------------
 

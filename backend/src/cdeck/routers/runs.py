@@ -129,6 +129,9 @@ class RunRetry(BaseModel):
     limits: RaisedLimits = RaisedLimits()
     # Needed for every Task, as at Dispatch, since Retrying is an Approval too.
     approved: ApprovedText | None = None
+    # For a Parent Run cancelled At a Join: the text approved for each Child Run it brings back,
+    # by the id of its Task (`GET /runs/{id}/parent-retry` says which).
+    children: dict[int, ApprovedText] | None = None
 
 
 class AttemptRead(BaseModel):
@@ -839,6 +842,9 @@ def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDe
         run_id,
         body.limits.model_dump(exclude_none=True),
         approval.Approved.from_issue(body.approved),
+        {task_id: approval.Approved.from_issue(text) for task_id, text in body.children.items()}
+        if body.children is not None
+        else None,
     )
     return read_run(session, _get_run(session, run_id), runs)
 
