@@ -284,7 +284,7 @@ def _carry_out_resolving(runs: "Runs", db: Session, run: Run, step: Step, projec
             # Asked before git is, which has nothing to do while the step waits.
             waiting = admission.waits_for(runs, db, run, task, agent)
             if waiting is not None:
-                return _queue(db, run, step, waiting)
+                return queue(db, run, step, waiting)
         if not _begin(runs, db, run, step, task, definition, project):
             return True
         if not _merge_children(runs, db, run, step, task, agent, project):
@@ -298,7 +298,7 @@ def _carry_out_resolving(runs: "Runs", db: Session, run: Run, step: Step, projec
     return True
 
 
-def _queue(db: Session, run: Run, step: Step, waiting: tuple[WaitingFor, str | None]) -> bool:
+def queue(db: Session, run: Run, step: Step, waiting: tuple[WaitingFor, str | None]) -> bool:
     """Have the step wait for this. Whether that is new."""
     if (run.state, step.waiting_for, step.waiting_reset) == ("queued", *waiting):
         db.rollback()
@@ -522,7 +522,7 @@ def _merge_children(
                 waiting = admission.waits_for(runs, db, run, task, agent)
                 if waiting is not None:
                     step.combining = {**step.combining, "waits": True}
-                    _queue(db, run, step, waiting)
+                    queue(db, run, step, waiting)
                     return False
                 conflict = runs._git.leave_conflict_open(worktree, merge["commit"])
         except BranchNotRestored as error:

@@ -551,6 +551,13 @@ def test_a_waiting_step_takes_no_place_under_the_step_limit(
     assert the_step(client, scene)["state"] == "running"
 
 
+# An Agent that says it fixed the checks, and commits nothing: its round ends the step at once.
+FIXED_NOTHING = {
+    "lines": [
+        stand_in_claude.init(),
+        stand_in_claude.result({"outcome": "fixed", "summary": "Done.", "reason": ""}),
+    ]
+}
 FIXING = BUILD_GATE_MERGE.replace("    type: merge\n", "    type: merge\n    fix_checks: {}\n")
 STILL_RUNNING = Checks("failed", (FailedCheck("ci / test"),), running=True)
 
@@ -573,7 +580,7 @@ def fixing_scene(
 
 
 def test_with_fix_checks_a_failure_keeps_the_step_waiting_while_another_check_runs(
-    clock: Clock, fixing_scene: Scene, github: FakeGitHub, client: TestClient
+    clock: Clock, fixing_scene: Scene, github: FakeGitHub, client: TestClient, claude: Path
 ) -> None:
     waits(fixing_scene, github)
     github.set_checks(REPO, fixing_scene.head, STILL_RUNNING)
@@ -586,6 +593,7 @@ def test_with_fix_checks_a_failure_keeps_the_step_waiting_while_another_check_ru
     github.set_checks(
         REPO, fixing_scene.head, Checks("failed", (FailedCheck("ci / test"), FailedCheck("lint")))
     )
+    stand_in_claude.script(claude, **FIXED_NOTHING)
     clock.advance(seconds=16)
     done = ended(client, fixing_scene.run["id"])
 
@@ -595,11 +603,12 @@ def test_with_fix_checks_a_failure_keeps_the_step_waiting_while_another_check_ru
     assert "merge" not in kinds(github)
 
 
-def test_with_fix_checks_the_wait_limit_with_checks_still_running_fails_the_step(
-    clock: Clock, fixing_scene: Scene, github: FakeGitHub, client: TestClient
+def test_with_fix_checks_the_wait_limit_with_checks_still_running_gives_up_and_fixes_what_failed(
+    clock: Clock, fixing_scene: Scene, github: FakeGitHub, client: TestClient, claude: Path
 ) -> None:
     waits(fixing_scene, github)
     github.set_checks(REPO, fixing_scene.head, STILL_RUNNING)
+    stand_in_claude.script(claude, **FIXED_NOTHING)
     clock.advance(minutes=61)
 
     done = ended(client, fixing_scene.run["id"])

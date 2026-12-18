@@ -14,7 +14,7 @@ merging (a Merge step that waits looks at checks at most every `LOOK_EVERY`).
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -89,6 +89,14 @@ class Facts:
     left_out: bool  # an earlier Combine step of the Run left a Child Task out
     accepted_head: str | None  # where the Task's branch was after the Run's last file change
     fix_checks: bool = False  # the step has a `fix_checks` block (ADR-0048)
+    fix_rounds: int = 0  # the most rounds of fixing failed checks the step may use
+    fixes: tuple[dict[str, Any], ...] = ()  # one entry for each round that pushed a commit
+    fix_commit: str | None = None  # the commit a round left, to be pushed and its checks awaited
+
+    @property
+    def may_fix(self) -> bool:
+        """Whether a failed check starts another round."""
+        return self.fix_checks and len(self.fixes) < self.fix_rounds
 
 
 @dataclass(frozen=True)
@@ -119,6 +127,7 @@ class Wait:
     method: str
     started_at: datetime
     seen: bool
+    fixes: tuple[dict[str, Any], ...] = ()  # those of the rounds so far, carried to the output
 
 
 @dataclass(frozen=True)
@@ -129,7 +138,38 @@ class Waiting:
 
     @property
     def output(self) -> dict[str, Any]:
-        return {"pull_request": self.wait.url, "head": self.wait.head, "method": self.wait.method}
+        return {
+            "pull_request": self.wait.url,
+            "head": self.wait.head,
+            "method": self.wait.method,
+            "fixes": list(self.wait.fixes),
+        }
+
+
+@dataclass(frozen=True)
+class Fix:
+    """A check failed where a round of fixing may follow (ADR-0048): the step stops waiting, and
+    keeps the failing checks for the Agent's prompt and the commit they failed on. Which Attempt
+    follows, and what it leaves, is `merge_fixes`'.
+    """
+
+    wait: Wait
+    checks: tuple[FailedCheck, ...]
+
+    @property
+    def output(self) -> dict[str, Any]:
+        return {
+            "pull_request": self.wait.url,
+            "head": self.wait.head,
+            "method": self.wait.method,
+            "fixes": list(self.wait.fixes),
+            "fixing": {
+                "checks": [{"name": c.name, "step": c.step, "url": c.url} for c in self.checks],
+                "from": self.wait.head,
+                "waits": True,  # for its Attempt to start
+                "commit": None,  # what the Attempt left, once it has
+            },
+        }
 
 
 @dataclass(frozen=True)
@@ -137,7 +177,7 @@ class Stopped:
     """The Run ended meanwhile, by a Cancel: nothing was merged."""
 
 
-Outcome = Skipped | Failed | Merged | Waiting | Stopped
+Outcome = Skipped | Failed | Merged | Waiting | Fix | Stopped
 
 # Asked again just before something is written to GitHub: None if the step may go on, else the
 # outcome it comes to now (the Run was ended, or the Project's switch was turned off).
@@ -145,8 +185,11 @@ Recheck = Callable[[], Skipped | Stopped | None]
 Clock = Callable[[], datetime]
 
 
-def facts_of(db: Session, run: Run, step: Step, fix_checks: bool = False) -> Facts:
-    """Read the board for a Merge step. The caller ends the transaction before anything slow."""
+def facts_of(db: Session, run: Run, step: Step, fix_rounds: int | None = None) -> Facts:
+    """Read the board for a Merge step. `fix_rounds` is the most rounds of fixing failed checks
+    its `fix_checks` allows, None for a step without that block. The caller ends the transaction
+    before anything slow.
+    """
     assert run.id is not None
     task = get_task(db, run.task_id)
     project = get_project(db, task.project_id)
@@ -157,6 +200,13 @@ def facts_of(db: Session, run: Run, step: Step, fix_checks: bool = False) -> Fac
             .order_by(col(Step.position))
         )
     )
+    held = step.output or {}
+    fixes = tuple(f for f in held.get("fixes") or [] if isinstance(f, dict))
+    left = (held.get("fixing") or {}).get("commit")
+    fix_commit = left if isinstance(left, str) else None
+    # The commit the latest round left is where the branch is meant to be, not where the Run's
+    # work left it.
+    fixed_at = fix_commit or (fixes[-1].get("commit") if fixes else None)
     return Facts(
         task_id=task.id,
         is_child_run=run.parent_run_id is not None,
@@ -166,8 +216,11 @@ def facts_of(db: Session, run: Run, step: Step, fix_checks: bool = False) -> Fac
         branch=task.worktree_branch,
         wait_for_checks=project.wait_for_checks,
         left_out=any(_left_out(s) for s in earlier),
-        accepted_head=accepted_head(earlier, step),
-        fix_checks=fix_checks,
+        accepted_head=fixed_at or accepted_head(earlier, step),
+        fix_checks=fix_rounds is not None,
+        fix_rounds=fix_rounds or 0,
+        fixes=fixes,
+        fix_commit=fix_commit,
     )
 
 
@@ -244,8 +297,10 @@ def carry_out(
     if prepared.merged is None and facts.wait_for_checks:
         # The checks of the very commit that is pushed, which are read after the push.
         assert found.repo is not None
-        began = Wait(prepared.url, prepared.head, prepared.method, now(), seen=False)
-        verdict = _judge(github, found.repo, began, now(), facts.fix_checks)
+        began = Wait(
+            prepared.url, prepared.head, prepared.method, now(), seen=False, fixes=facts.fixes
+        )
+        verdict = _judge(github, found.repo, began, now(), facts.fix_checks, facts.may_fix)
         if not isinstance(verdict, Go):
             return verdict
     return _merge(github, facts, found, prepared, recheck)
@@ -282,7 +337,7 @@ def _merge(
         merged = merging.complete(github, facts.task_id, found, prepared)
     except DomainError as error:
         return Failed("merge_refused", error.message)
-    return Merged(merged, output_of(merged))
+    return Merged(merged, output_of(merged, facts.fixes))
 
 
 @dataclass(frozen=True)
@@ -307,13 +362,20 @@ def failed_checks_message(failed: tuple[FailedCheck, ...]) -> str:
 
 
 def _judge(
-    github: GitHub, repo: str, wait: Wait, at: datetime, fix_checks: bool = False
-) -> Go | Failed | Waiting:
+    github: GitHub,
+    repo: str,
+    wait: Wait,
+    at: datetime,
+    fix_checks: bool = False,
+    may_fix: bool = False,
+) -> Go | Failed | Waiting | Fix:
     """Read the checks of the pushed commit and say what they come to at `at`: the checks are
     read first and the 60 minutes applied after, so checks that passed while cdeck was down count.
     With `fix_checks` (ADR-0048) a failed check ends the wait only once none is still running, or
-    at the 60 minutes. A check that was seen and is gone is not none. Checks that passed count once the time for one
-    to appear is over: a quick one passes before a slower one is there.
+    at the 60 minutes. A check that was seen and is gone is not none. Checks that passed count
+    once the time for one to appear is over: a quick one passes before a slower one is there.
+    Where a round of fixing may follow (`may_fix`), the failed checks are given back to start it
+    instead of failing.
     """
     checks = merging.read_commit_checks(github, repo, wait.head)
     age = at - as_utc(wait.started_at)
@@ -324,7 +386,9 @@ def _judge(
     if checks.state == "failed":
         failure = Failed("merge_check_failed", failed_checks_message(checks.failed))
         if fix_checks and checks.running and age < GIVE_UP_AFTER:
-            return Waiting(Wait(wait.url, wait.head, wait.method, wait.started_at, True))
+            return Waiting(replace(wait, seen=True))
+        if may_fix:
+            return Fix(wait, checks.failed)
         return failure
     if checks.state == "passed" and age >= NO_CHECK_AFTER:
         return Go()  # before that, another check may not have appeared yet
@@ -333,7 +397,7 @@ def _judge(
         return Go()  # none appeared: there is no CI
     if age >= GIVE_UP_AFTER:
         return Failed("merge_checks_timeout", None)
-    return Waiting(Wait(wait.url, wait.head, wait.method, wait.started_at, seen))
+    return Waiting(replace(wait, seen=seen))
 
 
 def _look_again(
@@ -355,7 +419,7 @@ def _look_again(
     assert facts.repo is not None and facts.branch is not None
     if (by_hand := _merged_by_hand(github, facts, wait)) is not None:
         return by_hand
-    verdict = _judge(github, facts.repo, wait, now(), facts.fix_checks)
+    verdict = _judge(github, facts.repo, wait, now(), facts.fix_checks, facts.may_fix)
     if not isinstance(verdict, Go):
         return verdict
     found = _assess(db, git, github, facts, run_id)
@@ -384,7 +448,7 @@ def _merged_by_hand(github: GitHub, facts: Facts, wait: Wait) -> Merged | None:
     if pull is None or pull.head_commit != wait.head:
         return None
     done = merging.Merged(pull.url, wait.head, wait.method, pull.merge_commit, pull)
-    return Merged(done, output_of(done))
+    return Merged(done, output_of(done, wait.fixes))
 
 
 def _moved_while_waiting(found: merging.Assessment, facts: Facts, wait: Wait) -> Failed | None:
@@ -418,6 +482,7 @@ class Stored:
     head: str
     method: str
     merge_commit: str | None
+    fixes: tuple[dict[str, Any], ...] = ()
 
 
 def stored_output(output: dict[str, Any] | None) -> Stored | None:
@@ -429,16 +494,17 @@ def stored_output(output: dict[str, Any] | None) -> Stored | None:
     if not (isinstance(url, str) and isinstance(head, str) and isinstance(method, str)):
         return None
     commit = found.get("merge_commit")
-    return Stored(url, head, method, commit if isinstance(commit, str) else None)
+    fixes = tuple(f for f in found.get("fixes") or [] if isinstance(f, dict))
+    return Stored(url, head, method, commit if isinstance(commit, str) else None, fixes)
 
 
-def output_of(merged: merging.Merged) -> dict[str, Any]:
+def output_of(merged: merging.Merged, fixes: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
     return {
         "pull_request": merged.url,
         "head": merged.head,
         "merge_commit": merged.merge_commit,
         "method": merged.method,
-        "fixes": [],  # one entry for each round of fixing failed checks that ran
+        "fixes": list(fixes),  # one entry for each round of fixing failed checks that pushed
     }
 
 

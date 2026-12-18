@@ -63,7 +63,7 @@ The proposal on GitHub to bring a Task's Worktree branch into the default branch
 _Avoid_: PR (in prose about the model), merge request
 
 **Merge**:
-To bring a Task's branch into the default branch through its Pull request, from cdeck, by your press or by a Merge step, which moves the Task to Done. A Merge step does so only where the Project lets Runs merge without you.
+To bring a Task's branch into the default branch through its Pull request, from cdeck, by your press or by a Merge step, which moves the Task to Done. A Merge step does so only where the Project lets Runs merge without you. Where its Workflow allows, a Merge step may run an Agent on a failed check and try the merge again.
 _Avoid_: Land, ship, auto-merge, combine (which gathers Child Runs' work onto one branch)
 
 **Comment**:
@@ -347,7 +347,7 @@ To carry on a Failed or Cancelled Run, by hand, from the Step where it ended. Re
 _Avoid_: Resume (which opens a Session), restart, re-run, rerun
 
 **Attempt**:
-One carrying out of an Agent step, a Model step or a Combine step's Agent. A Step has one, and another for each Retry, for each Answer to its questions, and once if an Attempt on a local Backend fails, which then runs on Claude. A Combine step has none until a merge meets a Conflict, and a new one for each merge that does. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on.
+One carrying out of an Agent step, a Model step, a Combine step's Agent or a Merge step's Agent. A Step has one, and another for each Retry, for each Answer to its questions, and once if an Attempt on a local Backend fails, which then runs on Claude. A Combine step has none until a merge meets a Conflict, and a new one for each merge that does. A Merge step has none until a check fails where its Workflow allows fixing failed checks, and then one for each round. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on.
 _Avoid_: Try, execution
 
 **Time limit**:
