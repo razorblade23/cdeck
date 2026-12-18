@@ -866,6 +866,8 @@ export function failureDock(run: {
   if (run.state !== 'failed' && run.state !== 'cancelled') return null
   // A Failed Child Run whose Parent has ended is not retried on its own, as the backend refuses it.
   if (failedWithEndedParent(run)) return null
+  // A Run with a later Run of its Task is not retried, as the backend refuses it.
+  if (run.superseded) return null
   const step = run.steps.find((s) => s.state === run.state)
   if (!step) return null
   // A Merge step Cancelled after its merge was made: the Task is finished at the next Sync.
@@ -883,8 +885,7 @@ export function failureDock(run: {
       run.parent !== null ||
       (run.children.length > 0 &&
         !(parentRetryOffered && step.type === 'join') &&
-        !endedAfterJoin(run.steps, step)) ||
-      run.superseded)
+        !endedAfterJoin(run.steps, step)))
   ) {
     return null
   }

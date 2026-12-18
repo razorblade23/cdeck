@@ -909,13 +909,13 @@ class Runs:
         # Retry is the user's word that it is dealt with, and it succeeds from that record.
         recorded = step.type == "merge" and merged_record(task) is not None
         self._check_task(db, task, may_be_done=recorded and run.state == "failed")
-        # A Cancelled Run is retried only as its Task's latest Run (the largest id, as the Card and
-        # the Desk take it): since the user was told to Dispatch again after a Cancel, an older one
-        # would run its old copy of the Workflow and text on top of later work.
-        if run.state == "cancelled" and is_superseded(db, run):
+        # A Failed or Cancelled Run is retried only as its Task's latest Run (the largest id, as the
+        # Card and the Desk take it): an older one would run its old copy of the Workflow and text
+        # on top of later work.
+        if is_superseded(db, run):
             raise RuleViolation(
                 "run_not_retryable",
-                "A later Run of this Task exists, so only that one can be retried once Cancelled.",
+                "A later Run of this Task exists, so only that one can be retried.",
             )
         if step.type in ATTEMPT_STEP_TYPES or _resolves(run, step):
             agent = _agent_of_step(run, _attempt_definition(run, step))

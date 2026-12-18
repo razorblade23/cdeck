@@ -483,9 +483,10 @@ test('a Cancelled Parent Run and a Cancelled Child Run have no dock; a Failed on
   assert.equal(failureDock({ ...failedRun(), parent: link })?.outcome, 'Failed')
   assert.equal(failureDock({ ...failedRun(), children: [link] })?.outcome, 'Failed')
   assert.equal(failureDock(cancelledRun())?.outcome, 'Cancelled')
-  // An older Cancelled Run, with a later Run of its Task, has no dock; a Failed one has.
+  // An older Cancelled Run, with a later Run of its Task, has no dock; so has a Failed one.
   assert.equal(failureDock({ ...cancelledRun(), superseded: true }), null)
-  assert.equal(failureDock({ ...failedRun(), superseded: true })?.outcome, 'Failed')
+  assert.equal(failureDock({ ...failedRun(), superseded: true }), null)
+  assert.equal(failureDock({ ...failedRun(), superseded: false })?.outcome, 'Failed')
   // A Merge step Cancelled once its merge was made has no dock; one that merged nothing has.
   const merge = cancelledRun()
   const base = merge.steps[1]
