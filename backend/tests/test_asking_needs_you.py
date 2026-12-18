@@ -25,7 +25,9 @@ def test_each_time_a_run_starts_asking_a_notification_names_the_task_and_not_the
         "task_id": task["id"],
         "task_title": "Fix the thing",
         "project_name": project["name"],
-        "text": "A Run has questions for you.",
+        "text": "An Agent step has questions for you.",
+        "title": f"T-{task['id']} · Fix the thing",
+        "body": f"An Agent step has questions for you.\n{project['name']}",
     }
 
     returns(claude, {"outcome": "needs_info", "comment": "Which system?"})

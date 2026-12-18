@@ -175,7 +175,7 @@ def test_the_gate_notifies_and_is_listed_among_runs_at_a_gate(
 
     run = held(client, task, claude)
 
-    assert "waiting for your Answer" in sent(push_sender)[-1]["text"]
+    assert "Gate for your Answer" in sent(push_sender)[-1]["text"]
     listed = client.get(f"/api/projects/{project['id']}/runs").json()
     assert [(r["run_id"], r["state"]) for r in listed] == [(run["id"], "at_gate")]
 

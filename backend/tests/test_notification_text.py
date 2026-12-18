@@ -1,3 +1,7 @@
+from pathlib import Path
+
+import yaml
+
 from cdeck.board import notification_text as words
 
 
@@ -33,3 +37,26 @@ def test_run_lines() -> None:
         == "8 min of 60 min left on implement. Add time to keep it running."
     )
     assert words.run_line("notify", "Done.") == "Done."
+
+
+def notify_messages(node: object) -> list[str]:
+    if isinstance(node, dict):
+        own = [node["message"]] if node.get("type") == "notify" else []
+        return own + [m for value in node.values() for m in notify_messages(value)]
+    if isinstance(node, list):
+        return [m for item in node for m in notify_messages(item)]
+    return []
+
+
+def test_no_example_notify_message_repeats_the_title_or_pastes_free_agent_output() -> None:
+    root = Path(__file__).parents[2]
+    files = [
+        *(root / "docs/workflows").glob("*.yaml"),
+        root / "backend/src/cdeck/workflows/templates/triage.yaml",
+    ]
+    messages = [m for path in files for m in notify_messages(yaml.safe_load(path.read_text()))]
+    assert len(messages) > 10
+    for message in messages:
+        assert "{{ task.title }}" not in message
+        for free in ("summary", "judgement", "brief", "questions", "left_out"):
+            assert f".{free} }}}}" not in message

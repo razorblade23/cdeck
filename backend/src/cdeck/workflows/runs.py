@@ -577,9 +577,8 @@ class Runs:
         if self._notifier is None:
             return
         for run_id, task_id in pending:
-            self._notifier.send(
-                RunNotification("cancelled", run_id, task_id, "The Run was cancelled. Nothing needs you.")
-            )
+            text = "The Run was cancelled. Nothing needs you."
+            self._notifier.send(RunNotification("cancelled", run_id, task_id, text))
 
     def _notify(self, event: RunEvent, run: Run, text: str) -> None:
         """Call for a Notification, to be sent when the transaction in hand commits."""
