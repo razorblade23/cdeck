@@ -8,7 +8,7 @@ commit has an entry) and, while a round is under way, `fixing` (the failing chec
 failed on, whether its Attempt is yet to start, and the commit the Attempt left). The commit the
 checks are awaited on is the output's `head`, and when the wait began is the step's
 `checks_wait_started_at`, as for any wait. Free functions that take the `Runs` instance, as in
-`combine_steps`, whose way of starting an Attempt of a step that is no Agent step is followed.
+`combine_conflicts`, whose way of starting an Attempt of a step that is no Agent step is followed.
 """
 
 import logging

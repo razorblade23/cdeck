@@ -63,6 +63,7 @@ from cdeck.workflows import (
     cancelling,
     checks,
     combine_branch,
+    combine_conflicts,
     combine_gate,
     combine_resolutions,
     combine_steps,
@@ -2042,7 +2043,7 @@ class Runs:
         if found is not None:
             if found.refs or not step.accepted:  # those Accepted earlier stay to look at
                 step.ref_changes = list(found.refs) or None
-            note = combine_steps.note_moves(self, step, attempt, note)
+            note = combine_conflicts.note_moves(self, step, attempt, note)
         if result == "succeeded":
             output = facts.get("structured_output")
             definition = _attempt_definition(run, step)
@@ -2056,15 +2057,15 @@ class Runs:
                 self._fail_step(run, step, "output_not_matching_schema", _joined(problem, note))
                 return
             if step.type == "combine" and output["outcome"] == resolving.ASKING:
-                combine_steps.take_questions(
+                combine_conflicts.take_questions(
                     self, db, run, step, attempt, output["questions"], found
                 )
                 return
             if step.type == "combine":  # what the Agent gave is no result of the step
-                combine_steps.take_resolution(self, run, step, attempt, output, found)
+                combine_conflicts.take_resolution(self, run, step, attempt, output, found)
                 return
             if step.type == "blockers":  # likewise: the next merge follows at the next look
-                combine_steps.take_resolution(self, run, step, attempt, output, found)
+                combine_conflicts.take_resolution(self, run, step, attempt, output, found)
                 return
             if step.type == "merge":  # likewise: its commit is pushed at the next look
                 merge_fixes.take_fix(self, db, run, step, attempt, output, found)

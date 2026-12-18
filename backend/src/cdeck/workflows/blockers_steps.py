@@ -5,8 +5,8 @@ step (`stacking.blocker_resolve`), and only once there was a Conflict.
 
 It is recorded in the Run only, as the Gate of a Combine step is, and put just before the first
 step that changes files. The merges, the Attempts that resolve them and the put-back of the branch
-are the Combine step's own (`combine_steps`): this module says what is merged, what the Agent is
-told, and what becomes of the Run after.
+are the Combine step's own (`combine_steps`, `combine_conflicts`): this module says what is
+merged, what the Agent is told, and what becomes of the Run after.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -19,6 +19,7 @@ from cdeck.workflows import (
     admission,
     checks,
     combine_branch,
+    combine_conflicts,
     combine_resolutions,
     combine_steps,
     resolving,
@@ -243,7 +244,7 @@ def _any_blocker(blocker: Run, run: Run) -> bool:
     return True
 
 
-_BLOCKERS = combine_steps.How("blockers_conflict", _merge_of, _tasks, _no_refusal, _any_blocker)
+_BLOCKERS = combine_conflicts.How("blockers_conflict", _merge_of, _tasks, _no_refusal, _any_blocker)
 
 
 def _finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task) -> None:
