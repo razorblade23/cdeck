@@ -88,13 +88,14 @@ def test_an_eligible_task_may_be_given_a_pull_request_with_its_title_filled_in(
     }
 
 
-def test_the_action_is_hidden_for_a_project_without_a_github_repo(
+def test_a_pull_request_is_not_opened_for_a_project_without_a_github_repo(
     client: TestClient, session_host: FakeSessionHost, git: FakeGit, project: dict
 ) -> None:
     task, _ = committed(client, session_host, git, project)
     client.patch(f"/api/projects/{project['id']}", json={"github_repo": None})
 
-    assert state(client, task["id"])["available"] is False
+    # Merge by git is offered (ADR-0050), but a Pull request is not opened.
+    assert state(client, task["id"])["available"] is True
     assert open_one(client, task["id"]).status_code == 409
 
 

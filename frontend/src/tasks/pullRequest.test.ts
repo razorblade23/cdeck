@@ -6,6 +6,7 @@ import {
   canOpenPullRequest,
   checksLine,
   chosenMethod,
+  localMergeLine,
   mergeButtonLabel,
   mergeMode,
   mergeOutcome,
@@ -90,6 +91,10 @@ const assessment = (changes: Record<string, unknown> = {}) => ({
   default_method: 'merge',
   findings: [],
   refusal: null,
+  local: false,
+  target_branch: null,
+  pushes: false,
+  remote_host: null,
   ...changes,
 })
 
@@ -206,7 +211,7 @@ test('what a refusal says is stale makes the dialog look again', () => {
 })
 
 test('a merge that did not finish the Task says why', () => {
-  const base = { url: 'u', head: 'h', method: 'merge', merge_commit: null }
+  const base = { url: 'u', head: 'h', method: 'merge', merge_commit: null, pushed: false }
   const done = mergeOutcome({ ...base, finished: true, note: null })
   assert.equal(done.done, true)
   const left = mergeOutcome({
@@ -245,4 +250,65 @@ test('a wait of 10 seconds or more says how long it has taken', () => {
   )
   assert.equal(mergingLine('finish', false, 12), 'Finishing the Task… · 12 s')
   assert.equal(openingDraftLine(14), 'Pushing the branch and opening a draft on GitHub… · 14 s')
+})
+
+const local = (changes: Record<string, unknown> = {}) =>
+  assessment({
+    local: true,
+    target_branch: 'main',
+    methods: [],
+    title: 'A title',
+    ...changes,
+  })
+
+test('a Project with no GitHub repo merges with git, with no method, title or draft', () => {
+  const found = local()
+  assert.equal(mergeMode(found), 'merge-local')
+  assert.equal(canMerge(found, ''), true)
+  assert.equal(canOpenDraft(found, 'A title'), false)
+  assert.deepEqual(mergeRequest(found, 'A title', 'body', 'squash'), {
+    title: '',
+    body: '',
+    expected_head: 'abc123',
+  })
+})
+
+test('a local merge that is refused cannot be pressed, and says why', () => {
+  const found = local({ refusal: 'The main checkout is on no branch.' })
+  assert.equal(mergeMode(found), 'refused')
+  assert.equal(canMerge(found, ''), false)
+  assert.equal(mergeRefusal(found), 'The main checkout is on no branch.')
+})
+
+test('the dialog says which branch a local merge goes into, and where it is pushed', () => {
+  assert.match(localMergeLine(local()), /into main in the main checkout/)
+  assert.doesNotMatch(localMergeLine(local()), /origin/)
+  const pushed = localMergeLine(
+    local({ target_branch: 'trunk', pushes: true, remote_host: 'git.example.org' }),
+  )
+  assert.match(pushed, /into trunk on origin \(git\.example\.org\)/)
+  assert.match(pushed, /not pushed/)
+})
+
+test('the line while a local merge is under way names the branch', () => {
+  assert.equal(
+    mergingLine('merge-local', false, 0, { target: 'main', pushes: false }),
+    'Merging into main…',
+  )
+  assert.equal(
+    mergingLine('merge-local', false, 0, { target: 'trunk', pushes: true }),
+    'Pushing trunk to origin…',
+  )
+})
+
+test('a local merge says where the branch went, not that a Pull request was merged', () => {
+  const made = { url: null, head: 'abc', method: 'merge', merge_commit: 'def', note: null }
+  assert.deepEqual(
+    mergeOutcome({ ...made, finished: true, target_branch: 'main', pushed: false }),
+    { done: true, lines: ['The branch is merged into main.', 'The Task is done.'] },
+  )
+  assert.equal(
+    mergeOutcome({ ...made, finished: true, target_branch: 'trunk', pushed: true }).lines[0],
+    'The branch is merged into trunk and pushed to origin.',
+  )
 })

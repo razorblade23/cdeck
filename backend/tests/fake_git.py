@@ -18,6 +18,8 @@ from cdeck.git import (
     GitError,
     GitTooOld,
     MergeConflict,
+    MergeRefused,
+    MergeTarget,
     NewWorktree,
     OpenConflict,
     deleted_by_hand,
@@ -108,6 +110,16 @@ class FakeGit:
         self.difference_failure: str | None = None
         # Set to make every push fail with this message.
         self.push_failure: str | None = None
+        # Where a local merge goes, by the repository; a repository left out has `main`, made in
+        # its main checkout.
+        self.merge_targets: dict[Path, MergeTarget] = {}
+        # Set to make every look for where a local merge goes fail, or make every local merge
+        # refuse, with this.
+        self.merge_target_failure: GitError | None = None
+        self.merge_refusal: MergeRefused | None = None
+        # Every local merge, in order, as (the Worktree's top directory, the branch, its commit,
+        # the message of the merge commit).
+        self.local_merges: list[tuple[str, str, str, str]] = []
         # Set to have every new Worktree's branch get a commit as the Worktree is made, as the
         # Agent step that works in it would commit.
         self.commits_on_add = False
@@ -787,6 +799,23 @@ class FakeGit:
         if self.push_failure is not None:
             raise GitError(self.push_failure)
         self.pushed.append((worktree, branch))
+
+    def merge_target(self, worktree: str, branch: str) -> MergeTarget:
+        if self.merge_target_failure is not None:
+            raise self.merge_target_failure
+        return self.merge_targets.get(self._shared(worktree), MergeTarget("main", False))
+
+    def merge_branch(self, worktree: str, branch: str, head: str, message: str) -> str:
+        self.merge_target(worktree, branch)
+        if self.merge_refusal is not None:
+            raise self.merge_refusal
+        repository = self._repositories[self._shared(worktree)]
+        made = self._new_commit()
+        self._parents[made], self._joined[made] = repository.head, head
+        self.messages[made] = message
+        repository.head = made
+        self.local_merges.append((worktree, branch, head, message))
+        return made
 
     def _uncommitted_files(self, worktree: Path) -> set[str]:
         """The paths of the files that differ from those of the branch's tip. As only a finished

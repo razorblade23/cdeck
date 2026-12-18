@@ -1375,8 +1375,9 @@ export interface paths {
         put?: never;
         /**
          * Merge Task
-         * @description Merge the Task's Pull request, opening or readying it first, then finish the Task and have
-         *     the Queue looked at again, so that a Run that waited for it begins at once.
+         * @description Merge the Task's Pull request, opening or readying it first, or with git where the Project
+         *     has no GitHub repo, then finish the Task and have the Queue looked at again, so that a Run
+         *     that waited for it begins at once.
          */
         post: operations["merge_task_api_tasks__task_id__merge_post"];
         delete?: never;
@@ -2760,6 +2761,14 @@ export interface components {
             findings: components["schemas"]["FindingRead"][];
             /** Refusal */
             refusal: string | null;
+            /** Local */
+            local: boolean;
+            /** Target Branch */
+            target_branch: string | null;
+            /** Pushes */
+            pushes: boolean;
+            /** Remote Host */
+            remote_host: string | null;
         };
         /**
          * MergeMethodsRead
@@ -2778,7 +2787,7 @@ export interface components {
         /** MergeRead */
         MergeRead: {
             /** Url */
-            url: string;
+            url: string | null;
             /** Head */
             head: string;
             /** Method */
@@ -2789,6 +2798,13 @@ export interface components {
             finished: boolean;
             /** Note */
             note: string | null;
+            /** Target Branch */
+            target_branch?: string | null;
+            /**
+             * Pushed
+             * @default false
+             */
+            pushed: boolean;
         };
         /** MergeRequest */
         MergeRequest: {
@@ -2803,7 +2819,7 @@ export interface components {
              */
             body: string;
             /** Method */
-            method: string;
+            method?: string | null;
             /** Expected Head */
             expected_head: string;
         };

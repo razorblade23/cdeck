@@ -18,8 +18,8 @@ type Props = {
 /**
  * The Pull request of a Task: the link where GitHub shows one for its branch, and the button
  * **Merge**, whose dialog also opens a draft where there is none. The button is disabled
- * with its reason where a Pull request may not be opened or merged now. Nothing for a Project
- * without a GitHub repo. What a Merge that did not finish the Task said stays under the button
+ * with its reason where a Pull request may not be opened or merged now. For a Project without a
+ * GitHub repo the button merges with git (ADR-0050), and nothing else is offered. What a Merge that did not finish the Task said stays under the button
  * after the dialog is closed.
  */
 export function PullRequestSection({ taskId, hasBranch, unfinishedRun }: Props) {

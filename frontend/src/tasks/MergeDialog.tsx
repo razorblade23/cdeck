@@ -7,6 +7,7 @@ import {
   canOpenDraft,
   checksLine,
   chosenMethod,
+  localMergeLine,
   mergeButtonLabel,
   mergeMode,
   mergeOutcome,
@@ -76,7 +77,9 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
       }}
     >
       <div className="merge-body">
-        <h2 className="merge-title">Merge this Task's Pull request?</h2>
+        <h2 className="merge-title">
+          {assessment.data?.local ? "Merge this Task's branch?" : "Merge this Task's Pull request?"}
+        </h2>
         {result ? (
           <MergeDone result={result} />
         ) : assessment.data ? (
@@ -140,9 +143,11 @@ function MergeDone({ result }: { result: MergeResult }) {
           {line}
         </p>
       ))}
-      <a href={result.url} target="_blank" rel="noreferrer">
-        Pull request
-      </a>
+      {result.url && (
+        <a href={result.url} target="_blank" rel="noreferrer">
+          Pull request
+        </a>
+      )}
     </div>
   )
 }
@@ -175,7 +180,8 @@ function Assessed({
   const method = chosenMethod(assessment, chosen)
   const pending = merging || open.isPending
   const seconds = useSecondsWhile(pending)
-  const checks = mode !== 'finish' && mode !== 'refused' ? checksLine(assessment) : null
+  const local = mode === 'merge-local'
+  const checks = mode !== 'finish' && mode !== 'refused' && !local ? checksLine(assessment) : null
 
   return (
     <>
@@ -188,6 +194,8 @@ function Assessed({
           of this branch already. Pressing the button only finishes the Task: nothing is merged
           again.
         </p>
+      ) : local ? (
+        <p className="muted merge-plain">{localMergeLine(assessment)}</p>
       ) : (
         mode !== 'refused' && (
           <p className="muted merge-plain">
@@ -238,7 +246,7 @@ function Assessed({
           </label>
         </>
       )}
-      {mode !== 'finish' && mode !== 'refused' && (
+      {mode !== 'finish' && mode !== 'refused' && !local && (
         <label className="merge-field">
           Merge method
           <select value={method} onChange={(e) => setChosen(e.target.value)}>
@@ -268,7 +276,10 @@ function Assessed({
       {pending && (
         <p className="muted merge-plain loading-line" role="status">
           {merging
-            ? mergingLine(mode, assessment.pull_request_draft ?? false, seconds)
+            ? mergingLine(mode, assessment.pull_request_draft ?? false, seconds, {
+                target: assessment.target_branch,
+                pushes: assessment.pushes,
+              })
             : openingDraftLine(seconds)}
         </p>
       )}
@@ -281,7 +292,7 @@ function Assessed({
         >
           {mergeButtonLabel(mode, merging)}
         </button>
-        {!assessment.pull_request_url && !assessment.merged_url && (
+        {!local && !assessment.pull_request_url && !assessment.merged_url && (
           <button
             type="button"
             disabled={pending || !canOpenDraft(assessment, title)}

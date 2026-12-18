@@ -1,6 +1,8 @@
-"""The rules of Merge (ADR-0042): assessing a Task's branch for merging, merging it, and finishing
-the Task once GitHub has merged it. The press of a button in cdeck is the first caller, a Merge
-step the second, and they differ only in which findings stop them.
+"""The rules of Merge (ADR-0042, ADR-0050): assessing a Task's branch for merging, merging it, and
+finishing the Task once GitHub has merged it. The press of a button in cdeck is the first caller, a
+Merge step the second, and they differ only in which findings stop them. A Project with no GitHub
+repo merges with git instead (`merge_locally`), by a press only: a merge commit on the default
+branch, pushed to `origin` where there is one.
 
 `assess` gives every finding as data and decides nothing: `press_refusal` is the one small place
 that says which findings refuse a press. `merge` pushes the branch, makes the Pull request ready
@@ -15,15 +17,18 @@ import logging
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from cdeck.board import merged_pull_requests, pull_requests, sync
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
+from cdeck.board.local_merge import LocalMerge, Merge
+from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
-from cdeck.git import Git, GitError, deleted_by_hand
+from cdeck.git import Git, GitError, MergeRefused, deleted_by_hand
 from cdeck.github import (
     MERGE_METHODS,
     Checks,
@@ -32,7 +37,7 @@ from cdeck.github import (
     MergedPullRequest,
     OpenPullRequest,
 )
-from cdeck.session_host import SessionHost
+from cdeck.session_host import SessionHost, SessionHostError
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +51,8 @@ class Finding:
     """One thing found of a branch about to be merged, with words for the user."""
 
     code: str  # stable: unavailable, conflict, conflict_unchecked, wrong_base, github_changes,
-    # github_changes_unchecked, uncommitted_work, checks_running, checks_failed
+    # github_changes_unchecked, uncommitted_work, checks_running, checks_failed,
+    # main_checkout_session
     message: str
     detail: str = ""  # what a Merge step adds to its own words: files, checks or an error
 
@@ -55,7 +61,7 @@ class Finding:
 class Assessment:
     """What asking GitHub and git found of a Task's branch, with no decision made on it."""
 
-    available: bool  # False for a Project with no GitHub repo
+    available: bool  # False for a Project with no GitHub repo that has no branch to merge
     title: str  # what the dialog starts with
     body: str
     findings: tuple[Finding, ...] = ()
@@ -69,6 +75,10 @@ class Assessment:
     repo: str | None = None
     branch: str | None = None
     worktree: str | None = None
+    local: bool = False  # no GitHub repo: a press merges with git (ADR-0050)
+    target: str | None = None  # the branch a local merge goes into
+    pushes: bool = False  # a local merge is pushed to `origin`
+    remote_host: str | None = None  # the host of `origin`, where a local merge pushes to it
 
     def has(self, code: str) -> bool:
         return any(finding.code == code for finding in self.findings)
@@ -93,12 +103,14 @@ class Finished:
 
 @dataclass(frozen=True)
 class MergeOutcome:
-    url: str
+    url: str | None  # of the Pull request; None for a Local merge
     head: str
     method: str
     merge_commit: str | None
     finished: bool
     note: str | None
+    target_branch: str | None = None  # the branch a Local merge went into
+    pushed: bool = False  # to `origin`
 
 
 def press_refusal(assessment: Assessment) -> Finding | None:
@@ -114,6 +126,8 @@ def assess(
     *,
     own_run: int | None = None,
     read_checks: bool = True,
+    pull_request_only: bool = False,
+    host: SessionHost | None = None,
 ) -> Assessment:
     """Ask GitHub and git about the Task's branch. Writes nothing. Raises UpstreamFailure where
     GitHub can't say what Pull request the branch has; what else it can't say is a finding or
@@ -121,16 +135,24 @@ def assess(
 
     A Merge step asks with `own_run`, its Run's id: that Run is the one asking, so it does not
     count as an unfinished Run in the way. Any other does, and a press never gives it. It reads the
-    checks itself (`read_checks=False` where the caller reads them, or must not).
+    checks itself (`read_checks=False` where the caller reads them, or must not), and only by
+    Pull request (`pull_request_only`): a Project with no GitHub repo is then unavailable, and no
+    Local merge is looked at.
+
+    With `host`, a Local merge into the main checkout warns of a live Session running there.
     """
     standing = pull_requests.read_standing(db, task_id, own_run)
     task = get_task(db, task_id)
     created_at, left_done_at = task.created_at, task.left_done_at
-    db.commit()
     repo, branch, worktree = standing.repo, standing.branch, standing.worktree
     title, body = standing.title, standing.body
+    local = repo is None and not pull_request_only and branch is not None and worktree is not None
+    in_main = _main_checkout_session(db, host, task.project_id) if local else None
+    db.commit()
     if repo is None:
-        return Assessment(False, title, body)
+        if not local:
+            return Assessment(False, title, body)
+        return _assess_local(git, standing, in_main)
     base = Assessment(True, title, body, repo=repo, branch=branch, worktree=worktree)
     if (reason := pull_requests.board_reason(standing)) is not None:
         return _with(base, [Finding("unavailable", reason)])
@@ -192,6 +214,71 @@ def assess(
         return _with(base, findings, checks=checks, checks_unread=unread)
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
+
+
+def _main_checkout_session(db: Session, host: SessionHost | None, project_id: int) -> str | None:
+    """The Project's main checkout, if a live Session runs in it: that of a Task of the Project
+    with no Worktree. None where there is none, or the Sessions can't be asked.
+    """
+    if host is None:
+        return None
+    try:
+        live = {session.task_id for session in host.live_sessions()}
+    except SessionHostError as error:
+        logger.warning("Could not ask which Sessions are live: %s", error)
+        return None
+    if not live:
+        return None
+    query = select(Task.id).where(
+        Task.project_id == project_id, col(Task.id).in_(live), col(Task.worktree_path).is_(None)
+    )
+    if db.exec(query).first() is None:
+        return None
+    return get_project(db, project_id).working_dir
+
+
+def _assess_local(
+    git: Git, standing: pull_requests.Standing, in_main: str | None = None
+) -> Assessment:
+    """The assessment of a Project with no GitHub repo (ADR-0050): the same findings that git and
+    the board give, with where the Local merge would go; nothing is asked of GitHub. `in_main` is
+    the main checkout where a live Session runs in it.
+    """
+    branch, worktree = standing.branch, standing.worktree
+    assert branch is not None and worktree is not None
+    base = Assessment(
+        True, standing.title, standing.body, branch=branch, worktree=worktree, local=True
+    )
+    if (reason := pull_requests.board_reason(standing)) is not None:
+        return _with(base, [Finding("unavailable", reason)])
+    if deleted_by_hand(worktree):
+        return _with(base, [Finding("unavailable", pull_requests.WORKTREE_GONE)])
+    try:
+        head = git.branch_head(worktree, branch)
+    except GitError as error:
+        return _with(base, [Finding("unavailable", f"Could not read the branch {branch}: {error}")])
+    reason, warning, target = pull_requests.local_merge_reason(git, standing)
+    if reason is not None or target is None:
+        return _with(base, [Finding("unavailable", str(reason))], head=head)
+    base = _with(
+        base,
+        [],
+        head=head,
+        target=target.branch,
+        pushes=target.pushes,
+        remote_host=target.remote_host,
+    )
+    findings = _conflict_findings(git, worktree, branch)
+    if warning is not None:
+        findings.append(Finding("uncommitted_work", warning))
+    if in_main is not None and not target.pushes:  # it fast-forwards the main checkout
+        findings.append(
+            Finding(
+                "main_checkout_session",
+                f"A Session is running in {in_main}: the merge will change its files under it.",
+            )
+        )
+    return _with(base, findings)
 
 
 def _git_findings(
@@ -505,22 +592,51 @@ def finish_after_merge(
     If the merged Pull request could not be read back, nothing is finished: the next Sync does
     it. A Parent Task with Child Tasks still open is not finished either, as in a Sync.
     """
-    task = get_task(db, task_id)
-    project = get_project(db, task.project_id)
-    project_id, repo, branch, directory = (
-        project.id,
-        project.github_repo,
-        task.worktree_branch,
-        project.working_dir,
-    )
-    db.commit()
-    if merged.pull is None or repo is None or branch is None:
+    if merged.pull is None:
         return Finished(
             False,
             "The merge went through, but the merged Pull request could not be "
             "read back from GitHub. The next Sync will finish the Task.",
         )
-    read = merged_pull_requests.MergeRead({task_id: branch}, {branch: (merged.pull,)})
+    return _finish(db, git, host, changed, task_id, merged.pull)
+
+
+def finish_after_local_merge(
+    db: Session,
+    git: Git,
+    host: SessionHost,
+    changed: Callable[[], object],
+    task_id: int,
+    merged: LocalMerge,
+) -> Finished:
+    """Finish the Task, and the Child Tasks its merge combined, as `finish_after_merge` does for
+    a merged Pull request, from a Local merge (ADR-0050). The merge is recorded on
+    the Task as its own act, so that the Runs waiting for it are freed (ADR-0040) even where git
+    can't be read for it.
+    """
+    return _finish(db, git, host, changed, task_id, merged)
+
+
+def _finish(
+    db: Session,
+    git: Git,
+    host: SessionHost,
+    changed: Callable[[], object],
+    task_id: int,
+    merged: Merge,
+) -> Finished:
+    task = get_task(db, task_id)
+    project = get_project(db, task.project_id)
+    project_id, repo, branch, directory = (
+        project.id,
+        project.github_repo or "",  # none for a Local merge
+        task.worktree_branch,
+        project.working_dir,
+    )
+    db.commit()
+    if branch is None or (not repo and not isinstance(merged, LocalMerge)):
+        return Finished(False, "The merge went through, but finishing the Task failed.")
+    read = merged_pull_requests.MergeRead({task_id: branch}, {branch: (merged,)})
     finished: list[int] = []
     try:
         with sync.hold_sync_turn(project_id, repo):
@@ -561,15 +677,16 @@ def merge_by_hand(
     *,
     title: str,
     body: str,
-    method: str,
+    method: str | None,
     expected_head: str,
 ) -> MergeOutcome:
     """The press of Merge: assess the branch, refuse if a finding of `press_refusal` or a moved
-    branch says so, merge, and finish the Task. The caller has the Queue looked at.
+    branch says so, merge, and finish the Task. The caller has the Queue looked at. A Project with
+    no GitHub repo merges with git (`merge_locally`), and has no method to choose.
 
     The checks are not read again: they never refuse a press, and the dialog has shown them.
     """
-    assessment = assess(db, git, github, task_id, read_checks=False)
+    assessment = assess(db, git, github, task_id, read_checks=False, host=host)
     if not assessment.available:
         raise RuleViolation(
             "project_without_repo", "This Task's Project has no GitHub repo.", task_id=task_id
@@ -582,8 +699,58 @@ def merge_by_hand(
             "The branch has changed since this was shown: nothing was merged. Look again.",
             task_id=task_id,
         )
-    merged = merge(git, github, task_id, assessment, method, title, body)
+    if assessment.local:
+        return merge_locally(db, git, host, changed, task_id, assessment)
+    merged = merge(
+        git, github, task_id, assessment, method or assessment.default_method, title, body
+    )
     outcome = finish_after_merge(db, git, host, changed, task_id, merged)
     return MergeOutcome(
         merged.url, merged.head, merged.method, merged.merge_commit, outcome.finished, outcome.note
+    )
+
+
+# What a refusal of a local merge is called, by the kind git gave it.
+_LOCAL_REFUSALS = {
+    "no_target": "unavailable",
+    "conflict": "conflict",
+    "uncommitted_changes": "uncommitted_changes",
+    "push_failed": "push_failed",
+}
+
+
+def merge_locally(
+    db: Session,
+    git: Git,
+    host: SessionHost,
+    changed: Callable[[], object],
+    task_id: int,
+    assessment: Assessment,
+) -> MergeOutcome:
+    """Merge the assessed branch into its target with git, as a merge commit (ADR-0050), and finish
+    the Task. A refusal is raised with git's words and leaves the Task, its branch, the main
+    checkout and `origin` as they were.
+    """
+    assert assessment.branch and assessment.worktree and assessment.head and assessment.target
+    branch, head = assessment.branch, assessment.head
+    message = f"Merge branch '{branch}' (T-{task_id} {assessment.title})"
+    try:
+        commit = git.merge_branch(assessment.worktree, branch, head, message)
+    except MergeRefused as error:
+        raise RuleViolation(_LOCAL_REFUSALS[error.kind], str(error), task_id=task_id) from error
+    except GitError as error:
+        raise RuleViolation(
+            "merge_failed", f"Could not merge, so nothing was merged: {error}", task_id=task_id
+        ) from error
+    merged = LocalMerge(datetime.now(UTC), head, commit, assessment.target, assessment.pushes)
+    outcome = finish_after_local_merge(db, git, host, changed, task_id, merged)
+    return MergeOutcome(
+        None,
+        head,
+        "merge",
+        commit,
+        outcome.finished,
+        outcome.note,
+        target_branch=assessment.target,
+        pushed=assessment.pushes,
     )

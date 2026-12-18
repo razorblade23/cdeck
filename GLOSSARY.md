@@ -66,6 +66,10 @@ _Avoid_: PR (in prose about the model), merge request
 To bring a Task's branch into the default branch through its Pull request, from cdeck, by your press or by a Merge step, which moves the Task to Done. A Merge step does so only where the Project lets Runs merge without you. Where its Workflow allows, a Merge step may run an Agent on a failed check and try the merge again.
 _Avoid_: Land, ship, auto-merge, combine (which gathers Child Runs' work onto one branch)
 
+**Local merge**:
+The Merge of a Project with no GitHub repo, made with git by your press: a merge commit of the Task's branch on the branch the main checkout has checked out, or, where `origin` is not on GitHub, on `origin`'s default branch, pushed. It moves the Task to Done like a merged Pull request, and is recorded as cdeck's own act so that a waiting Run is freed. A Project with a GitHub repo has none.
+_Avoid_: Merging by hand (which is done outside cdeck), squash or rebase (a Local merge is always a merge commit)
+
 **Comment**:
 A message on an Issue, which its Linked Task shows read-only, apart from its body.
 _Avoid_: Reply, Note (which is cdeck's own)

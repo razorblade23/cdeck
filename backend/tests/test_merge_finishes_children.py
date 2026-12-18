@@ -339,3 +339,37 @@ def test_a_child_whose_run_has_a_merge_step_holding_leaves_the_whole_merge_to_a_
 
     assert columns(client, *kids, parent) == ["done", "done", "done"]
     assert task_of(client, parent)["merged_pull_request_url"] == url
+
+
+def test_a_local_merge_of_a_parent_task_finishes_the_combined_children_and_then_the_parent(
+    client: TestClient, project: dict, git: FakeGit, claude: Path
+) -> None:
+    parent, kids = family(client, project, None, 0)
+    run_children(client, parent, claude, 2)
+    updated(client, project["id"], github_repo=None)  # no GitHub repo: Merge is made with git
+
+    response = press(client, parent["id"])
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["finished"], response.json()["url"]) == (True, None)
+    assert columns(client, *kids, parent) == ["done", "done", "done"]
+    assert len(git.local_merges) == 1
+
+
+def test_a_local_merge_of_a_parent_task_with_a_child_left_open_is_merged_not_finished(
+    client: TestClient, project: dict, git: FakeGit, claude: Path
+) -> None:
+    parent, kids = family(client, project, None, None)
+    run_children(client, parent, claude, 2)
+    later = make_task(client, project["id"], "added later", parent_id=parent["id"])
+    updated(client, project["id"], github_repo=None)
+
+    response = press(client, parent["id"])
+
+    assert response.status_code == 200, response.text
+    assert response.json()["finished"] is False
+    assert "Child Tasks that are not done" in response.json()["note"]
+    assert columns(client, *kids) == ["done", "done"]
+    assert task_of(client, later)["column"] != "done"
+    assert task_of(client, parent)["column"] != "done"
+    assert len(git.local_merges) == 1
