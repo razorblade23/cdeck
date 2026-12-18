@@ -1,4 +1,5 @@
 /** What the Dispatch sheet, the Run page and the Card say of Runs, as pure functions. */
+import type { components } from '../api/schema'
 import { taskNumber } from '../tasks/taskNumber.ts'
 import { blockerNames } from '../tasks/blockers.ts'
 import { methodWords } from '../projects/merging.ts'
@@ -902,7 +903,12 @@ export function failureDock(run: {
     stepKey: step.key,
     reason: cancelledNote(run) ?? failure,
     planLimitReset,
-    names: limitNames(step.attempts.at(-1)?.agent),
+    // A Retry of a Combine step merges anew, and the limits it raises hold for each Attempt of it:
+    // a Combine step that no Agent has been at work for has none to raise.
+    names:
+      step.type === 'combine' && step.attempts.length === 0
+        ? []
+        : limitNames(step.attempts.at(-1)?.agent),
     fields: {
       minutes: asField(last.minutes),
       usd: asField(last.usd),
@@ -963,6 +969,8 @@ export type GateDock = {
   delegations: DelegationView[]
   /** Set at the Gate cdeck adds to a Track change that needs your go. */
   trackChange: TrackChangeView | null
+  /** What an Agent resolved at the Gate cdeck adds after a Combine step; null at any other. */
+  resolutions: components['schemas']['ResolutionsRead'] | null
 }
 
 /** What the Gate for a Track change is told. The reason is text from an Agent. */
@@ -1001,6 +1009,7 @@ export function gateDock(run: {
     workflow_gate_count?: number
     delegations?: DelegationSource[]
     track_change?: TrackChangeSource | null
+    resolutions?: components['schemas']['ResolutionsRead'] | null
   } | null
 }): GateDock | null {
   if (run.state !== 'at_gate' || !run.gate) return null
@@ -1018,6 +1027,7 @@ export function gateDock(run: {
             gateCount: run.gate.workflow_gate_count ?? 0,
           },
     trackChange: run.gate.track_change ? trackChangeView(run.gate.track_change) : null,
+    resolutions: run.gate.resolutions ?? null,
     delegations: (run.gate.delegations ?? []).map((d) => ({
       heading:
         `Your Answer begins a Child Run of ${d.workflow_name} on each of the ` +
@@ -1048,7 +1058,7 @@ type OutputSource = {
 type CombineEntry = { issue_number?: number | null; task_id?: number | null; title?: string }
 
 /** A Linked Task as `#12 title`, a Local one as `T-3 title`, as the Combine step's own text says. */
-const combineLine = (c: CombineEntry) => {
+export const combineLine = (c: CombineEntry) => {
   const number =
     c.issue_number != null ? `#${c.issue_number}` : c.task_id != null ? taskNumber(c.task_id) : ''
   return `${number} ${c.title ?? ''}`.trim()
@@ -1068,6 +1078,25 @@ export function combineView(step: OutputSource): CombineView | null {
     leftOut: lines(output.left_out),
   }
 }
+
+type ResolutionEntry = CombineEntry & { files?: string[]; other_files?: string[] }
+
+/** The Conflicts an Agent resolved in a Combine step, a line each; none for any other step. */
+export function resolvedLines(step: OutputSource): string[] {
+  const resolved = step.type === 'combine' ? step.output?.resolved : null
+  if (!Array.isArray(resolved)) return []
+  return resolved.map((entry: ResolutionEntry) => {
+    const others = entry.other_files ?? []
+    return (
+      `${combineLine(entry)}: ${(entry.files ?? []).join(', ')}` +
+      (others.length > 0 ? `; also changed ${others.join(', ')}` : '')
+    )
+  })
+}
+
+/** What an Attempt of a Combine step is for, in words; null for an Attempt of any other step. */
+export const mergeLine = (merge: { child_branch: string; files: string[] } | null | undefined) =>
+  merge ? `Resolves the Conflict of merging ${merge.child_branch}, in: ${merge.files.join(', ')}` : null
 
 /** What the Run page says of a Merge step that merged: the Pull request, the commit and the method. */
 export type MergeView = { pullRequest: string; commit: string; method: string }
@@ -1158,7 +1187,13 @@ export function answerToSend(
 export const ANSWER_MAX_LENGTH = 10_000
 
 /** What is pinned at the bottom of the Run page of an Asking Run. */
-export type AskingDock = { stepKey: string; attemptId: number; questions: string }
+export type AskingDock = {
+  stepKey: string
+  attemptId: number
+  questions: string
+  /** Whether **Carry on without answering** fails the Step instead of letting it succeed. */
+  carryOnFails: boolean
+}
 
 /**
  * The round an Attempt began by asking, as the Run page shows it with that Attempt: its questions,
@@ -1172,11 +1207,16 @@ export function attemptRound(attempt: { questions: string | null; answer: string
 /** The questions a Run is Asking, or null for a Run that is not Asking. */
 export function askingDock(run: {
   state: string
-  asking: { step_key: string; attempt_id: number; questions: string } | null
+  asking: {
+    step_key: string
+    attempt_id: number
+    questions: string
+    carry_on_fails: boolean
+  } | null
 }): AskingDock | null {
   if (run.state !== 'asking' || !run.asking) return null
-  const { step_key, attempt_id, questions } = run.asking
-  return { stepKey: step_key, attemptId: attempt_id, questions }
+  const { step_key, attempt_id, questions, carry_on_fails } = run.asking
+  return { stepKey: step_key, attemptId: attempt_id, questions, carryOnFails: carry_on_fails }
 }
 
 /**
@@ -1233,6 +1273,15 @@ export function carryOnReply(dock: AskingDock) {
   return { attempt_id: dock.attemptId, choice: 'carry_on' as const }
 }
 
+/**
+ * What the page says at **Carry on without answering** where it fails the Step, or null where the
+ * Step succeeds, as an Agent step does.
+ */
+export function carryOnWarning(dock: AskingDock): string | null {
+  if (!dock.carryOnFails) return null
+  return 'Carrying on without answering fails this step, as the Conflict stays unresolved. The branch goes back to where it was before the step, unless you have changed it since.'
+}
+
 type RefChangeSource = { ref: string; old: string | null; new: string | null }
 
 /** One ref's change as the dock lists it: what happened to it, and its old and new value. */
@@ -1244,22 +1293,33 @@ export type RefChangeLine = {
 }
 
 /** What Accept shows: the Step it carries the Run past and each ref that changed. */
-export type AcceptOffer = { stepKey: string; changes: RefChangeLine[] }
+export type AcceptOffer = { stepKey: string; changes: RefChangeLine[]; note: string | null }
 
 /**
  * Accept is offered only for a Run whose Step failed solely because branches or tags changed (the
  * reason `refs_changed`): not for a change of nested Agent configuration, nor for any other
- * failure. Null otherwise.
+ * failure. Whether it is, is the backend's to say (`can_accept`), as a Combine step's merges were
+ * put back as it failed; `accept_note` is what it adds about Accepting. Null otherwise.
  */
 export function acceptOffer(run: {
   state: string
-  steps: { key: string; state: string; failure_reason?: string | null; ref_changes?: RefChangeSource[] | null }[]
+  steps: {
+    key: string
+    type?: string
+    state: string
+    failure_reason?: string | null
+    ref_changes?: RefChangeSource[] | null
+    can_accept?: boolean
+    accept_note?: string | null
+  }[]
 }): AcceptOffer | null {
   if (run.state !== 'failed') return null
   const step = run.steps.find((s) => s.state === 'failed')
-  if (!step || step.failure_reason !== 'refs_changed' || !step.ref_changes?.length) return null
+  if (!step || !step.can_accept) return null
+  if (step.failure_reason !== 'refs_changed' || !step.ref_changes?.length) return null
   return {
     stepKey: step.key,
+    note: step.accept_note ?? null,
     changes: step.ref_changes.map((change) => ({
       ref: change.ref,
       kind: change.old === null ? 'created' : change.new === null ? 'deleted' : 'moved',

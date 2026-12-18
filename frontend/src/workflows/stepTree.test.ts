@@ -340,3 +340,14 @@ test('a Merge step is read, so that a file with one opens in the tree', () => {
     { id: 'land', kind: 'merge' },
   ])
 })
+
+test('a Combine step is read with whether an Agent may resolve its Conflicts', () => {
+  const tree = read(`steps:
+  - { id: a, type: combine, join: j, resolve: {} }
+  - { id: b, type: combine, join: j }
+`)
+  assert.deepEqual(tree.steps.map(essentials), [
+    { id: 'a', kind: 'combine', join: 'j', resolve: true },
+    { id: 'b', kind: 'combine', join: 'j' },
+  ])
+})

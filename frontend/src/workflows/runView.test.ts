@@ -6,6 +6,7 @@ import {
   answerToSend,
   askingDock,
   carryOnReply,
+  carryOnWarning,
   recommendedReply,
   recommendedBlocked,
   refusedReply,
@@ -26,7 +27,9 @@ import {
   cancelQuestion,
   cardRunLinks,
   combineView,
+  mergeLine,
   mergeView,
+  resolvedLines,
   checksWaitLine,
   mergeApprovalLine,
   pullRequestName,
@@ -592,6 +595,7 @@ test('a Run At a Gate pins its message and answers, and no other Run pins a Gate
     about: null,
     delegations: [],
     trackChange: null,
+    resolutions: null,
   })
   assert.equal(gateDock({ state: 'running', gate: null }), null)
   assert.equal(gateDock({ state: 'at_gate', gate: null }), null)
@@ -644,7 +648,12 @@ test('an Answer is one of the Gate answers, and its note is optional and trimmed
 
 const askingRun = {
   state: 'asking',
-  asking: { step_key: 'triage', attempt_id: 4, questions: 'What version?\nWhich system?' },
+  asking: {
+    step_key: 'triage',
+    attempt_id: 4,
+    questions: 'What version?\nWhich system?',
+    carry_on_fails: false,
+  },
 }
 
 test('an Asking Run pins its questions with their line breaks, and no other Run does', () => {
@@ -652,6 +661,7 @@ test('an Asking Run pins its questions with their line breaks, and no other Run 
     stepKey: 'triage',
     attemptId: 4,
     questions: 'What version?\nWhich system?',
+    carryOnFails: false,
   })
   assert.equal(askingDock({ state: 'running', asking: null }), null)
   assert.equal(askingDock({ state: 'asking', asking: null }), null)
@@ -746,6 +756,12 @@ test('carrying on without answering names the round and sends no text', () => {
   assert.deepEqual(carryOnReply(askingDock(askingRun)!), { attempt_id: 4, choice: 'carry_on' })
 })
 
+test('the page says at the button that carrying on fails a Combine step, and only there', () => {
+  const combining = { ...askingRun, asking: { ...askingRun.asking, carry_on_fails: true } }
+  assert.match(carryOnWarning(askingDock(combining)!) ?? '', /fails this step.*branch goes back/)
+  assert.equal(carryOnWarning(askingDock(askingRun)!), null)
+})
+
 test('an Asking Run is unfinished, named so, and not told of as the last Run', () => {
   assert.equal(isUnfinished('asking'), true)
   assert.equal(canResumeAttempt('asking', { conversation_id: 'abc' }), false)
@@ -766,6 +782,7 @@ const refsFailedRun = () => {
   const run = failedRun()
   const step = run.steps[1] as { [key: string]: unknown }
   step.failure_reason = 'refs_changed'
+  step.can_accept = true
   step.ref_changes = [
     { ref: 'refs/heads/main', old: 'aaaaaaaa11112222', new: 'bbbbbbbb33334444' },
     { ref: 'refs/tags/v2', old: null, new: 'cccccccc55556666' },
@@ -1177,6 +1194,51 @@ test('only a Combine step with a result has a combined view', () => {
   assert.equal(combineView({ type: 'join', output: { branch: 'x', combined: [] } }), null)
   assert.equal(combineView({ type: 'combine', output: null }), null)
   assert.equal(combineView({ type: 'combine' }), null)
+})
+
+test('a Combine step lists the Conflicts an Agent resolved, with the files', () => {
+  const entry = { task_id: 3, issue_number: null, title: 'First piece', files: ['a.txt', 'b.txt'] }
+  const resolved = [
+    { ...entry, other_files: [] },
+    { ...entry, issue_number: 13, files: ['c.txt'], other_files: ['d.txt'] },
+  ]
+  assert.deepEqual(resolvedLines({ type: 'combine', output: { branch: 'b', resolved } }), [
+    'T-3 First piece: a.txt, b.txt',
+    '#13 First piece: c.txt; also changed d.txt',
+  ])
+  // A Run from before there were any, a step with no result yet, and any other step.
+  assert.deepEqual(resolvedLines({ type: 'combine', output: { branch: 'b' } }), [])
+  assert.deepEqual(resolvedLines({ type: 'combine', output: null }), [])
+  assert.deepEqual(resolvedLines({ type: 'agent', output: { resolved } }), [])
+})
+
+test('an Attempt of a Combine step says which merge it is for', () => {
+  assert.equal(
+    mergeLine({ child_branch: 'cdeck/3-first', files: ['a.txt', 'b.txt'] }),
+    'Resolves the Conflict of merging cdeck/3-first, in: a.txt, b.txt',
+  )
+  assert.equal(mergeLine(null), null)
+})
+
+test('a Combine step that failed offers Accept only where it kept what its Agent resolved', () => {
+  const run = refsFailedRun()
+  const step = run.steps[1] as { [key: string]: unknown }
+  step.type = 'combine'
+  step.can_accept = false
+  assert.equal(acceptOffer(run), null)
+  step.can_accept = true
+  step.accept_note = 'Accepting puts it back.'
+  assert.equal(acceptOffer(run)?.note, 'Accepting puts it back.')
+  assert.deepEqual(acceptOffer(run)?.changes.length, 3)
+})
+
+test('a Combine step offers the limits of its Agent to raise once one has been at work', () => {
+  const run = refsFailedRun()
+  ;(run.steps[1] as { [key: string]: unknown }).type = 'combine'
+  assert.deepEqual(failureDock(run)?.names, ['minutes', 'usd', 'turns'])
+  assert.deepEqual(failureDock(run)?.fields, { minutes: '30', usd: '5', turns: '', tokens: '' })
+  run.steps[1].attempts = []
+  assert.deepEqual(failureDock(run)?.names, [])
 })
 
 test('a Card shows the Combine step by name while it runs, and only then', () => {

@@ -32,7 +32,12 @@ WaitingFor = Literal[
 AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit", "cancelled"]
 
 # The kinds of Step that put a model to work as an Attempt: an Agent step and a Model step.
+# A Combine step has Attempts too, but only for a merge that conflicts (ADR-0038), so it is in none
+# of the places that take every Step of this kind to have one, such as the summary of a Run.
 ATTEMPT_STEP_TYPES = ("agent", "model")
+# The kinds of Step whose Attempts an Agent with tools works on, which can be Steered and has an
+# Activity line.
+AGENT_STEP_TYPES = ("agent", "combine")
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
 UNFINISHED_RUN_STATES: tuple[RunState, ...] = (
@@ -161,7 +166,8 @@ class Step(SQLModel, table=True):
     failure_reason: str | None = None  # a code
     failure_message: str | None = None  # for the user
     # Of an Agent step waiting to start its next Attempt, which holds the limits that Attempt is
-    # to have, over the Workflow's own (a Retry may raise them). None otherwise.
+    # to have, over the Workflow's own (a Retry may raise them). None otherwise. Of a Combine step
+    # they are for each Attempt since the last Retry, and stay until the next.
     waiting_limits: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
@@ -180,6 +186,29 @@ class Step(SQLModel, table=True):
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
     accepted: bool = False  # the user accepted those changes, so the Step counts as succeeded
+    # Of a Combine step whose Conflicts an Agent may resolve (ADR-0038), from before its first merge
+    # until it has ended: where it has got to, which is how cdeck knows where to put the branch back
+    # and whether that is still as cdeck left it. `branch` and `worktree`; `start`, the commit the
+    # branch began at; `left_at`, the one cdeck last left it at; `merges`, `combined` and
+    # `left_out`, what is to be merged and listed, as the children were then; `waits`, whether a
+    # merge that conflicts waits for its Attempt to start; `open`, whether a merge is open
+    # for one, so that the files are the Attempt's; `doing`, the commit being merged, from before
+    # git is asked until what it made is recorded, so that cdeck, if it stopped in between, can
+    # tell its own
+    # merge from a commit of the user's; `seen`, the merge commits that a Gate has shown; and
+    # `resolved`, the Resolutions so far. After an Accept, `rebuild` is the commit the branch is to
+    # be moved up to, with the Resolution of the Attempt that was Accepted, until it is there, with
+    # `open` for once that has begun. A Cancelled Step that still has it is one whose branch is
+    # yet to be put back (see `occupancy`). None otherwise.
+    combining: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    # Of a Combine step whose Conflicts an Agent may resolve: every move of a branch that cdeck made
+    # itself, putting it back included, oldest first, as {branch, old, new, at}, `at` in ISO form.
+    # The branch check after another Task's step leaves them out (ADR-0035, ADR-0038).
+    branch_moves: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     # The head of the Task's branch after an Agent step that changes files was applied (and after
     # Accept), which a later Merge step compares the branch with. Of a Merge step, the head the
     # user's Retry took as accepted. None for any other Step (ADR-0042).
@@ -265,6 +294,14 @@ class Attempt(SQLModel, table=True):
     busy_tasks_before: list[int] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
+    # Of an Attempt of a Combine step (ADR-0038), the merge it is for: the `branch` merged onto, the
+    # `child_branch`, the `entry` of its Child Run as the step's result lists it, and the
+    # `conflict`, an `OpenConflict` as stored; once it is resolved also the `resolution`. If it
+    # failed only because other branches or tags changed, `kept` is what Accept goes on from: the
+    # step's `combining` as it is to be then (`at`), the `resolution`, and the `note` on what had
+    # changed. The commits are in the file `resolution.pack` of its record, and `kept` stays until
+    # Accept is through. None for any other.
+    merging: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     # A round of asking (ADR-0021): what this Attempt asked, and the user's Answer to it. Both

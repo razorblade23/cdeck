@@ -4,7 +4,8 @@ of them can.
 
 A cancelled step counts as running until it has stopped, which is when its supervisor has gone.
 That is looked into at each asking, so what it held up is free as soon as it has stopped, whether
-or not the observer has looked since.
+or not the observer has looked since. A Combine step whose branch is yet to be put back (ADR-0038)
+goes on stopping until it is, so that nobody gets to work on a half-made merge.
 """
 
 from collections.abc import Iterator
@@ -54,8 +55,11 @@ def _any_stopping(db: Session, *where) -> bool:
 
 def changes_files(definition: dict[str, Any]) -> bool:
     """Whether the Step may change files: an Agent step does unless it says not, and a Model step,
-    which has no tools, never does.
+    which has no tools, never does. So does the Agent of a Combine step that has one (ADR-0038),
+    which is asked only of a step with an Attempt: without one it takes no place.
     """
+    if definition["type"] == "combine":
+        return "resolve" in definition
     return definition["type"] == "agent" and definition.get("changes_files", True)
 
 
@@ -115,14 +119,34 @@ def running_step_count(
     return running + stopping
 
 
-def has_stopping_step(db: Session, task_id: int) -> bool:
-    """Whether a cancelled Agent step of the Task is still stopping."""
+def agent_is_stopping(db: Session, task_id: int) -> bool:
+    """Whether the Agent of a cancelled step of the Task is still there."""
     return _any_stopping(db, StoppingAgent.task_id == task_id)
 
 
+def steps_awaiting_put_back(db: Session, *where) -> list[Step]:
+    """The Combine steps whose branch is yet to be put back, of the Tasks the conditions pick."""
+    query = (
+        select(Step)
+        .join(Run, col(Run.id) == Step.run_id)
+        .join(Task, col(Task.id) == Run.task_id)
+        .where(col(Step.combining).is_not(None), Step.state == "cancelled", *where)
+    )
+    return list(db.exec(query))
+
+
+def has_stopping_step(db: Session, task_id: int) -> bool:
+    """Whether a cancelled step of the Task is still stopping, or its branch yet to be put back."""
+    return agent_is_stopping(db, task_id) or bool(steps_awaiting_put_back(db, Task.id == task_id))
+
+
 def project_has_stopping_step(db: Session, project_id: int) -> bool:
-    """Whether a cancelled Agent step of the Project is still stopping, its Task there or not."""
-    return _any_stopping(db, StoppingAgent.project_id == project_id)
+    """Whether a cancelled Agent step of the Project is still stopping, its Task there or not, or
+    the branch of one yet to be put back.
+    """
+    return _any_stopping(db, StoppingAgent.project_id == project_id) or bool(
+        steps_awaiting_put_back(db, Task.project_id == project_id)
+    )
 
 
 def stopping_task_ids(db: Session, project_id: int) -> set[int]:

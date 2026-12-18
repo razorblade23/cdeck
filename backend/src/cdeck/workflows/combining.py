@@ -9,7 +9,7 @@ from cdeck.workflows.models import Run, Step
 
 def completed_combine(db: Session, task_id: int) -> dict[str, Any] | None:
     """The output of the Combine step of the Task's latest Run, if that step succeeded: its
-    `combined` and `left_out` lists, `branch` and `tip`.
+    `combined`, `left_out` and `resolved` lists, `branch` and `tip`.
     """
     run_id = db.exec(
         select(Run.id).where(Run.task_id == task_id).order_by(col(Run.id).desc())
@@ -25,7 +25,7 @@ def completed_combine(db: Session, task_id: int) -> dict[str, Any] | None:
 
 
 def entries(value: object) -> list[dict[str, Any]]:
-    """The entries of a `combined` or `left_out` list."""
+    """The entries of a `combined`, `left_out` or `resolved` list."""
     return [e for e in value if isinstance(e, dict)] if isinstance(value, list) else []
 
 
@@ -40,3 +40,12 @@ def entry_text(entry: dict[str, Any]) -> str:
         return f"#{number} {title}".rstrip()
     task_id = entry.get("task_id")
     return f"T-{task_id} {title}".rstrip() if task_id is not None and title else str(title)
+
+
+def resolved_text(entry: dict[str, Any]) -> str:
+    """An entry of a `resolved` list: the Child Task that was merged, the files in Conflict and
+    the others the Agent changed.
+    """
+    text = f"{entry_text(entry)}: {', '.join(entry['files'])}"
+    others = entry.get("other_files")
+    return f"{text}; also changed {', '.join(others)}" if others else text

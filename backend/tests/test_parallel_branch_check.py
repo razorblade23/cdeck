@@ -427,3 +427,66 @@ def test_a_stopping_step_of_the_task_at_the_start_makes_it_busy(
     run = build_while(client, parallel, claude, tmp_path, lambda: commit_on(git, other))
 
     assert run["state"] == "completed"
+
+
+def record_move(client: TestClient, other: dict, old: str, new: str) -> None:
+    """What a Combine step of the other Task notes of a move of its branch that cdeck made."""
+    with Session(client.app.state.engine) as db:
+        run = Run(
+            task_id=other["id"],
+            workflow_id="join",
+            workflow_name="join",
+            workflow={},
+            state="running",
+            task_title="other",
+        )
+        db.add(run)
+        db.flush()
+        db.add(
+            Step(
+                run_id=run.id,
+                key="combine",
+                position=0,
+                type="combine",
+                state="running",
+                branch_moves=[
+                    {
+                        "branch": other["worktree_branch"],
+                        "old": old,
+                        "new": new,
+                        "at": utcnow().isoformat(),
+                    }
+                ],
+            )
+        )
+        db.commit()
+
+
+@pytest.mark.parametrize("moved_by", ["cdeck", "someone"])
+def test_a_branch_that_cdeck_put_back_meanwhile_is_no_change_and_a_rewrite_still_is(
+    client: TestClient,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    parallel: dict,
+    claude: Path,
+    tmp_path: Path,
+    moved_by: str,
+) -> None:
+    other = idle_with_branch(client, session_host, parallel)
+    root = (tmp_path / "repository").resolve()
+    branch = other["worktree_branch"]
+    commit_on(git, other)
+    old = git.branches[root, branch]
+
+    def put_back() -> None:
+        earlier = git._parents[old]
+        git.branches[root, branch] = earlier
+        if moved_by == "cdeck":
+            record_move(client, other, old, earlier)
+
+    run = build_while(client, parallel, claude, tmp_path, put_back)
+
+    if moved_by == "cdeck":
+        assert run["state"] == "completed"
+    else:
+        assert failed_step(run)["failure_reason"] == "refs_changed"

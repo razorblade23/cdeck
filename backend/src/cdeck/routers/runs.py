@@ -40,6 +40,7 @@ from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import (
     activity,
     approval,
+    combine_steps,
     extending,
     files,
     old_branch,
@@ -55,6 +56,7 @@ from cdeck.workflows.runs import (
     Runs,
     answer_effects,
     asking_attempt,
+    can_accept,
     can_steer,
     is_superseded,
     reached_file_changing_step,
@@ -134,6 +136,14 @@ class RunRetry(BaseModel):
     children: dict[int, ApprovedText] | None = None
 
 
+class AttemptMergeRead(BaseModel):
+    """The merge an Attempt of a Combine step is for (ADR-0038)."""
+
+    child_branch: str
+    branch: str  # the Parent Task's, which it is merged onto
+    files: list[str]  # those in Conflict
+
+
 class AttemptRead(BaseModel):
     id: int
     number: int
@@ -160,6 +170,7 @@ class AttemptRead(BaseModel):
     plan_limits: dict[str, Any] | None
     started_at: datetime
     finished_at: datetime | None
+    merge: AttemptMergeRead | None = None  # of an Attempt of a Combine step; None for any other
     # A round of asking: what this Attempt asked and the user's Answer, None where there is none.
     questions: str | None
     answer: str | None
@@ -186,6 +197,63 @@ class RefChangeRead(BaseModel):
     new: str | None
 
 
+class ConflictChildRead(BaseModel):
+    """A Child Task whose work one side of a Conflict held."""
+
+    task_id: int
+    run_id: int
+    issue_number: int | None
+    title: str
+
+
+class ConflictSideRead(BaseModel):
+    branch: str
+    children: list[ConflictChildRead]
+
+
+class DifferenceRead(BaseModel):
+    """How one file differs from one commit to another."""
+
+    path: str
+    change: Literal["changed", "added", "deleted", "same", "absent"]  # `absent`: in neither
+    binary: bool  # there is no text to show of it
+    text: str  # as `git diff` writes the hunks
+    lines_left_out: int  # of a very long one, which is cut; 0 for a whole one
+
+
+class ResolvedFileRead(BaseModel):
+    """A file that was in Conflict: the Agent's reason, and how the Resolution differs from each
+    side, so that work dropped from either shows.
+    """
+
+    path: str
+    reason: str
+    against_onto: DifferenceRead
+    against_merged: DifferenceRead
+
+
+class ResolutionRead(BaseModel):
+    """One Conflict an Agent resolved (ADR-0038)."""
+
+    merge_commit: str
+    onto: ConflictSideRead  # the Parent Task's branch, with the Child Tasks it held by then
+    merged: ConflictSideRead  # the Child Run's branch, with those the merge brought
+    files: list[ResolvedFileRead]
+    other_files: list[DifferenceRead]  # what the Agent changed elsewhere, from how git merged it
+
+
+class ResolutionsRead(BaseModel):
+    """What the Gate after a Combine step shows, and goes on showing once it is answered."""
+
+    resolutions: list[ResolutionRead]
+    left_at: str  # the commit cdeck left the branch at
+    # Where the branch is, or was when the Gate was answered; None if it is gone.
+    tip: str | None
+    # Whether that is not where cdeck left it, as `go` then takes the branch as it is; None if it
+    # can't be told.
+    moved: bool | None
+
+
 class StepRead(BaseModel):
     id: int
     key: str
@@ -201,6 +269,8 @@ class StepRead(BaseModel):
     # The branches and tags a file-changing step changed, which Accept shows; kept once accepted.
     ref_changes: list[RefChangeRead] | None
     accepted: bool
+    can_accept: bool = False  # whether Accept is offered, as the Step failed only for those
+    accept_note: str | None = None  # what Accepting does beyond that, where the Step is special
     # Of a Skipped step that says why, as a Merge step does (ADR-0042); the Run page shows it.
     skip_reason: str | None
     # Of a Merge step waiting for checks: since when, and whether any check has been seen.
@@ -209,6 +279,8 @@ class StepRead(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     attempts: list[AttemptRead]
+    # Of the Gate after a Combine step in which an Agent resolved Conflicts; None for any other.
+    resolutions: ResolutionsRead | None = None
 
 
 class ChildItemRead(BaseModel):
@@ -260,6 +332,8 @@ class GateRead(BaseModel):
     delegations: list[DelegationRead]
     # Set only for the Gate cdeck adds to a Track change that needs your go.
     track_change: TrackChangeRead | None = None
+    # Set only for the Gate after a Combine step in which an Agent resolved Conflicts (ADR-0038).
+    resolutions: ResolutionsRead | None = None
 
 
 class RunLinkRead(BaseModel):
@@ -291,6 +365,9 @@ class AskingRead(BaseModel):
     step_key: str
     attempt_id: int  # the Attempt that asked, which an Answer names
     questions: str
+    # Whether carrying on without answering fails the Step, as it does a Combine step, instead of
+    # letting it succeed (ADR-0038).
+    carry_on_fails: bool
 
 
 class RunAnswer(BaseModel):
@@ -429,6 +506,12 @@ class EventsRead(BaseModel):
 def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> AttemptRead:
     read = AttemptRead(**{**attempt.model_dump(), "activity_line": None, "activity_at": None})
     read.activity_line, read.activity_at = activity.shown(attempt, activity_on)
+    if (merging := attempt.merging) is not None:
+        read.merge = AttemptMergeRead(
+            child_branch=merging["child_branch"],
+            branch=merging["branch"],
+            files=merging["conflict"]["paths"],
+        )
     directory = Path(attempt.directory)
     read.can_steer = can_steer(run, step, attempt)
     refused = extending.refusal(run, step, attempt)
@@ -454,11 +537,14 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
     for step in steps:
         attempts = db.exec(
             select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number))
-        )
+        ).all()
         reads.append(
             StepRead(
                 **step.model_dump(),
+                can_accept=can_accept(step, attempts[-1] if attempts else None),
+                accept_note=combine_steps.accept_note(step, attempts[-1] if attempts else None),
                 attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],
+                resolutions=combine_steps.resolutions_at(runs, db, run, step),
             )
         )
     gate = None
@@ -478,6 +564,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             workflow_name=run.workflow_name,
             workflow_gate_count=_gate_count(run),
             track_change=definition.get("track_change"),
+            resolutions=combine_steps.resolutions_at(runs, db, run, step),
             delegations=[
                 DelegationRead(
                     workflow_id=d.workflow_id,
@@ -491,7 +578,12 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
     asking = None
     if (asked := asking_attempt(db, run)) is not None:
         step, attempt = asked
-        asking = AskingRead(step_key=step.key, attempt_id=attempt.id, questions=attempt.questions)
+        asking = AskingRead(
+            step_key=step.key,
+            attempt_id=attempt.id,
+            questions=attempt.questions,
+            carry_on_fails=step.type == "combine",
+        )
     waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
     project_id = db.get(Task, run.task_id).project_id
     held = queue_wait.held_by(run, bool(steps), blockers.Blockers.load(db, [project_id]))
@@ -520,7 +612,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         gate=gate,
         asking=asking,
         outline=outline(run.workflow["steps"]),
-        reached_file_changing_step=reached_file_changing_step(run, steps),
+        reached_file_changing_step=reached_file_changing_step(db, run, steps),
     )
 
 

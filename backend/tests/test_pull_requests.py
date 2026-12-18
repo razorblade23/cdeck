@@ -256,6 +256,26 @@ def test_a_linked_tasks_body_closes_its_issue_and_holds_the_last_summary(
     assert found["body"] == "Closes #5\n\nFixed it."
 
 
+def test_the_summary_is_never_a_combine_steps_which_an_agent_may_have_resolved_for(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    github.open_issue(REPO, 5, "Fix the bug")
+    sync(client, project["id"])
+    board = client.get(f"/api/projects/{project['id']}/board").json()
+    [linked] = [t for t in board["next"] + board["later"] if t["issue_number"] == 5]
+    started(client, linked["id"])
+    session_host.end(linked["id"])
+    git.commit(Path(session_host.launches[-1].working_dir))
+    add_run(client, linked, "completed", {"summary": "Fixed it."})
+    add_run(client, linked, "completed", {"summary": "Resolved a.txt."}, kind="combine")
+
+    assert state(client, linked["id"])["body"] == "Closes #5\n\nFixed it."
+
+
 def test_a_run_whose_output_has_no_summary_leaves_only_closes(
     client: TestClient,
     session_host: FakeSessionHost,
@@ -285,6 +305,7 @@ def combined_parent(
     github: FakeGitHub,
     project: dict,
     left_out: list[dict],
+    **more: object,
 ) -> dict:
     """A Linked Parent Task (issue 5) whose latest Run summarised, then Combined two Sub-issues."""
     github.open_issue(REPO, 5, "Parent work")
@@ -300,6 +321,7 @@ def combined_parent(
         "left_out": left_out,
         "branch": "cdeck/combined",
         "tip": "abc",
+        **more,
     }
     with Session(client.app.state.engine) as db:
         run = db.exec(select(Run).where(Run.task_id == parent["id"])).one()
@@ -367,6 +389,45 @@ def test_a_combine_that_left_nothing_out_has_no_not_included_list(
         "Combined Child Tasks:\n- #7 First part\n- #9 Second part\n\n"
         "Reviewed the stack."
     )
+
+
+def test_the_conflicts_an_agent_resolved_are_listed_with_their_branches_and_files(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    def resolution(of: dict, files: list[str], other_files: list[str]) -> dict:
+        branches = {"child_branch": f"cdeck/{of['index']}", "branch": "cdeck/combined"}
+        return {**of, **branches, "files": files, "other_files": other_files, "merge_commit": "d"}
+
+    resolved = [
+        resolution(entry(0, 7, "First part"), ["a.txt", "b/c.txt"], []),
+        resolution(entry(1, 9, "Second part"), ["a.txt"], ["d.txt"]),
+    ]
+    parent = combined_parent(client, session_host, git, github, project, [], resolved=resolved)
+
+    assert state(client, parent["id"])["body"] == (
+        "Closes #5\nCloses #7\nCloses #9\n\n"
+        "Combined Child Tasks:\n- #7 First part\n- #9 Second part\n\n"
+        "Conflicts resolved by an Agent:\n"
+        "- `cdeck/0` onto `cdeck/combined`: `a.txt`, `b/c.txt`\n"
+        "- `cdeck/1` onto `cdeck/combined`: `a.txt`; also changed `d.txt`\n\n"
+        "Reviewed the stack."
+    )
+
+
+def test_a_combine_with_no_conflict_resolved_says_nothing_of_any(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    git: FakeGit,
+    github: FakeGitHub,
+    project: dict,
+) -> None:
+    parent = combined_parent(client, session_host, git, github, project, [], resolved=[])
+
+    assert "Conflicts" not in state(client, parent["id"])["body"]
 
 
 def test_a_combined_parents_pull_request_is_a_draft_pushed_without_forcing(

@@ -337,11 +337,16 @@ def _offered(
 
 
 def definition(
-    workflow_id: str, document: dict[str, Any], children: list[PlannedChild], merge: bool = False
+    workflow_id: str,
+    document: dict[str, Any],
+    children: list[PlannedChild],
+    merge: bool = False,
+    resolve: bool = False,
 ) -> dict[str, Any]:
     """The Workflow the Run carries, which holds the children as approved and the child Workflow
     as it was when you confirmed: the Delegate step takes them and their texts from here, and the
-    Child Runs carry out that Workflow, whatever its file has become.
+    Child Runs carry out that Workflow, whatever its file has become. With `resolve` an Agent may
+    resolve the Conflicts of the Combine step, with no settings of its own (ADR-0038).
     """
     index = {c.task_id: n for n, c in enumerate(children)}
     merging: list[dict[str, Any]] = [{"id": MERGE_ID, "type": "merge"}] if merge else []
@@ -366,7 +371,12 @@ def definition(
                 ],
             },
             {"id": JOIN_ID, "type": "join", "delegate": DELEGATE_ID},
-            {"id": COMBINE_ID, "type": "combine", "join": JOIN_ID},
+            {
+                "id": COMBINE_ID,
+                "type": "combine",
+                "join": JOIN_ID,
+                **({"resolve": {}} if resolve else {}),
+            },
             *merging,
             {
                 "id": NOTIFY_ID,
@@ -428,6 +438,7 @@ def begin(
     workflow_id: str,
     digest: str,
     merge: bool = False,
+    resolve: bool = False,
 ) -> int:
     """Begin the Run on the Parent Task that carries out the children the preview showed with
     this digest, each Child Run on the Workflow chosen, and return its id. The plan is worked out
@@ -437,6 +448,9 @@ def begin(
     With `merge`, the Run has a Merge step after the Combine step. Whether it may is worked out
     again here with the rest, under the lock: the Project's switch may have been turned off since
     the plan was shown.
+
+    With `resolve`, an Agent may resolve the Conflicts of the Combine step (ADR-0038). It is kept in
+    this Run alone: no part of the digest, and the Project doesn't remember it.
 
     Raises RuleViolation for what stops it: `parallel_sessions_off`, `run_unfinished`,
     `nothing_to_run`, `no_workflow`, `workflow_not_offered`, `plan_changed` and
@@ -484,7 +498,7 @@ def begin(
         task_id=task_id,
         workflow_id=WORKFLOW_ID,
         workflow_name=WORKFLOW_NAME,
-        workflow=definition(workflow_id, chosen.document, found.children, merge),
+        workflow=definition(workflow_id, chosen.document, found.children, merge, resolve),
         **task_text.held_text(text),
         **track_workflow.run_fields(parent),
     )

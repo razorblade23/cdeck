@@ -17,6 +17,7 @@ import {
   retryRun,
   getParentRetry,
   runOnTrack,
+  type RunChildrenStart,
   steerRun,
 } from './runRequests'
 import { SLOW_POLL_MS, STEERING_POLL_MS } from '../polling'
@@ -135,8 +136,7 @@ export function useRunChildrenPlan(taskId: number) {
 export function useBeginRunChildren(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { workflowId: string; digest: string; merge: boolean }) =>
-      beginRunChildren(taskId, vars),
+    mutationFn: (vars: RunChildrenStart) => beginRunChildren(taskId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }

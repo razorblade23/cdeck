@@ -78,8 +78,10 @@ export function evidenceSections(run: EvidenceRun): EvidenceSection[] {
   const failed = run.state === 'failed' ? failureDock({ ...run, cancelled_by: null, parent: null, children: [], superseded: false }) : null
   if (failed) {
     const set = failed.names.filter((name) => failed.fields[name] !== '')
+    const reason: EvidenceSection = { kind: 'failure', reason: failed.reason }
+    if (failed.names.length === 0) return [reason]
     return [
-      { kind: 'failure', reason: failed.reason },
+      reason,
       {
         kind: 'limits',
         text: set.length

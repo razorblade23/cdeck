@@ -4,6 +4,8 @@ Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-
 
 Status: accepted, all built. Amends ADR-0013, ADR-0020, ADR-0023, ADR-0024 and ADR-0029.
 
+Amended by [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-gate-always-follows.md): when you confirm Run children you may let an Agent resolve the Conflicts of its Combine step, and a Gate then holds the Run until you answer. A Conflict between the blockers of a Child Task stays yours to resolve.
+
 A skill such as `/to-tickets` leaves a Parent Task with `ready-for-agent` Child Tasks, each with any number of blockers. An Agent set those Labels, so none begins a Run (ADR-0036), and ADR-0024 can only carry out a list that a Run made itself, with at most one blocker for each item. **Run children**, an action on the Parent Task, carries out the whole graph after one confirmation.
 
 **It is a Parent Run.** Run children begins a Run on the Parent Task that delegates its existing `ready-for-agent` Child Tasks, waits for them at a Join and combines their branches onto the Parent Task's branch (ADR-0029). You get one branch to review and open one draft Pull request from it. Merging that Pull request moves the combined Child Tasks to Done, and then the Parent Task if no Child Task is left open.
@@ -21,7 +23,7 @@ A skill such as `/to-tickets` leaves a Parent Task with `ready-for-agent` Child 
 - **Letting an Agent's `ready-for-agent` begin a Run**: no confirmation at all, but an Agent would then approve its own work.
 - **The Workflow of each child's Track**: fits the process to the child, but every child would need a Track first, and Child Runs would have to be allowed to Escalate.
 - **Separate Runs with no Parent Run**: simpler to begin, but nothing would wait for them all or combine them, and you would review overlapping Pull requests.
-- **An Agent that resolves merge conflicts**: fewer stops, but it would settle a disagreement between two others' work with nobody looking. #438 asks the same of the Combine step.
+- **An Agent that resolves merge conflicts**: fewer stops, but it would settle a disagreement between two others' work with nobody looking. For the Combine step, ADR-0038 later allows it with an opt-in and a Gate; between blockers it stays turned down.
 - **Starting a child with several blockers from the default branch**: no merging, but it would not find the code it builds on.
 
 ## Consequences

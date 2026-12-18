@@ -1,7 +1,10 @@
 import contextlib
+import difflib
+import hashlib
+import json
 import os
 import shutil
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Container, Sequence
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
@@ -10,11 +13,13 @@ from cdeck.git import (
     BranchConflicts,
     BranchNotRestored,
     FileDiff,
+    FileDifference,
     GitCli,
     GitError,
     GitTooOld,
     MergeConflict,
     NewWorktree,
+    OpenConflict,
     deleted_by_hand,
 )
 
@@ -99,6 +104,8 @@ class FakeGit:
         self.unreadable_branches: set[str] = set()
         # Every call of that check, as (the directory, the branch, the others).
         self.conflict_checks: list[tuple[str, str, list[str]]] = []
+        # Set to make every read of the differences of files fail with this message.
+        self.difference_failure: str | None = None
         # Set to make every push fail with this message.
         self.push_failure: str | None = None
         # Set to have every new Worktree's branch get a commit as the Worktree is made, as the
@@ -113,11 +120,12 @@ class FakeGit:
         # The commit a merge commit joined to the one it followed, by the merge commit.
         self._joined: dict[str, str] = {}
         # Set, by commit, to the files that clash when a merge of that commit is to make a merge
-        # commit, which then fails as a conflict does.
+        # commit, which then fails as a conflict does, or is left open by `leave_conflict_open`.
         self.conflicts: dict[str, list[str]] = {}
-        # Every commit `merge_commits` merged, in order, as (the Worktree's top directory, the
-        # commit).
+        # Every commit merged, in order, as (the Worktree's top directory, the commit).
         self.merged: list[tuple[str, str]] = []
+        # The message of each commit `finish_conflict` made, by the commit.
+        self.messages: dict[str, str] = {}
         # Set to make every merge fail with this message.
         self.merge_failure: str | None = None
         # Set to an exception to have a merge that succeeded raise it all the same, as cdeck
@@ -126,6 +134,21 @@ class FakeGit:
         # Set to a commit to make every merge fail as one whose branch could not be put back at
         # it.
         self.merge_failure_leaves_branch_unrestored: str | None = None
+        # Set to make every `put_back` fail, having changed nothing.
+        self.put_back_fails = False
+        # Set to make every `keep_resolution` fail with this message.
+        self.keep_failure: str | None = None
+        # An exception that the next call of `restore_resolution` raises once its work is done, as
+        # cdeck stopping right then would leave it, by the name `restore_resolution`, or
+        # `restore_files` for the files written and the branch not moved yet.
+        self.crash_after: dict[str, Exception] = {}
+        # The Worktrees, by their top directory, in which a merge is open.
+        self.merging: set[Path] = set()
+        self._merging_commit: dict[Path, str] = {}  # the commit each open merge is merging
+        # The files of each commit `finish_conflict` made, and of each tree `leave_conflict_open`
+        # recorded, by its id, then by the path from the Worktree's top. Other commits have those
+        # of the commit they followed: none but folders, if none was made by a merge.
+        self._files: dict[str, dict[str, bytes]] = {}
 
     def make_repository(self, directory: Path) -> None:
         """Make the directory the main checkout of a repository with one commit."""
@@ -264,10 +287,39 @@ class FakeGit:
                 waiting += [p for p in (self._parents.get(commit), self._joined.get(commit)) if p]
         return found
 
+    def checked_out_branch(self, worktree: str) -> str | None:
+        return self._branch_checked_out(worktree)[1]
+
+    def changed_files(self, directory: str, old: str, new: str) -> list[str]:
+        before, after = self._files_of(old), self._files_of(new)
+        return sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p))
+
+    def differences(
+        self, worktree: str, old: str, new: str, paths: Sequence[str]
+    ) -> list[FileDifference]:
+        if self.difference_failure is not None:
+            raise GitError(self.difference_failure)
+        self._branch_checked_out(worktree)
+        before, after = self._files_of(old), self._files_of(new)
+        return [self._difference(path, before.get(path), after.get(path)) for path in paths]
+
+    @staticmethod
+    def _difference(path: str, old: bytes | None, new: bytes | None) -> FileDifference:
+        if old == new:
+            return FileDifference(path, "absent" if new is None else "same", False, "")
+        change = "added" if old is None else "deleted" if new is None else "changed"
+        if b"\0" in (old or b"") + (new or b""):
+            return FileDifference(path, change, True, "")
+        lines = [(side or b"").decode().splitlines() for side in (old, new)]
+        hunks = list(difflib.unified_diff(*lines, lineterm=""))[2:]  # without the file's names
+        return FileDifference(path, change, False, "\n".join(hunks))
+
+    def hold_files(self, commit: str, files: dict[str, bytes]) -> None:
+        """Have the commit hold exactly these files, by path."""
+        self._files[commit] = files
+
     def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
-        key = self.worktrees.get(Path(worktree).resolve())
-        if key is None:
-            raise GitError(f"{worktree} is not a working Worktree.")
+        key = self._branch_checked_out(worktree)
         hook, self.during_merge = self.during_merge, None
         if hook is not None:
             hook()
@@ -293,6 +345,199 @@ class FakeGit:
         if self.crash_after_merge is not None and merged:
             raise self.crash_after_merge
         return merged
+
+    def _branch_checked_out(self, worktree: str) -> tuple[Path, str]:
+        """The repository and the branch of the Worktree, given its top directory."""
+        key = self.worktrees.get(Path(worktree).resolve())
+        if key is None:
+            raise GitError(f"{worktree} is not a working Worktree.")
+        return key
+
+    def leave_conflict_open(self, worktree: str, commit: str) -> OpenConflict | None:
+        """As the real one does. Where `self.conflicts` names files that clash, each gets a
+        Conflict between what it holds, or `ours`, and `theirs`.
+        """
+        key, top = self._branch_checked_out(worktree), Path(worktree).resolve()
+        if top in self.merging:
+            raise GitError(f"A merge is open in {worktree} already.")
+        into = self.branches[key]
+        try:
+            self.merge_commits(worktree, [commit])
+            return None
+        except MergeConflict as error:
+            paths = list(error.paths)
+        markers = {}
+        for path in paths:
+            file = top / path
+            ours = file.read_text() if file.is_file() else "ours\n"
+            opening, dividing, closing = "<<<<<<< HEAD", "=======", f">>>>>>> {commit}"
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(f"{opening}\n{ours}{dividing}\ntheirs\n{closing}\n")
+            there = ours.splitlines()
+            markers[path] = {text: there.count(text) for text in (opening, dividing, closing)}
+        self.merging.add(top)
+        self._merging_commit[top] = commit
+        # As with git, the same files make the same tree.
+        files = self._files_not_ignored(top, self._files_of(into))
+        tree = hashlib.sha1(repr(sorted(files.items())).encode()).hexdigest()
+        self._files[tree] = files
+        return OpenConflict(commit, into, paths, tree, markers)
+
+    def finish_conflict(self, worktree: str, conflict: OpenConflict, message: str) -> str:
+        key, top = self._branch_checked_out(worktree), Path(worktree).resolve()
+        made = self._commit_resolution(worktree, conflict, message)
+        self.branches[key] = made
+        self.merging.discard(top)
+        self.merged.append((worktree, conflict.commit))
+        return made
+
+    def keep_resolution(
+        self, worktree: str, conflict: OpenConflict, message: str, since: str, file: str
+    ) -> str:
+        if self.keep_failure is not None:
+            raise GitError(self.keep_failure)
+        made = self._commit_resolution(worktree, conflict, message)
+        self.keep_commits(worktree, made, since, file)
+        return made
+
+    def keep_commits(self, worktree: str, commit: str, since: str, file: str) -> None:
+        if self.keep_failure is not None:
+            raise GitError(self.keep_failure)
+        kept = {
+            held: {
+                "parent": self._parents.get(held),
+                "joined": self._joined.get(held),
+                "message": self.messages.get(held),
+                "files": {path: content.hex() for path, content in self._files_of(held).items()},
+            }
+            for held in self._history(commit) - self._history(since)
+        }
+        Path(file).write_text(json.dumps(kept))
+
+    def restore_resolution(self, worktree: str, commit: str, file: str) -> None:
+        key, top = self._branch_checked_out(worktree), Path(worktree).resolve()
+        try:
+            kept = json.loads(Path(file).read_text())
+        except (OSError, ValueError) as error:
+            raise GitError(f"Could not read {file}: {error}") from error
+        for id_, held in kept.items():
+            for table, name in ((self._parents, "parent"), (self._joined, "joined")):
+                if held[name] is not None:
+                    table[id_] = held[name]
+            if held["message"] is not None:
+                self.messages[id_] = held["message"]
+            self._files[id_] = {path: bytes.fromhex(text) for path, text in held["files"].items()}
+        head = self.branches[key]
+        if head not in self._history(commit):
+            raise GitError(f"The branch is at {head}, which {commit} does not build on.")
+        files = self._files_of(commit)
+        for path in self._files_of(head).keys() - files.keys():
+            (top / path).unlink(missing_ok=True)
+        for path, content in files.items():
+            (top / path).parent.mkdir(parents=True, exist_ok=True)
+            (top / path).write_bytes(content)
+        if (crash := self.crash_after.pop("restore_files", None)) is not None:
+            raise crash
+        self.branches[key] = commit
+        if (crash := self.crash_after.pop("restore_resolution", None)) is not None:
+            raise crash
+
+    def collect_garbage(self) -> None:
+        """Drop every commit that no branch, tag or HEAD holds, and every tree, as git may."""
+        tips = {r.head for r in self._repositories.values()}
+        tips |= {*self.branches.values(), *self.tags.values()}
+        held = {commit for tip in tips for commit in self._history(tip)}
+        for table in (self._parents, self._joined, self._files, self.messages):
+            for commit in table.keys() - held:
+                del table[commit]
+
+    def _commit_resolution(self, worktree: str, conflict: OpenConflict, message: str) -> str:
+        key, top = self._branch_checked_out(worktree), Path(worktree).resolve()
+        if self.branches[key] != conflict.into:
+            raise GitError(
+                f"The merge of {conflict.commit} began at {conflict.into}, but the branch is at "
+                f"{self.branches[key]} now."
+            )
+        files = self._files_not_ignored(top, self._files[conflict.tree])
+        made = self._new_commit()
+        self._files[made] = files
+        self._parents[made], self._joined[made] = conflict.into, conflict.commit
+        self.messages[made] = message
+        return made
+
+    def merge_made(self, directory: str, tip: str, into: str, commit: str) -> str | None:
+        history = self._history(tip)
+        if commit in self._history(into) or commit not in history:
+            return None
+        if into in self._history(commit):
+            return commit  # a fast-forward
+        for made in history:
+            if (self._parents.get(made), self._joined.get(made)) == (into, commit):
+                return made
+        return None
+
+    def abort_merge(self, worktree: str, commit: str) -> None:
+        """The files the merge left markers in are as the branch has them again (or gone), and
+        no merge is open.
+        """
+        top = Path(worktree).resolve()
+        if top not in self.merging or self._merging_commit.get(top) != commit:
+            return
+        held = self._files_of(self.branches[self._branch_checked_out(worktree)])
+        for file in self._files_in(top):
+            path = file.relative_to(top).as_posix()
+            if b"<<<<<<< HEAD" not in file.read_bytes():
+                continue
+            if path in held:
+                file.write_bytes(held[path])
+            else:
+                file.unlink()
+        self.merging.discard(top)
+
+    def put_back(self, worktree: str, commit: str, branch: str | None = None) -> None:
+        try:
+            key, top = self._branch_checked_out(worktree), Path(worktree).resolve()
+        except GitError as error:
+            raise BranchNotRestored(commit) from error
+        if self.put_back_fails or not self.has_commit(worktree, commit):
+            raise BranchNotRestored(commit)
+        files = self._files_of(commit)
+        for path in self._files_not_ignored(top, self._files_of(self.branches[key])):
+            (top / path).unlink()
+            folder = Path(path).parent
+            committed = self._repositories[key[0]].folders
+            while folder != Path() and folder.as_posix() not in committed:
+                if any((top / folder).iterdir()):
+                    break
+                (top / folder).rmdir()
+                folder = folder.parent
+        for path, content in files.items():
+            (top / path).parent.mkdir(parents=True, exist_ok=True)
+            (top / path).write_bytes(content)
+        if branch is not None:
+            key = self.worktrees[top] = (key[0], branch)
+        self.branches[key] = commit
+        self.merging.discard(top)
+
+    def _files_of(self, commit: str) -> dict[str, bytes]:
+        """The files the commit holds, by path."""
+        found: str | None = commit
+        while found is not None:
+            if found in self._files:
+                return self._files[found]
+            found = self._parents.get(found)
+        return {}
+
+    def _files_not_ignored(self, top: Path, tracked: Container[str]) -> dict[str, bytes]:
+        """The files of the Worktree, by path, without those ignored, unless they are tracked."""
+        ignored = self.ignored_paths(str(top))
+        folders = tuple(path for path in ignored if path.endswith("/"))
+        found = {}
+        for file in self._files_in(top):
+            path = file.relative_to(top).as_posix()
+            if path in tracked or not (path in ignored or path.startswith(folders)):
+                found[path] = file.read_bytes()
+        return found
 
     def make_branch(self, repository: Path, branch: str) -> None:
         root = repository.resolve()
@@ -429,6 +674,9 @@ class FakeGit:
         (path / ".git").write_text(f"gitdir: {repository}\n")
         for folder in self._repositories[repository].folders:
             (path / folder).mkdir(parents=True, exist_ok=True)
+        for file, held in self._files_of(self.branches[repository, branch]).items():
+            (path / file).parent.mkdir(parents=True, exist_ok=True)
+            (path / file).write_bytes(held)
         self.worktrees[path] = (repository, branch)
         made = NewWorktree(str(path), branch, base, directory)
         self.added.append(made)
@@ -474,7 +722,7 @@ class FakeGit:
             return f"its state can't be checked: {worktree} is not a working Worktree."
         if self.unchecked_failure is not None:
             return f"its state can't be checked: {self.unchecked_failure}"
-        if self._untracked_files(path):
+        if path.resolve() in self.merging or self._uncommitted_files(path):
             return "it has uncommitted changes or untracked files."
         return None
 
@@ -539,8 +787,16 @@ class FakeGit:
             raise GitError(self.push_failure)
         self.pushed.append((worktree, branch))
 
-    def _untracked_files(self, worktree: Path) -> list[Path]:
-        """Its files: as the fake commits only folders, any file but `.git` is untracked."""
+    def _uncommitted_files(self, worktree: Path) -> set[str]:
+        """The paths of the files that differ from those of the branch's tip. As only a finished
+        Conflict commits files, any file but `.git` does until then.
+        """
+        there = {p.relative_to(worktree).as_posix(): p for p in self._files_in(worktree)}
+        committed = self._files_of(self.head_of(worktree))
+        kept = {p for p, file in there.items() if committed.get(p) == file.read_bytes()}
+        return (there.keys() | committed.keys()) - kept
+
+    def _files_in(self, worktree: Path) -> list[Path]:
         return [found for found in worktree.rglob("*") if found.is_file() and found.name != ".git"]
 
     def remove_worktree(self, directory: str, worktree: str, *, discard: bool) -> None:
@@ -610,7 +866,7 @@ class FakeGit:
     def _remove_registered(self, path: Path, discard: bool) -> None:
         if path in self.locked:
             raise GitError(f"fatal: cannot remove a locked working tree: {path}")
-        if not discard and path.is_dir() and self._untracked_files(path):
+        if not discard and path.is_dir() and self._uncommitted_files(path):
             raise GitError(f"fatal: '{path}' contains modified or untracked files")
         del self.worktrees[path]
         self.removed.append(path)

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ProblemText } from './ProblemText'
 import { ApiError } from '../api/client'
 import { PullRequestSection } from '../tasks/PullRequestSection'
@@ -38,7 +38,8 @@ import { ApprovedText } from './DispatchSheet'
 import { atCancelledJoin, childrenToSend, isIssueChanged, parentRetryView } from './parentRetry'
 import { conflictRows, diffRows, evidenceSections, type EvidenceSection } from './evidence'
 import { runTrackParts, trackHandover } from './trackRun'
-import { gateSheet } from './gateSheet'
+import { gateSheet, resolutionsAfterGate } from './gateSheet'
+import { Resolutions } from './Resolutions'
 import { useNow } from '../useNow'
 import { onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
@@ -63,11 +64,14 @@ import {
   answerToSend,
   askingDock,
   carryOnReply,
+  carryOnWarning,
   recommendedReply,
   recommendedBlocked,
   refusedReply,
   combineView,
+  mergeLine,
   mergeView,
+  resolvedLines,
   checksWaitLine,
   pullRequestName,
   failureDock,
@@ -756,6 +760,7 @@ function AcceptOffer({
     <section aria-label="Accept">
       <p className="run-warning" role="status">
         These branches or tags changed while {offer.stepKey} ran. cdeck restores nothing.
+        {offer.note && ` ${offer.note}`}
       </p>
       <ul className="run-plain">
         {offer.changes.map((change) => (
@@ -856,6 +861,7 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
             ))}
           </dl>
         )}
+        {sheet.conflicts && <Resolutions view={sheet.conflicts} />}
         {sheet.evidence.map((section) => (
           <details key={section.title} open={section.open}>
             <summary>{section.title}</summary>
@@ -914,8 +920,8 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
 /**
  * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer,
  * **Answer** and **Go with recommended**, which run the Step again, and **Carry on without
- * answering**, which lets the Step succeed as it stands. Each acts at once and is final. If the
- * Issue changed since you approved it, a warning says so and does not stop you.
+ * answering**, which lets the Step succeed as it stands, or, as the page then says at the button,
+ * fails a Combine step. Each acts at once and is final. If the Issue changed since you approved it, a warning says so and does not stop you.
  */
 function AskingDockHost({ run }: { run: Run }) {
   const dock = askingDock(run)
@@ -977,6 +983,8 @@ function AskingDockBody({
   const sending = answerReply(dock, text)
   const recommended = recommendedReply(dock, text)
   const blocked = recommendedBlocked(dock, text)
+  const warning = carryOnWarning(dock)
+  const warningId = useId()
   useDeskKeys((action) => {
     if (action.type === 'send' && sending && !reply.isPending) reply.mutate(sending)
   })
@@ -1018,11 +1026,17 @@ function AskingDockBody({
           <button
             type="button"
             disabled={reply.isPending}
+            aria-describedby={warning ? warningId : undefined}
             onClick={() => reply.mutate(carryOnReply(dock))}
           >
             Carry on without answering
           </button>
         </div>
+        {warning && (
+          <p id={warningId} className="muted">
+            {warning}
+          </p>
+        )}
       </form>
       {blocked && <p className="muted">{blocked}</p>}
       <p className="muted">Your choice is final.</p>
@@ -1033,6 +1047,8 @@ function AskingDockBody({
 
 function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineRow }) {
   const combined = combineView(step)
+  const resolved = resolvedLines(step)
+  const shownAtGate = resolutionsAfterGate(step)
   const merged = mergeView(step)
   const waitingForChecks = checksWaitLine(step)
   const latest = step.attempts.at(-1)
@@ -1073,6 +1089,16 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           )}
         </div>
       )}
+      {resolved.length > 0 && (
+        <div>
+          <p className="muted">Conflicts an Agent resolved</p>
+          <ul aria-label="Resolved Conflicts">
+            {resolved.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {waitingForChecks && <p className="run-step-note">{waitingForChecks}</p>}
       {merged && (
         <p className="run-step-note">
@@ -1088,6 +1114,12 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           )}
           {merged.method && <> ({merged.method})</>}
         </p>
+      )}
+      {shownAtGate && (
+        <details className="run-step-details">
+          <summary>How an Agent resolved the Conflicts</summary>
+          <Resolutions view={shownAtGate} />
+        </details>
       )}
       {step.state === 'skipped' && step.skip_reason && (
         <p className="run-step-note">{step.skip_reason}</p>
@@ -1219,6 +1251,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const log = useAttemptLog(runId, attempt.id, open, watching)
   const now = useNow(15_000)
   const figures = attemptFigures(attempt, now)
+  const merge = mergeLine(attempt.merge)
   const round = attemptRound(attempt)
   const lines = logLines(log.data?.events ?? [], undefined, attempt.state !== 'running')
   return (
@@ -1242,6 +1275,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         </p>
       ))}
       {attempt.note && <p className="muted">{attempt.note}</p>}
+      {merge && <p className="muted">{merge}</p>}
       {attempt.reason && <p className="muted">Ended by: {attempt.reason.replaceAll('_', ' ')}</p>}
       {canResumeAttempt(run.state, attempt) && (
         <p>

@@ -7,10 +7,10 @@ filters or logic. The Task's text appears only where `{{ task }}` or `{{ issue }
 
 import re
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 from cdeck import note_author
-from cdeck.workflows.combining import entry_text
+from cdeck.workflows.combining import entry_text, resolved_text
 from cdeck.workflows.files import CONTEXT_REFERENCES, REFERENCE
 from cdeck.workflows.records import CarriedMessage
 
@@ -48,9 +48,21 @@ def _visible(text: str | None) -> str:
     return HTML_COMMENT.sub("", text or "").strip()
 
 
-def rounds_text(rounds: list[tuple[str, str]]) -> str:
+class Round(NamedTuple):
+    """Questions an earlier Attempt of the step asked and the user's Answer, as the next one is told
+    of them. `about` is, in a Combine step, the merge that Attempt was for, in words, and None in
+    any other.
+    """
+
+    questions: str
+    answer: str
+    about: str | None = None
+
+
+def rounds_text(rounds: list[Round]) -> str:
     """What follows the rendered prompt of a step that has asked before: each round's questions
-    and the user's Answer, oldest first. Nothing where there has been none.
+    and the user's Answer, oldest first, marked with what it was about where that is told.
+    Nothing where there has been none.
     """
     if not rounds:
         return ""
@@ -58,16 +70,16 @@ def rounds_text(rounds: list[tuple[str, str]]) -> str:
         "You have asked the user about this before. Every round so far, oldest first, "
         "with their answers:"
     ]
-    for number, (questions, answer) in enumerate(rounds, 1):
-        parts.append(
-            f"Round {number}, you asked:\n{questions}\n\nRound {number}, they answered:\n{answer}"
-        )
+    for number, (questions, answer, about) in enumerate(rounds, 1):
+        name = f"Round {number}{f' (about {about})' if about else ''}"
+        parts.append(f"{name}, you asked:\n{questions}\n\n{name}, they answered:\n{answer}")
     return "\n\n" + "\n\n".join(parts)
 
 
 def steering_text(messages: list[CarriedMessage]) -> str:
     """What follows the rounds of a step that was Steered in an earlier Attempt: each Steering
-    message, oldest first, marked delivered or not. Nothing where there were none.
+    message, oldest first, marked delivered or not, and with what it was about where that is told.
+    Nothing where there were none.
     """
     if not messages:
         return ""
@@ -75,19 +87,22 @@ def steering_text(messages: list[CarriedMessage]) -> str:
         "The user gave you this guidance while you worked on this before. Every message so far, "
         "oldest first, each marked as delivered (you saw it) or not delivered (you did not):"
     ]
-    for number, (text, delivered) in enumerate(messages, 1):
+    for number, (text, delivered, about) in enumerate(messages, 1):
         mark = "delivered" if delivered else "not delivered"
+        if about:
+            mark += f", about {about}"
         parts.append(f"Steering message {number} ({mark}):\n{text}")
     return "\n\n" + "\n\n".join(parts)
 
 
 def as_text(value: Any) -> str:
     """A value as it is written in a Step's text, a list one item to a line, and an item that is
-    a Sub-issue's entry (it has an `issue_number` and a `title`) as `#<number> <title>`. It is also
-    how a Condition's value is matched against its cases.
+    a Sub-issue's entry (it has an `issue_number` and a `title`) as `#<number> <title>`, followed
+    by the files where it is of a Conflict that was resolved. It is also how a Condition's value is
+    matched against its cases.
     """
     if isinstance(value, dict) and "issue_number" in value and "title" in value:
-        return entry_text(value)
+        return resolved_text(value) if "files" in value else entry_text(value)
     if isinstance(value, list):
         return "\n".join(as_text(item) for item in value)
     if isinstance(value, bool):

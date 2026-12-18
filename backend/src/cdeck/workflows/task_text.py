@@ -13,7 +13,7 @@ from cdeck.board import notes
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project, require_repo
 from cdeck.github import GitHub
-from cdeck.workflows import approval
+from cdeck.workflows import approval, rendering
 from cdeck.workflows.models import Run
 
 
@@ -73,6 +73,15 @@ def held_text(text: approval.TaskText) -> dict[str, Any]:
         "issue_body": text.body,
         "issue_comments": text.as_comments(),
     }
+
+
+def held(run: Run) -> str:
+    """The Task's text as the Run holds it, which is what `{{ task }}` shows."""
+    if run.issue_number is not None:
+        heading, title, body = f"Issue #{run.issue_number}", run.issue_title, run.issue_body
+    else:
+        heading, title, body = f"Task T-{run.task_id}", run.task_title, run.task_body
+    return rendering.task_text(heading, title, body, run.task_notes, run.issue_comments)
 
 
 def hold_text(run: Run, text: approval.TaskText | None) -> None:

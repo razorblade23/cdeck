@@ -271,10 +271,13 @@ def steering_state(directory: Path, ended: bool = False) -> str | None:
 
 
 class CarriedMessage(NamedTuple):
-    """A Steering message of an earlier Attempt, as the next one is told of it."""
+    """A Steering message of an earlier Attempt, as the next one is told of it. `about` is, in a
+    Combine step, the merge that Attempt was for, in words, and None in any other.
+    """
 
     text: str
     delivered: bool
+    about: str | None = None
 
 
 def steering_messages(directory: Path) -> list[CarriedMessage]:

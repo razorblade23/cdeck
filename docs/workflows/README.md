@@ -218,7 +218,8 @@ repository; it need not be Linked to GitHub. It goes the long path:
      The `implement` Agent step must commit, or its Child Run Fails.
    - A Join step holds the Run At a Join until every child is Completed or Cancelled.
    - A Combine step merges the Completed children's branches onto the Parent Task's branch, in its
-     Worktree. A Cancelled child is left out.
+     Worktree. A Cancelled child is left out. An Agent resolves any Conflicts (`resolve: {}`), and
+     a Gate that cdeck adds then asks whether to keep what it made.
    - A read-only `review` Agent step checks the combined branch against the `spec` output and the
      children's summaries, and returns a `verdict` (`clean`, `fix`, `needs_info` or `escalate`, to `human`),
      a `brief` for one fixer, a `judgement` of every finding and the Standards and Spec reports. It is

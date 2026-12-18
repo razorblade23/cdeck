@@ -84,13 +84,7 @@ def read_sheet(
         name=workflow.name,
         description=workflow.description,
         steps=outline(workflow.document["steps"]),
-        agents=list(
-            dict.fromkeys(
-                files.agent_of(workflow.document, step)
-                for step in files.walk(workflow.document["steps"])
-                if step["type"] == "agent"
-            )
-        ),
+        agents=files.agents_used(workflow.document),
         approved=approved,
         held_by=queue_wait.as_held_by(blockers.holding(session, task_id)),
         merges_without_you=(

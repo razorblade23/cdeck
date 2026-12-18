@@ -5,6 +5,10 @@ the supervisor looks for, and marks the Run Cancelled at once. The Agent may go 
 so the supervisor is noted (StoppingAgent), and the step counts as running until it has gone (see
 `occupancy`). What the Agent reported it used is recorded on the Attempt then, as the observer
 looks only at unfinished Runs for outcomes.
+
+git is not asked here. A Combine step that has the branch to put back (ADR-0038) keeps its
+`combining`, by which `Runs` finds it and does that once the Agent has stopped, and until then it
+counts as stopping (see `occupancy`).
 """
 
 import contextlib
@@ -54,14 +58,25 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
         select(Step).where(Step.run_id == run.id, col(Step.state).in_(("running", "waiting")))
     ).all()
     for step in steps:
+        at_gate = run.state == "at_gate" and step.state == "waiting"
         step.state, step.finished_at = "cancelled", now
         step_changes_files = occupancy.step_changes_files(step, run)
         step.waiting_limits = None  # a step waiting to start has no Attempt, and now none will
         step.clear_waiting()
         db.add(step)
-        for attempt in db.exec(
+        running = db.exec(
             select(Attempt).where(Attempt.step_id == step.id, Attempt.state == "running")
-        ):
+        ).all()
+        if step.combining is not None and (by == TASK_DELETED or (at_gate and by == TASK_DONE)):
+            # All was merged, and the user finished the Task with that on its branch; or the Task
+            # is gone, and its branch with it. git is not asked, so the branch stays as it is.
+            if by == TASK_DONE:
+                step.failure_message = (
+                    f"cdeck left {step.combining['branch']} as it is. It was at "
+                    f"{step.combining['start']} before the step."
+                )
+            step.combining = None
+        for attempt in running:
             _tell_to_stop(attempt, by)
             _note_stopping(db, run.task_id, attempt, step_changes_files)
             attempt.state, attempt.finished_at = "cancelled", now

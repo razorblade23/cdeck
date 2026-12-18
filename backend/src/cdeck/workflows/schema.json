@@ -326,6 +326,17 @@
         "join": {
           "$ref": "#/$defs/name",
           "description": "The id of a Join step that comes before it on every path. cdeck, with no Agent, then merges the branches of the Completed Child Runs onto the Parent Task's branch."
+        },
+        "resolve": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "grants": { "$ref": "#/$defs/agent/properties/grants" },
+            "limits": { "$ref": "#/$defs/agent/properties/limits", "description": "For each Attempt, with an Agent step's defaults." },
+            "agent": { "$ref": "#/$defs/agent/properties/agent" },
+            "model": { "$ref": "#/$defs/agent/properties/model" }
+          },
+          "description": "Lets an Agent resolve the Conflicts the merges meet (ADR-0038). A Gate then always follows, which nothing here can leave out. With no settings it is written `{}`. Left out, a Conflict fails the step."
         }
       }
     },

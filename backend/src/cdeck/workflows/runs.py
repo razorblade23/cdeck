@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass
 from dataclasses import field as dataclass_field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
@@ -72,6 +72,7 @@ from cdeck.workflows import (
     queue_wait,
     records,
     rendering,
+    resolving,
     run_blockers,
     stacking,
     task_creating,
@@ -85,6 +86,7 @@ from cdeck.workflows import (
 )
 from cdeck.workflows.activity import ActivityLines
 from cdeck.workflows.models import (
+    AGENT_STEP_TYPES,
     ATTEMPT_STEP_TYPES,
     UNFINISHED_RUN_STATES,
     Attempt,
@@ -154,6 +156,7 @@ FAILURE_TEXT = {
     "child_workflow_unusable": "The Workflow the Child Runs are to carry out can't be used.",
     "child_task_unavailable": "A Task the step hands over can't take a Run.",
     "combine_conflict": "The Child Runs' branches do not merge: nothing was changed.",
+    "branch_moved": "The Parent Task's branch moved while the step was at work on it.",
     "branch_not_restored": (
         "A merge failed and the Parent Task's branch could not be put back as it was: it may "
         "hold some of the merges."
@@ -335,6 +338,11 @@ TRACK_GATE_KEY = "cdeck:track"
 TRACK_GO, TRACK_NO = "go", "no"
 
 
+def _is_cdecks_gate(key: str) -> bool:
+    """Whether cdeck wrote the Gate with this key itself."""
+    return key == TRACK_GATE_KEY or resolving.is_gate_key(key)
+
+
 def values_of(
     run: Run, steps: list[Step], context: Callable[[str], str] | None = None
 ) -> rendering.Values:
@@ -343,25 +351,22 @@ def values_of(
     `context`, the local context names it works out when a text first names one.
     """
     values: dict[str, Any] = {"task.title": run.task_title}
-    if run.issue_number is not None:
-        heading, title, body = f"Issue #{run.issue_number}", run.issue_title, run.issue_body
-    else:
-        heading, title, body = f"Task T-{run.task_id}", run.task_title, run.task_body
-    values["task"] = values["issue"] = rendering.task_text(
-        heading, title, body, run.task_notes, run.issue_comments
-    )
+    values["task"] = values["issue"] = task_text.held(run)
     for step in steps:
         for name, value in (step.output or {}).items():
             values[f"{step.key}.{name}"] = value
     return rendering.Values(values, context)
 
 
-def reached_file_changing_step(run: Run, steps: list[Step]) -> bool:
+def reached_file_changing_step(db: Session, run: Run, steps: list[Step]) -> bool:
     """Whether the Run has reached an Agent step that may change files, which is what the Run page
-    tells the user to review the code of like a stranger's pull request (ADR-0013).
+    tells the user to review the code of like a stranger's pull request (ADR-0013). So is a Combine
+    step once an Agent has worked on a Conflict of it (ADR-0038).
     """
     return any(
-        step.type == "agent"
+        last_attempt(db, cast(int, step.id)) is not None
+        if step.type == "combine"
+        else step.type == "agent"
         and step.state != "skipped"
         and _definition(run, step.key).get("changes_files", True)
         for step in steps
@@ -396,7 +401,7 @@ def steering_refusal(
     if (
         attempt is None
         or step is None
-        or step.type != "agent"
+        or step.type not in AGENT_STEP_TYPES
         or run.state != "running"
         or step.state != "running"
         or attempt.state != "running"
@@ -422,6 +427,16 @@ def can_steer(run: Run, step: Step, attempt: Attempt) -> bool:
     return steering_refusal(run, step, attempt) is None
 
 
+def can_accept(step: Step, last: Attempt | None) -> bool:
+    """Whether the Step, whose last Attempt this is, failed only because branches or tags changed,
+    so that the user may Accept them: of a Combine step, whose merges were put back then, only with
+    what the Attempt resolved kept to make them again (ADR-0038).
+    """
+    if step.state != "failed" or step.failure_reason != "refs_changed":
+        return False
+    return step.type != "combine" or combine_steps.has_kept(last)
+
+
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     """The Step of a Run that is Asking and the Attempt that asked, whose questions await the
     user's Answer, or None for a Run that is not Asking.
@@ -429,7 +444,9 @@ def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     if run.state != "asking":
         return None
     query = select(Step).where(
-        Step.run_id == run.id, col(Step.type).in_(ATTEMPT_STEP_TYPES), Step.state == "waiting"
+        Step.run_id == run.id,
+        col(Step.type).in_((*ATTEMPT_STEP_TYPES, "combine")),
+        Step.state == "waiting",
     )
     step = db.exec(query).first()
     if step is None:
@@ -449,7 +466,7 @@ def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | No
     if step is None:
         return None
     definition = step_definition(run, step)
-    if step.key == TRACK_GATE_KEY:  # cdeck wrote it, with an Agent's reason in it: no references
+    if _is_cdecks_gate(step.key):  # cdeck wrote it, with an Agent's reason in it: no references
         return step, definition, definition["message"]
     try:
         message = rendering.render(definition["message"], values_of(run, steps))
@@ -690,7 +707,8 @@ class Runs:
 
     def cancel(self, db: Session, run_id: int) -> None:
         """Cancel the Run, at the user's bidding: refused once it has ended. A Run At a Gate or
-        Asking is cancelled too, its waiting Step with it.
+        Asking is cancelled too, its waiting Step with it. The branch of a Combine step that an
+        Agent resolves Conflicts for is put back, unless the Agent is at work (ADR-0038).
         """
         lock_out_other_changes(db)
         run = db.get(Run, run_id)
@@ -698,7 +716,12 @@ class Runs:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         if run.state not in UNFINISHED_RUN_STATES:
             raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
+        combining = combine_steps.step_to_put_back(self, db, run_id)
+        for step in db.exec(select(Step).where(Step.run_id == run_id, Step.state == "waiting")):
+            combine_steps.keep_where_branch_is(self, db, run, step)  # before a put back moves it
         cancelling.cancel_run(db, run, cancelling.USER)
+        if combining is not None:  # At its Gate, or between two merges
+            combine_steps.put_back_cancelled(self, combining)
         db.commit()
         self._changed()
 
@@ -821,6 +844,12 @@ class Runs:
         # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
         # Step failed, has none that ended with it.
         step = next((s for s in steps if s.state == run.state), None)
+        if step is not None and step.combining is not None and run.state == "cancelled":
+            raise RuleViolation(
+                "run_not_retryable",
+                "The branch of the cancelled Combine step is yet to be put back, once its Agent "
+                "has stopped. Retry then.",
+            )
         # A Parent Run Cancelled At its Join brings back the Child Runs its Cancel took with it.
         plan = None
         if run.state == "cancelled" and step is not None and step.type == "join":
@@ -877,8 +906,8 @@ class Runs:
                 "run_not_retryable",
                 "A later Run of this Task exists, so only that one can be retried once Cancelled.",
             )
-        if step.type in ATTEMPT_STEP_TYPES:
-            agent = _agent_of_step(run, _definition(run, step.key))
+        if step.type in ATTEMPT_STEP_TYPES or _resolves(run, step):
+            agent = _agent_of_step(run, _attempt_definition(run, step))
             if (refused := files.refused_limit(agent, limits)) is not None:
                 raise InvalidInput("limit_not_taken", refused)
         returning = []
@@ -945,6 +974,10 @@ class Runs:
                 (last.number if last else 0) + 1,
                 {**base, **limits},
             )
+        elif _resolves(run, step):
+            # A Combine step an Agent resolves Conflicts for: carried out anew when the Run is next
+            # looked at, and the limits are those of each Attempt it then starts.
+            step.waiting_limits = {**base, **limits}
         elif step.type == "gate":
             self._wait_at_gate(db, run, step)
         elif step.type == "join":
@@ -1022,6 +1055,8 @@ class Runs:
         self._forget_what_is_due()
         if step.key == TRACK_GATE_KEY:
             track_changes.settle_track_gate(self, db, run, step)
+        elif resolving.is_gate_key(step.key):
+            combine_steps.settle_gate(self, db, run, step, definition["combine"])
         else:
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
@@ -1034,6 +1069,9 @@ class Runs:
         """Answer the questions the Attempt asked, which is final, and run its Step again as a
         new Attempt under the file's limits, which waits its turn like any other. The Run keeps
         the Issue as it was approved: GitHub is not read. Only the user does this, in cdeck.
+
+        A Combine step goes on when the Run is next looked at: it makes the merge again, and only
+        if that still conflicts starts the Attempt.
 
         Raises NotFound or RuleViolation for what stops it.
         """
@@ -1048,16 +1086,17 @@ class Runs:
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         self._forget_what_is_due()
-        self._launch(
-            db,
-            run,
-            get_task(db, run.task_id),
-            step,
-            _definition(run, step.key),
-            steps,
-            attempt.number + 1,
-            {},
-        )
+        if step.type != "combine":
+            self._launch(
+                db,
+                run,
+                get_task(db, run.task_id),
+                step,
+                _definition(run, step.key),
+                steps,
+                attempt.number + 1,
+                {},
+            )
         db.commit()
         self._do_what_is_due()
         if run.state == "queued":  # may only be waiting for its Worktree to be made
@@ -1067,15 +1106,24 @@ class Runs:
     def carry_on(self, db: Session, run_id: int, attempt_id: int) -> None:
         """Carry on without answering the questions the Attempt asked, which is final: its Step
         succeeds with its output as it stands, and the Workflow decides what becomes of them.
-        The round is left without an Answer. Only the user does this, in cdeck.
+        A Combine step, which has no output while its Conflict is unresolved, fails instead, and
+        its branch is put back (ADR-0038). The round is left without an Answer. Only the user does
+        this, in cdeck.
 
         Raises NotFound or RuleViolation for what stops it.
         """
-        run, step, _ = self._lock_asking_round(db, run_id, attempt_id)
-        step.state, step.finished_at = "succeeded", utcnow()
-        run.state = "running"
+        run, step, attempt = self._lock_asking_round(db, run_id, attempt_id)
         self._forget_what_is_due()
-        self._after_output(db, run, step)
+        if step.type == "combine":
+            message = (
+                "You carried on without answering what the Agent asked about "
+                f"{resolving.merge_named(attempt.merging)}."
+            )
+            self._fail_step(run, step, "combine_conflict", message)
+        else:
+            step.state, step.finished_at = "succeeded", utcnow()
+            run.state = "running"
+            self._after_output(db, run, step)
         db.commit()
         self._do_what_is_due()
         self._changed()
@@ -1165,7 +1213,7 @@ class Runs:
             step = self._waiting_step(db, run)
             if step is None:
                 continue
-            definition = local_steps.carried_out_by(_definition(run, step.key), step)
+            definition = local_steps.carried_out_by(_attempt_definition(run, step), step)
             if not local_steps.names_backend(definition):
                 continue
             held = admission.held_up_by(self, db, run, get_task(db, run.task_id), definition)
@@ -1178,12 +1226,17 @@ class Runs:
         their Tasks that is Done, which a step still stopping kept. Whether any had stopped.
         """
         with Session(self._engine) as db:
-            if db.exec(select(StoppingAgent.id)).first() is None:
+            if db.exec(
+                select(StoppingAgent.id)
+            ).first() is None and not occupancy.steps_awaiting_put_back(db):
                 return False  # without taking the write lock
             directories = list(db.exec(select(StoppingAgent.directory)))
             db.rollback()
             lock_out_other_changes(db)
             task_ids = cancelling.forget_stopped(db)
+            # Once the Agent has gone, the branch is put back, before a Session or the removal
+            # of the Worktree of a Done Task may follow (ADR-0038).
+            task_ids += combine_steps.put_back_awaiting(self, db)
             db.commit()
             # Once the lock is released, so that a large removal does not hold the database.
             for directory in directories:
@@ -1216,7 +1269,8 @@ class Runs:
                 return False
             if run.state == "at_join":
                 return delegating.carry_out_join_step(self, db, run)
-            if (pending := self._running_issue_step(db, run_id)) is not None:
+            pending = self._running_issue_step(db, run_id)
+            if pending is not None and attempt is None:  # a Combine step may have an Attempt
                 if pending.type == "delegate":
                     return delegating.carry_out_delegate_step(self, db, run, pending)
                 if pending.type == "combine":
@@ -1278,15 +1332,15 @@ class Runs:
         return db.exec(query).first() is not None
 
     def _waiting_step(self, db: Session, run: Run) -> Step | None:
-        """The Agent step or Model step a Queued Run waits to start, if there is one."""
+        """The step a Queued Run waits to start an Attempt of, if there is one: an Agent step, a
+        Model step, or a Combine step that met a Conflict for an Agent to resolve.
+        """
         if run.state != "queued":
             return None
-        query = select(Step).where(
-            Step.run_id == run.id,
-            col(Step.type).in_(ATTEMPT_STEP_TYPES),
-            Step.state == "running",
-        )
-        return db.exec(query).first()
+        for step in db.exec(select(Step).where(Step.run_id == run.id, Step.state == "running")):
+            if step.type in ATTEMPT_STEP_TYPES or (step.combining or {}).get("waits"):
+                return step
+        return None
 
     def _attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
         return list(db.exec(select(Attempt).where(Attempt.step_id == step_id)))
@@ -1549,7 +1603,31 @@ class Runs:
             run.state, step.waiting_limits = "queued", limits
             step.waiting_for, step.waiting_reset = waiting
             return
-        run.state, step.waiting_limits = "running", None
+        self._start_attempt(db, run, task, step, definition, steps, number, limits)
+
+    def _start_attempt(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+        number: int,
+        limits: dict[str, Any],
+        *,
+        merging: dict[str, Any] | None = None,
+        prompt: str | None = None,
+    ) -> None:
+        """Start Attempt `number` of the step now, as nothing holds it up, or fail the step. An
+        Attempt of a Combine step has the merge it is for and the `prompt` cdeck wrote.
+        """
+        assert run.id is not None and step.id is not None
+        agent = _agent_of_step(run, definition)
+        changes_files = _changes_files(definition)
+        run.state = "running"
+        if merging is None:  # those of a Combine step are for each of its Attempts since a Retry
+            step.waiting_limits = None
         step.clear_waiting()
         # The Run's copy of the file passed this when it was read, but links change.
         grants = run.workflow.get("grants", {})
@@ -1559,9 +1637,9 @@ class Runs:
             return
         values = self._values(db, run, [s for s in steps if s is not step])
         rounds = self._answered_rounds(db, step.id)
-        steering = self._steering_messages(db, run, step.id)
+        steering = self._steering_messages(db, step.id)
         try:
-            request = self._request(db, run, task, definition, values, rounds, steering)
+            request = self._request(db, run, task, definition, values, rounds, steering, prompt)
         except rendering.RenderError as error:
             self._fail_step(run, step, "prompt_not_rendered", str(error))
             return
@@ -1608,6 +1686,7 @@ class Runs:
             busy_tasks_before=self._busy_tasks(db, task) if before else None,
             configuration_before=before[1] if before else None,
             ignore_rules_before=before[2] if before else None,
+            merging=merging,
         )
         db.add(attempt)
         step.fallback_note = None  # the Attempt has it now
@@ -1759,25 +1838,33 @@ class Runs:
             db.add(steps[-1])
         return True
 
-    def _answered_rounds(self, db: Session, step_id: int) -> list[tuple[str, str]]:
-        """The questions and Answer of each round the Step has been through, oldest first."""
+    def _answered_rounds(self, db: Session, step_id: int) -> list[rendering.Round]:
+        """The questions and Answer of each round the Step has been through, oldest first, each in
+        a Combine step with the merge it was about.
+        """
         query = (
             select(Attempt)
             .where(Attempt.step_id == step_id, col(Attempt.answer).is_not(None))
             .order_by(col(Attempt.number))
         )
-        return [(a.questions or "", a.answer or "") for a in db.exec(query)]
+        return [
+            rendering.Round(a.questions or "", a.answer or "", resolving.merge_named(a.merging))
+            for a in db.exec(query)
+        ]
 
-    def _steering_messages(
-        self, db: Session, run: Run, step_id: int
-    ) -> list[records.CarriedMessage]:
+    def _steering_messages(self, db: Session, step_id: int) -> list[records.CarriedMessage]:
         """The Steering messages of the Step's earlier Attempts, oldest first, and whether each
-        was Delivered. Those of other Steps are never carried over (ADR-0027).
+        was Delivered, each in a Combine step with the merge its Attempt was for. Those of other
+        Steps are never carried over (ADR-0027).
         """
         query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number))
         messages: list[records.CarriedMessage] = []
         for a in db.exec(query):
-            messages += records.steering_messages(Path(a.directory))
+            about = resolving.merge_named(a.merging)
+            messages += [
+                message._replace(about=about)
+                for message in records.steering_messages(Path(a.directory))
+            ]
         return messages
 
     def _request(
@@ -1787,13 +1874,17 @@ class Runs:
         task: Task,
         step: dict[str, Any],
         values: dict[str, Any],
-        rounds: list[tuple[str, str]],
+        rounds: list[rendering.Round],
         steering: list[records.CarriedMessage],
+        written: str | None = None,
     ) -> dict[str, Any]:
+        """The request for an Attempt of the step. Its prompt is the step's own, filled, or the one
+        `written` by cdeck, in which nothing is taken for a reference.
+        """
         project: Project = get_project(db, task.project_id)
         # The rounds are added after rendering, so that nothing in them is taken for a reference.
         prompt = (
-            rendering.render(step.get("prompt", ""), values)
+            (written if written is not None else rendering.render(step.get("prompt", ""), values))
             + rendering.rounds_text(rounds)
             + rendering.steering_text(steering)
         )
@@ -1906,13 +1997,17 @@ class Runs:
             attempt.conversation_id = facts.get("conversation_id")  # which Codex gives late
         attempt.finished_at = utcnow()
         result = outcome.get("result")
-        found = None if result == "cancelled" else self._findings(db, run, step, attempt)
+        # Questions whose merge was being undone as cdeck stopped passed the checks then.
+        undoing = (step.combining or {}).get("unmerging", False)
+        found = None if result == "cancelled" or undoing else self._findings(db, run, step, attempt)
         note = found.note() if found else ""
         if found is not None:
-            step.ref_changes = list(found.refs) or None
+            if found.refs or not step.accepted:  # those Accepted earlier stay to look at
+                step.ref_changes = list(found.refs) or None
+            note = combine_steps.note_moves(self, step, attempt, note)
         if result == "succeeded":
             output = facts.get("structured_output")
-            definition = _definition(run, step.key)
+            definition = _attempt_definition(run, step)
             # The schema the Attempt was given, with the Tracks it was offered (ADR-0043).
             given = records.read_json(Path(attempt.directory), "request.json") or {}
             schema = given.get("output_schema", definition.get("output"))
@@ -1921,6 +2016,14 @@ class Runs:
                 if self._fall_back(db, run, step, attempt, problem):
                     return
                 self._fail_step(run, step, "output_not_matching_schema", _joined(problem, note))
+                return
+            if step.type == "combine" and output["outcome"] == resolving.ASKING:
+                combine_steps.take_questions(
+                    self, db, run, step, attempt, output["questions"], found
+                )
+                return
+            if step.type == "combine":  # what the Agent gave is no result of the step
+                combine_steps.take_resolution(self, run, step, attempt, output, found)
                 return
             step.output = output
             if (failing := fails_on_problem(definition.get("fails_on"), output)) is not None:
@@ -2076,7 +2179,7 @@ class Runs:
         """What changed since the Attempt began, or None if it was not one that is checked: a step
         that may not change files, or an Attempt made before the checks were.
         """
-        if not _changes_files(_definition(run, step.key)):
+        if not _changes_files(_attempt_definition(run, step)):
             return None
         if attempt.refs_before is None or attempt.configuration_before is None:
             return None
@@ -2103,9 +2206,29 @@ class Runs:
             ).first()
             if owner is None or owner.id is None:
                 return False
-            if busy is None:
-                busy = self._busy_during(db, task, attempt)
-            if owner.id not in busy:
+            owner_id = owner.id
+
+            def is_busy() -> bool:
+                nonlocal busy
+                if busy is None:
+                    busy = self._busy_during(db, task, attempt)
+                return owner_id in busy
+
+            # Where cdeck moved the branch itself in a Combine step, that is no one's rewrite.
+            own = combine_steps.tolerates_own_moves(
+                self._git,
+                directory,
+                db,
+                task.project_id,
+                branch,
+                old,
+                refs[f"{checks.HEADS}{branch}"],
+                attempt.started_at,
+                is_busy,
+            )
+            if own is not None:
+                return own
+            if not is_busy():
                 return False
             try:
                 return self._git.branch_contains(directory, branch, old)
@@ -2125,8 +2248,11 @@ class Runs:
         """Count the Step that failed the Run as succeeded and carry the Run on past it, which the
         user may do only where it failed solely because branches or tags changed (ADR-0013). Where
         its output also asks by its `ask`, the Run is Asking instead (ADR-0021).
-        Nothing is restored. Like Retry it is an Approval: a Linked Task's Issue is read again and
-        must be as approved.
+        A Combine step's merges were put back as it failed, so Accept rebuilds the Resolution its
+        Agent made, and goes on to the merges that are left and then the Gate; it is refused, with
+        nothing changed, if the branch or its files changed since (ADR-0038).
+        Nothing else is restored. Like Retry it is an Approval: a Linked Task's Issue is read again
+        and must be as approved.
 
         Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
         """
@@ -2152,13 +2278,18 @@ class Runs:
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         self._check_task(db, task)
-        task_text.hold_text(run, text)
         last = last_attempt(db, step.id)
-        if last is not None:
-            last.state, last.reason = "succeeded", None
-        step.state, step.accepted, step.finished_at = "succeeded", True, utcnow()
+        if step.type == "combine":
+            combine_steps.check_accept(self, db, task, last)  # nothing is changed yet
+        task_text.hold_text(run, text)
+        if step.type == "combine":
+            combine_steps.begin_accept(step, task, last)
+        else:
+            if last is not None:
+                last.state, last.reason = "succeeded", None
+            step.state, step.accepted, step.finished_at = "succeeded", True, utcnow()
+            self._note_head(db, run, step)  # the branch as it stands at Accept
         step.failure_reason = step.failure_message = None
-        self._note_head(db, run, step)  # the branch as it stands at Accept
         run.state, run.finished_at = "running", None
         try:
             db.flush()
@@ -2167,11 +2298,12 @@ class Runs:
             raise _already_has_a_run() from error
         self._forget_what_is_due()
         ask = _definition(run, step.key).get("ask")
-        if last is not None and (questions := questions_of(ask, step.output)) is not None:
-            step.finished_at = None
-            self._wait_while_asking(run, step, last, questions)
-        else:
-            self._after_output(db, run, step)
+        if step.type != "combine":  # a Combine step is carried out when the Run is next looked at
+            if last is not None and (questions := questions_of(ask, step.output)) is not None:
+                step.finished_at = None
+                self._wait_while_asking(run, step, last, questions)
+            else:
+                self._after_output(db, run, step)
         db.commit()
         self._do_what_is_due()
         self._changed()
@@ -2183,7 +2315,7 @@ class Runs:
             step = db.exec(
                 select(Step).where(Step.run_id == run.id, Step.state == "failed")
             ).first()
-        if step is None or step.failure_reason != "refs_changed":
+        if step is None or not can_accept(step, last_attempt(db, step.id)):
             raise RuleViolation(
                 "accept_not_offered",
                 "Accept is only for a Step that failed because branches or tags changed.",
@@ -2525,11 +2657,13 @@ class Runs:
             github.post_comment(repo, number, _comment_body(comment, run_id, key, marker))
 
     def _fail_step(self, run: Run, step: Step, reason: str, message: str | None) -> None:
+        texts = FAILURE_TEXT
+        if step.combining is not None:  # the branch goes back, whatever the step failed for
+            texts = {**FAILURE_TEXT, **resolving.FAILURE_TEXT}
+            reason, message = combine_steps.put_back_on_failure(self, step, reason, message, texts)
         step.state = "failed"
         step.failure_reason = reason
-        step.failure_message = " ".join(
-            part for part in (FAILURE_TEXT.get(reason), message) if part
-        )
+        step.failure_message = " ".join(part for part in (texts.get(reason), message) if part)
         step.finished_at = utcnow()
         run.state = "failed"
         run.finished_at = utcnow()
@@ -2581,6 +2715,9 @@ def answer_effects(
     names = files.answer_names(definition)
     says = files.answer_does(definition)
     effects: dict[str, str | None] = {name: says.get(name) for name in names}
+    if resolving.is_gate_key(gate_key):
+        said = resolving.answer_effects(definition)
+        return [(name, said[name]) for name in names]
     if gate_key == TRACK_GATE_KEY:
         change = definition["track_change"]
         old, new = change["from_track"] or "untriaged", change["to_track"]
@@ -2675,6 +2812,19 @@ def _named(run: Run) -> str:
 def _definition(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
+
+
+def _resolves(run: Run, step: Step) -> bool:
+    """Whether the Step is a Combine step whose Conflicts an Agent may resolve."""
+    return step.type == "combine" and "resolve" in _definition(run, step.key)
+
+
+def _attempt_definition(run: Run, step: Step) -> dict[str, Any]:
+    """The Step as its Attempts are carried out: its definition in the Run's copy of the Workflow,
+    or for a Combine step the Agent step its `resolve` stands for (ADR-0038).
+    """
+    definition = _definition(run, step.key)
+    return resolving.agent_definition(definition) if step.type == "combine" else definition
 
 
 def is_track_gate(step: Step) -> bool:

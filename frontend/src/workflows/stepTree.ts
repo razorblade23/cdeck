@@ -59,7 +59,12 @@ export type StepContent =
       approvedBy: string | null
     }
   | { kind: 'join'; delegate: string | null }
-  | { kind: 'combine'; join: string | null }
+  | {
+      kind: 'combine'
+      join: string | null
+      /** There where an Agent may resolve the Conflicts the step meets (ADR-0038). */
+      resolve?: true
+    }
   | { kind: 'merge' }
 
 export type TreeStep = StepContent & { id: string; path: Path; range: SourceRange }
@@ -261,7 +266,11 @@ function readSteps(document: Document): StepList {
       case 'join':
         return { kind, delegate: one('delegate') }
       case 'combine':
-        return { kind, join: one('join') }
+        return {
+          kind,
+          join: one('join'),
+          ...(isMap(meant(field('resolve'))) && { resolve: true as const }),
+        }
       case 'merge':
         return { kind }
     }

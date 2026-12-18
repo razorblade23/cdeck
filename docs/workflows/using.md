@@ -176,6 +176,7 @@ Until it has stopped, even if cdeck restarts meanwhile, the step counts as runni
 - A Task without a Worktree can be deleted or Dismissed at once, though its Agent still counts under the limit until it stops.
   One with a Worktree can't be until the step has stopped.
 - The Project can't be archived or have its working directory changed.
+- Of a Combine step that an Agent resolves Conflicts for, the branch is put back to before the step once the Agent has stopped, however the Run was Cancelled, and until then a Session can't be opened, the Worktree of a Done Task is kept and a Retry is refused.
 
 The cancelled Run's Card and page show nothing more of this, and there is no way to hurry it: an Agent that doesn't end when asked is killed.
 
@@ -275,7 +276,7 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Merge**](../worktrees.md#merging-a-task) where that applies.
 
-For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Child Task, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then give the latest Agent step's summary.
+For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Child Task, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then, if an Agent resolved Conflicts, list them under **Conflicts resolved by an Agent**, then give the latest Agent step's summary.
 Both buttons stay disabled while the Run is unfinished; **Open draft** opens a draft against the default branch, and **Merge** merges it.
 See [Opening a Pull request](../worktrees.md#opening-a-pull-request).
 
@@ -287,7 +288,7 @@ What needs you is pinned at the bottom.
 
 ## Steering a running step
 
-While an Agent step's current Attempt is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike.
+While the current Attempt of an Agent step, or of a Combine step an Agent resolves Conflicts for, is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike.
 Type a Steering message and **Send**.
 The Agent reads it once its current tool call finishes and acts on it in the same conversation: the step doesn't restart, no new Attempt begins, and no Notification is sent.
 It widens nothing: Grants, limits, the sandbox, the output schema and `fails_on` stay as approved.
@@ -350,6 +351,7 @@ Pressing one answers at once, without a confirmation, and **the Answer is final*
 The note goes with it, and later Steps can use both.
 
 What an Answer will do is written by cdeck where it knows: at a Gate a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, how many Child Tasks it creates, the Workflow of the Child Runs, that they run one at a time (or up to N at a time) and how many are stacked on an earlier one; at the Gate for a Track change, the old and new Track and the Workflow picked for the new one.
+At the Gate after an Agent resolved Conflicts, what becomes of the branch.
 At any other Gate it is the `does` the file gives that answer, written as `{answer: no, does: Nothing is written.}` in place of `no` in `answers` (see [the file reference](spec.md)).
 An Answer that nothing says anything of is simply not listed there.
 The step tree, the step cards and the values a Condition may read show the names only.
@@ -359,6 +361,44 @@ Your Answer there is the Approval of every Child Run.
 
 A warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy.
 No warning shows if cdeck can't read the Issue, or it has been closed.
+
+After a Combine step in which [an Agent resolved Conflicts](spec.md#letting-an-agent-resolve-conflicts-adr-0038), cdeck adds a Gate of its own, which no Workflow file lists and none can leave out.
+Review the code before you answer.
+For each Conflict the sheet shows:
+
+- both branches, each with the Child Tasks whose work it held;
+- each file that was in Conflict, with the Agent's reason and two differences, folded until you open them: one from each side to the Agent's result.
+  Work the Agent dropped shows as removed lines in the difference from the side it came from, also where the file was taken whole from the other side, which `git show` of the merge says nothing about;
+- apart from those, the other files the Agent changed, each with its difference from how git merged it.
+
+A file that was added or deleted, or is the same as on one side, is said in words, as is a binary file, which has no lines to show.
+Of a difference longer than 20,000 characters only the beginning is kept, with a note of how many lines are left out.
+The differences are stored with the Run before it reaches the Gate, so they don't follow what you change later, and they can still be read after `no`.
+The sheet says if the branch has moved since cdeck left it: `go` then takes the branch as it is.
+Once the Gate is answered or Cancelled its Step in the timeline keeps all of this, also after a Retry, which brings a Gate of its own.
+
+You can't edit the result in the sheet.
+To correct it, open a Session on the Task, commit there, end the Session and answer `go`.
+
+- **go** keeps the merges and carries the Run on.
+  Commits you made on the branch meanwhile are kept, and are part of the step's result.
+- **no** puts the branch back to where it was before the step, which drops all its merges, and fails the Run at the Combine step.
+  Your note is kept with the Answer.
+- **Cancel** puts the branch back too.
+
+If you have committed on the branch, changed a file or checked out another branch in the Worktree, `no` and Cancel leave all of it alone, and the Combine step says so and names the commit the branch began at.
+A Session that is open alone changes nothing about that.
+After a `no` with your commits on the branch, the Resolution stays, and the message says that a Retry takes it without another Gate, as you have seen it; a Resolution that no Gate has shown always gets one.
+If the Worktree was removed meanwhile, `no` and Cancel leave the branch as it is and say so.
+
+`go` is refused, with the reason, and the Run stays At the Gate with nothing changed:
+
+- while a Session is open on the Task (`session_open`), or if cdeck can't tell (`sessions_unreadable`);
+- if the Worktree has uncommitted or untracked files, or its state can't be checked (`worktree_dirty`).
+  If the Worktree was removed meanwhile, the branch alone is judged;
+- if the branch no longer holds the commit of every combined Child Task, also one no branch holds, which the message names (`child_commit_missing`), or is gone (`branch_gone`).
+
+None of these refuses `no`.
 
 A Gate waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel.
 You can only answer in cdeck, not on GitHub.
@@ -446,6 +486,7 @@ The Run is then **Asking**, and the bottom of the page shows the questions as pl
   It is always there, whether or not the questions recommend anything: cdeck can't tell.
 - **Carry on without answering** sends nothing, and ignores what you typed.
   The Step succeeds with its output as it stands, no Attempt is added, and the Run carries on to the next Step, so the Workflow file decides what happens with the questions, such as adding them to the Task as a Note.
+  For a Combine step the page says under the button that it fails the step, and puts the branch back, instead.
 
 Each acts at once, without a confirmation, and **is final**.
 A press for questions that have since been dealt with, such as on a second device, is refused: the page says why and still shows what you typed, so that you can copy it.
@@ -458,6 +499,11 @@ If they matter, Cancel and Dispatch again.
 After **Answer** or **Go with recommended**, the same Step runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers.
 It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step.
 If it still has questions you are asked again; otherwise the Run carries on from the new result.
+
+The Agent of a Combine step that [resolves Conflicts](spec.md#letting-an-agent-resolve-conflicts-adr-0038) may ask too, where the two sides of a Conflict contradict each other, with a recommended answer to each question.
+Then nothing is half merged: the branch and the Worktree are as just before that merge, the merges resolved earlier stay, and you may open a Session.
+Your Answer, in the same dock, starts a new Attempt on that Conflict, which is told the earlier questions and Answers; if you resolved the Conflict in a Session meanwhile, no Agent runs.
+If you commit on the branch while the Run is Asking, cdeck never puts the branch back past that commit, and says so if the step later fails, naming the commit the branch began at.
 Each round's questions and your Answer stay on the [Run page](#the-run-page), with the Attempt that asked.
 A [Retry](#a-run-that-failed-or-was-cancelled) of a later failure keeps every round.
 
@@ -482,9 +528,18 @@ The bottom of the page shows which Step the Run failed at and why, or which Step
     If the Step fails again before that Attempt begins, they are lost: the next Retry uses the last Attempt's limits, or the file's if there is none.
   - A Step that failed after an [Answer](#asking) before its new Attempt began is treated the same: Retry uses the file's limits, not those of the Attempt that asked, and shows no limit fields.
   - A Retry keeps every earlier round of questions and Answers in the new Attempt's prompt.
+- A Combine step whose Conflicts [an Agent may resolve](spec.md#letting-an-agent-resolve-conflicts-adr-0038) is retried by merging the children again from the start, so an Agent resolves each Conflict anew.
+  Once an Agent has been at work on it, the page offers its limits to raise, which hold for each Attempt of that Retry.
+  After a `no` with a note, the Agent is given the note, which is about all the Conflicts of the step.
+  A Conflict in `.claude/`, `.codex/`, `.agents/` or `.mcp.json` fails the step with `combine_conflict` without an Agent, naming the files, and only you can resolve it, in a Session: merge the child's branch there, then Retry.
+  A Resolution that stays on the branch (as after a `no` with your commits on it) is taken up again by the Retry, with or without a Gate as it says.
+  What you merged by hand first is not merged again.
+  Its failure says what became of the branch: that it is back where it was before the step, or that cdeck left it alone because you had changed it, with the commit it began at.
 - **Accept these changes and carry on** is offered only where a Step failed solely because branches or tags other than the Task's own changed.
   It lists each one's old and new value, counts the Step as succeeded and carries on without running it again.
   cdeck restores nothing.
+  For a Combine step an Agent resolved Conflicts for, whose merges were put back as it failed, Accept puts what the Agent resolved back onto the branch, then goes on to the merges that are left and the Gate.
+  It is refused, with the reason and nothing changed, if the branch has moved or the Worktree has unfinished work, and it is offered only where the step failed for those branches or tags alone.
   If the Step's result also [asks](#asking), the Run is Asking instead.
   Commits that another Task of the Project, busy meanwhile with a step, a Combine step or a Session, added to its own branch are not counted, so parallel steps do not fail each other.
   A Session that began and ended during the step is not known, so its commits still fail the step, and you may Accept them.
@@ -609,7 +664,7 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 | Gate | its message and answers |
 | Issue step | the comment |
 | Task step | the labels to add, the labels to remove and the Note |
-| Combine step | its **Join**, chosen among the Join steps that come before it on every path |
+| Combine step | its **Join**, chosen among the Join steps that come before it on every path, and whether an Agent may [resolve its Conflicts](#a-combine-steps-conflicts) |
 | Delegate and Join steps | nothing: the tree shows them, and the YAML view edits them |
 
 - A Model step's **Backend** picker lists Claude, which leaves out `backend:`, and the Backends set in [Settings](../setup.md).
@@ -680,6 +735,18 @@ Agent steps and Model steps have a **Track** section for their [`track:`](spec.m
 - Renaming an output field renames it in `track:` too.
   Removing one leaves `track:` as it is, and the check then reports at the section.
 
+#### A Combine step's Conflicts
+
+**Let an Agent resolve Conflicts** in a Combine step's panel writes [`resolve: {}`](spec.md#letting-an-agent-resolve-conflicts-adr-0038).
+Turning it off removes the key with all its settings.
+While it is on, the panel has the four settings, and the Step's card in the tree says that an Agent may resolve Conflicts and that a Gate then follows.
+
+- **Grants**, **Limits** and **Model** work as [an Agent step's](#an-agent-steps-fields) do.
+  The limits shown are those the Agent takes (minutes, cost in USD and turns for Claude Code, minutes and tokens for Codex), and any other the file gives, to be taken out.
+- **Agent** is the file's unless you pick one.
+- Taking out the last setting leaves `resolve: {}`, so it stays on.
+- An empty `resolve:` shows as off, with its error, until you turn the switch on or take the key out in the YAML view.
+
 #### A Condition's value and cases
 
 - **Reads** offers the values a Condition here may read: each required choice (`enum`) in the output of an Agent step, and the `answer` of a Gate, of the Steps certain to have run.
@@ -731,7 +798,7 @@ What you change there is written to the text as [a Step's fields](#editing-a-ste
   While what is in the box can't be the name, the file keeps the name the Grant had, and the box says so.
   A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
 - Renaming or removing a Grant leaves the Steps that name it as they are.
-  The check then says the file is invalid until you change them: an Agent step's Grants are [ticked in the tree](#an-agent-steps-fields).
+  The check then says the file is invalid until you change them: the Grants of an Agent step, and of a Combine step's `resolve:`, are [ticked in the tree](#an-agent-steps-fields).
 - A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view.
   The same goes for what an anchor or alias has a part in.
 
@@ -770,7 +837,7 @@ cdeck compares the file on disk with what you save, and asks you to confirm a sa
 - adds a [Grant](spec.md#grants-and-values), or gives one another domain or read path, web tools, Unix sockets or a longer command timeout (giving a command timeout where there was none counts);
 - takes from a Grant a command timeout of less than 10 minutes.
   Without one, Claude Code gives a command 2 minutes unless the Agent asks for longer, and lets it ask for up to 10;
-- makes an Agent step name a Grant it did not before, a Step with a new id included;
+- makes an Agent step, or a Combine step's `resolve:`, name a Grant it did not before, a Step with a new id included;
 - adds a Trigger, switched on or off, switches one on or gives it another label.
   A change of case only is not another label.
 

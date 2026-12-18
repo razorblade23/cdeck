@@ -112,7 +112,7 @@ test('Asking shows the questions and the Issue text', () => {
     ...base,
     state: 'asking',
     issue_number: 2,
-    asking: { step_key: 'a', attempt_id: 1, questions: 'Which?' },
+    asking: { step_key: 'a', attempt_id: 1, questions: 'Which?', carry_on_fails: false },
   }
   assert.deepEqual(evidenceSections(run), [
     { kind: 'questions', text: 'Which?' },
@@ -140,6 +140,26 @@ test('Failed shows the reason and the limits, and no CI checks or criteria', () 
     { kind: 'limits', text: 'minutes 30 · usd 5' },
   ])
   assert.ok(!kinds(run).some((k) => /ci|criteri/i.test(k)))
+})
+
+test('a Failed Combine step whose Agent was at work shows its reason and the limits to raise', () => {
+  const run: EvidenceRun = {
+    ...base,
+    state: 'failed',
+    steps: [
+      {
+        key: 'combine',
+        type: 'combine',
+        state: 'failed',
+        failure_message: 'The Agent left conflict markers.',
+        attempts: [{ number: 1, agent: 'claude-code', limits: { minutes: 30 } }],
+      },
+    ],
+  }
+  assert.deepEqual(evidenceSections(run), [
+    { kind: 'failure', reason: 'The Agent left conflict markers.' },
+    { kind: 'limits', text: 'minutes 30' },
+  ])
 })
 
 test('a Cancelled Run that changed files keeps its diff: its reason is in the dock', () => {

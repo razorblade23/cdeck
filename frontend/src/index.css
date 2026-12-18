@@ -3322,6 +3322,88 @@ button.run-track-reason[aria-expanded='true'] {
   white-space: pre-wrap;
 }
 
+/* The Conflicts an Agent resolved, at their Gate and in the timeline once it is answered. */
+.run-resolutions,
+.run-resolutions > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.run-resolutions > section {
+  padding: 0.6rem 0.75rem;
+  background: var(--raised-bg);
+  border: 1px solid var(--raised-border);
+  border-radius: 10px;
+}
+
+.run-resolutions code,
+.run-resolutions p {
+  overflow-wrap: anywhere;
+}
+
+.run-conflict-sides {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.run-conflict-sides dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.run-conflict-sides dd {
+  margin: 0;
+}
+
+.run-conflict-sides ul {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.run-resolved-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.run-resolved-files > li > code {
+  font-weight: 600;
+}
+
+.run-other-files {
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+  font-weight: 600;
+}
+
+/* A difference keeps its lines as they are, and scrolls sideways by itself. */
+.run-diff {
+  margin: 0;
+  padding: 0.5rem;
+  overflow-x: auto;
+  background: var(--field-bg);
+  border-radius: var(--control-radius);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.run-diff [data-kind='added'] {
+  color: var(--code-addition);
+}
+
+.run-diff [data-kind='removed'] {
+  color: var(--code-deletion);
+}
+
+.run-diff [data-kind='hunk'] {
+  color: var(--muted);
+}
+
 .run-round dt {
   color: var(--muted);
 }
@@ -5306,6 +5388,16 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
 .run-page.fits-phone .run-dock button {
   min-height: 2.75rem;
   min-width: 2.75rem;
+}
+
+/* On a phone the lines of a difference wrap, and its fold is big enough to tap. */
+.run-page.fits-phone .run-diff {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.run-page.fits-phone .run-resolutions summary {
+  padding-block: 0.6rem;
 }
 
 /* Pinned in the phone layout: the Steering box stays at the foot of the screen while its step is on it. */

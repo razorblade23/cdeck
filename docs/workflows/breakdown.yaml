@@ -159,10 +159,13 @@ steps:
                 type: join
                 delegate: build
               # Merges the Completed children's branches onto the Parent Task's branch, in its
-              # Worktree, so that you open one Pull request. A Cancelled child is left out.
+              # Worktree, so that you open one Pull request. A Cancelled child is left out. An Agent
+              # with no Grants resolves the Conflicts the merges meet, and if there were any, a Gate
+              # that cdeck adds shows you what it made of them before the review begins.
               - id: combine
                 type: combine
                 join: wait
+                resolve: {}
               # The orchestrator: a fresh Agent runs the two-axis code-review skill on the combined
               # branch, judges each finding and briefs one fixer. See ADR-0045.
               - id: review
@@ -204,6 +207,13 @@ steps:
 
                   ## What each Child Run reported
                   {{ wait.summaries }}
+
+                  ## Conflicts an Agent resolved
+                  Each line below is a Child Task whose branch conflicted as it was merged, with the
+                  files an Agent resolved or changed for it. With no line, there was no Conflict.
+                  Look closely at those files: the work of every Child Task that changed them must
+                  still be there, and work together.
+                  {{ combine.resolved }}
                 output: &review-output
                   type: object
                   required: [verdict, brief, judgement, standards, spec, questions, track, reason]

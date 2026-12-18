@@ -108,3 +108,20 @@ test('a Task step says its Labels and its Note', () => {
 test('a Merge step card has a kind and no facts', () => {
   assert.deepEqual(facts(`\n  - { id: m, type: merge }\n`), [['Merge step']])
 })
+
+test('a Combine card says that an Agent may resolve Conflicts and that a Gate then follows', () => {
+  const conflicts = 'Conflicts: An Agent may resolve them, and a Gate then follows'
+  assert.deepEqual(
+    facts(`
+  - { id: a, type: combine, join: j, resolve: {} }
+  - { id: b, type: combine, join: j, resolve: { agent: codex } }
+  - { id: c, type: combine, join: j, resolve: }
+`),
+    [
+      ['Combine step', 'Joins: j', conflicts],
+      ['Combine step', 'Joins: j', conflicts],
+      // An empty one says neither yes nor no, so the file is invalid and the card promises nothing.
+      ['Combine step', 'Joins: j'],
+    ],
+  )
+})

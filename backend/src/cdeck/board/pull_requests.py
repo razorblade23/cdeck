@@ -221,7 +221,8 @@ def _default_body(db: Session, task: Task) -> str:
     """`Closes #N` for a Linked Task, then the summary the last Agent step's output has, if any.
     For a Parent Task whose latest Run has a Completed Combine step (ADR-0029), the Issues of the
     combined Child Tasks, where they have any, are closed too and the Child Tasks listed, with
-    those left out under "Not included".
+    those left out under "Not included". The Conflicts an Agent resolved, if any, follow with
+    their files (ADR-0038).
     """
     combine = completed_combine(db, task.id)
     closes = [task.issue_number] if task.issue_number is not None else []
@@ -237,6 +238,10 @@ def _default_body(db: Session, task: Task) -> str:
             parts.append(_titles("Combined Child Tasks", combined))
         if left_out:
             parts.append(_titles("Not included", left_out))
+        if resolved := entries(combine.get("resolved")):
+            parts.append(
+                "\n".join(["Conflicts resolved by an Agent:", *map(_resolution, resolved)])
+            )
     if (summary := _last_summary(db, task.id)) is not None:
         parts.append(summary)
     return "\n\n".join(parts)
@@ -244,6 +249,18 @@ def _default_body(db: Session, task: Task) -> str:
 
 def _titles(heading: str, listed: list[dict]) -> str:
     return "\n".join([f"{heading}:", *(f"- {text}" for e in listed if (text := entry_text(e)))])
+
+
+def _resolution(entry: dict) -> str:
+    """One Conflict. The names are written as code, so that GitHub links or mentions none."""
+    others = entry.get("other_files")
+    return f"- `{entry['child_branch']}` onto `{entry['branch']}`: {_as_code(entry['files'])}" + (
+        f"; also changed {_as_code(others)}" if others else ""
+    )
+
+
+def _as_code(names: list[str]) -> str:
+    return ", ".join(f"`{name}`" for name in names)
 
 
 def _last_summary(db: Session, task_id: int) -> str | None:
