@@ -5,7 +5,6 @@ then looks, now and when it is back up, at what the supervisor has recorded. A R
 Card, counts toward the WIP limit or stops a Session, so nothing here touches those.
 """
 
-import json
 import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping
@@ -62,6 +61,7 @@ from cdeck.workflows import (
     cancelling,
     checks,
     combine_steps,
+    delegating,
     extending,
     files,
     label_triggers,
@@ -74,7 +74,6 @@ from cdeck.workflows import (
     records,
     rendering,
     run_blockers,
-    run_children,
     stacking,
     task_creating,
     task_steps,
@@ -1262,10 +1261,10 @@ class Runs:
             if run is None:
                 return False
             if run.state == "at_join":
-                return self._carry_out_join_step(db, run)
+                return delegating.carry_out_join_step(self, db, run)
             if (pending := self._running_issue_step(db, run_id)) is not None:
                 if pending.type == "delegate":
-                    return self._carry_out_delegate_step(db, run, pending)
+                    return delegating.carry_out_delegate_step(self, db, run, pending)
                 if pending.type == "combine":
                     return combine_steps.carry_out_combine_step(self, db, run, pending)
                 if pending.type == "merge":
@@ -2943,264 +2942,6 @@ class Runs:
         db.commit()
         return finished
 
-    # --- Delegate steps (ADR-0024) -----------------------------------------------------------
-
-    def _carry_out_delegate_step(self, db: Session, run: Run, step: Step) -> bool:
-        """Begin a Child Run on each Task the creating step made, then carry the Run on, or fail
-        the step. Whether anything changed.
-
-        The Answer at the Gate the step names is the Approval of every Child Run. Nothing begins
-        unless every Child Run can, so a Retry of a failed step begins them all, once.
-        """
-        definition = _definition(run, step.key)
-        failure: tuple[str, str | None] | None = None
-        plan: _Delegation | None = None
-        try:
-            plan = self._plan_delegation(db, run, definition)
-        except _BadDelegation as error:
-            failure = (error.reason, str(error))
-        lock_out_other_changes(db)
-        self._forget_what_is_due()
-        db.refresh(run)
-        db.refresh(step)
-        if run.state not in ("queued", "running") or step.state != "running":
-            return False
-        if failure is None:
-            try:  # as the database is now, which a request may have changed meanwhile
-                plan = self._plan_delegation(db, run, definition)
-            except _BadDelegation as error:
-                failure = (error.reason, str(error))
-        child_ids: list[int] = []
-        if failure is not None:
-            self._fail_step(run, step, *failure)
-        else:
-            assert plan is not None
-            child_ids = self._begin_child_runs(db, run, step, plan)
-            step.state, step.finished_at = "succeeded", utcnow()
-            step.output = {
-                "runs": [
-                    {"index": c.index, "task_id": c.task_id, "run_id": child_ids[n]}
-                    for n, c in enumerate(plan.children)
-                ]
-            }
-            self._begin_next(db, run, get_task(db, run.task_id))
-        db.commit()
-        self._do_what_is_due()
-        for child_id in child_ids:  # one that waited only for its Worktree can start now
-            self._try_to_start(db, child_id)
-        return True
-
-    # --- Join steps (ADR-0024) ----------------------------------------------------------------
-
-    def _carry_out_join_step(self, db: Session, run: Run) -> bool:
-        """Carry on a Run At a Join once every Child Run of the Delegate step it names is
-        Completed or Cancelled. Whether anything changed.
-
-        A Failed Child Run holds the Join until it is Retried, and an Asking one keeps it waiting.
-        """
-        step = db.exec(
-            select(Step).where(Step.run_id == run.id, Step.type == "join", Step.state == "running")
-        ).first()
-        if step is None or not self._children_have_ended(db, run, step):
-            return False
-        lock_out_other_changes(db)
-        self._forget_what_is_due()
-        db.refresh(run)
-        db.refresh(step)
-        # As the database is now: a Retry may have begun a Child Run again meanwhile.
-        if run.state != "at_join" or step.state != "running":
-            return False
-        children = self._children_of(db, run, _definition(run, step.key)["delegate"])
-        if any(c is not None and c.state not in _ENDED_RUN_STATES for c in children):
-            return False
-        # A Child Run whose Task was deleted is gone, and counts as Cancelled.
-        cancelled = any(c is None or c.state == "cancelled" for c in children)
-        step.output = {
-            "outcome": "some_cancelled" if cancelled else "completed",
-            "summaries": [
-                summary for c in children if c is not None and (summary := _summary_of(db, c))
-            ],
-        }
-        step.state, step.finished_at = "succeeded", utcnow()
-        run.state = "running"
-        self._begin_next(db, run, get_task(db, run.task_id))
-        db.commit()
-        self._do_what_is_due()
-        return True
-
-    def _children_have_ended(self, db: Session, run: Run, step: Step) -> bool:
-        children = self._children_of(db, run, _definition(run, step.key)["delegate"])
-        return all(c is None or c.state in _ENDED_RUN_STATES for c in children)
-
-    def _children_of(self, db: Session, run: Run, delegate_key: str) -> list[Run | None]:
-        """The Child Runs a Delegate step began, in the order of its list; None for one that is
-        gone, as the Run's id is given out again and may now be another's.
-        """
-        return [child for _, child in self._listed_children(db, run, delegate_key)]
-
-    def _listed_children(
-        self, db: Session, run: Run, delegate_key: str
-    ) -> list[tuple[int, Run | None]]:
-        """`_children_of`, each with its place in the list the Child Tasks were made from."""
-        step = db.exec(select(Step).where(Step.run_id == run.id, Step.key == delegate_key)).one()
-        found: list[tuple[int, Run | None]] = []
-        for began in (step.output or {}).get("runs", []):
-            child = db.get(Run, began["run_id"])
-            ours = (
-                child is not None
-                and child.parent_run_id == run.id
-                and child.parent_step_key == delegate_key
-            )
-            found.append((began["index"], child if ours else None))
-        return found
-
-    def _plan_delegation(self, db: Session, run: Run, definition: dict[str, Any]) -> "_Delegation":
-        """What the Delegate step is to begin, as the database has it now, with everything that
-        can be checked without GitHub checked. Raises `_BadDelegation` where a Child Run can't be
-        begun, naming why.
-        """
-        steps = list(
-            db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
-        )
-        own = run_children.approved_children(definition)  # Run children holds its own list
-        gate: Step | None = None
-        if own is not None:
-            listed = [{"index": c.index, "task_id": c.task_id} for c in own]
-            items = [(c.title, c.body, c.blockers) for c in own]
-        else:
-            by_key = {s.key: s for s in steps if s.state == "succeeded"}
-            creating, gate = by_key.get(definition["tasks"]), by_key.get(definition["approved_by"])
-            listed = (creating.output or {}).get("items") if creating else None
-            if creating is None or gate is None or not isinstance(listed, list):
-                raise _BadDelegation("children_not_listed", "No Task was created by that step.")
-            creating_definition = _definition(run, creating.key)
-            if (moved := moved_issue_keys.explanation(creating_definition)) is not None:
-                raise _BadDelegation("issue_step_moved", moved)
-            try:
-                items = [
-                    (item.title, item.body, item.blocked_by)
-                    for item in task_creating.plan(
-                        creating_definition["create"], values_of(run, steps)
-                    )
-                ]
-            except task_creating.BadItems as error:
-                raise _BadDelegation(error.reason, str(error)) from error
-        task = get_task(db, run.task_id)
-        project = get_project(db, task.project_id)
-        name = definition["workflow"]
-        context = self._validation_context(db)
-        if (held_document := definition.get("workflow_document")) is not None:
-            # Run children holds the Workflow as it was when you confirmed.
-            workflow = files.check(name, json.dumps(held_document), context)
-        else:
-            workflow = files.read(name, context)
-        if workflow is None:
-            raise _BadDelegation("child_workflow_unusable", f"There is no Workflow {name!r}.")
-        if workflow.error is not None:
-            raise _BadDelegation(
-                "child_workflow_unusable", f"Workflow {name!r} is not valid: {workflow.error}"
-            )
-        if not workflow.names_project(project.name):
-            raise _BadDelegation(
-                "child_workflow_unusable",
-                f"Workflow {name!r} does not name Project {project.name!r}.",
-            )
-        assert workflow.document is not None
-        if files.has_delegate_step(workflow.document):
-            raise _BadDelegation(
-                "child_workflow_unusable",
-                f"Workflow {name!r} has a Delegate step, and a Child Run may not delegate.",
-            )
-        if files.declares_track(workflow.document):
-            raise _BadDelegation(
-                "child_workflow_unusable",
-                f"Workflow {name!r} declares `track`, and a Child Run may not change Track.",
-            )
-        busy = occupancy.unfinished_task_ids(db)
-        children = []
-        for made in listed:
-            index = made["index"]
-            child_task = db.get(Task, made["task_id"])
-            name = f"T-{made['task_id']}"
-            if (
-                child_task is None
-                or child_task.project_id != project.id
-                or (own is None and child_task.issue_number is not None)
-                or child_task.parent_id != run.task_id
-            ):
-                raise _BadDelegation(
-                    "child_task_unavailable", f"{name} is not a Child Task of this Run's Task."
-                )
-            if child_task.column == "done" or child_task.id in busy:
-                raise _BadDelegation(
-                    "child_task_unavailable",
-                    f"{name} is in Done or already has an unfinished Run.",
-                )
-            if (reason := unusable_reason(workflow, child_task, project)) is not None:
-                raise _BadDelegation("child_workflow_unusable", f"For {name}: {reason}")
-            title, body, blocked_by = items[index]
-            held = own[index].held if own is not None else None
-            children.append(_ChildPlan(index, child_task.id, title, body, blocked_by, held))
-        placed = {child.index for child in children}
-        for child in children:
-            if any(blocker not in placed for blocker in child.blockers):
-                raise _BadDelegation(
-                    "child_task_unavailable",
-                    f"T-{child.task_id} builds on an item that was not made.",
-                )
-        return _Delegation(workflow, gate, children)
-
-    def _begin_child_runs(
-        self, db: Session, run: Run, step: Step, plan: "_Delegation"
-    ) -> list[int]:
-        """Begin one Child Run for each child of the plan, in list order, each holding the text
-        cdeck wrote and the Answer at the Gate. Returns their ids.
-        """
-        assert plan.workflow.document is not None
-        if plan.gate is not None:
-            approval_fields = {
-                "approved_by_gate": plan.gate.key,
-                "approved_answer": (plan.gate.output or {}).get("answer"),
-                "approved_at": plan.gate.finished_at,
-            }
-        else:  # Run children: the confirmation that began the Parent Run
-            approval_fields = {
-                "approved_by_gate": run_children.APPROVED_BY,
-                "approved_answer": run_children.APPROVED_ANSWER,
-                "approved_at": run.created_at,
-            }
-        ids = []
-        begun: dict[int, int] = {}  # each Child Run's id, by its place in the list
-        for child in plan.children:
-            task = get_task(db, child.task_id)
-            # What was approved at the Gate is the title and body, and no Notes: any Note the Task
-            # has since was not read at that Answer. Run children holds the Notes it showed.
-            text = child.held or {
-                **task_text.approved_fields(child.title, child.body),
-                "task_notes": [],
-            }
-            started = Run(
-                task_id=task.id,
-                workflow_id=plan.workflow.id,
-                workflow_name=plan.workflow.name,
-                workflow=plan.workflow.document,
-                **text,
-                parent_run_id=run.id,
-                parent_step_key=step.key,
-                model=run.model,  # a Child Run runs with the model its parent was given
-                model_agent=run.model_agent,
-                **track_workflow.run_fields(task),
-                **approval_fields,
-            )
-            db.add(started)
-            db.flush()
-            assert started.id is not None
-            run_blockers.set_blockers(db, started, [begun[place] for place in child.blockers])
-            ids.append(started.id)
-            begun[child.index] = started.id
-            self._begin_next(db, started, task)
-        return ids
-
     def _still_unfinished(self, run_id: int | None) -> None:
         """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel."""
         with Session(self._engine) as fresh:
@@ -3236,40 +2977,12 @@ class Runs:
         self._notify("failed", run, step.failure_message or "The Run failed.")
 
 
-# What a Child Run has come to when a Join stops waiting for it.
-_ENDED_RUN_STATES = ("completed", "cancelled")
-
-
-def _summary_of(db: Session, run: Run) -> str | None:
-    """The `summary` the last Agent step or Model step of the Run gave, or None if none."""
-    query = (
-        select(Step)
-        .where(
-            Step.run_id == run.id,
-            col(Step.type).in_(ATTEMPT_STEP_TYPES),
-            Step.state == "succeeded",
-        )
-        .order_by(col(Step.position).desc())
-    )
-    step = db.exec(query).first()
-    summary = (step.output or {}).get("summary") if step else None
-    return summary if isinstance(summary, str) and summary else None
-
-
 class _BackendNotSet(Exception):
     pass
 
 
 class _RunEnded(Exception):
     """The Run was ended (by a Cancel) while its Issue step was about to write."""
-
-
-class _BadDelegation(Exception):
-    """A Delegate step can't begin its Child Runs: `reason` is a code."""
-
-    def __init__(self, reason: str, message: str) -> None:
-        super().__init__(message)
-        self.reason = reason
 
 
 @dataclass
@@ -3281,104 +2994,6 @@ class _Due:
 
     notifications: list[RunNotification] = dataclass_field(default_factory=list)
     git_checks: list[int] = dataclass_field(default_factory=list)
-
-
-@dataclass(frozen=True)
-class _ChildPlan:
-    index: int  # in the list
-    task_id: int
-    title: str  # as cdeck wrote it
-    body: str
-    blockers: tuple[int, ...]  # the places in the list of those it builds on
-    held: dict[str, Any] | None = None  # the text its Run holds, where the Run itself says
-
-
-@dataclass(frozen=True)
-class _Delegation:
-    workflow: files.WorkflowFile
-    gate: Step | None  # the Gate whose Answer approves each Child Run; None for Run children
-    children: list[_ChildPlan]
-
-
-@dataclass(frozen=True)
-class Delegation:
-    """What a Gate that a Delegate step names shows besides its message (ADR-0024): the Workflow
-    the Child Runs will carry out, and the list as it will be written, or why it can't be.
-    """
-
-    workflow_id: str
-    workflow_name: str
-    items: list[tuple[str, str]]  # title and body of each Child Task, as they will be made
-    problem: str | None
-    stacked: int = 0  # how many items build on an earlier one
-
-
-def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegation]:
-    """What cdeck shows at the Gate of the Run with this id for each Delegate step that names it
-    in `approved_by`: none for any other Gate.
-    """
-    found = []
-    for definition in files.walk(run.workflow["steps"]):
-        if definition["type"] != "delegate" or definition.get("approved_by") != gate_key:
-            continue
-        creating = _definition(run, definition["tasks"])
-        items: list[tuple[str, str]] = []
-        stacked = 0
-        problem = None
-        if (moved := moved_issue_keys.explanation(creating)) is not None:
-            problem = moved
-        else:
-            try:
-                made = task_creating.plan(creating["create"], values_of(run, steps))
-                items = [(item.title, item.body) for item in made]
-                stacked = sum(1 for item in made if item.blocked_by)
-            except task_creating.BadItems as error:
-                problem = str(error)
-        found.append(
-            Delegation(
-                workflow_id=definition["workflow"],
-                workflow_name=files.peek_name(definition["workflow"]),
-                items=items,
-                problem=problem,
-                stacked=stacked,
-            )
-        )
-    return found
-
-
-def _plural(count: int, one: str, many: str) -> str:
-    return f"{count} {one if count == 1 else many}"
-
-
-def _delegation_effect(delegation: Delegation, at_a_time: int) -> str:
-    if delegation.problem is not None:
-        return f"Creates nothing and begins no Child Run: {delegation.problem}"
-    count = len(delegation.items)
-    pace = "one at a time" if at_a_time == 1 else f"up to {at_a_time} at a time"
-    effect = (
-        f"Creates {_plural(count, 'Child Task', 'Child Tasks')} and begins a Child Run of "
-        f"{delegation.workflow_name} on each, {pace}."
-    )
-    if delegation.stacked == 0:
-        return f"{effect} None build on an earlier one."
-    return f"{effect} {delegation.stacked} build on an earlier one, as a stack."
-
-
-def _delegating_answers(run: Run, gate_key: str, delegate_id: str) -> set[str] | None:
-    """The answers of the Gate after which the Delegate step runs, where a Condition on the
-    Gate's answer holds it in some cases only; None where nothing so limits it.
-    """
-    for step in files.walk(run.workflow["steps"]):
-        if step["type"] != "condition" or step["value"] != f"{gate_key}.answer":
-            continue
-        inside = {
-            str(case)
-            for case, branch in step["cases"].items()
-            if any(s["id"] == delegate_id for s in files.walk(branch))
-        }
-        if inside:
-            return inside
-    return None
 
 
 def answer_effects(
@@ -3407,11 +3022,11 @@ def answer_effects(
     for definition_of in files.walk(run.workflow["steps"]):
         if definition_of["type"] != "delegate" or definition_of.get("approved_by") != gate_key:
             continue
-        limited = _delegating_answers(run, gate_key, definition_of["id"])
+        limited = delegating.delegating_answers(run, gate_key, definition_of["id"])
         delegation = next(
             (
                 d
-                for d in delegations_at(run, steps, gate_key)
+                for d in delegating.delegations_at(run, steps, gate_key)
                 if d.workflow_id == definition_of["workflow"]
             ),
             None,
@@ -3420,7 +3035,7 @@ def answer_effects(
             continue
         for name in names:
             if limited is None or name in limited:
-                effects[name] = _delegation_effect(delegation, at_a_time)
+                effects[name] = delegating.delegation_effect(delegation, at_a_time)
     return list(effects.items())
 
 

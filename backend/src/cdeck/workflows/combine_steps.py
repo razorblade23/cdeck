@@ -16,7 +16,7 @@ from cdeck.board.turns import TurnTaken
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.db import lock_out_other_changes
 from cdeck.git import BranchNotRestored, GitError, MergeConflict
-from cdeck.workflows import occupancy
+from cdeck.workflows import delegating, occupancy
 from cdeck.workflows.models import Run, Step, WaitingFor
 
 if TYPE_CHECKING:
@@ -98,7 +98,7 @@ def _combine(
     from cdeck.workflows.runs import _definition, _named  # here: `runs` imports this module
 
     join = _definition(run, definition["join"])
-    listed = runs._listed_children(db, run, join["delegate"])
+    listed = delegating.listed_children(runs, db, run, join["delegate"])
     children = [
         (index, child)
         for index, child in listed
