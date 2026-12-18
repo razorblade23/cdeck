@@ -217,7 +217,7 @@ def test_after_a_conflict_is_resolved_by_hand_a_retry_carries_on_and_the_merge_i
     git.merge_commits(path, [ended])  # resolved by hand, in a Session on that Task
     by_hand = git.branches_of(tmp_path)[branch_of(client, failed)]
 
-    assert get_run(client, failed["id"])["state"] == "failed"
+    assert get_run(client, failed["id"])["parent"]["state"] == "at_join"
     assert retry_run(client, failed["id"]).status_code == 200
     done = settle(client, failed["id"], "completed")
 
@@ -325,6 +325,7 @@ def test_a_failed_blocker_holds_the_child_until_it_is_retried_and_completes(
     held = get_run(client, children[2]["id"])
     assert (held["state"], held["queued_for"]) == ("queued", "blocker")
 
+    assert get_run(client, children[1]["id"])["parent"]["state"] == "at_join"
     assert retry_run(client, children[1]["id"]).status_code == 200
     done = settle(client, children[2]["id"], "completed")
 
