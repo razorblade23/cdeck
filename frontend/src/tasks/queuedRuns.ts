@@ -13,11 +13,19 @@ export type QueuedRun = {
   effect: 'start' | 'cancel'
 }
 
+/** An error from the API, as far as a refusal is read from it. */
+export type Refused = { status?: number; reason?: string; data?: Record<string, unknown> }
+
+/** The error if it is a 409 refusal for `reason`, or null for any other error. */
+export function refusedFor(error: unknown, reason: string): Refused | null {
+  const refused = error as Refused | null
+  return refused?.status === 409 && refused.reason === reason ? refused : null
+}
+
 /** The Runs carried by a refusal for Queued Runs (409 `queued_runs`), or null for any other error. */
 export function queuedRunsRefusal(error: unknown): QueuedRun[] | null {
-  const refused = error as { status?: number; reason?: string; data?: Record<string, unknown> }
-  if (refused?.status !== 409 || refused.reason !== 'queued_runs') return null
-  return (refused.data?.runs as QueuedRun[] | undefined) ?? []
+  const refused = refusedFor(error, 'queued_runs')
+  return refused && ((refused.data?.runs as QueuedRun[] | undefined) ?? [])
 }
 
 /** "a", "a and b", "a, b and c". */

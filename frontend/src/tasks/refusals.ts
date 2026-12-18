@@ -6,7 +6,7 @@
  * request carries all of them.
  */
 import type { ChildrenOpen, NowTask, OpenChild } from './api'
-import { queuedRunsRefusal, type QueuedRun } from './queuedRuns.ts'
+import { queuedRunsRefusal, refusedFor, type QueuedRun } from './queuedRuns.ts'
 import type { Swap } from './sessionRequest'
 
 /** What a refused request is sent again with: one answer, added to those given before it. */
@@ -17,13 +17,6 @@ export type Question =
   | { kind: 'swap'; nowTasks: NowTask[]; answer: (swap: Swap) => void }
   | { kind: 'children'; refusal: ChildrenOpen; answer: () => void }
   | { kind: 'runs'; runs: QueuedRun[]; act: string; answer: () => void }
-
-type Refused = { status?: number; reason?: string; data?: Record<string, unknown> }
-
-function refusedFor(error: unknown, reason: string): Refused | null {
-  const refused = error as Refused | null
-  return refused?.status === 409 && refused.reason === reason ? refused : null
-}
 
 /** The Now Tasks carried by a WIP refusal (409 `wip_limit_reached`), or null for any other error. */
 export function wipRefusal(error: unknown): NowTask[] | null {

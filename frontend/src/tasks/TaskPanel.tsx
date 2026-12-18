@@ -186,8 +186,9 @@ export function TaskPanel({
   }
 
   /**
-   * Deletes the Task as confirmed so far. If that would start Queued Runs, for it or a Task deleted
-   * with it, asks about them once in the Runs dialog, which takes the place of any other question.
+   * Deletes the Task as confirmed so far, after the usual delete question. If the server then
+   * answers that it would start Queued Runs, for it or a Task deleted with it, asks about them once
+   * more in the Runs dialog; a delete that starts no Run asks nothing further.
    */
   function deleteTask(
     stopSession: boolean,
