@@ -27,12 +27,15 @@ steps:
   - id: build
     type: agent
     skill: mattpocock-skills:implement
+    model: sonnet
     grants: [python, node, tests]
     limits: { minutes: 60, usd: 10 }
     prompt: |
       Implement "{{ task.title }}", the Task below. Its body has the acceptance criteria.
-      Commit your work to the branch you are on when it is done: a run that commits nothing
-      counts as failed. Run one `cd` per command and do not override UV_CACHE_DIR.
+      Commit as soon as the tests your change affects pass, before any review, and commit again
+      after each round of fixes. Commit your work to the branch you are on when it is done: a run
+      that commits nothing counts as failed. Run one `cd` per command and do not override
+      UV_CACHE_DIR.
       Never run the repository's full test suite, though the skill says to at the end: it is run
       once before the Pull request, not by you. Do not run `code-review` either: a later step
       reviews the combined work. Run only the test files you changed and those that

@@ -45,4 +45,5 @@ Typical flow: `researcher` (if facts are missing) → decide with the user → `
 
 - Design questions never go to `implementer` or `issue-writer`. If either reports one back, resolve it with the user, then re-delegate.
 - The full backend suite (`uv run pytest --full`; see `docs/testing.md`) runs once per branch, when all slices are in and before the Pull request, started by the main session. Never ask an `implementer` for it, and never run two test runs at once. A test that fails there is run again alone, not with the whole suite.
+- In a two-axis review (`/code-review`), the Standards subagent runs on Sonnet and the Spec subagent on Opus.
 - Give each subagent a self-contained prompt: Task number or spec, relevant files, and what "done" means. They don't see this conversation.
