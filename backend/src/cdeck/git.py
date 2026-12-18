@@ -1193,8 +1193,6 @@ class GitCli:
         With no `origin` it is the branch the main checkout has checked out, as a local ref
         (ADR-0050). Raises GitError if neither is known.
         """
-        if not self._has_origin(directory):
-            return f"refs/heads/{_main_checkout(directory)[1]}"
         try:
             listed = self._ask_remote(directory, "ls-remote", "--symref", REMOTE, "HEAD")
         except GitError:
@@ -1202,7 +1200,12 @@ class GitCli:
         named = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", listed, re.MULTILINE)
         if named:
             return f"refs/remotes/{REMOTE}/{named[1]}"
-        return _query(directory, "symbolic-ref", f"refs/remotes/{REMOTE}/HEAD").strip()
+        try:
+            return _query(directory, "symbolic-ref", f"refs/remotes/{REMOTE}/HEAD").strip()
+        except GitError:
+            if self._has_origin(directory):
+                raise
+        return f"refs/heads/{_main_checkout(directory)[1]}"
 
     def _ask_remote(self, directory: str, *args: str) -> str:
         return _run(directory, *args, timeout_seconds=self._network_timeout_seconds)
