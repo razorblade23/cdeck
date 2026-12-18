@@ -6087,7 +6087,7 @@ input.switch:disabled {
   width: 100%;
 }
 
-/* Starter skills: Global, then each Project's, opened one at a time. */
+/* Starter skills: Global, then each Project's, each a collapsed section expanded by its name. */
 .skill-group {
   display: grid;
   gap: 0.6rem;
@@ -6154,7 +6154,7 @@ input.switch:disabled {
   padding: 0 0.75rem 0.75rem;
 }
 
-/* Within an opened Project, its skills sit in the panel's colour, not on another raised box. */
+/* Within an opened section, its skills sit in the panel's colour, not on another raised box. */
 .disclosure-body .row-list {
   background: var(--panel-bg);
   box-shadow: none;

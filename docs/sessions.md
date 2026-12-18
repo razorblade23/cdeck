@@ -113,7 +113,7 @@ A Project's Starter skills are kept when you archive it or change its working di
 
 #### How skills are listed
 
-Skills are listed as you open a section, and not again by themselves: **Global** as the page opens, a Project each time you expand it, which lists the global skills too, to tell the two apart. Nothing is listed for a Project you haven't expanded. To list again, leave the page and come back, or collapse the Project and expand it. If listing fails, the section says why, shows the Starter skills saved for it and lets you switch them off.
+Skills are listed as you expand a section, and not again by themselves: **Global** each time you expand it, and a Project each time you expand it, which lists the global skills too, to tell the two apart. Every section starts collapsed, and nothing is listed for one you haven't expanded. To list again, collapse the section and expand it. If listing fails, the section says why, shows the Starter skills saved for it and lets you switch them off.
 
 cdeck runs `claude -p`, found on its `PATH`, apart from your Sessions: in the Project's working directory, or for the global skills in an empty directory of its own (`global-skills`, beside [the exchanges](handoff-notes.md#where-a-note-comes-from)). It sends no prompt, so there is no model call, saves no conversation (`--no-session-persistence`), starts no MCP servers (`--strict-mcp-config`) and runs no hooks (those managed by an administrator still run). As with any `claude -p`, Claude Code asks no trust question about the directory, so list only Projects whose settings you trust. A listing is given up after 20 seconds.
 

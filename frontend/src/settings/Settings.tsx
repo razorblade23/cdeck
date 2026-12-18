@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import { useAgentName, useAgents, useSetDefaultAgent } from '../agents/api'
 import { agentName, installedAgents } from '../agents/agents'
 import { Icon } from '../icons'
@@ -50,7 +50,8 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
 
 /**
  * The Starter skills, kept per Agent: the skills one Agent lists, globally and for each Project,
- * each to be switched on or off. With two or more installed Agents, a list chooses whose; it
+ * each to be switched on or off. Global and each Project are a collapsed section, listed only
+ * while expanded. With two or more installed Agents, a list chooses whose; it
  * starts on the default Agent.
  */
 function StarterSkills({ projects }: { projects: Project[] }) {
@@ -83,17 +84,25 @@ function StarterSkills({ projects }: { projects: Project[] }) {
           </select>
         </label>
       )}
-      {/* Keyed by Agent, so that another Agent's sections are listed afresh. */}
-      <section key={key} className="skill-group" aria-labelledby="global-skills">
-        <h3 id="global-skills">Global</h3>
-        <SkillList agent={key} projectId={null} />
+      {/* Keyed by Agent, so that another Agent's sections are collapsed and listed afresh. */}
+      <section key={key} className="skill-group" aria-label="Global">
+        <SkillSection agent={key} projectId={null} name="Global" />
       </section>
       <section className="skill-group" aria-labelledby="project-skills">
         <h3 id="project-skills">Projects</h3>
         {projects.length === 0 && <p className="panel-empty">No Projects.</p>}
         <div className="skill-projects">
           {projects.map((p) => (
-            <ProjectSkills key={`${key}/${p.id}`} agent={key} project={p} />
+            <SkillSection
+              key={`${key}/${p.id}`}
+              agent={key}
+              projectId={p.id}
+              name={
+                <span className="desk-project" style={projectColourStyle(p) as CSSProperties}>
+                  {p.name}
+                </span>
+              }
+            />
           ))}
         </div>
       </section>
@@ -200,19 +209,20 @@ function AgentDefaultModel({ agent }: { agent: AgentModels }) {
   )
 }
 
-/** A Project's section, whose skills are listed only while it is expanded. */
-function ProjectSkills({ agent, project }: { agent: string; project: Project }) {
+/**
+ * One section of Starter skills, Global (`projectId` null) or a Project's, expanded by its name.
+ * Its skills are listed only while it is expanded, and afresh each time it is.
+ */
+function SkillSection(props: { agent: string; projectId: number | null; name: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <details className="disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         <Icon name="chevronRight" className="disclosure-chevron" />
-        <span className="desk-project" style={projectColourStyle(project) as CSSProperties}>
-          {project.name}
-        </span>
+        {props.name}
       </summary>
       <div className="disclosure-body">
-        {open && <SkillList agent={agent} projectId={project.id} />}
+        {open && <SkillList agent={props.agent} projectId={props.projectId} />}
       </div>
     </details>
   )
