@@ -1155,7 +1155,7 @@ export interface paths {
         put?: never;
         /**
          * Retry Run
-         * @description Retry the failed Run from its failed Step: a new Attempt, which is an Approval.
+         * @description Retry a Failed or Cancelled Run from the Step where it ended, which is an Approval.
          */
         post: operations["retry_run_api_runs__run_id__retry_post"];
         delete?: never;

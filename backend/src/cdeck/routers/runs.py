@@ -826,7 +826,7 @@ def resume_attempt(
     "/runs/{run_id}/retry", response_model=RunRead, dependencies=[user_only("retry a Run")]
 )
 def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDep, runs: RunsDep):
-    """Retry the failed Run from its failed Step: a new Attempt, which is an Approval."""
+    """Retry a Failed or Cancelled Run from the Step where it ended, which is an Approval."""
     runs.retry(
         session,
         github,

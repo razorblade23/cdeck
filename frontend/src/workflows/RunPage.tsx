@@ -176,7 +176,8 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
   // Each second, for the Child Runs still running.
   const now = useNow(1000)
   const timeline = runTimeline(run, showUnreached, now)
-  const note = cancelledNote(run)
+  // A Cancelled Run with a Step it ended at says who cancelled it in its dock.
+  const note = failureDock(run) ? null : cancelledNote(run)
   const waiting = queuedReason(run)
   const total = totalCost(run.steps)
   const models = useModels()
@@ -589,8 +590,8 @@ function RunLinksSection({ run }: { run: Run }) {
 }
 
 /**
- * Pinned at the bottom of a Failed Run: the reason, and **Retry from** the Step that failed, with
- * its limits to raise. Retrying is an Approval, so for a Linked Task it shows the Issue text as it
+ * Pinned at the bottom of a Failed or Cancelled Run: the reason, and **Retry from** the Step where
+ * it ended, with its limits to raise. Retrying is an Approval, so for a Linked Task it shows the Issue text as it
  * is now and sends it back, as Dispatch does. Nothing is retried but by this button.
  */
 function FailureDock({ run }: { run: Run }) {
@@ -616,9 +617,12 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
   }
 
   return (
-    <footer className="run-dock" aria-label="Failed">
+    <footer className="run-dock" aria-label={dock.outcome}>
       <p className="run-failure" role="alert">
-        <strong>Failed at {dock.stepKey}.</strong> {dock.reason}
+        <strong>
+          {dock.outcome} at {dock.stepKey}.
+        </strong>{' '}
+        {dock.reason}
       </p>
       <details>
         <summary>Text you approve by retrying</summary>

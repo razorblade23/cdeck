@@ -385,6 +385,7 @@ const failedRun = (
   limits: { [key: string]: unknown } = { minutes: 30, usd: 5, turns: null },
 ) => ({
   state: 'failed',
+  cancelled_by: null as string | null,
   steps: [
     { key: 'triage', type: 'agent', state: 'succeeded', failure_message: null, attempts: [] },
     {
@@ -425,6 +426,38 @@ test('a Run that did not fail has no dock, and a Step with no Attempt has no lim
   const run = failedRun('issue')
   run.steps[1].attempts = []
   assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
+})
+
+const cancelledRun = (by: string | null = 'user') => {
+  const run = failedRun()
+  run.steps[1] = { ...run.steps[1], state: 'cancelled', failure_reason: '', failure_message: '' }
+  return { ...run, state: 'cancelled', cancelled_by: by }
+}
+
+test('a Cancelled Run pins who cancelled it, the Step to retry from and its limits', () => {
+  const dock = failureDock(cancelledRun())
+  assert.equal(dock?.outcome, 'Cancelled')
+  assert.equal(dock?.stepKey, 'implement')
+  assert.equal(dock?.reason, 'Cancelled by you.')
+  assert.deepEqual(dock?.fields, { minutes: '30', usd: '5', turns: '', tokens: '' })
+  assert.equal(dock?.planLimitReset, null)
+  assert.match(String(failureDock(cancelledRun('task_done'))?.reason), /Done/)
+  assert.equal(failureDock(failedRun())?.outcome, 'Failed')
+})
+
+test('a Run cancelled at a Gate has no limits to raise, and no Cancelled Run is offered Accept', () => {
+  const run = cancelledRun()
+  run.steps[1] = { ...run.steps[1], type: 'gate', attempts: [] }
+  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
+  const changed = cancelledRun()
+  const ref_changes = [{ ref: 'refs/tags/v1', old: null, new: 'abc' }]
+  changed.steps[1] = { ...changed.steps[1], failure_reason: 'refs_changed', ref_changes } as never
+  assert.equal(acceptOffer(changed), null)
+})
+
+test('a Cancelled Run with no Step that ended with it has no dock', () => {
+  const run = { ...cancelledRun('blocker_dropped'), steps: [] }
+  assert.equal(failureDock(run), null)
 })
 
 test('limits left as they were are not sent, and raised ones are', () => {

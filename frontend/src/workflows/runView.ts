@@ -776,8 +776,13 @@ export function retryBaseLimits(step: DockStep | undefined): { [key: string]: un
   return last && last.answer == null ? last.limits : {}
 }
 
-/** What the pinned dock of a Failed Run shows. The fields are the limits as text to edit. */
+/**
+ * What the pinned dock of a Failed or Cancelled Run shows. The fields are the limits as text to
+ * edit.
+ */
 export type FailureDock = {
+  /** How the Run ended, in words. */
+  outcome: 'Failed' | 'Cancelled'
   stepKey: string
   reason: string
   /** When the Plan limit that stopped the Step resets, as UTC text; null for any other failure. */
@@ -799,19 +804,27 @@ export function limitNames(agent: string | undefined): (keyof LimitFields)[] {
 const asField = (value: unknown) => (typeof value === 'number' ? String(value) : '')
 
 /**
- * What is pinned at the bottom of the Run page of a Run that failed: the reason, the Step to Retry
- * from and the limits its last Attempt ran under, to raise. Null for any other Run. A Step that
- * has no Attempt (a Condition, a Notify or an Issue step) has no limits to raise, nor has one whose
- * Answer began none.
+ * What is pinned at the bottom of the Run page of a Run that Failed or was Cancelled: the reason
+ * (for a Cancelled one, who cancelled it), the Step to Retry from, the one where it ended, and the
+ * limits its last Attempt ran under, to raise. Null for any other Run, and for one with no Step
+ * that ended with it (one Cancelled before it reached a Step, or Given up). A Step that has no
+ * Attempt (a Gate, a Condition, a Notify or an Issue step, or an Agent step that never began) has
+ * no limits to raise, nor has one whose Answer began none.
  */
-export function failureDock(run: { state: string; steps: DockStep[] }): FailureDock | null {
-  if (run.state !== 'failed') return null
-  const step = run.steps.find((s) => s.state === 'failed')
+export function failureDock(run: {
+  state: string
+  cancelled_by: string | null
+  dropped_blocker_id?: number | null
+  dropped_blocker_title?: string | null
+  steps: DockStep[]
+}): FailureDock | null {
+  if (run.state !== 'failed' && run.state !== 'cancelled') return null
+  const step = run.steps.find((s) => s.state === run.state)
   if (!step) return null
   const last = retryBaseLimits(step)
-  const stopped = step.failure_reason === 'stopped_by_plan_limit'
+  const stopped = run.state === 'failed' && step.failure_reason === 'stopped_by_plan_limit'
   const planLimitReset = stopped ? (step.attempts.at(-1)?.reset ?? null) : null
-  const reason = stopped
+  const failure = stopped
     ? `Stopped by Plan limit. ${
         planLimitReset
           ? `The limit resets ${new Date(planLimitReset).toLocaleString()}.`
@@ -819,8 +832,9 @@ export function failureDock(run: { state: string; steps: DockStep[] }): FailureD
       }`
     : step.failure_message || step.failure_reason?.replaceAll('_', ' ') || 'The Run failed.'
   return {
+    outcome: run.state === 'failed' ? 'Failed' : 'Cancelled',
     stepKey: step.key,
-    reason,
+    reason: cancelledNote(run) ?? failure,
     planLimitReset,
     names: limitNames(step.attempts.at(-1)?.agent),
     fields: {

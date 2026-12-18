@@ -116,7 +116,7 @@ def test_retry_without_new_limits_keeps_those_the_attempt_had(
     assert running["steps"][0]["attempts"][1]["limits"] == done["steps"][0]["attempts"][0]["limits"]
 
 
-def test_retry_refuses_non_positive_limits_and_a_run_that_has_not_failed(
+def test_retry_refuses_non_positive_limits_and_a_run_that_is_running(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     done = failed_run(client, tmp_path, workflows, claude)
@@ -126,7 +126,7 @@ def test_retry_refuses_non_positive_limits_and_a_run_that_has_not_failed(
     stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
     assert retry(client, done["id"]).status_code == 200
     again = retry(client, done["id"])
-    assert (again.status_code, again.json()["reason"]) == (409, "run_not_failed")
+    assert (again.status_code, again.json()["reason"]) == (409, "run_not_retryable")
     assert retry(client, 999).status_code == 404
 
 

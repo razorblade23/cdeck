@@ -760,9 +760,10 @@ class Runs:
         limits: dict[str, Any],
         approved: approval.Approved | None,
     ) -> None:
-        """Begin a new Attempt of the Step that failed the Run, which the user approved by
-        Retrying: a Linked Task's Issue is read again and must be as approved, and that text is
-        what the Run then holds. `limits` raise (or set) what the Attempt may spend.
+        """Carry on a Failed or Cancelled Run from the Step where it ended, which the user approved
+        by Retrying: a Linked Task's Issue is read again and must be as approved, and that text is
+        what the Run then holds. An Agent step gets a new Attempt, for which `limits` raise (or
+        set) what it may spend; a Gate waits again.
 
         Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
         """
@@ -783,14 +784,22 @@ class Runs:
         if text is None:  # a Local Task's, read with changes locked out
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
-        if run.state != "failed":
-            raise RuleViolation("run_not_failed", "Only a Run that failed can be retried.")
+        if run.state not in ("failed", "cancelled"):
+            raise RuleViolation(
+                "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
+            )
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         steps = list(
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
-        step = next(s for s in steps if s.state == "failed")
+        # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
+        # Step failed, has none that ended with it.
+        step = next((s for s in steps if s.state == run.state), None)
+        if step is None:
+            raise RuleViolation(
+                "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
+            )
         # A Merge step that Failed, its Task since merged from cdeck or finished by a Sync: the
         # Retry is the user's word that it is dealt with, and it succeeds from that record.
         recorded = step.type == "merge" and merged_record(task) is not None
@@ -809,10 +818,11 @@ class Runs:
         step.fallback_note = None  # a Retry starts on the Step's own Backend
         step.checks_wait_started_at = step.checks_looked_at = None  # a fresh look at the checks
         step.checks_seen = False
+        step.accepted = False
         if recorded:
             step.state, step.finished_at = "succeeded", utcnow()
             step.output = merged_record(task)
-            run.state, run.finished_at = "running", None
+            run.state, run.finished_at, run.cancelled_by = "running", None, None
             self._forget_what_is_due()
             self._begin_next(db, run, task)
             db.commit()
@@ -822,13 +832,13 @@ class Runs:
         # A Merge step takes the branch as it stands at the Retry as the one accepted: the Retry
         # is your word, after you dealt with what stopped it. Another Step is not yet at an end.
         step.end_commit = self._branch_head(db, run) if step.type == "merge" else None
-        run.state, run.finished_at = "running", None
+        run.state, run.finished_at, run.cancelled_by = "running", None, None
         try:
             db.flush()
         except IntegrityError as error:  # an unfinished Run another request began meanwhile
             db.rollback()
             raise _already_has_a_run() from error
-        definition = _definition(run, step.key)
+        definition = step_definition(run, step)
         self._forget_what_is_due()
         if step.type in ATTEMPT_STEP_TYPES:
             self._launch(
@@ -841,6 +851,10 @@ class Runs:
                 (last.number if last else 0) + 1,
                 {**base, **limits},
             )
+        elif step.type == "gate":
+            self._wait_at_gate(db, run, step)
+        elif step.type == "join":
+            run.state = "at_join"  # carried on when the Run is next looked at
         elif step.type == "notify":
             if self._send_message(run, step, definition, self._values(db, run, steps)):
                 self._begin_next(db, run, task)
@@ -2096,7 +2110,9 @@ class Runs:
                 wrote = True
                 self._comment_on_issue(repo, number, run_id, step.key, comment, marker)
             except _RunEnded:  # cancelled meanwhile: nothing further is written
-                pass
+                # Nor is the Step settled, even if the Run has been Retried since: it was not
+                # written whole, so a later look carries it out.
+                return False
             except GitHubError as error:
                 failure = ("github_failed", str(error))
         lock_out_other_changes(db)
