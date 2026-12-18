@@ -308,6 +308,10 @@ On the well's ground with a `button-border` edge, the label over the field in 60
 - **Bottom tabs** (phone layout): Desk, Board, Workflows, each an icon over a 600 word, 3rem tall, the open one in the light. A count lies beside the icon, out of the flow.
 - **Tabs and segmented controls:** the open one has the 22% violet tint and a violet edge. One that switches the view of a page (`board-view`) is of toggles (`aria-pressed`), and looks the same.
 
+### Loading ring
+
+The class `loading-line` on a status line (`role="status"`) draws a small ring after its text: a 2px `currentColor` circle open on one side, turning once in 800ms, and once in 2.4s under `prefers-reduced-motion`. It is for a wait of seconds on GitHub or git, on a line that says what is waited for ("Looking at the branch and asking GitHub…"). It is the one spinner: no other, and never one over a whole panel.
+
 ### Form page parts
 
 `Page`, `PageHead`, `Panel` and `Callout` from `frontend/src/page.tsx`, with the classes `fields`, `field`, `row-list` and `setting-row`. Build any new form or settings page from these.
