@@ -17,6 +17,7 @@ from cdeck.board.task_lookup import get_task
 from cdeck.board.workflow_listing import unusable_reason
 from cdeck.db import lock_out_other_changes
 from cdeck.workflows import (
+    admission,
     files,
     moved_issue_keys,
     occupancy,
@@ -75,7 +76,7 @@ def carry_out_delegate_step(runs: "Runs", db: Session, run: Run, step: Step) -> 
     db.commit()
     runs._do_what_is_due()
     for child_id in child_ids:  # one that waited only for its Worktree can start now
-        runs._try_to_start(db, child_id)
+        admission.try_to_start(runs, db, child_id)
     return True
 
 

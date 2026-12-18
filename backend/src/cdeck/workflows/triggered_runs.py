@@ -14,7 +14,7 @@ from cdeck.board.errors import DomainError, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project, require_repo
 from cdeck.db import lock_out_other_changes
-from cdeck.workflows import files, label_triggers, occupancy, triggered_text
+from cdeck.workflows import admission, files, label_triggers, occupancy, triggered_text
 from cdeck.workflows.models import Run, TriggerFiring, TriggerNote
 
 if TYPE_CHECKING:
@@ -167,7 +167,7 @@ def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
         db.commit()
         runs._do_what_is_due()
         if run.state == "queued":
-            runs._try_to_start(db, run_id)
+            admission.try_to_start(runs, db, run_id)
     runs._changed()
 
 
