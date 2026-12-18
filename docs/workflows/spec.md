@@ -264,6 +264,15 @@ A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so th
 - A Condition may read `<join>.outcome`; its cases are `completed` and `some_cancelled`.
 - **Cancel.**
   Cancelling a Run At a Join cancels its unfinished Child Runs, as for any Parent Run.
+- **Which children a Retry of the Parent brings back.**
+  `GET /api/runs/{id}/parent-retry` reads it for a Parent Run cancelled At a Join, and the Retry, under the lock, works it out again from the same function (`workflows/parent_retry.py`) and compares.
+  It is offered only if at least one Child Run is `parent_cancelled`; a Parent with none, such as one cancelled before this existed, is not offered it.
+  Candidates are the Parent's Child Runs that are Cancelled with `parent_cancelled` or `blocker_cancelled`; those Cancelled by `user`, `given_up`, `task_done`, `task_deleted` or `blocker_dropped` are never listed.
+  A child that was Cancelled while Queued, with no Step, can come back, and goes back to Queued.
+  A candidate **stays Cancelled** if its own Retry would be refused for another reason, with these reason codes:
+  `task_done` (its Task is in Done), `task_deleted`, `later_run` (its Task has a later Run), `track_change_gate` (it is at the Track-change Gate), `merge_made` (it is at a Merge step whose merge was made) and `issue_moved` (`task_changed`: its Task is no longer linked to its Issue).
+  Then, down the stacks, a candidate comes back only if every blocker of it that is Cancelled comes back in the same Retry; otherwise it stays Cancelled with `builds_on_cancelled`, naming that child (`blocker_task_id`), or `builds_on_deleted` where the child it built on is gone with its Task.
+  Each excluded child has its Task id, title, reason `code` and the `message` the form shows; each returning child has its Task id, title and current text, which the Parent's one Retry approves.
 
 ### Combining (ADR-0029)
 

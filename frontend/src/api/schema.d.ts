@@ -1289,6 +1289,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/parent-retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Parent Retry
+         * @description Which Child Runs a Retry of the Parent Run would bring back, with the text each would be
+         *     approved with, and which stay Cancelled and why.
+         */
+        get: operations["get_parent_retry_api_runs__run_id__parent_retry_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/run-children": {
         parameters: {
             query?: never;
@@ -2348,6 +2369,25 @@ export interface components {
             /** Conflicts Unchecked */
             conflicts_unchecked: string | null;
         };
+        /** ExcludedChildRead */
+        ExcludedChildRead: {
+            /** Run Id */
+            run_id: number;
+            /** Task Id */
+            task_id: number;
+            /** Title */
+            title: string;
+            reason: components["schemas"]["ExcludedReasonRead"];
+        };
+        /** ExcludedReasonRead */
+        ExcludedReasonRead: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /** Blocker Task Id */
+            blocker_task_id?: number | null;
+        };
         /** FileChangeRead */
         FileChangeRead: {
             /** Path */
@@ -3035,6 +3075,25 @@ export interface components {
             /** Unavailable Reason */
             unavailable_reason: string | null;
         };
+        /**
+         * ParentRetryRead
+         * @description What a Retry of a Parent Run cancelled At a Join brings back: `offered` is False for any
+         *     other Run, and for a Parent with no Child Run that was cancelled with it.
+         */
+        ParentRetryRead: {
+            /** Offered */
+            offered: boolean;
+            /**
+             * Returning
+             * @default []
+             */
+            returning: components["schemas"]["ReturningChildRead"][];
+            /**
+             * Excluded
+             * @default []
+             */
+            excluded: components["schemas"]["ExcludedChildRead"][];
+        };
         /** ParentSet */
         ParentSet: {
             /** Parent Id */
@@ -3297,6 +3356,16 @@ export interface components {
             reason: string;
             /** Message */
             message: string;
+        };
+        /** ReturningChildRead */
+        ReturningChildRead: {
+            /** Run Id */
+            run_id: number;
+            /** Task Id */
+            task_id: number;
+            /** Title */
+            title: string;
+            text: components["schemas"]["ApprovedText"];
         };
         /** RunAccept */
         RunAccept: {
@@ -6723,6 +6792,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovedText"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_parent_retry_api_runs__run_id__parent_retry_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentRetryRead"];
                 };
             };
             /** @description Validation Error */

@@ -806,7 +806,7 @@ class Runs:
                 step.type == "join"  # whose Child Runs may be gone with their Tasks
                 # The Gate cdeck added for a Track change: `go` picks the Project's Workflow anew,
                 # so a Retry could show an Approval for another Workflow than it begins.
-                or step.key == TRACK_GATE_KEY
+                or is_track_gate(step)
                 or run.parent_run_id is not None
                 or db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first() is not None
             )
@@ -818,11 +818,7 @@ class Runs:
         # Task is finished at the next Sync, and a Retry would merge a merged Pull request again.
         # Only a merge has an entry for its commit, which is None where GitHub could not be read
         # back; `finish_owed` is cleared once the Task is finished, the entry stays.
-        if (
-            run.state == "cancelled"
-            and step.type == "merge"
-            and (step.finish_owed or "merge_commit" in (step.output or {}))
-        ):
+        if run.state == "cancelled" and merge_made(step):
             raise RuleViolation(
                 "run_not_retryable",
                 "The merge was already made, so the Task is finished at the next Sync.",
@@ -2587,6 +2583,18 @@ def _named(run: Run) -> str:
 def _definition(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
+
+
+def is_track_gate(step: Step) -> bool:
+    """Whether the Step is the Gate cdeck added for a Track change, which a Retry refuses."""
+    return step.key == TRACK_GATE_KEY
+
+
+def merge_made(step: Step) -> bool:
+    """Whether a Merge step has GitHub's merge recorded, so a Retry would merge a merged Pull
+    request again.
+    """
+    return step.type == "merge" and bool(step.finish_owed or "merge_commit" in (step.output or {}))
 
 
 def is_superseded(db: Session, run: Run) -> bool:
