@@ -66,6 +66,7 @@ from cdeck.workflows import (
     extending,
     files,
     local_steps,
+    merge_fixes,
     merge_steps,
     moved_issue_keys,
     occupancy,
@@ -434,6 +435,8 @@ def can_accept(step: Step, last: Attempt | None) -> bool:
     """
     if step.state != "failed" or step.failure_reason != "refs_changed":
         return False
+    if step.type == "merge":  # a round's commit that was not pushed (ADR-0048)
+        return merge_fixes.has_kept(step)
     return step.type != "combine" or combine_steps.has_kept(last)
 
 
@@ -1338,7 +1341,11 @@ class Runs:
         if run.state != "queued":
             return None
         for step in db.exec(select(Step).where(Step.run_id == run.id, Step.state == "running")):
-            if step.type in ATTEMPT_STEP_TYPES or (step.combining or {}).get("waits"):
+            if (
+                step.type in ATTEMPT_STEP_TYPES
+                or (step.combining or {}).get("waits")
+                or (step.type == "merge" and merge_fixes.starts_attempt(step))
+            ):
                 return step
         return None
 
@@ -2025,6 +2032,9 @@ class Runs:
             if step.type == "combine":  # what the Agent gave is no result of the step
                 combine_steps.take_resolution(self, run, step, attempt, output, found)
                 return
+            if step.type == "merge":  # likewise: its commit is pushed at the next look
+                merge_fixes.take_fix(self, db, run, step, attempt, output, found)
+                return
             step.output = output
             if (failing := fails_on_problem(definition.get("fails_on"), output)) is not None:
                 attempt.state, attempt.reason = "failed", "fails_on"
@@ -2284,6 +2294,12 @@ class Runs:
         task_text.hold_text(run, text)
         if step.type == "combine":
             combine_steps.begin_accept(step, task, last)
+        elif step.type == "merge":
+            # The round counts and its commit is pushed, its checks awaited, at the next look.
+            if last is not None:
+                last.state, last.reason = "succeeded", None
+            step.state, step.accepted, step.finished_at = "running", True, None
+            step.started_at = utcnow()  # a look begun before is stale now
         else:
             if last is not None:
                 last.state, last.reason = "succeeded", None
@@ -2298,7 +2314,7 @@ class Runs:
             raise _already_has_a_run() from error
         self._forget_what_is_due()
         ask = _definition(run, step.key).get("ask")
-        if step.type != "combine":  # a Combine step is carried out when the Run is next looked at
+        if step.type not in ("combine", "merge"):  # those are carried out at the next look
             if last is not None and (questions := questions_of(ask, step.output)) is not None:
                 step.finished_at = None
                 self._wait_while_asking(run, step, last, questions)
@@ -2465,10 +2481,14 @@ class Runs:
         assert run.id is not None
         run_id = run.id
         look = _Look(step.id, step.started_at)
+        if merge_fixes.awaits_attempt(step):  # a round of fixing failed checks is under way
+            return merge_fixes.carry_on(self, db, run, step)
         waiting = step.checks_wait_started_at is not None
         if waiting and self._looked_lately(step) and self._merge_stands(run_id) is None:
             return False  # GitHub is asked about the checks no oftener than that
-        facts = merge_steps.facts_of(db, run, step)
+        facts = merge_steps.facts_of(
+            db, run, step, merge_fixes.rounds_of(step_definition(run, step))
+        )
         kept = self._kept_wait(step)
         db.commit()  # no transaction stays open while GitHub or git is asked
         outcome: merge_steps.Outcome
@@ -2512,6 +2532,13 @@ class Runs:
             step.checks_looked_at = utcnow()
             db.commit()
             return changed
+        elif isinstance(outcome, merge_steps.Fix):
+            # No longer waiting for checks: the round's Attempt follows, at the next look.
+            step.output = outcome.output
+            step.checks_wait_started_at = step.checks_looked_at = None
+            step.checks_seen = False
+            db.commit()
+            return True
         elif isinstance(outcome, merge_steps.Skipped):
             step.state, step.finished_at = "skipped", utcnow()
             step.skip_reason = merge_steps.SKIP_TEXT[outcome.reason]
@@ -2535,7 +2562,12 @@ class Runs:
         if step.checks_wait_started_at is None or stored is None:
             return None
         return merge_steps.Wait(
-            stored.url, stored.head, stored.method, step.checks_wait_started_at, step.checks_seen
+            stored.url,
+            stored.head,
+            stored.method,
+            step.checks_wait_started_at,
+            step.checks_seen,
+            stored.fixes,
         )
 
     def _merge_stands(
@@ -2821,9 +2853,12 @@ def _resolves(run: Run, step: Step) -> bool:
 
 def _attempt_definition(run: Run, step: Step) -> dict[str, Any]:
     """The Step as its Attempts are carried out: its definition in the Run's copy of the Workflow,
-    or for a Combine step the Agent step its `resolve` stands for (ADR-0038).
+    or for a Combine step the Agent step its `resolve` stands for (ADR-0038), and for a Merge step
+    the one its `fix_checks` stands for (ADR-0048).
     """
     definition = _definition(run, step.key)
+    if step.type == "merge":  # the Attempts of a round of fixing failed checks (ADR-0048)
+        return merge_fixes.agent_definition(definition)
     return resolving.agent_definition(definition) if step.type == "combine" else definition
 
 

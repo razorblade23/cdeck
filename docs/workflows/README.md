@@ -161,6 +161,9 @@ Agent reviews the work, as an interactive Session's orchestrator would
    Notify step says what was fixed and what is left, and nothing is merged. Every Notify step lists
    the findings with the rejected and deferred ones and their reasons.
 
+   The Merge step turns on [fixing failed checks](spec.md#merging-adr-0042) (`fix_checks:`, ADR-0048)
+   with the default rounds and the `fix` step's grants. See [Fixing failed checks](#fixing-failed-checks).
+
 Where the work was `blocked`, escalated or has questions, none of this runs and a Notify step reports
 how it ended. The Notify step after the Merge step is the same whether it merged or was Skipped, so
 it says the Pull request was merged if the Project lets Runs merge, and otherwise that it waits for
@@ -247,6 +250,7 @@ repository; it need not be Linked to GitHub. It goes the long path:
      so too, with what the fix and the recheck reported, and you finish in a Session on the Task.
      Where the Merge step is, the message says the Pull request was merged if the Project lets Runs
      merge, and otherwise that it waits for you.
+   - The Merge step has `fix_checks:` too, as in `small`.
 
 The Gate messages use no template filters, so they can't count the list.
 
@@ -257,3 +261,24 @@ Child Task. It declares no `track:`, which is what lets it be a Delegate step's 
 never changes Track. It has no Merge step: it runs no checks, so there is no place where its checks
 passed, and as a Child Run's Workflow the step would always be Skipped, as a Child Run's work reaches
 the default branch through its Parent Run (see [Merging](spec.md#merging-adr-0042)).
+
+## Fixing failed checks
+
+The Merge step of `small`, `trivial` and `breakdown` has `fix_checks:` (ADR-0048), with the default two
+rounds and the grants of the Workflow's `fix` step. The Merge step that Run children adds has none. Without
+the block, a failed check Fails the step with `merge_check_failed`. With it:
+
+- The step waits until no check on the commit is running, so that every failure is known together.
+- It then runs an Agent Attempt on the Task's branch. Its prompt lists each failing check and an excerpt
+  of its log. The Agent fixes and commits, or says it can't. It may not ask.
+- The step pushes the new commit, waits for that commit's checks (a fresh 60 minutes) and merges only
+  that commit.
+- It Fails with `merge_check_failed` where the Agent leaves no commit, gives up or asks, or where checks
+  still fail after the last round. No Gate follows: nothing waits for you.
+- Its `fixes` output has an entry for each round with the `checks`, the `commit` and the Agent's
+  `summary`, and is empty where no round ran. A Notify template can use `{{ merge.fixes }}`.
+- A Retry starts the step afresh, with every round available again and `fixes` empty. A round that
+  failed only on changed refs (`refs_changed`) with a new commit can be Accepted.
+
+A copy in `~/.config/cdeck/workflows` or `.cdeck/workflows` is yours and is not changed: copy the
+`fix_checks:` block into it, or add it in the web editor.

@@ -56,6 +56,8 @@ def start_waiting(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
         from cdeck.workflows import combine_steps  # here: it imports this module
 
         return combine_steps.carry_out_combine_step(runs, db, run, step)
+    if step.type == "merge":  # likewise: its round's Attempt is started as it is carried out
+        return runs._carry_out_merge_step(db, run, step)
     run_id, step_id, task_id = run.id, step.id, run.task_id
     definition = local_steps.carried_out_by(_attempt_definition(run, step), step)
     failure: tuple[str, str] | None = None

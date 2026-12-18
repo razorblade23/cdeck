@@ -151,3 +151,46 @@ def test_the_workflow_schema_knows_the_merge_step(client: TestClient) -> None:
     assert "merge" in schema["$defs"]["step"]["properties"]["type"]["enum"]
     assert schema["$defs"]["merge"]["additionalProperties"] is False
     assert "required" not in schema["$defs"]["merge"]
+
+
+def with_fix_checks(block: str) -> str:
+    return HEAD + BUILD + f"  - {{id: merge, type: merge, fix_checks: {block}}}\n"
+
+
+@pytest.mark.parametrize(
+    "block",
+    ["{}", "{rounds: 3, agent: codex, model: gpt, limits: {tokens: 1000}}", "{rounds: 1}"],
+)
+def test_a_merge_step_may_opt_in_to_fixing_failed_checks(
+    client: TestClient, workflows: Path, block: str
+) -> None:
+    assert problem_of(client, workflows, with_fix_checks(block))["error"] is None
+
+
+@pytest.mark.parametrize(
+    ("block", "complaint"),
+    [
+        ("{rounds: 0}", "0"),
+        ("{rounds: 4}", "4"),
+        ("{prompt: Fix it.}", "'prompt' was unexpected"),
+        ("{retries: 2}", "'retries' was unexpected"),
+    ],
+)
+def test_fix_checks_takes_rounds_of_one_to_three_and_no_prompt(
+    client: TestClient, workflows: Path, block: str, complaint: str
+) -> None:
+    found = problem_of(client, workflows, with_fix_checks(block))
+
+    assert complaint in found["error"]
+
+
+def test_the_workflow_schema_has_the_same_rules_for_fix_checks(client: TestClient) -> None:
+    merge = client.get("/api/workflow-schema").json()["$defs"]["merge"]
+    block = merge["properties"]["fix_checks"]
+
+    assert block["additionalProperties"] is False
+    assert "prompt" not in block["properties"]
+    assert (block["properties"]["rounds"]["minimum"], block["properties"]["rounds"]["maximum"]) == (
+        1,
+        3,
+    )

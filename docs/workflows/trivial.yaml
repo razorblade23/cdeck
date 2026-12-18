@@ -157,6 +157,8 @@ steps:
                   passed:
                     - id: merge
                       type: merge
+                      fix_checks:
+                        grants: [python, node, tests]
                     - id: report-merged
                       type: notify
                       message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review: {{ review.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ review.judgement }} Full test suite: passed. {{ suite.summary }} The work is on the Task's branch: if the Project lets Runs merge without you, it was merged, and otherwise it waits for you to review it."
@@ -259,6 +261,8 @@ steps:
                         passed:
                           - id: merge-fixed
                             type: merge
+                            fix_checks:
+                              grants: [python, node, tests]
                           - id: report-fixed-merged
                             type: notify
                             message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck: {{ recheck.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: passed. {{ suite-fixed.summary }} The work is on the Task's branch: if the Project lets Runs merge without you, it was merged, and otherwise it waits for you to review it."

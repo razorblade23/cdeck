@@ -96,6 +96,12 @@ class FakeGitHub:
         self._checks: dict[tuple[str, str], Checks] = {}
         # Set to make reading checks fail with this message.
         self.checks_failure: str | None = None
+        # The log of a failed Actions job, by (repo, job); a job left out has none to read.
+        self._job_logs: dict[tuple[str, str], str] = {}
+        # Set to make reading a job's log fail with this message.
+        self.job_log_failure: str | None = None
+        # Each read of a job's log, as (repo, job).
+        self.job_log_reads: list[tuple[str, str]] = []
         # Each read of checks, as (repo, commit), one for each call.
         self.check_reads: list[tuple[str, str]] = []
         # Set to make marking as ready, and merging, fail with this message.
@@ -320,6 +326,9 @@ class FakeGitHub:
     def set_checks(self, repo: str, commit: str, checks: Checks) -> None:
         self._checks[repo, commit] = checks
 
+    def set_job_log(self, repo: str, job: str, log: str) -> None:
+        self._job_logs[repo, job] = log
+
     def is_draft(self, repo: str, branch: str) -> bool:
         return self._pull_details[repo, branch].draft
 
@@ -343,6 +352,14 @@ class FakeGitHub:
         if self.checks_failure is not None:
             raise GitHubError(self.checks_failure)
         return self._checks.get((repo, commit), Checks("none"))
+
+    def job_log(self, repo: str, job: str) -> str:
+        self.job_log_reads.append((repo, job))
+        if self.job_log_failure is not None:
+            raise GitHubError(self.job_log_failure)
+        if (repo, job) not in self._job_logs:
+            raise GitHubError(f"no log for job {job} in {repo}")
+        return self._job_logs[repo, job]
 
     def mark_ready(self, repo: str, url: str) -> None:
         self._fail_if_asked(repo)
