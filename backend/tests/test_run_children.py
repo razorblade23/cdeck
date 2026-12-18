@@ -627,7 +627,9 @@ def test_the_checkbox_also_has_an_agent_resolve_a_child_runs_blocker_conflict_wi
     started = begin(client, parent["id"], plan, resolve=resolve)
     assert started.status_code == 201, started.text
     run = started.json()
-    delegate = next(s for s in get_run_row(client, run["id"]).workflow["steps"] if s["id"] == "delegate")
+    delegate = next(
+        s for s in get_run_row(client, run["id"]).workflow["steps"] if s["id"] == "delegate"
+    )
     assert ("resolve" in delegate, delegate.get("resolve")) == (resolve, {} if resolve else None)
     assert plan_of(client, parent["id"])["digest"] == plan["digest"]
     client.app.state.runs.look()
