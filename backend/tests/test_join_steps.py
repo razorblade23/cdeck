@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 import stand_in_claude
-from fastapi.testclient import TestClient
 from fake_push_sender import FakePushSender
+from fastapi.testclient import TestClient
 from helpers import moved
 from run_helpers import approved_text, dispatch, get_run, retry_run, wait_for_calls
 from test_creating_task_validation import CREATE, GATE, HEAD, PLAN

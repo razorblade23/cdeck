@@ -12,8 +12,8 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, get_run, retry_run
 from sqlmodel import Session
-from test_creating_task_steps import CHILD, DELEGATING, approve
-from test_join_steps import settle
+from test_creating_task_steps import CHILD, DELEGATING, answer, approve
+from test_join_steps import JOIN, settle
 from test_projects import make_project
 from test_run_cancelling import wait_for_supervisor_to_end
 from test_tasks import make_task
@@ -49,9 +49,11 @@ def begin(
     claude: Path,
     blockers: list,
     results: list[dict] | None = None,
+    join: bool = False,
 ) -> list[dict]:
     """The Child Runs, in list order, of a Parent Run whose Child Tasks have these blockers (an
-    index, a list of them or None, for each) and whose Agent calls give these `results`.
+    index, a list of them or None, for each) and whose Agent calls give these `results`. With
+    `join`, the Parent waits At a Join, so it is still unfinished while a child is retried.
     """
     git.make_repository(tmp_path)
     git.agent_commits = True  # the Agent commits once it has begun, on top of what was merged
@@ -59,14 +61,18 @@ def begin(
     updated(client, project["id"], parallel_sessions=True)
     task = make_task(client, project["id"], "the big one")
     write_workflow(workflows, "child", CHILD)
-    write_workflow(workflows, "flow", DELEGATING.format(extra=""))
+    write_workflow(workflows, "flow", DELEGATING.format(extra="") + (JOIN if join else ""))
     planned = stand_in_claude.result({"subtasks": items_for(blockers)})
     sequence = [{"lines": [stand_in_claude.init(), planned]}, *(results or [BUILT] * len(blockers))]
     stand_in_claude.script(claude, sequence=sequence)
     run = dispatched(client, task["id"], "flow")
     settle(client, run["id"], "at_gate")
-    parent = approve(client, run)
-    assert parent["state"] == "completed", parent
+    if join:
+        assert answer(client, run["id"], "go").status_code == 200
+        parent = settle(client, run["id"], "at_join")
+    else:
+        parent = approve(client, run)
+        assert parent["state"] == "completed", parent
     return [get_run(client, c["run_id"]) for c in parent["children"]]
 
 
@@ -198,7 +204,7 @@ def test_after_a_conflict_is_resolved_by_hand_a_retry_carries_on_and_the_merge_i
     workflows: Path,
     claude: Path,
 ) -> None:
-    children = begin(client, git, tmp_path, workflows, claude, [None, None, [0, 1]])
+    children = begin(client, git, tmp_path, workflows, claude, [None, None, [0, 1]], join=True)
     settle(client, children[0]["id"], "completed")
     session_host.open(children[2]["task_id"])
     second = settle(client, children[1]["id"], "completed")
@@ -211,6 +217,7 @@ def test_after_a_conflict_is_resolved_by_hand_a_retry_carries_on_and_the_merge_i
     git.merge_commits(path, [ended])  # resolved by hand, in a Session on that Task
     by_hand = git.branches_of(tmp_path)[branch_of(client, failed)]
 
+    assert get_run(client, failed["id"])["parent"]["state"] == "at_join"
     assert retry_run(client, failed["id"]).status_code == 200
     done = settle(client, failed["id"], "completed")
 
@@ -311,11 +318,14 @@ def test_a_failed_blocker_holds_the_child_until_it_is_retried_and_completes(
     client: TestClient, git: FakeGit, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     results = [BUILT, BROKEN, BUILT, BUILT]
-    children = begin(client, git, tmp_path, workflows, claude, [None, None, [0, 1]], results)
+    children = begin(
+        client, git, tmp_path, workflows, claude, [None, None, [0, 1]], results, join=True
+    )
     settle(client, children[1]["id"], "failed")
     held = get_run(client, children[2]["id"])
     assert (held["state"], held["queued_for"]) == ("queued", "blocker")
 
+    assert get_run(client, children[1]["id"])["parent"]["state"] == "at_join"
     assert retry_run(client, children[1]["id"]).status_code == 200
     done = settle(client, children[2]["id"], "completed")
 
