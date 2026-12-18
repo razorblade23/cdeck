@@ -444,7 +444,9 @@ def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     if run.state != "asking":
         return None
     query = select(Step).where(
-        Step.run_id == run.id, col(Step.type).in_(ATTEMPT_STEP_TYPES), Step.state == "waiting"
+        Step.run_id == run.id,
+        col(Step.type).in_((*ATTEMPT_STEP_TYPES, "combine")),
+        Step.state == "waiting",
     )
     step = db.exec(query).first()
     if step is None:
@@ -1068,6 +1070,9 @@ class Runs:
         new Attempt under the file's limits, which waits its turn like any other. The Run keeps
         the Issue as it was approved: GitHub is not read. Only the user does this, in cdeck.
 
+        A Combine step goes on when the Run is next looked at: it makes the merge again, and only
+        if that still conflicts starts the Attempt.
+
         Raises NotFound or RuleViolation for what stops it.
         """
         run, step, attempt = self._lock_asking_round(db, run_id, attempt_id)
@@ -1081,16 +1086,17 @@ class Runs:
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         self._forget_what_is_due()
-        self._launch(
-            db,
-            run,
-            get_task(db, run.task_id),
-            step,
-            _definition(run, step.key),
-            steps,
-            attempt.number + 1,
-            {},
-        )
+        if step.type != "combine":
+            self._launch(
+                db,
+                run,
+                get_task(db, run.task_id),
+                step,
+                _definition(run, step.key),
+                steps,
+                attempt.number + 1,
+                {},
+            )
         db.commit()
         self._do_what_is_due()
         if run.state == "queued":  # may only be waiting for its Worktree to be made
@@ -1100,15 +1106,24 @@ class Runs:
     def carry_on(self, db: Session, run_id: int, attempt_id: int) -> None:
         """Carry on without answering the questions the Attempt asked, which is final: its Step
         succeeds with its output as it stands, and the Workflow decides what becomes of them.
-        The round is left without an Answer. Only the user does this, in cdeck.
+        A Combine step, which has no output while its Conflict is unresolved, fails instead, and
+        its branch is put back (ADR-0038). The round is left without an Answer. Only the user does
+        this, in cdeck.
 
         Raises NotFound or RuleViolation for what stops it.
         """
-        run, step, _ = self._lock_asking_round(db, run_id, attempt_id)
-        step.state, step.finished_at = "succeeded", utcnow()
-        run.state = "running"
+        run, step, attempt = self._lock_asking_round(db, run_id, attempt_id)
         self._forget_what_is_due()
-        self._after_output(db, run, step)
+        if step.type == "combine":
+            message = (
+                "You carried on without answering what the Agent asked about "
+                f"{resolving.merge_named(attempt.merging)}."
+            )
+            self._fail_step(run, step, "combine_conflict", message)
+        else:
+            step.state, step.finished_at = "succeeded", utcnow()
+            run.state = "running"
+            self._after_output(db, run, step)
         db.commit()
         self._do_what_is_due()
         self._changed()
@@ -1622,7 +1637,7 @@ class Runs:
             return
         values = self._values(db, run, [s for s in steps if s is not step])
         rounds = self._answered_rounds(db, step.id)
-        steering = self._steering_messages(db, step.id, merging)
+        steering = self._steering_messages(db, step.id)
         try:
             request = self._request(db, run, task, definition, values, rounds, steering, prompt)
         except rendering.RenderError as error:
@@ -1823,28 +1838,33 @@ class Runs:
             db.add(steps[-1])
         return True
 
-    def _answered_rounds(self, db: Session, step_id: int) -> list[tuple[str, str]]:
-        """The questions and Answer of each round the Step has been through, oldest first."""
+    def _answered_rounds(self, db: Session, step_id: int) -> list[rendering.Round]:
+        """The questions and Answer of each round the Step has been through, oldest first, each in
+        a Combine step with the merge it was about.
+        """
         query = (
             select(Attempt)
             .where(Attempt.step_id == step_id, col(Attempt.answer).is_not(None))
             .order_by(col(Attempt.number))
         )
-        return [(a.questions or "", a.answer or "") for a in db.exec(query)]
+        return [
+            rendering.Round(a.questions or "", a.answer or "", resolving.merge_named(a.merging))
+            for a in db.exec(query)
+        ]
 
-    def _steering_messages(
-        self, db: Session, step_id: int, merging: dict[str, Any] | None
-    ) -> list[records.CarriedMessage]:
+    def _steering_messages(self, db: Session, step_id: int) -> list[records.CarriedMessage]:
         """The Steering messages of the Step's earlier Attempts, oldest first, and whether each
-        was Delivered. Those of other Steps are never carried over (ADR-0027), nor, in a Combine
-        step, those of an Attempt that was for another merge.
+        was Delivered, each in a Combine step with the merge its Attempt was for. Those of other
+        Steps are never carried over (ADR-0027).
         """
         query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number))
         messages: list[records.CarriedMessage] = []
         for a in db.exec(query):
-            if _merged_commit(a.merging) != _merged_commit(merging):
-                continue
-            messages += records.steering_messages(Path(a.directory))
+            about = resolving.merge_named(a.merging)
+            messages += [
+                message._replace(about=about)
+                for message in records.steering_messages(Path(a.directory))
+            ]
         return messages
 
     def _request(
@@ -1854,7 +1874,7 @@ class Runs:
         task: Task,
         step: dict[str, Any],
         values: dict[str, Any],
-        rounds: list[tuple[str, str]],
+        rounds: list[rendering.Round],
         steering: list[records.CarriedMessage],
         written: str | None = None,
     ) -> dict[str, Any]:
@@ -1977,7 +1997,9 @@ class Runs:
             attempt.conversation_id = facts.get("conversation_id")  # which Codex gives late
         attempt.finished_at = utcnow()
         result = outcome.get("result")
-        found = None if result == "cancelled" else self._findings(db, run, step, attempt)
+        # Questions whose merge was being undone as cdeck stopped passed the checks then.
+        undoing = (step.combining or {}).get("unmerging", False)
+        found = None if result == "cancelled" or undoing else self._findings(db, run, step, attempt)
         note = found.note() if found else ""
         if found is not None:
             if found.refs or not step.accepted:  # those Accepted earlier stay to look at
@@ -1994,6 +2016,11 @@ class Runs:
                 if self._fall_back(db, run, step, attempt, problem):
                     return
                 self._fail_step(run, step, "output_not_matching_schema", _joined(problem, note))
+                return
+            if step.type == "combine" and output["outcome"] == resolving.ASKING:
+                combine_steps.take_questions(
+                    self, db, run, step, attempt, output["questions"], found
+                )
                 return
             if step.type == "combine":  # what the Agent gave is no result of the step
                 combine_steps.take_resolution(self, run, step, attempt, output, found)
@@ -2809,11 +2836,6 @@ def _attempt_definition(run: Run, step: Step) -> dict[str, Any]:
     """
     definition = _definition(run, step.key)
     return resolving.agent_definition(definition) if step.type == "combine" else definition
-
-
-def _merged_commit(merging: dict[str, Any] | None) -> str | None:
-    """The commit that the merge an Attempt is for is merging, None for one that is for none."""
-    return merging["conflict"]["commit"] if merging is not None else None
 
 
 def is_track_gate(step: Step) -> bool:

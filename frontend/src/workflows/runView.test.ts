@@ -6,6 +6,7 @@ import {
   answerToSend,
   askingDock,
   carryOnReply,
+  carryOnWarning,
   recommendedReply,
   recommendedBlocked,
   refusedReply,
@@ -647,7 +648,12 @@ test('an Answer is one of the Gate answers, and its note is optional and trimmed
 
 const askingRun = {
   state: 'asking',
-  asking: { step_key: 'triage', attempt_id: 4, questions: 'What version?\nWhich system?' },
+  asking: {
+    step_key: 'triage',
+    attempt_id: 4,
+    questions: 'What version?\nWhich system?',
+    carry_on_fails: false,
+  },
 }
 
 test('an Asking Run pins its questions with their line breaks, and no other Run does', () => {
@@ -655,6 +661,7 @@ test('an Asking Run pins its questions with their line breaks, and no other Run 
     stepKey: 'triage',
     attemptId: 4,
     questions: 'What version?\nWhich system?',
+    carryOnFails: false,
   })
   assert.equal(askingDock({ state: 'running', asking: null }), null)
   assert.equal(askingDock({ state: 'asking', asking: null }), null)
@@ -747,6 +754,12 @@ test('a refused reply keeps what was typed once its round is gone from the scree
 
 test('carrying on without answering names the round and sends no text', () => {
   assert.deepEqual(carryOnReply(askingDock(askingRun)!), { attempt_id: 4, choice: 'carry_on' })
+})
+
+test('the page says at the button that carrying on fails a Combine step, and only there', () => {
+  const combining = { ...askingRun, asking: { ...askingRun.asking, carry_on_fails: true } }
+  assert.match(carryOnWarning(askingDock(combining)!) ?? '', /fails this step.*branch goes back/)
+  assert.equal(carryOnWarning(askingDock(askingRun)!), null)
 })
 
 test('an Asking Run is unfinished, named so, and not told of as the last Run', () => {

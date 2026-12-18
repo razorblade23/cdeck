@@ -86,6 +86,7 @@ def test_a_step_whose_output_matches_ask_leaves_the_run_asking_with_its_question
         "step_key": "triage",
         "attempt_id": attempt["id"],
         "questions": "What version?",
+        "carry_on_fails": False,
     }
     assert client.get(f"/api/tasks/{task['id']}").json()["has_unfinished_run"] is True
 
@@ -576,6 +577,7 @@ def test_accepting_a_step_whose_output_also_matches_ask_leaves_the_run_asking(
         "step_key": "triage",
         "attempt_id": attempt["id"],
         "questions": "What version?",
+        "carry_on_fails": False,
     }
 
     returns(claude, SETTLED)

@@ -20,7 +20,7 @@ GO, NO = "go", "no"
 # The most characters kept of the difference of one file, which are stored with the Run.
 MAX_DIFFERENCE_CHARACTERS = 20_000
 
-RESOLVED, CANNOT_RESOLVE = "resolved", "cannot_resolve"
+RESOLVED, CANNOT_RESOLVE, ASKING = "resolved", "cannot_resolve", "asking"
 
 # Why a Combine step that may have an Agent resolve its Conflicts failed, in words, where they
 # differ from those of a step that merges alone: once it has merged something, the branch is put
@@ -35,12 +35,12 @@ FAILURE_TEXT = {
 OUTPUT = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["outcome", "files", "reason"],
+    "required": ["outcome", "files", "reason", "questions"],
     "properties": {
-        "outcome": {"type": "string", "enum": [RESOLVED, CANNOT_RESOLVE]},
+        "outcome": {"type": "string", "enum": [RESOLVED, CANNOT_RESOLVE, ASKING]},
         "files": {
             "type": "array",
-            "description": "One entry for each file in conflict.",
+            "description": "One entry for each file in conflict. Empty where you ask.",
             "items": {
                 "type": "object",
                 "additionalProperties": False,
@@ -56,7 +56,12 @@ OUTPUT = {
         },
         "reason": {
             "type": "string",
-            "description": "Why the conflict can't be resolved. Empty where it is resolved.",
+            "description": "Why the conflict can't be resolved. Empty otherwise.",
+        },
+        "questions": {
+            "type": "string",
+            "description": "What you ask the user, each question with the answer you recommend. "
+            "Empty where you don't ask.",
         },
     },
 }
@@ -106,7 +111,7 @@ The branch `{child_branch}` is being merged onto the branch `{branch}`, which is
 
 {listed}
 
-In a file with conflict markers, the lines from `<<<<<<< HEAD` to `=======` are those of \
+In a file with conflict markers, the lines from ` are those of \
 `{branch}`, and the lines from there to `>>>>>>>` those of `{child_branch}`. A listed file without \
 markers is in conflict too, such as a binary one or one that a side deleted or renamed: decide \
 what it is to hold, or whether it is to be there. The result has to do what both sides set out \
@@ -118,14 +123,23 @@ Rules:
 no more than it needs.
 - Do not commit, do not merge or end the merge, and do not make, move or switch branches.
 - Leave no conflict marker and no stray file: every file that git does not ignore is committed.
-- Do not guess. If you can't tell what the result should do, answer `{CANNOT_RESOLVE}`.
+- If the two sides contradict each other, so that the result can't do what both set out to do and \
+only the user can say which is to hold, do not settle that yourself: answer `{ASKING}`. Never ask \
+because edits merely touch the same lines, nor about anything the Tasks, the code or an earlier \
+answer of the user settle.
+- Do not guess. If you can't resolve the conflict and no answer of the user's would help, answer \
+`{CANNOT_RESOLVE}`.
 
 Give back:
 
-- `outcome`: `{RESOLVED}`, or `{CANNOT_RESOLVE}`.
+- `outcome`: `{RESOLVED}`, `{ASKING}` or `{CANNOT_RESOLVE}`.
 - `files`: for every file in conflict, its `path` as listed above and the `reason`: how you \
-resolved it, and why that way. The user reads these before they accept your work.
-- `reason`: why the conflict can't be resolved. Empty where it is resolved.
+resolved it, and why that way. The user reads these before they accept your work. Empty where you \
+ask.
+- `reason`: why the conflict can't be resolved. Empty otherwise.
+- `questions`: what you ask, for someone who hasn't seen the code: where the two sides contradict \
+each other, what either choice means, and for every question the answer you recommend. Your edits \
+are dropped then, and the conflict is resolved afresh with the answer. Empty where you don't ask.
 {_refusal(refusal)}
 # The Parent Task
 
@@ -168,6 +182,13 @@ def _children(children: list[Child]) -> str:
         )
         for child in children
     )
+
+
+def merge_named(merging: dict[str, Any] | None) -> str | None:
+    """The merge an Attempt is for, in words, or None for one that is for none."""
+    if merging is None:
+        return None
+    return f"merging {merging['child_branch']} onto {merging['branch']}"
 
 
 def reasons_given(output: dict[str, Any]) -> dict[str, str]:

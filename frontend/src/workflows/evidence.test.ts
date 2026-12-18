@@ -112,7 +112,7 @@ test('Asking shows the questions and the Issue text', () => {
     ...base,
     state: 'asking',
     issue_number: 2,
-    asking: { step_key: 'a', attempt_id: 1, questions: 'Which?' },
+    asking: { step_key: 'a', attempt_id: 1, questions: 'Which?', carry_on_fails: false },
   }
   assert.deepEqual(evidenceSections(run), [
     { kind: 'questions', text: 'Which?' },

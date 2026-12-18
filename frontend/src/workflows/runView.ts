@@ -1187,7 +1187,13 @@ export function answerToSend(
 export const ANSWER_MAX_LENGTH = 10_000
 
 /** What is pinned at the bottom of the Run page of an Asking Run. */
-export type AskingDock = { stepKey: string; attemptId: number; questions: string }
+export type AskingDock = {
+  stepKey: string
+  attemptId: number
+  questions: string
+  /** Whether **Carry on without answering** fails the Step instead of letting it succeed. */
+  carryOnFails: boolean
+}
 
 /**
  * The round an Attempt began by asking, as the Run page shows it with that Attempt: its questions,
@@ -1201,11 +1207,16 @@ export function attemptRound(attempt: { questions: string | null; answer: string
 /** The questions a Run is Asking, or null for a Run that is not Asking. */
 export function askingDock(run: {
   state: string
-  asking: { step_key: string; attempt_id: number; questions: string } | null
+  asking: {
+    step_key: string
+    attempt_id: number
+    questions: string
+    carry_on_fails: boolean
+  } | null
 }): AskingDock | null {
   if (run.state !== 'asking' || !run.asking) return null
-  const { step_key, attempt_id, questions } = run.asking
-  return { stepKey: step_key, attemptId: attempt_id, questions }
+  const { step_key, attempt_id, questions, carry_on_fails } = run.asking
+  return { stepKey: step_key, attemptId: attempt_id, questions, carryOnFails: carry_on_fails }
 }
 
 /**
@@ -1260,6 +1271,15 @@ export function refusedReply(
 /** What **Carry on without answering** sends: the round it leaves unanswered. */
 export function carryOnReply(dock: AskingDock) {
   return { attempt_id: dock.attemptId, choice: 'carry_on' as const }
+}
+
+/**
+ * What the page says at **Carry on without answering** where it fails the Step, or null where the
+ * Step succeeds, as an Agent step does.
+ */
+export function carryOnWarning(dock: AskingDock): string | null {
+  if (!dock.carryOnFails) return null
+  return 'Carrying on without answering fails this step, as the Conflict stays unresolved. The branch goes back to where it was before the step, unless you have changed it since.'
 }
 
 type RefChangeSource = { ref: string; old: string | null; new: string | null }

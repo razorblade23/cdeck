@@ -364,6 +364,9 @@ class AskingRead(BaseModel):
     step_key: str
     attempt_id: int  # the Attempt that asked, which an Answer names
     questions: str
+    # Whether carrying on without answering fails the Step, as it does a Combine step, instead of
+    # letting it succeed (ADR-0038).
+    carry_on_fails: bool
 
 
 class RunAnswer(BaseModel):
@@ -573,7 +576,12 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
     asking = None
     if (asked := asking_attempt(db, run)) is not None:
         step, attempt = asked
-        asking = AskingRead(step_key=step.key, attempt_id=attempt.id, questions=attempt.questions)
+        asking = AskingRead(
+            step_key=step.key,
+            attempt_id=attempt.id,
+            questions=attempt.questions,
+            carry_on_fails=step.type == "combine",
+        )
     waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
     project_id = db.get(Task, run.task_id).project_id
     held = queue_wait.held_by(run, bool(steps), blockers.Blockers.load(db, [project_id]))

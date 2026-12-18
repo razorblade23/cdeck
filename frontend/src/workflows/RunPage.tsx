@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ProblemText } from './ProblemText'
 import { ApiError } from '../api/client'
 import { PullRequestSection } from '../tasks/PullRequestSection'
@@ -63,6 +63,7 @@ import {
   answerToSend,
   askingDock,
   carryOnReply,
+  carryOnWarning,
   recommendedReply,
   recommendedBlocked,
   refusedReply,
@@ -919,8 +920,8 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
 /**
  * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer,
  * **Answer** and **Go with recommended**, which run the Step again, and **Carry on without
- * answering**, which lets the Step succeed as it stands. Each acts at once and is final. If the
- * Issue changed since you approved it, a warning says so and does not stop you.
+ * answering**, which lets the Step succeed as it stands, or, as the page then says at the button,
+ * fails a Combine step. Each acts at once and is final. If the Issue changed since you approved it, a warning says so and does not stop you.
  */
 function AskingDockHost({ run }: { run: Run }) {
   const dock = askingDock(run)
@@ -982,6 +983,8 @@ function AskingDockBody({
   const sending = answerReply(dock, text)
   const recommended = recommendedReply(dock, text)
   const blocked = recommendedBlocked(dock, text)
+  const warning = carryOnWarning(dock)
+  const warningId = useId()
   useDeskKeys((action) => {
     if (action.type === 'send' && sending && !reply.isPending) reply.mutate(sending)
   })
@@ -1023,11 +1026,17 @@ function AskingDockBody({
           <button
             type="button"
             disabled={reply.isPending}
+            aria-describedby={warning ? warningId : undefined}
             onClick={() => reply.mutate(carryOnReply(dock))}
           >
             Carry on without answering
           </button>
         </div>
+        {warning && (
+          <p id={warningId} className="muted">
+            {warning}
+          </p>
+        )}
       </form>
       {blocked && <p className="muted">{blocked}</p>}
       <p className="muted">Your choice is final.</p>
