@@ -621,17 +621,19 @@ def test_the_checkbox_also_has_an_agent_resolve_a_child_runs_blocker_conflict_wi
     parent, kids = family(client, project, None, None, None)
     for blocker in kids[:2]:
         block(client, kids[2]["id"], blocker["id"])
-    stand_in_claude.script(claude, sequence=[BUILT, BUILT, BUILT, resolving_blockers("a.txt")])
+    stand_in_claude.script(claude, sequence=[BUILT, BUILT, resolving_blockers("a.txt"), BUILT])
     plan = plan_of(client, parent["id"])
-    session_host.open(kids[2]["id"])  # holds the last Child Run back until the clash is set
 
-    run = begin(client, parent["id"], plan, resolve=resolve).json()
+    started = begin(client, parent["id"], plan, resolve=resolve)
+    assert started.status_code == 201, started.text
+    run = started.json()
     delegate = next(s for s in get_run_row(client, run["id"]).workflow["steps"] if s["id"] == "delegate")
     assert ("resolve" in delegate, delegate.get("resolve")) == (resolve, {} if resolve else None)
     assert plan_of(client, parent["id"])["digest"] == plan["digest"]
     client.app.state.runs.look()
     first, second, last = children_of(client, get_run(client, run["id"]))
     settle(client, first["id"], "completed")
+    session_host.open(kids[2]["id"])  # holds the last Child Run back until the clash is set
     done = settle(client, second["id"], "completed")
     git.conflicts[stored(client, done).end_commit or ""] = ["a.txt"]
     session_host.end(kids[2]["id"])
