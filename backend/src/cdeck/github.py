@@ -92,6 +92,7 @@ class Checks:
 
     state: str  # "none", "running", "passed" or "failed"
     failed: tuple[FailedCheck, ...] = ()  # the checks that failed, in the order GitHub gives them
+    running: bool = False  # for "failed": whether another check is still running
 
 
 @dataclass(frozen=True)
@@ -556,7 +557,7 @@ class GhCli:
                 step = self._failed_step(repo, job)
                 if step:
                     failed[index] = replace(failed[index], step=step)
-            return Checks("failed", tuple(failed))
+            return Checks("failed", tuple(failed), running=bool(running))
         if running:
             return Checks("running")
         return Checks("passed" if total else "none")

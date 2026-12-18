@@ -513,7 +513,13 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   Turning **Let Runs merge without you** off while it waits Skips the step.
   A Sync leaves a Task alone while its Run's Merge step is waiting.
   A Retry begins a fresh wait.
-- **Its result** (`output`): `pull_request` (the URL), `head` (the commit merged), `merge_commit` (null where GitHub could not be read back) and `method`.
+- **`fix_checks:` (ADR-0048)** is an optional block that opts the step in to fixing failed checks.
+  It is shaped like a Combine step's `resolve:`: `rounds` (an integer from 1 to 3, default 2), `grants`, `limits`, `agent` and `model`, and `fix_checks: {}` takes every default.
+  It takes no `prompt`, as cdeck builds it; a `prompt`, any other key or `rounds` outside 1 to 3 makes the file invalid.
+  With it, a failed check does not end the wait while another check on that commit is still running, so that every failure is known together.
+  Once none is running the step Fails with `merge_check_failed`, or at the 60 minutes with checks still running after a failure.
+  The Agent rounds themselves come in a later change; without the block the step Fails at the first failed check.
+- **Its result** (`output`): `pull_request` (the URL), `head` (the commit merged), `merge_commit` (null where GitHub could not be read back), `method` and `fixes` (a list, empty where no round of fixing failed checks ran).
   The Run page links the Pull request and names the merge commit.
   No later Step reads them yet.
 - **Retry first asks whether the branch was already merged**, and succeeds without merging again if so: after you merged by hand on GitHub, and after a merge GitHub made but whose answer was lost (or cdeck went down before it recorded it).

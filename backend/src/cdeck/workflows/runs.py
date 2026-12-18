@@ -2468,7 +2468,9 @@ class Runs:
         waiting = step.checks_wait_started_at is not None
         if waiting and self._looked_lately(step) and self._merge_stands(run_id) is None:
             return False  # GitHub is asked about the checks no oftener than that
-        facts = merge_steps.facts_of(db, run, step)
+        facts = merge_steps.facts_of(
+            db, run, step, "fix_checks" in step_definition(run, step)
+        )
         kept = self._kept_wait(step)
         db.commit()  # no transaction stays open while GitHub or git is asked
         outcome: merge_steps.Outcome

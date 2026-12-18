@@ -88,6 +88,7 @@ class Facts:
     wait_for_checks: bool  # read as the step begins, and kept for the attempt
     left_out: bool  # an earlier Combine step of the Run left a Child Task out
     accepted_head: str | None  # where the Task's branch was after the Run's last file change
+    fix_checks: bool = False  # the step has a `fix_checks` block (ADR-0048)
 
 
 @dataclass(frozen=True)
@@ -144,7 +145,7 @@ Recheck = Callable[[], Skipped | Stopped | None]
 Clock = Callable[[], datetime]
 
 
-def facts_of(db: Session, run: Run, step: Step) -> Facts:
+def facts_of(db: Session, run: Run, step: Step, fix_checks: bool = False) -> Facts:
     """Read the board for a Merge step. The caller ends the transaction before anything slow."""
     assert run.id is not None
     task = get_task(db, run.task_id)
@@ -166,6 +167,7 @@ def facts_of(db: Session, run: Run, step: Step) -> Facts:
         wait_for_checks=project.wait_for_checks,
         left_out=any(_left_out(s) for s in earlier),
         accepted_head=accepted_head(earlier, step),
+        fix_checks=fix_checks,
     )
 
 
@@ -243,7 +245,7 @@ def carry_out(
         # The checks of the very commit that is pushed, which are read after the push.
         assert found.repo is not None
         began = Wait(prepared.url, prepared.head, prepared.method, now(), seen=False)
-        verdict = _judge(github, found.repo, began, now())
+        verdict = _judge(github, found.repo, began, now(), facts.fix_checks)
         if not isinstance(verdict, Go):
             return verdict
     return _merge(github, facts, found, prepared, recheck)
@@ -304,10 +306,13 @@ def failed_checks_message(failed: tuple[FailedCheck, ...]) -> str:
     return "\n".join(["Failed:", *lines])
 
 
-def _judge(github: GitHub, repo: str, wait: Wait, at: datetime) -> Go | Failed | Waiting:
+def _judge(
+    github: GitHub, repo: str, wait: Wait, at: datetime, fix_checks: bool = False
+) -> Go | Failed | Waiting:
     """Read the checks of the pushed commit and say what they come to at `at`: the checks are
     read first and the 60 minutes applied after, so checks that passed while cdeck was down count.
-    A check that was seen and is gone is not none. Checks that passed count once the time for one
+    With `fix_checks` (ADR-0048) a failed check ends the wait only once none is still running, or
+    at the 60 minutes. A check that was seen and is gone is not none. Checks that passed count once the time for one
     to appear is over: a quick one passes before a slower one is there.
     """
     checks = merging.read_commit_checks(github, repo, wait.head)
@@ -317,7 +322,10 @@ def _judge(github: GitHub, repo: str, wait: Wait, at: datetime) -> Go | Failed |
             return Failed("merge_checks_unread", None)
         return Waiting(wait)
     if checks.state == "failed":
-        return Failed("merge_check_failed", failed_checks_message(checks.failed))
+        failure = Failed("merge_check_failed", failed_checks_message(checks.failed))
+        if fix_checks and checks.running and age < GIVE_UP_AFTER:
+            return Waiting(Wait(wait.url, wait.head, wait.method, wait.started_at, True))
+        return failure
     if checks.state == "passed" and age >= NO_CHECK_AFTER:
         return Go()  # before that, another check may not have appeared yet
     seen = wait.seen or checks.state != "none"
@@ -347,7 +355,7 @@ def _look_again(
     assert facts.repo is not None and facts.branch is not None
     if (by_hand := _merged_by_hand(github, facts, wait)) is not None:
         return by_hand
-    verdict = _judge(github, facts.repo, wait, now())
+    verdict = _judge(github, facts.repo, wait, now(), facts.fix_checks)
     if not isinstance(verdict, Go):
         return verdict
     found = _assess(db, git, github, facts, run_id)
@@ -430,6 +438,7 @@ def output_of(merged: merging.Merged) -> dict[str, Any]:
         "head": merged.head,
         "merge_commit": merged.merge_commit,
         "method": merged.method,
+        "fixes": [],  # one entry for each round of fixing failed checks that ran
     }
 
 
