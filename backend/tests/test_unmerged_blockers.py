@@ -212,29 +212,47 @@ def test_a_closed_issue_leaves_its_task_unmerged(
     assert held(looked(client, run["id"])) == [(blocker["id"], "unmerged")]
 
 
-def test_your_move_to_done_frees_the_run(
+def asks_to_start(response, run: dict) -> None:
+    """The act was refused until you confirm starting the Run, which it would free."""
+    assert response.status_code == 409, response.text
+    assert response.json()["reason"] == "queued_runs"
+    assert [(r["id"], r["effect"]) for r in response.json()["runs"]] == [(run["id"], "start")]
+
+
+def test_your_move_to_done_asks_then_frees_the_run(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    blocker = with_commits(client, git, session_host, project)
+    task, run = waiting_on(client, blocker, project)
+    to_done = {"column": "done", "position": 99}
+
+    asks_to_start(client.post(f"/api/tasks/{blocker['id']}/move", json=to_done), run)
+    assert client.get(f"/api/tasks/{blocker['id']}").json()["column"] == "later"
+    assert looked(client, run["id"])["state"] == "queued"
+
+    answered = {**to_done, "runs_answered": [run["id"]]}
+    response = client.post(f"/api/tasks/{blocker['id']}/move", json=answered)
+
+    assert response.status_code == 200, response.text
+    assert looked(client, run["id"])["state"] == "at_gate"
+
+
+def test_your_finish_from_a_page_asks_then_frees_the_run_and_an_agents_does_not(
     client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
 ) -> None:
     blocker = with_commits(client, git, session_host, project)
     _, run = waiting_on(client, blocker, project)
 
-    moved(client, blocker["id"], "done")
+    asks_to_start(client.post(f"/api/tasks/{blocker['id']}/finish", json={}), run)
+    response = client.post(
+        f"/api/tasks/{blocker['id']}/finish", json={"runs_answered": [run["id"]]}
+    )  # no header: it is you
 
+    assert response.status_code == 200, response.text
     assert looked(client, run["id"])["state"] == "at_gate"
 
 
-def test_your_finish_from_a_page_frees_the_run_and_an_agents_does_not(
-    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
-) -> None:
-    blocker = with_commits(client, git, session_host, project)
-    _, run = waiting_on(client, blocker, project)
-
-    finish(client, blocker["id"])  # no header: it is you
-
-    assert looked(client, run["id"])["state"] == "at_gate"
-
-
-def test_a_swap_to_done_frees_the_run(
+def test_a_swap_to_done_asks_then_frees_the_run(
     client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
 ) -> None:
     blocker = with_commits(client, git, session_host, project)
@@ -242,8 +260,12 @@ def test_a_swap_to_done_frees_the_run(
     others = [make_task(client, project["id"], name)["id"] for name in ("x", "y")]
     moved(client, blocker["id"], "now")
     moved(client, others[0], "now")
+    swap = {"swap_out_task_id": blocker["id"], "swap_destination": "done"}
 
-    response = into_now(client, others[1], swap_out_task_id=blocker["id"], swap_destination="done")
+    asks_to_start(into_now(client, others[1], **swap), run)
+    assert client.get(f"/api/tasks/{blocker['id']}").json()["column"] == "now"
+
+    response = into_now(client, others[1], **swap, runs_answered=[run["id"]])
 
     assert response.status_code == 200, response.text
     assert client.get(f"/api/tasks/{blocker['id']}").json()["column"] == "done"

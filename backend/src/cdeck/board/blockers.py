@@ -81,6 +81,21 @@ def unmerged_in_done(session: Session, project_ids: Iterable[int]) -> Iterable[i
     )
 
 
+def unmerged_once_done(session: Session, project_ids: Iterable[int]) -> Iterable[int]:
+    """The ids of the Tasks of these Projects that would be Unmerged were they put in Done by
+    anyone but you, as far as is stored: those with a branch of their own whose work neither a
+    merged Pull request nor git has shown in the default branch. Tasks already in Done included.
+    """
+    return session.exec(
+        select(Task.id).where(
+            col(Task.project_id).in_(set(project_ids)),
+            col(Task.worktree_branch).is_not(None),
+            col(Task.branch_in_default).is_(False),
+            col(Task.merged_pull_request_at).is_(None),
+        )
+    )
+
+
 def count_blocked(session: Session, project_id: int) -> int:
     """How many of the Project's Tasks not in Done are Blocked, Child Tasks included."""
     still_open = select(Task.id).where(Task.column != "done")

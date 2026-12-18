@@ -201,6 +201,40 @@ def test_a_swap_in_a_start_and_in_a_new_task_asks_the_same(
     assert [column_of(client, t["id"]) for t in (parent, child)] == ["done", "done"]
 
 
+def test_a_start_whose_swap_finishes_a_blocking_child_asks_about_its_run_last(
+    client: TestClient, tmp_path: Path, session_host: FakeSessionHost, workflows: Path
+) -> None:
+    pid = make_project(client, tmp_path, "mine")["id"]
+    parent, child, _ = fill_now_with_a_parent(client, pid)
+    waiter = make_task(client, pid, "waits for the ticket")
+    assert client.post(
+        f"/api/tasks/{waiter['id']}/blockers", json={"blocker_id": child["id"]}
+    ).is_success
+    write_workflow(
+        workflows,
+        "go",
+        "version: 1\nprojects: [mine]\nsteps:\n  - id: ask\n    type: gate\n"
+        "    message: Go?\n    answers: [go, no]\n",
+    )
+    run = dispatched(client, waiter["id"], "go")
+    entering = make_task(client, pid, "new")
+    swap = {"swap_out_task_id": parent["id"], "swap_destination": "done"}
+
+    def start(**more):
+        return client.post(f"/api/tasks/{entering['id']}/start", json={**swap, **more})
+
+    assert start().json()["reason"] == "children_open"
+    asked = start(**SPEC)
+    assert asked.json()["reason"] == "queued_runs"
+    assert [(r["id"], r["effect"]) for r in asked.json()["runs"]] == [(run["id"], "cancel")]
+    assert column_of(client, parent["id"]) == "now"
+    assert column_of(client, entering["id"]) == "later"
+
+    assert start(**SPEC, runs_answered=[run["id"]]).status_code == 200
+    assert [column_of(client, t["id"]) for t in (parent, child)] == ["done", "done"]
+    assert client.get(f"/api/runs/{run['id']}").json()["cancelled_by"] == "blocker_dropped"
+
+
 def test_deleting_a_parent_keeps_its_children_by_default_under_the_deleted_ones_parent(
     client: TestClient, tmp_path: Path
 ) -> None:
