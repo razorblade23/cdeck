@@ -62,7 +62,6 @@ steps:
           description: Questions or triage notes, ready to add to the Task as a Note
         track:
           type: string
-          enum: [trivial, small, large, human]
           description: The Track the Task needs, when routed
         reason:
           type: string

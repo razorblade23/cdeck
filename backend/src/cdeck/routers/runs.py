@@ -47,6 +47,7 @@ from cdeck.workflows import (
     records,
     task_text,
 )
+from cdeck.workflows.delegating import delegations_at
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.runs import (
@@ -54,7 +55,6 @@ from cdeck.workflows.runs import (
     answer_effects,
     asking_attempt,
     can_steer,
-    delegations_at,
     reached_file_changing_step,
     waiting_gate,
 )
