@@ -58,4 +58,4 @@ steps:
     ask: { when: { outcome: [needs_info] }, questions: summary }
   - id: report
     type: notify
-    message: "{{ task.title }}: implement {{ build.outcome }}. {{ build.summary }}"
+    message: "Implement {{ build.outcome }}. Check the result on the Run page."

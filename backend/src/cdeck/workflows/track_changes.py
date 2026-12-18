@@ -212,7 +212,7 @@ def _set_track(
     task.track_awaits_dispatch = False
     db.add(task)
     if track == "human":
-        runs._notify("notify", run, "The Task moved to the human Track.")
+        runs._notify("notify", run, "The Task moved to the human Track. It needs you.")
         return
     if local and gate is None:
         task.track_awaits_dispatch = True

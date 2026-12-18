@@ -60,17 +60,27 @@ const RUN_EVENT_LABELS = {
  * Shows a Run's Notification, in place of one the Run already has. Unlike a Session's it is shown
  * while you look at cdeck, as a Notify step's message is only to be read here.
  */
-async function showRun({ event, run_id, task_title, project_name, text }) {
+async function showRun({ event, run_id, task_title, project_name, text, title, body }) {
   const tag = `run-${run_id}`
   await closeNotifications(tag)
   const label = RUN_EVENT_LABELS[event]
-  await show(label ? `${label} · ${task_title}` : task_title, {
-    body: [text, project_name].filter(Boolean).join('\n'),
+  // The words come ready from cdeck; a message without them is from one that predates that.
+  const [shownTitle, shownBody] = wordedBy(title, body) ?? [
+    label ? `${label} · ${task_title}` : task_title,
+    [text, project_name].filter(Boolean).join('\n'),
+  ]
+  await show(shownTitle, {
+    body: shownBody,
     tag,
     renotify: true,
     // Near the time limit, tapping it lands on the step's +15 min and +30 min.
     data: { runId: run_id, focus: event === 'time_limit' ? 'time-limit' : undefined },
   })
+}
+
+/** The title and body cdeck worded, if it sent both as text, and otherwise null. */
+function wordedBy(title, body) {
+  return typeof title === 'string' && typeof body === 'string' ? [title, body] : null
 }
 
 function show(title, options) {
@@ -94,13 +104,17 @@ function inTurn(action) {
  * Shows a Session's Notification, in place of any the Task already has, unless a cdeck window is
  * being looked at. Then it is dropped for good.
  */
-async function showSession({ state, task_id, task_title, project_name }) {
+async function showSession({ state, task_id, task_title, project_name, title, body }) {
   if (await isLookingAtCdeck()) return
   const tag = `task-${task_id}`
   // Closed first, so that the new one gets attention in browsers without `renotify`.
   await closeNotifications(tag)
-  await show(`${SESSION_STATE_LABELS[state]} · ${task_title}`, {
-    body: project_name,
+  const [shownTitle, shownBody] = wordedBy(title, body) ?? [
+    `${SESSION_STATE_LABELS[state]} · ${task_title}`,
+    project_name,
+  ]
+  await show(shownTitle, {
+    body: shownBody,
     tag,
     renotify: true,
     data: { taskId: task_id },

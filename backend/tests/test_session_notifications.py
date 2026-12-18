@@ -192,6 +192,8 @@ def test_the_message_holds_the_state_task_and_project_and_nothing_else(app: App)
             "task_id": task_id,
             "task_title": "Fix login redirect",
             "project_name": "Website",
+            "title": f"T-{task_id} · Fix login redirect",
+            "body": "Needs your input.\nWebsite",
         }
     ]
 

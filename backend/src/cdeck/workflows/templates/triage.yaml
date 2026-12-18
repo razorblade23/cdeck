@@ -90,19 +90,19 @@ steps:
           note: "{{ triage.comment }}"
         - id: tell-questions
           type: notify
-          message: "{{ task.title }}: triage has questions"
+          message: "Triage has questions. It needs your Answer."
 
       wontfix:
         - id: tell-wontfix
           type: notify
-          message: "{{ task.title }}: triage says wontfix, your call"
+          message: "Triage says wontfix. It needs your decision."
 
       blocked:
         - id: tell-blocked
           type: notify
-          message: "{{ task.title }}: triage says blocked, your call"
+          message: "Triage says blocked. It needs your decision."
 
     otherwise:
       - id: tell-other
         type: notify
-        message: "{{ task.title }}: triage says {{ triage.outcome }}, your call"
+        message: "Triage says {{ triage.outcome }}. It needs your decision."
