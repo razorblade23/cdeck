@@ -555,7 +555,9 @@ def test_a_waiting_step_takes_no_place_under_the_step_limit(
 FIXED_NOTHING = {
     "lines": [
         stand_in_claude.init(),
-        stand_in_claude.result({"outcome": "fixed", "summary": "Done.", "reason": ""}),
+        stand_in_claude.result(
+            {"outcome": "fixed", "summary": "Done.", "reason": "", "questions": ""}
+        ),
     ]
 }
 FIXING = BUILD_GATE_MERGE.replace("    type: merge\n", "    type: merge\n    fix_checks: {}\n")

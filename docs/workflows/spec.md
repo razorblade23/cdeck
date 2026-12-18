@@ -524,6 +524,8 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   cdeck's prompt lists every failing check with its name, failing step and link, tells the Agent to run the repository's own checks locally, fix and commit, or say it can't, and forbids questions.
   If the Attempt left a new commit, the step pushes it, opens no second Pull request, and waits for the checks of that exact commit with a fresh 60 minutes and its own one-minute "no checks" rule; only that commit is merged, assessed afresh as before.
   If it left none, the step Fails at once with `merge_check_failed`, with no further round: cdeck never re-runs CI by itself.
+  A round that changes files under `.github/` Fails the step with `merge_github_changes`, and one that leaves the Worktree with work not committed with `merge_worktree_dirty`; nothing is pushed.
+  An Agent that says it can't fix the checks, or writes questions though it may not, Fails the step with `merge_check_failed`, whose message carries its reason, questions and summary; no Gate opens.
   A round counts only when it pushes a new commit, and `rounds` bounds the step: checks that still fail after the last round Fail it with `merge_check_failed`.
   No Gate follows a fix: nothing waits for you.
 - **Its result** (`output`): `pull_request` (the URL), `head` (the commit merged), `merge_commit` (null where GitHub could not be read back), `method` and `fixes` (a list, empty where no round of fixing failed checks pushed a commit).

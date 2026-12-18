@@ -28,8 +28,13 @@ pytestmark = [
 ]
 
 FAILED = Checks("failed", (FailedCheck("ci / test", "https://ci.example/1", "Run tests"),))
-FIXED = {"outcome": "fixed", "summary": "Fixed the failing test.", "reason": ""}
-CANNOT = {"outcome": "cannot_fix", "summary": "", "reason": "It needs a secret."}
+FIXED = {"outcome": "fixed", "summary": "Fixed the failing test.", "reason": "", "questions": ""}
+CANNOT = {
+    "outcome": "cannot_fix",
+    "summary": "",
+    "reason": "It needs a secret.",
+    "questions": "",
+}
 
 
 def made_scene(
@@ -205,6 +210,110 @@ def test_an_agent_that_says_it_cannot_fix_fails_the_step_with_its_reason(
     merge = step_of(done, "merge")
     assert merge["failure_reason"] == "merge_check_failed"
     assert "It needs a secret." in merge["failure_message"]
+
+
+def commit_with(
+    git: FakeGit, monkeypatch: pytest.MonkeyPatch, worktree: str, files: dict[str, bytes]
+) -> None:
+    """The Agent's commit holds these files, written and committed, as the fake git has no Agent
+    to do it.
+    """
+    made = git._new_commit
+
+    def new_commit() -> str:
+        commit = made()
+        git._files[commit] = files
+        for path, content in files.items():
+            (Path(worktree) / path).parent.mkdir(parents=True, exist_ok=True)
+            (Path(worktree) / path).write_bytes(content)
+        return commit
+
+    monkeypatch.setattr(git, "_new_commit", new_commit)
+    git.agent_commits = True
+
+
+def test_a_fix_that_changes_the_github_folder_fails_the_step_and_pushes_nothing(
+    clock: Clock,
+    scene: Scene,
+    github: FakeGitHub,
+    git: FakeGit,
+    claude: Path,
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits(scene, github)
+    pushed = len(git.pushed)
+    commit_with(git, monkeypatch, scene.worktree, {".github/workflows/ci.yml": b"on: push"})
+    fail_the_checks(scene, clock, claude)
+
+    done = ended(client, scene.run["id"])
+
+    merge = step_of(done, "merge")
+    assert (done["state"], merge["failure_reason"]) == ("failed", "merge_github_changes")
+    assert ".github/workflows/ci.yml" in merge["failure_message"]
+    assert len(git.pushed) == pushed
+    assert len(merge["attempts"]) == 1
+    assert "merge" not in kinds(github)
+
+
+def test_a_fix_that_leaves_the_worktree_dirty_fails_the_step_and_pushes_nothing(
+    clock: Clock, scene: Scene, github: FakeGitHub, git: FakeGit, claude: Path, client: TestClient
+) -> None:
+    waits(scene, github)
+    pushed = len(git.pushed)
+    (Path(scene.worktree) / "stray.txt").write_text("not committed")
+    git.agent_commits = True
+    fail_the_checks(scene, clock, claude)
+
+    done = ended(client, scene.run["id"])
+
+    merge = step_of(done, "merge")
+    assert (done["state"], merge["failure_reason"]) == ("failed", "merge_worktree_dirty")
+    assert len(git.pushed) == pushed
+    assert len(merge["attempts"]) == 1
+    assert "merge" not in kinds(github)
+
+
+def test_an_agent_that_gives_up_has_its_summary_in_the_failure(
+    clock: Clock, scene: Scene, github: FakeGitHub, claude: Path, client: TestClient
+) -> None:
+    waits(scene, github)
+    said = {
+        "outcome": "cannot_fix",
+        "summary": "The test needs a live server.",
+        "reason": "No.",
+        "questions": "",
+    }
+    fail_the_checks(scene, clock, claude, said)
+
+    merge = step_of(ended(client, scene.run["id"]), "merge")
+
+    assert merge["failure_reason"] == "merge_check_failed"
+    assert "The test needs a live server." in merge["failure_message"]
+
+
+def test_an_agent_that_asks_fails_the_step_with_no_gate_and_no_further_round(
+    clock: Clock, scene: Scene, github: FakeGitHub, git: FakeGit, claude: Path, client: TestClient
+) -> None:
+    waits(scene, github)
+    pushed = len(git.pushed)
+    asked = {
+        "outcome": "asking",
+        "summary": "Two tests fail for different reasons.",
+        "reason": "",
+        "questions": "Which one first?",
+    }
+    fail_the_checks(scene, clock, claude, asked)
+
+    done = ended(client, scene.run["id"])
+
+    merge = step_of(done, "merge")
+    assert (done["state"], merge["failure_reason"]) == ("failed", "merge_check_failed")
+    assert "Two tests fail for different reasons." in merge["failure_message"]
+    assert "Which one first?" in merge["failure_message"]
+    assert len(merge["attempts"]) == 1
+    assert len(git.pushed) == pushed
+    assert "merge" not in kinds(github)
 
 
 def test_a_workflow_without_the_block_fails_at_the_first_failed_check_with_no_attempt(

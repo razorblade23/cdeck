@@ -31,15 +31,15 @@ if TYPE_CHECKING:
 # How many times at most an Agent is asked, where `fix_checks` says no `rounds`.
 DEFAULT_ROUNDS = 2
 
-FIXED, CANNOT_FIX = "fixed", "cannot_fix"
+FIXED, CANNOT_FIX, ASKING = "fixed", "cannot_fix", "asking"
 
 # What the Agent gives back. Every field is required and no other allowed, which Codex insists on.
 OUTPUT = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["outcome", "summary", "reason"],
+    "required": ["outcome", "summary", "reason", "questions"],
     "properties": {
-        "outcome": {"type": "string", "enum": [FIXED, CANNOT_FIX]},
+        "outcome": {"type": "string", "enum": [FIXED, CANNOT_FIX, ASKING]},
         "summary": {
             "type": "string",
             "description": "What was wrong and what you changed to fix it. Empty if you could not.",
@@ -47,6 +47,10 @@ OUTPUT = {
         "reason": {
             "type": "string",
             "description": "Why the failed checks can't be fixed. Empty otherwise.",
+        },
+        "questions": {
+            "type": "string",
+            "description": "Leave empty: nobody can answer questions here.",
         },
     },
 }
@@ -129,6 +133,7 @@ Give back:
 - `summary`: what was wrong and what you changed to fix it. The user reads this. Empty if you \
 could not fix it.
 - `reason`: why the failures can't be fixed. Empty otherwise.
+- `questions`: leave it empty.
 """
 
 
@@ -243,11 +248,21 @@ def take_fix(
         runs._fail_step(run, step, "worktree_failed", str(error))
         return
     commit = refs.get(f"refs/heads/{task.worktree_branch}")
-    if output["outcome"] != FIXED or commit is None or commit == fixing["from"]:
+    if (broken := _broken_rule(runs, task, fixing, commit)) is not None:
+        attempt.state, attempt.reason = "failed", broken[0]
+        runs._fail_step(run, step, *broken)
+        return
+    questions = output["questions"].strip()
+    if output["outcome"] != FIXED or questions or commit is None or commit == fixing["from"]:
         attempt.state, attempt.reason = "failed", "merge_check_failed"
         message = failed_checks_message(checks)
-        if (why := output["reason"].strip()) and output["outcome"] == CANNOT_FIX:
+        if output["outcome"] == ASKING or questions:
+            message += f"\n\nThe Agent asked, though it may not: {questions or output['summary']}"
+        elif output["outcome"] == CANNOT_FIX and (why := output["reason"].strip()):
             message += f"\n\nThe Agent could not fix them: {why}"
+        said = output["summary"].strip()
+        if said and (output["outcome"] != FIXED or questions) and said not in message:
+            message += f"\n\nThe Agent said: {said}"
         runs._fail_step(run, step, "merge_check_failed", message)
         return
     attempt.state = "succeeded"
@@ -261,3 +276,28 @@ def take_fix(
         "fixes": [*_fixes(step), entry],
         "fixing": {**fixing, "commit": commit},
     }
+
+
+def _broken_rule(
+    runs: "Runs", task: Any, fixing: dict[str, Any], commit: str | None
+) -> tuple[str, str] | None:
+    """The code and message of the safety rule the Attempt broke, if it did: it left the Worktree
+    with work that is not committed, or its commit changes files under `.github/`, the codes of a
+    Merge step that finds so when it looks at the branch. Nothing is pushed then.
+    """
+    assert task.worktree_path is not None
+    if (unfinished := runs._git.unfinished_work(task.worktree_path)) is not None:
+        return "merge_worktree_dirty", f"The Worktree of {task.worktree_branch}: {unfinished}"
+    if commit is None or commit == fixing["from"]:
+        return None
+    try:
+        changed = runs._git.changed_files(task.worktree_path, fixing["from"], commit)
+    except GitError as error:
+        return "worktree_failed", str(error)
+    under = [p for p in changed if p == ".github" or p.startswith(".github/")]
+    if under:
+        return (
+            "merge_github_changes",
+            f"The fix changes files under .github/: {', '.join(under[:5])}",
+        )
+    return None
