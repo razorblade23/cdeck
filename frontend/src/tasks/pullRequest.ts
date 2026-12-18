@@ -69,15 +69,17 @@ export function checksLine(assessment: MergeAssessment): string {
 }
 
 /** What the dialog is for, as far as the assessment says. */
-export type MergeMode = 'refused' | 'finish' | 'merge-open' | 'merge-new'
+export type MergeMode = 'refused' | 'finish' | 'merge-open' | 'merge-new' | 'merge-local'
 
 /**
  * `finish`: GitHub merged this head already, so a press only finishes the Task. `merge-open`: the
  * open Pull request is merged as it is. `merge-new`: one is opened ready, from the title and body.
+ * `merge-local`: a Project with no GitHub repo, where git merges the branch (ADR-0050).
  */
 export function mergeMode(assessment: MergeAssessment): MergeMode {
   if (assessment.merged_url) return 'finish'
   if (assessment.refusal || !assessment.head) return 'refused'
+  if (assessment.local) return 'merge-local'
   return assessment.pull_request_url ? 'merge-open' : 'merge-new'
 }
 
@@ -91,7 +93,7 @@ export function mergeRefusal(assessment: MergeAssessment): string | null {
 
 /** Whether a draft may be opened: no Pull request is open or merged, and nothing makes the branch unavailable. */
 export function canOpenDraft(assessment: MergeAssessment, title: string): boolean {
-  if (assessment.pull_request_url || assessment.merged_url) return false
+  if (assessment.local || assessment.pull_request_url || assessment.merged_url) return false
   if (assessment.findings.some((f) => f.code === 'unavailable')) return false
   return canOpenPullRequest(title)
 }
@@ -116,12 +118,14 @@ export function mergeRequest(
   title: string,
   body: string,
   chosen: string | null,
-): { title: string; body: string; method: string; expected_head: string } {
+): { title: string; body: string; method?: string; expected_head: string } {
   const opening = mergeMode(assessment) === 'merge-new'
+  // A merge made with git has no title, description or method.
+  const method = assessment.local ? {} : { method: chosenMethod(assessment, chosen) }
   return {
     title: opening ? title.trim() : '',
     body: opening ? body : '',
-    method: chosenMethod(assessment, chosen),
+    ...method,
     expected_head: assessment.head ?? '',
   }
 }
@@ -139,7 +143,11 @@ export function mergeOutcome(result: MergeResult): {
   done: boolean
   lines: string[]
 } {
-  const merged = 'The Pull request is merged.'
+  const merged = result.url
+    ? 'The Pull request is merged.'
+    : `The branch is merged into ${result.target_branch ?? 'the default branch'}${
+        result.pushed ? ' and pushed to origin' : ''
+      }.`
   if (result.finished) return { done: true, lines: [merged, 'The Task is done.'] }
   return {
     done: false,
@@ -161,9 +169,28 @@ function waitingLine(text: string, seconds: number): string {
   return seconds >= QUIET_SECONDS ? `${text} · ${seconds} s` : text
 }
 
+/** Where a merge made with git goes, in words: the branch, and the remote it is pushed to. */
+export function localMergeLine(assessment: MergeAssessment): string {
+  const target = assessment.target_branch ?? 'the default branch'
+  if (assessment.pushes) {
+    const host = assessment.remote_host ? ` (${assessment.remote_host})` : ''
+    return `Merges the Task's branch into ${target} on origin${host} with a merge commit, and pushes it there. The Task's branch itself is not pushed. This cannot be taken back.`
+  }
+  return `Merges the Task's branch into ${target} in the main checkout with a merge commit. This cannot be taken back.`
+}
+
 /** What the dialog says while a press of Merge is under way, by what the press does. */
-export function mergingLine(mode: MergeMode, draft: boolean, seconds: number): string {
+export function mergingLine(
+  mode: MergeMode,
+  draft: boolean,
+  seconds: number,
+  local: { target: string | null; pushes: boolean } = { target: null, pushes: false },
+): string {
   if (mode === 'finish') return waitingLine('Finishing the Task…', seconds)
+  if (mode === 'merge-local') {
+    const target = local.target ?? 'the default branch'
+    return waitingLine(local.pushes ? `Pushing ${target} to origin…` : `Merging into ${target}…`, seconds)
+  }
   if (mode === 'merge-new') {
     return waitingLine(
       'Pushing the branch, opening the Pull request and merging it on GitHub…',

@@ -368,7 +368,7 @@ export function useMergeAssessment(taskId: number) {
 export type MergeBody = {
   title: string
   body: string
-  method: string
+  method?: string
   expected_head: string
 }
 
