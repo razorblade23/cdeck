@@ -10,6 +10,8 @@ import {
   mergeRefused,
   planChanged,
   planSummary,
+  RESOLVE_HELP,
+  RESOLVE_LABEL,
 } from './runChildren.ts'
 
 const child = (column: 'now' | 'next' | 'later' | 'done') => ({ id: 1, title: 'x', column })
@@ -99,4 +101,12 @@ test('only merge_unavailable is told as a refused Merge', () => {
   assert.equal(mergeRefused({ reason: 'merge_unavailable' }), true)
   assert.equal(mergeRefused({ reason: 'plan_changed' }), false)
   assert.equal(mergeRefused(null), false)
+})
+
+test('the resolve checkbox names both uses and says a Child Run has no Gate', () => {
+  assert.equal(RESOLVE_LABEL, 'Let an Agent resolve conflicts')
+  assert.match(RESOLVE_HELP, /combining the children’s branches/)
+  assert.match(RESOLVE_HELP, /Child Run meets one merging its blockers/)
+  assert.match(RESOLVE_HELP, /Child Run’s Resolution has no Gate/)
+  assert.match(RESOLVE_HELP, /Combine step a Gate follows/)
 })

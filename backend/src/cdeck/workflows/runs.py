@@ -59,6 +59,7 @@ from cdeck.session_host import SessionHost
 from cdeck.workflows import (
     admission,
     approval,
+    blockers_steps,
     cancelling,
     checks,
     combine_steps,
@@ -157,13 +158,16 @@ FAILURE_TEXT = {
     "child_workflow_unusable": "The Workflow the Child Runs are to carry out can't be used.",
     "child_task_unavailable": "A Task the step hands over can't take a Run.",
     "combine_conflict": "The Child Runs' branches do not merge: nothing was changed.",
-    "branch_moved": "The Parent Task's branch moved while the step was at work on it.",
+    "branch_moved": (
+        "The Task's branch moved, other than by a commit of yours on top, while the step waited "
+        "or was at work on it, so cdeck left it alone. Look at it in a Session, then Retry."
+    ),
     "branch_not_restored": (
-        "A merge failed and the Parent Task's branch could not be put back as it was: it may "
+        "A merge failed and the Task's branch could not be put back as it was: it may "
         "hold some of the merges."
     ),
     "worktree_dirty": (
-        "The Parent Task's Worktree has unfinished work: nothing was merged. Commit or discard "
+        "The Task's Worktree has unfinished work: nothing was merged. Commit or discard "
         "it, then Retry."
     ),
     "parallel_sessions_off": "The step changes files, which needs Parallel Sessions: they are off.",
@@ -254,7 +258,7 @@ FAILURE_TEXT = {
 
 
 # The Steps cdeck carries out itself when the Run is looked at, with no transaction open.
-_CARRIED_OUT_STEP_TYPES = ("issue", "task", "delegate", "combine", "merge")
+_CARRIED_OUT_STEP_TYPES = ("issue", "task", "delegate", "combine", "merge", "blockers")
 
 
 def merged_record(task: Task) -> dict[str, Any] | None:
@@ -366,7 +370,7 @@ def reached_file_changing_step(db: Session, run: Run, steps: list[Step]) -> bool
     """
     return any(
         last_attempt(db, cast(int, step.id)) is not None
-        if step.type == "combine"
+        if step.type in ("combine", "blockers")
         else step.type == "agent"
         and step.state != "skipped"
         and _definition(run, step.key).get("changes_files", True)
@@ -437,7 +441,7 @@ def can_accept(step: Step, last: Attempt | None) -> bool:
         return False
     if step.type == "merge":  # a round's commit that was not pushed (ADR-0048)
         return merge_fixes.has_kept(step)
-    return step.type != "combine" or combine_steps.has_kept(last)
+    return step.type not in ("combine", "blockers") or combine_steps.has_kept(last)
 
 
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
@@ -829,24 +833,16 @@ class Runs:
         # one holds): once the Parent has ended, its commits would land on a branch no Join
         # combines, its Join passes without a Cancelled one, and a stacked one would wait for good
         # (ADR-0024).
-        if run.parent_run_id is not None:
-            parent = db.get(Run, run.parent_run_id)
-            if parent is None:
-                raise RuleViolation(
-                    "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
-                )
-            if parent.state not in UNFINISHED_RUN_STATES:
-                raise RuleViolation(
-                    "run_not_retryable",
-                    f"Its Parent Run {parent.id} has ended, so this Child Run is not retried on "
-                    "its own. Retry the Parent Run to carry it on.",
-                )
+        self._check_parent_unfinished(db, run)
         steps = list(
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
         # Step failed, has none that ended with it.
-        step = next((s for s in steps if s.state == run.state), None)
+        step = next(
+            (s for s in steps if s.state == run.state and not blockers_steps.is_retried(s, steps)),
+            None,
+        )
         if step is not None and step.combining is not None and run.state == "cancelled":
             raise RuleViolation(
                 "run_not_retryable",
@@ -925,6 +921,24 @@ class Runs:
         self._do_what_is_due()
         self._changed()
 
+    def _check_parent_unfinished(self, db: Session, run: Run) -> None:
+        """A Child Run is retried, and its Accept taken, only with its Parent Run unfinished (see
+        `retry`). Raises RuleViolation.
+        """
+        if run.parent_run_id is None:
+            return
+        parent = db.get(Run, run.parent_run_id)
+        if parent is None:
+            raise RuleViolation(
+                "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
+            )
+        if parent.state not in UNFINISHED_RUN_STATES:
+            raise RuleViolation(
+                "run_not_retryable",
+                f"Its Parent Run {parent.id} has ended, so this Child Run is not retried on "
+                "its own. Retry the Parent Run to carry it on.",
+            )
+
     def _resume(
         self,
         db: Session,
@@ -946,6 +960,13 @@ class Runs:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
         base = last.limits if last is not None and last.answer is None else {}
         task_text.hold_text(run, text)
+        if step.type == "blockers":
+            # The step stays as it ended, with its Attempts. The merges are made anew in a step
+            # of its own, which there is only if one conflicts (ADR-0049).
+            run.state, run.finished_at, run.cancelled_by = "running", None, None
+            self._flush_run(db)
+            blockers_steps.begin_again(db, run, steps, {**base, **limits})
+            return
         step.state, step.finished_at = "running", None
         step.failure_reason = step.failure_message = step.output = step.ref_changes = None
         step.fallback_note = None  # a Retry starts on the Step's own Backend
@@ -965,7 +986,7 @@ class Runs:
         step.end_commit = self._branch_head(db, run) if step.type == "merge" else None
         run.state, run.finished_at, run.cancelled_by = "running", None, None
         self._flush_run(db)
-        definition = _definition(run, step.key)
+        definition = step_definition(run, step)
         if step.type in ATTEMPT_STEP_TYPES:
             self._launch(
                 db,
@@ -1278,6 +1299,8 @@ class Runs:
                     return delegating.carry_out_delegate_step(self, db, run, pending)
                 if pending.type == "combine":
                     return combine_steps.carry_out_combine_step(self, db, run, pending)
+                if pending.type == "blockers":
+                    return blockers_steps.carry_out(self, db, run, pending)
                 if pending.type == "merge":
                     return self._carry_out_merge_step(db, run, pending)
                 if pending.type == "task":
@@ -1444,7 +1467,8 @@ class Runs:
                 self._blocker_tips(db, run),
             )
         except stacking.StackingFailed as error:
-            self._fail_step(run, step, error.reason, error.message)
+            # Where an Agent may resolve it, a step of its own takes this one's place (ADR-0049).
+            blockers_steps.take_over(self, db, run, task, step, error)
             return False
         if base is not None:
             run.base = base
@@ -1637,7 +1661,7 @@ class Runs:
             step.waiting_limits = None
         step.clear_waiting()
         # The Run's copy of the file passed this when it was read, but links change.
-        grants = run.workflow.get("grants", {})
+        grants = (definition.get("grants_document") or run.workflow).get("grants", {})
         refused = self._read_paths.grants_problem(grants, definition.get("grants", []))
         if refused is not None:
             self._fail_step(run, step, "read_path_refused", refused)
@@ -1909,7 +1933,9 @@ class Runs:
             # files always has (see `_launch`).
             "directory": session_directory(self._git, project, task, None),
             "changes_files": _changes_files(step),
-            "grants": merged_grants(run.workflow, step.get("grants", [])),
+            "grants": merged_grants(
+                step.get("grants_document") or run.workflow, step.get("grants", [])
+            ),
             "task_files": None if step["type"] == "model" else self._task_files(task),
             "output_schema": track_changes.offering_tracks(
                 step.get("output"),
@@ -2030,6 +2056,9 @@ class Runs:
                 )
                 return
             if step.type == "combine":  # what the Agent gave is no result of the step
+                combine_steps.take_resolution(self, run, step, attempt, output, found)
+                return
+            if step.type == "blockers":  # likewise: the next merge follows at the next look
                 combine_steps.take_resolution(self, run, step, attempt, output, found)
                 return
             if step.type == "merge":  # likewise: its commit is pushed at the next look
@@ -2159,7 +2188,9 @@ class Runs:
             or_(col(Attempt.finished_at).is_(None), Attempt.finished_at >= start),
         )
         combined = others.where(
-            Step.type == "combine", Step.finished_at >= start, Step.finished_at <= end
+            col(Step.type).in_(("combine", "blockers")),
+            Step.finished_at >= start,
+            Step.finished_at <= end,
         )
         busy |= set(db.exec(overlapping)) | set(db.exec(combined))
         return busy
@@ -2287,12 +2318,13 @@ class Runs:
         step = self._acceptable_step(db, run)
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
+        self._check_parent_unfinished(db, run)  # as for a Retry
         self._check_task(db, task)
         last = last_attempt(db, step.id)
-        if step.type == "combine":
+        if step.type in ("combine", "blockers"):
             combine_steps.check_accept(self, db, task, last)  # nothing is changed yet
         task_text.hold_text(run, text)
-        if step.type == "combine":
+        if step.type in ("combine", "blockers"):
             combine_steps.begin_accept(step, task, last)
         elif step.type == "merge":
             # The round counts and its commit is pushed, its checks awaited, at the next look.
@@ -2313,8 +2345,8 @@ class Runs:
             db.rollback()
             raise _already_has_a_run() from error
         self._forget_what_is_due()
-        ask = _definition(run, step.key).get("ask")
-        if step.type not in ("combine", "merge"):  # those are carried out at the next look
+        if step.type not in ("combine", "merge", "blockers"):  # carried out at the next look
+            ask = _definition(run, step.key).get("ask")
             if last is not None and (questions := questions_of(ask, step.output)) is not None:
                 step.finished_at = None
                 self._wait_while_asking(run, step, last, questions)
@@ -2329,7 +2361,9 @@ class Runs:
         step = None
         if run.state == "failed":
             step = db.exec(
-                select(Step).where(Step.run_id == run.id, Step.state == "failed")
+                select(Step)
+                .where(Step.run_id == run.id, Step.state == "failed")
+                .order_by(col(Step.position).desc())
             ).first()
         if step is None or not can_accept(step, last_attempt(db, step.id)):
             raise RuleViolation(
@@ -2848,6 +2882,8 @@ def _definition(run: Run, key: str) -> dict[str, Any]:
 
 def _resolves(run: Run, step: Step) -> bool:
     """Whether the Step is a Combine step whose Conflicts an Agent may resolve."""
+    if step.type == "blockers":
+        return True
     return step.type == "combine" and "resolve" in _definition(run, step.key)
 
 
@@ -2856,6 +2892,8 @@ def _attempt_definition(run: Run, step: Step) -> dict[str, Any]:
     or for a Combine step the Agent step its `resolve` stands for (ADR-0038), and for a Merge step
     the one its `fix_checks` stands for (ADR-0048).
     """
+    if step.type == "blockers":  # the Agent that resolves the Conflicts of a Child Run's blockers
+        return blockers_steps.agent_definition(run)
     definition = _definition(run, step.key)
     if step.type == "merge":  # the Attempts of a round of fixing failed checks (ADR-0048)
         return merge_fixes.agent_definition(definition)

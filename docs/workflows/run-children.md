@@ -38,7 +38,7 @@ You choose one Workflow for the whole set. It is offered if a Delegate step may 
 
 ## The Run
 
-Run children begins an ordinary Run on the Parent Task, with the name **Run children** and a definition cdeck supplies in code: delegate, join, combine and notify (with a merge step between combine and notify if you chose Merge, and `resolve: {}` on the combine step if you chose to let an Agent resolve conflicts). Its Run page, outline, Desk entries, Cancel, Retry and Accept are those of any Parent Run, and each Child Run is an ordinary Child Run. The Parent Run's Delegate step takes the Child Tasks and their text from the Run itself.
+Run children begins an ordinary Run on the Parent Task, with the name **Run children** and a definition cdeck supplies in code: delegate, join, combine and notify (with a merge step between combine and notify if you chose Merge, and `resolve: {}` on the combine step and on the Delegate step if you chose to let an Agent resolve conflicts). Its Run page, outline, Desk entries, Cancel, Retry and Accept are those of any Parent Run, and each Child Run is an ordinary Child Run. The Parent Run's Delegate step takes the Child Tasks and their text from the Run itself.
 
 **Your confirmation is the Approval** of the Parent Run and of every Child Run, which records it as the confirmation of Run children. A Child Run holds the text that was shown. A Linked Child Task holds its Issue as it was read for the dialog, its Comments included, and nothing begins if that changed.
 
@@ -58,8 +58,9 @@ This is no refusal: Run children can still begin without the Merge. The choice i
 
 ## Letting an Agent resolve conflicts
 
-**Let an Agent resolve conflicts** in the dialog says that an Agent may resolve the Conflicts the Combine step meets (ADR-0038).
-A Gate then follows, where you keep or refuse what it made.
+**Let an Agent resolve conflicts** in the dialog says that an Agent may resolve the Conflicts the Combine step meets (ADR-0038), and the Conflicts a Child Run meets when it merges its blockers' branches (ADR-0049).
+After the Combine step a Gate follows, where you keep or refuse what it made.
+A Child Run's Resolution has no Gate: its Agent works in a `cdeck:blockers` step and the Child Run goes on.
 The Agent has no network and may be unable to run tests.
 
 The Run page shows the Agent's work on the Combine step, an Attempt for each merge that conflicts.
@@ -67,7 +68,9 @@ Once all is merged the Run waits [At a Gate](using.md#gates-and-answers): `go` k
 With no Conflict there is neither an Agent nor a Gate.
 Unticked, a Conflict fails the Combine step with `combine_conflict`.
 
-- Ticked, the Run's Combine step has [`resolve: {}`](spec.md#letting-an-agent-resolve-conflicts-adr-0038), with the defaults.
+- Ticked, the Run's Combine step and its Delegate step both have [`resolve: {}`](spec.md#letting-an-agent-resolve-conflicts-adr-0038), with the defaults.
+  Each Child Run keeps a copy of the Delegate step's `resolve:` as it was when the Child Run began.
+  Unticked, a Conflict between a Child Run's blockers fails it with `blockers_conflict`.
   No Grants, limits, Agent or model can be chosen here; a Workflow file can set them.
 - The choice is held in the Run, so a Retry keeps it.
   The Project doesn't remember it, and it is no part of the plan's digest.

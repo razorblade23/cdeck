@@ -37,7 +37,7 @@ AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit"
 ATTEMPT_STEP_TYPES = ("agent", "model")
 # The kinds of Step whose Attempts an Agent with tools works on, which can be Steered and has an
 # Activity line.
-AGENT_STEP_TYPES = ("agent", "combine", "merge")
+AGENT_STEP_TYPES = ("agent", "combine", "merge", "blockers")
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
 UNFINISHED_RUN_STATES: tuple[RunState, ...] = (

@@ -70,6 +70,7 @@ import {
   refusedReply,
   combineView,
   mergeLine,
+  stepLabel,
   mergeView,
   resolvedLines,
   checksWaitLine,
@@ -317,7 +318,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
               <li key={row.key} data-state="not-reached">
                 <div className="run-step-head">
                   <strong className="run-step-key">{row.key}</strong>
-                  <small className="run-step-type">{row.type}</small>
+                  <small className="run-step-type">{stepLabel(row)}</small>
                 </div>
                 {row.detail && <small className="run-step-note">{row.detail}</small>}
               </li>
@@ -1057,7 +1058,7 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
     <li data-state={step.state}>
       <div className="run-step-head">
         <strong className="run-step-key">{step.key}</strong>
-        <small className="run-step-type">{step.type}</small>
+        <small className="run-step-type">{stepLabel(step)}</small>
         <span className="run-state run-step-state" data-state={step.state}>
           {step.state}
         </span>

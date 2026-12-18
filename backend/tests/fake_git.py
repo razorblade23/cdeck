@@ -199,7 +199,8 @@ class FakeGit:
         if self.agent_commits:
             top = Path(directory).resolve()
             for path, found in self.worktrees.items():
-                if top == path or path in top.parents:
+                # An Agent that resolves a merge left open does not commit: cdeck does.
+                if (top == path or path in top.parents) and path not in self.merging:
                     self._commit_on_branch(found)
         skipped = {p.rstrip("/") for p in self.ignored_paths(directory) if p.endswith("/")}
         found = {}

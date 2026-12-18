@@ -212,8 +212,8 @@ The Run that has the Delegate step is their **Parent Run**.
   A Failed Child Run whose Task reaches Done, by any path, while its Parent Run is unfinished is given up: it becomes Cancelled (`cancelled_by` `given_up`, and the Run page says why), what builds on it with it, and the Join goes on with the rest.
   One whose Task is deleted is gone, and what builds on it is Cancelled.
   It takes no place under the cap and holds up no other Run.
-  Before its first step that changes files, the branch of a Child Run holds the work of all its blockers, the first included: a Worktree cdeck makes for the Run starts at the first one's commit, and one that was there before gets what it lacks merged in, all or nothing, with the same refusals (`worktree_dirty`, `blockers_conflict`).
-  The Run's `base` is the commit after that, so what the branch held before is not counted as the Run's work.
+  Before its first step that changes files, the branch of a Child Run holds the work of all its blockers, the first included: a Worktree cdeck makes for the Run starts at the first one's commit, and one that was there before gets what it lacks merged in, all or nothing, with the same refusals (`worktree_dirty`, `blockers_conflict`), unless the Delegate step's [`resolve:`](#letting-an-agent-resolve-conflicts-adr-0038) lets an Agent resolve the Conflict, in the `cdeck:blockers` step ("Merging blockers").
+  The Run's `base` is the commit after that (after the last merge), so what the branch held before is not counted as the Run's work.
   Children that don't depend on each other run side by side as far as the limits allow.
 - **Starting from several blockers (ADR-0037).**
   When the Child Run's Worktree is made, at its first step that changes files, the branch starts at the first blocker's commit, as it is on that blocker's branch then, as for a single blocker.
@@ -221,10 +221,18 @@ The Run that has the Delegate step is their **Parent Run**.
   A Child Run without a blocker starts from the default branch.
   With several blockers, before that step's Agent starts, cdeck merges the others in, with git and no Agent, in the order of the list: the commit each Completed with, leaving out any that the branch already holds (a blocker that another holds, or the first).
   A blocker whose work is already in the default branch is merged in too, as the first blocker's branch may be older than that, and its own branch may be gone by then.
-  It is the same all-or-nothing merge as the [Combine step](#combining-adr-0029), done in the Task's Worktree with the write lock held: on a conflict the Child Run Fails with `blockers_conflict`, naming the other blocker's branch, the Child Task's branch and the files that clash, and nothing is left half merged: the Worktree stays, clean, at the first blocker's commit.
+  It is the same all-or-nothing merge as the [Combine step](#combining-adr-0029), done in the Task's Worktree with the write lock held: on a conflict the Child Run Fails with `blockers_conflict`, naming the other blocker's branch, the Child Task's branch and the files that clash, and nothing is left half merged: every merge made is put back, the Worktree going back to the first blocker's commit (for one cdeck made), but only if the branch is as cdeck left it, never past a commit of yours; otherwise it is left alone and the message names the commit it began at (the same rule as [ADR-0038's](#letting-an-agent-resolve-conflicts-adr-0038) put-back).
   If putting it back fails too, the reason is `branch_not_restored`, and if the Worktree has uncommitted or untracked files cdeck merges nothing and the reason is `worktree_dirty`.
   Resolve it by opening a Session on that Task, merging the other blockers' branches, committing, and Retrying: cdeck merges nothing more, and the commit the Worktree stands at then is the Run's `base`.
   A restart between git merging and cdeck recording the base is found the same way.
+  If the Delegate step has `resolve:` (the same block as a Combine step's, ADR-0049), each Child Run keeps a copy of it, fixed when the Run begins, and an Agent resolves such a Conflict instead, with no Gate: cdeck adds the step `cdeck:blockers`, labelled "Merging blockers" on the Run page, to the Run only, just before its first step that changes files, and only when there was a Conflict.
+  One Attempt for each conflicting merge, admitted under the Agent step limit, the ceiling and the Plan limits like a Combine step's Agent; it can't ask, and may give back only `resolved` or `cannot_resolve` with a reason. Its time limit can't be extended, and the step is never a source for the Pull request's summary.
+  On `resolved` cdeck keeps the merge commit, whose message says an Agent resolved the Conflict, and merges the next blocker; the Run's `base` is the commit after the last merge. Nothing is sent and nothing is left under Needs you. The Run page shows each Attempt with the merge it was for and the Agent's reason for each file.
+  It fails all or nothing: on `cannot_resolve`, a give-up or a Worktree left unclean the step and the Child Run Fail with `blockers_conflict`, with the Agent's reason in the message, and every merge, those resolved included, is put back, the Worktree going back to the first blocker's commit (for one cdeck made), but only if the branch is as cdeck or its running Attempt left it, never past a commit of yours; otherwise it is left alone and the message names the commit it began at. A Conflict in `.claude/`, `.codex/`, `.agents/` or `.mcp.json` starts no Agent and fails with `blockers_conflict`: only you can resolve those, in a Session.
+  **Retry** of the Child Run merges the blockers again from the start, and the step it ended at stays as it ended, with its Attempts. It starts an Agent only if a merge still conflicts, and then in a new step, `cdeck:blockers:2` (the number counts up with each try), so that every try keeps its history; the Child Run's `resolve:` is the copy it began with. After a merge you made by hand in a Session and committed, Retry starts no Agent and adds no step, and the commit the Worktree stands at is the Run's `base`.
+  **Accept** is offered on a `cdeck:blockers` step whose Attempt failed only with `refs_changed`, as for a [Combine step](#letting-an-agent-resolve-conflicts-adr-0038): it puts back what the Agent resolved, finishes the merges that are left, and the Run goes on, with no Gate. It is available exactly when Retry is for that Child Run, so it is refused with `run_not_retryable` while its Parent Run is not unfinished.
+  **What you change while the step waits** follows the Combine step's rules: a commit of yours on the branch is merged onto and nothing is put back past it; uncommitted or untracked files fail the step with `worktree_dirty`, and any other move of the branch (a reset, another branch checked out) with `branch_moved`, which leaves the branch to you.
+  A success sends no Notification, and any failure notifies as `blockers_conflict` does.
 - **The base.**
   The Run's `base` is where its own work begins: for one blocker the commit its branch started at; for several, the commit after the others were merged in, so that merging the blockers is never counted as the Child Run's work.
   It is what "nothing committed" measures from, also after a Retry that followed a merge by hand.
@@ -353,6 +361,7 @@ A Gate then always follows, and nothing in the file can leave it out.
   A bare `resolve:` makes the file invalid, so that it never silently counts as on or off.
 - A save that adds a Grant to it [asks for confirmation](using.md#confirming-a-save-that-widens), as for an Agent step.
 - The Workflow's number of Gates does not count the one that may follow, as it may never come.
+- A Delegate step may carry the same block: the keys are shared, but there no Gate follows and the Agent can't ask (see below).
 - Run children has [a checkbox](run-children.md#letting-an-agent-resolve-conflicts) for the same.
 
 A Delegate step may carry the same `resolve:` block, with the same keys, defaults and errors, to let an Agent resolve the Conflicts met when a Child Run merges its blockers, without asking: no Gate follows.
@@ -360,7 +369,8 @@ Its Grants are the ones the file that holds the Delegate step defines, and a sav
 Each Child Run keeps a copy of the block as the Parent Run held it when the Child Run began, with those Grants as they were then.
 The copy stays as it is: a Retry does not read it again, and later edits to either file do not change it.
 A Delegate step with no `resolve:` gives its Child Runs none.
-Nothing yet uses the copy.
+The copy is used by the `cdeck:blockers` step of [Stacking](#delegating-adr-0024), where an Agent resolves a Conflict met when the Child Run merges its blockers.
+The differences from a Combine step's: no Gate follows and the Agent can't ask, so a Conflict it can't resolve fails the Child Run with `blockers_conflict` and every merge is put back.
 
 What happens in a Run:
 

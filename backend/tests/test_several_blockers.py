@@ -50,10 +50,12 @@ def begin(
     blockers: list,
     results: list[dict] | None = None,
     join: bool = False,
+    delegate_extra: str = "",
 ) -> list[dict]:
     """The Child Runs, in list order, of a Parent Run whose Child Tasks have these blockers (an
     index, a list of them or None, for each) and whose Agent calls give these `results`. With
     `join`, the Parent waits At a Join, so it is still unfinished while a child is retried.
+    `delegate_extra` is written into the Delegate step, such as its `resolve:`.
     """
     git.make_repository(tmp_path)
     git.agent_commits = True  # the Agent commits once it has begun, on top of what was merged
@@ -61,7 +63,10 @@ def begin(
     updated(client, project["id"], parallel_sessions=True)
     task = make_task(client, project["id"], "the big one")
     write_workflow(workflows, "child", CHILD)
-    write_workflow(workflows, "flow", DELEGATING.format(extra="") + (JOIN if join else ""))
+    delegating = DELEGATING.format(extra="").replace(
+        "    approved_by: ok\n", "    approved_by: ok\n" + delegate_extra
+    )
+    write_workflow(workflows, "flow", delegating + (JOIN if join else ""))
     planned = stand_in_claude.result({"subtasks": items_for(blockers)})
     sequence = [{"lines": [stand_in_claude.init(), planned]}, *(results or [BUILT] * len(blockers))]
     stand_in_claude.script(claude, sequence=sequence)
