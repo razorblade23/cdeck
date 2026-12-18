@@ -256,6 +256,8 @@ def test_a_sandbox_that_blocks_the_connection_is_named_with_the_rule_to_allow_it
     message = raised.value.message
     assert "sandbox blocks" in message
     assert 'prefix_rule(pattern = ["cdeck", "task"], decision = "allow")' in message
+    assert 'prefix_rule(pattern = ["cdeck", "run"], decision = "allow")' in message
+    assert "Bash(cdeck task *)" in message and "Bash(cdeck run *)" in message
     assert "not answering" not in message
 
 

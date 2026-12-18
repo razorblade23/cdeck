@@ -5,12 +5,17 @@ import re
 import shlex
 from dataclasses import dataclass
 from importlib import resources
+from pathlib import Path
 
 import pytest
 from cdeck_cli_runner import DEFAULT_ENV, CdeckCli
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
+from run_helpers import TRIAGE_LOCAL, dispatched, finished
+from test_agent_step_runs import succeeds
+from test_projects import make_project
 from test_tasks import make_task
+from workflow_helpers import write_workflow
 
 from cdeck.cli import main
 from cdeck.cli.api import Reply
@@ -22,17 +27,20 @@ GUIDE = resources.files("cdeck.cli").joinpath("guide.md").read_text(encoding="ut
 class Example:
     argv: list[str]
     stdin: str
+    group: str = "task"
 
     @property
     def verb(self) -> str:
         return self.argv[0]
 
     def __str__(self) -> str:
-        return " ".join(shlex.quote(a) for a in self.argv)
+        return " ".join([self.group, *(shlex.quote(a) for a in self.argv)])
 
 
 def examples() -> list[Example]:
-    """The `cdeck task ...` commands in the guide's ```sh blocks, a here-document as its stdin."""
+    """The `cdeck task ...` and `cdeck run ...` commands in the guide's ```sh blocks, a heredoc
+    as its stdin.
+    """
     found: list[Example] = []
     for block in re.findall(r"```sh\n(.*?)```", GUIDE, re.DOTALL):
         lines = iter(block.splitlines())
@@ -48,8 +56,8 @@ def examples() -> list[Example]:
                     body.append(text)
                 stdin = "\n".join(body) + "\n"
             words = shlex.split(line)
-            assert words[:2] == ["cdeck", "task"], line
-            found.append(Example(words[2:], stdin))
+            assert words[:2] in (["cdeck", "task"], ["cdeck", "run"]), line
+            found.append(Example(words[2:], stdin, words[1]))
     return found
 
 
@@ -106,6 +114,12 @@ def test_the_guide_covers_what_a_ticket_goes_through() -> None:
     }
 
 
+def test_the_guide_covers_reading_a_run() -> None:
+    assert "## Reading a Run" in GUIDE
+    assert {e.verb for e in EXAMPLES if e.group == "run"} == {"list", "show", "log"}
+    assert any("--output" in e.argv for e in EXAMPLES if e.group == "run")
+
+
 def test_the_guide_says_what_an_agent_needs_to_be_told() -> None:
     assert "An Agent may not" in GUIDE
     assert "agent_forbidden" in GUIDE
@@ -127,7 +141,29 @@ def fresh_tasks(client: TestClient, project: dict, words: list[str]) -> list[str
     return [re.sub(r"T-\d+", swap, word) for word in words]
 
 
-@pytest.mark.parametrize("example", EXAMPLES, ids=str)
+@pytest.mark.parametrize("example", [e for e in EXAMPLES if e.group == "run"], ids=str)
+def test_every_run_command_in_the_guide_runs_against_a_task_with_a_run(
+    example: Example,
+    cdeck_cli: CdeckCli,
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"], "Fix the thing")
+    succeeds(claude)
+    finished(client, dispatched(client, task["id"], "triage")["id"])
+    argv = [re.sub(r"T-\d+", f"T-{task['id']}", word) for word in example.argv]
+
+    result = cdeck_cli.run(*argv, cwd=project["working_dir"])
+
+    assert (result.code, result.err) == (0, "")
+    assert result.out
+
+
+@pytest.mark.parametrize("example", [e for e in EXAMPLES if e.group == "task"], ids=str)
 def test_every_command_in_the_guide_runs(
     example: Example,
     cdeck_cli: CdeckCli,

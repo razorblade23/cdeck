@@ -1,6 +1,6 @@
-"""Runs `cdeck task` commands against the real app, as the one test seam of the command: the same
-code a Session runs, with its HTTP calls handed to the app's own `TestClient` instead of the
-network. The `cdeck_cli` fixture in `conftest.py` provides it.
+"""Runs `cdeck task` and `cdeck run` commands against the real app, as the one test seam of the
+command: the same code a Session runs, with its HTTP calls handed to the app's own `TestClient`
+instead of the network. The `cdeck_cli` fixture in `conftest.py` provides it.
 """
 
 import io
@@ -62,10 +62,24 @@ class CdeckCli:
         stdin: str = "",
         env: Mapping[str, str] | None = None,
     ) -> CliResult:
+        return self.group("task", *argv, cwd=cwd, stdin=stdin, env=env)
+
+    def run(self, *argv: str, **more: Any) -> CliResult:
+        """`cdeck run ...`; the arguments come after `run`."""
+        return self.group("run", *argv, **more)
+
+    def group(
+        self,
+        group: str,
+        *argv: str,
+        cwd: Path | str | None = None,
+        stdin: str = "",
+        env: Mapping[str, str] | None = None,
+    ) -> CliResult:
         out, err = io.StringIO(), io.StringIO()
         try:
             code = main(
-                ["task", *argv],
+                [group, *argv],
                 env=DEFAULT_ENV if env is None else env,
                 cwd=str(cwd or self._default_cwd),
                 stdin=io.StringIO(stdin),

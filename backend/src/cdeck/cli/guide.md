@@ -34,6 +34,17 @@ Work is closed with `cdeck task finish`, never through a pull request. `finish` 
 
 A Claim holds a Task for one Session, so that another Session working the same list doesn't take it. A Task with a live Session of its own can be Claimed by that Session only. Claims keep Sessions apart, not the subagents of one Session: a subagent counts as the Session it works in, so a second claim from it succeeds. Divide work between your subagents yourself.
 
+## Reading a Run
+
+You may read a Task's Runs, never change one (Dispatch, retry, cancel and the rest are the user's). Name a Run `R-17` or `17`; `T-42` means the latest Run of that Task. To find out why a Run failed: `show` names the failed Step and its reason, `--output` prints a Step's output, and `log` prints the tail of an Attempt's log (the last 200 events, `--all` for every one; `--step KEY` and `--attempt N` choose another).
+
+```sh
+cdeck run list T-42
+cdeck run show T-42
+cdeck run show T-42 --output triage
+cdeck run log T-42
+```
+
 ## Conventions
 
 - **Create an issue**: makes a Local Task in Later and prints its number. `--body -` reads the text from standard input; `--label` repeats.
