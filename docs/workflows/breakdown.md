@@ -225,7 +225,7 @@ All of the stages above are built: one `go` at the plan Gate creates the Child T
 Each is its own decision, for later:
 
 - A plan Gate answer that reruns decompose with your note.
-- Letting an Agent resolve a conflict that fails the Combine step.
+- Letting an Agent resolve a conflict that fails the Combine step. ADR-0038 allows this as an opt-in, always followed by a Gate; it is built in T-700's other Child Tasks and doesn't exist yet. Until then the step fails on a conflict.
 - Running children side by side, which needs lifting ADR-0012's cap of one Agent step.
 - Fixing again after the recheck, or fixing one finding per step.
 

@@ -2,6 +2,8 @@
 
 Status: accepted. Amends ADR-0010, ADR-0013, ADR-0020, ADR-0029, ADR-0036 and ADR-0037.
 
+See also [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-gate-always-follows.md) (not yet built): an Agent may resolve a Combine step's Conflicts, with an opt-in and a Gate. That is not a Merge step's conflict with the default branch, which no Agent resolves.
+
 Only a merge into the default branch frees a Run that waits for a blocker (ADR-0040), and cdeck could only open a draft. Each Task therefore needed you three times on GitHub, and then a Sync, before the next one could begin. The last 40 Pull requests here were merged a median of 43 seconds after they were opened, none with a review on GitHub: what held up the work was that you had to be there, not the reviewing.
 
 **You can Merge from cdeck.** The dialog that opened a draft now offers **Merge** too, for any Task with a Worktree branch, whether a Run or a Session worked on it. It opens the Pull request if there is none, marks a draft as ready, and merges it. cdeck then finishes the Task at once, as Sync does for a merge it finds, so a waiting Run needs no Sync. The state of the checks is shown but not waited for: you have the last word, and GitHub may still refuse.
@@ -17,7 +19,7 @@ Where both do, the Approval that let the Run begin covers the merge. A Gate befo
 
 **A Merge step holds back rather than guesses.** It Fails, which lists the Run under Needs you and leaves the branch as it is, when:
 
-- the branch conflicts with the default branch. No Agent resolves it;
+- the branch conflicts with the default branch. No Agent resolves it (ADR-0038 allows one only for a Combine step, with an opt-in and a Gate);
 - the branch changes anything under `.github/`, which can run on GitHub with the repository's secrets;
 - the Worktree has uncommitted work, or the branch moved after the Run's last Step that changes files;
 - a check failed, or the checks took over 60 minutes.
@@ -36,7 +38,7 @@ It merges only the exact commit it looked at. No setting turns these off. You ca
 - **A target branch setting, such as `dev`, with a button to promote it**: cdeck follows the branch `origin` names as its default, so making `dev` the default on GitHub gives the same with nothing to build, and `Closes #N` goes on working. A second idea of where work lands would touch Worktrees, Evidence, conflicts and blockers.
 - **GitHub's own auto-merge**: it would do the waiting, but it has to be allowed in the repository, isn't there for every private one, and merges at once where no check is required.
 - **Merging locally and pushing**: works without GitHub, but leaves no record and goes around branch protection. T-661 looks at it for Projects with no GitHub repo.
-- **Letting an Agent resolve conflicts**: fewer stops, but it would settle a disagreement with nobody looking, as ADR-0029 and ADR-0037 already turned down.
+- **Letting an Agent resolve conflicts**: fewer stops, but it would settle a disagreement with nobody looking, as ADR-0029 and ADR-0037 turned down. ADR-0038 allows it for a Combine step only, with an opt-in and a Gate, which a Merge step has no place for.
 
 ## Consequences
 

@@ -244,16 +244,24 @@ A named block in a Workflow file that widens what the Agent steps naming it may 
 _Avoid_: Permission, scope
 
 **Gate**:
-The kind of Step where a Run asks you, never anyone else, and waits in cdeck until you answer.
+The kind of Step where a Run asks you, never anyone else, and waits in cdeck until you answer. A Combine step that has a Resolution also brings one of its own, which no Workflow lists and none can leave out.
 _Avoid_: Human Gate, approval, pause
 
 **Asking**:
-Said of a Run whose Agent step has questions only you can answer, and awaits your Answer. Not At a Gate, which is about a Gate. You may instead carry on without answering, which lets the step succeed as it stands.
+Said of a Run whose Agent step, or whose Combine step's Agent, has questions only you can answer, and awaits your Answer. Not At a Gate, which is about a Gate. You may instead carry on without answering, which lets an Agent step succeed as it stands but fails a Combine step.
 _Avoid_: Needs input (which is about a Session), waiting
 
 **Answer**:
-Your reply to a Gate or to an Asking Run. At a Gate it is one of the choices its Workflow lists, with a note if you add one; to an Asking Run it is your own text. It is final.
+Your reply to a Gate or to an Asking Run. At a Gate it is one of the choices its Workflow lists, with a note if you add one, or, where a Combine step has a Resolution, `go` or `no`; to an Asking Run it is your own text. It is final.
 _Avoid_: Approval (which lets a Run begin), decision, response
+
+**Conflict**:
+Two branches changing the same thing in ways git can't merge by itself.
+_Avoid_: Clash, collision
+
+**Resolution**:
+What an Agent proposes to settle the Conflicts a Combine step met, which counts only once you answer `go` at its Gate.
+_Avoid_: Fix, merge, Answer (which is yours)
 
 **Run**:
 One carrying out of a Workflow, about exactly one Task for its whole life. A Workflow that comments on an Issue can only have a Run on a Linked Task, and no Run begins on a Task in Done. "Workflow Run" only where "Run" alone is unclear.
@@ -339,7 +347,7 @@ To carry on a Failed or Cancelled Run, by hand, from the Step where it ended. Re
 _Avoid_: Resume (which opens a Session), restart, re-run, rerun
 
 **Attempt**:
-One carrying out of an Agent step or a Model step. A Step has one, and another for each Retry, for each Answer to its questions, and once if an Attempt on a local Backend fails, which then runs on Claude. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on.
+One carrying out of an Agent step, a Model step or a Combine step's Agent. A Step has one, and another for each Retry, for each Answer to its questions, and once if an Attempt on a local Backend fails, which then runs on Claude. A Combine step has none until a merge meets a Conflict, and a new one for each merge that does. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on.
 _Avoid_: Try, execution
 
 **Time limit**:
@@ -363,7 +371,7 @@ A one-line summary, written by a local Backend, of what a running Agent step is 
 _Avoid_: Status (which is a Step's or Run's state), summary, progress
 
 **Accept**:
-To let a Run carry on past an Agent step that failed only because branches or tags changed, taking those changes as they are.
+To let a Run carry on past an Agent step, or a Combine step's Agent, that failed only because branches or tags changed, taking those changes as they are.
 _Avoid_: Approve (Approval lets a Run begin), ignore
 
 **Trigger**:
