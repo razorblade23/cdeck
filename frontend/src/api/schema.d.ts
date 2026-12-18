@@ -1499,7 +1499,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove Blocker */
+        /**
+         * Remove Blocker
+         * @description A removal that would start a Queued Run is refused with `queued_runs` until you answer
+         *     with every such Run in `runs_answered`, and for an Agent with `agent_forbidden`.
+         */
         delete: operations["remove_blocker_api_tasks__task_id__blockers__blocker_id__delete"];
         options?: never;
         head?: never;
@@ -1565,6 +1569,10 @@ export interface paths {
          * Add Label
          * @description Your adding of a Label is what fires a Trigger (ADR-0036): a new one, or one an Agent,
          *     cdeck or the Issue's copy had set, which this makes yours. Nobody else's fires.
+         *
+         *     `wontfix` on a Task in Done Cancels the Runs waiting for it as a blocker (ADR-0039): refused
+         *     with `queued_runs` until you answer with every such Run in `runs_answered`, and for an Agent
+         *     with `agent_forbidden`.
          */
         post: operations["add_label_api_tasks__task_id__labels_post"];
         /** Remove Label */
@@ -2193,6 +2201,11 @@ export interface components {
             /** Wontfix */
             wontfix: boolean;
         };
+        /** BlockerRemove */
+        BlockerRemove: {
+            /** Runs Answered */
+            runs_answered?: number[] | null;
+        };
         /** BoardRead */
         BoardRead: {
             /** Now */
@@ -2641,6 +2654,8 @@ export interface components {
         LabelAdd: {
             /** Name */
             name: string;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
         };
         /**
          * LabelRead
@@ -7322,14 +7337,20 @@ export interface operations {
     remove_blocker_api_tasks__task_id__blockers__blocker_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
                 blocker_id: number;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BlockerRemove"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

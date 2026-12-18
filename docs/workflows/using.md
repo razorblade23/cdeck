@@ -117,6 +117,14 @@ When a blocker becomes dropped while a Run waits, the work the Run was to build 
 The [Desk](../desk.md) lists it as needing you, naming the blocker, a [Notification](../notifications.md) is sent, and you may Dispatch again.
 A blocker already dropped when the Run was begun, or when you added it, is ignored, a `wontfix` on a blocker not yet in Done Cancels nothing, and neither a Run that has begun its first Step nor a Child Run is ever Cancelled this way.
 
+**Asked first.**
+Removing a blocker that is the last to hold a waiting Run, or giving a Task in Done the `wontfix` Label while Runs wait for it, is refused until you answer.
+The API answers 409 with the reason `queued_runs` and `runs`, each Run with the Task it is Queued on and whether it would start or be Cancelled (`effect`), and the message names them, as "Run 114 on T-690".
+The request goes ahead once `runs_answered` holds every one of them; a Run that came along since is asked about again, and one no longer affected needs no answer.
+A Run still held by another blocker, open or unmerged, is not named, and a Run that `wontfix` Cancels is named as Cancelled whatever else holds it.
+An Agent is refused outright, with `agent_forbidden` and the same `runs`, whatever it answers: you do it on the board.
+Taking `wontfix` off never asks, and what affects no waiting Run is done at once, for you and an Agent alike.
+
 **Other ways to begin.**
 A Label (Trigger) you add to a Blocked Task makes such a Run too, with no note on the Card, holding the text the Label approved (a Linked Task's Issue is read when the Run is made, not again when it starts).
 Taking the Label off doesn't Cancel it.
