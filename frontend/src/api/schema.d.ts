@@ -454,7 +454,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finish Task */
+        /**
+         * Finish Task
+         * @description Your finish that starts or Cancels a Queued Run is refused with `queued_runs` until you
+         *     answer with every such Run in `runs_answered`. An Agent's that Cancels one, finishing as
+         *     `wontfix` or a Task that carries it, is refused with `agent_forbidden`; its plain finish never
+         *     asks, as it frees only the Runs a Task with no branch, or with merged work, held.
+         */
         post: operations["finish_task_api_tasks__task_id__finish_post"];
         delete?: never;
         options?: never;
@@ -2944,6 +2950,8 @@ export interface components {
             swap_destination?: ("now" | "next" | "later" | "done") | null;
             /** Finish Children */
             finish_children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
             /**
              * Stop Session Task Ids
              * @default []
@@ -3851,6 +3859,8 @@ export interface components {
             finish_children?: "wontfix" | null;
             /** Blocked By */
             blocked_by?: number[] | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
         };
         /** TaskFinish */
         TaskFinish: {
@@ -3861,6 +3871,8 @@ export interface components {
             wontfix: boolean;
             /** Children */
             children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
         };
         /** TaskLink */
         TaskLink: {
@@ -3887,6 +3899,8 @@ export interface components {
             stop_session: boolean;
             /** Finish Children */
             finish_children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
         };
         /**
          * TaskOpenSession
@@ -3899,6 +3913,8 @@ export interface components {
             swap_destination?: ("now" | "next" | "later" | "done") | null;
             /** Finish Children */
             finish_children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
             /**
              * Stop Session Task Ids
              * @default []
@@ -4049,6 +4065,8 @@ export interface components {
             swap_destination?: ("now" | "next" | "later" | "done") | null;
             /** Finish Children */
             finish_children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
             /**
              * Stop Session Task Ids
              * @default []
