@@ -11,7 +11,7 @@ import subprocess
 import time
 from collections.abc import Callable, Collection, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -76,12 +76,15 @@ MERGE_METHODS = ("merge", "squash", "rebase")  # in the order a dialog offers th
 @dataclass(frozen=True)
 class FailedCheck:
     """One check that failed: its name, the page GitHub shows it on, and (for a GitHub Actions job)
-    the step that failed. The page and the step are None where GitHub gives none.
+    the step that failed. The page and the step are None where GitHub gives none. `job` is the id of
+    the GitHub Actions job, None for a check from elsewhere; it says where to read a log, not what
+    the check is, so two checks that differ in it only are equal.
     """
 
     name: str
     url: str | None = None
     step: str | None = None
+    job: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -202,6 +205,13 @@ class GitHub(Protocol):
     def checks(self, repo: str, commit: str) -> Checks:
         """The state of the checks, and of the commit statuses, of the commit in the repo, as of
         now. Raises GitHubError unless GitHub answered, and for a commit it does not have.
+        """
+        ...
+
+    def job_log(self, repo: str, job: str) -> str:
+        """The log of the step that failed in the GitHub Actions job (`FailedCheck.job`) of the
+        repo, as text; the whole log where no step is told apart. Raises GitHubError unless GitHub
+        answered.
         """
         ...
 
@@ -531,9 +541,11 @@ class GhCli:
                     running += 1
                 elif run["conclusion"] not in PASSING_CONCLUSIONS:
                     url = run.get("html_url") or run.get("details_url")
+                    job = None
                     if (run.get("app") or {}).get("slug") == "github-actions":
-                        actions_jobs[len(failed)] = str(run["id"])
-                    failed.append(FailedCheck(str(run["name"]), str(url) if url else None))
+                        job = str(run["id"])
+                        actions_jobs[len(failed)] = job
+                    failed.append(FailedCheck(str(run["name"]), str(url) if url else None, job=job))
             for status in statuses["statuses"]:
                 total += 1
                 if status["state"] == "pending":
@@ -561,6 +573,10 @@ class GhCli:
         if running:
             return Checks("running")
         return Checks("passed" if total else "none")
+
+    def job_log(self, repo: str, job: str) -> str:
+        text = self._gh_api("GET", f"repos/{repo}/actions/jobs/{job}/logs")
+        return _failing_step_log(text)
 
     def _failed_step(self, repo: str, job: str) -> str | None:
         """The name of the step of a GitHub Actions job that failed, or None when it can't be read:
@@ -740,6 +756,19 @@ def _pages(read_page: Callable[[str | None], dict[str, Any]], of: str) -> Iterat
         if not cursor or cursor in seen_cursors:
             raise GitHubError(f"GitHub did not say where the next page of {of} starts.")
         seen_cursors.add(cursor)
+
+
+def _failing_step_log(text: str) -> str:
+    """The part of a GitHub Actions job log that is the step that failed: from the last group
+    opened before the first error to the next group. A log with no error is returned whole.
+    """
+    lines = text.splitlines()
+    error = next((i for i, line in enumerate(lines) if "##[error]" in line), None)
+    if error is None:
+        return text
+    start = next((i for i in range(error, -1, -1) if "##[group]" in lines[i]), 0)
+    end = next((i for i in range(error + 1, len(lines)) if "##[group]" in lines[i]), len(lines))
+    return "\n".join(lines[start:end])
 
 
 def _failure_message(errors: Any, stderr: str) -> str:

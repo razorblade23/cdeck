@@ -164,7 +164,15 @@ class Fix:
             "method": self.wait.method,
             "fixes": list(self.wait.fixes),
             "fixing": {
-                "checks": [{"name": c.name, "step": c.step, "url": c.url} for c in self.checks],
+                "checks": [
+                    {
+                        "name": c.name,
+                        "step": c.step,
+                        "url": c.url,
+                        **({"job": c.job} if c.job else {}),
+                    }
+                    for c in self.checks
+                ],
                 "from": self.wait.head,
                 "waits": True,  # for its Attempt to start
                 "commit": None,  # what the Attempt left, once it has

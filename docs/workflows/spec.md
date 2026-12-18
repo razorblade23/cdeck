@@ -521,13 +521,13 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   Only `merge_check_failed` begins one: a timeout, a conflict with the default branch and changes under `.github/` Fail the step as without the block.
   A round is an Attempt of the Merge step, in the Task's own Worktree on the Task's branch, with the `agent`, `model`, `grants` and `limits` of the block, as for a Combine step's `resolve:`.
   It waits for a place under the parallel cap and the Plan limits like any Agent Attempt; the wait for checks takes none.
-  cdeck's prompt lists every failing check with its name, failing step and link, tells the Agent to run the repository's own checks locally, fix and commit, or say it can't, and forbids questions.
+  cdeck's prompt lists every failing check with its name, failing step and link, and, for each failing GitHub Actions job, the last 200 lines of its failing step's log (the Agent has no GitHub credentials, so cdeck reads it; about 20 KB in all, filled in the order the checks are reported, and a check past the cap is still listed, without an excerpt; a check from elsewhere gets name and link only, and a log that can't be read is left out, never ending the Run), tells the Agent to run the repository's own checks locally, fix and commit, or say it can't, and forbids questions.
   If the Attempt left a new commit, the step pushes it, opens no second Pull request, and waits for the checks of that exact commit with a fresh 60 minutes and its own one-minute "no checks" rule; only that commit is merged, assessed afresh as before.
   If it left none, the step Fails at once with `merge_check_failed`, with no further round: cdeck never re-runs CI by itself.
   A round counts only when it pushes a new commit, and `rounds` bounds the step: checks that still fail after the last round Fail it with `merge_check_failed`.
   No Gate follows a fix: nothing waits for you.
 - **Its result** (`output`): `pull_request` (the URL), `head` (the commit merged), `merge_commit` (null where GitHub could not be read back), `method` and `fixes` (a list, empty where no round of fixing failed checks pushed a commit).
-  Each round adds an entry: `checks` (each with `name`, failing `step` and `url`), the `commit` it pushed and the Agent's `summary`; log excerpts come in a later change.
+  Each round adds an entry: `checks` (each with `name`, failing `step` and `url`), the `commit` it pushed and the Agent's `summary`; log excerpts are in the prompt only, never stored.
   The Run page links the Pull request and names the merge commit.
   No later Step reads them yet.
 - **Retry first asks whether the branch was already merged**, and succeeds without merging again if so: after you merged by hand on GitHub, and after a merge GitHub made but whose answer was lost (or cdeck went down before it recorded it).
