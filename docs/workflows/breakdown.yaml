@@ -306,6 +306,8 @@ steps:
                             Commit your work to the branch you are on when it is done: work left
                             uncommitted keeps the branch from being merged. Do not push.
                             Run one `cd` per command and do not override UV_CACHE_DIR.
+                            Before you return, run the lint and format checks that the repository itself defines, in its CI
+                            under `.github/workflows` or in its documentation, fix what they find, and commit the fixes.
                             Never run the repository's full test suite: it is run once after you, not by
                             you. Run only the test files you changed and those that cover the code you
                             changed, one command at a time.

@@ -72,7 +72,11 @@ examples choose where it matters:
 A model chosen at Dispatch overrides all of these.
 The steps that implement commit as soon as the tests their change affects pass, before any review,
 and again after each round of fixes, so that a step stopped at its time limit leaves its work on the
-branch.
+branch. Each of them that changes files (`implement` and `fix` in `trivial.yaml` and `small.yaml`, `fix` in
+`breakdown.yaml`, `build` in `implement.yaml`) also runs, before it returns, the lint and format checks that
+the repository itself defines (in its CI or its documentation), fixes what they find and commits, so that CI
+does not refuse the Merge for them. The prompts name no tool, so the Workflows suit any Project. The report-only
+`suite` steps do not.
 
 ## triage.yaml
 
