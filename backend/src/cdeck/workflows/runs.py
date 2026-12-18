@@ -821,8 +821,11 @@ class Runs:
                 raise RuleViolation(
                     "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
                 )
-        # Not yet retried when Cancelled: a Parent Run that has begun Child Runs (they were
-        # cancelled with it, so its Join would drop them all), and a Child Run.
+        # Not yet retried when Cancelled: a Parent Run that has begun Child Runs and ended before
+        # its Join is done (they were cancelled with it, so its Join would drop them all), and a
+        # Child Run (its Parent's Join passes without it, and a stacked one would wait for good).
+        # One that ended after its Join is retried from its Step: its children's work is combined
+        # or counted, and nothing is done to them.
         if step is None or (
             run.state == "cancelled"
             and (
@@ -834,6 +837,10 @@ class Runs:
                     plan is None
                     and db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first()
                     is not None
+                    and not any(
+                        s.type == "join" and s.position < step.position and s.state == "succeeded"
+                        for s in steps
+                    )
                 )
                 or (plan is None and step.type == "join")
             )
