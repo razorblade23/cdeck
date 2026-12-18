@@ -104,19 +104,44 @@ What differs from `triage.yaml` in use:
 ## trivial.yaml
 
 [`trivial.yaml`](trivial.yaml): the `/implement` Agent step runs at once in the Task's Worktree, with
-no Gate. When it is `done`, a `suite` Agent step runs the repository's full test suite once, as the
-step that implements runs only the tests its change affects. It repairs nothing. Where the suite
-`passed`, a [Merge step](spec.md#merging-adr-0042) follows, and then a Notify step: the step merges
-the Task's Pull request if the Project's **Let Runs merge without you** is on, and is Skipped
-(the Task waits To review as before) if it is off, so a copy of the file merges nothing until you
-turn it on. Where the suite `failed` or was `not_run`, or the work was `blocked`, escalated or has
-questions, there is no Merge step on the path, and a Notify step reports how it ended. The Notify
-step after the Merge step is the same whether it merged or was Skipped, so it says the Pull request
-was merged if the Project lets Runs merge, and otherwise that it waits for you; it reads no output of
-the Merge step. The Agent commits what it changed to the Task's
-branch whatever the outcome, and never pushes, so you can open a Pull request. It may return
-`needs_info`, and the Run is then Asking, or `escalate` with a `track` (`small`, `large` or
-`human`) and a `reason`. To trust `trivial` less, pick a Workflow with a Gate.
+no Gate. The Agent commits what it changed to the Task's branch whatever the outcome, and never
+pushes, so you can open a Pull request. It may return `needs_info`, and the Run is then Asking, or
+`escalate` with a `track` (`small`, `large` or `human`) and a `reason`. When it is `done`, a fresh
+Agent reviews the work, as an interactive Session's orchestrator would
+([ADR-0045](../adr/0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md)):
+
+1. **`review`** is a read-only Agent step (model Opus, the `python` Grant, 30 minutes and 5 USD) that
+   runs the skill `mattpocock-skills:code-review`: Standards on Sonnet and Spec on Opus, from the
+   merge-base of the branch with the default branch, and the Task's text as the spec. It then reads
+   the code behind every finding and marks it `fix` (a real defect against the spec or a documented
+   standard, or a cheap smell in the changed code), `reject` (a false positive, something tooling
+   enforces, or outside this Task) or `defer` (a real problem outside this change), with a reason.
+   It changes nothing. Its output has `verdict` (`clean`, `fix` or `needs_info`), `brief` (the agent
+   brief for one fixer, covering only what is marked `fix`), `judgement` (every finding with its
+   axis, mark and reason), `standards` and `spec` (the two reports, kept apart) and `questions`
+   (each with a recommended answer). `needs_info` makes the Run Asking; carrying on without an answer
+   follows the recommendations. A finding never changes the Task's Track.
+2. Where the verdict is `fix`, a **`fix`** Agent step (the Default model, 60 minutes and 10 USD)
+   works from the review's `brief` alone, commits without pushing, runs only the tests its change
+   affects, and returns `fixed`, `partial` or `needs_info`. There is no Gate before it. A
+   **`recheck`**, the same orchestrator as `review`, then confirms each item of the brief and judges
+   what is new. It runs once: a recheck that still says `fix` fixes nothing more.
+3. A **`suite`** Agent step runs the repository's full test suite once, as the steps that implement
+   and fix run only the tests their change affects. It repairs nothing. It runs after the review when
+   it was `clean`, and after the recheck when there was a fix.
+4. A [Merge step](spec.md#merging-adr-0042) follows only where the last review was `clean` and the
+   suite `passed`, and a Notify step after it. The step merges the Task's Pull request if the
+   Project's **Let Runs merge without you** is on, and is Skipped (the Task waits To review as
+   before) if it is off, so a copy of the file merges nothing until you turn it on. Otherwise, a
+   Notify step says what was fixed and what is left, and nothing is merged. Every Notify step lists
+   the findings with the rejected and deferred ones and their reasons.
+
+Where the work was `blocked`, escalated or has questions, none of this runs and a Notify step reports
+how it ended. The Notify step after the Merge step is the same whether it merged or was Skipped, so
+it says the Pull request was merged if the Project lets Runs merge, and otherwise that it waits for
+you; it reads no output of the Merge step. A model chosen at Dispatch overrides the models of the
+review, fix and recheck steps as of every Agent step. To trust `trivial` less, pick a Workflow with a
+Gate.
 
 ## small.yaml
 

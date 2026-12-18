@@ -1,0 +1,20 @@
+# Workflow reviews are an orchestrator that runs the two-axis review and briefs one fixer
+
+Status: accepted. Amends ADR-0044.
+
+In an interactive Session the orchestrator runs the code review (Standards and Spec, two reviewers), judges every finding itself, and sends the ones worth fixing as one agent brief to a single fixer. A Workflow's review step only reported gaps (ADR-0044), so every finding reached the fixer unjudged, and the Standards axis was never run. The `trivial` Workflow now has the same shape, and its `small` and Breakdown counterparts reuse the prompt and the output.
+
+**One review step that is the orchestrator.** `review` is a read-only Agent step that uses the skill `mattpocock-skills:code-review` as it is. Its prompt answers what the skill would ask a person (the merge-base as the fixed point, the Task's text as the spec with no look in an issue tracker, Standards on Sonnet and Spec on Opus, and that only `needs_info` reaches anyone). After the skill reports, the same Agent reads the code behind every finding and marks it `fix`, `reject` or `defer` with a reason. Its output holds the `verdict`, the `brief` for one fixer, the `judgement`, the two reports apart and the `questions`. It never sets the Track: a finding does not make a Task bigger.
+
+**One fixer, from the brief alone.** Where the verdict is `fix`, a `fix` step that changes files gets only `brief`, commits without pushing and runs the tests its change affects. One `recheck`, the same orchestrator also given the brief and the fixer's summary, follows; the full test suite runs once after it (after the review where it was clean). The Merge step is on a path only where the last review was `clean` and the suite passed. Every path ends in a Notify step that lists the rejected and deferred findings with their reasons.
+
+**Asking.** `needs_info` makes the Run Asking with the questions, each with a recommended answer; carrying on without an answer follows the recommendations, so the step still ends `clean` or `fix`.
+
+No engine change was needed: the existing Steps, `ask:` and the Merge step's rule about newer Steps that change files cover it.
+
+## Considered Options
+
+- **Separate reviewer steps, each on its own model**: Workflows have no Steps in parallel within a Run, and the skill already runs the two reviewers on their models.
+- **A separate judging step**: a second Agent would re-read the code the first had open; the reviewer that has the findings in context judges them.
+- **A Gate before the fix**: the Track is one you trust an Agent with, and a Gate would stop every Run that found a smell.
+- **A tailored copy of the skill**: it would drift from the skill the interactive Sessions use, which is the behaviour this copies.
