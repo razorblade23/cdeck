@@ -43,12 +43,22 @@ def without_context(prompt: str) -> str:
     return re.sub(r"Open Issues of this Project.*?(?=\{\{ task \}\})", "", prompt, flags=re.S)
 
 
+def without_tracks(prompt: str) -> str:
+    """The prompt without its account of the Tracks, up to the line `Outcome:`."""
+    return re.sub(
+        r"\n\n(?:Pick the SMALLEST|The Tracks you may).*?(?=\nOutcome:)", "", prompt, flags=re.S
+    ).strip()
+
+
 def test_it_has_one_model_step_on_the_local_backend_with_the_researched_prompt() -> None:
     first = steps(LOCAL)[0]
 
     assert first["type"] == "model"
     assert first["backend"] == "local"
-    assert without_context(first["prompt"]).strip() == researched_prompt().strip()
+    # The researched prompt listed the four Tracks by hand; the file offers `{{ tracks }}` instead
+    # (T-631), so only the part between the opening and the outcomes is left out of the comparison.
+    assert "{{ tracks }}" in first["prompt"]
+    assert without_tracks(without_context(first["prompt"])) == without_tracks(researched_prompt())
 
 
 def test_its_prompt_names_only_the_open_issues_and_the_commits_as_context() -> None:
