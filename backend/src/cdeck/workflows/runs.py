@@ -62,6 +62,7 @@ from cdeck.workflows import (
     blockers_steps,
     cancelling,
     checks,
+    combine_branch,
     combine_steps,
     delegating,
     extending,
@@ -723,12 +724,12 @@ class Runs:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         if run.state not in UNFINISHED_RUN_STATES:
             raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
-        combining = combine_steps.step_to_put_back(self, db, run_id)
+        combining = combine_branch.step_to_put_back(self, db, run_id)
         for step in db.exec(select(Step).where(Step.run_id == run_id, Step.state == "waiting")):
             combine_steps.keep_where_branch_is(self, db, run, step)  # before a put back moves it
         cancelling.cancel_run(db, run, cancelling.USER)
         if combining is not None:  # At its Gate, or between two merges
-            combine_steps.put_back_cancelled(self, combining)
+            combine_branch.put_back_cancelled(self, combining)
         db.commit()
         self._changed()
 
@@ -1260,7 +1261,7 @@ class Runs:
             task_ids = cancelling.forget_stopped(db)
             # Once the Agent has gone, the branch is put back, before a Session or the removal
             # of the Worktree of a Done Task may follow (ADR-0038).
-            task_ids += combine_steps.put_back_awaiting(self, db)
+            task_ids += combine_branch.put_back_awaiting(self, db)
             db.commit()
             # Once the lock is released, so that a large removal does not hold the database.
             for directory in directories:
@@ -2256,7 +2257,7 @@ class Runs:
                 return owner_id in busy
 
             # Where cdeck moved the branch itself in a Combine step, that is no one's rewrite.
-            own = combine_steps.tolerates_own_moves(
+            own = combine_branch.tolerates_own_moves(
                 self._git,
                 directory,
                 db,
@@ -2727,7 +2728,7 @@ class Runs:
         texts = FAILURE_TEXT
         if step.combining is not None:  # the branch goes back, whatever the step failed for
             texts = {**FAILURE_TEXT, **resolving.FAILURE_TEXT}
-            reason, message = combine_steps.put_back_on_failure(self, step, reason, message, texts)
+            reason, message = combine_branch.put_back_on_failure(self, step, reason, message, texts)
         step.state = "failed"
         step.failure_reason = reason
         step.failure_message = " ".join(part for part in (texts.get(reason), message) if part)

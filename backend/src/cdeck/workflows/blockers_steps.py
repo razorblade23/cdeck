@@ -18,6 +18,7 @@ from cdeck.board.task_lookup import get_task
 from cdeck.workflows import (
     admission,
     checks,
+    combine_branch,
     combine_steps,
     resolving,
     run_blockers,
@@ -148,7 +149,7 @@ def _carry_out(runs: "Runs", db: Session, run: Run, step: Step, project: Any) ->
         if step.combining is not None and step.combining["waits"]:
             waiting = admission.waits_for(runs, db, run, task, agent)
             if waiting is not None:
-                return combine_steps.queue(db, run, step, waiting)
+                return combine_branch.queue(db, run, step, waiting)
         if not combine_steps.begin_merging(
             runs, db, run, step, task, {}, project, plan=lambda: _plan(runs, db, run, task)
         ):
@@ -156,7 +157,7 @@ def _carry_out(runs: "Runs", db: Session, run: Run, step: Step, project: Any) ->
         if not combine_steps.merge_children(runs, db, run, step, task, agent, project, _BLOCKERS):
             return True
         _finish(runs, db, run, step, task)
-    except combine_steps.BadCombine as error:
+    except combine_branch.BadCombine as error:
         step.clear_waiting()
         runs._fail_step(run, step, error.reason, str(error))
     except stacking.StackingFailed as error:
