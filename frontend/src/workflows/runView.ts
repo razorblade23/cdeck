@@ -852,7 +852,7 @@ export function failureDock(run: {
   cancelled_by: string | null
   dropped_blocker_id?: number | null
   dropped_blocker_title?: string | null
-  parent: { state: string } | null
+  parent: { run_id: number; state: string } | null
   children: unknown[]
   superseded: boolean
   steps: DockStep[]

@@ -388,7 +388,7 @@ const failedRun = (
   state: 'failed',
   cancelled_by: null as string | null,
   // As a Run is read: the Run it is a Child of, and its Child Runs.
-  parent: null as { run_id: number } | null,
+  parent: null as { run_id: number; state: string } | null,
   children: [] as { run_id: number }[],
   superseded: false,
   steps: [
@@ -461,17 +461,17 @@ test('a Run cancelled at a Gate has no limits to raise, and no Cancelled Run is 
 })
 
 test('a Cancelled Parent Run and a Cancelled Child Run have no dock; a Failed one has', () => {
-  const link = { run_id: 7 }
+  const link = { run_id: 7, state: 'running' }
   assert.equal(failureDock({ ...cancelledRun(), children: [link] }), null) // at a Step before its Join
   // A Parent Cancelled at a Step after its Join is retried from it; one At a Join is not.
   const after = cancelledRun()
   after.steps = [
-    { key: 'wait', type: 'join', state: 'succeeded', attempts: [] },
+    { key: 'wait', type: 'join', state: 'succeeded', failure_message: null, attempts: [] },
     ...after.steps,
   ]
   assert.equal(failureDock({ ...after, children: [link] })?.outcome, 'Cancelled')
   const atJoin = cancelledRun()
-  atJoin.steps = [{ key: 'wait', type: 'join', state: 'cancelled', attempts: [] }]
+  atJoin.steps = [{ key: 'wait', type: 'join', state: 'cancelled', failure_message: null, attempts: [] }]
   assert.equal(failureDock({ ...atJoin, children: [link] }), null)
   for (const by of ['user', 'blocker_cancelled']) {
     assert.equal(failureDock({ ...cancelledRun(by), parent: link }), null)
