@@ -207,7 +207,7 @@ The Run that has the Delegate step is their **Parent Run**.
   If any of them is Cancelled, by you, by cdeck or by its Task being deleted, the waiting child is Cancelled too, with `cancelled_by` `blocker_cancelled`, and so is any child stacked on that one, down the graph; the Join then counts them as Cancelled.
   Cancelling a Parent Run cancels its unfinished Child Runs with `cancelled_by` `parent_cancelled` (the Parent keeps its own reason, such as `user`); like `blocker_cancelled` it queues no Notification and is not in Needs you.
   A child both a direct child and stacked on a sibling Cancelled in the same cascade may read either.
-  A Cancelled Child Run is never retried on its own (`run_not_retryable`).
+  A Cancelled Child Run is never retried on its own (`run_not_retryable`), and nor is a Failed one while its Parent Run is not unfinished: it is allowed again once the Parent is back At its Join.
   A Failed Child Run whose Task reaches Done, by any path, while its Parent Run is unfinished is given up: it becomes Cancelled (`cancelled_by` `given_up`, and the Run page says why), what builds on it with it, and the Join goes on with the rest.
   One whose Task is deleted is gone, and what builds on it is Cancelled.
   It takes no place under the cap and holds up no other Run.
@@ -273,6 +273,17 @@ A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so th
   `task_done` (its Task is in Done), `task_deleted`, `later_run` (its Task has a later Run), `track_change_gate` (it is at the Track-change Gate), `merge_made` (it is at a Merge step whose merge was made) and `issue_moved` (`task_changed`: its Task is no longer linked to its Issue).
   Then, down the stacks, a candidate comes back only if every blocker of it that is Cancelled comes back in the same Retry; otherwise it stays Cancelled with `builds_on_cancelled`, naming that child (`blocker_task_id`), or `builds_on_deleted` where the child it built on is gone with its Task.
   Each excluded child has its Task id, title, reason `code` and the `message` the form shows; each returning child has its Task id, title and current text, which the Parent's one Retry approves.
+- **Retry of a Parent Run cancelled At a Join (ADR-0047).**
+  `POST /api/runs/{id}/retry` takes an optional `children`: the approved text of each returning child, in the shape of `approved`, by the id of its Task.
+  A Parent Run At a Join with no `parent_cancelled` child is refused with `run_not_retryable`, as is one with Child Runs that is Cancelled at any other Step; a Cancelled Child Run on its own stays refused.
+  The Parent's own refusals still apply: the Track-change Gate, a later Run of its Task and a moved Issue.
+  A Linked child's Issue is read before the lock, as for the Parent's. Under the lock the set that returns is worked out again, and the Retry is refused with `issue_changed` if the keys of `children` are not exactly that set, or if the current text of any returning child is not what was approved; nothing is restored then.
+  Everything is then applied in one transaction, which a look at the Join never sees part of: the Parent goes back to running At its Join Step, which waits again (`limits` apply only to the Parent's Step, which has none a Join could use), and each returning child holds its approved text and carries on from the Step where it ended, as a Retry of that Run on its own would: a new Attempt with its last Attempt's limits (the file's after an Answer), a Gate that waits again, and a Merge step that takes the branch head.
+  A child that ended with no Step goes back to Queued, and waits for what it builds on through the Queue; a Retry of any other Run with no Step stays refused.
+  The children keep their Run rows, so their places in the Queue by age don't change, and `cancelled_by` and `finished_at` are cleared.
+  If any child can't be restored because its Task already has an unfinished Run, the whole Retry is rolled back and refused as "already has a Run".
+  Children that stay Cancelled are left as they are: the Join counts them as Cancelled (`some_cancelled`) at its next look and Combine lists them in `left_out`.
+  A Failed child is waited for by the Join again once its Parent is back At the Join, and its own Retry is allowed again then.
 
 ### Combining (ADR-0029)
 
@@ -538,7 +549,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   The first five are unfinished.
   An Asking Run waits as long as you leave it, survives a restart, and can be Cancelled.
   A failed Step fails the Run, with no "continue on error".
-  Retry carries on a Failed or Cancelled Run from the Step where it ended, whoever cancelled it: an Agent step gets a new Attempt, a Gate waits again and sends its Notification, and an Issue step is carried out again; a Cancelled Run that has begun Child Runs, a Cancelled Child Run and a Run Cancelled at the Track change Gate can't be retried yet, and a Cancelled Run can be retried only while it is its Task's latest Run.
+  Retry carries on a Failed or Cancelled Run from the Step where it ended, whoever cancelled it: an Agent step gets a new Attempt, a Gate waits again and sends its Notification, and an Issue step is carried out again; a Cancelled Run that has begun Child Runs (other than a Parent Cancelled At its Join, which brings its Child Runs back: see Delegate), a Cancelled Child Run and a Run Cancelled at the Track change Gate can't be retried, and a Cancelled Run can be retried only while it is its Task's latest Run.
   Accept is offered only where a Step failed solely because branches or tags changed.
   Both are by hand and count as Approval.
   Nothing is retried automatically (ADR-0013, ADR-0015, `GLOSSARY.md`).

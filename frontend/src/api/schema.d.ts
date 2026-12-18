@@ -3534,6 +3534,10 @@ export interface components {
             /** @default {} */
             limits: components["schemas"]["RaisedLimits"];
             approved?: components["schemas"]["ApprovedText"] | null;
+            /** Children */
+            children?: {
+                [key: string]: components["schemas"]["ApprovedText"];
+            } | null;
         };
         /**
          * RunSummary

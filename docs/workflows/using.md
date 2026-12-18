@@ -495,7 +495,13 @@ A Cancelled Run is retried in the same way, with the same limits and the same Ap
 There is no **Accept** for it.
 A Run Cancelled before it reached a Step, or Given up as a Failed Child Run, has no Step to retry from, so it has no dock and Retry refuses it: Dispatch the Workflow again.
 A Child Run Cancelled with its Parent Run shows no Retry: its Run page says "Cancelled because its Parent Run was Cancelled. Retry the Parent Run to carry it on." and links to the Parent Run.
-A Cancelled Run that has begun Child Runs, a Cancelled Child Run and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried yet either: Dispatch the Workflow again.
+A Parent Run you Cancelled while it waited At its Join can be retried: its Retry also brings back the Child Runs its Cancel took with it, and the Parent waits At the Join for them again.
+One press approves the Parent's text and the text of every child that comes back, and it is all or nothing: if any of that text changed since you were shown it, nothing is restored and you look again.
+Each child carries on from the Step where it ended, one that was waiting its turn goes back to waiting for what it builds on, and they keep their places in the Queue.
+A child you Cancelled yourself before the Parent, one whose Task is in Done or deleted or has a later Run, one whose own Retry would be refused, and any child that builds on one of these stay Cancelled: the Join counts them as Cancelled, and Combine lists them as left out.
+A Parent cancelled before this existed has no child to bring back and isn't offered a Retry.
+A Failed Child Run can't be retried while its Parent Run is Cancelled; once the Parent is back At its Join, it can.
+A Cancelled Run that has begun Child Runs at any other Step, a Cancelled Child Run on its own and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried either: Dispatch the Workflow again.
 Once Cancelled, only the Task's latest Run can be retried: after a later Run, the older one shows no Retry (a Failed Child Run is retried as any Run).
 What **Retry from** does depends on where the Run was:
 

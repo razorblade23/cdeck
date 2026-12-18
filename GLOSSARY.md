@@ -335,8 +335,8 @@ A Child Run ended because its Parent Run was Cancelled, and not for a reason of 
 _Avoid_: orphaned, cascade-cancelled
 
 **Retry**:
-To carry on a Failed or Cancelled Run, by hand, from the Step where it ended.
-_Avoid_: Resume (which opens a Session), rerun
+To carry on a Failed or Cancelled Run, by hand, from the Step where it ended. Retrying a Parent Run cancelled At a Join also brings back the Child Runs its Cancel took with it, and the Parent waits At the Join for them again. A Child Run is never retried apart from its Parent while the Parent is not unfinished.
+_Avoid_: Resume (which opens a Session), restart, re-run, rerun
 
 **Attempt**:
 One carrying out of an Agent step or a Model step. A Step has one, and another for each Retry, for each Answer to its questions, and once if an Attempt on a local Backend fails, which then runs on Claude. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on.
