@@ -29,8 +29,9 @@ from cdeck.board.blocker_choices import blocker_choices
 from cdeck.board.caller_session import CallerSession
 from cdeck.board.models import ColumnName, HandoffNote, IssueState, Task, Track, TrackSource
 from cdeck.board.parent_choices import parent_choices
-from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting
+from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting, below_for_deletion
 from cdeck.board.sessions import SessionStates
+from cdeck.db import lock_out_other_changes
 from cdeck.routers import desk
 from cdeck.routers.agent_rules import agent_may, refuse_agent, user_only
 from cdeck.routers.deps import (
@@ -44,6 +45,7 @@ from cdeck.routers.deps import (
 )
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
+from cdeck.workflows import queued_runs
 from cdeck.workflows.models import Run
 from cdeck.workflows.occupancy import unfinished_task_ids
 
@@ -638,7 +640,22 @@ def delete_task(
     stop_session: bool = False,
     discard_unfinished: bool = False,  # delete it even if its Worktree holds unfinished work
     children: OnDeleting = "keep",  # "delete" deletes the Tasks below it too
+    # The Runs you agreed to start, the answer to the refusal `queued_runs`, given once for each.
+    runs_answered: Annotated[list[int] | None, Query()] = None,
 ):
+    """A deletion that would start a Queued Run on a Task that stays, for the Task or one deleted
+    with it, is refused with `queued_runs` until you answer with every such Run in
+    `runs_answered`. Nothing is changed by the refusal.
+    """
+    lock_out_other_changes(session)  # what the Runs wait for must not change before it is asked
+    task = tasks.get_task(session, task_id)
+    below = below_for_deletion(session, task) if children == "delete" else []
+    act = queued_runs.Act(tasks_deleted=(task_id, *(n.id for n in below)))
+    queued_runs.check_answered(
+        queued_runs.affected(session, task.project_id, act),
+        runs_answered,
+        f"Deleting T-{task_id}" + (" and the Tasks below it" if below else ""),
+    )
     tasks.delete_task(session, host, git, task_id, stop_session, discard_unfinished, children)
     return Response(status_code=204)
 

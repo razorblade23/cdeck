@@ -228,3 +228,118 @@ def test_removing_wontfix_from_a_task_in_done_never_asks(
     response = client.delete(f"/api/tasks/{blocker_id}/labels", params={"name": "wontfix"})
 
     assert response.status_code == 200, response.text
+
+
+def delete(client: TestClient, task_id: int, answered: list[int] | None = None, **params):
+    return client.delete(
+        f"/api/tasks/{task_id}", params={**params, "runs_answered": answered or []}
+    )
+
+
+def gone(client: TestClient, task_id: int) -> bool:
+    return client.get(f"/api/tasks/{task_id}").status_code == 404
+
+
+def test_deleting_a_blocker_that_would_start_a_run_is_refused_naming_it(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, task_id, blocker_id, run = waiting(client, tmp_path, workflows)
+
+    refused = delete(client, blocker_id)
+
+    assert refused.status_code == 409
+    body = refused.json()
+    assert body["reason"] == "queued_runs"
+    assert body["runs"] == [
+        {"id": run["id"], "task_id": task_id, "task_title": "second", "effect": "start"}
+    ]
+    assert f"Deleting T-{blocker_id}" in body["message"]
+    assert not gone(client, blocker_id)
+    assert held(client, run["id"]) == [blocker_id]
+
+
+def test_answering_every_run_deletes_the_blocker_and_frees_the_run(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    _, _, blocker_id, run = waiting(client, tmp_path, workflows)
+
+    done = delete(client, blocker_id, [run["id"]])
+
+    assert done.status_code == 204, done.text
+    assert gone(client, blocker_id)
+    assert freed(client, run["id"])
+
+
+def test_deleting_a_parent_names_the_run_its_child_holds_in_one_refusal(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, task_id, blocker_id, run = waiting(client, tmp_path, workflows)
+    top = make_task(client, pid, "parent")["id"]
+    assert client.put(f"/api/tasks/{blocker_id}/parent", json={"parent_id": top}).status_code == 200
+
+    refused = delete(client, top, children="delete")
+
+    assert refused.status_code == 409
+    assert [(r["id"], r["task_id"]) for r in refused.json()["runs"]] == [(run["id"], task_id)]
+    assert not gone(client, top) and not gone(client, blocker_id)
+    assert delete(client, top, children="keep").status_code == 204  # the child stays: no Run
+
+    assert held(client, run["id"]) == [blocker_id]
+
+
+def test_a_delete_answered_for_fewer_runs_than_now_is_refused_again(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, _, blocker_id, first = waiting(client, tmp_path, workflows)
+    later = make_task(client, pid, "later")["id"]
+    block(client, later, blocker_id)
+    second = dispatched(client, later, "go")
+
+    again = delete(client, blocker_id, [first["id"]])
+
+    assert again.status_code == 409
+    assert [r["id"] for r in again.json()["runs"]] == [first["id"], second["id"]]
+    assert not gone(client, blocker_id)
+
+    assert client.post(f"/api/runs/{first['id']}/cancel").status_code in (200, 204)
+    shrank = delete(client, blocker_id, [first["id"], second["id"]])
+    assert shrank.status_code == 204, shrank.text
+    assert freed(client, second["id"])
+
+
+def test_deleting_a_blocker_another_open_one_shares_names_no_run_and_keeps_it_held(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, task_id, blocker_id, run = waiting(client, tmp_path, workflows)
+    other = make_task(client, pid, "still open")["id"]
+    block(client, task_id, other)
+
+    assert delete(client, blocker_id).status_code == 204
+    assert held(client, run["id"]) == [other]
+
+
+def test_runs_on_the_tasks_deleted_are_not_named(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, task_id, blocker_id, run = waiting(client, tmp_path, workflows)
+    assert delete(client, task_id).status_code == 204  # its own Run is not asked about
+
+    task_id = make_task(client, pid, "parent")["id"]
+    assert (
+        client.put(f"/api/tasks/{blocker_id}/parent", json={"parent_id": task_id}).status_code
+        == 200
+    )
+    block(client, task_id, blocker_id)
+    dispatched(client, task_id, "go")
+
+    assert delete(client, task_id, children="delete").status_code == 204
+    assert gone(client, task_id) and gone(client, blocker_id)
+
+
+def test_a_delete_that_frees_no_run_goes_ahead_as_before(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, task_id, blocker_id = pair(client, tmp_path)
+
+    assert client.delete(f"/api/tasks/{task_id}").status_code == 204
+    assert client.delete(f"/api/tasks/{blocker_id}").status_code == 204
