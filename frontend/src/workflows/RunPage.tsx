@@ -49,6 +49,7 @@ import {
   canResumeAttempt,
   resumeConfirmation,
   cancelledNote,
+  cancelledWithParent,
   cancelQuestion,
   logLines,
   steeringComposer,
@@ -178,6 +179,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
   const timeline = runTimeline(run, showUnreached, now)
   // A Cancelled Run with a Step it ended at says who cancelled it in its dock.
   const note = failureDock(run) ? null : cancelledNote(run)
+  const parentRunId = cancelledWithParent(run)
   const waiting = queuedReason(run)
   const total = totalCost(run.steps)
   const models = useModels()
@@ -248,7 +250,19 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
           />
         )}
         {cancel.error && <p role="alert">{cancel.error.message}</p>}
-        {note && <p className="muted">{note}</p>}
+        {note && (
+          <p className="muted">
+            {note}
+            {parentRunId != null && (
+              <>
+                {' '}
+                <button type="button" onClick={() => openRun(parentRunId)}>
+                  Open the Parent Run
+                </button>
+              </>
+            )}
+          </p>
+        )}
         {waiting && <p className="muted">{waiting}</p>}
         <RunWarnings run={run} />
         {run.issue_edit_note && <p className="muted">{run.issue_edit_note}</p>}

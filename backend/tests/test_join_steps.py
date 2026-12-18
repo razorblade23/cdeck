@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 import stand_in_claude
 from fastapi.testclient import TestClient
+from fake_push_sender import FakePushSender
 from helpers import moved
 from run_helpers import approved_text, dispatch, get_run, retry_run, wait_for_calls
 from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
@@ -22,6 +23,7 @@ from test_delegate_steps import (
 from test_delegate_validation import DELEGATE, entry_of
 from test_gate_steps import answer
 from test_run_cancelling import wait_for_supervisor_to_end
+from test_web_push import register
 from workflow_helpers import write_workflow
 
 JOIN = """\
@@ -251,6 +253,33 @@ def test_cancelling_a_run_at_a_join_cancels_it_and_its_unfinished_children(
     after = get_run(client, run["id"])
     assert (after["state"], after["steps"][-1]["state"]) == ("cancelled", "cancelled")
     assert [c["state"] for c in children_of(client, after)] == ["cancelled"] * 3
+    wait_for_supervisor_to_end(client)
+
+
+def test_children_cancelled_with_their_parent_read_parent_cancelled_and_make_no_news(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    _, run = delegating(client, tmp_path, workflows, claude, hang(), after=JOIN)
+    joined = at_a_join(client, run)
+    sent_before = len(push_sender.sent)
+
+    assert client.post(f"/api/runs/{joined['id']}/cancel").status_code == 200
+
+    after = get_run(client, run["id"])
+    children = children_of(client, after)
+    assert after["cancelled_by"] == "user"
+    assert [get_run(client, c["id"])["cancelled_by"] for c in children] == ["parent_cancelled"] * 3
+    assert len(push_sender.sent) == sent_before
+    needing = [r["run_id"] for r in client.get("/api/desk").json()["needs_you"]]
+    assert not {c["id"] for c in children} & set(needing)
+    # A Child Run is never retried on its own.
+    response = retry_run(client, children[0]["id"])
+    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
     wait_for_supervisor_to_end(client)
 
 

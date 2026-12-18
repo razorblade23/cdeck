@@ -330,6 +330,10 @@ Said of a Step on a branch the Run did not take, or of a Merge step that was not
 To end an unfinished Run before it gets through, by hand, or by cdeck when its Task reaches Done or is removed.
 _Avoid_: Stop (which ends a Session)
 
+**Cancelled with its Parent** (`parent_cancelled`):
+A Child Run ended because its Parent Run was Cancelled, and not for a reason of its own. It is never retried on its own: its Run page points to the Parent Run.
+_Avoid_: orphaned, cascade-cancelled
+
 **Retry**:
 To carry on a Failed or Cancelled Run, by hand, from the Step where it ended.
 _Avoid_: Resume (which opens a Session), rerun

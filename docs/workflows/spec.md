@@ -205,6 +205,9 @@ The Run that has the Delegate step is their **Parent Run**.
 - **Stacking.**
   A Child Run whose item had a `blocked_by` waits in the Queue, with `queued_for` `blocker`, until the Child Runs of **all** its blockers are Completed (a Failed blocker keeps it waiting until you Retry it, whichever of them it is).
   If any of them is Cancelled, by you, by cdeck or by its Task being deleted, the waiting child is Cancelled too, with `cancelled_by` `blocker_cancelled`, and so is any child stacked on that one, down the graph; the Join then counts them as Cancelled.
+  Cancelling a Parent Run cancels its unfinished Child Runs with `cancelled_by` `parent_cancelled` (the Parent keeps its own reason, such as `user`); like `blocker_cancelled` it queues no Notification and is not in Needs you.
+  A child both a direct child and stacked on a sibling Cancelled in the same cascade may read either.
+  A Cancelled Child Run is never retried on its own (`run_not_retryable`).
   A Failed Child Run whose Task reaches Done, by any path, while its Parent Run is unfinished is given up: it becomes Cancelled (`cancelled_by` `given_up`, and the Run page says why), what builds on it with it, and the Join goes on with the rest.
   One whose Task is deleted is gone, and what builds on it is Cancelled.
   It takes no place under the cap and holds up no other Run.

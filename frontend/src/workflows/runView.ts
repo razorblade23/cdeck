@@ -704,6 +704,8 @@ const CANCELLED_BY: Record<string, string> = {
   given_up:
     'Given up: its Task was finished after it Failed, so the Run of its parent goes on without it.',
   blocker_cancelled: 'Cancelled because the Child Run it builds on was Cancelled.',
+  parent_cancelled:
+    'Cancelled because its Parent Run was Cancelled. Retry the Parent Run to carry it on.',
   blocker_dropped: 'Cancelled because a blocker it waited for was dropped as wontfix.',
 }
 
@@ -723,6 +725,19 @@ export function cancelledNote(run: {
     )
   }
   return (run.cancelled_by && CANCELLED_BY[run.cancelled_by]) || 'Cancelled.'
+}
+
+/**
+ * The Parent Run a Child Run was Cancelled with, whose Retry carries it on; null for any other Run.
+ * Such a Child Run has no Retry of its own.
+ */
+export function cancelledWithParent(run: {
+  state: string
+  cancelled_by: string | null
+  parent?: { run_id: number } | null
+}): number | null {
+  if (run.state !== 'cancelled' || run.cancelled_by !== 'parent_cancelled') return null
+  return run.parent?.run_id ?? null
 }
 
 type StepSource = { key: string; state: string; type?: string; skip_reason?: string | null }

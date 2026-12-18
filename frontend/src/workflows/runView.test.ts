@@ -32,6 +32,7 @@ import {
   pullRequestName,
   runLinks,
   cancelledNote,
+  cancelledWithParent,
   isUnfinished,
   failureDock,
   formatDuration,
@@ -988,6 +989,17 @@ test('a Child Run cancelled for its blocker says so, and a waiting one says what
   const waiting = queuedReason({ state: 'queued', queued_for: 'blocker' }) ?? ''
   assert.match(waiting, /Cancelled too/)
   assert.match(waiting, /Fails, this waits for its Retry/)
+})
+
+test('a Child Run cancelled with its Parent says so and points to the Parent, with no dock', () => {
+  const child = { state: 'cancelled', cancelled_by: 'parent_cancelled', parent: { run_id: 7 } }
+  assert.equal(
+    cancelledNote(child),
+    'Cancelled because its Parent Run was Cancelled. Retry the Parent Run to carry it on.',
+  )
+  assert.equal(cancelledWithParent(child), 7)
+  assert.equal(cancelledWithParent({ ...child, cancelled_by: 'user' }), null)
+  assert.equal(failureDock({ ...cancelledRun('parent_cancelled'), parent: { run_id: 7 } } as never), null)
 })
 
 test('a Failed Child Run given up says why', () => {

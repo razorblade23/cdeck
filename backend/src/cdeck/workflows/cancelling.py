@@ -34,6 +34,8 @@ OTHER = "other"  # a Run whose step was ended by a `cancel` file not saying the 
 GIVEN_UP = "given_up"
 # A stacked Child Run whose blocker was Cancelled, and so can never build on it (ADR-0024).
 BLOCKER_CANCELLED = "blocker_cancelled"
+# A Child Run ended because its Parent Run was Cancelled; a Retry of the Parent may bring it back.
+PARENT_CANCELLED = "parent_cancelled"
 # A Run waiting for its Task's blockers, one of which was dropped as `wontfix` (ADR-0039).
 BLOCKER_DROPPED = "blocker_dropped"
 
@@ -68,7 +70,7 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
     db.add(run)
     # A deleted Task has nothing a Notification could open, and a Run left to wait on a Cancelled
     # blocker is no news beside that blocker.
-    if by not in (USER, TASK_DELETED, BLOCKER_CANCELLED):
+    if by not in (USER, TASK_DELETED, BLOCKER_CANCELLED, PARENT_CANCELLED):
         db.info.setdefault(NOTIFY_KEY, []).append((run.id, run.task_id))
     # A Parent Run takes its unfinished Child Runs with it (ADR-0024); a Child Run, cancelled,
     # leaves its Parent Run as it is.
@@ -76,7 +78,7 @@ def cancel_run(db: Session, run: Run, by: str) -> None:
         select(Run).where(Run.parent_run_id == run.id, col(Run.state).in_(UNFINISHED_RUN_STATES))
     ).all()
     for child in children:
-        cancel_run(db, child, by)
+        cancel_run(db, child, PARENT_CANCELLED)
     cancel_dependants(db, run)
 
 

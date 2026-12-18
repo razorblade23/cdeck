@@ -494,6 +494,7 @@ Nothing is retried by itself.
 A Cancelled Run is retried in the same way, with the same limits and the same Approval, whether you cancelled it, cdeck did because its Task went to Done (once the Task has left Done) or something else did.
 There is no **Accept** for it.
 A Run Cancelled before it reached a Step, or Given up as a Failed Child Run, has no Step to retry from, so it has no dock and Retry refuses it: Dispatch the Workflow again.
+A Child Run Cancelled with its Parent Run shows no Retry: its Run page says "Cancelled because its Parent Run was Cancelled. Retry the Parent Run to carry it on." and links to the Parent Run.
 A Cancelled Run that has begun Child Runs, a Cancelled Child Run and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried yet either: Dispatch the Workflow again.
 Once Cancelled, only the Task's latest Run can be retried: after a later Run, the older one shows no Retry (a Failed Child Run is retried as any Run).
 What **Retry from** does depends on where the Run was:
