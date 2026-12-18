@@ -7,7 +7,7 @@ from pathlib import Path
 import stand_in_claude
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished, get_run, models_given
+from run_helpers import dispatched, finished, get_run, models_given, retry_run
 from test_run_notifications import sent
 from test_track_handover import TRIAGE, returns, runs_of, task_of, triaging
 from test_track_run import pick, set_track, track_run
@@ -259,3 +259,16 @@ def test_a_run_begun_by_a_go_has_its_own_approval_so_a_move_down_needs_no_gate(
     assert follow["state"] == "completed"
     assert task_of(client, task)["track"] == "small"
     assert get_run(client, follow["follow_on"]["run_id"])["workflow_id"] == "small"
+
+
+def test_a_run_cancelled_at_the_track_gate_is_not_retried(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+    cancelled = client.post(f"/api/runs/{run['id']}/cancel")
+    assert cancelled.json()["state"] == "cancelled"
+
+    response = retry_run(client, run["id"])
+
+    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")

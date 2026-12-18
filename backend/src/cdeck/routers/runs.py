@@ -55,6 +55,7 @@ from cdeck.workflows.runs import (
     answer_effects,
     asking_attempt,
     can_steer,
+    is_superseded,
     reached_file_changing_step,
     waiting_gate,
 )
@@ -404,6 +405,9 @@ class RunRead(BaseModel):
     issue_edit_note: str | None
     # The Child Runs a Delegate step of this Run began, in the order of its list.
     children: list[RunLinkRead]
+    # Whether the Task has a later Run than this one, which a Cancelled Run can't then be
+    # retried from (a Retry is of the latest only).
+    superseded: bool
     # Whether the Run reached a step that may change files: the Run page then tells the user to
     # review the code like a stranger's pull request (ADR-0013).
     reached_file_changing_step: bool
@@ -504,6 +508,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             else None
         ),
         children=[_link(child) for child in children],
+        superseded=is_superseded(db, run),
         queued_for=queue_wait.queued_for(held, waiting[-1].waiting_for if waiting else None),
         queued_reset=waiting[-1].waiting_reset if waiting else None,
         held_by=held,
@@ -826,7 +831,7 @@ def resume_attempt(
     "/runs/{run_id}/retry", response_model=RunRead, dependencies=[user_only("retry a Run")]
 )
 def retry_run(run_id: int, body: RunRetry, session: SessionDep, github: GitHubDep, runs: RunsDep):
-    """Retry the failed Run from its failed Step: a new Attempt, which is an Approval."""
+    """Retry a Failed or Cancelled Run from the Step where it ended, which is an Approval."""
     runs.retry(
         session,
         github,

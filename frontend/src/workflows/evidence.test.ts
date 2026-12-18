@@ -142,6 +142,17 @@ test('Failed shows the reason and the limits, and no CI checks or criteria', () 
   assert.ok(!kinds(run).some((k) => /ci|criteri/i.test(k)))
 })
 
+test('a Cancelled Run that changed files keeps its diff: its reason is in the dock', () => {
+  const run: EvidenceRun = {
+    ...base,
+    state: 'cancelled',
+    reached_file_changing_step: true,
+    steps: [{ key: 'work', type: 'agent', state: 'cancelled', attempts: [] }],
+  }
+  assert.ok(kinds(run).includes('diff'))
+  assert.ok(!kinds(run).includes('failure'))
+})
+
 test('a queued or cancelled Run with no file changes shows nothing', () => {
   assert.deepEqual(kinds({ ...base, state: 'queued', reached_file_changing_step: false }), [])
 })

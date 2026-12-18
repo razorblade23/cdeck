@@ -39,9 +39,10 @@ def carry_out_delegate_step(runs: "Runs", db: Session, run: Run, step: Step) -> 
     The Answer at the Gate the step names is the Approval of every Child Run. Nothing begins
     unless every Child Run can, so a Retry of a failed step begins them all, once.
     """
-    from cdeck.workflows.runs import _definition  # here: `runs` imports this module
+    from cdeck.workflows.runs import _definition, _Look  # here: `runs` imports this module
 
     definition = _definition(run, step.key)
+    look = _Look(step.id, step.started_at)  # a Retry since makes this look stale
     failure: tuple[str, str | None] | None = None
     plan: _Delegation | None = None
     try:
@@ -52,7 +53,7 @@ def carry_out_delegate_step(runs: "Runs", db: Session, run: Run, step: Step) -> 
     runs._forget_what_is_due()
     db.refresh(run)
     db.refresh(step)
-    if run.state not in ("queued", "running") or step.state != "running":
+    if run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step):
         return False
     if failure is None:
         try:  # as the database is now, which a request may have changed meanwhile

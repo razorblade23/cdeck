@@ -18,9 +18,9 @@ A Card has a **▷ Run** button, except in Done or while its Task has an unfinis
 
 Picking one opens a sheet with the outline of its Steps and the **text you approve**: the Task's title, body, [Notes](../comments.md) with who wrote each and, for a Linked Task, the Issue's visible Comments. Anyone, an Agent included, may have written that text, so read it. It is shown exactly as written, with no [markdown rendering](../markdown.md#where-it-is-not), so nothing in it is hidden. **Dispatch** begins the Run with exactly that text and opens its [page](#the-run-page). If the text has changed since the sheet read it (a Note added, an edit, a new Comment), or a Linked Task's Issue is no longer open, nothing starts. A Local Task is held to this exactly like a Linked one, and nothing is read from GitHub for it.
 
-The sheet also has a **Model** picker, Default first. It starts at Default each time the sheet opens, as nothing remembers the last choice. The picker offers the models of each Agent the Workflow's Agent steps use (a step or file with no `agent:` is Claude Code), each group under the Agent's name, or just that Agent's models where it uses one. One model is chosen in all, and it is used by the Agent steps of its Agent, over their own `model:`; the steps of another Agent keep their own `model:`, or else their Agent's Default model. A [Retry](#a-run-that-failed) keeps it, and the [child Runs](breakdown.md) and the [follow-on Run](tracks.md#what-approves-the-next-run) of a Run inherit it, with its Agent. `▷ Run` on a Card opens this sheet too. With Default, each Agent step uses its own `model:`, or else its Agent's [Default model](../sessions.md#default-model), or else the Agent's own.
+The sheet also has a **Model** picker, Default first. It starts at Default each time the sheet opens, as nothing remembers the last choice. The picker offers the models of each Agent the Workflow's Agent steps use (a step or file with no `agent:` is Claude Code), each group under the Agent's name, or just that Agent's models where it uses one. One model is chosen in all, and it is used by the Agent steps of its Agent, over their own `model:`; the steps of another Agent keep their own `model:`, or else their Agent's Default model. A [Retry](#a-run-that-failed-or-was-cancelled) keeps it, and the [child Runs](breakdown.md) and the [follow-on Run](tracks.md#what-approves-the-next-run) of a Run inherit it, with its Agent. `▷ Run` on a Card opens this sheet too. With Default, each Agent step uses its own `model:`, or else its Agent's [Default model](../sessions.md#default-model), or else the Agent's own.
 
-A Run keeps its own copy of the Workflow file and of the Task's text, so editing either, or adding a Note, doesn't change a Run already begun. Only a [Retry or an Accept](#a-run-that-failed) takes in the Task's text again.
+A Run keeps its own copy of the Workflow file and of the Task's text, so editing either, or adding a Note, doesn't change a Run already begun. Only a [Retry or an Accept](#a-run-that-failed-or-was-cancelled) takes in the Task's text again.
 
 ## Following a Run
 
@@ -105,7 +105,7 @@ A cancelled Attempt's cost appears once its step has stopped, if the Agent repor
 
 Every Run has a page of its own at `/runs/<id>`, which fills the window in the [phone layout](../phone.md#phone-layout) and is the middle pane of the Desk in a wider one (see [panes](../desk.md#panes)). You can link to it and reload it; an id that names no Run shows "This Run was not found." Everything that shows a Run opens it: the Card's Run line, the Desk, the Workflows page's Runs and Queue tabs, the Dispatch sheet after **Dispatch**, and a Notification. **Close**, and the browser's back button on a phone, return to the page you came from, or to the Desk where the page was the first this tab showed.
 
-Its top names the Task, the Workflow it picked with its number of Gates ("Small change · 2 Gates") and the Run's state, and the Track with why it is so: a long reason shows its first two lines, and all of it when pressed, as the top stays in place while the timeline scrolls. **Track picks** beside the Track opens the edit form of the Run's Project, where the Workflow per Track is picked. It has **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done. Below come why a Queued or Cancelled Run is so, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
+Its top names the Task, the Workflow it picked with its number of Gates ("Small change · 2 Gates") and the Run's state, and the Track with why it is so: a long reason shows its first two lines, and all of it when pressed, as the top stays in place while the timeline scrolls. **Track picks** beside the Track opens the edit form of the Run's Project, where the Workflow per Track is picked. It has **Close**, and with **Cancel Run** while the Run is unfinished. Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done. Below come why a Queued Run is so, who Cancelled a Run that can't be retried, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
 
 Once the Run has an Attempt, the page shows its total cost: the estimated cost of all its Attempts, those before a Retry included, but not of the Task's other Runs.
 
@@ -200,7 +200,7 @@ A Workflow with a [Delegate step](spec.md#delegating-adr-0024) hands the Tasks t
 - The children run as any Runs do, with no special case: independent ones run side by side as far as the Agent step limit (one per Project by default), the ceiling and the Plan threshold allow, so one at a time at the default, in the order of the list. The Gate says "one at a time", or "up to N at a time", N being the Agent step limit, or the ceiling if that is lower. A child that builds on another waits for it. Each shows as Queued, with what it waits for, until its turn.
 - A child holds the title and body cdeck wrote. If someone edited the Issue first, it begins all the same, and its Task gets a note that it did.
 - Cancelling the Parent Run cancels the children that haven't ended. Cancelling one child leaves the Parent Run, and the other children, going.
-- A failed Child Run is [retried](#a-run-that-failed) like any Run.
+- A failed Child Run is [retried](#a-run-that-failed-or-was-cancelled) like any Run.
 - A Workflow may then have a [Join step](spec.md#joining-adr-0024). The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, on its page and in the Runs tab, in a group of its own. It is not waiting for you, so it adds nothing to the Desk's **Needs you**, and it holds no place under the limit, so the children run in turn as before. A Failed child holds the Join until you Retry it. A child that is Asking keeps it waiting until you answer. Cancelling the Parent Run cancels the children that haven't ended.
 - The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done. `summaries` has each child's last summary.
 - A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches. A Child Run that finishes without a commit of its own counts as Failed.
@@ -232,15 +232,15 @@ Each acts at once, without a confirmation, and **is final**. A press for questio
 
 As at a Gate, a warning, which doesn't stop you, says if the Issue's title, body or Comments now differ from the Run's copy. If they matter, Cancel and Dispatch again.
 
-After **Answer** or **Go with recommended**, the same Step runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers. It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step. If it still has questions you are asked again; otherwise the Run carries on from the new result. Each round's questions and your Answer stay on the [Run page](#the-run-page), with the Attempt that asked. A [Retry](#a-run-that-failed) of a later failure keeps every round.
+After **Answer** or **Go with recommended**, the same Step runs again as a new Attempt, in a new conversation that is given the Step's prompt and every earlier round of questions and Answers. It has its own limits, cost and log, and [waits its turn](#queued-runs) like any Agent step. If it still has questions you are asked again; otherwise the Run carries on from the new result. Each round's questions and your Answer stay on the [Run page](#the-run-page), with the Attempt that asked. A [Retry](#a-run-that-failed-or-was-cancelled) of a later failure keeps every round.
 
 An Asking Run waits as long as you leave it, with no default, timeout or reminder, and keeps its Task from having another Run until you answer or Cancel. Nothing is written to GitHub because a step asked. Answering keeps the Issue text you approved.
 
 A Run that is Asking shows **Has questions** on its Card, [on the Desk](#in-the-header) and on the Runs tab. Each time it starts Asking it sends a [Notification](#notifications), which names the Task and does not hold the questions.
 
-## A Run that failed
+## A Run that failed or was cancelled
 
-The bottom of the page shows which Step failed and why.
+The bottom of the page shows which Step the Run failed at and why, or which Step it was cancelled at and who cancelled it.
 
 - **Retry from** that Step runs it again. For an Agent step that is a new Attempt, with a new conversation. For an Agent step with limits you can first raise its limits: `minutes`, `usd` and `turns` for Claude Code, `minutes` and `tokens` for Codex (which is how a step that failed as `token_limit` gets more); a field left empty keeps the last limit. Asking for a limit the step's Agent doesn't take (`tokens` of Claude Code, `usd` or `turns` of Codex) is refused with `limit_not_taken`, and nothing is retried.
   - An Agent step that failed before it had an Attempt has no last limit: Retry runs it under the limits in the Run's copy of the Workflow file, with the defaults where that gives none.
@@ -252,7 +252,17 @@ The bottom of the page shows which Step failed and why.
 
 For a Linked Task both are an Approval, like Dispatch: **Text you approve by retrying** shows the Issue and the Notes as they are now, and they are refused if they change again or the Issue is closed. The same holds for a Local Task, whose text is its own: Retry and Accept send the text shown and are refused without it. Editing, removing or breaking the Workflow file doesn't stop either, as the Run has its own copy. If the Issue's text can't be read, the dock says why and neither button works.
 
-Both are refused for a Task in Done or with another unfinished Run. Nothing is retried by itself. A Cancelled Run [can't be retried yet](https://github.com/razorblade23/cdeck/issues/272): Dispatch the Workflow again.
+Both are refused for a Task in Done or with another unfinished Run. Nothing is retried by itself.
+
+A Cancelled Run is retried in the same way, with the same limits and the same Approval, whether you cancelled it, cdeck did because its Task went to Done (once the Task has left Done) or something else did. There is no **Accept** for it. A Run Cancelled before it reached a Step, or Given up as a Failed Child Run, has no Step to retry from, so it has no dock and Retry refuses it: Dispatch the Workflow again. A Cancelled Run that has begun Child Runs, a Cancelled Child Run and a Run Cancelled at the Gate cdeck adds for a Track change can't be retried yet either: Dispatch the Workflow again. Once Cancelled, only the Task's latest Run can be retried: after a later Run, the older one shows no Retry (a Failed Child Run is retried as any Run). What **Retry from** does depends on where the Run was:
+
+- **An Agent step that was Queued or Running** gets a new Attempt, with a new conversation. If the cancelled one is [still stopping](#a-cancelled-step-that-is-still-stopping), the Run is Queued and starts by itself.
+- **An Agent step that was [Asking](#asking)** runs again as a new Attempt. Earlier answered rounds stay in its prompt; the unanswered questions stay with the old Attempt.
+- **A Gate** waits for your Answer again, and its [Notification](#notifications) is sent again.
+- **An Issue step** is carried out again. A Comment already posted by that Step of the Run is not posted twice.
+- **A [Merge step](#merging-by-itself)** begins again, and takes the Task's branch as it stands at the Retry, as after a failure: commits pushed to it since the Cancel are merged too, without the step saying the branch moved. Look at the branch before you retry. Where the merge was already made when the Run was Cancelled, nothing is retried: the Task is finished at the next Sync.
+
+The branch, tag and configuration checks that follow a file-changing step are not run on a cancelled Attempt, and a Retry compares against the branches and tags as they are when it begins.
 
 ## The Workflows page
 
@@ -513,6 +523,6 @@ cdeck runs nothing to find out the figures. For each limit of the step's Agent i
 
 ### Stopped by Plan limit
 
-An Agent step that the Agent could not go on with because a Plan limit was reached ends **Stopped by Plan limit**: the Run is Failed, with the reset time if known, and the usual failure Notification is sent. cdeck doesn't wait for the reset and carry on by itself. [Retry](#a-run-that-failed) after it.
+An Agent step that the Agent could not go on with because a Plan limit was reached ends **Stopped by Plan limit**: the Run is Failed, with the reset time if known, and the usual failure Notification is sent. cdeck doesn't wait for the reset and carry on by itself. [Retry](#a-run-that-failed-or-was-cancelled) after it.
 
 How cdeck recognises such a hit is [not yet confirmed against a real one](https://github.com/razorblade23/cdeck/issues/222), so one may show as an ordinary failure, or the other way round.

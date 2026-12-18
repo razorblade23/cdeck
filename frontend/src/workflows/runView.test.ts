@@ -385,6 +385,11 @@ const failedRun = (
   limits: { [key: string]: unknown } = { minutes: 30, usd: 5, turns: null },
 ) => ({
   state: 'failed',
+  cancelled_by: null as string | null,
+  // As a Run is read: the Run it is a Child of, and its Child Runs.
+  parent: null as { run_id: number } | null,
+  children: [] as { run_id: number }[],
+  superseded: false,
   steps: [
     { key: 'triage', type: 'agent', state: 'succeeded', failure_message: null, attempts: [] },
     {
@@ -425,6 +430,69 @@ test('a Run that did not fail has no dock, and a Step with no Attempt has no lim
   const run = failedRun('issue')
   run.steps[1].attempts = []
   assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
+})
+
+const cancelledRun = (by: string | null = 'user') => {
+  const run = failedRun()
+  run.steps[1] = { ...run.steps[1], state: 'cancelled', failure_reason: '', failure_message: '' }
+  return { ...run, state: 'cancelled', cancelled_by: by }
+}
+
+test('a Cancelled Run pins who cancelled it, the Step to retry from and its limits', () => {
+  const dock = failureDock(cancelledRun())
+  assert.equal(dock?.outcome, 'Cancelled')
+  assert.equal(dock?.stepKey, 'implement')
+  assert.equal(dock?.reason, 'Cancelled by you.')
+  assert.deepEqual(dock?.fields, { minutes: '30', usd: '5', turns: '', tokens: '' })
+  assert.equal(dock?.planLimitReset, null)
+  assert.match(String(failureDock(cancelledRun('task_done'))?.reason), /Done/)
+  assert.equal(failureDock(failedRun())?.outcome, 'Failed')
+})
+
+test('a Run cancelled at a Gate has no limits to raise, and no Cancelled Run is offered Accept', () => {
+  const run = cancelledRun()
+  run.steps[1] = { ...run.steps[1], type: 'gate', attempts: [] }
+  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
+  const changed = cancelledRun()
+  const ref_changes = [{ ref: 'refs/tags/v1', old: null, new: 'abc' }]
+  changed.steps[1] = { ...changed.steps[1], failure_reason: 'refs_changed', ref_changes } as never
+  assert.equal(acceptOffer(changed), null)
+})
+
+test('a Cancelled Parent Run and a Cancelled Child Run have no dock; a Failed one has', () => {
+  const link = { run_id: 7 }
+  assert.equal(failureDock({ ...cancelledRun(), children: [link] }), null) // at a Step before its Join
+  for (const by of ['user', 'blocker_cancelled']) {
+    assert.equal(failureDock({ ...cancelledRun(by), parent: link }), null)
+  }
+  assert.equal(failureDock({ ...failedRun(), parent: link })?.outcome, 'Failed')
+  assert.equal(failureDock({ ...failedRun(), children: [link] })?.outcome, 'Failed')
+  assert.equal(failureDock(cancelledRun())?.outcome, 'Cancelled')
+  // An older Cancelled Run, with a later Run of its Task, has no dock; a Failed one has.
+  assert.equal(failureDock({ ...cancelledRun(), superseded: true }), null)
+  assert.equal(failureDock({ ...failedRun(), superseded: true })?.outcome, 'Failed')
+  // A Merge step Cancelled once its merge was made has no dock; one that merged nothing has.
+  const merge = cancelledRun()
+  const base = merge.steps[1]
+  merge.steps[1] = { ...base, type: 'merge', output: { merge_commit: 'a'.repeat(40) } } as never
+  assert.equal(failureDock(merge), null)
+  merge.steps[1] = { ...base, type: 'merge', output: { merge_commit: null } } as never
+  assert.equal(failureDock(merge), null) // recorded without a commit
+  merge.steps[1] = { ...base, type: 'merge', output: { pull_request: 'u' } } as never
+  assert.equal(failureDock(merge)?.outcome, 'Cancelled')
+  // Cancelled at the Gate cdeck adds for a Track change: Dispatch again.
+  const track = cancelledRun()
+  track.steps[1] = { ...track.steps[1], type: 'gate', key: 'cdeck:track', attempts: [] }
+  assert.equal(failureDock(track), null)
+  // Cancelled At a Join whose Child Runs are gone with their Tasks.
+  const join = cancelledRun()
+  join.steps[1] = { ...join.steps[1], type: 'join', attempts: [] }
+  assert.equal(failureDock(join), null)
+})
+
+test('a Cancelled Run with no Step that ended with it has no dock', () => {
+  const run = { ...cancelledRun('blocker_dropped'), steps: [] }
+  assert.equal(failureDock(run), null)
 })
 
 test('limits left as they were are not sent, and raised ones are', () => {

@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass
 from dataclasses import field as dataclass_field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -760,9 +761,10 @@ class Runs:
         limits: dict[str, Any],
         approved: approval.Approved | None,
     ) -> None:
-        """Begin a new Attempt of the Step that failed the Run, which the user approved by
-        Retrying: a Linked Task's Issue is read again and must be as approved, and that text is
-        what the Run then holds. `limits` raise (or set) what the Attempt may spend.
+        """Carry on a Failed or Cancelled Run from the Step where it ended, which the user approved
+        by Retrying: a Linked Task's Issue is read again and must be as approved, and that text is
+        what the Run then holds. An Agent step gets a new Attempt, for which `limits` raise (or
+        set) what it may spend; a Gate waits again.
 
         Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
         """
@@ -783,18 +785,60 @@ class Runs:
         if text is None:  # a Local Task's, read with changes locked out
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
-        if run.state != "failed":
-            raise RuleViolation("run_not_failed", "Only a Run that failed can be retried.")
+        if run.state not in ("failed", "cancelled"):
+            raise RuleViolation(
+                "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
+            )
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         steps = list(
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
-        step = next(s for s in steps if s.state == "failed")
+        # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
+        # Step failed, has none that ended with it.
+        step = next((s for s in steps if s.state == run.state), None)
+        # Not yet retried when Cancelled: a Parent Run that has begun Child Runs (they were
+        # cancelled with it, so its Join would drop them all), and a Child Run (its Parent's Join
+        # passes without it, and a stacked one would wait for good).
+        if step is None or (
+            run.state == "cancelled"
+            and (
+                step.type == "join"  # whose Child Runs may be gone with their Tasks
+                # The Gate cdeck added for a Track change: `go` picks the Project's Workflow anew,
+                # so a Retry could show an Approval for another Workflow than it begins.
+                or step.key == TRACK_GATE_KEY
+                or run.parent_run_id is not None
+                or db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first() is not None
+            )
+        ):
+            raise RuleViolation(
+                "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
+            )
+        # A Merge step Cancelled while GitHub's merge was in flight has the merge recorded: the
+        # Task is finished at the next Sync, and a Retry would merge a merged Pull request again.
+        # Only a merge has an entry for its commit, which is None where GitHub could not be read
+        # back; `finish_owed` is cleared once the Task is finished, the entry stays.
+        if (
+            run.state == "cancelled"
+            and step.type == "merge"
+            and (step.finish_owed or "merge_commit" in (step.output or {}))
+        ):
+            raise RuleViolation(
+                "run_not_retryable",
+                "The merge was already made, so the Task is finished at the next Sync.",
+            )
         # A Merge step that Failed, its Task since merged from cdeck or finished by a Sync: the
         # Retry is the user's word that it is dealt with, and it succeeds from that record.
         recorded = step.type == "merge" and merged_record(task) is not None
-        self._check_task(db, task, may_be_done=recorded)
+        self._check_task(db, task, may_be_done=recorded and run.state == "failed")
+        # A Cancelled Run is retried only as its Task's latest Run (the largest id, as the Card and
+        # the Desk take it): since the user was told to Dispatch again after a Cancel, an older one
+        # would run its old copy of the Workflow and text on top of later work.
+        if run.state == "cancelled" and is_superseded(db, run):
+            raise RuleViolation(
+                "run_not_retryable",
+                "A later Run of this Task exists, so only that one can be retried once Cancelled.",
+            )
         last = last_attempt(db, step.id)
         if step.type in ATTEMPT_STEP_TYPES:
             agent = _agent_of_step(run, _definition(run, step.key))
@@ -809,10 +853,13 @@ class Runs:
         step.fallback_note = None  # a Retry starts on the Step's own Backend
         step.checks_wait_started_at = step.checks_looked_at = None  # a fresh look at the checks
         step.checks_seen = False
+        step.accepted = False
+        # The Step begins again: a look begun before (see `_Look`) is told by this that it is stale.
+        step.started_at = utcnow()
         if recorded:
             step.state, step.finished_at = "succeeded", utcnow()
             step.output = merged_record(task)
-            run.state, run.finished_at = "running", None
+            run.state, run.finished_at, run.cancelled_by = "running", None, None
             self._forget_what_is_due()
             self._begin_next(db, run, task)
             db.commit()
@@ -822,7 +869,7 @@ class Runs:
         # A Merge step takes the branch as it stands at the Retry as the one accepted: the Retry
         # is your word, after you dealt with what stopped it. Another Step is not yet at an end.
         step.end_commit = self._branch_head(db, run) if step.type == "merge" else None
-        run.state, run.finished_at = "running", None
+        run.state, run.finished_at, run.cancelled_by = "running", None, None
         try:
             db.flush()
         except IntegrityError as error:  # an unfinished Run another request began meanwhile
@@ -841,6 +888,8 @@ class Runs:
                 (last.number if last else 0) + 1,
                 {**base, **limits},
             )
+        elif step.type == "gate":
+            self._wait_at_gate(db, run, step)
         elif step.type == "notify":
             if self._send_message(run, step, definition, self._values(db, run, steps)):
                 self._begin_next(db, run, task)
@@ -2064,6 +2113,7 @@ class Runs:
         commented fails, writing nothing, with what a Task step is to say in its place.
         """
         definition = _definition(run, step.key)
+        look = _Look(step.id, step.started_at)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         task = db.get(Task, run.task_id)
         project = db.get(Project, task.project_id) if task else None
@@ -2094,16 +2144,18 @@ class Runs:
             db.commit()  # no transaction stays open while GitHub is written to
             try:
                 wrote = True
-                self._comment_on_issue(repo, number, run_id, step.key, comment, marker)
+                self._comment_on_issue(repo, number, run_id, step.key, comment, marker, look)
             except _RunEnded:  # cancelled meanwhile: nothing further is written
-                pass
+                # Nor is the Step settled, even if the Run has been Retried since: it was not
+                # written whole, so a later look carries it out.
+                return False
             except GitHubError as error:
                 failure = ("github_failed", str(error))
         lock_out_other_changes(db)
         self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
-        if run.state not in ("queued", "running") or step.state != "running":
+        if run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step):
             return False
         if failure is not None:
             self._fail_step(run, step, *failure)
@@ -2124,6 +2176,7 @@ class Runs:
         out again whole, and its Note is not added twice.
         """
         definition = _definition(run, step.key)
+        look = _Look(step.id, step.started_at)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         failure: tuple[str, str | None] | None = None
         note = None
@@ -2141,7 +2194,7 @@ class Runs:
         self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
-        if run.state not in ("queued", "running") or step.state != "running":
+        if run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step):
             return False
         assert run.id is not None
         if failure is None and db.get(Task, run.task_id) is None:
@@ -2191,6 +2244,7 @@ class Runs:
         """
         assert run.id is not None
         run_id = run.id
+        look = _Look(step.id, step.started_at)
         waiting = step.checks_wait_started_at is not None
         if waiting and self._looked_lately(step) and self._merge_stands(run_id) is None:
             return False  # GitHub is asked about the checks no oftener than that
@@ -2209,7 +2263,7 @@ class Runs:
                 self._github,
                 facts,
                 run_id,
-                lambda: self._merge_stands(run_id),
+                lambda: self._merge_stands(run_id, look),
                 lambda: utcnow(),
                 kept,
             )
@@ -2217,7 +2271,10 @@ class Runs:
         self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
-        ended = run.state not in ("queued", "running") or step.state != "running"
+        # A Retry since the look began makes it stale, as a Cancel ends it: it settles nothing.
+        ended = (
+            run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step)
+        )
         if isinstance(outcome, merge_steps.Merged):
             step.output = outcome.output
             step.finish_owed = True  # in the commit that records the merge
@@ -2261,13 +2318,17 @@ class Runs:
             stored.url, stored.head, stored.method, step.checks_wait_started_at, step.checks_seen
         )
 
-    def _merge_stands(self, run_id: int) -> merge_steps.Skipped | merge_steps.Stopped | None:
+    def _merge_stands(
+        self, run_id: int, look: "_Look | None" = None
+    ) -> merge_steps.Skipped | merge_steps.Stopped | None:
         """Read afresh, just before a Merge step writes to GitHub: whether it may still go on, or
         what it comes to now. The Project is read in a session of its own, with no lock held.
         """
         with Session(self._engine) as fresh:
             run = fresh.get(Run, run_id)
             if run is None or run.state not in ("queued", "running"):
+                return merge_steps.Stopped()
+            if look is not None and look.is_stale(fresh.get(Step, look.step_id)):
                 return merge_steps.Stopped()
             task = fresh.get(Task, run.task_id)
             project = fresh.get(Project, task.project_id) if task else None
@@ -2342,15 +2403,25 @@ class Runs:
         db.commit()
         return finished
 
-    def _still_unfinished(self, run_id: int | None) -> None:
-        """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel."""
+    def _still_unfinished(self, run_id: int | None, look: "_Look | None" = None) -> None:
+        """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel, or the
+        Step begun again by a Retry since the look began.
+        """
         with Session(self._engine) as fresh:
             state = fresh.exec(select(Run.state).where(Run.id == run_id)).first()
-        if state not in ("queued", "running"):
+            stale = look is not None and look.is_stale(fresh.get(Step, look.step_id))
+        if state not in ("queued", "running") or stale:
             raise _RunEnded
 
     def _comment_on_issue(
-        self, repo: str, number: int, run_id: int | None, key: str, comment: str, marker: str
+        self,
+        repo: str,
+        number: int,
+        run_id: int | None,
+        key: str,
+        comment: str,
+        marker: str,
+        look: "_Look | None" = None,
     ) -> None:
         """Post the Comment, unless the Issue has one with this marker already. Nothing else is
         ever written to GitHub by an Issue step.
@@ -2361,7 +2432,7 @@ class Runs:
         github = self._github
         assert github is not None
         posted = any(marker in c.body for c in github.comments(repo, number).visible)
-        self._still_unfinished(run_id)
+        self._still_unfinished(run_id, look)
         if not posted:
             github.post_comment(repo, number, _comment_body(comment, run_id, key, marker))
 
@@ -2379,6 +2450,21 @@ class Runs:
 
 class _BackendNotSet(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class _Look:
+    """The token of a look at a Step carried out outside the write lock (an Issue or Merge step):
+    the Step's `started_at` when the look began, which a Retry sets anew. A look whose Step has
+    since been begun again is stale, and is dropped like one whose Run was Cancelled, so that it
+    never carries on beside the look the Retry makes.
+    """
+
+    step_id: int | None
+    token: datetime | None
+
+    def is_stale(self, step: Step | None) -> bool:
+        return step is None or step.started_at != self.token
 
 
 class _RunEnded(Exception):
@@ -2501,6 +2587,12 @@ def _named(run: Run) -> str:
 def _definition(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
+
+
+def is_superseded(db: Session, run: Run) -> bool:
+    """Whether the Task has a later Run than this one (Run ids rise as Runs are begun)."""
+    later = select(Run.id).where(Run.task_id == run.task_id, col(Run.id) > run.id)
+    return db.exec(later).first() is not None
 
 
 def step_definition(run: Run, step: Step) -> dict[str, Any]:
