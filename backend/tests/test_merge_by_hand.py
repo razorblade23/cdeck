@@ -25,7 +25,7 @@ from test_unmerged_blockers import (  # noqa: F401  (the fixtures)
     with_commits,
 )
 
-from cdeck.github import Checks
+from cdeck.github import Checks, FailedCheck
 
 pytestmark = pytest.mark.parallel_sessions(repo=True)
 
@@ -263,7 +263,7 @@ def test_uncommitted_work_only_warns(
         (Checks("none"), "none", None),
         (Checks("passed"), "passed", None),
         (Checks("running"), "running", "checks_running"),
-        (Checks("failed", ("build",)), "failed", "checks_failed"),
+        (Checks("failed", (FailedCheck("build"),)), "failed", "checks_failed"),
     ],
 )
 def test_the_state_of_the_checks_is_shown_and_running_or_failed_ones_only_warn(
@@ -709,7 +709,7 @@ def test_a_press_does_not_read_the_checks_again(
 ) -> None:
     head = head_of(git, project, task)
     github.open_pull_request_on(REPO, task["worktree_branch"], head=head)
-    github.set_checks(REPO, head, Checks("failed", ("build",)))
+    github.set_checks(REPO, head, Checks("failed", (FailedCheck("build"),)))
     shown = assessed(client, task["id"])
     assert github.check_reads == [(REPO, head)]
 

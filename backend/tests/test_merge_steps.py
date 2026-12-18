@@ -23,7 +23,8 @@ from test_web_push import register
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
-from cdeck.github import Checks
+from cdeck.github import Checks, FailedCheck
+from cdeck.workflows.merge_steps import failed_checks_message
 
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
@@ -353,11 +354,51 @@ def test_a_branch_that_moved_after_the_runs_last_change_fails_the_step(
 
 
 def test_a_failed_check_fails_the_step(scene: Scene, github: FakeGitHub) -> None:
-    github.set_checks(REPO, scene.head, Checks("failed", ("ci / test",)))
+    github.set_checks(REPO, scene.head, Checks("failed", (FailedCheck("ci / test"),)))
 
     step = scene.stopped("merge_check_failed")
 
     assert "ci / test" in step["failure_message"]
+
+
+JOB = "https://github.com/o/r/actions/runs/1/job/2"
+OTHER = "https://github.com/o/r/actions/runs/1/job/3"
+
+
+def test_a_failed_check_with_a_step_and_a_page_says_both(scene: Scene, github: FakeGitHub) -> None:
+    failed = FailedCheck("checks", JOB, "Backend lint and format")
+    github.set_checks(REPO, scene.head, Checks("failed", (failed,)))
+
+    message = scene.stopped("merge_check_failed")["failure_message"]
+
+    assert f"checks (Backend lint and format): {JOB}" in message
+    assert "Fix it in a Session, then Retry" in message
+    assert not any(line.startswith(" ") for line in message.splitlines())
+
+
+def test_each_failed_check_has_a_line(scene: Scene, github: FakeGitHub) -> None:
+    failed = (FailedCheck("checks", JOB, "Lint"), FailedCheck("build", OTHER))
+    github.set_checks(REPO, scene.head, Checks("failed", failed))
+
+    lines = scene.stopped("merge_check_failed")["failure_message"].splitlines()
+
+    assert f"checks (Lint): {JOB}" in lines
+    assert f"build: {OTHER}" in lines
+
+
+@pytest.mark.parametrize(
+    ("failed", "expected"),
+    [
+        (FailedCheck("ci"), "Failed:\nci"),
+        (FailedCheck("build", OTHER), f"Failed:\nbuild: {OTHER}"),
+        (FailedCheck("checks", JOB, "Lint"), f"Failed:\nchecks (Lint): {JOB}"),
+        (FailedCheck("checks", None, "Lint"), "Failed:\nchecks (Lint)"),
+    ],
+)
+def test_the_failed_checks_message_names_step_and_page_where_known(
+    failed: FailedCheck, expected: str
+) -> None:
+    assert failed_checks_message((failed,)) == expected
 
 
 def test_the_checks_of_the_commit_that_was_pushed_are_what_counts(
@@ -366,7 +407,7 @@ def test_the_checks_of_the_commit_that_was_pushed_are_what_counts(
     # The Pull request GitHub shows is at an older commit, whose checks passed.
     github.open_pull_request_on(REPO, scene.branch, head="1" * 40)
     github.set_checks(REPO, "1" * 40, Checks("passed"))
-    github.set_checks(REPO, scene.head, Checks("failed", ("ci",)))
+    github.set_checks(REPO, scene.head, Checks("failed", (FailedCheck("ci"),)))
 
     scene.stopped("merge_check_failed")
 
@@ -477,7 +518,7 @@ def test_retry_looks_at_everything_else_afresh(
 def test_retry_after_a_failed_check_merges_once_the_checks_passed(
     client: TestClient, scene: Scene, github: FakeGitHub
 ) -> None:
-    github.set_checks(REPO, scene.head, Checks("failed", ("ci",)))
+    github.set_checks(REPO, scene.head, Checks("failed", (FailedCheck("ci"),)))
     scene.stopped("merge_check_failed")
     github.set_checks(REPO, scene.head, Checks("passed"))
 

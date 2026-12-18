@@ -282,7 +282,7 @@ def _check_findings(checks: Checks | None) -> list[Finding]:
     if checks.state == "running":
         return [Finding("checks_running", "Checks are still running on the Pull request.")]
     if checks.state == "failed":
-        names = ", ".join(checks.failed)
+        names = ", ".join(check.name for check in checks.failed)
         return [Finding("checks_failed", f"A check failed on the Pull request: {names}.", names)]
     return []
 

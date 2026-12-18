@@ -26,7 +26,7 @@ from cdeck.board.models import as_utc
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git
-from cdeck.github import GitHub
+from cdeck.github import FailedCheck, GitHub
 from cdeck.workflows.combining import entries
 from cdeck.workflows.models import Run, Step
 
@@ -288,6 +288,22 @@ class Go:
     """The checks allow the merge."""
 
 
+def failed_checks_message(failed: tuple[FailedCheck, ...]) -> str:
+    """ "Failed:" and a line for each failing check: its name, its failing step in brackets and the
+    URL of its page, where GitHub gives them. No line starts with a space or ends with a full stop,
+    so a URL copied from it is clean.
+    """
+    lines = []
+    for check in failed:
+        line = check.name
+        if check.step:
+            line += f" ({check.step})"
+        if check.url:
+            line += f": {check.url}"
+        lines.append(line)
+    return "\n".join(["Failed:", *lines])
+
+
 def _judge(github: GitHub, repo: str, wait: Wait, at: datetime) -> Go | Failed | Waiting:
     """Read the checks of the pushed commit and say what they come to at `at`: the checks are
     read first and the 60 minutes applied after, so checks that passed while cdeck was down count.
@@ -301,7 +317,7 @@ def _judge(github: GitHub, repo: str, wait: Wait, at: datetime) -> Go | Failed |
             return Failed("merge_checks_unread", None)
         return Waiting(wait)
     if checks.state == "failed":
-        return Failed("merge_check_failed", f"Failed: {', '.join(checks.failed)}.")
+        return Failed("merge_check_failed", failed_checks_message(checks.failed))
     if checks.state == "passed" and age >= NO_CHECK_AFTER:
         return Go()  # before that, another check may not have appeared yet
     seen = wait.seen or checks.state != "none"

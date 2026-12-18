@@ -28,7 +28,7 @@ from test_sync import REPO, sync
 from test_tasks import make_task
 from worktree_helpers import updated
 
-from cdeck.github import Checks
+from cdeck.github import Checks, FailedCheck
 
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
@@ -147,7 +147,7 @@ def test_a_check_that_passed_at_once_is_not_trusted_until_others_had_time_to_app
     look(client)
     assert "merge" not in kinds(github)
 
-    github.set_checks(REPO, scene.head, Checks("failed", ("slower",)))
+    github.set_checks(REPO, scene.head, Checks("failed", (FailedCheck("slower"),)))
     clock.advance(seconds=31)
     done = ended(client, scene.run["id"])
 
@@ -160,7 +160,7 @@ def test_a_failed_check_fails_the_step_with_its_code_at_a_later_look(
     clock: Clock, scene: Scene, github: FakeGitHub, client: TestClient
 ) -> None:
     waits(scene, github)
-    github.set_checks(REPO, scene.head, Checks("failed", ("ci / test",)))
+    github.set_checks(REPO, scene.head, Checks("failed", (FailedCheck("ci / test"),)))
     clock.advance(seconds=16)
 
     done = ended(client, scene.run["id"])
@@ -357,7 +357,7 @@ def test_a_merge_the_user_made_by_hand_while_waiting_succeeds_without_merging_ag
 ) -> None:
     step = waits(scene, github)
     by_hand(github, scene, step)
-    github.set_checks(REPO, scene.head, Checks("failed", ("ci",)))
+    github.set_checks(REPO, scene.head, Checks("failed", (FailedCheck("ci"),)))
     clock.advance(seconds=16)
 
     done = ended(client, scene.run["id"])
@@ -443,7 +443,7 @@ def test_retry_after_a_failed_check_starts_a_new_wait(
     clock: Clock, scene: Scene, github: FakeGitHub, client: TestClient
 ) -> None:
     waits(scene, github)
-    github.set_checks(REPO, scene.head, Checks("failed", ("ci",)))
+    github.set_checks(REPO, scene.head, Checks("failed", (FailedCheck("ci"),)))
     clock.advance(seconds=16)
     assert ended(client, scene.run["id"])["state"] == "failed"
     github.set_checks(REPO, scene.head, Checks("running"))
@@ -490,7 +490,7 @@ def test_with_wait_for_checks_off_the_checks_are_not_read_and_the_step_merges(
     clock: Clock, scene: Scene, github: FakeGitHub, client: TestClient
 ) -> None:
     updated(client, scene.project["id"], wait_for_checks=False)
-    github.set_checks(REPO, scene.head, Checks("failed", ("ci",)))
+    github.set_checks(REPO, scene.head, Checks("failed", (FailedCheck("ci"),)))
     reads: list[str] = []
     real = github.checks
     github.checks = lambda repo, commit: reads.append(commit) or real(repo, commit)  # type: ignore[method-assign]

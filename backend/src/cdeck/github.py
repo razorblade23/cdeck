@@ -5,14 +5,17 @@ or asks: marking a Pull request ready and merging it (ADR-0042), by their press 
 step."""
 
 import json
+import logging
 import os
 import subprocess
 import time
 from collections.abc import Callable, Collection, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
+
+logger = logging.getLogger(__name__)
 
 
 class GitHubError(Exception):
@@ -71,13 +74,24 @@ MERGE_METHODS = ("merge", "squash", "rebase")  # in the order a dialog offers th
 
 
 @dataclass(frozen=True)
+class FailedCheck:
+    """One check that failed: its name, the page GitHub shows it on, and (for a GitHub Actions job)
+    the step that failed. The page and the step are None where GitHub gives none.
+    """
+
+    name: str
+    url: str | None = None
+    step: str | None = None
+
+
+@dataclass(frozen=True)
 class Checks:
     """The state of the checks of one commit: none have appeared, some are still running, all
     passed, or one failed (which counts before one still running).
     """
 
     state: str  # "none", "running", "passed" or "failed"
-    failed: tuple[str, ...] = ()  # the names of the checks that failed, as GitHub gives them
+    failed: tuple[FailedCheck, ...] = ()  # the checks that failed, in the order GitHub gives them
 
 
 @dataclass(frozen=True)
@@ -506,7 +520,8 @@ class GhCli:
                 raise GitHubError("GitHub did not send all the checks of the commit.")
             if statuses["total_count"] > len(statuses["statuses"]):
                 raise GitHubError("GitHub did not send all the statuses of the commit.")
-            failed: list[str] = []
+            failed: list[FailedCheck] = []
+            actions_jobs: dict[int, str] = {}  # index in `failed` -> the Actions job id
             running = 0
             total = 0
             for run in runs["check_runs"]:
@@ -514,13 +529,19 @@ class GhCli:
                 if run["status"] != "completed":
                     running += 1
                 elif run["conclusion"] not in PASSING_CONCLUSIONS:
-                    failed.append(str(run["name"]))
+                    url = run.get("html_url") or run.get("details_url")
+                    if (run.get("app") or {}).get("slug") == "github-actions":
+                        actions_jobs[len(failed)] = str(run["id"])
+                    failed.append(FailedCheck(str(run["name"]), str(url) if url else None))
             for status in statuses["statuses"]:
                 total += 1
                 if status["state"] == "pending":
                     running += 1
                 elif status["state"] != "success":
-                    failed.append(str(status["context"]))
+                    target = status.get("target_url")
+                    failed.append(
+                        FailedCheck(str(status["context"]), str(target) if target else None)
+                    )
             # A job that waits for another is no check until that one ended, when every check there
             # is has passed, but its suite is unfinished. An app that checks nothing leaves an
             # empty suite queued for good, which counts for nothing.
@@ -531,10 +552,29 @@ class GhCli:
         except (ValueError, TypeError, KeyError, AttributeError) as error:
             raise GitHubError(NOT_UNDERSTOOD) from error
         if failed:
+            for index, job in actions_jobs.items():
+                step = self._failed_step(repo, job)
+                if step:
+                    failed[index] = replace(failed[index], step=step)
             return Checks("failed", tuple(failed))
         if running:
             return Checks("running")
         return Checks("passed" if total else "none")
+
+    def _failed_step(self, repo: str, job: str) -> str | None:
+        """The name of the step of a GitHub Actions job that failed, or None when it can't be read:
+        the step is detail, so a failure to read it is never a failure of the checks.
+        """
+        try:
+            answer = self._rest("GET", f"repos/{repo}/actions/jobs/{job}")
+            steps = [step for step in answer["steps"] if isinstance(step, dict)]
+            for conclusions in (("failure",), ("cancelled", "timed_out")):
+                for step in steps:
+                    if step.get("conclusion") in conclusions and step.get("name"):
+                        return str(step["name"])
+        except (GitHubError, ValueError, TypeError, KeyError, AttributeError) as error:
+            logger.warning("Could not read the failing step of job %s in %s: %s", job, repo, error)
+        return None
 
     def mark_ready(self, repo: str, url: str) -> None:
         self._gh(["pr", "ready", url, "--repo", repo])
