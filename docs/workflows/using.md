@@ -118,11 +118,12 @@ The [Desk](../desk.md) lists it as needing you, naming the blocker, a [Notificat
 A blocker already dropped when the Run was begun, or when you added it, is ignored, a `wontfix` on a blocker not yet in Done Cancels nothing, and neither a Run that has begun its first Step nor a Child Run is ever Cancelled this way.
 
 **Asked first.**
-Removing a blocker that is the last to hold a waiting Run, or giving a Task in Done the `wontfix` Label while Runs wait for it, is refused until you answer.
+Removing a blocker that is the last to hold a waiting Run, deleting such a blocker (or a Parent Task with its Child Tasks when one of them is), or giving a Task in Done the `wontfix` Label while Runs wait for it, is refused until you answer.
 The API answers 409 with the reason `queued_runs` and `runs`, each Run with the Task it is Queued on and whether it would start or be Cancelled (`effect`), and the message names them, as "Run 114 on T-690".
-The request goes ahead once `runs_answered` holds every one of them; a Run that came along since is asked about again, and one no longer affected needs no answer.
+The request goes ahead once `runs_answered` holds every one of them (on a delete, a query parameter given once for each Run); a Run that came along since is asked about again, and one no longer affected needs no answer.
 A Run still held by another blocker, open or unmerged, is not named, and a Run that `wontfix` Cancels is named as Cancelled whatever else holds it.
 An Agent is refused outright, with `agent_forbidden` and the same `runs`, whatever it answers: you do it on the board.
+A delete names no Run on a Task it deletes, whatever the delete does to it, and one refusal covers every Task deleted together.
 Taking `wontfix` off never asks, and what affects no waiting Run is done at once, for you and an Agent alike.
 On the page, **Remove** in the Task panel's **Blocked by** row and adding `wontfix` in its **Labels** row then open the Runs dialog, the same at every width: each Run as "Run 114 on T-690" over its Task's Card, "It then takes its turn in the Queue." for one it would start, and two buttons, the act with what it does, as **Remove and start Run 114 on T-690**, **Remove and start Runs 114 and 116** or **Finish as wontfix and Cancel Run 114 on T-690**, and **Keep the blocker**, which sends nothing and leaves the blocker and the Labels as they were.
 Confirming sends the request again with those Runs answered; if more came along meanwhile, the dialog opens again with the new list.

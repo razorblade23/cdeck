@@ -50,8 +50,8 @@ class QueuedRun(BaseModel):
 def affected(db: Session, project_id: int, act: Act) -> list[QueuedRun]:
     """The waiting Runs of the Project the act would start, held before it and by nothing after,
     or Cancel, by dropping a blocker of theirs as `wontfix`, whatever else holds them. One both
-    freed and Cancelled is Cancelled. Child Runs and Parent Runs of Run children never wait, so
-    are never named. In the order the Runs were made.
+    freed and Cancelled is Cancelled. Runs on Tasks it deletes are not named. Child Runs and
+    Parent Runs of Run children never wait, so are never named. In the order the Runs were made.
     """
     before = Blockers.load(db, [project_id])
     after = before.after(
@@ -77,6 +77,8 @@ def affected(db: Session, project_id: int, act: Act) -> list[QueuedRun]:
     )
     found: list[QueuedRun] = []
     for run_id, task_id, title in runs:
+        if task_id in act.tasks_deleted:  # what deleting does to them is not the act's to ask
+            continue
         if run_id in cancelled:
             effect: Literal["start", "cancel"] = "cancel"
         elif before.holding(task_id) and not after.holding(task_id):

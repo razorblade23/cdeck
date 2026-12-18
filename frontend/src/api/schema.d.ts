@@ -239,7 +239,12 @@ export interface paths {
         get: operations["get_task_api_tasks__task_id__get"];
         put?: never;
         post?: never;
-        /** Delete Task */
+        /**
+         * Delete Task
+         * @description A deletion that would start a Queued Run on a Task that stays, for the Task or one deleted
+         *     with it, is refused with `queued_runs` until you answer with every such Run in
+         *     `runs_answered`. Nothing is changed by the refusal.
+         */
         delete: operations["delete_task_api_tasks__task_id__delete"];
         options?: never;
         head?: never;
@@ -4864,6 +4869,7 @@ export interface operations {
                 stop_session?: boolean;
                 discard_unfinished?: boolean;
                 children?: "keep" | "delete";
+                runs_answered?: number[] | null;
             };
             header?: {
                 "x-cdeck-author"?: components["schemas"]["Author"];
