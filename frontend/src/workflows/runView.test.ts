@@ -1002,14 +1002,28 @@ test('a Child Run cancelled for its blocker says so, and a waiting one says what
 })
 
 test('a Child Run cancelled with its Parent says so and points to the Parent, with no dock', () => {
-  const child = { state: 'cancelled', cancelled_by: 'parent_cancelled', parent: { run_id: 7 } }
+  const child = { state: 'cancelled', cancelled_by: 'parent_cancelled', parent: { run_id: 7, state: 'cancelled' } }
   assert.equal(
     cancelledNote(child),
     'Cancelled because its Parent Run was Cancelled. Retry the Parent Run to carry it on.',
   )
   assert.equal(cancelledWithParent(child), 7)
   assert.equal(cancelledWithParent({ ...child, cancelled_by: 'user' }), null)
-  assert.equal(failureDock({ ...cancelledRun('parent_cancelled'), parent: { run_id: 7 } } as never), null)
+  assert.equal(failureDock({ ...cancelledRun('parent_cancelled'), parent: { run_id: 7, state: 'cancelled' } } as never), null)
+})
+
+test('a Failed Child Run whose Parent was Cancelled has no Retry and points to the Parent', () => {
+  const child = {
+    ...cancelledRun('user'),
+    state: 'failed',
+    parent: { run_id: 7, state: 'cancelled' },
+  }
+  assert.equal(failureDock(child as never), null)
+  assert.equal(cancelledWithParent(child), 7)
+  assert.match(cancelledNote(child) ?? '', /Parent Run was Cancelled\. Retry the Parent Run/)
+  const waiting = { ...child, parent: { run_id: 7, state: 'running' } }
+  assert.equal(cancelledWithParent(waiting), null)
+  assert.equal(cancelledNote(waiting), null)
 })
 
 test('a Failed Child Run given up says why', () => {

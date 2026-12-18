@@ -715,7 +715,11 @@ export function cancelledNote(run: {
   cancelled_by: string | null
   dropped_blocker_id?: number | null
   dropped_blocker_title?: string | null
+  parent?: { run_id: number; state: string } | null
 }): string | null {
+  if (failedWithCancelledParent(run)) {
+    return 'Failed, and its Parent Run was Cancelled. Retry the Parent Run to carry it on.'
+  }
   if (run.state !== 'cancelled') return null
   if (run.cancelled_by === 'blocker_dropped' && run.dropped_blocker_id != null) {
     const blocker = `${taskNumber(run.dropped_blocker_id)} ${run.dropped_blocker_title ?? ''}`.trim()
@@ -727,15 +731,24 @@ export function cancelledNote(run: {
   return (run.cancelled_by && CANCELLED_BY[run.cancelled_by]) || 'Cancelled.'
 }
 
+/** Whether a Failed Child Run's Parent Run was Cancelled: the Parent's Retry carries it on. */
+function failedWithCancelledParent(run: {
+  state: string
+  parent?: { state: string } | null
+}): boolean {
+  return run.state === 'failed' && run.parent?.state === 'cancelled'
+}
+
 /**
- * The Parent Run a Child Run was Cancelled with, whose Retry carries it on; null for any other Run.
- * Such a Child Run has no Retry of its own.
+ * The Parent Run a Child Run was Cancelled with, or a Failed Child Run's Parent that was Cancelled,
+ * whose Retry carries it on; null for any other Run. Such a Child Run has no Retry of its own.
  */
 export function cancelledWithParent(run: {
   state: string
   cancelled_by: string | null
-  parent?: { run_id: number } | null
+  parent?: { run_id: number; state: string } | null
 }): number | null {
+  if (failedWithCancelledParent(run)) return run.parent?.run_id ?? null
   if (run.state !== 'cancelled' || run.cancelled_by !== 'parent_cancelled') return null
   return run.parent?.run_id ?? null
 }
@@ -839,12 +852,14 @@ export function failureDock(run: {
   cancelled_by: string | null
   dropped_blocker_id?: number | null
   dropped_blocker_title?: string | null
-  parent: unknown | null
+  parent: { state: string } | null
   children: unknown[]
   superseded: boolean
   steps: DockStep[]
 }): FailureDock | null {
   if (run.state !== 'failed' && run.state !== 'cancelled') return null
+  // A Failed Child Run whose Parent was Cancelled is carried on by the Parent's Retry.
+  if (failedWithCancelledParent(run)) return null
   const step = run.steps.find((s) => s.state === run.state)
   if (!step) return null
   // A Merge step Cancelled after its merge was made: the Task is finished at the next Sync.
