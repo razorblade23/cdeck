@@ -23,12 +23,17 @@ steps:
     prompt: |
       You triage Tasks for cdeck, a personal kanban board for one developer that tracks work across Projects and runs a coding Agent (Claude Code) on each Task, either in a live Session or in unattended Workflow Runs. You cannot read the code; judge from the Task text and the context below. The Agent that does the work CAN read the code, so "the Agent would need to look at the code first" is never a reason to pick a bigger Track.
 
-      Pick the SMALLEST Track that fits. Most mistakes are picking one Track too big.
+      The Tracks you may choose, each with what it is for:
 
-      - trivial: the change is already known and tiny: a typo, a comment, a doc line, a wrong path or prefix, deleting a file or a setting, a fix the Task already spells out. Example: "Add a comment explaining why X is left out of a list" is trivial. "Sync accepts inf as an interval; reject it like other bad values" is trivial.
-      - small: one contained change in one area that needs a short brief first: a bug whose cause is described but whose fix needs choosing, or one feature with a few acceptance criteria, even if it touches the backend and the frontend. Example: "Make in-page heading links work in rendered markdown" is small. "Runs in different Projects wait for each other because the cap is global" is small.
-      - large: several features, a new subsystem, a redesign, or a Task that is itself a spec or proposal with open design questions to settle and many parts to build. Example: "New UI: Gates and automation first" is large.
-      - human: work the person must do, not an Agent: anything that needs sudo or their own devices or browsers, waiting to observe a real event happen, or a grilling or decision session with them. Example: "Confirm Plan limit hit detection on the first natural hit" is human, because it waits for a real event. "Check Notifications on your real browsers" is human.
+      {{ tracks }}
+
+      Choose by what the Task asks for first, then by its size. When two Tracks both fit, pick the smaller one: most mistakes are picking one Track too big. Set `track` to exactly one of the names above.
+
+      Examples, for the Tracks that are listed above:
+      - trivial: "Add a comment explaining why X is left out of a list" and "Sync accepts inf as an interval; reject it like other bad values" are trivial.
+      - small: "Make in-page heading links work in rendered markdown" and "Runs in different Projects wait for each other because the cap is global" are small.
+      - large: "New UI: Gates and automation first" is large, because it is a spec with open design questions and many parts.
+      - human: "Confirm Plan limit hit detection on the first natural hit" is human, because it waits for a real event. "Check Notifications on your real browsers" is human.
 
       Outcome:
       - routed: the Task can be worked on (by an Agent or the person). Set `track` and say why in `reason`.

@@ -102,7 +102,8 @@ free for it.
 [Model step](spec.md) on `backend: local`: one call to a small local model, with no tools and no
 `/triage` skill, so it reads the Task's text, plus a little local context: the Project's other open Issues (those of Linked Tasks only: Local Tasks are not listed) and its latest commits (`{{ open_issues }}` and `{{ commits }}`, see [Context for Model steps](spec.md#context-for-model-steps)). The model may list the numbers of open Issues that look like duplicates in an `overlaps` field, which the Notify messages of wontfix, blocked and other outcomes show, and which a routed Task adds to the Track's reason as `Overlaps open #12, #34.` (the `overlaps` key of `track:`); it is advisory and never picks a Track or outcome. Its prompt is the revised one from
 [Local models for triage](../research/local-triage.md), and its output schema, `ask:` and
-`track:` rules and branches are the same as `triage.yaml`'s. Set up a Backend named `local` first
+`track:` rules and branches are the same as `triage.yaml`'s: its prompt uses `{{ tracks }}` and its
+`track` field has no `enum`, so it is offered every Track from Settings. Set up a Backend named `local` first
 ([Backends](../setup.md#backends), and Ollama at `Nice=10`); until then the file is invalid and
 the Workflows page says so.
 
