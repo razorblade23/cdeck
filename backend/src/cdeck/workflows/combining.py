@@ -40,3 +40,12 @@ def entry_text(entry: dict[str, Any]) -> str:
         return f"#{number} {title}".rstrip()
     task_id = entry.get("task_id")
     return f"T-{task_id} {title}".rstrip() if task_id is not None and title else str(title)
+
+
+def resolved_text(entry: dict[str, Any]) -> str:
+    """An entry of a `resolved` list: the Child Task that was merged, the files in Conflict and
+    the others the Agent changed.
+    """
+    text = f"{entry_text(entry)}: {', '.join(entry['files'])}"
+    others = entry.get("other_files")
+    return f"{text}; also changed {', '.join(others)}" if others else text

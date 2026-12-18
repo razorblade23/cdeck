@@ -385,6 +385,7 @@ What happens in a Run:
 - **`resolved`** has an entry for each Conflict: `{index, task_id, run_id, issue_number, title, child_branch, branch, files, other_files, merge_commit}`.
   `files` are those that were in Conflict and `other_files` the others the Agent changed.
   After `go`, `tip` is the branch as it stands then, with any commit you added.
+  `{{ <id>.resolved }}` renders a line for each, as `T-<number> <title>: a.txt, b.txt; also changed c.txt` (`#<number>` for a Sub-issue), and nothing where there was no Conflict.
 - **Failure.**
   `combine_conflict` where the Agent can't resolve it, leaves markers or doesn't explain a file, and where you answer `no`.
   `branch_moved` where the Agent moved the Task's own branch, naming the commit it had moved it to.
@@ -400,7 +401,7 @@ What happens in a Run:
 
 Not built yet: a Cancel while the Agent runs leaves the Worktree as the Agent left it, with the merge open, for you to clean up, and a restart of cdeck in the middle of the step may leave it so too.
 A Conflict in a file no step may write, such as one in `.claude/`, still starts an Agent, which can't resolve it.
-Showing the differences at the Gate and in the Pull request, the Agent asking you, and Retry with a note or Accept for a Combine step are not built yet either.
+The Agent asking you, and Retry with a note or Accept for a Combine step are not built yet either.
 
 ### Merging (ADR-0042)
 

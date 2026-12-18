@@ -1,4 +1,5 @@
 /** What the Dispatch sheet, the Run page and the Card say of Runs, as pure functions. */
+import type { components } from '../api/schema'
 import { taskNumber } from '../tasks/taskNumber.ts'
 import { blockerNames } from '../tasks/blockers.ts'
 import { methodWords } from '../projects/merging.ts'
@@ -964,6 +965,8 @@ export type GateDock = {
   delegations: DelegationView[]
   /** Set at the Gate cdeck adds to a Track change that needs your go. */
   trackChange: TrackChangeView | null
+  /** What an Agent resolved at the Gate cdeck adds after a Combine step; null at any other. */
+  resolutions: components['schemas']['ResolutionsRead'] | null
 }
 
 /** What the Gate for a Track change is told. The reason is text from an Agent. */
@@ -1002,6 +1005,7 @@ export function gateDock(run: {
     workflow_gate_count?: number
     delegations?: DelegationSource[]
     track_change?: TrackChangeSource | null
+    resolutions?: components['schemas']['ResolutionsRead'] | null
   } | null
 }): GateDock | null {
   if (run.state !== 'at_gate' || !run.gate) return null
@@ -1019,6 +1023,7 @@ export function gateDock(run: {
             gateCount: run.gate.workflow_gate_count ?? 0,
           },
     trackChange: run.gate.track_change ? trackChangeView(run.gate.track_change) : null,
+    resolutions: run.gate.resolutions ?? null,
     delegations: (run.gate.delegations ?? []).map((d) => ({
       heading:
         `Your Answer begins a Child Run of ${d.workflow_name} on each of the ` +
@@ -1049,7 +1054,7 @@ type OutputSource = {
 type CombineEntry = { issue_number?: number | null; task_id?: number | null; title?: string }
 
 /** A Linked Task as `#12 title`, a Local one as `T-3 title`, as the Combine step's own text says. */
-const combineLine = (c: CombineEntry) => {
+export const combineLine = (c: CombineEntry) => {
   const number =
     c.issue_number != null ? `#${c.issue_number}` : c.task_id != null ? taskNumber(c.task_id) : ''
   return `${number} ${c.title ?? ''}`.trim()

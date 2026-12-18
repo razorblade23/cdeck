@@ -2290,6 +2290,20 @@ export interface components {
             hidden_count: number;
         };
         /**
+         * ConflictChildRead
+         * @description A Child Task whose work one side of a Conflict held.
+         */
+        ConflictChildRead: {
+            /** Task Id */
+            task_id: number;
+            /** Run Id */
+            run_id: number;
+            /** Issue Number */
+            issue_number: number | null;
+            /** Title */
+            title: string;
+        };
+        /**
          * ConflictRead
          * @description Another Task whose branch conflicts with the Run's Task branch, and the files that clash.
          */
@@ -2304,6 +2318,13 @@ export interface components {
             files: string[];
             /** Run Id */
             run_id: number | null;
+        };
+        /** ConflictSideRead */
+        ConflictSideRead: {
+            /** Branch */
+            branch: string;
+            /** Children */
+            children: components["schemas"]["ConflictChildRead"][];
         };
         /** DefaultAgentSet */
         DefaultAgentSet: {
@@ -2341,6 +2362,25 @@ export interface components {
             in_progress: components["schemas"]["InProgressRun"][];
             /** To Review */
             to_review: components["schemas"]["ToReviewRun"][];
+        };
+        /**
+         * DifferenceRead
+         * @description How one file differs from one commit to another.
+         */
+        DifferenceRead: {
+            /** Path */
+            path: string;
+            /**
+             * Change
+             * @enum {string}
+             */
+            change: "changed" | "added" | "deleted" | "same" | "absent";
+            /** Binary */
+            binary: boolean;
+            /** Text */
+            text: string;
+            /** Lines Left Out */
+            lines_left_out: number;
         };
         /**
          * ErrorLocationRead
@@ -2441,6 +2481,7 @@ export interface components {
             /** Delegations */
             delegations: components["schemas"]["DelegationRead"][];
             track_change?: components["schemas"]["TrackChangeRead"] | null;
+            resolutions?: components["schemas"]["ResolutionsRead"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3370,6 +3411,47 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * ResolutionRead
+         * @description One Conflict an Agent resolved (ADR-0038).
+         */
+        ResolutionRead: {
+            /** Merge Commit */
+            merge_commit: string;
+            onto: components["schemas"]["ConflictSideRead"];
+            merged: components["schemas"]["ConflictSideRead"];
+            /** Files */
+            files: components["schemas"]["ResolvedFileRead"][];
+            /** Other Files */
+            other_files: components["schemas"]["DifferenceRead"][];
+        };
+        /**
+         * ResolutionsRead
+         * @description What the Gate after a Combine step shows, and goes on showing once it is answered.
+         */
+        ResolutionsRead: {
+            /** Resolutions */
+            resolutions: components["schemas"]["ResolutionRead"][];
+            /** Left At */
+            left_at: string;
+            /** Tip */
+            tip: string | null;
+            /** Moved */
+            moved: boolean | null;
+        };
+        /**
+         * ResolvedFileRead
+         * @description A file that was in Conflict: the Agent's reason, and how the Resolution differs from each
+         *     side, so that work dropped from either shows.
+         */
+        ResolvedFileRead: {
+            /** Path */
+            path: string;
+            /** Reason */
+            reason: string;
+            against_onto: components["schemas"]["DifferenceRead"];
+            against_merged: components["schemas"]["DifferenceRead"];
+        };
         /** ReturningChildRead */
         ReturningChildRead: {
             /** Run Id */
@@ -3683,6 +3765,7 @@ export interface components {
             finished_at: string | null;
             /** Attempts */
             attempts: components["schemas"]["AttemptRead"][];
+            resolutions?: components["schemas"]["ResolutionsRead"] | null;
         };
         /** SyncStatusRead */
         SyncStatusRead: {

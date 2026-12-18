@@ -38,7 +38,7 @@ import { ApprovedText } from './DispatchSheet'
 import { atCancelledJoin, childrenToSend, isIssueChanged, parentRetryView } from './parentRetry'
 import { conflictRows, diffRows, evidenceSections, type EvidenceSection } from './evidence'
 import { runTrackParts, trackHandover } from './trackRun'
-import { gateSheet } from './gateSheet'
+import { gateSheet, resolutionsAfterGate, type DifferenceView, type ResolutionsView } from './gateSheet'
 import { useNow } from '../useNow'
 import { onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
@@ -858,6 +858,7 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
             ))}
           </dl>
         )}
+        {sheet.conflicts && <Resolutions view={sheet.conflicts} />}
         {sheet.evidence.map((section) => (
           <details key={section.title} open={section.open}>
             <summary>{section.title}</summary>
@@ -1033,9 +1034,101 @@ function AskingDockBody({
   )
 }
 
+/** The Conflicts an Agent resolved, each with its files; the differences are folded until opened. */
+function Resolutions({ view }: { view: ResolutionsView }) {
+  return (
+    <div className="run-resolutions">
+      {view.moved && (
+        <p className="run-warning" role="status">
+          {view.moved}
+        </p>
+      )}
+      {view.resolutions.map((resolution) => (
+        <section key={resolution.key} aria-label={`Conflict resolved in ${resolution.heading}`}>
+          <dl className="run-conflict-sides" aria-label="Branches">
+            {resolution.sides.map((side) => (
+              <div key={side.label}>
+                <dt>{side.label}</dt>
+                <dd>
+                  <code>{side.branch}</code>
+                  {side.children.length > 0 && (
+                    <ul aria-label={`Child Tasks of ${side.branch}`}>
+                      {side.children.map((child) => (
+                        <li key={child}>{child}</li>
+                      ))}
+                    </ul>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="muted">{resolution.heading}</p>
+          <ul className="run-resolved-files" aria-label="Files in Conflict">
+            {resolution.files.map((file) => (
+              <li key={file.path}>
+                <code>{file.path}</code>
+                <p className="run-gate-message">{file.reason}</p>
+                {file.differences.map((difference, index) => (
+                  <Difference key={index} view={difference} />
+                ))}
+              </li>
+            ))}
+          </ul>
+          {resolution.otherFiles.length > 0 && (
+            <>
+              <p className="run-other-files">Other files the Agent changed</p>
+              <ul className="run-resolved-files" aria-label="Other files the Agent changed">
+                {resolution.otherFiles.map((file) => (
+                  <li key={file.path}>
+                    <code>{file.path}</code>
+                    <Difference view={file.difference} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      ))}
+    </div>
+  )
+}
+
+/** One difference. Its lines, which may be many, are drawn only once it is opened. */
+function Difference({ view }: { view: DifferenceView }) {
+  const [open, setOpen] = useState(false)
+  if (view.lines.length === 0) {
+    return (
+      <p className="muted">
+        {view.heading}: {view.note ?? 'it differs.'}
+      </p>
+    )
+  }
+  return (
+    <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>{view.heading}</summary>
+      {view.note && <p className="muted">{view.note}</p>}
+      {open && (
+        <pre className="run-diff" tabIndex={0} aria-label={view.heading}>
+          {view.lines.map((line, index) => (
+            <span key={index} data-kind={line.kind}>
+              {line.text + '\n'}
+            </span>
+          ))}
+        </pre>
+      )}
+      {view.cut && (
+        <p className="run-warning" role="note">
+          {view.cut}
+        </p>
+      )}
+    </details>
+  )
+}
+
 function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineRow }) {
   const combined = combineView(step)
   const resolved = resolvedLines(step)
+  const shownAtGate = resolutionsAfterGate(step)
   const merged = mergeView(step)
   const waitingForChecks = checksWaitLine(step)
   const latest = step.attempts.at(-1)
@@ -1101,6 +1194,12 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           )}
           {merged.method && <> ({merged.method})</>}
         </p>
+      )}
+      {shownAtGate && (
+        <details className="run-step-details">
+          <summary>How an Agent resolved the Conflicts</summary>
+          <Resolutions view={shownAtGate} />
+        </details>
       )}
       {step.state === 'skipped' && step.skip_reason && (
         <p className="run-step-note">{step.skip_reason}</p>

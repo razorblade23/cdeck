@@ -4,7 +4,7 @@ Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-
 
 Status: accepted, all built. Amends ADR-0013, ADR-0020, ADR-0023, ADR-0024 and ADR-0029.
 
-Amended by [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-gate-always-follows.md) (not yet built): when you confirm Run children you may let an Agent resolve the Conflicts of its Combine step, and a Gate then holds the Run until you answer. A Conflict between the blockers of a Child Task stays yours to resolve.
+Amended by [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-gate-always-follows.md): when you confirm Run children you may let an Agent resolve the Conflicts of its Combine step, and a Gate then holds the Run until you answer. A Conflict between the blockers of a Child Task stays yours to resolve.
 
 A skill such as `/to-tickets` leaves a Parent Task with `ready-for-agent` Child Tasks, each with any number of blockers. An Agent set those Labels, so none begins a Run (ADR-0036), and ADR-0024 can only carry out a list that a Run made itself, with at most one blocker for each item. **Run children**, an action on the Parent Task, carries out the whole graph after one confirmation.
 

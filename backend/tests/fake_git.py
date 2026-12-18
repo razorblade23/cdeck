@@ -1,4 +1,5 @@
 import contextlib
+import difflib
 import hashlib
 import os
 import shutil
@@ -11,6 +12,7 @@ from cdeck.git import (
     BranchConflicts,
     BranchNotRestored,
     FileDiff,
+    FileDifference,
     GitCli,
     GitError,
     GitTooOld,
@@ -101,6 +103,8 @@ class FakeGit:
         self.unreadable_branches: set[str] = set()
         # Every call of that check, as (the directory, the branch, the others).
         self.conflict_checks: list[tuple[str, str, list[str]]] = []
+        # Set to make every read of the differences of files fail with this message.
+        self.difference_failure: str | None = None
         # Set to make every push fail with this message.
         self.push_failure: str | None = None
         # Set to have every new Worktree's branch get a commit as the Worktree is made, as the
@@ -281,6 +285,30 @@ class FakeGit:
     def changed_files(self, directory: str, old: str, new: str) -> list[str]:
         before, after = self._files_of(old), self._files_of(new)
         return sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p))
+
+    def differences(
+        self, worktree: str, old: str, new: str, paths: Sequence[str]
+    ) -> list[FileDifference]:
+        if self.difference_failure is not None:
+            raise GitError(self.difference_failure)
+        self._branch_checked_out(worktree)
+        before, after = self._files_of(old), self._files_of(new)
+        return [self._difference(path, before.get(path), after.get(path)) for path in paths]
+
+    @staticmethod
+    def _difference(path: str, old: bytes | None, new: bytes | None) -> FileDifference:
+        if old == new:
+            return FileDifference(path, "absent" if new is None else "same", False, "")
+        change = "added" if old is None else "deleted" if new is None else "changed"
+        if b"\0" in (old or b"") + (new or b""):
+            return FileDifference(path, change, True, "")
+        lines = [(side or b"").decode().splitlines() for side in (old, new)]
+        hunks = list(difflib.unified_diff(*lines, lineterm=""))[2:]  # without the file's names
+        return FileDifference(path, change, False, "\n".join(hunks))
+
+    def hold_files(self, commit: str, files: dict[str, bytes]) -> None:
+        """Have the commit hold exactly these files, by path."""
+        self._files[commit] = files
 
     def merge_commits(self, worktree: str, commits: Sequence[str]) -> list[str]:
         key = self._branch_checked_out(worktree)
