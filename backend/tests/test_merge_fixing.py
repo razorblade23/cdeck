@@ -384,3 +384,65 @@ def test_the_fix_attempt_waits_for_a_place_and_the_wait_for_checks_takes_none(
         assert time.monotonic() < deadline
         time.sleep(0.05)
     assert len(step_of(get_run(client, scene.run["id"]), "merge")["attempts"]) == 1
+
+
+def actions_check(name: str, job: str) -> FailedCheck:
+    return FailedCheck(name, f"https://github.com/o/a/actions/runs/1/job/{job}", "Run tests", job)
+
+
+def fix_prompt_for(
+    scene: Scene, clock: Clock, claude: Path, client: TestClient, failed: tuple[FailedCheck, ...]
+) -> str:
+    waits(scene, scene.github)
+    before = len(stand_in_claude.calls(claude))
+    step = the_step(scene.client, scene)
+    stand_in_claude.script(claude, lines=[stand_in_claude.init(), stand_in_claude.result(FIXED)])
+    scene.github.set_checks(REPO, step["output"]["head"], Checks("failed", failed))
+    clock.advance(seconds=16)
+    ended(client, scene.run["id"])
+    [call] = stand_in_claude.calls(claude)[before:]
+    return " ".join(str(part) for part in call.values())
+
+
+def test_the_fix_prompt_has_the_last_200_lines_of_a_failing_actions_job_and_fixes_have_none(
+    clock: Clock, scene: Scene, github: FakeGitHub, claude: Path, client: TestClient
+) -> None:
+    github.set_job_log(REPO, "7", "\n".join(f"line {n}" for n in range(1, 301)))
+
+    text = fix_prompt_for(scene, clock, claude, client, (actions_check("ci / test", "7"),))
+
+    assert "line 300" in text and "line 101" in text
+    assert "line 100\n" not in text and "line 100 " not in text
+    assert (REPO, "7") in github.job_log_reads
+    merge = step_of(get_run(client, scene.run["id"]), "merge")
+    for entry in merge["output"].get("fixes", []):
+        assert "line 300" not in str(entry) and "job" not in str(entry["checks"])
+
+
+def test_excerpts_keep_to_the_cap_and_every_check_is_still_named(
+    clock: Clock, scene: Scene, github: FakeGitHub, claude: Path, client: TestClient
+) -> None:
+    for job in ("1", "2", "3"):
+        github.set_job_log(REPO, job, "\n".join(f"{job}-{n} " + "x" * 90 for n in range(200)))
+    failed = tuple(actions_check(f"job {n}", n) for n in ("1", "2", "3"))
+
+    text = fix_prompt_for(scene, clock, claude, client, failed)
+
+    assert all(f"job {n}" in text for n in ("1", "2", "3"))
+    assert "1-199 " in text and "2-199 " in text
+    assert "3-199 " not in text  # 20 KB is spent by the first two
+    assert "1-0 " in text and "2-0 " not in text  # the second is cut to what the cap leaves
+
+
+def test_a_non_actions_check_has_no_excerpt_and_an_unreadable_log_does_not_stop_the_round(
+    clock: Clock, scene: Scene, github: FakeGitHub, claude: Path, client: TestClient
+) -> None:
+    github.job_log_failure = "GitHub did not answer within 30 s."
+    failed = (FailedCheck("external", "https://ci.example/9"), actions_check("ci / test", "5"))
+
+    text = fix_prompt_for(scene, clock, claude, client, failed)
+
+    assert "external" in text and "https://ci.example/9" in text and "ci / test" in text
+    assert github.job_log_reads == [(REPO, "5")]
+    assert "The end of the log" not in text
+    assert step_of(get_run(client, scene.run["id"]), "merge")["attempts"]

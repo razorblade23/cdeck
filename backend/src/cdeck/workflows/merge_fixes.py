@@ -11,6 +11,7 @@ checks are awaited on is the output's `head`, and when the wait began is the ste
 `combine_steps`, whose way of starting an Attempt of a step that is no Agent step is followed.
 """
 
+import logging
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -20,7 +21,7 @@ from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import GitError
-from cdeck.github import FailedCheck
+from cdeck.github import FailedCheck, GitHub, GitHubError
 from cdeck.workflows import admission, combine_steps
 from cdeck.workflows.merge_steps import failed_checks_message
 from cdeck.workflows.models import Attempt, Run, Step
@@ -28,10 +29,17 @@ from cdeck.workflows.models import Attempt, Run, Step
 if TYPE_CHECKING:
     from cdeck.workflows.runs import Runs
 
+logger = logging.getLogger(__name__)
+
 # How many times at most an Agent is asked, where `fix_checks` says no `rounds`.
 DEFAULT_ROUNDS = 2
 
 FIXED, CANNOT_FIX, ASKING = "fixed", "cannot_fix", "asking"
+
+# What of a failing job's log the Agent is given: the last lines of its failing step, and at most
+# about this many bytes of all the logs of a round, filled in the order the checks are reported.
+EXCERPT_LINES = 200
+EXCERPT_BYTES = 20_000
 
 # What the Agent gives back. Every field is required and no other allowed, which Codex insists on.
 OUTPUT = {
@@ -100,10 +108,59 @@ def starts_attempt(step: Step) -> bool:
 
 
 def _checks_of(fixing: dict[str, Any]) -> tuple[FailedCheck, ...]:
-    return tuple(FailedCheck(c["name"], c.get("url"), c.get("step")) for c in fixing["checks"])
+    return tuple(
+        FailedCheck(c["name"], c.get("url"), c.get("step"), c.get("job")) for c in fixing["checks"]
+    )
 
 
-def prompt(worktree: str, branch: str, checks: Sequence[FailedCheck]) -> str:
+def _without_job(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The checks as the user sees them: the job to read a log from is cdeck's own detail."""
+    return [{k: v for k, v in check.items() if k != "job"} for check in checks]
+
+
+def read_excerpts(
+    github: GitHub | None, repo: str | None, checks: Sequence[FailedCheck]
+) -> dict[int, str]:
+    """The log excerpt of each failing GitHub Actions check, by its index in `checks`: the last
+    lines of the failing step, within the byte cap that all together keep to. A check that is no
+    Actions job, or whose log can't be read, or that comes after the cap is reached, has none:
+    what GitHub says about a log is never a reason for the round not to go on.
+    """
+    found: dict[int, str] = {}
+    if github is None or repo is None:
+        return found
+    left = EXCERPT_BYTES
+    for index, check in enumerate(checks):
+        if left <= 0:
+            break
+        if check.job is None:
+            continue
+        try:
+            log = github.job_log(repo, check.job)
+        except GitHubError as error:
+            logger.warning("Could not read the log of job %s in %s: %s", check.job, repo, error)
+            continue
+        except Exception:  # noqa: BLE001  (any failure of a read is detail, not a failed Run)
+            logger.warning("Could not read the log of job %s in %s", check.job, repo, exc_info=True)
+            continue
+        lines = log.rstrip("\n").splitlines()[-EXCERPT_LINES:]
+        text = "\n".join(lines)
+        data = text.encode("utf-8")
+        if len(data) > left:
+            text = data[-left:].decode("utf-8", errors="ignore")
+            text = text.partition("\n")[2] if "\n" in text else text
+        if text.strip():
+            found[index] = text
+            left -= len(text.encode("utf-8"))
+    return found
+
+
+def prompt(
+    worktree: str,
+    branch: str,
+    checks: Sequence[FailedCheck],
+    excerpts: dict[int, str] | None = None,
+) -> str:
     """What the Agent is told: the failing checks, each with its name, its failing step and its
     page, and what to do about them. There is no `prompt` key for the user to write.
     """
@@ -116,7 +173,7 @@ failed on its latest commit, each with the step that failed and its page on GitH
 them:
 
 {listed}
-{_log_excerpts(checks)}
+{_log_excerpts(checks, excerpts or {})}
 Rules:
 
 - Run the repository's own checks locally, the ones the failed checks stand for, to see the \
@@ -146,9 +203,17 @@ def _line(check: FailedCheck) -> str:
     return line
 
 
-def _log_excerpts(checks: Sequence[FailedCheck]) -> str:
-    """The place for the log of each failing check, which a later Task fills: nothing yet."""
-    return ""
+def _log_excerpts(checks: Sequence[FailedCheck], excerpts: dict[int, str]) -> str:
+    """The log of each failing check that has one, after the list of them, or nothing."""
+    if not excerpts:
+        return ""
+    parts = ["\nThe end of the log of the failing step of each of these checks:\n"]
+    for index, text in excerpts.items():
+        fence = "```"
+        while fence in text:
+            fence += "`"
+        parts.append(f"{checks[index].name}:\n{fence}\n{text}\n{fence}\n")
+    return "\n".join(parts)
 
 
 def carry_on(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
@@ -160,6 +225,12 @@ def carry_on(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
 
     fixing = fixing_of(step)
     assert fixing is not None and step.id is not None and run.id is not None
+    # The logs are read before the database is locked, for GitHub may be slow to answer.
+    excerpts = read_excerpts(
+        runs._github,
+        get_project(db, get_task(db, run.task_id).project_id).github_repo,
+        _checks_of(fixing),
+    )
     lock_out_other_changes(db)
     runs._forget_what_is_due()
     db.refresh(run)
@@ -206,8 +277,8 @@ def carry_on(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
         steps,
         number,
         step.waiting_limits or {},
-        merging={"fix": {"round": len(_fixes(step)) + 1, "checks": fixing["checks"]}},
-        prompt=prompt(task.worktree_path, task.worktree_branch, checks),
+        merging={"fix": {"round": len(_fixes(step)) + 1, "checks": _without_job(fixing["checks"])}},
+        prompt=prompt(task.worktree_path, task.worktree_branch, checks, excerpts),
     )
     db.commit()
     runs._do_what_is_due()
@@ -267,7 +338,7 @@ def take_fix(
         return
     attempt.state = "succeeded"
     entry = {
-        "checks": fixing["checks"],
+        "checks": _without_job(fixing["checks"]),
         "commit": commit,
         "summary": output["summary"].strip(),
     }
