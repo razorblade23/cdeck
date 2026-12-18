@@ -209,7 +209,7 @@ def test_the_file_has_the_shape_it_promises() -> None:
         "merge-fixed",
         "tell-fixed-merged",
     ]
-    for name in ("tell-fixed-tests", "tell-fixed-gaps"):
+    for name in ("tell-fixed-tests", "tell-fixed-left"):
         message = steps[name]["message"]
         for reference in ("fix.outcome", "fix.summary", "recheck.verdict", "recheck.judgement"):
             assert "{{ " + reference + " }}" in message
@@ -823,7 +823,7 @@ def test_work_the_fix_step_left_uncommitted_fails_the_merge_step(
 @pytest.mark.parametrize(
     ("recheck", "suite", "told"),
     [
-        ({**GAPS, "brief": "C is still missing."}, SUITE, "tell-fixed-gaps"),
+        ({**GAPS, "brief": "C is still missing."}, SUITE, "tell-fixed-left"),
         (REVIEWED, {"outcome": "failed", "summary": "It broke."}, "tell-fixed-tests"),
         (REVIEWED, {"outcome": "not_run", "summary": "No suite."}, "tell-fixed-tests"),
     ],
@@ -859,6 +859,34 @@ def test_a_fix_that_left_gaps_or_failed_the_suite_merges_nothing(
         assert f"What is left: {recheck['brief']}" in message
     assert recheck["judgement"] in message
     assert f"Full test suite: {suite['outcome']}. {suite['summary']}" in message
+    assert github.writes == []
+
+
+def test_a_review_that_needs_info_makes_the_run_asking_with_its_questions(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    asked = {**REVIEWED, "verdict": "needs_info", "questions": "Is C in scope? Recommended: yes."}
+
+    asking = broken_down(
+        client,
+        git,
+        github,
+        tmp_path,
+        workflows,
+        claude,
+        allowed=True,
+        review=asked,
+        after=[],
+        ends="asking",
+    )
+
+    assert asking["asking"]["step_key"] == "review"
+    assert asking["asking"]["questions"] == "Is C in scope? Recommended: yes."
     assert github.writes == []
 
 

@@ -1,6 +1,6 @@
 # Workflow reviews are an orchestrator that runs the two-axis review and briefs one fixer
 
-Status: accepted. Amends ADR-0046.
+Status: accepted. Amends ADR-0046, a decision numbered after it only because ADR-0046 was renumbered from 0044 when 0044 turned out to be taken twice.
 
 In an interactive Session the orchestrator runs the code review (Standards and Spec, two reviewers), judges every finding itself, and sends the ones worth fixing as one agent brief to a single fixer. A Workflow's review step only reported gaps (ADR-0046), so every finding reached the fixer unjudged, and the Standards axis was never run. The `trivial` Workflow now has the same shape, and its `small` and Breakdown counterparts reuse the prompt and the output.
 
@@ -8,7 +8,7 @@ In an interactive Session the orchestrator runs the code review (Standards and S
 
 **One fixer, from the brief alone.** Where the verdict is `fix`, a `fix` step that changes files gets only `brief`, commits without pushing and runs the tests its change affects. One `recheck`, the same orchestrator also given the brief and the fixer's summary, follows; the full test suite runs once after it (after the review where it was clean). The Merge step is on a path only where the last review was `clean` and the suite passed. Every path ends in a Notify step that lists the rejected and deferred findings with their reasons.
 
-**Asking.** `needs_info` makes the Run Asking with the questions, each with a recommended answer; carrying on without an answer follows the recommendations, so the step still ends `clean` or `fix`.
+**Asking.** `needs_info` makes the Run Asking with the questions, each with a recommended answer; carrying on without an answer leaves the verdict `needs_info`, so nothing is fixed or merged and a Notify says the review is waiting on your decisions, with the questions. **Go with recommended** is an Answer: the step runs again with it and ends `clean` or `fix`.
 
 No engine change was needed: the existing Steps, `ask:` and the Merge step's rule about newer Steps that change files cover it.
 

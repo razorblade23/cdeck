@@ -96,10 +96,10 @@ steps:
             empty when the verdict is clean. `judgement` lists every finding with its axis (Standards
             or Spec), its mark and its reason. `standards` and `spec` are the skill's two reports,
             kept apart.
-            If you need a decision from the user, return needs_info with your questions in
-            `questions`, each with a recommended answer. Carrying on without an answer means the
-            recommendations are followed, so end with verdict clean or fix, and put the questions in
-            `questions` either way. `questions` is empty if you have none.
+            If a finding needs the user's decision, return needs_info with the questions in `questions`,
+            each with a recommended answer. When this prompt carries the user's Answers to earlier rounds
+            (including "Go with recommended"), follow them and end with verdict clean or fix.
+            `questions` is empty if you have none.
             Run one `cd` per command and do not override UV_CACHE_DIR.
 
             {{ task }}
@@ -217,10 +217,10 @@ steps:
                   otherwise. Nothing is fixed after you, so `brief` is what is left, and empty when the
                   verdict is clean. `judgement` lists every finding with its axis (Standards or Spec),
                   its mark and its reason. `standards` and `spec` are the skill's two reports, kept apart.
-                  If you need a decision from the user, return needs_info with your questions in
-                  `questions`, each with a recommended answer. Carrying on without an answer means the
-                  recommendations are followed, so end with verdict clean or fix, and put the questions
-                  in `questions` either way. `questions` is empty if you have none.
+                  If a finding needs the user's decision, return needs_info with the questions in `questions`,
+                  each with a recommended answer. When this prompt carries the user's Answers to earlier rounds
+                  (including "Go with recommended"), follow them and end with verdict clean or fix.
+                  `questions` is empty if you have none.
                   Run one `cd` per command and do not override UV_CACHE_DIR.
 
                   ## Task
@@ -261,11 +261,11 @@ steps:
                 otherwise:
                   - id: report-fixed-left
                     type: notify
-                    message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck: {{ recheck.verdict }}. What is left: {{ recheck.brief }} Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} Nothing was merged: finish it in a Session on this Task."
+                    message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck: {{ recheck.verdict }}. What is left: {{ recheck.brief }} Questions the recheck waits on you for: {{ recheck.questions }} Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} Nothing was merged: finish it in a Session on this Task."
           otherwise:
             - id: report-unreviewed
               type: notify
-              message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review: {{ review.verdict }}. {{ review.judgement }} Nothing was merged."
+              message: "{{ task.title }}: implement {{ implement.outcome }}. {{ implement.summary }} Review: {{ review.verdict }}. {{ review.judgement }} The review is waiting on your decisions: {{ review.questions }} Nothing was merged: finish it in a Session on this Task."
     otherwise:
       - id: report
         type: notify

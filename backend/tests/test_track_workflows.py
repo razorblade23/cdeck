@@ -690,6 +690,49 @@ def test_a_review_that_needs_info_makes_the_run_asking_with_its_questions(
     assert github.writes == []
 
 
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_carrying_on_without_answering_a_review_fixes_and_merges_nothing_and_says_what_waits(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    questions = "Is 0 valid? Recommended: yes."
+    asking = a_trivial_run(
+        client,
+        git,
+        github,
+        tmp_path,
+        workflows,
+        claude,
+        results=[implemented(), reviewed("needs_info", questions=questions)],
+    )
+    assert asking["state"] == "asking"
+
+    response = client.post(
+        f"/api/runs/{asking['id']}/asking",
+        json={"attempt_id": asking["asking"]["attempt_id"], "choice": "carry_on"},
+    )
+    assert response.status_code == 200, response.text
+    done = finished(client, asking["id"])
+
+    assert done["state"] == "completed"
+    steps = took(done)
+    assert steps["review"] == "succeeded"
+    assert steps["report-unreviewed"] == "succeeded"
+    for skipped in ("fix", "recheck", "suite", "merge", "report-merged"):
+        assert steps.get(skipped, "skipped") == "skipped"
+    message = the_message(push_sender)
+    assert "waiting on your decisions" in message
+    assert questions in message
+    assert "Session" in message
+    assert github.writes == []
+
+
 def test_a_fix_that_needs_info_makes_the_run_asking(
     client: TestClient,
     git: FakeGit,

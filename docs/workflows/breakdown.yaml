@@ -191,10 +191,10 @@ steps:
                   instead, and is empty when the verdict is clean. `judgement` lists every finding with
                   its axis (Standards or Spec), its mark and its reason. `standards` and `spec` are the
                   skill's two reports, kept apart.
-                  If you need a decision from the user, return needs_info with your questions in
-                  `questions`, each with a recommended answer. Carrying on without an answer means the
-                  recommendations are followed, so end with verdict clean or fix, and put the questions
-                  in `questions` either way. `questions` is empty if you have none.
+                  If a finding needs the user's decision, return needs_info with the questions in `questions`,
+                  each with a recommended answer. When this prompt carries the user's Answers to earlier rounds
+                  (including "Go with recommended"), follow them and end with verdict clean or fix.
+                  `questions` is empty if you have none.
                   If the combined branch shows the work needs a person, return escalate with human in
                   `track` and why in `reason`. `track` and `reason` only matter then.
                   Run one `cd` per command and do not override UV_CACHE_DIR.
@@ -351,10 +351,10 @@ steps:
                             when the verdict is clean. `judgement` lists every finding with its axis
                             (Standards or Spec), its mark and its reason. `standards` and `spec` are the
                             skill's two reports, kept apart.
-                            If you need a decision from the user, return needs_info with your questions in
-                            `questions`, each with a recommended answer. Carrying on without an answer means
-                            the recommendations are followed, so end with verdict clean or fix, and put the
-                            questions in `questions` either way. `questions` is empty if you have none.
+                            If a finding needs the user's decision, return needs_info with the questions in `questions`,
+                            each with a recommended answer. When this prompt carries the user's Answers to earlier rounds
+                            (including "Go with recommended"), follow them and end with verdict clean or fix.
+                            `questions` is empty if you have none.
                             If the combined branch shows the work needs a person, return escalate with human
                             in `track` and why in `reason`. `track` and `reason` only matter then.
                             Run one `cd` per command and do not override UV_CACHE_DIR.
@@ -399,9 +399,9 @@ steps:
                                     type: notify
                                     message: "{{ task.title }}: combined into {{ combine.branch }}, review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck says {{ recheck.verdict }}. Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} Nothing was merged: finish it in a Session on this Task."
                           otherwise:
-                            - id: tell-fixed-gaps
+                            - id: tell-fixed-left
                               type: notify
-                              message: "{{ task.title }}: combined into {{ combine.branch }}, review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck says {{ recheck.verdict }}. What is left: {{ recheck.brief }} Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} Nothing was merged: finish it in a Session on this Task."
+                              message: "{{ task.title }}: combined into {{ combine.branch }}, review found: {{ review.judgement }} Fix: {{ fix.outcome }}. {{ fix.summary }} Recheck says {{ recheck.verdict }}. What is left: {{ recheck.brief }} Questions the recheck waits on you for: {{ recheck.questions }} Findings judged, with the rejected and deferred ones and why: {{ recheck.judgement }} Full test suite: {{ suite-fixed.outcome }}. {{ suite-fixed.summary }} Nothing was merged: finish it in a Session on this Task."
                     otherwise:
                       - id: suite-unreviewed
                         type: agent
@@ -411,7 +411,7 @@ steps:
                         output: *suite-output
                       - id: tell-done
                         type: notify
-                        message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.judgement }} Full test suite: {{ suite-unreviewed.outcome }}. {{ suite-unreviewed.summary }} Nothing was merged."
+                        message: "{{ task.title }}: combined into {{ combine.branch }}, review says {{ review.verdict }}. {{ review.judgement }} Full test suite: {{ suite-unreviewed.outcome }}. {{ suite-unreviewed.summary }} The review is waiting on your decisions: {{ review.questions }} Nothing was merged: finish it in a Session on this Task."
             no: []
           otherwise: []
       no: []
