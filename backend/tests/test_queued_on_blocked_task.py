@@ -106,12 +106,14 @@ def test_the_blockers_are_read_afresh_until_the_first_step(
     looked(client)
     assert waits(get_run(client, run["id"]), other)
 
-    unblock(client, task_id, other)  # one removed no longer does
+    # one removed no longer does
+    unblock(client, task_id, other, json={"runs_answered": [run["id"]]})
     moved(client, blocker_id, "later")  # one that leaves Done holds it again
     looked(client)
     assert waits(get_run(client, run["id"]), blocker_id)
 
-    assert client.delete(f"/api/tasks/{blocker_id}").status_code == 204  # a deleted one frees it
+    deleted = client.delete(f"/api/tasks/{blocker_id}", params={"runs_answered": [run["id"]]})
+    assert deleted.status_code == 204  # a deleted one frees it
     looked(client)
     assert get_run(client, run["id"])["state"] == "at_gate"
 

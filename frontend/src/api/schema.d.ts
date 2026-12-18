@@ -239,7 +239,12 @@ export interface paths {
         get: operations["get_task_api_tasks__task_id__get"];
         put?: never;
         post?: never;
-        /** Delete Task */
+        /**
+         * Delete Task
+         * @description A deletion that would start a Queued Run on a Task that stays, for the Task or one deleted
+         *     with it, is refused with `queued_runs` until you answer with every such Run in
+         *     `runs_answered`. Nothing is changed by the refusal.
+         */
         delete: operations["delete_task_api_tasks__task_id__delete"];
         options?: never;
         head?: never;
@@ -454,7 +459,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finish Task */
+        /**
+         * Finish Task
+         * @description Your finish that starts or Cancels a Queued Run is refused with `queued_runs` until you
+         *     answer with every such Run in `runs_answered`. An Agent's that Cancels one, finishing as
+         *     `wontfix` or a Task that carries it, is refused with `agent_forbidden`; its plain finish never
+         *     asks, as it frees only the Runs a Task with no branch, or with merged work, held.
+         */
         post: operations["finish_task_api_tasks__task_id__finish_post"];
         delete?: never;
         options?: never;
@@ -1499,7 +1510,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove Blocker */
+        /**
+         * Remove Blocker
+         * @description A removal that would start a Queued Run is refused with `queued_runs` until you answer
+         *     with every such Run in `runs_answered`, and for an Agent with `agent_forbidden`.
+         */
         delete: operations["remove_blocker_api_tasks__task_id__blockers__blocker_id__delete"];
         options?: never;
         head?: never;
@@ -1565,6 +1580,10 @@ export interface paths {
          * Add Label
          * @description Your adding of a Label is what fires a Trigger (ADR-0036): a new one, or one an Agent,
          *     cdeck or the Issue's copy had set, which this makes yours. Nobody else's fires.
+         *
+         *     `wontfix` on a Task in Done Cancels the Runs waiting for it as a blocker (ADR-0039): refused
+         *     with `queued_runs` until you answer with every such Run in `runs_answered`, and for an Agent
+         *     with `agent_forbidden`.
          */
         post: operations["add_label_api_tasks__task_id__labels_post"];
         /** Remove Label */
@@ -2193,6 +2212,11 @@ export interface components {
             /** Wontfix */
             wontfix: boolean;
         };
+        /** BlockerRemove */
+        BlockerRemove: {
+            /** Runs Answered */
+            runs_answered?: number[] | null;
+        };
         /** BoardRead */
         BoardRead: {
             /** Now */
@@ -2641,6 +2665,8 @@ export interface components {
         LabelAdd: {
             /** Name */
             name: string;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
         };
         /**
          * LabelRead
@@ -2929,6 +2955,8 @@ export interface components {
             swap_destination?: ("now" | "next" | "later" | "done") | null;
             /** Finish Children */
             finish_children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
             /**
              * Stop Session Task Ids
              * @default []
@@ -3836,6 +3864,8 @@ export interface components {
             finish_children?: "wontfix" | null;
             /** Blocked By */
             blocked_by?: number[] | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
         };
         /** TaskFinish */
         TaskFinish: {
@@ -3846,6 +3876,8 @@ export interface components {
             wontfix: boolean;
             /** Children */
             children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
         };
         /** TaskLink */
         TaskLink: {
@@ -3872,6 +3904,8 @@ export interface components {
             stop_session: boolean;
             /** Finish Children */
             finish_children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
         };
         /**
          * TaskOpenSession
@@ -3884,6 +3918,8 @@ export interface components {
             swap_destination?: ("now" | "next" | "later" | "done") | null;
             /** Finish Children */
             finish_children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
             /**
              * Stop Session Task Ids
              * @default []
@@ -4034,6 +4070,8 @@ export interface components {
             swap_destination?: ("now" | "next" | "later" | "done") | null;
             /** Finish Children */
             finish_children?: "wontfix" | null;
+            /** Runs Answered */
+            runs_answered?: number[] | null;
             /**
              * Stop Session Task Ids
              * @default []
@@ -4849,6 +4887,7 @@ export interface operations {
                 stop_session?: boolean;
                 discard_unfinished?: boolean;
                 children?: "keep" | "delete";
+                runs_answered?: number[] | null;
             };
             header?: {
                 "x-cdeck-author"?: components["schemas"]["Author"];
@@ -7322,14 +7361,20 @@ export interface operations {
     remove_blocker_api_tasks__task_id__blockers__blocker_id__delete: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
             path: {
                 task_id: number;
                 blocker_id: number;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BlockerRemove"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

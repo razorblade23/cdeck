@@ -88,6 +88,7 @@ In a dialog:
 - The action comes first and **Cancel** last. Cancel, and Android's back, change nothing.
 - Where pressing Enter by mistake would lose work, **Cancel** has the focus. Otherwise the likely answer has it.
 - One dialog at a time. If the answer leads to another question, ask both in one.
+- An act refused with `queued_runs`, as it would start or Cancel Queued Runs, asks in the one Runs dialog (`RunsDialog`, through `useRunsConfirmation` and `askingAboutRuns`, or for a move to Done or a Session that Swaps, after the other questions, through `useSessionOpening`), whichever act it is: the act with what it does to the Runs, then **Keep the blocker**. Don't make another.
 
 ### What you type
 

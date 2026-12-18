@@ -38,7 +38,13 @@ from cdeck.board.task_lookup import (
     identity_of,
     is_same_task,
 )
-from cdeck.board.tasks import add_task, delete_without_dismissing, move_into_now
+from cdeck.board.tasks import (
+    add_task,
+    ask_about_runs,
+    delete_without_dismissing,
+    move_into_now,
+    runs_before,
+)
 from cdeck.board.turns import turn_to_open
 from cdeck.board.worktrees import (
     add_worktree,
@@ -64,6 +70,7 @@ from cdeck.session_host import (
     Usage,
     keys_of,
 )
+from cdeck.workflows import queued_runs
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step
 from cdeck.workflows.occupancy import refuse_while_step_runs
 
@@ -435,6 +442,8 @@ class OpenOptions:
     stop_session_task_ids: Collection[int] = ()
     # What you answered about the open Child Tasks of a Task a Swap sends to Done.
     finish_children: ChildrenAnswer | None = None
+    # The Queued Runs you agreed a Swap to Done may start or Cancel, the answer to `queued_runs`.
+    runs_answered: Collection[int] | None = None
 
 
 def _ensure_offered(db: Session, task: Task, starter_skill: str, agent: str) -> None:
@@ -785,6 +794,7 @@ def _open_session(
             enters_now = not moved_since and column != "now"
             swap = None
             if enters_now:
+                before = _runs_before_swap(db, options, options.swap_out_task_id)
                 # Moved only to find out whether it can be, and rolled back once the Session
                 # is open.
                 swap = move_into_now(
@@ -795,6 +805,7 @@ def _open_session(
                     agent_name=launcher.display_name,
                     parent_finish=ParentFinish(host, options.finish_children),
                 )
+                ask_about_runs(before, options.runs_answered, swap=swap)
             db.flush()
             # Asked once a round, as a directory can disappear between two askings.
             needs_new = needs_new_worktree(project, task)
@@ -848,6 +859,7 @@ def _open_session(
                 final_swap = None
                 # A hold that is gone means the Task was moved meanwhile, and that move wins.
                 if hold is not None and now_holds.release(hold):
+                    before = _runs_before_swap(db, options, hold.swap_out_task_id)
                     final_swap = move_into_now(
                         db,
                         task,
@@ -856,6 +868,8 @@ def _open_session(
                         agent_name=launcher.display_name,
                         parent_finish=ParentFinish(host, options.finish_children),
                     )
+                    # Asked again, as Runs may have been Queued while the Session opened.
+                    ask_about_runs(before, options.runs_answered, swap=final_swap)
                 # An Agent that makes its own ids reports it once it is known, and until then the
                 # Task has no conversation of that Agent to Resume.
                 task.conversation_id = _stored_id(opening.conversation)
@@ -880,6 +894,15 @@ def _open_session(
                 now_holds.release(hold)
     db.refresh(task)
     return task
+
+
+def _runs_before_swap(
+    db: Session, options: OpenOptions, swap_out_task_id: int | None
+) -> queued_runs.Snapshot | None:
+    """What a Swap to Done is asked against, should the opening make one."""
+    if options.swap_destination != "done" or swap_out_task_id is None:
+        return None
+    return runs_before(db, swap_out_task_id)
 
 
 class _WorktreeAttempt:

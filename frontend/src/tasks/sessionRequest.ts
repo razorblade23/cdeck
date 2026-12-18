@@ -1,4 +1,5 @@
 import type { OpenSessionRequest, SwapDestination } from './api'
+import type { Answer } from './refusals'
 
 export type Swap = { swap_out_task_id: number; swap_destination: SwapDestination }
 
@@ -30,12 +31,13 @@ export const withStarterSkill = (request: OpenSessionRequest, skill: string | nu
   starter_skill: skill,
 })
 
-export const withSwap = (request: OpenSessionRequest, swap: Swap) => ({ ...request, ...swap })
-
-/** Answers the question about the open Child Tasks of a Task a Swap sends to Done. */
-export const withFinishChildren = (request: OpenSessionRequest): OpenSessionRequest => ({
+/**
+ * Answers a refusal: a Swap, finishing the open Child Tasks of a Task a Swap sends to Done, or the
+ * Queued Runs that move starts or Cancels.
+ */
+export const withAnswer = (request: OpenSessionRequest, answer: Answer): OpenSessionRequest => ({
   ...request,
-  finish_children: 'wontfix',
+  ...answer,
 })
 
 export const withStop = (request: OpenSessionRequest, taskIds: number[]) => ({

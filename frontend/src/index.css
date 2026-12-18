@@ -7033,6 +7033,60 @@ input.switch:disabled {
   max-width: min(34rem, calc(100% - 2rem));
 }
 
+/* The Runs dialog: the Queued Runs an act would start or Cancel, each on its blocked Task's Card,
+   then the act and Keep the blocker. */
+.runs-dialog {
+  max-width: min(34rem, calc(100% - 2rem));
+}
+
+.runs-dialog form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.runs-dialog h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+
+.runs-dialog-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.runs-dialog-list li {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.runs-dialog-card {
+  padding: 0.55rem 0.75rem;
+  background: var(--raised-bg);
+  border: 1px solid var(--raised-border);
+  border-radius: 10px;
+  box-shadow: var(--raised-shadow);
+  overflow-wrap: anywhere;
+}
+
+.runs-dialog-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* In the phone layout the answers lie one over the other, full width and big enough to tap. */
+.runs-dialog.fits-phone .runs-dialog-buttons {
+  flex-direction: column;
+}
+
+.runs-dialog.fits-phone .runs-dialog-buttons button {
+  min-height: 2.75rem;
+}
+
 /* A choice among options, a radio beside its words, with what it means under them. */
 .choice {
   display: flex;

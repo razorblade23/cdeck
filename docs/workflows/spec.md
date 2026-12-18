@@ -727,6 +727,11 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - A Task reaching Done, or being deleted or Dismissed, Cancels its Run, whether you or Sync did it (a Merge step finishes its Task only once its Run has ended).
   A deleted or Dismissed Task's Runs and their logs are removed with it, except a log the supervisor is still writing.
   A Project with an unfinished Run, or a cancelled Agent step that is still stopping, can't be archived or have its working directory changed.
+- **Queued on a Blocked Task** (ADR-0039, ADR-0040): a Run on a Task held by a blocker, open or Unmerged, is Queued with no Step reached, and a blocker reaching Done as `wontfix` Cancels it (see [Queued Runs](using.md#queued-runs)).
+  Your own act asks first: removing or deleting a blocker, putting it in Done by a move, a Swap or a finish, or adding `wontfix` to it in Done, where that would start a Run past a blocker or Cancel Runs through `wontfix`, is refused with `queued_runs`, naming the Runs, until `runs_answered` holds every one of them ([ADR-0040's addendum](../adr/0040-a-waiting-run-needs-its-blockers-merged-not-only-done.md#addendum-your-own-act-asks-first)).
+  An Agent is refused outright, with `agent_forbidden`, whatever it answers, and so is every `cdeck task` command that would do it; there is no flag to override it.
+  The normal path frees Runs without asking: a Pull request merged, a Combine, a merge without one, and a plain finish of a Task with no branch of its own or whose work is merged; an Agent's plain finish is never refused, and holds the Runs while its work is Unmerged.
+  A Sync that closes an Issue as not planned still Cancels the Runs waiting for it.
 
 ## Agent steps
 

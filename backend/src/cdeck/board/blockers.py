@@ -12,7 +12,7 @@ so a wait that comes back to a Task through the tree is a loop too.
 """
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
@@ -23,7 +23,7 @@ from cdeck.board.errors import InvalidInput, NotFound
 from cdeck.board.labels import WONTFIX, TaskLabel
 from cdeck.board.models import Task, utcnow
 from cdeck.board.task_lookup import get_task
-from cdeck.board.task_tree import TaskTree
+from cdeck.board.task_tree import Node, TaskTree
 from cdeck.db import lock_out_other_changes
 
 
@@ -75,6 +75,21 @@ def unmerged_in_done(session: Session, project_ids: Iterable[int]) -> Iterable[i
             Task.column == "done",
             col(Task.worktree_branch).is_not(None),
             col(Task.done_by_user).is_(False),
+            col(Task.branch_in_default).is_(False),
+            col(Task.merged_pull_request_at).is_(None),
+        )
+    )
+
+
+def unmerged_once_done(session: Session, project_ids: Iterable[int]) -> Iterable[int]:
+    """The ids of the Tasks of these Projects that would be Unmerged were they put in Done by
+    anyone but you, as far as is stored: those with a branch of their own whose work neither a
+    merged Pull request nor git has shown in the default branch. Tasks already in Done included.
+    """
+    return session.exec(
+        select(Task.id).where(
+            col(Task.project_id).in_(set(project_ids)),
+            col(Task.worktree_branch).is_not(None),
             col(Task.branch_in_default).is_(False),
             col(Task.merged_pull_request_at).is_(None),
         )
@@ -163,6 +178,41 @@ class Blockers:
             elif b.id in self._unmerged and not b.wontfix:  # a dropped one never holds a Run
                 held.append(Hold(b.id, b.title, "unmerged"))
         return held
+
+    def dropped(self, task_id: int) -> bool:
+        """Whether the Task is in Done as `wontfix`: dropped, so the Runs waiting for it as a
+        blocker are Cancelled (ADR-0039).
+        """
+        found = self._as_blocker(task_id)
+        return found is not None and not found.open and found.wontfix
+
+    def after(
+        self,
+        *,
+        links_removed: Iterable[tuple[int, int]] = (),
+        tasks_deleted: Iterable[int] = (),
+        done_by_you: Iterable[int] = (),
+        wontfix_added: Iterable[int] = (),
+    ) -> "Blockers":
+        """The blockers as they will be once these changes are made, read from memory:
+        `links_removed` as (task id, blocker id), Tasks deleted with every link of theirs, Tasks
+        you put in Done (so never Unmerged) and Tasks that gain `wontfix`.
+        """
+        removed, deleted, done = set(links_removed), set(tasks_deleted), set(done_by_you)
+        nodes: list[Node] = [
+            replace(n, column="done") if n.id in done else n
+            for n in self._tree.nodes()
+            if n.id not in deleted
+        ]
+        edges = [
+            (task_id, blocker_id)
+            for task_id, blocker_ids in self._blockers.items()
+            for blocker_id in blocker_ids
+            if (task_id, blocker_id) not in removed and not {task_id, blocker_id} & deleted
+        ]
+        return Blockers(
+            TaskTree(nodes), edges, self._wontfix | set(wontfix_added), self._unmerged - done
+        )
 
     def is_blocked(self, task_id: int) -> bool:
         return bool(self.open_blockers(task_id))

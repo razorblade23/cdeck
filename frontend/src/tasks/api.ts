@@ -9,6 +9,7 @@ import {
 import { useCallback } from 'react'
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
+import { deleteTaskPath, type DeleteConfirmations } from './deleteTask'
 import type { Models } from './modelChoices'
 import type { MergeAssessment, MergeResult, PullRequestState } from './pullRequest'
 import { requestTarget } from './sessionRequest'
@@ -51,34 +52,11 @@ export function sessionOffer(task: Task): 'resume' | 'start' | null {
   return task.has_conversation ? 'resume' : 'start'
 }
 
-/** The Now Tasks carried by a WIP refusal (409 `wip_limit_reached`), or null for any other error. */
-export function wipRefusal(error: unknown): NowTask[] | null {
-  if (error instanceof ApiError && error.status === 409 && error.reason === 'wip_limit_reached') {
-    return (error.data?.now_tasks as NowTask[] | undefined) ?? []
-  }
-  return null
-}
-
 /** A Task that is open below a Parent Task being finished. */
 export type OpenChild = { id: number; title: string; column: ColumnName }
 
 /** A Parent Task whose finishing waits for your answer about its open Child Tasks. */
 export type ChildrenOpen = { taskId: number; title: string; children: OpenChild[] }
-
-/**
- * The Parent Task refused for having open Child Tasks (409 `children_open`), with those, or null
- * for any other error. The page asks, then repeats the request with `finish_children: 'wontfix'`.
- */
-export function childrenOpenRefusal(error: unknown): ChildrenOpen | null {
-  if (error instanceof ApiError && error.status === 409 && error.reason === 'children_open') {
-    return {
-      taskId: error.data?.task_id as number,
-      title: (error.data?.task_title as string | undefined) ?? '',
-      children: (error.data?.children as OpenChild[] | undefined) ?? [],
-    }
-  }
-  return null
-}
 
 /** A Task whose Session keeps its Project busy. */
 export type HoldingTask = { id: number; title: string; agent: string }
@@ -395,30 +373,16 @@ function useRefetchBoardsWhenSettled() {
 }
 
 /**
- * What the user has confirmed of a deletion of a Task. `children` says what becomes of its Child
- * Tasks: kept, which is the default, or deleted with it.
- */
-export type DeleteConfirmations = {
-  stopSession: boolean
-  discardUnfinished: boolean
-  children?: 'keep' | 'delete'
-}
-
-/**
  * Delete a Task, removing its Worktree. One with a live Session is only deleted if `stopSession`
- * confirms stopping it, and one whose Worktree holds unfinished work only if `discardUnfinished`
- * confirms discarding that (see `unfinishedWorkRefusal`). A refusal's message says why.
+ * confirms stopping it, one whose Worktree holds unfinished work only if `discardUnfinished`
+ * confirms discarding that (see `unfinishedWorkRefusal`), and one whose deletion would start Queued
+ * Runs only once `runsAnswered` names them all (see `askingAboutRuns`). A refusal's message says why.
  */
 export function useDeleteTask(taskId: number) {
   const refetchBoards = useRefetchBoardsWhenSettled()
   return useMutation({
-    mutationFn: ({ stopSession, discardUnfinished, children }: DeleteConfirmations) => {
-      const query = new URLSearchParams()
-      if (stopSession) query.set('stop_session', 'true')
-      if (discardUnfinished) query.set('discard_unfinished', 'true')
-      if (children === 'delete') query.set('children', 'delete')
-      return apiDelete(`/tasks/${taskId}${query.size > 0 ? `?${query}` : ''}`)
-    },
+    mutationFn: (confirmations: DeleteConfirmations) =>
+      apiDelete(deleteTaskPath(taskId, confirmations)),
     // Also after a refusal, so the board shows a Session it didn't know of and the next try warns.
     onSettled: refetchBoards,
   })
@@ -537,7 +501,9 @@ export function useTaskLabels(taskId: number) {
   const queryClient = useQueryClient()
   const onSuccess = () => queryClient.invalidateQueries({ queryKey: allBoards })
   const add = useMutation({
-    mutationFn: (name: string) => apiPost<Task>(`/tasks/${taskId}/labels`, { name }),
+    // `runsAnswered`: the Runs you agreed to Cancel, after a refusal for Queued Runs (`wontfix`).
+    mutationFn: ({ name, runsAnswered }: { name: string; runsAnswered?: number[] }) =>
+      apiPost<Task>(`/tasks/${taskId}/labels`, { name, runs_answered: runsAnswered }),
     onSuccess,
   })
   const remove = useMutation({
@@ -613,7 +579,12 @@ export function useTaskBlockers(taskId: number) {
     onSuccess,
   })
   const remove = useMutation({
-    mutationFn: (blockerId: number) => apiDelete(`/tasks/${taskId}/blockers/${blockerId}`),
+    // `runsAnswered`: the Runs you agreed to start, after a refusal for Queued Runs.
+    mutationFn: ({ blockerId, runsAnswered }: { blockerId: number; runsAnswered?: number[] }) =>
+      apiDelete(
+        `/tasks/${taskId}/blockers/${blockerId}`,
+        runsAnswered ? { runs_answered: runsAnswered } : undefined,
+      ),
     onSuccess,
   })
   return { add, remove }

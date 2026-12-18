@@ -3,6 +3,8 @@ import { useBlockerChoices, useTaskBlockers, type Task } from './api'
 import { FoldRow } from './Fold'
 import { blockersSummary } from './panelParts'
 import { placeName } from './parentCard'
+import { askingAboutRuns, queuedRunsRefusal } from './queuedRuns'
+import { useRunsConfirmation } from './useRunsConfirmation'
 import { taskNumber } from './taskNumber'
 
 /**
@@ -17,7 +19,16 @@ export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId:
   const choices = useBlockerChoices(task.id).data ?? []
   // A Task chosen here may stop being offered, as when it moves to Done: then nothing is chosen.
   const choice = choices.some((c) => String(c.id) === chosen) ? chosen : ''
-  const error = add.error ?? remove.error
+  const runs = useRunsConfirmation()
+  // A refusal for Queued Runs is asked in the dialog, not shown as an error.
+  const error = add.error ?? (queuedRunsRefusal(remove.error) ? null : remove.error)
+
+  /** Removes a blocker, first asking about the Queued Runs that frees, if any. */
+  const removeBlocker = (blockerId: number) =>
+    void askingAboutRuns(
+      (runsAnswered) => remove.mutateAsync({ blockerId, runsAnswered }),
+      runs.ask('Remove'),
+    ).catch(() => {}) // a refusal shows as `remove.error`
 
   const open = (id: number, title: string) => (
     <button
@@ -37,7 +48,12 @@ export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId:
       name="Blocked by"
       summary={blockersSummary(task)}
       openAtFirst={task.blocked}
-      always={error && <small role="alert">{error.message}</small>}
+      always={
+        <>
+          {error && <small role="alert">{error.message}</small>}
+          {runs.dialog}
+        </>
+      }
     >
       {task.blocked_by.length > 0 && (
         <ul className="related-rows">
@@ -53,7 +69,7 @@ export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId:
                 type="button"
                 aria-label={`Remove blocker ${taskNumber(b.id)}`}
                 disabled={remove.isPending}
-                onClick={() => remove.mutate(b.id)}
+                onClick={() => removeBlocker(b.id)}
               >
                 Remove
               </button>
