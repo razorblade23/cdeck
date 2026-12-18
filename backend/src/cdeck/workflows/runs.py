@@ -63,6 +63,7 @@ from cdeck.workflows import (
     cancelling,
     checks,
     combine_branch,
+    combine_gate,
     combine_resolutions,
     combine_steps,
     delegating,
@@ -729,7 +730,7 @@ class Runs:
             raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
         combining = combine_branch.step_to_put_back(self, db, run_id)
         for step in db.exec(select(Step).where(Step.run_id == run_id, Step.state == "waiting")):
-            combine_steps.keep_where_branch_is(self, db, run, step)  # before a put back moves it
+            combine_gate.keep_where_branch_is(self, db, run, step)  # before a put back moves it
         cancelling.cancel_run(db, run, cancelling.USER)
         if combining is not None:  # At its Gate, or between two merges
             combine_branch.put_back_cancelled(self, combining)
@@ -1084,7 +1085,7 @@ class Runs:
         if step.key == TRACK_GATE_KEY:
             track_changes.settle_track_gate(self, db, run, step)
         elif resolving.is_gate_key(step.key):
-            combine_steps.settle_gate(self, db, run, step, definition["combine"])
+            combine_gate.settle_gate(self, db, run, step, definition["combine"])
         else:
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
