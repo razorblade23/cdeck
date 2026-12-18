@@ -47,6 +47,7 @@ def note_of_refusal(db: Session, step: Step) -> str | None:
     last = answered[-1] if answered else {}
     return (last.get("note") or None) if last.get("answer") == resolving.NO else None
 
+
 def finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task, gate: bool = True) -> None:
     """Carry the Run on after the last merge, or hold it At the Gate cdeck adds where an Agent
     resolved something, unless the merge is one that no `gate` follows. Till its `go` the step has

@@ -52,7 +52,8 @@ class How(NamedTuple):
 
 
 def _merge_recorded(merging: dict[str, Any]) -> resolving.Merge:
-    """The same, as an Attempt's `merging` records it."""
+    """What a Combine step's Attempt merges, as its `merging` records it: an Agent may ask, and a
+    Gate follows what it resolved."""
     return resolving.Merge.of(merging, gate=True, asking=True)
 
 
