@@ -526,6 +526,8 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   If it left none, the step Fails at once with `merge_check_failed`, with no further round: cdeck never re-runs CI by itself.
   A round counts only when it pushes a new commit, and `rounds` bounds the step: checks that still fail after the last round Fail it with `merge_check_failed`.
   No Gate follows a fix: nothing waits for you.
+  A Retry starts the step afresh: every round is available again and `fixes` is empty, fix commits already pushed stay on the branch, and the step waits for the checks of the branch's current head.
+  A round whose Attempt failed only because other branches or tags changed (`refs_changed`, ADR-0035) with a new commit left can be Accepted, through the same Accept as a Combine step's: the round counts and has its `fixes` entry, the step takes the commit as it is, pushes it and waits for its checks as after any fix. Accept is not offered for a round that failed for another reason.
 - **Its result** (`output`): `pull_request` (the URL), `head` (the commit merged), `merge_commit` (null where GitHub could not be read back), `method` and `fixes` (a list, empty where no round of fixing failed checks pushed a commit).
   Each round adds an entry: `checks` (each with `name`, failing `step` and `url`), the `commit` it pushed and the Agent's `summary`; log excerpts come in a later change.
   The Run page links the Pull request and names the merge commit.

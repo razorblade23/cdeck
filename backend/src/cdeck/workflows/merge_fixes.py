@@ -230,7 +230,8 @@ def take_fix(
     fixing = fixing_of(step)
     assert fixing is not None
     checks = _checks_of(fixing)
-    if found is not None and (code := found.reason()) is not None:
+    code = found.reason() if found is not None else None
+    if found is not None and code is not None and code != "refs_changed":
         attempt.state, attempt.reason = "failed", code
         runs._fail_step(run, step, code, found.note() or None)
         return
@@ -250,7 +251,6 @@ def take_fix(
             message += f"\n\nThe Agent could not fix them: {why}"
         runs._fail_step(run, step, "merge_check_failed", message)
         return
-    attempt.state = "succeeded"
     entry = {
         "checks": fixing["checks"],
         "commit": commit,
@@ -261,3 +261,16 @@ def take_fix(
         "fixes": [*_fixes(step), entry],
         "fixing": {**fixing, "commit": commit},
     }
+    if found is not None and code is not None:
+        # Failed only because other branches or tags changed: the round is kept as it counts, so
+        # that Accept takes the commit as it is (ADR-0035) and the step goes on to push it.
+        attempt.state, attempt.reason = "failed", code
+        runs._fail_step(run, step, code, found.note() or None)
+        return
+    attempt.state = "succeeded"
+
+
+def has_kept(step: Step) -> bool:
+    """Whether the failed step holds a round's commit that was not pushed: what Accept takes."""
+    fixing = fixing_of(step)
+    return fixing is not None and isinstance(fixing.get("commit"), str)

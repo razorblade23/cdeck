@@ -371,7 +371,7 @@ A one-line summary, written by a local Backend, of what a running Agent step is 
 _Avoid_: Status (which is a Step's or Run's state), summary, progress
 
 **Accept**:
-To let a Run carry on past an Agent step, or a Combine step's Agent, that failed only because branches or tags changed, taking those changes as they are.
+To let a Run carry on past an Agent step, a Combine step's Agent or a Merge step's Agent Attempt that failed only because branches or tags changed, taking those changes as they are.
 _Avoid_: Approve (Approval lets a Run begin), ignore
 
 **Trigger**:
