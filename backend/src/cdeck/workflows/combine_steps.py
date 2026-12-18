@@ -4,20 +4,23 @@ Task's branch.
 Free functions that take the `Runs` instance, as in `run_children`.
 """
 
+from collections.abc import Callable
 from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from sqlmodel import Session, col, select
 
 from cdeck.board.errors import RuleViolation, UpstreamFailure
-from cdeck.board.models import Project, Task, utcnow
+from cdeck.board.models import Project, Task, as_utc, utcnow
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.board.turns import TurnTaken
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.db import lock_out_other_changes
-from cdeck.git import BranchNotRestored, GitError, MergeConflict, OpenConflict
-from cdeck.workflows import admission, delegating, occupancy, resolving, task_text
+from cdeck.git import BranchNotRestored, Git, GitError, MergeConflict, OpenConflict
+from cdeck.workflows import admission, checks, delegating, occupancy, resolving, task_text
 from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
 
 if TYPE_CHECKING:
@@ -322,17 +325,23 @@ def _begin(
     if step.combining is not None:
         # The Worktree may have been made anew since.
         at = step.combining = {**step.combining, "worktree": task.worktree_path}
-        if (changed := _changed_by_others(runs, at)) is None:
-            return True
-        if at["left_at"] != at["start"]:
-            _check_worktree_is_clean(runs, task)
-            raise _BadCombine("branch_moved", changed)
+        if at.get("doing") is not None:
+            at = _settle_doing(runs, step, at)
+        # Where cdeck stopped as it put the branch back, which may be done: what put it back,
+        # a failure, is found again from what the step left, so the step begins anew.
+        if at["left_at"] == at["start"] or not _is_back(runs, at):
+            if (changed := _changed_by_others(runs, at)) is None:
+                return True
+            if at["left_at"] != at["start"]:
+                _check_worktree_is_clean(runs, task)
+                raise _BadCombine("branch_moved", changed)
         step.combining = None
     children = _children_to_combine(runs, db, run, definition, project.working_dir)
     _check_worktree_is_clean(runs, task)
     start = _tip_of(runs, task.worktree_path, task.worktree_branch)
     if start is None:
         raise _BadCombine("worktree_failed", f"There is no branch {task.worktree_branch}.")
+    kept, seen = _resolutions_held(runs, db, run, step, task.worktree_path, start)
     return _save(
         db,
         run,
@@ -353,7 +362,9 @@ def _begin(
         left_out=children.left_out,
         waits=False,
         open=False,
-        resolved=[],
+        doing=None,
+        resolved=kept,
+        seen=seen,
     )
 
 
@@ -363,6 +374,60 @@ def _tip_of(runs: "Runs", directory: str, branch: str) -> str | None:
         return runs._git.refs(directory).get(f"refs/heads/{branch}")
     except GitError as error:
         raise _BadCombine("worktree_failed", str(error)) from error
+
+
+def _note_move(step: Step, branch: str, old: str | None, new: str | None) -> None:
+    """Record that cdeck moved the branch, for the checks after other Tasks' steps (ADR-0038)."""
+    move = {"branch": branch, "old": old, "new": new, "at": utcnow().isoformat()}
+    step.branch_moves = [*(step.branch_moves or []), move]
+
+
+def _settle_doing(runs: "Runs", step: Step, at: dict[str, Any]) -> dict[str, Any]:
+    """Where cdeck stopped between asking git for a merge and recording what it made: end the
+    merge if it was left open, and if the branch holds what that merge made, take that as where
+    cdeck left it. A commit of the user's on top of it then still counts as the user's, and a
+    branch that holds no such merge is the user's own change.
+    """
+    worktree, branch = at["worktree"], at["branch"]
+    made = None
+    try:
+        runs._git.abort_merge(worktree, at["doing"])
+        tip = runs._git.refs(worktree).get(f"refs/heads/{branch}")
+        if tip is not None and at["left_at"] is not None and tip != at["left_at"]:
+            made = runs._git.merge_made(worktree, tip, at["left_at"], at["doing"])
+    except GitError as error:
+        raise _BadCombine("worktree_failed", str(error)) from error
+    changes: dict[str, Any] = {"doing": None}
+    if made is not None:
+        _note_move(step, branch, at["left_at"], made)
+        changes["left_at"] = made
+    step.combining = {**at, **changes}
+    return step.combining
+
+
+def _resolutions_held(
+    runs: "Runs", db: Session, run: Run, step: Step, worktree: str, tip: str
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The Resolutions of earlier tries of the step that the branch holds, which a put-back was not
+    allowed to drop, and the merge commits of all that a Gate of this Run has shown.
+    """
+    kept: list[dict[str, Any]] = []
+    try:
+        for attempt in sorted(runs._attempts_of(db, step.id), key=lambda a: a.number):
+            resolution = (attempt.merging or {}).get("resolution")
+            if resolution is not None and runs._git.commit_contains(
+                worktree, tip, resolution["merge_commit"]
+            ):
+                kept.append(resolution)
+    except GitError as error:
+        raise _BadCombine("worktree_failed", str(error)) from error
+    seen = [
+        commit
+        for gate in db.exec(select(Step).where(Step.run_id == run.id, Step.type == "gate"))
+        if (gate.definition or {}).get("combine") == step.key
+        for commit in (gate.definition or {}).get("shown", [])
+    ]
+    return kept, seen
 
 
 def _merge_children(
@@ -382,10 +447,19 @@ def _merge_children(
     worktree, branch = step.combining["worktree"], step.combining["branch"]
     for merge in step.combining["merges"]:
         conflict: OpenConflict | None = None
+        # Known before git is asked, so that cdeck, if it stops meanwhile, can tell its own merge
+        # from a commit of the user's. This also sees to a Cancel that came in between.
+        if not _save(db, run, step, doing=merge["commit"]):
+            return False
         try:
             try:
                 runs._git.merge_commits(worktree, [merge["commit"]])  # skips one it holds
-            except MergeConflict:  # which changed nothing
+            except MergeConflict as clash:  # which changed nothing
+                if protected := [path for path in clash.paths if checks.is_protected(path)]:
+                    raise _BadCombine(
+                        "combine_conflict",
+                        resolving.protected_message(branch, merge["child_branch"], protected),
+                    ) from clash
                 waiting = admission.waits_for(runs, db, run, task, agent)
                 if waiting is not None:
                     step.combining = {**step.combining, "waits": True}
@@ -407,7 +481,9 @@ def _merge_children(
             # It may hold the merge by now, so nothing may take it to be where it was.
             step.combining = {**step.combining, "left_at": None}
             raise
-        if tip != step.combining["left_at"] and not _save(db, run, step, left_at=tip):
+        if tip != step.combining["left_at"]:
+            _note_move(step, branch, step.combining["left_at"], tip)
+        if not _save(db, run, step, left_at=tip, doing=None):
             return False
     return True
 
@@ -538,10 +614,14 @@ def take_resolution(
         "merge_commit": made,
         "reasons": {path: given[path] for path in conflict.paths},
     }
+    _note_move(step, branch, conflict.into, made)
+    # Kept on the Attempt, so that a Retry that finds it on the branch takes it up again.
+    attempt.merging = {**merging, "resolution": resolution}
     step.combining = {
         **at,
         "left_at": made,
         "open": False,
+        "doing": None,
         "resolved": [*at["resolved"], resolution],
     }
 
@@ -584,9 +664,13 @@ def _finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task) -> None
     at = step.combining
     assert at is not None and run.id is not None
     step.clear_waiting()
-    if not at["resolved"]:
+    # A Resolution that no Gate has shown always gets one, also where a Retry found it on the
+    # branch, and one that a Gate showed does not.
+    if all(resolution["merge_commit"] in at["seen"] for resolution in at["resolved"]):
         _succeed(runs, db, run, step, task, at["left_at"])
         return
+    shown = [resolution["merge_commit"] for resolution in at["resolved"]]
+    step.combining = {**at, "seen": [*at["seen"], *shown]}  # from the moment the Gate is there
     steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
     key = f"{resolving.GATE_PREFIX}{step.key}"
     # A Retry after a `no` may bring another, and the one answered stays.
@@ -606,6 +690,7 @@ def _finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task) -> None
             "combine": step.key,
             "branch": at["branch"],
             "start": at["start"],
+            "shown": shown,
         },
     )
     db.add(gate)
@@ -677,6 +762,8 @@ def _not_checked_out(runs: "Runs", at: dict[str, Any]) -> str | None:
     """Why the Worktree is not on the branch, so that putting it back would reset another one,
     or None if it is.
     """
+    if not Path(at["worktree"]).is_dir():
+        return f"The Worktree of {at['branch']} was removed."
     try:
         checked_out = runs._git.checked_out_branch(at["worktree"])
     except GitError as error:
@@ -696,10 +783,30 @@ class _PutBack(NamedTuple):
     said: str
 
 
+def _is_back(runs: "Runs", at: dict[str, Any]) -> bool:
+    """Whether the branch is at the commit it began at, checked out and with its files clean: where
+    a put-back leaves it, which may be done already if cdeck stopped as it did it.
+    """
+    try:
+        return (
+            _tip_of_branch(runs, at) == at["start"]
+            and _not_checked_out(runs, at) is None
+            and runs._git.unfinished_work(at["worktree"]) is None
+        )
+    except (GitError, _BadCombine):
+        return False
+
+
+def _tip_of_branch(runs: "Runs", at: dict[str, Any]) -> str | None:
+    return runs._git.refs(at["worktree"]).get(f"refs/heads/{at['branch']}")
+
+
 def _put_back(runs: "Runs", step: Step) -> _PutBack:
     """Put the branch of the Combine step back to before its first merge, with which the step is
     through. Only if branch and files are just as cdeck left them, or as the Attempt at work on
-    them did: no one else can change them while it runs. Otherwise they are left alone.
+    them did: no one else can change them while it runs. Otherwise they are left alone, which
+    keeps every commit of the user's and what is below it, and the Run says where the branch began.
+    Putting it back again after cdeck stopped doing so finds it back and does nothing more.
     """
     at = step.combining
     assert at is not None
@@ -707,15 +814,35 @@ def _put_back(runs: "Runs", step: Step) -> _PutBack:
     branch, start = at["branch"], at["start"]
     if not at["open"] and at["left_at"] == start:
         return _PutBack("back", "")  # nothing was merged
+    if not at["open"] and _is_back(runs, at):
+        return _PutBack("back", f"{branch} is back at {start}, as it was before the step.")
     changed = _not_checked_out(runs, at) if at["open"] else _changed_by_others(runs, at)
     if changed is not None:
         said = f"cdeck left {branch} and its files alone. It was at {start} before the step."
-        return _PutBack("left", f"{changed} {said}")
+        return _PutBack(
+            "left", " ".join(part for part in (changed, said, _retry_note(runs, at)) if part)
+        )
     try:
         runs._git.put_back(at["worktree"], start, branch)
     except GitError as error:
         return _PutBack("failed", str(error))
+    _note_move(step, branch, at["left_at"], start)
     return _PutBack("back", f"{branch} is back at {start}, as it was before the step.")
+
+
+def _retry_note(runs: "Runs", at: dict[str, Any]) -> str:
+    """What a Retry will do with the Resolutions the branch keeps, empty if it keeps none."""
+    try:
+        tip = _tip_of_branch(runs, at)
+        kept = [
+            resolution
+            for resolution in at["resolved"]
+            if tip is not None
+            and runs._git.commit_contains(at["worktree"], tip, resolution["merge_commit"])
+        ]
+    except GitError:
+        return ""
+    return resolving.retry_note(kept, set(at["seen"])) or ""
 
 
 def put_back_on_failure(
@@ -733,13 +860,30 @@ def put_back_on_failure(
 
 def step_to_put_back(runs: "Runs", db: Session, run_id: int) -> Step | None:
     """The Combine step of the Run that has merged or is to, if no Agent is at work on it, so that
-    a Cancel of the Run is to put its branch back. An Agent that is at work holds the files.
+    a Cancel of the Run is to put its branch back at once. Where an Agent is at work, which holds
+    the files, `put_back_awaiting` does it once the Agent has stopped.
     """
     if runs._running_attempt(db, run_id) is not None:
         return None
     return db.exec(
         select(Step).where(Step.run_id == run_id, col(Step.combining).is_not(None))
     ).first()
+
+
+def put_back_awaiting(runs: "Runs", db: Session) -> list[int]:
+    """Put back the branch of each cancelled Combine step whose Agent has stopped, or had none,
+    and the ids of their Tasks. The caller holds the write lock and commits.
+    """
+    done: list[int] = []
+    for step in occupancy.steps_awaiting_put_back(db):
+        run = db.get(Run, step.run_id)
+        assert run is not None
+        if occupancy.agent_is_stopping(db, run.task_id):
+            continue
+        put_back_cancelled(runs, step)
+        db.add(step)
+        done.append(run.task_id)
+    return done
 
 
 def put_back_cancelled(runs: "Runs", step: Step) -> None:
@@ -755,3 +899,54 @@ def put_back_cancelled(runs: "Runs", step: Step) -> None:
 
 def _joined(message: str | None, note: str) -> str | None:
     return " ".join(part for part in (message, note) if part) or None
+
+
+def tolerates_own_moves(
+    git: Git,
+    directory: str,
+    db: Session,
+    project_id: int,
+    branch: str,
+    old: str,
+    new: str,
+    since: datetime,
+    is_busy: Callable[[], bool],
+) -> bool | None:
+    """Whether the branch of another Task, which went from `old` to `new` while a step of this Task
+    ran since `since`, was moved only by cdeck's Combine steps (ADR-0038), put-backs included,
+    and by commits added to it: those between and after cdeck's moves count only where its Task
+    was busy (ADR-0035). None if cdeck made no move of it then, which leaves the question to the
+    ordinary check.
+    """
+    query = (
+        select(Step.branch_moves)
+        .join(Run, col(Run.id) == Step.run_id)
+        .join(Task, col(Task.id) == Run.task_id)
+        .where(Task.project_id == project_id, col(Step.branch_moves).is_not(None))
+    )
+    moves = sorted(
+        (
+            move
+            for recorded in db.exec(query)
+            for move in recorded or []
+            if move["branch"] == branch and datetime.fromisoformat(move["at"]) >= as_utc(since)
+        ),
+        key=lambda move: datetime.fromisoformat(move["at"]),
+    )
+    if not moves:
+        return None
+    at = old
+    try:
+        for move in moves:
+            if at != move["old"] and not (
+                move["old"] is not None
+                and is_busy()
+                and git.commit_contains(directory, move["old"], at)
+            ):
+                return False
+            at = move["new"]
+        return at == new or (
+            at is not None and is_busy() and git.branch_contains(directory, branch, at)
+        )
+    except GitError:
+        return False

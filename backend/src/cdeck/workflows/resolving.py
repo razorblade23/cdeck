@@ -228,3 +228,28 @@ def answer_effects(gate: dict[str, Any]) -> dict[str, str]:
             "they are left alone."
         ),
     }
+
+
+def protected_message(branch: str, child_branch: str, paths: Iterable[str]) -> str:
+    """Why no Agent was begun for a Conflict with files in it that none may write."""
+    return (
+        f"Merging {child_branch} onto {branch} conflicts in files no Agent may write: "
+        f"{', '.join(paths)}. Only you can resolve them: merge {child_branch} yourself in a "
+        "Session, then Retry."
+    )
+
+
+def retry_note(kept: list[dict[str, Any]], seen: set[str]) -> str | None:
+    """What a Retry will do with the Resolutions that stay on the branch, None if there are none.
+    `seen` are the merge commits of those a Gate has shown.
+    """
+    parts = []
+    for shown, then in (
+        (True, "You have seen that, so a Retry takes it without another Gate."),
+        (False, "No Gate has shown you that yet, so a Retry shows it At a Gate."),
+    ):
+        if found := [r["child_branch"] for r in kept if (r["merge_commit"] in seen) == shown]:
+            parts.append(
+                f"How the Agent resolved merging {', '.join(found)} stays on the branch. {then}"
+            )
+    return " ".join(parts) or None

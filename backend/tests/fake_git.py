@@ -133,6 +133,7 @@ class FakeGit:
         self.put_back_fails = False
         # The Worktrees, by their top directory, in which a merge is open.
         self.merging: set[Path] = set()
+        self._merging_commit: dict[Path, str] = {}  # the commit each open merge is merging
         # The files of each commit `finish_conflict` made, and of each tree `leave_conflict_open`
         # recorded, by its id, then by the path from the Worktree's top. Other commits have those
         # of the commit they followed: none but folders, if none was made by a merge.
@@ -340,6 +341,7 @@ class FakeGit:
             there = ours.splitlines()
             markers[path] = {text: there.count(text) for text in (opening, dividing, closing)}
         self.merging.add(top)
+        self._merging_commit[top] = commit
         # As with git, the same files make the same tree.
         files = self._files_not_ignored(top, self._files_of(into))
         tree = hashlib.sha1(repr(sorted(files.items())).encode()).hexdigest()
@@ -362,6 +364,35 @@ class FakeGit:
         self.merging.discard(top)
         self.merged.append((worktree, conflict.commit))
         return made
+
+    def merge_made(self, directory: str, tip: str, into: str, commit: str) -> str | None:
+        history = self._history(tip)
+        if commit in self._history(into) or commit not in history:
+            return None
+        if into in self._history(commit):
+            return commit  # a fast-forward
+        for made in history:
+            if (self._parents.get(made), self._joined.get(made)) == (into, commit):
+                return made
+        return None
+
+    def abort_merge(self, worktree: str, commit: str) -> None:
+        """The files the merge left markers in are as the branch has them again (or gone), and
+        no merge is open.
+        """
+        top = Path(worktree).resolve()
+        if top not in self.merging or self._merging_commit.get(top) != commit:
+            return
+        held = self._files_of(self.branches[self._branch_checked_out(worktree)])
+        for file in self._files_in(top):
+            path = file.relative_to(top).as_posix()
+            if b"<<<<<<< HEAD" not in file.read_bytes():
+                continue
+            if path in held:
+                file.write_bytes(held[path])
+            else:
+                file.unlink()
+        self.merging.discard(top)
 
     def put_back(self, worktree: str, commit: str, branch: str | None = None) -> None:
         try:

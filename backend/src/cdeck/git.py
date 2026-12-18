@@ -398,6 +398,22 @@ class Git(Protocol):
         """
         ...
 
+    def merge_made(self, directory: str, tip: str, into: str, commit: str) -> str | None:
+        """What merging the commit onto the commit `into` made, if the commit `tip` holds it: the
+        merge commit with those two parents, in this order, or the merged commit itself where the
+        branch was only moved up to it. None if `tip` holds neither, or `into` held the commit
+        already. Raises GitError if it can't be read.
+        """
+        ...
+
+    def abort_merge(self, worktree: str, commit: str) -> None:
+        """End the merge of the commit if it is open in the Worktree, given its top directory, as
+        `git merge --abort` does: what the merge did to the files is undone, and changes to other
+        files stay. Nothing is done if no merge, or that of another commit, is open. Raises GitError
+        if it fails.
+        """
+        ...
+
     def put_back(self, worktree: str, commit: str, branch: str | None = None) -> None:
         """Put the branch the Worktree, given its top directory, has checked out back at the
         commit, whatever that loses: an open merge is ended, the commits after it are dropped from
@@ -845,6 +861,27 @@ class GitCli:
         # Moves the branch and ends the merge, and touches no file.
         self._run_long(worktree, "reset", "--quiet", "--mixed", made)
         return made
+
+    def merge_made(self, directory: str, tip: str, into: str, commit: str) -> str | None:
+        if self.commit_contains(directory, into, commit) or not self.commit_contains(
+            directory, tip, commit
+        ):
+            return None
+        if self.commit_contains(directory, commit, into):
+            return commit  # a fast-forward
+        listed = _query(directory, "rev-list", "--parents", f"{into}..{tip}")
+        for line in listed.splitlines():
+            made, *parents = line.split()
+            if parents == [into, commit]:
+                return made
+        return None
+
+    def abort_merge(self, worktree: str, commit: str) -> None:
+        _check_top(worktree)
+        merged = _merged_commit(worktree)
+        if merged is None or merged != _commit(worktree, commit):
+            return
+        _query(worktree, "merge", "--abort")
 
     def put_back(self, worktree: str, commit: str, branch: str | None = None) -> None:
         try:

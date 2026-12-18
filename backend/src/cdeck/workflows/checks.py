@@ -93,6 +93,18 @@ def is_configuration(path: str) -> bool:
     )
 
 
+def is_protected(path: str) -> bool:
+    """Whether no Agent step may write the path, from the top of a directory: Agent configuration,
+    at the top or nested (a Conflict in it is for the user to resolve, ADR-0038).
+    """
+    parts = Path(path).parts
+    return bool(parts) and (
+        parts[0] in CONFIGURATION_DIRECTORIES
+        or parts == CONFIGURATION_FILES
+        or is_configuration(path)
+    )
+
+
 def without_ignored(
     configuration: dict[str, str], ignored: Collection[str], tracked: Collection[str] = ()
 ) -> dict[str, str]:

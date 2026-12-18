@@ -129,6 +129,46 @@ def test_the_record_of_a_conflict_survives_being_stored(world: World) -> None:
     assert OpenConflict(**json.loads(json.dumps(asdict(conflict)))) == conflict
 
 
+def commit_on_top(world: World, worktree: Path) -> str:
+    if isinstance(world.repositories, FakeGit):
+        world.repositories.commit(worktree)
+        return world.repositories.head_of(worktree)
+    return commit_all(worktree, **{"mine.txt": "mine"})
+
+
+def test_the_merge_that_was_made_is_told_from_a_commit_of_the_users(world: World) -> None:
+    target, theirs = conflicting_branches(world)
+    conflict = left_open(world, target, theirs)
+    directory = str(target)
+    assert world.adapter.merge_made(directory, conflict.into, conflict.into, theirs) is None
+
+    made = world.adapter.finish_conflict(directory, conflict, "Merged")
+
+    assert world.adapter.merge_made(directory, made, conflict.into, theirs) == made
+    # Commits of the user's on top of it leave it what it was.
+    mine = commit_on_top(world, target)
+    assert world.adapter.merge_made(directory, mine, conflict.into, theirs) == made
+    # A commit of the user's below it, or one that holds neither, is no merge of cdeck's.
+    assert world.adapter.merge_made(directory, mine, made, theirs) is None
+    assert world.adapter.merge_made(directory, conflict.into, conflict.into, theirs) is None
+    assert world.adapter.merge_made(directory, theirs, conflict.into, made) is None
+
+
+def test_a_merge_is_ended_only_if_it_is_that_of_the_commit(world: World) -> None:
+    target, theirs = conflicting_branches(world)
+    other = world.repositories.head_of(target)
+    world.adapter.abort_merge(str(target), theirs)  # none is open: nothing happens
+    left_open(world, target, theirs)
+
+    world.adapter.abort_merge(str(target), other)  # another commit's: left open
+    assert world.adapter.unfinished_work(str(target)) is not None
+
+    world.adapter.abort_merge(str(target), theirs)
+
+    assert world.adapter.unfinished_work(str(target)) is None
+    assert world.repositories.head_of(target) == other
+
+
 def test_a_commit_that_merges_cleanly_is_merged(world: World) -> None:
     target, other = worktree_on(world, "target"), worktree_on(world, "other")
     if isinstance(world.repositories, FakeGit):

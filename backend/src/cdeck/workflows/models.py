@@ -196,6 +196,12 @@ class Step(SQLModel, table=True):
     combining: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
+    # Of a Combine step whose Conflicts an Agent may resolve: every move of a branch that cdeck made
+    # itself, putting it back included, oldest first, as {branch, old, new, at}, `at` in ISO form.
+    # The branch check after another Task's step leaves them out (ADR-0035, ADR-0038).
+    branch_moves: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     # The head of the Task's branch after an Agent step that changes files was applied (and after
     # Accept), which a later Merge step compares the branch with. Of a Merge step, the head the
     # user's Retry took as accepted. None for any other Step (ADR-0042).

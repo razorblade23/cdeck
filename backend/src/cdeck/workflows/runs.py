@@ -1189,12 +1189,17 @@ class Runs:
         their Tasks that is Done, which a step still stopping kept. Whether any had stopped.
         """
         with Session(self._engine) as db:
-            if db.exec(select(StoppingAgent.id)).first() is None:
+            if db.exec(
+                select(StoppingAgent.id)
+            ).first() is None and not occupancy.steps_awaiting_put_back(db):
                 return False  # without taking the write lock
             directories = list(db.exec(select(StoppingAgent.directory)))
             db.rollback()
             lock_out_other_changes(db)
             task_ids = cancelling.forget_stopped(db)
+            # Once the Agent has gone, the branch is put back, before a Session or the removal
+            # of the Worktree of a Done Task may follow (ADR-0038).
+            task_ids += combine_steps.put_back_awaiting(self, db)
             db.commit()
             # Once the lock is released, so that a large removal does not hold the database.
             for directory in directories:
@@ -2149,9 +2154,29 @@ class Runs:
             ).first()
             if owner is None or owner.id is None:
                 return False
-            if busy is None:
-                busy = self._busy_during(db, task, attempt)
-            if owner.id not in busy:
+            owner_id = owner.id
+
+            def is_busy() -> bool:
+                nonlocal busy
+                if busy is None:
+                    busy = self._busy_during(db, task, attempt)
+                return owner_id in busy
+
+            # Where cdeck moved the branch itself in a Combine step, that is no one's rewrite.
+            own = combine_steps.tolerates_own_moves(
+                self._git,
+                directory,
+                db,
+                task.project_id,
+                branch,
+                old,
+                refs[f"{checks.HEADS}{branch}"],
+                attempt.started_at,
+                is_busy,
+            )
+            if own is not None:
+                return own
+            if not is_busy():
                 return False
             try:
                 return self._git.branch_contains(directory, branch, old)
