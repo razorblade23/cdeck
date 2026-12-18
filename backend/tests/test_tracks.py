@@ -16,7 +16,7 @@ from test_track_run import pick, set_track, track_run
 from workflow_helpers import minimal, write_workflow
 
 from cdeck.board import tracks
-from cdeck.workflows.runs import offering_tracks
+from cdeck.workflows.track_changes import offering_tracks
 
 AGENT = {"X-Cdeck-Author": "agent"}
 # The Triage of test_track_handover, its Track field a text field cdeck fills in.
