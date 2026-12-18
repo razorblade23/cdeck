@@ -346,7 +346,8 @@ def definition(
     """The Workflow the Run carries, which holds the children as approved and the child Workflow
     as it was when you confirmed: the Delegate step takes them and their texts from here, and the
     Child Runs carry out that Workflow, whatever its file has become. With `resolve` an Agent may
-    resolve the Conflicts of the Combine step, with no settings of its own (ADR-0038).
+    resolve the Conflicts of the Combine step and of the Delegate step's Child Runs merging their
+    blockers, with no settings of its own (ADR-0038). The Child Runs' Resolution has no Gate.
     """
     index = {c.task_id: n for n, c in enumerate(children)}
     merging: list[dict[str, Any]] = [{"id": MERGE_ID, "type": "merge"}] if merge else []
@@ -358,6 +359,7 @@ def definition(
                 "type": "delegate",
                 "workflow": workflow_id,
                 "workflow_document": document,
+                **({"resolve": {}} if resolve else {}),
                 "children": [
                     {
                         "index": n,
@@ -449,7 +451,8 @@ def begin(
     again here with the rest, under the lock: the Project's switch may have been turned off since
     the plan was shown.
 
-    With `resolve`, an Agent may resolve the Conflicts of the Combine step (ADR-0038). It is kept in
+    With `resolve`, an Agent may resolve the Conflicts of the Combine step (ADR-0038) and of the
+    Delegate step's Child Runs merging their blockers. It is kept in
     this Run alone: no part of the digest, and the Project doesn't remember it.
 
     Raises RuleViolation for what stops it: `parallel_sessions_off`, `run_unfinished`,

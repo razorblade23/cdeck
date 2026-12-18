@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from helpers import moved, sync_later_by_number
 from run_helpers import approved_text, dispatch, finished, get_run, retry_run
 from sqlmodel import Session
+from test_blockers_resolve import resolving as resolving_blockers
 from test_combine_resolutions import resolving
 from test_combine_steps import ended, step_of
 from test_delegate_steps import (
@@ -25,6 +26,7 @@ from test_delegate_steps import (
 from test_gate_steps import answer
 from test_join_steps import settle
 from test_projects import make_project
+from test_several_blockers import stored
 from test_tasks import make_task
 from workflow_helpers import write_workflow
 from worktree_helpers import run_once, updated
@@ -602,6 +604,47 @@ def test_with_the_checkbox_an_agent_resolves_a_conflict_and_a_retry_keeps_that(
     assert done["state"] == "completed"
     assert [r["files"] for r in step_of(done, "combine")["output"]["resolved"]] == [["a.txt"]]
     assert combine_of(client, run["id"])["resolve"] == {}
+
+
+@pytest.mark.parametrize("resolve", [False, True])
+def test_the_checkbox_also_has_an_agent_resolve_a_child_runs_blocker_conflict_with_no_gate(
+    client: TestClient,
+    project: dict,
+    git: FakeGit,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    claude: Path,
+    resolve: bool,
+) -> None:
+    git.make_repository(tmp_path)
+    git.agent_commits = True
+    parent, kids = family(client, project, None, None, None)
+    for blocker in kids[:2]:
+        block(client, kids[2]["id"], blocker["id"])
+    stand_in_claude.script(claude, sequence=[BUILT, BUILT, BUILT, resolving_blockers("a.txt")])
+    plan = plan_of(client, parent["id"])
+    session_host.open(kids[2]["id"])  # holds the last Child Run back until the clash is set
+
+    run = begin(client, parent["id"], plan, resolve=resolve).json()
+    delegate = next(s for s in get_run_row(client, run["id"]).workflow["steps"] if s["id"] == "delegate")
+    assert ("resolve" in delegate, delegate.get("resolve")) == (resolve, {} if resolve else None)
+    assert plan_of(client, parent["id"])["digest"] == plan["digest"]
+    client.app.state.runs.look()
+    first, second, last = children_of(client, get_run(client, run["id"]))
+    settle(client, first["id"], "completed")
+    done = settle(client, second["id"], "completed")
+    git.conflicts[stored(client, done).end_commit or ""] = ["a.txt"]
+    session_host.end(kids[2]["id"])
+
+    child = settle(client, last["id"], "completed" if resolve else "failed")
+
+    blockers = step_of(child, "cdeck:blockers") if resolve else None
+    if resolve:
+        assert blockers is not None and blockers["state"] == "succeeded"
+        assert child["gate"] is None
+    else:
+        [failed] = [s for s in child["steps"] if s["state"] == "failed"]
+        assert failed["failure_reason"] == "blockers_conflict"
 
 
 def test_a_child_that_had_a_worktree_before_still_starts_from_its_blockers_work(
