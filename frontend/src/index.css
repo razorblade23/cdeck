@@ -659,10 +659,25 @@ a.panel-primary {
   color: var(--label-text);
 }
 
-/* A Body cut to its first lines (BODY_LINES), fading into the panel. The room at its sides keeps
-   the focus rings of its links whole. */
+/* A long text cut to its first lines, fading out over its last 4rem: a Body to BODY_LINES, a Note
+   or Comment to TIMELINE_LINES, which ClampedBody sets as --clamp-lines. The fade is a mask, so
+   that it fades into whatever is behind, the panel or the Focus view's page alike. Both properties
+   are registered: the fade's height then reads in px, and its start can be animated. The room at
+   the sides keeps the focus rings of its links whole. */
+@property --clamp-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --clamp-fade-from {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: #000;
+}
+
 .task-body-clip[data-long] {
-  position: relative;
+  --clamp-fade: 4rem;
   margin-inline: -0.25rem;
   padding-inline: 0.25rem;
   overflow: hidden;
@@ -671,33 +686,29 @@ a.panel-primary {
 }
 
 .task-body-clip[data-cut] {
-  height: calc(8 * 1.5rem);
+  height: calc(var(--clamp-lines, 8) * 1.5rem);
+  --clamp-fade-from: transparent;
+}
+
+/* Only while cut, or once its button is pressed, for the fade to go: not on every text shown whole. */
+.task-body-clip:is([data-cut], [data-animated]) {
+  mask-image: linear-gradient(to top, var(--clamp-fade-from), #000 var(--clamp-fade));
 }
 
 .task-body-clip[data-animated] {
-  transition: height var(--panel-motion);
-}
-
-.task-body-clip[data-long]::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  height: 4rem;
-  background: linear-gradient(transparent, var(--panel-bg));
-  opacity: 0;
-  pointer-events: none;
-}
-
-.task-body-clip[data-cut]::after {
-  opacity: 1;
-}
-
-.task-body-clip[data-animated]::after {
-  transition: opacity var(--panel-motion);
+  transition:
+    height var(--panel-motion),
+    --clamp-fade-from var(--panel-motion);
 }
 
 .task-body-toggle {
   margin-top: 0.25rem;
+}
+
+/* Above the timeline's list, so not drawn up to a text as Show all is. */
+.earlier-comments {
+  margin-top: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 /* An action that stands back, such as Show all: an icon and words, with no edge until used. */
@@ -777,8 +788,7 @@ a.panel-primary {
 }
 
 [aria-expanded='true'] > .fold-chevron,
-.show-all[data-all] .fold-chevron,
-.task-body-clip:not([data-cut]) + .task-body-toggle > .fold-chevron {
+.show-all[data-all] .fold-chevron {
   transform: rotate(180deg);
 }
 
@@ -1079,7 +1089,6 @@ a.panel-primary {
   .fold,
   .fold-chevron,
   .task-body-clip[data-animated],
-  .task-body-clip[data-animated]::after,
   .child-tasks .state-bar > span {
     transition: none;
   }

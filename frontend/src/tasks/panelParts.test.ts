@@ -2,25 +2,37 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   blockersSummary,
+  BODY_LINES,
   bodyIsCut,
   changedText,
   childTasksOpenAtFirst,
   countSummary,
   parentSummary,
   splitChildren,
+  TIMELINE_LINES,
 } from './panelParts.ts'
 
 type Column = 'now' | 'next' | 'later' | 'done'
 const child = (id: number, column: Column) => ({ id, title: `Child ${id}`, column })
 const blocker = (id: number) => ({ id, title: `Task ${id}`, column: 'later' as const, wontfix: false })
 
-test('a Body is cut only when that hides three lines or more', () => {
-  assert.equal(bodyIsCut(3 * 24, 24), false)
-  assert.equal(bodyIsCut(8 * 24, 24), false)
-  assert.equal(bodyIsCut(10 * 24, 24), false)
-  assert.equal(bodyIsCut(11 * 24, 24), true)
-  assert.equal(bodyIsCut(11 * 24 - 0.4, 24), true)
-  assert.equal(bodyIsCut(400 * 24, 24), true)
+test('a Body is cut to 8 lines only when that hides three lines or more', () => {
+  assert.equal(bodyIsCut(3 * 24, 24, BODY_LINES), false)
+  assert.equal(bodyIsCut(8 * 24, 24, BODY_LINES), false)
+  assert.equal(bodyIsCut(10 * 24, 24, BODY_LINES), false)
+  assert.equal(bodyIsCut(11 * 24, 24, BODY_LINES), true)
+  assert.equal(bodyIsCut(11 * 24 - 0.4, 24, BODY_LINES), true)
+  assert.equal(bodyIsCut(400 * 24, 24, BODY_LINES), true)
+})
+
+test('a Note or Comment is cut to 5 lines from 8 lines on', () => {
+  assert.equal(TIMELINE_LINES, 5)
+  assert.equal(bodyIsCut(1 * 24, 24, TIMELINE_LINES), false)
+  assert.equal(bodyIsCut(5 * 24, 24, TIMELINE_LINES), false)
+  assert.equal(bodyIsCut(7 * 24, 24, TIMELINE_LINES), false)
+  assert.equal(bodyIsCut(8 * 24, 24, TIMELINE_LINES), true)
+  assert.equal(bodyIsCut(8 * 24 - 0.4, 24, TIMELINE_LINES), true)
+  assert.equal(bodyIsCut(8000 * 24, 24, TIMELINE_LINES), true)
 })
 
 test('done Child Tasks are kept apart, and the Blocked ones come after the others', () => {

@@ -7,13 +7,18 @@ type Child = Task['children'][number]
 
 /** How many lines of text a shortened Body shows. */
 export const BODY_LINES = 8
-/** The fewest lines worth hiding: a Body only a little longer is shown whole. */
+/** How many lines a shortened Note or Comment in the timeline shows: fewer, as there can be many. */
+export const TIMELINE_LINES = 5
+/** The fewest lines worth hiding: a text only a little longer is shown whole. */
 export const BODY_MIN_HIDDEN_LINES = 3
 
-/** Whether a Body this high, in px, is shortened, with lines of `lineHeight` px. */
-export function bodyIsCut(height: number, lineHeight: number): boolean {
+/**
+ * Whether a text this high, in px, with lines of `lineHeight` px, is shortened to its first
+ * `lines`.
+ */
+export function bodyIsCut(height: number, lineHeight: number, lines: number): boolean {
   // Half a pixel of rounding is not a line.
-  return height + 0.5 >= (BODY_LINES + BODY_MIN_HIDDEN_LINES) * lineHeight
+  return height + 0.5 >= (lines + BODY_MIN_HIDDEN_LINES) * lineHeight
 }
 
 /** A Task's Child Tasks, the unfinished ones first unblocked, and the done ones apart. */

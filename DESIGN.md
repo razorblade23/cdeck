@@ -296,6 +296,8 @@ A part of the Task panel that folds (`FoldRow`, or `FoldHeading` with `FoldConte
 
 A quiet button (`quiet-button`) is an icon and words in pale violet with no edge, for what stands back, as **Show all** and **Add a Child Task**.
 
+A long text, a Body, a Note or a Comment, is shortened with `ClampedBody` (`frontend/src/tasks/ClampedBody.tsx`): its first lines (8 for a Body, 5 in the timeline), fading out through a 4rem mask so that it fades into whatever is behind it, and a quiet **Show all** under it, whose chevron turns over.
+
 ### Inputs
 
 On the well's ground with a `button-border` edge, the label over the field in 600 and a muted hint under it. An error is rose text under the field (`role="alert"`). A switch is a checkbox with the class `switch`, for a setting that takes effect at once.

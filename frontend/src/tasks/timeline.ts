@@ -31,6 +31,29 @@ export function mergeTimeline(
   return entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
 }
 
+/** From how many Comments on, only the newest shows until the earlier ones are asked for. */
+export const EARLIER_COMMENTS_FROM = 3
+
+/**
+ * What of the merged timeline shows: every Note, and of 3 or more Comments only the newest, unless
+ * the earlier ones are to show. `earlier` is how many Comments come before the newest when they
+ * can be hidden, and 0 when they never are; the order of what shows is kept.
+ */
+export function visibleTimeline(
+  entries: readonly TimelineEntry[],
+  showEarlier: boolean,
+): { entries: TimelineEntry[]; earlier: number } {
+  const comments = entries.filter((entry) => entry.kind === 'comment')
+  if (comments.length < EARLIER_COMMENTS_FROM) return { entries: [...entries], earlier: 0 }
+  const earlier = comments.length - 1
+  if (showEarlier) return { entries: [...entries], earlier }
+  const newest = comments[comments.length - 1]
+  return {
+    entries: entries.filter((entry) => entry.kind === 'note' || entry === newest),
+    earlier,
+  }
+}
+
 /** Who wrote a Note, as it is shown. */
 export function noteAuthor(note: Pick<Note, 'author'>): string {
   return note.author === 'agent' ? 'Agent' : note.author === 'cdeck' ? 'cdeck' : 'You'

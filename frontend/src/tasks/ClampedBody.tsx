@@ -1,21 +1,38 @@
-import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type ReactNode } from 'react'
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FocusEvent,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 import { flushSync } from 'react-dom'
 import { Icon } from '../icons'
-import { bodyIsCut } from './panelParts'
+import { BODY_LINES, bodyIsCut } from './panelParts'
 
 /**
- * A Task's rendered Body, cut to its first lines with **Show all** when that hides a worthwhile
- * part of it. It goes by the rendered height, measured again whenever that changes, as when a
+ * A long rendered text, such as a Task's Body or a Note, cut to its first `lines` with **Show all**
+ * when that hides a worthwhile part of it. It goes by the rendered height, measured again whenever that changes, as when a
  * diagram is drawn. What is hidden, or dimmed by the fade, opens by itself once the focus goes into
- * it, as does the Body when a link in it points to another part of it.
+ * it, as does the text when a link in it points to another part of it.
  */
-export function ClampedBody({ children }: { children: ReactNode }) {
+export function ClampedBody({
+  children,
+  lines = BODY_LINES,
+}: {
+  children: ReactNode
+  /** How many lines it shows while cut. */
+  lines?: number
+}) {
+  const clipId = useId()
   const clip = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const [long, setLong] = useState(false)
   const [open, setOpen] = useState(false)
-  // Only a press of the button is animated, not a Body that is measured or grows.
+  // Only a press of the button is animated, not a text that is measured or grows.
   const [animated, setAnimated] = useState(false)
 
   useLayoutEffect(() => {
@@ -23,13 +40,13 @@ export function ClampedBody({ children }: { children: ReactNode }) {
     if (!box) return
     const measure = () => {
       const lineHeight = parseFloat(getComputedStyle(box).lineHeight)
-      setLong(bodyIsCut(box.getBoundingClientRect().height, lineHeight))
+      setLong(bodyIsCut(box.getBoundingClientRect().height, lineHeight, lines))
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(box)
     return () => observer.disconnect()
-  }, [])
+  }, [lines])
 
   const cut = long && !open
 
@@ -40,8 +57,8 @@ export function ClampedBody({ children }: { children: ReactNode }) {
 
   function onFocus(event: FocusEvent) {
     if (!cut || !clip.current) return
-    // The fade's height is set in the CSS alone.
-    const fade = parseFloat(getComputedStyle(clip.current, '::after').height)
+    // The fade's height is set in the CSS alone, registered as a length, so that it reads in px.
+    const fade = parseFloat(getComputedStyle(clip.current).getPropertyValue('--clamp-fade'))
     const clearUntil = clip.current.getBoundingClientRect().bottom - fade
     if (event.target.getBoundingClientRect().bottom > clearUntil) showAllNow()
   }
@@ -55,7 +72,7 @@ export function ClampedBody({ children }: { children: ReactNode }) {
   function showLess() {
     const top = clip.current?.getBoundingClientRect().top ?? 0
     // With its start in view the button comes up into view too. Otherwise it would leave the
-    // window while the Body shrinks, so that happens at once and the button is scrolled to.
+    // window while the text shrinks, so that happens at once and the button is scrolled to.
     const startInView = top >= 0
     flushSync(() => {
       setAnimated(startInView)
@@ -68,7 +85,9 @@ export function ClampedBody({ children }: { children: ReactNode }) {
     <div className="task-body">
       <div
         ref={clip}
+        id={clipId}
         className="task-body-clip"
+        style={{ '--clamp-lines': lines } as CSSProperties}
         data-long={long || undefined}
         data-cut={cut || undefined}
         data-animated={animated || undefined}
@@ -82,6 +101,8 @@ export function ClampedBody({ children }: { children: ReactNode }) {
           ref={toggle}
           type="button"
           className="quiet-button task-body-toggle"
+          aria-expanded={open}
+          aria-controls={clipId}
           onClick={() => {
             if (open) return showLess()
             setAnimated(true)

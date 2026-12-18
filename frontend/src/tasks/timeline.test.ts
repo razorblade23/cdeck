@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Note } from './api.ts'
-import { mergeTimeline, noteAuthor, noteByWhom } from './timeline.ts'
+import { mergeTimeline, noteAuthor, noteByWhom, visibleTimeline } from './timeline.ts'
 
 const note = (
   id: number,
@@ -81,4 +81,46 @@ test('a Note says it was written by you, an Agent or cdeck in a sentence', () =>
   assert.equal(noteByWhom({ author: 'user' }), 'you')
   assert.equal(noteByWhom({ author: 'agent' }), 'an Agent')
   assert.equal(noteByWhom({ author: 'cdeck' }), 'cdeck')
+})
+
+const shown = (entries: ReturnType<typeof mergeTimeline>) =>
+  entries.map((e) => (e.kind === 'note' ? `note:${e.note.id}` : `comment:${e.comment.text}`))
+
+test('with 1 or 2 Comments, all show and none can be hidden', () => {
+  for (const count of [0, 1, 2]) {
+    const comments = ['a', 'b'].slice(0, count).map((text, i) => comment(text, `2026-01-0${i + 1}T00:00:00Z`))
+    const merged = mergeTimeline([note(1, '2026-01-05T00:00:00Z')], comments)
+    const visible = visibleTimeline(merged, false)
+    assert.equal(visible.earlier, 0)
+    assert.deepEqual(shown(visible.entries), shown(merged))
+  }
+})
+
+test('with 3 or more Comments, only the newest shows, and every Note', () => {
+  const merged = mergeTimeline(
+    [note(1, '2026-01-02T00:00:00Z'), note(2, '2026-01-06T00:00:00Z')],
+    [
+      comment('a', '2026-01-01T00:00:00Z'),
+      comment('b', '2026-01-03T00:00:00Z'),
+      comment('c', '2026-01-04T00:00:00Z'),
+      comment('d', '2026-01-05T00:00:00Z'),
+    ],
+  )
+  const visible = visibleTimeline(merged, false)
+  assert.equal(visible.earlier, 3)
+  assert.deepEqual(shown(visible.entries), ['note:1', 'comment:d', 'note:2'])
+})
+
+test('the earlier Comments, once asked for, come back in their places', () => {
+  const merged = mergeTimeline(
+    [note(1, '2026-01-02T00:00:00Z')],
+    [
+      comment('a', '2026-01-01T00:00:00Z'),
+      comment('b', '2026-01-03T00:00:00Z'),
+      comment('c', '2026-01-04T00:00:00Z'),
+    ],
+  )
+  const visible = visibleTimeline(merged, true)
+  assert.equal(visible.earlier, 2)
+  assert.deepEqual(shown(visible.entries), ['comment:a', 'note:1', 'comment:b', 'comment:c'])
 })
