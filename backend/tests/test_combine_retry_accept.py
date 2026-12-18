@@ -14,6 +14,7 @@ from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from run_helpers import get_run, retry_run
+from test_combine_asking import QUESTION, answered, asks, holds
 from test_combine_resolutions import (  # noqa: F401  (`parent` is a fixture)
     CANNOT,
     GATE,
@@ -546,3 +547,39 @@ def test_a_resolution_a_stopped_accept_left_on_the_branch_still_gets_its_gate(
     assert at_gate["gate"]["step_key"] == GATE
     assert "kept both sides of a.txt" in at_gate["gate"]["message"]
     assert len(parent.calls()) == 1
+
+
+@pytest.mark.parametrize("resolved_before", [False, True])
+def test_accept_leaves_a_result_that_asked_with_the_run_asking_and_the_branch_before_that_merge(
+    client: TestClient, parent: Parent, resolved_before: bool
+) -> None:
+    ask = asks(linger_until=str(parent.tmp_path / "on-a.txt"), write_files={"a.txt": "merged\n"})
+    parent.begin(*([resolving("z.txt")] if resolved_before else []), ask, resolving("a.txt"))
+    if resolved_before:
+        parent.conflict(0, "z.txt")
+    parent.conflict(1, "a.txt")
+    fail_on_refs(parent, "a.txt")
+    parent.git.collect_garbage()
+
+    assert accept(client, parent.id).status_code == 200
+    run = settle(client, parent.id, "asking")
+
+    combine = step_of(run, "combine")
+    assert (combine["state"], combine["accepted"], combine["can_accept"]) == (
+        "waiting",
+        True,
+        False,
+    )
+    assert combine["attempts"][-1]["questions"] == QUESTION
+    assert run["asking"]["questions"] == QUESTION
+    assert parent.git.unfinished_work(str(parent.path)) is None
+    assert (holds(parent, 0), holds(parent, 1)) == (True, False)
+    if resolved_before:
+        assert [parent.head] == list(parent.git.messages)
+        assert (parent.path / "z.txt").read_text() == "merged\n"
+    else:
+        assert parent.head != parent.start  # only the clean merge of the first child
+
+    answered(parent, "keep it")
+    at_gate = settle(client, parent.id, "at_gate")
+    assert "kept both sides of a.txt" in at_gate["gate"]["message"]

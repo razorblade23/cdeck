@@ -434,6 +434,14 @@ class Git(Protocol):
         """
         ...
 
+    def keep_commits(self, worktree: str, commit: str, since: str, file: str) -> None:
+        """What `keep_resolution` keeps for a merge that is not made: the file holds all that the
+        commit has beyond the commit `since`, for `restore_resolution` to move the branch to it.
+
+        Raises GitError if it can't.
+        """
+        ...
+
     def restore_resolution(self, worktree: str, commit: str, file: str) -> None:
         """Move the branch the Worktree, given its top directory, has checked out up to a commit
         that `keep_resolution` made, its files too, taking from the file what git has dropped since.
@@ -901,9 +909,13 @@ class GitCli:
         self, worktree: str, conflict: OpenConflict, message: str, since: str, file: str
     ) -> str:
         made = self._commit_resolution(worktree, conflict, message)
+        self.keep_commits(worktree, made, since, file)
+        return made
+
+    def keep_commits(self, worktree: str, commit: str, since: str, file: str) -> None:
         try:
             with tempfile.TemporaryFile() as wanted, open(file, "wb") as pack:
-                wanted.write(f"{made}\n^{_commit(worktree, since)}\n".encode())
+                wanted.write(f"{_commit(worktree, commit)}\n^{_commit(worktree, since)}\n".encode())
                 wanted.seek(0)
                 _run(
                     worktree,
@@ -914,7 +926,6 @@ class GitCli:
                 )
         except OSError as error:
             raise GitError(f"Could not write {file}: {error}") from error
-        return made
 
     def restore_resolution(self, worktree: str, commit: str, file: str) -> None:
         _check_top(worktree)

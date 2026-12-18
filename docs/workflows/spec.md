@@ -448,6 +448,7 @@ What happens in a Run:
   Accept (ADR-0013) then puts them back onto the branch, makes the merge commits with the same parents and messages, and goes on to the merges that are left and the Gate, which it never skips.
   It is refused (`changed_since`) if the branch has moved since or the Worktree isn't clean, and nothing is changed; a Worktree that is gone is made anew.
   The usual rules stay: you approve the text again, and each changed branch or tag is listed.
+  Where the Attempt asked instead (and failed with `refs_changed` alone), Accept rebuilds the step's earlier Resolutions, leaves the Run Asking with the branch just before the merge that asked, and your Answer goes on as ever.
   It is not offered for `combine_conflict`, `branch_moved`, the limits or `refs_changed` together with another problem, nor where git could not save the work.
   A stopped Accept that left the Resolution on the branch has its Gate; one that could not begin (the Worktree can't be made, Parallel Sessions are off, or you changed files meanwhile) fails the step as `refs_changed` again, so Accept is offered again.
 

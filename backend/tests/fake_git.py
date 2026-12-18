@@ -397,17 +397,22 @@ class FakeGit:
         if self.keep_failure is not None:
             raise GitError(self.keep_failure)
         made = self._commit_resolution(worktree, conflict, message)
+        self.keep_commits(worktree, made, since, file)
+        return made
+
+    def keep_commits(self, worktree: str, commit: str, since: str, file: str) -> None:
+        if self.keep_failure is not None:
+            raise GitError(self.keep_failure)
         kept = {
-            commit: {
-                "parent": self._parents.get(commit),
-                "joined": self._joined.get(commit),
-                "message": self.messages.get(commit),
-                "files": {path: content.hex() for path, content in self._files_of(commit).items()},
+            held: {
+                "parent": self._parents.get(held),
+                "joined": self._joined.get(held),
+                "message": self.messages.get(held),
+                "files": {path: content.hex() for path, content in self._files_of(held).items()},
             }
-            for commit in self._history(made) - self._history(since)
+            for held in self._history(commit) - self._history(since)
         }
         Path(file).write_text(json.dumps(kept))
-        return made
 
     def restore_resolution(self, worktree: str, commit: str, file: str) -> None:
         key, top = self._branch_checked_out(worktree), Path(worktree).resolve()

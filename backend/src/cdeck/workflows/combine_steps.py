@@ -767,6 +767,33 @@ def _keep_resolution(
     return {**merging, "kept": {"at": after, "resolution": resolution, "note": note}}
 
 
+def kept_questions(attempt: Attempt) -> str | None:
+    """What the Attempt asked, if Accept is to leave the Run Asking."""
+    return ((attempt.merging or {}).get("kept") or {}).get("questions")
+
+
+def _keep_questions(
+    runs: "Runs", step: Step, attempt: Attempt, questions: str, note: str
+) -> dict[str, Any]:
+    """As `_keep_resolution`, for an Attempt that asked: what is kept are the commits of the step's
+    earlier Resolutions, up to where the merge that asked began, and Accept leaves the Run Asking
+    with the branch there. If git can't write them, `merging` is as it was.
+    """
+    at, merging = step.combining, dict(attempt.merging or {})
+    assert at is not None
+    conflict = OpenConflict(**merging["conflict"])
+    try:
+        runs._git.keep_commits(
+            at["worktree"], conflict.into, _put_back_target(at), str(pack_of(attempt))
+        )
+    except GitError:
+        logger.exception("Could not keep what Attempt %s had resolved before it asked", attempt.id)
+        return merging
+    after = {**at, "left_at": _put_back_target(at), "open": False, "doing": None}
+    after["rebuild"] = conflict.into
+    return {**merging, "kept": {"at": after, "questions": questions, "note": note}}
+
+
 def rebuild_refusal(
     runs: "Runs", task: Task, project: Project, attempt: Attempt
 ) -> tuple[str, str] | None:
@@ -837,9 +864,14 @@ def _rebuild(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     if not at["open"]:
         if (changed := _changed_by_others(runs, at)) is not None:
             raise _lost_rebuild(db, step, changed)
-        resolution = attempt.merging["kept"]["resolution"]
-        attempt.merging = {**attempt.merging, "resolution": resolution}
-        if not _save(db, run, step, open=True, resolved=[*at["resolved"], resolution]):
+        kept = attempt.merging["kept"]
+        if "resolution" in kept:
+            resolution = kept["resolution"]
+            attempt.merging = {**attempt.merging, "resolution": resolution}
+            begun: dict[str, Any] = {"resolved": [*at["resolved"], resolution]}
+        else:
+            begun = {}
+        if not _save(db, run, step, open=True, **begun):
             return False
     at = step.combining
     branch, start, made = at["branch"], _put_back_target(at), at["rebuild"]
@@ -852,9 +884,19 @@ def _rebuild(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
         raise _lost_rebuild(db, step, str(error)) from error
     _note_move(step, branch, start, made)
     attempt.state, attempt.reason = "succeeded", None
+    questions = kept_questions(attempt)
     attempt.merging = {key: value for key, value in attempt.merging.items() if key != "kept"}
     step.accepted = True
-    return _save(db, run, step, left_at=made, open=False, rebuild=None)
+    if questions is None:
+        return _save(db, run, step, left_at=made, open=False, rebuild=None)
+    # What the Agent asked, as take_questions leaves the Run: Asking, the branch just before the
+    # merge that asked.
+    step.combining = {**at, "left_at": made, "open": False, "rebuild": None, "doing": None}
+    step.combining["asked"] = True
+    runs._wait_while_asking(run, step, attempt, questions)
+    db.commit()
+    runs._do_what_is_due()
+    return False
 
 
 def _moved_in_rebuild(runs: "Runs", at: dict[str, Any]) -> str | None:
@@ -899,6 +941,8 @@ def take_questions(
             failure = ("branch_moved", moved)
         elif found is not None and (code := found.reason()) is not None:
             failure = (code, None)
+            if code == "refs_changed" and questions:  # alone: Accept goes on to the questions
+                attempt.merging = _keep_questions(runs, step, attempt, questions, found.note())
         elif not questions:
             failure = ("combine_conflict", "The Agent asked you, but gave no question.")
         elif not _save(db, run, step, unmerging=True):
