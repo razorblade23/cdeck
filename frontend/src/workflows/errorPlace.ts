@@ -76,8 +76,8 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
   gate: ['message', 'answers'],
   issue: ['comment'],
   task: ['add', 'remove', 'note'],
-  // Shown, not edited: the error is on the card.
-  delegate: [],
+  // Shown, not edited, apart from `resolve:`; the rest of its errors are on the card.
+  delegate: ['resolve'],
   join: [],
   combine: ['join', 'resolve'],
   merge: [],
