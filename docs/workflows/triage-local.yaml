@@ -27,7 +27,7 @@ steps:
 
       {{ tracks }}
 
-      Choose by what the Task asks for first, then by its size. When two Tracks both fit, pick the smaller one: most mistakes are picking one Track too big. Set `track` to exactly one of the names above.
+      Choose by what the Task asks for first, then by its size: when two Tracks fit the same kind of work and differ only in size, pick the smaller one, as most mistakes are picking one Track too big. Set `track` to exactly one of the names above.
 
       Examples, for the Tracks that are listed above:
       - trivial: "Add a comment explaining why X is left out of a list" and "Sync accepts inf as an interval; reject it like other bad values" are trivial.
