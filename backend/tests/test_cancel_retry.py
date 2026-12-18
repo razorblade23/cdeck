@@ -536,3 +536,32 @@ def test_a_merge_look_begun_before_the_cancel_stops_once_the_step_is_retried(
 
     assert isinstance(runs._merge_stands(run["id"], stale), Stopped)
     assert not isinstance(runs._merge_stands(run["id"], _look_of(client, run["id"], key)), Stopped)
+
+
+def test_a_task_step_look_begun_before_the_cancel_writes_nothing_once_the_run_is_retried(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"], "Old title")
+    write_workflow(
+        workflows,
+        "record",
+        "version: 1\nprojects: [mine]\nsteps:\n"
+        "  - id: record\n    type: task\n    note: 'Looked at {{ task.title }}.'\n",
+    )
+    run = dispatched(client, task["id"], "record")
+    assert run["steps"][0]["state"] == "running"  # not yet carried out: no look has been made
+    runs = client.app.state.runs
+    with Session(client.app.state.engine) as old:  # the look begins here, with the old text
+        old_run = old.get(Run, run["id"])
+        [old_step] = old.exec(select(Step).where(Step.run_id == run["id"]))
+        run = cancelled(client, run)
+        client.patch(f"/api/tasks/{task['id']}", json={"title": "New title"})
+        retried(client, run)  # the Retry begins the Step again
+
+        assert runs._carry_out_task_step(old, old_run, old_step) is False  # stale: it drops out
+
+    assert client.get(f"/api/tasks/{task['id']}/notes").json() == []
+    assert finished(client, run["id"])["state"] == "completed"
+    [note] = client.get(f"/api/tasks/{task['id']}/notes").json()
+    assert note["text"] == "Looked at New title."

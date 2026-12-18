@@ -2176,6 +2176,7 @@ class Runs:
         out again whole, and its Note is not added twice.
         """
         definition = _definition(run, step.key)
+        look = _Look(step.id, step.started_at)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         failure: tuple[str, str | None] | None = None
         note = None
@@ -2193,7 +2194,7 @@ class Runs:
         self._forget_what_is_due()
         db.refresh(run)
         db.refresh(step)
-        if run.state not in ("queued", "running") or step.state != "running":
+        if run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step):
             return False
         assert run.id is not None
         if failure is None and db.get(Task, run.task_id) is None:

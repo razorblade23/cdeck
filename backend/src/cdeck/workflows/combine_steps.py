@@ -33,9 +33,10 @@ def carry_out_combine_step(runs: "Runs", db: Session, run: Run, step: Step) -> b
     runs no Agent, so it takes no place under the cap. The merge is made while the write lock
     is held, so that a Cancel waits for it and never meets half of it.
     """
-    from cdeck.workflows.runs import _definition  # here: `runs` imports this module
+    from cdeck.workflows.runs import _definition, _Look  # here: `runs` imports this module
 
     definition = _definition(run, step.key)
+    look = _Look(step.id, step.started_at)  # a Retry since makes this look stale
     task = get_task(db, run.task_id)
     project = get_project(db, task.project_id)
     waiting: WaitingFor | None = None
@@ -58,7 +59,7 @@ def carry_out_combine_step(runs: "Runs", db: Session, run: Run, step: Step) -> b
     runs._forget_what_is_due()
     db.refresh(run)
     db.refresh(step)
-    if run.state not in ("queued", "running") or step.state != "running":
+    if run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step):
         db.rollback()
         return False
     output: dict[str, Any] | None = None
