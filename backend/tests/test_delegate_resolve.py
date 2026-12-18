@@ -23,6 +23,8 @@ from test_delegate_steps import (
 from test_delegate_validation import DELEGATE
 from test_gate_steps import answer
 from test_join_steps import JOIN, at_a_join
+from test_projects import make_project
+from test_tasks import make_task
 from workflow_helpers import write_workflow
 
 from cdeck.workflows.models import Run
@@ -167,4 +169,41 @@ def test_a_child_run_keeps_the_copy_it_began_with_through_edits_and_a_retry(
     assert retried.status_code == 200, retried.text
 
     assert get_run(client, first["id"])["id"] == first["id"]
+    assert held(client, parent) == [COPY] * 3
+
+
+# --- The Dispatch sheet and the model chosen there ---------------------------------------------
+
+
+def sheet_agents(client: TestClient, task_id: int) -> list[str]:
+    response = client.get(f"/api/tasks/{task_id}/workflows/flow/sheet")
+    assert response.status_code == 200, response.text
+    return response.json()["agents"]
+
+
+def test_the_sheet_lists_the_agent_of_a_delegate_steps_resolve_among_those_the_workflow_uses(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"], "the big one")
+    write_workflow(workflows, "child", CHILD)
+    write_workflow(workflows, "flow", PARENT)
+    assert sheet_agents(client, task["id"]) == ["claude-code"]  # no `resolve:`: as before
+
+    write_workflow(workflows, "flow", PARENT + "    resolve: {agent: codex}\n")
+    assert sheet_agents(client, task["id"]) == ["claude-code", "codex"]
+
+
+def test_the_model_chosen_at_dispatch_reaches_each_child_runs_resolve_copy(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    built = {"lines": [stand_in_claude.init(), stand_in_claude.result(SUMMARY)]}
+    _, run = delegating(
+        client, tmp_path, workflows, claude, built, built, built,
+        parent=WITH_RESOLVE, after=JOIN, model="sonnet",
+    )  # fmt: skip
+    parent = at_a_join(client, run)
+
+    children = children_of(client, parent)
+    assert [(c["model"], c["model_agent"]) for c in children] == [("sonnet", "claude-code")] * 3
     assert held(client, parent) == [COPY] * 3
