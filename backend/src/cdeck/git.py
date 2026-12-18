@@ -10,7 +10,8 @@ import shutil
 import signal
 import subprocess
 import tempfile
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol
 from uuid import uuid4
@@ -35,16 +36,16 @@ class MergeConflict(GitError):
 
 
 class BranchNotRestored(GitError):
-    """`merge_commits` failed, and putting the branch back at the commit it began at failed too:
-    the branch may hold some of the merges.
+    """Putting a branch back at a commit failed, for `put_back` or after `merge_commits` failed: it
+    may hold some of the merges, and a merge may still be open in the Worktree.
     """
 
     def __init__(self, start: str) -> None:
         super().__init__(
-            f"A merge failed and the branch could not be put back at {start}: it may hold some "
-            "of the merges. Check the Worktree by hand."
+            f"The branch could not be put back at {start}: it may hold some of the merges. Check "
+            "the Worktree by hand."
         )
-        self.start = start  # the commit the branch began at
+        self.start = start  # the commit the branch was to be put back at
 
 
 class GitTooOld(GitError):
@@ -99,6 +100,36 @@ class BranchConflicts:
     # name. A branch that merges cleanly, or that was skipped, is left out.
     files: dict[str, list[str]]
     unreadable: list[str]  # the other branches that could not be compared
+
+
+@dataclass(frozen=True)
+class OpenConflict:
+    """A merge that met a Conflict and was left open in a Worktree, and the files as git alone left
+    them. It holds nothing but what JSON can, so that it can be stored: `OpenConflict(**fields)`
+    makes it again from what `dataclasses.asdict` gives.
+    """
+
+    commit: str  # the one being merged
+    into: str  # the commit the branch was at, and still is
+    paths: list[str]  # the files in Conflict, from the Worktree's top directory
+    # The id of a git tree holding every file git does not ignore as the merge left it, markers and
+    # all. What differs from it later was changed by someone else. No ref holds it, so git may drop
+    # it once it is older than `gc.pruneExpire`, two weeks by default.
+    tree: str
+    # By the path of each file in Conflict that the merge wrote conflict markers in: each marker
+    # line, and how many lines the file had that read the same and are not the merge's. A file
+    # without markers, as a binary or a deleted one, is left out.
+    markers: dict[str, dict[str, int]]
+
+    def holds_markers(self, path: str, content: bytes) -> bool:
+        """Whether the content, which the file at the path has now, still holds a marker line that
+        this merge wrote there. Text that looks like a marker and was there before is none, however
+        much it looks like one: it is told by there being no more such lines than there were. So
+        one case goes unseen: where a line of seven `=` that was there is gone, and one the merge
+        wrote is left in its stead.
+        """
+        lines = Counter(_lines(content))
+        return any(lines[text] > count for text, count in self.markers.get(path, {}).items())
 
 
 class Git(Protocol):
@@ -314,6 +345,59 @@ class Git(Protocol):
         Raises MergeConflict, naming the commit and the files that clash, if one does not merge
         cleanly, and GitError if git fails otherwise. Either way the branch and the Worktree are
         left as they were, files that were changed and not committed aside.
+        """
+        ...
+
+    def leave_conflict_open(self, worktree: str, commit: str) -> OpenConflict | None:
+        """Merge the commit onto the branch the Worktree, given its top directory, has checked out,
+        and if that conflicts, leave the merge open there: the branch is where it was, and the
+        files hold what git made of them, with conflict markers where it could not merge. No
+        branch but the checked-out one is changed, and nothing is rebased.
+
+        None if there was no Conflict, and then nothing is left open: the branch holds the commit,
+        merged just as `merge_commits` does it, by a fast-forward or a merge commit with git's own
+        message, or it held the commit already and nothing was changed.
+
+        Uncommitted changes that are in no file the merge changes stay, and count as left by git:
+        they are in the record, and `finish_conflict` commits them. The caller sees to it that
+        there are none if that is not wanted. An ignored file is left as it is, unless the merged
+        commit has a file at its place: git then overwrites it, here as in `merge_commits`.
+
+        Raises GitError if a merge is open there already, or git fails otherwise, having left the
+        branch and the Worktree as they were, and BranchNotRestored if that failed too.
+        """
+        ...
+
+    def finish_conflict(self, worktree: str, conflict: OpenConflict, message: str) -> str:
+        """Commit the files of the Worktree, given its top directory, as the merge that
+        `leave_conflict_open` left open, and the commit that makes. Its parents are the commit the
+        branch was at and the merged one, in this order, and its message is the given one. It holds
+        every change git does not ignore, deletions and new files too, and those to ignored files
+        that are tracked. What was done to the index meanwhile, ending the merge there included,
+        makes no difference. The checked-out branch is moved to it, no other one is changed, and no
+        merge is open any more.
+
+        Whether the Conflict is resolved is not looked into: what the files hold is committed,
+        markers too.
+
+        Raises GitError if it can't, as when the branch is no longer where the merge began. The
+        branch is then where it was and the files are untouched.
+        """
+        ...
+
+    def put_back(self, worktree: str, commit: str) -> None:
+        """Put the branch the Worktree, given its top directory, has checked out back at the
+        commit, whatever that loses: an open merge is ended, the commits after it are dropped from
+        the branch, and uncommitted changes and untracked files are removed, repositories made
+        inside the Worktree included. Files git ignores are left as they are, unless the commit
+        itself has a file at their place or the merge being ended or dropped brought them. What is
+        ignored is settled by the rules as of the commit: what only rules made since then ignore is
+        removed. No other branch is changed.
+
+        Whether that is allowed is the caller's to decide.
+
+        Raises BranchNotRestored, naming the commit, if it fails. The files may then be put back in
+        part.
         """
         ...
 
@@ -670,6 +754,124 @@ class GitCli:
             _undo_merges(worktree, start)
             raise
         return merged
+
+    def leave_conflict_open(self, worktree: str, commit: str) -> OpenConflict | None:
+        _check_top(worktree)
+        commit = _commit(worktree, commit)  # its full id, which tells the closing markers
+        into = _commit(worktree, "HEAD")
+        if _is_merging(worktree):  # whose files would be taken for this one's, or be undone
+            raise GitError(f"A merge is open in {worktree} already.")
+        if self.commit_contains(worktree, into, commit):
+            return None
+        try:
+            try:
+                _run(
+                    worktree,
+                    *_identity(worktree),
+                    # The user's settings must not resolve files, stash changes away or have other
+                    # markers written than the record knows.
+                    *("-c", "rerere.enabled=false", "-c", "merge.autoStash=false"),
+                    *("-c", "merge.conflictStyle=merge"),
+                    *("merge", "--no-edit", commit),
+                    timeout_seconds=self._add_timeout_seconds,
+                )
+                return None
+            except _Refused:
+                paths = _unmerged_files(worktree)
+                if not paths:
+                    raise
+            markers = {path: _markers_written(worktree, path, into, commit) for path in paths}
+            return OpenConflict(
+                commit=commit,
+                into=into,
+                paths=paths,
+                tree=self._tree_as_left(worktree),
+                markers={path: found for path, found in markers.items() if found},
+            )
+        except GitError:
+            _undo_merges(worktree, into)
+            raise
+
+    def finish_conflict(self, worktree: str, conflict: OpenConflict, message: str) -> str:
+        _check_top(worktree)
+        head = _commit(worktree, "HEAD")
+        if head != conflict.into:
+            raise GitError(
+                f"The merge of {conflict.commit} began at {conflict.into}, but the branch is at "
+                f"{head} now."
+            )
+        with _scratch_index() as index:
+            # Begun from what git left, not from the Worktree's own index, which anyone may have
+            # changed. A file tracked there stays tracked, whatever the ignore rules say.
+            self._run_long(worktree, "read-tree", conflict.tree, index=index)
+            tree = self._write_tree(worktree, index)
+        # As a merge does where git is configured to sign every commit.
+        signing = ["-S"] if _is_set(worktree, "commit.gpgSign") else []
+        made = self._run_long(
+            worktree,
+            *_identity(worktree),
+            *("commit-tree", *signing, "-p", conflict.into, "-p", conflict.commit),
+            *("-m", message, tree),
+        ).strip()
+        self._renew_index(worktree, made)
+        # Moves the branch and ends the merge, and touches no file.
+        self._run_long(worktree, "reset", "--quiet", "--mixed", made)
+        return made
+
+    def put_back(self, worktree: str, commit: str) -> None:
+        try:
+            _check_top(worktree)
+            target = _commit(worktree, commit)
+            brought = _added_by_open_merge(worktree)
+            # An ignored file that was added to the index would be deleted as a tracked one.
+            self._renew_index(worktree, "HEAD")
+            # One the open merge itself brought is to go, though, so it is made a tracked one.
+            if brought:
+                untracked = self._run_long(worktree, "ls-files", "--others", "-z").split("\0")
+                there = sorted(brought.intersection(untracked))
+                for start in range(0, len(there), 100):
+                    paths = there[start : start + 100]
+                    self._run_long(worktree, "--literal-pathspecs", "add", "--force", "--", *paths)
+            self._run_long(worktree, "reset", "--quiet", "--hard", target)
+            # Forced twice: once spares a repository inside the Worktree.
+            self._run_long(worktree, "clean", "--quiet", "-d", "--force", "--force")
+        except GitError as error:
+            logger.exception("Could not put %s back at %s", worktree, commit)
+            raise BranchNotRestored(commit) from error
+
+    def _run_long(self, worktree: str, *args: str, index: str | None = None) -> str:
+        return _run(worktree, *args, timeout_seconds=self._add_timeout_seconds, index=index)
+
+    def _tree_as_left(self, worktree: str) -> str:
+        """The id of a tree holding the files of the Worktree, whose own index is not changed."""
+        own = _query(worktree, "rev-parse", "--path-format=absolute", "--git-path", "index")
+        with _scratch_index() as index:
+            try:
+                shutil.copyfile(own.removesuffix("\n"), index)
+            except OSError as error:
+                raise GitError(f"Could not read the index of {worktree}: {error}") from error
+            return self._write_tree(worktree, index)
+
+    def _write_tree(self, worktree: str, index: str) -> str:
+        """The id of a tree holding what the index does, with every change git does not ignore."""
+        self._run_long(worktree, "add", "--all", index=index)
+        return self._run_long(worktree, "write-tree", index=index).strip()
+
+    def _renew_index(self, worktree: str, commit: str) -> None:
+        """Make the Worktree's index anew from the commit, with none of the files added to it and
+        marks set in it since. An open merge stays open.
+        """
+        self._run_long(worktree, "read-tree", commit)
+        if _is_set(worktree, "core.sparseCheckout"):
+            # Marks anew the files that are left out, which would count as deleted.
+            self._run_long(worktree, "sparse-checkout", "reapply")
+        # So that files that are as the commit has them aren't written again. It exits 1 if some
+        # are not.
+        _run_to_status(
+            worktree,
+            *("update-index", "-q", "--refresh"),
+            timeout_seconds=self._add_timeout_seconds,
+        )
 
     def push_branch(self, worktree: str, branch: str) -> None:
         ref = f"refs/heads/{branch}"
@@ -1392,6 +1594,117 @@ def _undo_merges(worktree: str, start: str) -> None:
         raise BranchNotRestored(start) from error
 
 
+def _check_top(worktree: str) -> None:
+    """Raises GitError unless the directory is the top one of a working checkout. git looks upwards,
+    so in any other it would work on the checkout around it.
+    """
+    if _repository_of(worktree) is None:
+        raise GitError(f"{worktree} is not a Worktree of any repository.")
+
+
+def _lines_at(worktree: str, commit: str, path: str) -> Counter[str]:
+    """How many times each line is in the file as of the commit, none if it has no such file."""
+    try:
+        content = _query(worktree, "cat-file", "blob", f"{commit}:{path}")
+    except _Refused:
+        return Counter()
+    return Counter(_lines(os.fsencode(content)))
+
+
+def _is_merging(worktree: str) -> bool:
+    """Whether a merge is open in the Worktree, or files in Conflict are left in its index."""
+    return _merged_commit(worktree) is not None or bool(_unmerged_files(worktree))
+
+
+def _merged_commit(worktree: str) -> str | None:
+    """The commit that the merge open in the Worktree is merging, None if none is open."""
+    try:
+        return _query(worktree, "rev-parse", "--verify", "--quiet", "MERGE_HEAD").strip()
+    except _Refused:
+        return None
+
+
+def _unmerged_files(worktree: str) -> list[str]:
+    """The files in Conflict, as the Worktree's index has them."""
+    listed = _query(worktree, "diff", "--name-only", "--diff-filter=U", "-z")
+    return [path for path in listed.split("\0") if path]
+
+
+def _added_by_open_merge(worktree: str) -> set[str]:
+    """The files that the commit being merged in the Worktree has added since it left the branch.
+    Empty if no merge is open.
+    """
+    merged = _merged_commit(worktree)
+    if merged is None:
+        return set()
+    listed = _query(
+        worktree,
+        *("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", f"HEAD...{merged}"),
+    )
+    return {path for path in listed.split("\0") if path}
+
+
+@contextlib.contextmanager
+def _scratch_index() -> Iterator[str]:
+    """The path for an index of cdeck's own, which is gone afterwards."""
+    with tempfile.TemporaryDirectory(prefix="cdeck-index-") as directory:
+        yield os.path.join(directory, "index")
+
+
+def _is_set(directory: str, setting: str) -> bool:
+    """Whether git's config turns the setting on there."""
+    try:
+        return _query(directory, "config", "--type=bool", setting).strip() == "true"
+    except _Refused:  # it says nothing of it
+        return False
+
+
+def _lines(content: bytes) -> list[str]:
+    """The lines of a file, without their ends, be those Unix's or Windows's."""
+    return [line.removesuffix("\r") for line in os.fsdecode(content).split("\n")]
+
+
+def _markers_written(worktree: str, path: str, into: str, commit: str) -> dict[str, int]:
+    """The conflict marker lines that merging the commit onto the commit `into` wrote into the
+    file, each with how many lines reading the same are not the merge's. Empty if it wrote none.
+
+    The closing markers name the commit's full id, which no file of that commit or of one before it
+    can hold. So there is one Conflict for each that our side did not have, and each has one opening
+    and one dividing marker too, however many lines of the file look like those.
+    """
+    file = os.path.join(worktree, path)
+    if os.path.islink(file) or not os.path.isfile(file):
+        return {}
+    try:
+        with open(file, "rb") as opened:
+            lines = _lines(opened.read())
+    except OSError as error:
+        raise GitError(f"Could not read {file}: {error}") from error
+    counts = Counter(lines)
+    # git may write longer markers than usual, and ends them in the file's path on a side if that
+    # differs between the sides.
+    closing = {
+        text: found
+        for text in counts
+        if (found := re.fullmatch(f"(>+) {commit}(:.*)?", text, re.DOTALL))
+    }
+    written: dict[str, int] = {}
+    for text, found in closing.items():
+        size = len(found[1])
+        opening = "<" * size + " HEAD"
+        our_path = path
+        if found[2] is not None:
+            opening = next((line for line in lines if line.startswith(f"{opening}:")), opening)
+            our_path = opening.partition(":")[2] or path
+        # Not from the index: for a file both sides renamed, that has markers of this merge in it.
+        conflicts = counts[text] - _lines_at(worktree, into, our_path)[text]
+        if conflicts <= 0:
+            continue
+        for marker in (opening, "=" * size, text):
+            written[marker] = max(counts[marker] - conflicts, 0)
+    return written
+
+
 def _query(directory: str, *args: str) -> str:
     return _run(directory, *args, timeout_seconds=QUERY_TIMEOUT_SECONDS)
 
@@ -1488,12 +1801,15 @@ def _clashing_files(directory: str, ref: str, other: str) -> set[str]:
     return set(fields[: fields.index("")] if "" in fields else fields)
 
 
-def _run(directory: str, *args: str, timeout_seconds: float) -> str:
-    """What `git` prints when run in the directory with these arguments.
+def _run(directory: str, *args: str, timeout_seconds: float, index: str | None = None) -> str:
+    """What `git` prints when run in the directory with these arguments, on the index file at the
+    path `index`, if given, instead of the checkout's own.
 
     Raises GitError if it can't be run, fails, or takes longer than this.
     """
-    status, printed, why = _run_to_end(directory, *args, timeout_seconds=timeout_seconds)
+    status, printed, why = _run_to_end(
+        directory, *args, timeout_seconds=timeout_seconds, index=index
+    )
     if status != 0:
         # A negative status is that of a git ended by a signal, before it was through.
         failure = _Refused if status > 0 else GitError
@@ -1512,20 +1828,25 @@ def _run_to_status(directory: str, *args: str, timeout_seconds: float) -> tuple[
     return status, printed
 
 
-def _run_to_end(directory: str, *args: str, timeout_seconds: float) -> tuple[int, str, str]:
-    """The exit status of `git`, what it printed and, if it failed, why.
+def _run_to_end(
+    directory: str, *args: str, timeout_seconds: float, index: str | None = None
+) -> tuple[int, str, str]:
+    """The exit status of `git`, what it printed and, if it failed, why. `index` is as in `_run`.
 
     Raises GitError if it can't be run or takes longer than this.
     """
     if not os.path.isdir(directory):
         raise GitError(f"The directory {directory} does not exist.")
+    environment = _environment()
+    if index is not None:
+        environment["GIT_INDEX_FILE"] = index
     # To files rather than pipes: whatever a hook leaves running must not keep cdeck waiting.
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
             process = subprocess.Popen(
                 ["git", *args],
                 cwd=directory,
-                env=_environment(),
+                env=environment,
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=err,
