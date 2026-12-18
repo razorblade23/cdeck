@@ -799,11 +799,17 @@ class Runs:
             )
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
-        # A Failed Child Run is retried while its Parent is unfinished (at its Join, which it
-        # holds): once the Parent has ended, its commits would land on a branch no Join combines.
-        if run.state == "failed" and run.parent_run_id is not None:
+        # A Child Run is retried only with its Parent Run unfinished (at its Join, which a Failed
+        # one holds): once the Parent has ended, its commits would land on a branch no Join
+        # combines, its Join passes without a Cancelled one, and a stacked one would wait for good
+        # (ADR-0024).
+        if run.parent_run_id is not None:
             parent = db.get(Run, run.parent_run_id)
-            if parent is not None and parent.state not in UNFINISHED_RUN_STATES:
+            if parent is None:
+                raise RuleViolation(
+                    "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
+                )
+            if parent.state not in UNFINISHED_RUN_STATES:
                 raise RuleViolation(
                     "run_not_retryable",
                     f"Its Parent Run {parent.id} has ended, so this Child Run is not retried on "
@@ -815,14 +821,6 @@ class Runs:
         # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
         # Step failed, has none that ended with it.
         step = next((s for s in steps if s.state == run.state), None)
-        # A Child Run is retried only with its Parent Run unfinished: its Join passes without a
-        # Cancelled one, and a stacked one would wait for good (ADR-0024).
-        if run.parent_run_id is not None:
-            parent = db.get(Run, run.parent_run_id)
-            if parent is None or parent.state not in UNFINISHED_RUN_STATES:
-                raise RuleViolation(
-                    "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
-                )
         # A Parent Run Cancelled At its Join brings back the Child Runs its Cancel took with it.
         plan = None
         if run.state == "cancelled" and step is not None and step.type == "join":

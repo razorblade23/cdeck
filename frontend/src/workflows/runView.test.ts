@@ -1026,6 +1026,18 @@ test('a Failed Child Run whose Parent was Cancelled has no Retry and points to t
   assert.equal(cancelledNote(waiting), null)
 })
 
+test('a Failed Child Run whose Parent Failed or Completed has no Retry and points to the Parent', () => {
+  for (const parentState of ['failed', 'completed']) {
+    const child = { ...failedRun(), parent: { run_id: 7, state: parentState } }
+    assert.equal(failureDock(child as never), null)
+    assert.equal(cancelledWithParent(child), 7)
+    assert.equal(
+      cancelledNote(child),
+      "Failed, and its Parent Run has ended, so it can't be retried on its own.",
+    )
+  }
+})
+
 test('a Failed Child Run given up says why', () => {
   assert.match(
     cancelledNote({ state: 'cancelled', cancelled_by: 'given_up' }) ?? '',

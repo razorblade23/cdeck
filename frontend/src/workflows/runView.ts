@@ -717,8 +717,10 @@ export function cancelledNote(run: {
   dropped_blocker_title?: string | null
   parent?: { run_id: number; state: string } | null
 }): string | null {
-  if (failedWithCancelledParent(run)) {
-    return 'Failed, and its Parent Run was Cancelled. Retry the Parent Run to carry it on.'
+  if (failedWithEndedParent(run)) {
+    return run.parent?.state === 'cancelled'
+      ? 'Failed, and its Parent Run was Cancelled. Retry the Parent Run to carry it on.'
+      : 'Failed, and its Parent Run has ended, so it can\'t be retried on its own.'
   }
   if (run.state !== 'cancelled') return null
   if (run.cancelled_by === 'blocker_dropped' && run.dropped_blocker_id != null) {
@@ -731,24 +733,27 @@ export function cancelledNote(run: {
   return (run.cancelled_by && CANCELLED_BY[run.cancelled_by]) || 'Cancelled.'
 }
 
-/** Whether a Failed Child Run's Parent Run was Cancelled: the Parent's Retry carries it on. */
-function failedWithCancelledParent(run: {
+/**
+ * Whether a Failed Child Run's Parent Run has ended (Cancelled, Failed or Completed): as the
+ * backend, it is retried only while its Parent is unfinished.
+ */
+function failedWithEndedParent(run: {
   state: string
   parent?: { state: string } | null
 }): boolean {
-  return run.state === 'failed' && run.parent?.state === 'cancelled'
+  return run.state === 'failed' && !!run.parent && !isUnfinished(run.parent.state)
 }
 
 /**
- * The Parent Run a Child Run was Cancelled with, or a Failed Child Run's Parent that was Cancelled,
- * whose Retry carries it on; null for any other Run. Such a Child Run has no Retry of its own.
+ * The Parent Run a Child Run was Cancelled with, or a Failed Child Run's Parent that has ended;
+ * null for any other Run. Such a Child Run has no Retry of its own.
  */
 export function cancelledWithParent(run: {
   state: string
   cancelled_by: string | null
   parent?: { run_id: number; state: string } | null
 }): number | null {
-  if (failedWithCancelledParent(run)) return run.parent?.run_id ?? null
+  if (failedWithEndedParent(run)) return run.parent?.run_id ?? null
   if (run.state !== 'cancelled' || run.cancelled_by !== 'parent_cancelled') return null
   return run.parent?.run_id ?? null
 }
@@ -858,8 +863,8 @@ export function failureDock(run: {
   steps: DockStep[]
 }, parentRetryOffered = false): FailureDock | null {
   if (run.state !== 'failed' && run.state !== 'cancelled') return null
-  // A Failed Child Run whose Parent was Cancelled is carried on by the Parent's Retry.
-  if (failedWithCancelledParent(run)) return null
+  // A Failed Child Run whose Parent has ended is not retried on its own, as the backend refuses it.
+  if (failedWithEndedParent(run)) return null
   const step = run.steps.find((s) => s.state === run.state)
   if (!step) return null
   // A Merge step Cancelled after its merge was made: the Task is finished at the next Sync.

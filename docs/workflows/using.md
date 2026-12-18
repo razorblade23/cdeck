@@ -380,12 +380,14 @@ The Parent Run goes on once they are Queued.
 - A failed Child Run is [retried](#a-run-that-failed-or-was-cancelled) like any Run while its Parent Run is unfinished, as when it waits At its Join.
   Once the Parent Run has ended, the Retry is refused (`run_not_retryable`): its commits would land on a branch no Join combines, so Retry the Parent Run instead.
   The page of a Failed child whose Parent Run was Cancelled has no **Retry**, and says "Failed, and its Parent Run was Cancelled. Retry the Parent Run to carry it on." with a link to the Parent Run.
+  One whose Parent Run Failed or Completed has no **Retry** either, and says "Failed, and its Parent Run has ended, so it can't be retried on its own." with the same link.
 - A Workflow may then have a [Join step](spec.md#joining-adr-0024).
   The Parent Run is **At a Join** until every child is Completed or Cancelled, and shows that on its Card, on its page and in the Runs tab, in a group of its own.
   It is not waiting for you, so it adds nothing to the Desk's **Needs you**, and it holds no place under the limit, so the children run in turn as before.
   A Failed child holds the Join until you Retry it.
   A Parent Run cancelled at a Step after its Join, such as Combine, Review or Merge, can be [retried](#a-run-that-failed-or-was-cancelled) from that Step, and nothing is done to its children: their work is already combined or counted.
-  One cancelled At a Join, or a Child Run cancelled on its own, can't be retried.
+  One cancelled At a Join is [retried with the Child Runs its Cancel took with it](#a-run-that-failed-or-was-cancelled), and waits At the Join for them again.
+  One cancelled before any child was cancelled with it can't be retried, nor can a Child Run cancelled on its own.
   A child that is Asking keeps it waiting until you answer.
   Cancelling the Parent Run cancels the children that haven't ended.
 - The Steps after the Join can read how it went: `outcome` is `completed` when every child Completed and `some_cancelled` when any was Cancelled, including one cdeck cancelled because its Task reached Done.
