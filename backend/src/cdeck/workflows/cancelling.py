@@ -122,11 +122,15 @@ def cancel_runs_waiting_for_dropped(db: Session, blocker: Task) -> None:
     ).first()
     if dropped is None:
         return
-    waiting_tasks = select(TaskBlocker.task_id).where(TaskBlocker.blocker_id == blocker.id)
-    runs = db.exec(queue_wait.waiting_runs().where(col(Run.task_id).in_(waiting_tasks))).all()
-    for run in runs:
+    for run in runs_waiting_for(db, blocker.id):
         run.dropped_blocker_id, run.dropped_blocker_title = blocker.id, blocker.title
         cancel_run(db, run, BLOCKER_DROPPED)
+
+
+def runs_waiting_for(db: Session, blocker_id: int) -> list[Run]:
+    """The waiting Runs of the Tasks the Task blocks: those Cancelled once it is dropped."""
+    waiting_tasks = select(TaskBlocker.task_id).where(TaskBlocker.blocker_id == blocker_id)
+    return list(db.exec(queue_wait.waiting_runs().where(col(Run.task_id).in_(waiting_tasks))))
 
 
 def _unfinished_runs_of(db: Session, task_id: int):

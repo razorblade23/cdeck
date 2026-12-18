@@ -432,3 +432,20 @@ def test_an_agents_finish_asks_git_nothing_while_no_run_waits_for_the_task(
     finish(client, blocker["id"], headers=AGENT)
 
     assert asked == []
+
+
+def test_removing_another_link_of_a_run_an_unmerged_blocker_holds_asks_nothing(
+    client: TestClient, git: FakeGit, session_host: FakeSessionHost, project: dict
+) -> None:
+    blocker = with_commits(client, git, session_host, project)
+    task, run = waiting_on(client, blocker, project)
+    other = make_task(client, project["id"], "open one")
+    assert block(client, task["id"], other["id"]).status_code == 200
+    finish(client, blocker["id"], headers=AGENT)
+
+    removed = client.delete(f"/api/tasks/{task['id']}/blockers/{other['id']}")
+
+    assert removed.status_code == 200, removed.text
+    after = looked(client, run["id"])
+    assert after["state"] == "queued"
+    assert held(after) == [(blocker["id"], "unmerged")]

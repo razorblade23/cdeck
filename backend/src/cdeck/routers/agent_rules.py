@@ -13,6 +13,7 @@ from fastapi.params import Depends
 
 from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.errors import Forbidden
+from cdeck.workflows import queued_runs
 
 RULE_ATTRIBUTE = "agent_rule"
 
@@ -21,6 +22,21 @@ def refuse_agent(author: Author, what: str) -> None:
     """For a route that refuses an Agent only in part. `what` completes "An Agent may not ..."."""
     if author is Author.AGENT:
         raise Forbidden("agent_forbidden", f"An Agent may not {what}; only you can.")
+
+
+def refuse_agent_affecting_runs(
+    author: Author, what: str, runs: list[queued_runs.QueuedRun]
+) -> None:
+    """For an act an Agent may do unless it would start or Cancel a Queued Run (`runs`, as
+    `queued_runs.affected` says): then it is refused whatever it answered, naming them.
+    """
+    if author is Author.AGENT and runs:
+        raise Forbidden(
+            "agent_forbidden",
+            f"An Agent may not {what}, as it would {queued_runs.effects(runs)}; only you can, "
+            "on the board.",
+            runs=queued_runs.as_data(runs),
+        )
 
 
 def user_only(what: str) -> params.Depends:

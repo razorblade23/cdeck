@@ -17,7 +17,7 @@ def block(client: TestClient, task_id: int, blocker_id: int, **kwargs):
 
 
 def unblock(client: TestClient, task_id: int, blocker_id: int, **kwargs):
-    return client.delete(f"/api/tasks/{task_id}/blockers/{blocker_id}", **kwargs)
+    return client.request("DELETE", f"/api/tasks/{task_id}/blockers/{blocker_id}", **kwargs)
 
 
 def read(client: TestClient, task_id: int) -> dict:

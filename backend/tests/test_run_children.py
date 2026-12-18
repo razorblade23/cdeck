@@ -759,3 +759,19 @@ def test_the_parent_run_never_waits_for_an_unmerged_blocker_of_its_task(
     run = get_run(client, response.json()["id"])
     assert run["queued_for"] != "task_blocked" and run["held_by"] == []
     assert run["steps"] != []
+
+
+def test_removing_a_link_between_children_asks_nothing_of_their_child_runs(
+    client: TestClient, project: dict, claude: Path
+) -> None:
+    parent, kids = family(client, project, None, 0)
+    stand_in_claude.script(claude, sequence=[hang(), BUILT])
+    run = begin(client, parent["id"], plan_of(client, parent["id"])).json()
+    client.app.state.runs.look()
+    queued = [c for c in children_of(client, get_run(client, run["id"])) if c["state"] == "queued"]
+    assert [c["task_id"] for c in queued] == [kids[1]["id"]]
+
+    removed = client.delete(f"/api/tasks/{kids[1]['id']}/blockers/{kids[0]['id']}")
+
+    assert removed.status_code == 200, removed.text
+    assert get_run(client, queued[0]["id"])["state"] == "queued"

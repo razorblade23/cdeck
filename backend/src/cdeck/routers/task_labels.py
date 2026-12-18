@@ -7,16 +7,19 @@ from cdeck.board import labels
 from cdeck.board.authors import RequestAuthor
 from cdeck.board.task_lookup import get_task
 from cdeck.board.workflow_listing import validation_context
-from cdeck.routers.agent_rules import agent_may
+from cdeck.db import lock_out_other_changes
+from cdeck.routers.agent_rules import agent_may, refuse_agent_affecting_runs
 from cdeck.routers.deps import ReadPathsDep, RunsDep, SessionDep, SessionHostDep
 from cdeck.routers.tasks import TaskRead, read_task_by_id
-from cdeck.workflows import label_triggers
+from cdeck.workflows import label_triggers, queued_runs
 
 router = APIRouter(tags=["labels"])
 
 
 class LabelAdd(BaseModel):
     name: str
+    # The Runs you agreed to Cancel, the answer to the refusal `queued_runs`.
+    runs_answered: list[int] | None = None
 
 
 @router.post(
@@ -36,7 +39,20 @@ def add_label(
 ):
     """Your adding of a Label is what fires a Trigger (ADR-0036): a new one, or one an Agent,
     cdeck or the Issue's copy had set, which this makes yours. Nobody else's fires.
+
+    `wontfix` on a Task in Done Cancels the Runs waiting for it as a blocker (ADR-0039): refused
+    with `queued_runs` until you answer with every such Run in `runs_answered`, and for an Agent
+    with `agent_forbidden`.
     """
+    if labels.fold(body.name.strip()) == labels.WONTFIX:
+        lock_out_other_changes(session)  # what the Runs wait for must not change before it's saved
+        task = get_task(session, task_id)
+        act = queued_runs.Act(wontfix_added=(task_id,))
+        affected = queued_runs.affected(session, task.project_id, act)
+        refuse_agent_affecting_runs(author, f"give T-{task_id} the wontfix Label", affected)
+        queued_runs.check_answered(
+            affected, body.runs_answered, f"Giving T-{task_id} the wontfix Label"
+        )
     project_id = label_triggers.add_and_fire(
         session, task_id, body.name, author, validation_context(session, read_paths)
     )

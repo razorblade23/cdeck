@@ -62,7 +62,8 @@ def test_giving_wontfix_to_a_blocker_in_done_cancels_the_waiting_run(
     moved(client, blocker_id, "done")
     assert get_run(client, run["id"])["state"] == "queued"  # the other blocker holds it
 
-    label(client, blocker_id)
+    answered = {"name": "wontfix", "runs_answered": [run["id"]]}
+    assert client.post(f"/api/tasks/{blocker_id}/labels", json=answered).status_code == 200
 
     assert dropped(get_run(client, run["id"]), blocker_id, "first")
 

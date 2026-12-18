@@ -1,11 +1,15 @@
 """`cdeck task` with parents and blockers: create, parent, block, list --parent --ready, show."""
 
+from pathlib import Path
+
 from cdeck_cli_runner import CdeckCli
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import open_and_sync
+from run_helpers import dispatched
 from test_projects import make_project
 from test_tasks import make_task
+from workflow_helpers import write_workflow
 
 
 def number(result) -> int:
@@ -120,6 +124,26 @@ def test_block_adds_repeatedly_and_removes(
     assert cdeck_cli("block", f"T-{c}", cwd=cwd).code == 1
     self_block = cdeck_cli("block", f"T-{c}", "--by", f"T-{c}", cwd=cwd)
     assert self_block.code == 1 and "itself" in self_block.err
+
+
+def test_removing_a_blocker_that_would_start_a_queued_run_is_refused_naming_it(
+    cdeck_cli: CdeckCli, client: TestClient, project: dict, workflows: Path
+) -> None:
+    cwd = project["working_dir"]
+    a, b = (create(cdeck_cli, project, name) for name in "ab")
+    assert cdeck_cli("block", f"T-{b}", "--by", f"T-{a}", cwd=cwd).code == 0
+    write_workflow(
+        workflows,
+        "go",
+        f"version: 1\nprojects: [{project['name']}]\nsteps:\n  - id: ask\n    type: gate\n"
+        "    message: Go?\n    answers: [go, no]\n",
+    )
+    run = dispatched(client, b, "go")
+
+    refused = cdeck_cli("block", f"T-{b}", "--by", f"T-{a}", "--remove", cwd=cwd)
+
+    assert refused.code == 1
+    assert f"Run {run['id']} on T-{b}" in refused.err and "on the board" in refused.err
 
 
 def test_list_by_parent_gives_direct_children_in_the_order_made(
