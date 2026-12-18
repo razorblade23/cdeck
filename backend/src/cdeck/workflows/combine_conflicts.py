@@ -13,7 +13,7 @@ This module may import `combine_resolutions` and `combine_branch`, and no other 
 """
 
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sqlmodel import Session, col, select
@@ -26,6 +26,14 @@ from cdeck.workflows import (
     delegating,
     resolving,
     task_text,
+)
+from cdeck.workflows.combine_record import (
+    CombineMerge,
+    Combining,
+    combining_of,
+    merge_of,
+    set_combining,
+    set_merge,
 )
 from cdeck.workflows.models import Attempt, Run, Step
 
@@ -51,7 +59,7 @@ class How(NamedTuple):
     belongs: Callable[[Run, Run], bool]
 
 
-def _merge_recorded(merging: dict[str, Any]) -> resolving.Merge:
+def _merge_recorded(merging: CombineMerge) -> resolving.Merge:
     """What a Combine step's Attempt merges, as its `merging` records it: an Agent may ask, and a
     Gate follows what it resolved."""
     return resolving.Merge.of(merging, gate=True, asking=True)
@@ -72,8 +80,11 @@ def start_resolving(
     """Start the Attempt that resolves the Conflict just left open, or fail the step."""
     from cdeck.workflows.runs import _agent_of_step, last_attempt  # here: `runs` imports this
 
-    assert step.id is not None and step.combining is not None
-    at = step.combining = {**step.combining, "waits": False, "open": True, "asked": False}
+    assert step.id is not None
+    held = combining_of(step)
+    assert held is not None
+    at = replace(held, waits=False, open=True, asked=False)
+    set_combining(step, at)
     if (key := _agent_of_step(run, agent)) not in runs._adapters:
         raise combine_branch.BadCombine(
             "agent_not_available", f"There is no step adapter for {key}."
@@ -91,17 +102,17 @@ def start_resolving(
         steps,
         (last.number if last else 0) + 1,
         step.waiting_limits or {},  # those a Retry raised, for each Attempt of it
-        merging={
-            "branch": at["branch"],
-            "child_branch": merge["child_branch"],
-            "entry": merge["entry"],
-            "conflict": asdict(conflict),
-            "onto": [entry for entry, _ in onto],
-            "merged": [entry for entry, _ in merged],
-        },
+        merging=CombineMerge(
+            branch=at.branch,
+            child_branch=merge["child_branch"],
+            entry=merge["entry"],
+            conflict=conflict,
+            onto=[entry for entry, _ in onto],
+            merged=[entry for entry, _ in merged],
+        ),
         prompt=resolving.prompt(
-            how.merge_of(merge, at["branch"]),
-            at["worktree"],
+            how.merge_of(merge, at.branch),
+            at.worktree,
             conflict.paths,
             resolving.Context(
                 heading, text, [told for _, told in onto], [told for _, told in merged]
@@ -115,7 +126,7 @@ def _involved(
     git: Git,
     db: Session,
     run: Run,
-    at: dict[str, Any],
+    at: Combining,
     directory: str,
     conflict: OpenConflict,
     belongs: Callable[[Run, Run], bool],
@@ -127,7 +138,7 @@ def _involved(
     onto: _Children = []
     merged: _Children = []
     try:
-        for entry in at["combined"]:
+        for entry in at.combined:
             child = db.get(Run, entry["run_id"]) if entry["run_id"] is not None else None
             if child is None or not belongs(child, run):
                 continue
@@ -153,9 +164,9 @@ def take_resolution(
     left can be taken, or fail the step. The next merge follows when the Run is next looked at.
     `found` is what the checks after the step found, if they were made.
     """
-    assert attempt.merging is not None and step.combining is not None
-    at, merging = step.combining, attempt.merging
-    conflict = OpenConflict(**merging["conflict"])
+    at, merging = combining_of(step), merge_of(attempt)
+    assert at is not None and merging is not None
+    conflict = merging.conflict
     merge = _merge_recorded(merging)
     branch = merge.onto
     failure: tuple[str, str | None] | None = None
@@ -163,18 +174,19 @@ def take_resolution(
     given = resolving.reasons_given(output)
     if (moved := _moved_by_attempt(runs._git, at, conflict)) is not None:
         failure = ("branch_moved", moved)
-    elif (problem := resolving.problem(output, conflict, at["worktree"])) is not None:
+    elif (problem := resolving.problem(output, conflict, at.worktree)) is not None:
         failure = ("blockers_conflict" if step.type == "blockers" else "combine_conflict", problem)
     elif found is not None and (code := found.reason()) is not None:
         failure = (code, None)
         if code == "refs_changed":  # alone: it would have been taken
-            attempt.merging = combine_resolutions.keep_resolution(
-                runs._git, step, attempt, given, found.note()
+            set_merge(
+                attempt,
+                combine_resolutions.keep_resolution(runs._git, step, attempt, given, found.note()),
             )
     else:
         try:
             made = runs._git.finish_conflict(
-                at["worktree"],
+                at.worktree,
                 conflict,
                 resolving.commit_message(merge.onto, merge.merged, conflict.paths),
             )
@@ -190,15 +202,18 @@ def take_resolution(
     resolution = combine_resolutions.resolution(merging, conflict, given, made, others, shown)
     combine_branch.note_move(step, branch, conflict.into, made)
     # Kept on the Attempt, so that a Retry that finds it on the branch takes it up again.
-    attempt.merging = {**merging, "resolution": resolution}
-    step.combining = {
-        **at,
-        "left_at": made,
-        "open": False,
-        "doing": None,
-        "asked": False,
-        "resolved": [*at["resolved"], resolution],
-    }
+    set_merge(attempt, replace(merging, resolution=resolution))
+    set_combining(
+        step,
+        replace(
+            at,
+            left_at=made,
+            open=False,
+            doing=None,
+            asked=False,
+            resolved=[*at.resolved, resolution],
+        ),
+    )
 
 
 def take_questions(
@@ -218,18 +233,22 @@ def take_questions(
     goes on with it. Raises GitError if git can't say where the branch is, so that the next look
     asks again.
     """
-    assert attempt.merging is not None and step.combining is not None
-    conflict = OpenConflict(**attempt.merging["conflict"])
+    merging, held = merge_of(attempt), combining_of(step)
+    assert merging is not None and held is not None
+    conflict = merging.conflict
     failure: tuple[str, str | None] | None = None
     questions = questions.strip()
-    if not step.combining.get("unmerging"):
-        if (moved := _moved_by_attempt(runs._git, step.combining, conflict)) is not None:
+    if not held.unmerging:
+        if (moved := _moved_by_attempt(runs._git, held, conflict)) is not None:
             failure = ("branch_moved", moved)
         elif found is not None and (code := found.reason()) is not None:
             failure = (code, None)
             if code == "refs_changed" and questions:  # alone: Accept goes on to the questions
-                attempt.merging = combine_resolutions.keep_questions(
-                    runs._git, step, attempt, questions, found.note()
+                set_merge(
+                    attempt,
+                    combine_resolutions.keep_questions(
+                        runs._git, step, attempt, questions, found.note()
+                    ),
                 )
         elif not questions:
             failure = ("combine_conflict", "The Agent asked you, but gave no question.")
@@ -238,8 +257,8 @@ def take_questions(
     if failure is None:
         at = combine_branch.take_up_unmerging(runs._git, step)
         try:
-            if at["open"]:
-                runs._git.put_back(at["worktree"], conflict.into, at["branch"])
+            if at.open:
+                runs._git.put_back(at.worktree, conflict.into, at.branch)
         except GitError as error:
             failure = ("worktree_failed", str(error))
     if failure is not None:
@@ -248,8 +267,9 @@ def take_questions(
         runs._fail_step(run, step, failure[0], combine_branch.joined(failure[1], note))
         return
     attempt.state = "succeeded"
-    assert step.combining is not None
-    step.combining = {**step.combining, "open": False, "doing": None, "asked": True}
+    after = combining_of(step)
+    assert after is not None
+    set_combining(step, replace(after, open=False, doing=None, asked=True))
     runs._wait_while_asking(run, step, attempt, questions)
 
 
@@ -258,22 +278,22 @@ def note_moves(runs: "Runs", step: Step, attempt: Attempt, note: str) -> str:
     branch, which only cdeck may move here, put before it. Another cause that failed the step is
     named as itself, and this is added to it.
     """
-    if attempt.merging is None or step.combining is None:
+    merging, at = merge_of(attempt), combining_of(step)
+    if merging is None or at is None:
         return note
-    conflict = OpenConflict(**attempt.merging["conflict"])
-    moved = _moved_by_attempt(runs._git, step.combining, conflict)
+    moved = _moved_by_attempt(runs._git, at, merging.conflict)
     return combine_branch.joined(moved, note) or ""
 
 
-def _moved_by_attempt(git: Git, at: dict[str, Any], conflict: OpenConflict) -> str | None:
+def _moved_by_attempt(git: Git, at: Combining, conflict: OpenConflict) -> str | None:
     """What the Attempt did to the Task's own branch, which only cdeck may move here, in words;
     None if the branch is where the merge began, and checked out. If it can't be read, the checks
     after the step have said so already, or the commit that follows does.
     """
-    branch = at["branch"]
+    branch = at.branch
     try:
-        tip = git.refs(at["worktree"]).get(f"refs/heads/{branch}")
-        checked_out = git.checked_out_branch(at["worktree"])
+        tip = git.refs(at.worktree).get(f"refs/heads/{branch}")
+        checked_out = git.checked_out_branch(at.worktree)
     except GitError:
         return None
     if tip is None:

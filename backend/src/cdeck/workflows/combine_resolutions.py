@@ -15,6 +15,7 @@ those that carry the Run on take `Runs`, as in `run_children`.
 """
 
 import logging
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +27,16 @@ from cdeck.board.projects import get_project
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.git import Git, GitError, OpenConflict
 from cdeck.workflows import combine_branch, resolving
+from cdeck.workflows.combine_record import (
+    CombineMerge,
+    Combining,
+    Kept,
+    combining_of,
+    merge_of,
+    resolution_of,
+    set_combining,
+    set_merge,
+)
 from cdeck.workflows.models import Attempt, Run, Step
 
 if TYPE_CHECKING:
@@ -48,7 +59,7 @@ def resolutions_held(
     kept: list[dict[str, Any]] = []
     try:
         for attempt in sorted(runs._attempts_of(db, step.id), key=lambda a: a.number):
-            resolution = (attempt.merging or {}).get("resolution")
+            resolution = resolution_of(attempt)
             if resolution is not None and runs._git.commit_contains(
                 worktree, tip, resolution["merge_commit"]
             ):
@@ -65,12 +76,12 @@ def resolutions_held(
 
 
 def read_resolution(
-    git: Git, at: dict[str, Any], merging: dict[str, Any], given: dict[str, str], made: str
+    git: Git, at: Combining, merging: CombineMerge, given: dict[str, str], made: str
 ) -> tuple[list[str], dict[str, Any]]:
     """The files the merge commit changed beside those in Conflict, and what the Gate shows of it.
     Read while git is sure to have all that they are read from. Raises GitError.
     """
-    conflict, worktree = OpenConflict(**merging["conflict"]), at["worktree"]
+    conflict, worktree = merging.conflict, at.worktree
     changed = git.changed_files(worktree, conflict.tree, made)
     others = [path for path in changed if path not in conflict.paths]
     shown = resolving.shown(
@@ -84,7 +95,7 @@ def read_resolution(
 
 
 def resolution(
-    merging: dict[str, Any],
+    merging: CombineMerge,
     conflict: OpenConflict,
     given: dict[str, str],
     made: str,
@@ -93,9 +104,9 @@ def resolution(
 ) -> dict[str, Any]:
     """A Resolution as the step lists it."""
     return {
-        **merging["entry"],
-        "child_branch": merging["child_branch"],
-        "branch": merging["branch"],
+        **merging.entry,
+        "child_branch": merging.child_branch,
+        "branch": merging.branch,
         "files": conflict.paths,
         "other_files": others,
         "merge_commit": made,
@@ -114,12 +125,13 @@ def pack_of(attempt: Attempt) -> Path:
 
 def has_kept(attempt: Attempt | None) -> bool:
     """Whether the Attempt holds what Accept needs to rebuild what it resolved."""
-    return attempt is not None and attempt.merging is not None and "kept" in attempt.merging
+    merge = merge_of(attempt) if attempt is not None else None
+    return merge is not None and merge.kept is not None
 
 
 def keep_resolution(
     git: Git, step: Step, attempt: Attempt, given: dict[str, str], note: str
-) -> dict[str, Any]:
+) -> CombineMerge:
     """The `merging` of an Attempt that failed only because other branches or tags changed, with
     what Accept needs to carry the step on from there once the branch has been put back: the step's
     `combining` as it is to be then (`at`), the `resolution` and the `note` on what had changed. The
@@ -127,15 +139,15 @@ def keep_resolution(
     record, as git may drop them. If git can't write it, `merging` is as it was, and Accept is not
     offered.
     """
-    at, merging = step.combining, dict(attempt.merging or {})
-    assert at is not None
-    conflict = OpenConflict(**merging["conflict"])
+    at, merging = combining_of(step), merge_of(attempt)
+    assert at is not None and merging is not None
+    conflict = merging.conflict
     try:
         made = git.keep_resolution(
-            at["worktree"],
+            at.worktree,
             conflict,
-            resolving.commit_message(merging["branch"], merging["child_branch"], conflict.paths),
-            combine_branch.put_back_target(at),
+            resolving.commit_message(merging.branch, merging.child_branch, conflict.paths),
+            at.put_back_target,
             str(pack_of(attempt)),
         )
         others, shown = read_resolution(git, at, merging, given, made)
@@ -143,41 +155,33 @@ def keep_resolution(
         logger.exception("Could not keep what Attempt %s resolved", attempt.id)
         return merging
     record = resolution(merging, conflict, given, made, others, shown)
-    after = {
-        **at,
-        "left_at": combine_branch.put_back_target(at),
-        "open": False,
-        "doing": None,
-        "rebuild": made,
-    }
-    return {**merging, "kept": {"at": after, "resolution": record, "note": note}}
+    after = replace(at, left_at=at.put_back_target, open=False, doing=None, rebuild=made)
+    return replace(merging, kept=Kept(after, note, resolution=record))
 
 
 def kept_questions(attempt: Attempt) -> str | None:
     """What the Attempt asked, if Accept is to leave the Run Asking."""
-    return ((attempt.merging or {}).get("kept") or {}).get("questions")
+    merge = merge_of(attempt)
+    return merge.kept.questions if merge is not None and merge.kept is not None else None
 
 
 def keep_questions(
     git: Git, step: Step, attempt: Attempt, questions: str, note: str
-) -> dict[str, Any]:
+) -> CombineMerge:
     """As `keep_resolution`, for an Attempt that asked: what is kept are the commits of the step's
     earlier Resolutions, up to where the merge that asked began, and Accept leaves the Run Asking
     with the branch there. If git can't write them, `merging` is as it was.
     """
-    at, merging = step.combining, dict(attempt.merging or {})
-    assert at is not None
-    conflict = OpenConflict(**merging["conflict"])
+    at, merging = combining_of(step), merge_of(attempt)
+    assert at is not None and merging is not None
+    conflict = merging.conflict
     try:
-        git.keep_commits(
-            at["worktree"], conflict.into, combine_branch.put_back_target(at), str(pack_of(attempt))
-        )
+        git.keep_commits(at.worktree, conflict.into, at.put_back_target, str(pack_of(attempt)))
     except GitError:
         logger.exception("Could not keep what Attempt %s had resolved before it asked", attempt.id)
         return merging
-    after = {**at, "left_at": combine_branch.put_back_target(at), "open": False, "doing": None}
-    after["rebuild"] = conflict.into
-    return {**merging, "kept": {"at": after, "questions": questions, "note": note}}
+    after = replace(at, left_at=at.put_back_target, open=False, doing=None, rebuild=conflict.into)
+    return replace(merging, kept=Kept(after, note, questions=questions))
 
 
 def accept_note(step: Step, last: Attempt | None) -> str | None:
@@ -197,7 +201,7 @@ def check_accept(runs: "Runs", db: Session, task: Task, last: Attempt | None) ->
     """Refuse an Accept of the failed Combine step whose last Attempt this is, if what the Attempt
     resolved can't be put back onto the branch. Nothing is changed.
     """
-    assert last is not None and last.merging is not None
+    assert last is not None and merge_of(last) is not None
     project = get_project(db, task.project_id)
     if (refused := rebuild_refusal(runs._git, task, project, last)) is not None:
         raise RuleViolation(*refused)
@@ -208,9 +212,10 @@ def begin_accept(step: Step, task: Task, last: Attempt | None) -> None:
     merges went when it failed, before the merges that are left and the Gate. That is carried out
     when the Run is next looked at, as every merge is.
     """
-    assert last is not None and last.merging is not None
-    at = last.merging["kept"]["at"]
-    step.combining = {**at, "worktree": task.worktree_path or at["worktree"]}
+    merge = merge_of(last) if last is not None else None
+    assert merge is not None and merge.kept is not None
+    at = merge.kept.at
+    set_combining(step, replace(at, worktree=task.worktree_path or at.worktree))
     step.state, step.finished_at = "running", None
     step.started_at = utcnow()  # a look begun before is stale now
 
@@ -222,9 +227,10 @@ def rebuild_refusal(
     None if it can: the branch is where it was put back to, and checked out, with its files clean.
     A Worktree that is gone holds nothing to lose, and is made anew.
     """
-    assert attempt.merging is not None
-    at = attempt.merging["kept"]["at"]
-    branch = at["branch"]
+    merge = merge_of(attempt)
+    assert merge is not None and merge.kept is not None
+    at = merge.kept.at
+    branch = at.branch
     if not project.parallel_sessions:
         return "parallel_sessions_off", "Parallel Sessions are off in this Project."
     if task.worktree_branch != branch:
@@ -232,16 +238,16 @@ def rebuild_refusal(
     try:
         if needs_new_worktree(project, task):
             tip = git.refs(project.working_dir).get(f"refs/heads/{branch}")
-            if tip != at["left_at"]:
+            if tip != at.left_at:
                 return (
                     "changed_since",
                     f"{branch} is at {tip or 'no commit'}, where cdeck had left it at "
-                    f"{at['left_at']}.",
+                    f"{at.left_at}.",
                 )
         else:
             assert task.worktree_path is not None
             if changed := combine_branch.changed_by_others(
-                git, {**at, "worktree": task.worktree_path}
+                git, replace(at, worktree=task.worktree_path)
             ):
                 return "changed_since", changed
     except GitError as error:
@@ -256,8 +262,9 @@ def _lost_rebuild(db: Session, step: Step, why: str) -> combine_branch.BadCombin
     the reason it had failed for, so that Accept is still offered.
     """
     attempt = last_attempt_of(db, step)
-    assert attempt is not None and attempt.merging is not None
-    note, branch = attempt.merging["kept"]["note"], attempt.merging["branch"]
+    merge = merge_of(attempt) if attempt is not None else None
+    assert merge is not None and merge.kept is not None
+    note, branch = merge.kept.note, merge.branch
     return combine_branch.BadCombine(
         "refs_changed",
         f"{note} What the Agent resolved could not be put back onto {branch}: {why}",
@@ -280,42 +287,45 @@ def rebuild(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     onto the branch has its Gate whatever happens next. If cdeck stops half way, it is begun again:
     the files are cdeck's own then, and only a branch that someone moved meanwhile is left alone.
     """
-    assert step.combining is not None
+    at = combining_of(step)
     attempt = last_attempt_of(db, step)
-    assert attempt is not None and attempt.merging is not None
-    at = step.combining
-    if not at["open"]:
+    assert at is not None and attempt is not None
+    merge = merge_of(attempt)
+    assert merge is not None and merge.kept is not None
+    if not at.open:
         if (changed := combine_branch.changed_by_others(runs._git, at)) is not None:
             raise _lost_rebuild(db, step, changed)
-        kept = attempt.merging["kept"]
-        if "resolution" in kept:
-            resolution = kept["resolution"]
-            attempt.merging = {**attempt.merging, "resolution": resolution}
-            begun: dict[str, Any] = {"resolved": [*at["resolved"], resolution]}
+        kept = merge.kept
+        if kept.resolution is not None:
+            resolution = kept.resolution
+            set_merge(attempt, replace(merge, resolution=resolution))
+            begun: dict[str, Any] = {"resolved": [*at.resolved, resolution]}
         else:
             begun = {}
         if not combine_branch.save(db, run, step, open=True, **begun):
             return False
-    at = step.combining
-    branch, start, made = at["branch"], combine_branch.put_back_target(at), at["rebuild"]
+    at = combining_of(step)
+    assert at is not None and at.rebuild is not None
+    branch, start, made = at.branch, at.put_back_target, at.rebuild
     if (changed := combine_branch.moved_in_rebuild(runs._git, at)) is not None:
         raise _lost_rebuild(db, step, changed)
     try:
-        if combine_branch.tip_of(runs._git, at["worktree"], branch) != made:
-            runs._git.restore_resolution(at["worktree"], made, str(pack_of(attempt)))
+        if combine_branch.tip_of(runs._git, at.worktree, branch) != made:
+            runs._git.restore_resolution(at.worktree, made, str(pack_of(attempt)))
     except (GitError, combine_branch.BadCombine) as error:
         raise _lost_rebuild(db, step, str(error)) from error
     combine_branch.note_move(step, branch, start, made)
     attempt.state, attempt.reason = "succeeded", None
     questions = kept_questions(attempt)
-    attempt.merging = {key: value for key, value in attempt.merging.items() if key != "kept"}
+    merge = merge_of(attempt)
+    assert merge is not None
+    set_merge(attempt, replace(merge, kept=None))
     step.accepted = True
     if questions is None:
         return combine_branch.save(db, run, step, left_at=made, open=False, rebuild=None)
     # What the Agent asked, as take_questions leaves the Run: Asking, the branch just before the
     # merge that asked.
-    step.combining = {**at, "left_at": made, "open": False, "rebuild": None, "doing": None}
-    step.combining["asked"] = True
+    set_combining(step, replace(at, left_at=made, open=False, rebuild=None, doing=None, asked=True))
     runs._wait_while_asking(run, step, attempt, questions)
     db.commit()
     runs._do_what_is_due()

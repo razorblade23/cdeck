@@ -91,6 +91,12 @@ from cdeck.workflows import (
     context as local_context,
 )
 from cdeck.workflows.activity import ActivityLines
+from cdeck.workflows.combine_record import (
+    CombineMerge,
+    combining_of,
+    merge_of,
+    stored_merging,
+)
 from cdeck.workflows.models import (
     AGENT_STEP_TYPES,
     ATTEMPT_STEP_TYPES,
@@ -849,7 +855,7 @@ class Runs:
             (s for s in steps if s.state == run.state and not blockers_steps.is_retried(s, steps)),
             None,
         )
-        if step is not None and step.combining is not None and run.state == "cancelled":
+        if step is not None and combining_of(step) is not None and run.state == "cancelled":
             raise RuleViolation(
                 "run_not_retryable",
                 "The branch of the cancelled Combine step is yet to be put back, once its Agent "
@@ -1116,7 +1122,7 @@ class Runs:
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         self._forget_what_is_due()
-        if step.type != "combine":
+        if not combine_steps.is_resolving_combine(step):
             self._launch(
                 db,
                 run,
@@ -1144,10 +1150,10 @@ class Runs:
         """
         run, step, attempt = self._lock_asking_round(db, run_id, attempt_id)
         self._forget_what_is_due()
-        if step.type == "combine":
+        if combine_steps.is_resolving_combine(step):
             message = (
                 "You carried on without answering what the Agent asked about "
-                f"{resolving.merge_named(attempt.merging)}."
+                f"{resolving.merge_named(merge_of(attempt))}."
             )
             self._fail_step(run, step, "combine_conflict", message)
         else:
@@ -1372,7 +1378,8 @@ class Runs:
         for step in db.exec(select(Step).where(Step.run_id == run.id, Step.state == "running")):
             if (
                 step.type in ATTEMPT_STEP_TYPES
-                or (step.combining or {}).get("waits")
+                or (at := combining_of(step)) is not None
+                and at.waits
                 or (step.type == "merge" and merge_fixes.starts_attempt(step))
             ):
                 return step
@@ -1653,7 +1660,7 @@ class Runs:
         number: int,
         limits: dict[str, Any],
         *,
-        merging: dict[str, Any] | None = None,
+        merging: CombineMerge | dict[str, Any] | None = None,
         prompt: str | None = None,
     ) -> None:
         """Start Attempt `number` of the step now, as nothing holds it up, or fail the step. An
@@ -1723,7 +1730,7 @@ class Runs:
             busy_tasks_before=self._busy_tasks(db, task) if before else None,
             configuration_before=before[1] if before else None,
             ignore_rules_before=before[2] if before else None,
-            merging=merging,
+            merging=stored_merging(merging),
         )
         db.add(attempt)
         step.fallback_note = None  # the Attempt has it now
@@ -1885,7 +1892,7 @@ class Runs:
             .order_by(col(Attempt.number))
         )
         return [
-            rendering.Round(a.questions or "", a.answer or "", resolving.merge_named(a.merging))
+            rendering.Round(a.questions or "", a.answer or "", resolving.merge_named(merge_of(a)))
             for a in db.exec(query)
         ]
 
@@ -1897,7 +1904,7 @@ class Runs:
         query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number))
         messages: list[records.CarriedMessage] = []
         for a in db.exec(query):
-            about = resolving.merge_named(a.merging)
+            about = resolving.merge_named(merge_of(a))
             messages += [
                 message._replace(about=about)
                 for message in records.steering_messages(Path(a.directory))
@@ -2037,7 +2044,7 @@ class Runs:
         attempt.finished_at = utcnow()
         result = outcome.get("result")
         # Questions whose merge was being undone as cdeck stopped passed the checks then.
-        undoing = (step.combining or {}).get("unmerging", False)
+        undoing = (at := combining_of(step)) is not None and at.unmerging
         found = None if result == "cancelled" or undoing else self._findings(db, run, step, attempt)
         note = found.note() if found else ""
         if found is not None:
@@ -2056,12 +2063,12 @@ class Runs:
                     return
                 self._fail_step(run, step, "output_not_matching_schema", _joined(problem, note))
                 return
-            if step.type == "combine" and output["outcome"] == resolving.ASKING:
+            if combine_steps.is_resolving_combine(step) and output["outcome"] == resolving.ASKING:
                 combine_conflicts.take_questions(
                     self, db, run, step, attempt, output["questions"], found
                 )
                 return
-            if step.type == "combine":  # what the Agent gave is no result of the step
+            if combine_steps.is_resolving_combine(step):  # what the Agent gave is no result
                 combine_conflicts.take_resolution(self, run, step, attempt, output, found)
                 return
             if step.type == "blockers":  # likewise: the next merge follows at the next look
@@ -2731,7 +2738,7 @@ class Runs:
 
     def _fail_step(self, run: Run, step: Step, reason: str, message: str | None) -> None:
         texts = FAILURE_TEXT
-        if step.combining is not None:  # the branch goes back, whatever the step failed for
+        if combining_of(step) is not None:  # the branch goes back, whatever the step failed for
             texts = {**FAILURE_TEXT, **resolving.FAILURE_TEXT}
             reason, message = combine_branch.put_back_on_failure(self, step, reason, message, texts)
         step.state = "failed"

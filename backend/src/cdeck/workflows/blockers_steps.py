@@ -27,6 +27,7 @@ from cdeck.workflows import (
     stacking,
     task_text,
 )
+from cdeck.workflows.combine_record import combining_of, resolution_of, set_combining
 from cdeck.workflows.models import Attempt, Run, Step
 
 if TYPE_CHECKING:
@@ -148,7 +149,7 @@ def _carry_out(runs: "Runs", db: Session, run: Run, step: Step, project: Any) ->
     task = get_task(db, run.task_id)
     agent = agent_definition(run)
     try:
-        if step.combining is not None and step.combining["waits"]:
+        if (existing := combining_of(step)) is not None and existing.waits:
             waiting = admission.waits_for(runs, db, run, task, agent)
             if waiting is not None:
                 return combine_branch.queue(db, run, step, waiting)
@@ -252,10 +253,10 @@ def _finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task) -> None
     the Agent resolved count as the Run's. No Gate: the steps after this one, and the checks of the
     Merge step, are what verify it.
     """
-    at = step.combining
+    at = combining_of(step)
     assert at is not None
     step.clear_waiting()
-    run.base = at["left_at"]
+    run.base = at.left_at
     if not runs._attempts_of(db, step.id):  # nothing conflicted: no step to show
         db.delete(step)
         db.flush()
@@ -263,11 +264,11 @@ def _finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task) -> None
         runs._begin_next(db, run, task)
         return
     step.output = {
-        "branch": at["branch"],
-        "tip": at["left_at"],
-        "resolved": [resolving.result_entry(resolution) for resolution in at["resolved"]],
+        "branch": at.branch,
+        "tip": at.left_at,
+        "resolved": [resolving.result_entry(resolution) for resolution in at.resolved],
     }
-    step.combining = None
+    set_combining(step, None)
     step.state, step.finished_at = "succeeded", utcnow()
     run.state = "running"
     runs._begin_next(db, run, task)
@@ -283,9 +284,7 @@ def resolutions_of(db: Session, step: Step) -> dict[str, Any] | None:
         select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number))
     )
     found = [
-        resolution
-        for attempt in attempts
-        if (resolution := (attempt.merging or {}).get("resolution")) is not None
+        resolution for attempt in attempts if (resolution := resolution_of(attempt)) is not None
     ]
     shown = [
         {"merge_commit": resolution["merge_commit"], **resolution["shown"]}
