@@ -254,6 +254,18 @@ def _combined_entry(index: int, child: Run | None, commit: str | None = None) ->
 _Children = list[tuple[dict[str, Any], resolving.Child]]
 
 
+def _merge_of(merge: dict[str, Any], branch: str) -> resolving.Merge:
+    """What the Combine step merges when it merges one Child Run's branch onto its own: an Agent
+    may ask, and a Gate follows what it resolved.
+    """
+    return resolving.Merge(branch, merge["child_branch"], gate=True, asking=True)
+
+
+def _merge_recorded(merging: dict[str, Any]) -> resolving.Merge:
+    """The same, as an Attempt's `merging` records it."""
+    return resolving.Merge.of(merging, gate=True, asking=True)
+
+
 class _BadCombine(Exception):
     """A Combine step can't merge: `reason` is a code."""
 
@@ -278,7 +290,7 @@ def _carry_out_resolving(runs: "Runs", db: Session, run: Run, step: Step, projec
 
     definition = _definition(run, step.key)
     task = get_task(db, run.task_id)
-    agent = resolving.agent_definition(definition)
+    agent = resolving.agent_definition(definition, asking=True)
     try:
         if step.combining is not None and step.combining["waits"]:
             # Asked before git is, which has nothing to do while the step waits.
@@ -517,7 +529,7 @@ def _merge_children(
                 if protected := [path for path in clash.paths if checks.is_protected(path)]:
                     raise _BadCombine(
                         "combine_conflict",
-                        resolving.protected_message(branch, merge["child_branch"], protected),
+                        resolving.protected_message(_merge_of(merge, branch), protected),
                     ) from clash
                 waiting = admission.waits_for(runs, db, run, task, agent)
                 if waiting is not None:
@@ -587,13 +599,12 @@ def _start_resolving(
             "merged": [entry for entry, _ in merged],
         },
         prompt=resolving.prompt(
+            _merge_of(merge, at["branch"]),
             at["worktree"],
-            at["branch"],
-            merge["child_branch"],
             conflict.paths,
-            task_text.held(run),
-            [told for _, told in onto],
-            [told for _, told in merged],
+            resolving.Context(
+                task_text.held(run), [told for _, told in onto], [told for _, told in merged]
+            ),
             _note_of_refusal(db, step),
         ),
     )
@@ -662,7 +673,8 @@ def take_resolution(
     assert attempt.merging is not None and step.combining is not None
     at, merging = step.combining, attempt.merging
     conflict = OpenConflict(**merging["conflict"])
-    branch, child_branch = merging["branch"], merging["child_branch"]
+    merge = _merge_recorded(merging)
+    branch = merge.onto
     failure: tuple[str, str | None] | None = None
     made, others, shown = "", [], {}
     given = resolving.reasons_given(output)
@@ -679,7 +691,7 @@ def take_resolution(
             made = runs._git.finish_conflict(
                 at["worktree"],
                 conflict,
-                resolving.commit_message(branch, child_branch, conflict.paths),
+                resolving.commit_message(merge.onto, merge.merged, conflict.paths),
             )
             others, shown = _read_resolution(runs, at, merging, given, made)
         except GitError as error:
@@ -1065,16 +1077,17 @@ def _moved_by_attempt(runs: "Runs", at: dict[str, Any], conflict: OpenConflict) 
     return None
 
 
-def _finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task) -> None:
+def _finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task, gate: bool = True) -> None:
     """Carry the Run on after the last merge, or hold it At the Gate cdeck adds where an Agent
-    resolved something. Till its `go` the step has no result, so nothing can read one.
+    resolved something, unless the merge is one that no `gate` follows. Till its `go` the step has
+    no result, so nothing can read one.
     """
     at = step.combining
     assert at is not None and run.id is not None
     step.clear_waiting()
     # A Resolution that no Gate has shown always gets one, also where a Retry found it on the
     # branch, and one that a Gate showed does not.
-    if all(resolution["merge_commit"] in at["seen"] for resolution in at["resolved"]):
+    if not gate or all(resolution["merge_commit"] in at["seen"] for resolution in at["resolved"]):
         _succeed(runs, db, run, step, task, at["left_at"])
         return
     shown = [resolution["merge_commit"] for resolution in at["resolved"]]
