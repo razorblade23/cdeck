@@ -471,6 +471,13 @@ test('a Cancelled Parent Run and a Cancelled Child Run have no dock; a Failed on
   // An older Cancelled Run, with a later Run of its Task, has no dock; a Failed one has.
   assert.equal(failureDock({ ...cancelledRun(), superseded: true }), null)
   assert.equal(failureDock({ ...failedRun(), superseded: true })?.outcome, 'Failed')
+  // A Merge step Cancelled once its merge was made has no dock; one that merged nothing has.
+  const merge = cancelledRun()
+  const base = merge.steps[1]
+  merge.steps[1] = { ...base, type: 'merge', output: { merge_commit: 'a'.repeat(40) } } as never
+  assert.equal(failureDock(merge), null)
+  merge.steps[1] = { ...base, type: 'merge', output: null } as never
+  assert.equal(failureDock(merge)?.outcome, 'Cancelled')
   // Cancelled At a Join whose Child Runs are gone with their Tasks.
   const join = cancelledRun()
   join.steps[1] = { ...join.steps[1], type: 'join', attempts: [] }

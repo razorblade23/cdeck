@@ -756,6 +756,7 @@ type DockStep = {
   key: string
   type: string
   state: string
+  output?: unknown
   failure_reason?: string | null
   failure_message?: string | null
   attempts: {
@@ -825,6 +826,9 @@ export function failureDock(run: {
   if (run.state !== 'failed' && run.state !== 'cancelled') return null
   const step = run.steps.find((s) => s.state === run.state)
   if (!step) return null
+  // A Merge step Cancelled after its merge was made: the Task is finished at the next Sync.
+  const merged = (step.output as { merge_commit?: unknown } | null | undefined)?.merge_commit
+  if (run.state === 'cancelled' && step.type === 'merge' && typeof merged === 'string') return null
   // As the backend: not yet retried when Cancelled as a Child Run or with Child Runs begun.
   if (
     run.state === 'cancelled' &&

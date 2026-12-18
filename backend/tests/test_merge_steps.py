@@ -812,6 +812,58 @@ def test_a_cancelled_run_is_not_retried_on_a_done_task_whose_merge_was_recorded(
     assert (response.status_code, response.json()["reason"]) == (409, "task_done")
 
 
+def _cancelled_at_merge(client: TestClient, scene: Scene, **fields) -> None:
+    """Make the Failed Run, as it would be if Cancelled at its Merge step, with `fields` on it."""
+    from sqlmodel import Session, select
+
+    from cdeck.workflows.models import Run, Step
+
+    with Session(client.app.state.engine) as db:
+        run = db.get(Run, scene.run["id"])
+        run.state, run.cancelled_by = "cancelled", "user"
+        for step in db.exec(select(Step).where(Step.run_id == run.id)):
+            if step.state == "failed":
+                step.state = "cancelled"
+                for name, value in fields.items():
+                    setattr(step, name, value)
+        db.commit()
+
+
+def test_a_cancelled_merge_step_with_its_merge_recorded_is_not_retried(
+    client: TestClient, scene: Scene, git: FakeGit
+) -> None:
+    from sqlmodel import Session, select
+
+    from cdeck.workflows.models import Step
+
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
+    scene.stopped("merge_conflict")
+    output = {
+        "pull_request": f"https://github.com/{REPO}/pull/7",
+        "head": scene.head,
+        "method": "squash",
+        "merge_commit": "a" * 40,
+    }
+    _cancelled_at_merge(client, scene, output=output, finish_owed=True)
+
+    response = retry_run(client, scene.run["id"])
+
+    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
+    with Session(client.app.state.engine) as db:
+        [step] = db.exec(select(Step).where(Step.run_id == scene.run["id"], Step.type == "merge"))
+    assert (step.state, step.output, step.finish_owed) == ("cancelled", output, True)
+
+
+def test_a_cancelled_merge_step_with_nothing_merged_is_retried(
+    client: TestClient, scene: Scene, git: FakeGit
+) -> None:
+    git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
+    scene.stopped("merge_conflict")
+    _cancelled_at_merge(client, scene)
+
+    assert retry_run(client, scene.run["id"]).status_code == 200
+
+
 def test_retry_on_a_done_task_stays_refused_where_no_merge_was_recorded(
     client: TestClient, scene: Scene, git: FakeGit
 ) -> None:
