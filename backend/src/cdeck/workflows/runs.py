@@ -62,6 +62,10 @@ from cdeck.workflows import (
     blockers_steps,
     cancelling,
     checks,
+    combine_branch,
+    combine_conflicts,
+    combine_gate,
+    combine_resolutions,
     combine_steps,
     delegating,
     extending,
@@ -370,7 +374,7 @@ def reached_file_changing_step(db: Session, run: Run, steps: list[Step]) -> bool
     """
     return any(
         last_attempt(db, cast(int, step.id)) is not None
-        if step.type in combine_steps.MERGING_STEP_TYPES
+        if step.type in combine_resolutions.MERGING_STEP_TYPES
         else step.type == "agent"
         and step.state != "skipped"
         and _definition(run, step.key).get("changes_files", True)
@@ -441,7 +445,9 @@ def can_accept(step: Step, last: Attempt | None) -> bool:
         return False
     if step.type == "merge":  # a round's commit that was not pushed (ADR-0048)
         return merge_fixes.has_kept(step)
-    return step.type not in combine_steps.MERGING_STEP_TYPES or combine_steps.has_kept(last)
+    return step.type not in combine_resolutions.MERGING_STEP_TYPES or combine_resolutions.has_kept(
+        last
+    )
 
 
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
@@ -723,12 +729,12 @@ class Runs:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         if run.state not in UNFINISHED_RUN_STATES:
             raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
-        combining = combine_steps.step_to_put_back(self, db, run_id)
+        combining = combine_branch.step_to_put_back(self, db, run_id)
         for step in db.exec(select(Step).where(Step.run_id == run_id, Step.state == "waiting")):
-            combine_steps.keep_where_branch_is(self, db, run, step)  # before a put back moves it
+            combine_gate.keep_where_branch_is(self, db, run, step)  # before a put back moves it
         cancelling.cancel_run(db, run, cancelling.USER)
         if combining is not None:  # At its Gate, or between two merges
-            combine_steps.put_back_cancelled(self, combining)
+            combine_branch.put_back_cancelled(self, combining)
         db.commit()
         self._changed()
 
@@ -1080,7 +1086,7 @@ class Runs:
         if step.key == TRACK_GATE_KEY:
             track_changes.settle_track_gate(self, db, run, step)
         elif resolving.is_gate_key(step.key):
-            combine_steps.settle_gate(self, db, run, step, definition["combine"])
+            combine_gate.settle_gate(self, db, run, step, definition["combine"])
         else:
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
@@ -1260,7 +1266,7 @@ class Runs:
             task_ids = cancelling.forget_stopped(db)
             # Once the Agent has gone, the branch is put back, before a Session or the removal
             # of the Worktree of a Done Task may follow (ADR-0038).
-            task_ids += combine_steps.put_back_awaiting(self, db)
+            task_ids += combine_branch.put_back_awaiting(self, db)
             db.commit()
             # Once the lock is released, so that a large removal does not hold the database.
             for directory in directories:
@@ -2037,7 +2043,7 @@ class Runs:
         if found is not None:
             if found.refs or not step.accepted:  # those Accepted earlier stay to look at
                 step.ref_changes = list(found.refs) or None
-            note = combine_steps.note_moves(self, step, attempt, note)
+            note = combine_conflicts.note_moves(self, step, attempt, note)
         if result == "succeeded":
             output = facts.get("structured_output")
             definition = _attempt_definition(run, step)
@@ -2051,15 +2057,15 @@ class Runs:
                 self._fail_step(run, step, "output_not_matching_schema", _joined(problem, note))
                 return
             if step.type == "combine" and output["outcome"] == resolving.ASKING:
-                combine_steps.take_questions(
+                combine_conflicts.take_questions(
                     self, db, run, step, attempt, output["questions"], found
                 )
                 return
             if step.type == "combine":  # what the Agent gave is no result of the step
-                combine_steps.take_resolution(self, run, step, attempt, output, found)
+                combine_conflicts.take_resolution(self, run, step, attempt, output, found)
                 return
             if step.type == "blockers":  # likewise: the next merge follows at the next look
-                combine_steps.take_resolution(self, run, step, attempt, output, found)
+                combine_conflicts.take_resolution(self, run, step, attempt, output, found)
                 return
             if step.type == "merge":  # likewise: its commit is pushed at the next look
                 merge_fixes.take_fix(self, db, run, step, attempt, output, found)
@@ -2188,7 +2194,7 @@ class Runs:
             or_(col(Attempt.finished_at).is_(None), Attempt.finished_at >= start),
         )
         combined = others.where(
-            col(Step.type).in_(combine_steps.MERGING_STEP_TYPES),
+            col(Step.type).in_(combine_resolutions.MERGING_STEP_TYPES),
             Step.finished_at >= start,
             Step.finished_at <= end,
         )
@@ -2256,7 +2262,7 @@ class Runs:
                 return owner_id in busy
 
             # Where cdeck moved the branch itself in a Combine step, that is no one's rewrite.
-            own = combine_steps.tolerates_own_moves(
+            own = combine_branch.tolerates_own_moves(
                 self._git,
                 directory,
                 db,
@@ -2322,11 +2328,11 @@ class Runs:
             self._check_parent_unfinished(db, run)  # as for a Retry
         self._check_task(db, task)
         last = last_attempt(db, step.id)
-        if step.type in combine_steps.MERGING_STEP_TYPES:
-            combine_steps.check_accept(self, db, task, last)  # nothing is changed yet
+        if step.type in combine_resolutions.MERGING_STEP_TYPES:
+            combine_resolutions.check_accept(self, db, task, last)  # nothing is changed yet
         task_text.hold_text(run, text)
-        if step.type in combine_steps.MERGING_STEP_TYPES:
-            combine_steps.begin_accept(step, task, last)
+        if step.type in combine_resolutions.MERGING_STEP_TYPES:
+            combine_resolutions.begin_accept(step, task, last)
         elif step.type == "merge":
             # The round counts and its commit is pushed, its checks awaited, at the next look.
             if last is not None:
@@ -2727,7 +2733,7 @@ class Runs:
         texts = FAILURE_TEXT
         if step.combining is not None:  # the branch goes back, whatever the step failed for
             texts = {**FAILURE_TEXT, **resolving.FAILURE_TEXT}
-            reason, message = combine_steps.put_back_on_failure(self, step, reason, message, texts)
+            reason, message = combine_branch.put_back_on_failure(self, step, reason, message, texts)
         step.state = "failed"
         step.failure_reason = reason
         step.failure_message = " ".join(part for part in (texts.get(reason), message) if part)

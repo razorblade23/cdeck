@@ -1,6 +1,6 @@
 """What an Agent that resolves a Combine step's Conflicts is told and has to give back, and what
-cdeck says of it (ADR-0038). Nothing here touches git or the database: `combine_steps` carries the
-step out.
+cdeck says of it (ADR-0038). Nothing here touches git or the database: `combine_steps` carries
+the step out, `combine_conflicts` starts and takes the Attempt, and `combine_gate` finishes it.
 """
 
 from collections.abc import Iterable

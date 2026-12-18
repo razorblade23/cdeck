@@ -41,7 +41,8 @@ from cdeck.workflows import (
     activity,
     approval,
     blockers_steps,
-    combine_steps,
+    combine_gate,
+    combine_resolutions,
     extending,
     files,
     old_branch,
@@ -543,9 +544,11 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             StepRead(
                 **step.model_dump(),
                 can_accept=can_accept(step, attempts[-1] if attempts else None),
-                accept_note=combine_steps.accept_note(step, attempts[-1] if attempts else None),
+                accept_note=combine_resolutions.accept_note(
+                    step, attempts[-1] if attempts else None
+                ),
                 attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],
-                resolutions=combine_steps.resolutions_at(runs, db, run, step)
+                resolutions=combine_gate.resolutions_at(runs, db, run, step)
                 or blockers_steps.resolutions_of(db, step),
             )
         )
@@ -566,7 +569,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             workflow_name=run.workflow_name,
             workflow_gate_count=_gate_count(run),
             track_change=definition.get("track_change"),
-            resolutions=combine_steps.resolutions_at(runs, db, run, step),
+            resolutions=combine_gate.resolutions_at(runs, db, run, step),
             delegations=[
                 DelegationRead(
                     workflow_id=d.workflow_id,

@@ -5,8 +5,8 @@ step (`stacking.blocker_resolve`), and only once there was a Conflict.
 
 It is recorded in the Run only, as the Gate of a Combine step is, and put just before the first
 step that changes files. The merges, the Attempts that resolve them and the put-back of the branch
-are the Combine step's own (`combine_steps`): this module says what is merged, what the Agent is
-told, and what becomes of the Run after.
+are the Combine step's own (`combine_steps`, `combine_conflicts`): this module says what is
+merged, what the Agent is told, and what becomes of the Run after.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -18,6 +18,9 @@ from cdeck.board.task_lookup import get_task
 from cdeck.workflows import (
     admission,
     checks,
+    combine_branch,
+    combine_conflicts,
+    combine_resolutions,
     combine_steps,
     resolving,
     run_blockers,
@@ -31,7 +34,7 @@ if TYPE_CHECKING:
 
 KEY = "cdeck:blockers"
 LABEL = "Merging blockers"
-TYPE = combine_steps.BLOCKERS_TYPE
+TYPE = combine_resolutions.BLOCKERS_TYPE
 
 
 def agent_definition(run: Run) -> dict[str, Any]:
@@ -148,7 +151,7 @@ def _carry_out(runs: "Runs", db: Session, run: Run, step: Step, project: Any) ->
         if step.combining is not None and step.combining["waits"]:
             waiting = admission.waits_for(runs, db, run, task, agent)
             if waiting is not None:
-                return combine_steps.queue(db, run, step, waiting)
+                return combine_branch.queue(db, run, step, waiting)
         if not combine_steps.begin_merging(
             runs, db, run, step, task, {}, project, plan=lambda: _plan(runs, db, run, task)
         ):
@@ -156,7 +159,7 @@ def _carry_out(runs: "Runs", db: Session, run: Run, step: Step, project: Any) ->
         if not combine_steps.merge_children(runs, db, run, step, task, agent, project, _BLOCKERS):
             return True
         _finish(runs, db, run, step, task)
-    except combine_steps.BadCombine as error:
+    except combine_branch.BadCombine as error:
         step.clear_waiting()
         runs._fail_step(run, step, error.reason, str(error))
     except stacking.StackingFailed as error:
@@ -241,7 +244,7 @@ def _any_blocker(blocker: Run, run: Run) -> bool:
     return True
 
 
-_BLOCKERS = combine_steps.How("blockers_conflict", _merge_of, _tasks, _no_refusal, _any_blocker)
+_BLOCKERS = combine_conflicts.How("blockers_conflict", _merge_of, _tasks, _no_refusal, _any_blocker)
 
 
 def _finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task) -> None:

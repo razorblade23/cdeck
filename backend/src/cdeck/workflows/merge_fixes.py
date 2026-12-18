@@ -8,7 +8,7 @@ commit has an entry) and, while a round is under way, `fixing` (the failing chec
 failed on, whether its Attempt is yet to start, and the commit the Attempt left). The commit the
 checks are awaited on is the output's `head`, and when the wait began is the step's
 `checks_wait_started_at`, as for any wait. Free functions that take the `Runs` instance, as in
-`combine_steps`, whose way of starting an Attempt of a step that is no Agent step is followed.
+`combine_conflicts`, whose way of starting an Attempt of a step that is no Agent step is followed.
 """
 
 import logging
@@ -22,7 +22,7 @@ from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import GitError
 from cdeck.github import FailedCheck, GitHub, GitHubError
-from cdeck.workflows import admission, combine_steps
+from cdeck.workflows import admission, combine_branch
 from cdeck.workflows.merge_steps import failed_checks_message
 from cdeck.workflows.models import Attempt, Run, Step
 
@@ -253,7 +253,7 @@ def carry_on(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     agent = agent_definition(_definition(run, step.key))
     waiting = admission.waits_for(runs, db, run, task, agent)
     if waiting is not None:
-        return combine_steps.queue(db, run, step, waiting)
+        return combine_branch.queue(db, run, step, waiting)
     if _agent_of_step(run, agent) not in runs._adapters:
         runs._fail_step(
             run,
