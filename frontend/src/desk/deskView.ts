@@ -2,10 +2,10 @@ import type { components } from '../api/schema'
 import {
   activityLine,
   queuedShort,
-  runListLabel,
   runningTime,
   type ActivityLine,
 } from '../workflows/runView.ts'
+import { runListLabel } from '../workflows/runStates.ts'
 import { taskNumber } from '../tasks/taskNumber.ts'
 
 /** An item of Needs you as the server lists it: it alone decides what needs you. */

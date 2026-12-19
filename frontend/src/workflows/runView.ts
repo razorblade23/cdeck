@@ -3,27 +3,7 @@ import type { components } from '../api/schema'
 import { taskNumber } from '../tasks/taskNumber.ts'
 import { blockerNames } from '../tasks/blockers.ts'
 import { methodWords } from '../projects/merging.ts'
-
-const STATE_LABEL: Record<string, string> = {
-  queued: 'Queued',
-  running: 'Running',
-  at_gate: 'At a Gate',
-  at_join: 'At a Join',
-  asking: 'Asking',
-  completed: 'Completed',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-}
-
-/** A Run's state as the glossary names it. */
-export const runStateLabel = (state: string) => STATE_LABEL[state] ?? state
-
-/**
- * What the Card, the header's list and the Runs tab call a Run's state: an Asking Run "Has
- * questions", which says what it needs of you, and any other as the glossary names it.
- */
-export const runListLabel = (state: string) =>
-  state === 'asking' ? 'Has questions' : runStateLabel(state)
+import { isUnfinished, runListLabel, runStateLabel } from './runStates.ts'
 
 /** A Task a Queued Run waits for, before its first Step. */
 export type HeldTask = { id: number; title: string; state: 'open' | 'unmerged' }
@@ -675,11 +655,6 @@ export function outlineRows(steps: OutlineSource[], depth = 0): OutlineRow[] {
     ]),
   ])
 }
-
-const UNFINISHED_RUN_STATES = ['queued', 'running', 'at_gate', 'at_join', 'asking']
-
-/** Whether a Run is Queued, Running, At a Gate, At a Join or Asking, which is what can be Cancelled. */
-export const isUnfinished = (state: string) => UNFINISHED_RUN_STATES.includes(state)
 
 /** What the user is asked before a Run is Cancelled. */
 export function cancelQuestion(run: {

@@ -67,7 +67,6 @@ import {
   resolvedLines,
   checksWaitLine,
   pullRequestName,
-  isUnfinished,
   planLimitLines,
   queuedReason,
   isWaitingRun,
@@ -77,7 +76,6 @@ import {
   oldBranchWarning,
   TEXT_CHANGED_WARNING,
   runLinks,
-  runStateLabel,
   totalCost,
 } from './runView'
 import { failureDock, limitsToSend, type LimitFields } from './failureDock'
@@ -92,6 +90,7 @@ import {
   recommendedReply,
   refusedReply,
 } from './askingDock'
+import { isUnfinished, runStateLabel } from './runStates.ts'
 
 /** The page of the Run the address names, if it names one. */
 export function RunPageHost() {
