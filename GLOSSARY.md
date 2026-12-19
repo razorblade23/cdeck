@@ -275,6 +275,10 @@ _Avoid_: Clash, collision
 What an Agent made of the Conflicts a merge met, in a Combine step or as a Child Run took in its blockers' work. A Combine step's counts only once you answer `go` at its Gate; a Child Run's counts at once, with no `go` and no Gate, and the Run's own tests, review and Merge step check it.
 _Avoid_: Fix, merge, Answer (which is yours)
 
+**Put back**:
+What cdeck does to a Task's branch when a Combine step, or a Child Run's merging of its blockers, fails, is cancelled or is answered `no` at its Gate: the branch goes back to where it was before cdeck merged onto it. Only cdeck's own merges are undone: a commit someone else added stays.
+_Avoid_: Revert, roll back, reset
+
 **Run**:
 One carrying out of a Workflow, about exactly one Task for its whole life. A Workflow that comments on an Issue can only have a Run on a Linked Task, and no Run begins on a Task in Done. "Workflow Run" only where "Run" alone is unclear.
 _Avoid_: Execution, job
