@@ -11,7 +11,7 @@ import { workflowHeader } from './runTimeline.ts'
 import { runTrackParts } from './trackRun.ts'
 
 /** The dock pinned at the bottom of the page; at most one applies to a Run. */
-export type PageDock =
+type PageDock =
   | ({ kind: 'failure' } & FailureDock)
   | ({ kind: 'gate' } & GateDock)
   | ({ kind: 'asking' } & AskingDock)
@@ -93,8 +93,8 @@ function cancelQuestion(run: Run): string {
  * null for any other Run. Such a Child Run has no Retry of its own.
  */
 function cancelledWithParent(run: Run): number | null {
-  if (failedWithEndedParent(run)) return run.parent?.run_id ?? null
-  if (run.state !== 'cancelled' || run.cancelled_by !== 'parent_cancelled') return null
+  if (!failedWithEndedParent(run) && (run.state !== 'cancelled' || run.cancelled_by !== 'parent_cancelled'))
+    return null
   return run.parent?.run_id ?? null
 }
 

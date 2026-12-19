@@ -15,6 +15,7 @@ const STATE_LABEL: Record<RunState, string> = {
   cancelled: 'Cancelled',
 }
 
+/** Mirrors `UNFINISHED_RUN_STATES` in `backend/src/cdeck/workflows/models.py`. */
 const UNFINISHED_RUN_STATES: RunState[] = ['queued', 'running', 'at_gate', 'at_join', 'asking']
 
 /** A Run's state as the glossary names it. Other routers still send the state as a plain string. */

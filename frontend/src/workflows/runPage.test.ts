@@ -95,16 +95,26 @@ test('a Cancelled Run with its Parent says so and points to the Parent, with no 
       finished_at: null,
     },
   })
-  const { header, notes, dock } = page(run)
-  assert.equal(header.cancellable, false)
-  assert.deepEqual(notes, {
-    ...NO_NOTES,
-    cancelled: {
-      text: 'Cancelled because its Parent Run was Cancelled. Retry the Parent Run to carry it on.',
-      parentRunId: 7,
+  assert.deepEqual(page(run), {
+    header: {
+      taskTitle: 'A Task',
+      workflow: 'Pipeline · no Gates',
+      state: 'cancelled',
+      stateLabel: 'Cancelled',
+      track: { track: 'untriaged', why: null },
+      cancellable: false,
+      cancelQuestion:
+        'Cancel the Run of Pipeline on “A Task”? Its Agent step is stopped, and what it had done stays as it is.',
     },
+    notes: {
+      ...NO_NOTES,
+      cancelled: {
+        text: 'Cancelled because its Parent Run was Cancelled. Retry the Parent Run to carry it on.',
+        parentRunId: 7,
+      },
+    },
+    dock: null,
   })
-  assert.equal(dock, null)
 })
 
 test('the cancelled note is left to the failure dock where the dock carries the reason', () => {
@@ -161,16 +171,25 @@ test('an Asking Run pins its questions', () => {
     state: 'asking',
     asking: { step_key: 'triage', attempt_id: 4, questions: 'What version?', carry_on_fails: true },
   })
-  const { header, notes, dock } = page(run)
-  assert.equal(header.stateLabel, 'Asking')
-  assert.equal(header.cancellable, true)
-  assert.deepEqual(notes, NO_NOTES)
-  assert.deepEqual(dock, {
-    kind: 'asking',
-    stepKey: 'triage',
-    attemptId: 4,
-    questions: 'What version?',
-    carryOnFails: true,
+  assert.deepEqual(page(run), {
+    header: {
+      taskTitle: 'A Task',
+      workflow: 'Pipeline · no Gates',
+      state: 'asking',
+      stateLabel: 'Asking',
+      track: { track: 'untriaged', why: null },
+      cancellable: true,
+      cancelQuestion:
+        'Cancel the Run of Pipeline on “A Task”? Its Agent step is stopped, and what it had done stays as it is.',
+    },
+    notes: NO_NOTES,
+    dock: {
+      kind: 'asking',
+      stepKey: 'triage',
+      attemptId: 4,
+      questions: 'What version?',
+      carryOnFails: true,
+    },
   })
 })
 

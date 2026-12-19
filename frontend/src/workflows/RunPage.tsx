@@ -88,7 +88,7 @@ import {
   recommendedReply,
   refusedReply,
 } from './askingDock'
-import { isUnfinished, runStateLabel } from './runStates.ts'
+import { isUnfinished, runStateLabel } from './runStates'
 
 /** The page of the Run the address names, if it names one. */
 export function RunPageHost() {
@@ -768,10 +768,6 @@ function AcceptOffer({
   )
 }
 
-/**
- * Pinned at the bottom of a Run At a Gate: the message, the answers, an optional note and, if the
- * Issue changed since you approved it, a warning that does not stop you. Your Answer is final.
- */
 /** Past this many characters the reason may run past two lines, and is folded to them. */
 const FOLDED_REASON_LENGTH = 90
 
@@ -808,6 +804,10 @@ function TrackPicksButton({ projectId }: { projectId: number }) {
   )
 }
 
+/**
+ * Pinned at the bottom of a Run At a Gate: the message, the answers, an optional note and, if the
+ * Issue changed since you approved it, a warning that does not stop you. Your Answer is final.
+ */
 function GateDockBody({ run, dock }: { run: Run; dock: GateDock }) {
   const answer = useAnswer(run.id)
   const change = useIssueChange(run.id, run.issue_number !== null)
@@ -898,12 +898,7 @@ function GateDockBody({ run, dock }: { run: Run; dock: GateDock }) {
   )
 }
 
-/**
- * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer,
- * **Answer** and **Go with recommended**, which run the Step again, and **Carry on without
- * answering**, which lets the Step succeed as it stands, or, as the page then says at the button,
- * fails a Combine step. Each acts at once and is final. If the Issue changed since you approved it, a warning says so and does not stop you.
- */
+/** The Asking dock, and the refusal of a reply, which stays on the page where the dock goes. */
 function AskingDockHost({ run, dock }: { run: Run; dock: AskingDock | null }) {
   // Held here, as a refused reply reads the Run afresh, which may replace or remove the dock.
   const reply = useReplyToAsking(run.id)
@@ -943,6 +938,12 @@ function AskingDockHost({ run, dock }: { run: Run; dock: AskingDock | null }) {
   )
 }
 
+/**
+ * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer,
+ * **Answer** and **Go with recommended**, which run the Step again, and **Carry on without
+ * answering**, which lets the Step succeed as it stands, or, as the page then says at the button,
+ * fails a Combine step. Each acts at once and is final. If the Issue changed since you approved it, a warning says so and does not stop you.
+ */
 function AskingDockBody({
   run,
   dock,

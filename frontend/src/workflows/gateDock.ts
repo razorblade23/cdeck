@@ -2,13 +2,13 @@
 import type { components } from '../api/schema'
 
 /** What cdeck itself shows at a Gate that a Delegate step names, besides the Gate's message. */
-export type DelegationSource = {
+type DelegationSource = {
   workflow_name: string
   items: { title: string; body: string }[]
   problem: string | null
 }
 
-export type DelegationView = {
+type DelegationView = {
   /** Said whatever the Gate's message says: your Answer begins these Runs. */
   heading: string
   items: { title: string; body: string }[]
@@ -32,7 +32,7 @@ export type GateDock = {
 }
 
 /** What the Gate for a Track change is told. The reason is text from an Agent. */
-export type TrackChangeSource = {
+type TrackChangeSource = {
   from_track: string | null
   to_track: string
   reason: string
@@ -46,7 +46,7 @@ export type TrackChangeView = {
   workflow: string
 }
 
-export function trackChangeView(source: TrackChangeSource): TrackChangeView {
+function trackChangeView(source: TrackChangeSource): TrackChangeView {
   return {
     change: `${source.from_track ?? 'untriaged'} → ${source.to_track}`,
     reason: source.reason,

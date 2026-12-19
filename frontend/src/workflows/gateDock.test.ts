@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { answerToSend, gateDock, trackChangeView } from './gateDock.ts'
+import { answerToSend, gateDock } from './gateDock.ts'
 
 const gated = {
   state: 'at_gate',
@@ -48,15 +48,18 @@ test('the Gate for a Track change shows the old and new Track, the reason and th
 })
 
 test('a Track change from untriaged with no usable Workflow says so', () => {
-  const view = trackChangeView({
-    from_track: null,
-    to_track: 'small',
-    reason: 'x',
-    workflow_name: null,
-  })
+  const view = gateDock({
+    state: 'at_gate',
+    gate: {
+      step_key: 'cdeck:track',
+      message: 'Move the Task?',
+      answers: ['go', 'no'],
+      track_change: { from_track: null, to_track: 'small', reason: 'x', workflow_name: null },
+    },
+  })?.trackChange
 
-  assert.equal(view.change, 'untriaged → small')
-  assert.equal(view.workflow, 'none: no Workflow can run for it')
+  assert.equal(view?.change, 'untriaged → small')
+  assert.equal(view?.workflow, 'none: no Workflow can run for it')
 })
 
 test('an Answer is one of the Gate answers, and its note is optional and trimmed', () => {
