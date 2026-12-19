@@ -117,7 +117,6 @@ from cdeck.workflows.run_lookup import (
     task_named,
     values_of,
 )
-from cdeck.workflows.step_facts import merged_record
 from cdeck.workflows.step_kinds import (
     Asking,
     AtGate,
@@ -734,7 +733,7 @@ class Runs:
         self._do_what_is_due()
 
     # --- What admission, triggered Runs, merge fixes and Blockers steps reach beyond the context.
-    # Named public over the private members, which stay for the step modules not yet moved.
+    # Public, because the step kinds and the modules beside them use them.
 
     @property
     def engine(self) -> Engine:
@@ -806,7 +805,7 @@ class Runs:
         Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
         """
         task = get_task(db, task_id)
-        workflow = self._read_workflow(db, task, workflow_id)
+        workflow = self.read_workflow(db, task, workflow_id)
         text = None
         if task.issue_number is not None:
             text = task_text.read(db, github, task)
@@ -877,25 +876,21 @@ class Runs:
     def begin_all_triggered(self) -> None:
         triggered_runs.begin_all_triggered(self)
 
-    def _validation_context(self, db: Session) -> ValidationContext:
+    def validation_context(self, db: Session) -> ValidationContext:
         """What a Workflow file is checked against, read now: built where it is used, never kept
         across a commit, a GitHub read or the taking of the write lock.
         """
         return validation_context(db, self._read_paths)
 
-    validation_context = _validation_context  # public, for step code (ADR-0054)
-
-    def _read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile:
+    def read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile:
         project = get_project(db, task.project_id)
-        workflow = files.read(workflow_id, self._validation_context(db))
+        workflow = files.read(workflow_id, self.validation_context(db))
         if workflow is None or not workflow.names_project(project.name):
             raise NotFound("workflow_not_found", f"There is no Workflow {workflow_id!r} here.")
         reason = unusable_reason(workflow, task, project)
         if reason is not None:
             raise RuleViolation("workflow_unusable", reason)
         return workflow
-
-    read_workflow = _read_workflow  # public, for step code (ADR-0054)
 
     def _check_task(self, db: Session, task: Task, *, may_be_done: bool = False) -> None:
         if task.column == "done" and not may_be_done:
@@ -1106,10 +1101,9 @@ class Runs:
         *,
         verify_again: bool,
         recorded: bool,
-    ) -> bool:
+    ) -> None:
         """The generic part of a Retry: the Step begins again and its Run runs, as the Retry of
-        any Step does. True if the Retry ended there: the Step's merge is recorded, so it succeeds
-        again at once and the Run goes on.
+        any Step does. `recorded`: the Step's merge is recorded, so its `end_commit` stays.
         """
         step.state, step.finished_at = "running", None
         step.failure_reason = step.failure_message = step.ref_changes = None
@@ -1124,16 +1118,10 @@ class Runs:
         step.accepted = False
         # The Step begins again: a look begun before (see `Look`) is told by this that it is stale.
         step.started_at = utcnow()
-        if recorded:
-            step.state, step.finished_at = "succeeded", utcnow()
-            step.output = merged_record(task)
-            run.state, run.finished_at, run.cancelled_by = "running", None, None
-            self._begin_next(db, run, task)
-            return True
-        step.end_commit = None
+        if not recorded:
+            step.end_commit = None
         run.state, run.finished_at, run.cancelled_by = "running", None, None
         self._flush_run(db)
-        return False
 
     def _resume_child(self, db: Session, child: Run, text: approval.TaskText) -> None:
         """Bring back a Child Run its Parent's Retry returns, exactly as a Retry of it would, but
@@ -1251,7 +1239,7 @@ class Runs:
         self._forget_what_is_due()
         self._notify("settled", run, "")  # the questions are answered
         if kind_for(step.type).runs_attempts:
-            self._launch(
+            self.launch(
                 AttemptToStart(
                     db,
                     run,
@@ -1703,7 +1691,7 @@ class Runs:
         self._fail_step(run, (agents or steps)[-1], *problem)
         return False
 
-    def _launch(self, to_start: AttemptToStart, *, continuing: bool = False) -> None:
+    def launch(self, to_start: AttemptToStart, *, continuing: bool = False) -> None:
         """Begin the Attempt of an Agent step or Model step, in a conversation of its own, under
         its limits as the Workflow gives them with `limits` raised or set over them.
         """
@@ -1745,8 +1733,6 @@ class Runs:
             step.waiting_for, step.waiting_reset = waiting
             return
         self._start_attempt(replace(to_start, definition=definition))
-
-    launch = _launch  # public, for step code (ADR-0054)
 
     def _start_attempt(
         self,
@@ -1821,7 +1807,7 @@ class Runs:
         before: tuple[dict[str, str], dict[str, str], dict[str, Any]] | None = None
         if changes_files:
             try:
-                before = self._snapshot(request["directory"])
+                before = self.snapshot(request["directory"])
             except (GitError, OSError) as error:
                 self._fail_step(run, step, "checks_unavailable", str(error))
                 return
@@ -1841,7 +1827,7 @@ class Runs:
             note=step.fallback_note,
             limits=request["limits"],
             refs_before=before[0] if before else None,
-            busy_tasks_before=self._busy_tasks(db, task) if before else None,
+            busy_tasks_before=self.busy_tasks(db, task) if before else None,
             configuration_before=before[1] if before else None,
             ignore_rules_before=before[2] if before else None,
             merging=stored_merging(merging),
@@ -1895,17 +1881,15 @@ class Runs:
         else:
             self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
-    def _note_head(self, db: Session, run: Run, step: Step) -> None:
+    def note_head(self, db: Session, run: Run, step: Step) -> None:
         """A Step that changes files notes where the Task's branch stands as its work is applied
         (and, if it asks, before the user answers), which a later Merge step compares the branch
         with: commits made since, in a Session, count as the branch having moved.
         """
         if changes_files_of(definition_of(run, step.key)):
-            step.end_commit = self._branch_head(db, run)
+            step.end_commit = self.branch_head(db, run)
 
-    note_head = _note_head  # public, for step code (ADR-0054)
-
-    def _branch_head(self, db: Session, run: Run) -> str | None:
+    def branch_head(self, db: Session, run: Run) -> str | None:
         """Where the Run's Task's branch is now, or None if it has none or git can't say."""
         task = get_task(db, run.task_id)
         if task.worktree_branch is None:
@@ -1915,8 +1899,6 @@ class Runs:
             return self._git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
         except GitError:
             return None
-
-    branch_head = _branch_head  # public, for step code (ADR-0054)
 
     def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
         """Put the Run At a Gate, where it waits for the user's Answer however long it takes. For
@@ -2021,7 +2003,7 @@ class Runs:
             "prompt": prompt,
             "skill": skill,
             # Where a Session of the Task would run: its Worktree, which a step that changes
-            # files always has (see `_launch`).
+            # files always has (see `launch`).
             "directory": session_directory(self._git, project, task, None),
             "changes_files": changes_files_of(step),
             "grants": merged_grants(
@@ -2125,7 +2107,7 @@ class Runs:
         result = outcome.get("result")
         # Questions whose merge was being undone as cdeck stopped passed the checks then.
         undoing = branch_merging.undoing(step)
-        found = None if result == "cancelled" or undoing else self._findings(db, run, step, attempt)
+        found = None if result == "cancelled" or undoing else self.findings(db, run, step, attempt)
         note = found.note() if found else ""
         if found is not None:
             if found.refs or not step.accepted:  # those Accepted earlier stay to look at
@@ -2193,7 +2175,7 @@ class Runs:
             db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
         )
         task = get_task(db, run.task_id)
-        self._launch(
+        self.launch(
             AttemptToStart(
                 db, run, task, step, definition_of(run, step.key), steps, attempt.number + 1, {}
             )
@@ -2202,7 +2184,7 @@ class Runs:
 
     # --- the checks after a step that changes files (ADR-0013) ---------------------------
 
-    def _snapshot(self, directory: str) -> tuple[dict[str, str], dict[str, str], dict[str, Any]]:
+    def snapshot(self, directory: str) -> tuple[dict[str, str], dict[str, str], dict[str, Any]]:
         """Every branch and tag as the repository of the directory has them, the nested Agent
         configuration below it (all of it, ignored or not: the checks after the step may need
         it so) and what the checks need to leave out ignored paths: the hashes of the ignore
@@ -2221,9 +2203,7 @@ class Runs:
             rules,
         )
 
-    snapshot = _snapshot  # public, for step code (ADR-0054)
-
-    def _busy_tasks(self, db: Session, task: Task) -> list[int]:
+    def busy_tasks(self, db: Session, task: Task) -> list[int]:
         """The ids of the other Tasks of the Task's Project with a live Session or a cancelled
         step still stopping now. A Session host that can't be read tells of none, which never
         fails a step.
@@ -2240,14 +2220,12 @@ class Runs:
         )
         return sorted(id_ for id_ in db.exec(query) if id_ is not None)
 
-    busy_tasks = _busy_tasks  # public, for step code (ADR-0054)
-
     def _busy_during(self, db: Session, task: Task, attempt: Attempt) -> set[int]:
         """The ids of the other Tasks of the Project that were busy while the Attempt ran
         (ADR-0035): any with an Attempt that overlapped it, or a Combine step carried out in its
         time, or a Session or a stopping step as it began (kept on it) or as it ended.
         """
-        busy = set(attempt.busy_tasks_before or []) | set(self._busy_tasks(db, task))
+        busy = set(attempt.busy_tasks_before or []) | set(self.busy_tasks(db, task))
         start, end = attempt.started_at, attempt.finished_at or utcnow()
         others = (
             select(Run.task_id)
@@ -2287,7 +2265,7 @@ class Runs:
             checks.nested_configuration(Path(directory), ignored, kept["tracked"])
         )
 
-    def _findings(
+    def findings(
         self, db: Session, run: Run, step: Step, attempt: Attempt
     ) -> checks.Findings | None:
         """What changed since the Attempt began, or None if it was not one that is checked: a step
@@ -2353,8 +2331,6 @@ class Runs:
             checks.ref_changes(attempt.refs_before, refs, task.worktree_branch, tolerates),
             checks.configuration_changes(configuration_before, configuration),
         )
-
-    findings = _findings  # public, for step code (ADR-0054)
 
     # --- Accept ---------------------------------------------------------------------------
 

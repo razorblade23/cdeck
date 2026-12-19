@@ -10,9 +10,6 @@ from functools import cache
 
 from cdeck.workflows.step_kinds.kind import StepKind
 
-# Kinds `runs.py` still carries out itself, by branching on `Step.type`. Every kind is ported now.
-UNPORTED: frozenset[str] = frozenset()
-
 
 @cache
 def kinds() -> dict[str, StepKind]:

@@ -16,7 +16,6 @@ from cdeck.workflows.step_kinds.progress import (
     Skipped,
 )
 from cdeck.workflows.step_kinds.registry import (
-    UNPORTED,
     agent_types,
     attempt_types,
     carried_out_types,
@@ -28,7 +27,6 @@ from cdeck.workflows.step_kinds.registry import (
 )
 
 __all__ = [
-    "UNPORTED",
     "Asking",
     "AtGate",
     "AtJoin",

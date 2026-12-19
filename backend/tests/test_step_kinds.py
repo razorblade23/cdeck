@@ -14,9 +14,10 @@ from sqlmodel import Session, select
 from step_context import StepContext
 from test_merge_steps import Scene
 
-from cdeck.board.models import Task
+from cdeck.board.models import Task, utcnow
 from cdeck.workflows import merge_kind, occupancy, step_kinds
 from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.step_facts import merged_record
 from cdeck.workflows.step_kinds import (
     Asking,
     AtGate,
@@ -71,20 +72,18 @@ def types_in_the_schema() -> set[str]:
 # --- The registry -----------------------------------------------------------------------------
 
 
-def test_every_kind_of_the_schema_and_the_blockers_step_is_ported_or_named_as_unported() -> None:
+def test_every_kind_of_the_schema_and_the_blockers_step_is_registered() -> None:
     every = types_in_the_schema() | {"blockers"}
 
     registered = set(step_kinds.kinds())
 
-    assert registered | step_kinds.UNPORTED == every
-    assert registered & step_kinds.UNPORTED == set()
+    assert registered == every
 
 
 def test_a_registered_kind_is_found_by_its_type_and_an_unknown_one_is_not() -> None:
     assert step_kinds.kind_of("merge") is merge_kind.MERGE
     assert step_kinds.kind_of("agent") is not None
     assert step_kinds.kind_of("nonsense") is None
-    assert frozenset() == step_kinds.UNPORTED
 
 
 def test_the_facts_of_the_registered_kinds_are_asked_of_them() -> None:
@@ -462,18 +461,24 @@ def test_the_default_retry_resets_the_step_and_the_run_then_resumes_the_kind(
         assert ctx.settled == [("merge", CarryOutAtLook())]
 
 
-def test_the_default_retry_of_a_step_whose_merge_is_recorded_succeeds_it_and_resumes_nothing(
+def test_the_merge_retry_of_a_step_whose_merge_is_recorded_settles_done_and_resumes_nothing(
     merge_scene: Scene, ctx: StepContext, client: TestClient
 ) -> None:
     with Session(client.app.state.engine) as db:
         run, task, step = failed_merge(ctx, db, merge_scene)
+        task.column = "done"
+        task.merged_pull_request_at = utcnow()
+        task.merged_pull_request_url = "https://example.test/pull/7"
+        task.merge_commit = "a" * 40
 
         merge_kind.MERGE.retry(
             ctx, db, run, task, step, [step], None, {}, verify_again=False, recorded=True
         )
 
-        assert (step.state, run.state) == ("succeeded", "completed")  # it was the last step
-        assert ctx.settled == []
+        # The Run completing from it is covered end to end in `test_merge_steps.py`.
+        assert ctx.settled == [("merge", Done(merged_record(task)))]
+        assert (step.state, step.output) == ("succeeded", merged_record(task))
+        assert (run.state, run.finished_at) == ("running", None)
 
 
 def test_a_kind_that_only_says_how_it_resumes_has_the_default_retry() -> None:

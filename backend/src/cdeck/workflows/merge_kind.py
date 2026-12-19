@@ -13,6 +13,7 @@ from cdeck.workflows import merge_fixes, merge_steps
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, Look
 from cdeck.workflows.run_lookup import step_definition
+from cdeck.workflows.step_facts import merged_record
 from cdeck.workflows.step_kinds import (
     CarryOutAtLook,
     Done,
@@ -204,6 +205,40 @@ class MergeKind(KindBase):
         """
         step.end_commit = ctx.branch_head(db, run)
         return CarryOutAtLook()
+
+    def retry(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        steps: list[Step],
+        last: Attempt | None,
+        limits: dict[str, Any],
+        *,
+        verify_again: bool,
+        recorded: bool,
+    ) -> None:
+        """A merge that is recorded is not made again: the step succeeds at once and the Run goes
+        on. Otherwise the generic Retry.
+        """
+        if not recorded:
+            super().retry(
+                ctx,
+                db,
+                run,
+                task,
+                step,
+                steps,
+                last,
+                limits,
+                verify_again=verify_again,
+                recorded=recorded,
+            )
+            return
+        ctx.reset_for_retry(db, run, task, step, last, verify_again=verify_again, recorded=True)
+        ctx.settle(db, run, step, Done(merged_record(task)))
 
     def can_accept(self, step: Step, last: Attempt | None) -> bool:
         """Only a round's commit that was not pushed (ADR-0048)."""

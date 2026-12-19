@@ -215,13 +215,8 @@ class KindBase:
         verify_again: bool,
         recorded: bool,
     ) -> None:
-        """The generic reset of the Step and its Run, then `resume`, unless the reset ended the
-        Retry (a Merge step whose merge is recorded succeeds again at once).
-        """
-        if ctx.reset_for_retry(
-            db, run, task, step, last, verify_again=verify_again, recorded=recorded
-        ):
-            return
+        """The generic reset of the Step and its Run, then `resume`."""
+        ctx.reset_for_retry(db, run, task, step, last, verify_again=verify_again, recorded=recorded)
         ctx.settle(db, run, step, self.resume(ctx, db, run, task, step, steps, limits))
 
     def accept(

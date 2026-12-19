@@ -1,4 +1,4 @@
-"""`Runs`, `occupancy` and the Runs router reach a ported Step kind only through the registry
+"""`Runs`, `occupancy` and the Runs router reach a Step kind only through the registry
 (ADR-0056): a static check that none compares a Step's kind to a literal where a kind answers.
 
 A site is a comparison of a Step's type (`step.type`, `definition["type"]`, `Step.type`) with the
@@ -14,7 +14,7 @@ from cdeck.workflows import step_kinds
 
 PACKAGE = Path(cdeck.__file__).parent
 FILES = ("workflows/runs.py", "workflows/occupancy.py", "routers/runs.py")
-KIND_NAMES = set(step_kinds.kinds()) | step_kinds.UNPORTED
+KIND_NAMES = set(step_kinds.kinds())
 
 # (file, function, the kinds the site names): what is still compared by hand. Nothing is.
 ALLOWED: set[tuple[str, str, tuple[str, ...]]] = set()

@@ -128,7 +128,7 @@ class RunContext(Protocol):
 class AgentSteps(RunContext, Protocol):
     """What the code of a step that starts Agents may also ask of the Runs: Sessions, Worktrees,
     step adapters, validation and limits (ADR-0054). A module that needs none of it takes
-    `RunContext`. The named seam that T-764 splits further.
+    `RunContext`. (The kinds of ADR-0056 take it as their context.)
     """
 
     instance: str
@@ -174,10 +174,8 @@ class AgentSteps(RunContext, Protocol):
         *,
         verify_again: bool,
         recorded: bool,
-    ) -> bool:
-        """The generic part of a Retry: the Step and its Run are as if running again. True if the
-        Retry ended there, because the Step's merge is recorded and it succeeds again at once.
-        """
+    ) -> None:
+        """The generic part of a Retry: the Step and its Run are as if running again."""
         ...
 
     def flush_run(self, db: Session) -> None:
