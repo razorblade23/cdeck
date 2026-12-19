@@ -1,7 +1,7 @@
 import type { components } from '../api/schema'
 import { activityLine, type ActivityLine } from '../workflows/attemptLines.ts'
 import { queuedShort, runningTime } from '../workflows/runSummary.ts'
-import { runListLabel } from '../workflows/runStates.ts'
+import { runListLabel, type RunState } from '../workflows/runStates.ts'
 import { taskNumber } from '../tasks/taskNumber.ts'
 
 /** An item of Needs you as the server lists it: it alone decides what needs you. */
@@ -48,7 +48,7 @@ export const SESSION_LABELS = { needs_input: 'Needs input', ready: 'Ready', work
  */
 export type RowTone = 'failed' | 'gate' | 'active' | 'done' | 'quiet'
 
-const RUN_TONES: Record<string, RowTone> = {
+const RUN_TONES: Record<RunState, RowTone> = {
   failed: 'failed',
   cancelled: 'failed',
   at_gate: 'gate',
@@ -60,7 +60,7 @@ const RUN_TONES: Record<string, RowTone> = {
 }
 
 /** The tone of a Run's state. */
-export const runTone = (state: string): RowTone => RUN_TONES[state] ?? 'quiet'
+export const runTone = (state: RunState): RowTone => RUN_TONES[state]
 
 export const SESSION_TONES: Record<NeedsYouSession['session_state'], RowTone> = {
   needs_input: 'gate',

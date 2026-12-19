@@ -38,7 +38,7 @@ export type RunGroup = {
   rows: RunRow[]
 }
 
-const GROUPS: { key: RunGroup['key']; title: string; states: string[] }[] = [
+const GROUPS: { key: RunGroup['key']; title: string; states: RunState[] }[] = [
   { key: 'at_gate', title: 'At a Gate', states: ['at_gate'] },
   { key: 'asking', title: 'Has questions', states: ['asking'] },
   { key: 'at_join', title: 'At a Join', states: ['at_join'] },

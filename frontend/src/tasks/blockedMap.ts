@@ -382,7 +382,7 @@ export type NextStep =
   | { form: 'button'; text: string; opens: DeskRow['opens']; needsYou: boolean }
   | { form: 'text' | 'note'; text: string }
 
-const RUN_STEPS: Record<string, string> = {
+const RUN_STEPS: Partial<Record<RunState, string>> = {
   at_gate: 'Answer its Gate',
   asking: 'Answer its questions',
   failed: 'Look at the failed Run',
@@ -397,7 +397,7 @@ function urgentStep(taskId: number, work: Work): NextStep | null {
   if (run) {
     return {
       form: 'button',
-      text: run.has_questions ? RUN_STEPS.asking : (RUN_STEPS[run.state] ?? 'Look at its Run'),
+      text: RUN_STEPS[run.has_questions ? 'asking' : run.state] ?? 'Look at its Run',
       opens: { to: 'run', runId: run.run_id },
       needsYou: true,
     }
