@@ -130,9 +130,7 @@ def run_again(
     except RuleViolation as error:
         runs._fail_step(run, step, "worktree_failed", error.message)
         return
-    began = verifying.lasting(attempt).get("began") or (attempt.refs_before or {}).get(
-        f"refs/heads/{task.worktree_branch}"
-    )
+    began = verifying.began_at(attempt, task)
     try:
         refs, configuration, rules = runs._snapshot(worktree)
         records.write_json(directory, "request.json", {**request, "directory": worktree})

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board.models import utcnow
+from cdeck.board.models import Task, utcnow
 from cdeck.board.task_lookup import get_task
 from cdeck.git import GitError
 from cdeck.workflows import files, records
@@ -34,6 +34,12 @@ _LASTING = ("retried", "began")
 
 def lasting(attempt: Attempt) -> dict[str, Any]:
     return {k: v for k, v in (attempt.verification or {}).items() if k in _LASTING}
+
+
+def began_at(attempt: Attempt, task: Task) -> str | None:
+    """Where the Task's branch was as this Attempt's work began."""
+    began = (attempt.verification or {}).get("began")
+    return began or (attempt.refs_before or {}).get(f"refs/heads/{task.worktree_branch}")
 
 
 def is_verifying(attempt: Attempt) -> bool:
@@ -155,11 +161,12 @@ def _round_follows(runs: "Runs", db: Session, run: Run, step: Step, attempt: Att
         return False
     task = get_task(db, run.task_id)
     verification = attempt.verification or {}
-    if attempt.verify_round is not None and not verification.get("retried"):
-        refs = attempt.refs_before or {}
-        began = verification.get("began") or refs.get(f"refs/heads/{task.worktree_branch}")
-        if runs._branch_head(db, run) == began:
-            return False
+    if (
+        attempt.verify_round is not None
+        and not verification.get("retried")
+        and runs._branch_head(db, run) == began_at(attempt, task)
+    ):
+        return False
     assert attempt.verification is not None
     attempt.verification = {**attempt.verification, "next_round": True}
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
