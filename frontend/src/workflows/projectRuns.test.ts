@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { groupRuns, queueRows, runRow } from './projectRuns.ts'
+import type { RunState } from './runStates.ts'
 
-const run = (run_id: number, state: string, more: Record<string, unknown> = {}) => ({
+const run = (run_id: number, state: RunState, more: Record<string, unknown> = {}) => ({
   run_id,
   task_id: run_id * 10,
   task_title: `Task ${run_id}`,

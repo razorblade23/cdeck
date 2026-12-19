@@ -22,6 +22,7 @@ import {
   type Work,
 } from './blockedMap.ts'
 import type { ColumnName } from './api'
+import type { RunState } from '../workflows/runStates.ts'
 
 type Extra = Partial<Omit<MapTask, 'labels' | 'blocked_by'>> & { labels?: string[]; by?: number[] }
 
@@ -71,11 +72,11 @@ const IDLE: Work = {
   needsYouSession: undefined,
   toReview: undefined,
 }
-const inRun = (state: string, more: object = {}): Work => ({
+const inRun = (state: RunState, more: object = {}): Work => ({
   ...IDLE,
   run: { run_id: 7, state, ...more },
 })
-const runNeedsYou = (state: string): Work => ({
+const runNeedsYou = (state: RunState): Work => ({
   ...inRun(state),
   needsYouRun: { run_id: 7, state, has_questions: state === 'asking' },
 })

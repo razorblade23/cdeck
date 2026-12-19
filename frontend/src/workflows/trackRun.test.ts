@@ -8,6 +8,7 @@ import {
   trackRunButton,
 } from './trackRun.ts'
 import type { TrackPickRead } from './api.ts'
+import type { RunState } from './runStates.ts'
 
 const open = { column: 'next', has_unfinished_run: false } as const
 const entry = (over: Partial<TrackPickRead> = {}): TrackPickRead => ({
@@ -117,7 +118,7 @@ test('a pick that no longer qualifies stays listed so that the picker shows it',
   )
 })
 
-const linked = (run_id: number, workflow_name: string, state = 'running') => ({
+const linked = (run_id: number, workflow_name: string, state: RunState = 'running') => ({
   run_id,
   task_title: 'Fix it',
   workflow_name,

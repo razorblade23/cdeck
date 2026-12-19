@@ -6,12 +6,12 @@ import {
   type OutlineRow,
   type OutlineSource,
 } from './stepLines.ts'
-import { runStateLabel } from './runStates.ts'
+import { runStateLabel, type RunState } from './runStates.ts'
 
 type ChildSource = {
   run_id: number
   task_title: string
-  state: string
+  state: RunState
   base: string | null
   created_at: string
   finished_at: string | null

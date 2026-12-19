@@ -2287,8 +2287,11 @@ export interface components {
             task_id: number;
             /** Task Title */
             task_title: string;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled";
             /** Step Key */
             step_key: string | null;
             /** Queued For */
@@ -2622,8 +2625,11 @@ export interface components {
             parent_title?: string | null;
             /** Run Id */
             run_id: number;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled";
             /** Track */
             track: string | null;
             /** Step Key */
@@ -2895,8 +2901,11 @@ export interface components {
             parent_title?: string | null;
             /** Run Id */
             run_id: number;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled";
             /** Track */
             track: string | null;
             /** Step Key */
@@ -3288,8 +3297,11 @@ export interface components {
             workflow_id: string;
             /** Workflow Name */
             workflow_name: string;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled";
             /** Step Key */
             step_key: string | null;
             /**
@@ -3757,8 +3769,11 @@ export interface components {
             run_id: number;
             /** Workflow Name */
             workflow_name: string;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled";
             /** Step Key */
             step_key: string | null;
             /** Queued For */
@@ -4173,8 +4188,11 @@ export interface components {
             parent_title?: string | null;
             /** Run Id */
             run_id: number;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled";
             /** Track */
             track: string | null;
             /** Step Key */

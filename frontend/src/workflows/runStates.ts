@@ -18,17 +18,15 @@ const STATE_LABEL: Record<RunState, string> = {
 /** Mirrors `UNFINISHED_RUN_STATES` in `backend/src/cdeck/workflows/models.py`. */
 const UNFINISHED_RUN_STATES: RunState[] = ['queued', 'running', 'at_gate', 'at_join', 'asking']
 
-/** A Run's state as the glossary names it. Other routers still send the state as a plain string. */
-export const runStateLabel = (state: string) =>
-  (STATE_LABEL as Record<string, string>)[state] ?? state
+/** A Run's state as the glossary names it. */
+export const runStateLabel = (state: RunState) => STATE_LABEL[state]
 
 /**
  * What the Card, the header's list and the Runs tab call a Run's state: an Asking Run "Has
  * questions", which says what it needs of you, and any other as the glossary names it.
  */
-export const runListLabel = (state: string) =>
+export const runListLabel = (state: RunState) =>
   state === 'asking' ? 'Has questions' : runStateLabel(state)
 
 /** Whether a Run is Queued, Running, At a Gate, At a Join or Asking, which is what can be Cancelled. */
-export const isUnfinished = (state: string) =>
-  (UNFINISHED_RUN_STATES as string[]).includes(state)
+export const isUnfinished = (state: RunState) => UNFINISHED_RUN_STATES.includes(state)

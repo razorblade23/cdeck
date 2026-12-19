@@ -15,7 +15,7 @@ from cdeck.board.models import Project, Task, Track
 from cdeck.routers.deps import SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
 from cdeck.workflows import activity, cancelling, extending, queue_wait
-from cdeck.workflows.models import AGENT_STEP_TYPES, Attempt, Run, Step, WaitingFor
+from cdeck.workflows.models import AGENT_STEP_TYPES, Attempt, Run, RunState, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.run_lookup import TRACK_GATE_KEY
 from cdeck.workflows.runs import asking_attempt, reached_file_changing_step
@@ -43,7 +43,7 @@ class ChildRunItem(BaseModel):
     run_id: int
     task_id: int
     task_title: str
-    state: str
+    state: RunState
     step_key: str | None
     queued_for: WaitingFor | None  # what it waits for while Queued
 
@@ -57,7 +57,7 @@ class RunItem(BaseModel):
     task_title: str
     parent_title: str | None = None  # the title of the Task's Parent Task, if it has one
     run_id: int
-    state: str
+    state: RunState
     track: Track | None
     step_key: str | None  # the Step it has reached last
     children: list[ChildRunItem]
