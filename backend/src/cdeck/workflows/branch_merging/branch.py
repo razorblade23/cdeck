@@ -22,8 +22,9 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task, as_utc, utcnow
 from cdeck.git import Git, GitError, deleted_by_hand
-from cdeck.workflows import occupancy, resolving
-from cdeck.workflows.combine_record import Combining, combining_of, set_combining
+from cdeck.workflows import occupancy
+from cdeck.workflows.branch_merging import resolving
+from cdeck.workflows.branch_merging.record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step, WaitingFor
 from cdeck.workflows.run_context import AgentSteps, RunContext, _Look
 

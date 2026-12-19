@@ -206,7 +206,7 @@ class Step(SQLModel, table=True):
     # be moved up to, with the Resolution of the Attempt that was Accepted, until it is there, with
     # `open` for once that has begun. A Cancelled Step that still has it is one whose branch is
     # yet to be put back (see `occupancy`). None otherwise. Its keys are read and written only in
-    # `combine_record` (`Combining`, `combining_of`).
+    # `branch_merging.record` (`Combining`, `combining_of`).
     combining: dict[str, Any] | None = Field(
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
@@ -308,7 +308,7 @@ class Attempt(SQLModel, table=True):
     # step's `combining` as it is to be then (`at`), the `resolution`, and the `note` on what had
     # changed. The commits are in the file `resolution.pack` of its record, and `kept` stays until
     # Accept is through. None for any other. Its keys, and those of an Attempt of a Merge step, are
-    # read and written only in `combine_record` (`CombineMerge`, `merge_of`).
+    # read and written only in `branch_merging.record` (`CombineMerge`, `merge_of`).
     merging: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None

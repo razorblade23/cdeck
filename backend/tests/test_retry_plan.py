@@ -12,7 +12,7 @@ from sqlmodel import Session, SQLModel, create_engine, delete, select
 import cdeck.board.models  # noqa: F401  (the tables)
 from cdeck.board.models import Project, Task
 from cdeck.workflows import retry_plan
-from cdeck.workflows.combine_record import Combining, set_combining
+from cdeck.workflows.branch_merging import Combining, set_combining
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_lookup import TRACK_GATE_KEY
 

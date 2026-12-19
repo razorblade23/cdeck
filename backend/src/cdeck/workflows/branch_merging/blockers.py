@@ -5,7 +5,7 @@ step (`stacking.blocker_resolve`), and only once there was a Conflict.
 
 It is recorded in the Run only, as the Gate of a Combine step is, and put just before the first
 step that changes files. The merges, the Attempts that resolve them and the put-back of the branch
-are the Combine step's own (`combine_steps`, `combine_conflicts`): this module says what is
+are the Combine step's own (`steps`, `conflicts`): this module says what is
 merged, what the Agent is told, and what becomes of the Run after.
 """
 
@@ -15,19 +15,13 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task
 from cdeck.board.task_lookup import get_task
-from cdeck.workflows import (
-    admission,
-    checks,
-    combine_branch,
-    combine_conflicts,
-    combine_resolutions,
-    combine_steps,
-    resolving,
-    run_blockers,
-    stacking,
-    task_text,
-)
-from cdeck.workflows.combine_record import combining_of, resolution_of, set_combining
+from cdeck.workflows import admission, checks, run_blockers, stacking, task_text
+from cdeck.workflows.branch_merging import branch as combine_branch
+from cdeck.workflows.branch_merging import conflicts as combine_conflicts
+from cdeck.workflows.branch_merging import resolutions as combine_resolutions
+from cdeck.workflows.branch_merging import resolving
+from cdeck.workflows.branch_merging import steps as combine_steps
+from cdeck.workflows.branch_merging.record import combining_of, resolution_of, set_combining
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
 

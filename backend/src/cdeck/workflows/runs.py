@@ -57,14 +57,8 @@ from cdeck.session_host import SessionHost
 from cdeck.workflows import (
     admission,
     approval,
-    blockers_steps,
     cancelling,
     checks,
-    combine_branch,
-    combine_conflicts,
-    combine_gate,
-    combine_resolutions,
-    combine_steps,
     delegating,
     extending,
     files,
@@ -76,7 +70,6 @@ from cdeck.workflows import (
     queue_wait,
     records,
     rendering,
-    resolving,
     retry_plan,
     retrying_children,
     run_blockers,
@@ -93,12 +86,19 @@ from cdeck.workflows import (
     context as local_context,
 )
 from cdeck.workflows.activity import ActivityLines
-from cdeck.workflows.combine_record import (
+from cdeck.workflows.branch_merging import (
     CombineMerge,
     combining_of,
     merge_of,
+    resolving,
     stored_merging,
 )
+from cdeck.workflows.branch_merging import blockers as blockers_steps
+from cdeck.workflows.branch_merging import branch as combine_branch
+from cdeck.workflows.branch_merging import conflicts as combine_conflicts
+from cdeck.workflows.branch_merging import gate as combine_gate
+from cdeck.workflows.branch_merging import resolutions as combine_resolutions
+from cdeck.workflows.branch_merging import steps as combine_steps
 from cdeck.workflows.models import (
     AGENT_STEP_TYPES,
     ATTEMPT_STEP_TYPES,

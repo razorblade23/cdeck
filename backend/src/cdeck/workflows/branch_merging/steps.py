@@ -3,8 +3,8 @@ Runs onto the Parent Task's branch.
 
 Here are the entry point `carry_out_combine_step`, the plain merge, choosing the children, and, for
 a step with a `resolve` (ADR-0038), merging them one by one. How the branch is noted and put back
-is `combine_branch`; Resolutions are `combine_resolutions`; the Gate is `combine_gate`; an Agent's
-Attempt at a Conflict is `combine_conflicts`. This module may import any of them, and none imports
+is `branch`; Resolutions are `resolutions`; the Gate is `gate`; an Agent's
+Attempt at a Conflict is `conflicts`. This module may import any of them, and none imports
 it. Free functions that take the `RunContext` (ADR-0054).
 """
 
@@ -21,19 +21,13 @@ from cdeck.board.task_lookup import get_task
 from cdeck.board.turns import TurnTaken
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.git import BranchNotRestored, GitError, MergeConflict, OpenConflict
-from cdeck.workflows import (
-    admission,
-    checks,
-    combine_branch,
-    combine_conflicts,
-    combine_gate,
-    combine_resolutions,
-    delegating,
-    occupancy,
-    resolving,
-    task_text,
-)
-from cdeck.workflows.combine_record import Combining, combining_of, set_combining
+from cdeck.workflows import admission, checks, delegating, occupancy, task_text
+from cdeck.workflows.branch_merging import branch as combine_branch
+from cdeck.workflows.branch_merging import conflicts as combine_conflicts
+from cdeck.workflows.branch_merging import gate as combine_gate
+from cdeck.workflows.branch_merging import resolutions as combine_resolutions
+from cdeck.workflows.branch_merging import resolving
+from cdeck.workflows.branch_merging.record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step, WaitingFor
 from cdeck.workflows.run_context import AgentSteps, _Look
 from cdeck.workflows.run_lookup import definition_of, task_named
@@ -489,7 +483,7 @@ _COMBINE = combine_conflicts.How(
 )
 
 
-# What `blockers_steps`, which merges a Child Run's blockers, takes from the Combine step's merging.
+# What `blockers`, which merges a Child Run's blockers, takes from the Combine step's merging.
 begin_merging = _begin
 merge_children = _merge_children
 combined_entry = _combined_entry

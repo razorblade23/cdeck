@@ -60,11 +60,13 @@ def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
 
     assert run.id is not None and step.id is not None
     if step.type == "combine":  # its Attempt is started as it is carried out
-        from cdeck.workflows import combine_steps  # here: it imports this module
+        # Here: the package imports this module.
+        from cdeck.workflows.branch_merging import steps as combine_steps
 
         return combine_steps.carry_out_combine_step(ctx, db, run, step)
     if step.type == "blockers":  # likewise, for the Conflicts of a Child Run's blockers
-        from cdeck.workflows import blockers_steps  # here: it imports this module
+        # Here: the package imports this module.
+        from cdeck.workflows.branch_merging import blockers as blockers_steps
 
         return blockers_steps.carry_out(ctx, db, run, step)
     if step.type == "merge":  # likewise: its round's Attempt is started as it is carried out

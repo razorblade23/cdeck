@@ -16,8 +16,9 @@ from test_delegate_steps import delegating
 from test_gate_steps import answer
 from test_issue_steps import issue_run
 
-from cdeck.workflows import combine_branch, files
 from cdeck.workflows import delegating as delegating_module
+from cdeck.workflows import files
+from cdeck.workflows.branch_merging import branch as combine_branch
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import RunContext, _RunEnded
 

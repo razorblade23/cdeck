@@ -8,7 +8,8 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.workflows import files, local_steps, occupancy, rendering, resolving, task_text
+from cdeck.workflows import files, local_steps, occupancy, rendering, task_text
+from cdeck.workflows.branch_merging import resolving
 from cdeck.workflows.models import Attempt, Run, Step
 
 # The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
@@ -48,7 +49,8 @@ def attempt_definition(run: Run, step: Step) -> dict[str, Any]:
     the one its `fix_checks` stands for (ADR-0048).
     """
     if step.type == "blockers":  # the Agent that resolves the Conflicts of a Child Run's blockers
-        from cdeck.workflows import blockers_steps  # here: it imports this module
+        # Here: the package imports this module.
+        from cdeck.workflows.branch_merging import blockers as blockers_steps
 
         return blockers_steps.agent_definition(run)
     definition = definition_of(run, step.key)

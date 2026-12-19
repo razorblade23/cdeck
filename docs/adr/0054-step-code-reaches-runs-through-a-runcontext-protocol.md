@@ -20,6 +20,6 @@ The context module also owns `_Look`, `_RunEnded`, `_Due` and `has_ended`.
 
 Two exceptions are accepted. A Merge step's Merged outcome is the one write that survives a Cancel: GitHub has merged the code, so the Step records it even if the Run has ended meanwhile, and it takes `lock` and checks `has_ended` itself, not `relock`. `admission.start_waiting` has no Step look, as it starts from the Run's waiting Step, so it takes `lock`.
 
-Moving onto the rule changed three behaviours. `merge_fixes` drops a look whose Step was Retried meanwhile. `delegating` rolls back when its Run has ended or its Step begun again. `combine_branch.save` takes the caller's look and drops a save whose Step was Retried since.
+Moving onto the rule changed three behaviours. `merge_fixes` drops a look whose Step was Retried meanwhile. `delegating` rolls back when its Run has ended or its Step begun again. `branch_merging.branch.save` takes the caller's look and drops a save whose Step was Retried since.
 
 The race rules are tested once, at the context. Steps are tested directly against `StepContext`, with no second implementation of the rules to drift (`docs/testing.md`).

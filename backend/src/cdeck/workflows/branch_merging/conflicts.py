@@ -7,8 +7,8 @@ asked (after putting the merge back), and `note_moves` says what it did to the T
 which only cdeck may move. `How` is what differs between the merges of a Combine step and those of
 a Child Run's blockers (ADR-0049).
 
-This module may import `combine_resolutions` and `combine_branch`, and no other Combine module;
-`combine_steps` imports it. Leaf functions take the git Protocol and the step or `at` (the step's
+This module may import `resolutions` and `branch`, and no other Combine module;
+`steps` imports it. Leaf functions take the git Protocol and the step or `at` (the step's
 `combining`) they act on; those that carry the Run on take the `RunContext` (ADR-0054).
 """
 
@@ -20,14 +20,11 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.models import Project, Task
 from cdeck.git import Git, GitError, OpenConflict
-from cdeck.workflows import (
-    combine_branch,
-    combine_resolutions,
-    delegating,
-    resolving,
-    task_text,
-)
-from cdeck.workflows.combine_record import (
+from cdeck.workflows import delegating, task_text
+from cdeck.workflows.branch_merging import branch as combine_branch
+from cdeck.workflows.branch_merging import resolutions as combine_resolutions
+from cdeck.workflows.branch_merging import resolving
+from cdeck.workflows.branch_merging.record import (
     CombineMerge,
     Combining,
     combining_of,

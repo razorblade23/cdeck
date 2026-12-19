@@ -21,15 +21,9 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task
-from cdeck.workflows import (
-    blockers_steps,
-    cancelling,
-    files,
-    occupancy,
-    run_blockers,
-    task_text,
-)
-from cdeck.workflows.combine_record import combining_of
+from cdeck.workflows import cancelling, files, occupancy, run_blockers, task_text
+from cdeck.workflows.branch_merging import blockers as blockers_steps
+from cdeck.workflows.branch_merging import combining_of
 from cdeck.workflows.models import (
     ATTEMPT_STEP_TYPES,
     UNFINISHED_RUN_STATES,

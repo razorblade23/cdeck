@@ -33,7 +33,7 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck.board.turns import turn_to_open
-from cdeck.workflows.combine_steps import carry_out_combine_step
+from cdeck.workflows.branch_merging.steps import carry_out_combine_step
 from cdeck.workflows.models import Run, Step
 
 LINK = "  - {id: wait, type: join, delegate: hand}\n"

@@ -6,8 +6,8 @@ an Agent resolved something no Gate has shown, the Run waits At a Gate that list
 and the Answer settles it: `go` takes the branch as it is, `no` puts it back and fails the step.
 Here too is what the Run page shows of that Gate, and where the branch is as the Gate is answered.
 
-This module may import `combine_branch` and `combine_resolutions`, and no other Combine module;
-`combine_steps` imports it. Free functions that take the `RunContext` (ADR-0054) where they carry
+This module may import `branch` and `resolutions`, and no other Combine module;
+`steps` imports it. Free functions that take the `RunContext` (ADR-0054) where they carry
 the Run on, and only the git Protocol where git is all they use.
 """
 
@@ -22,8 +22,9 @@ from cdeck.board.projects import get_project
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git, deleted_by_hand
-from cdeck.workflows import combine_branch, resolving
-from cdeck.workflows.combine_record import Combining, combining_of, set_combining
+from cdeck.workflows.branch_merging import branch as combine_branch
+from cdeck.workflows.branch_merging import resolving
+from cdeck.workflows.branch_merging.record import Combining, combining_of, set_combining
 from cdeck.workflows.combining import entry_text
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import AgentSteps, RunContext

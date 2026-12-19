@@ -41,9 +41,6 @@ from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import (
     activity,
     approval,
-    blockers_steps,
-    combine_gate,
-    combine_resolutions,
     extending,
     files,
     old_branch,
@@ -52,7 +49,10 @@ from cdeck.workflows import (
     retry_plan,
     task_text,
 )
-from cdeck.workflows.combine_record import merge_of
+from cdeck.workflows.branch_merging import blockers as blockers_steps
+from cdeck.workflows.branch_merging import gate as combine_gate
+from cdeck.workflows.branch_merging import merge_of
+from cdeck.workflows.branch_merging import resolutions as combine_resolutions
 from cdeck.workflows.delegating import delegations_at
 from cdeck.workflows.models import Attempt, Run, RunState, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy

@@ -21,7 +21,7 @@ from cdeck.board.blockers import TaskBlocker
 from cdeck.board.labels import WONTFIX, TaskLabel
 from cdeck.board.models import Task, utcnow
 from cdeck.workflows import created_tasks, occupancy, queue_wait, records, run_blockers
-from cdeck.workflows.combine_record import combining_of, set_combining
+from cdeck.workflows.branch_merging import combining_of, set_combining
 from cdeck.workflows.models import (
     UNFINISHED_RUN_STATES,
     Attempt,

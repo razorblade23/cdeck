@@ -8,8 +8,8 @@ commit has an entry) and, while a round is under way, `fixing` (the failing chec
 failed on, whether its Attempt is yet to start, and the commit the Attempt left). The commit the
 checks are awaited on is the output's `head`, and when the wait began is the step's
 `checks_wait_started_at`, as for any wait. Free functions that take the `AgentSteps` context
-(ADR-0054), as in `combine_conflicts`, whose way of starting an Attempt of a step that is no Agent
-step is followed.
+(ADR-0054), as in `branch_merging.conflicts`, whose way of starting an Attempt of a step that is
+no Agent step is followed.
 """
 
 import logging
@@ -22,8 +22,9 @@ from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.git import GitError
 from cdeck.github import FailedCheck, GitHub, GitHubError
-from cdeck.workflows import admission, combine_branch
-from cdeck.workflows.combine_record import fix_merging
+from cdeck.workflows import admission
+from cdeck.workflows.branch_merging import branch as combine_branch
+from cdeck.workflows.branch_merging import fix_merging
 from cdeck.workflows.merge_steps import failed_checks_message
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps

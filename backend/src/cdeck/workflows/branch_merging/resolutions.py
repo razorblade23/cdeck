@@ -8,7 +8,7 @@ because other refs changed keeps what it resolved, or what it asked, in a file o
 (`keep_resolution`, `keep_questions`, `kept_questions`, `pack_of`, `has_kept`), and how Accept
 offers (`accept_note`, `check_accept`, `rebuild_refusal`) and carries out (`begin_accept`,
 `rebuild`) the putting of that back onto the branch once it has been put back. It imports
-`combine_branch` only, so that the modules that merge, and that show the Gate, can build on it.
+`branch` only, so that the modules that merge, and that show the Gate, can build on it.
 
 Leaf functions take the git Protocol and the step or `at` (the step's `combining`) they act on;
 those that carry the Run on take the `RunContext` (ADR-0054).
@@ -26,8 +26,9 @@ from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import get_project
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.git import Git, GitError, OpenConflict
-from cdeck.workflows import combine_branch, resolving
-from cdeck.workflows.combine_record import (
+from cdeck.workflows.branch_merging import branch as combine_branch
+from cdeck.workflows.branch_merging import resolving
+from cdeck.workflows.branch_merging.record import (
     CombineMerge,
     Combining,
     Kept,
