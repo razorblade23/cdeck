@@ -2,7 +2,7 @@
 the registry `Runs` looks a kind up in.
 """
 
-from cdeck.workflows.step_kinds.kind import KindBase, StepKind
+from cdeck.workflows.step_kinds.kind import KindBase, LookedAtKind, StepKind
 from cdeck.workflows.step_kinds.progress import (
     Asking,
     AtGate,
@@ -13,6 +13,7 @@ from cdeck.workflows.step_kinds.progress import (
     LaunchAttempt,
     Progress,
     Running,
+    Skipped,
 )
 from cdeck.workflows.step_kinds.registry import (
     UNPORTED,
@@ -32,8 +33,10 @@ __all__ = [
     "Failed",
     "KindBase",
     "LaunchAttempt",
+    "LookedAtKind",
     "Progress",
     "Running",
+    "Skipped",
     "StepKind",
     "carried_out_types",
     "kind_of",

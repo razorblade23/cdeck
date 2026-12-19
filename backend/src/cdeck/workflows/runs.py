@@ -52,7 +52,7 @@ from cdeck.board.worktrees import (
 )
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError
-from cdeck.github import GitHub, GitHubError
+from cdeck.github import GitHub
 from cdeck.session_errors import SessionHostError
 from cdeck.session_host import SessionHost
 from cdeck.workflows import (
@@ -66,7 +66,6 @@ from cdeck.workflows import (
     files,
     local_steps,
     merge_steps,
-    moved_issue_keys,
     occupancy,
     queue_wait,
     records,
@@ -75,8 +74,6 @@ from cdeck.workflows import (
     retrying_children,
     run_blockers,
     stacking,
-    task_creating,
-    task_steps,
     task_text,
     track_changes,
     triggered_runs,
@@ -132,7 +129,9 @@ from cdeck.workflows.step_kinds import (
     LaunchAttempt,
     Progress,
     Running,
+    Skipped,
     carried_out_types,
+    issue,
     kind_of,
 )
 from cdeck.workflows.validation_context import ValidationContext
@@ -289,7 +288,7 @@ FAILURE_TEXT = {
 
 
 # The Steps cdeck carries out itself when the Run is looked at, with no transaction open.
-_CARRIED_OUT_STEP_TYPES = ("issue", "task", "delegate", "combine", "blockers", *carried_out_types())
+_CARRIED_OUT_STEP_TYPES = ("combine", "blockers", *carried_out_types())
 
 
 def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
@@ -628,6 +627,10 @@ class Runs:
     def now(self) -> datetime:
         return utcnow()
 
+    def sync_project(self, project_id: int) -> None:
+        if self._sync is not None:
+            self._sync(project_id)
+
     def finish_merged_tasks(self) -> bool:
         return self._finish_merged_tasks()
 
@@ -695,6 +698,9 @@ class Runs:
                 )
             case Running():
                 pass
+            case Skipped(reason):
+                step.state, step.finished_at, step.skip_reason = "skipped", utcnow(), reason
+                self.begin_next(db, run, get_task(db, run.task_id))
 
     def begin_look(self, step: Step) -> Look:
         """Begin a look at the Step, to be carried out with no write lock held."""
@@ -1137,14 +1143,11 @@ class Runs:
             step.waiting_limits = {**base, **limits}
         elif step.type == "gate":
             self._wait_at_gate(db, run, step)
-        elif step.type == "join":
-            run.state = "at_join"  # waits for its Child Runs again, at its next look
         elif step.type == "notify":
-            if self._send_message(run, step, definition, self._values(db, run, steps)):
+            if self._send_message(run, step, definition, self.values(db, run, steps)):
                 self._begin_next(db, run, task)
         elif step.type == "condition" and self._take_branch(db, run, step, definition, steps):
             self._begin_next(db, run, task)
-        # An Issue step stays Running: it is written to GitHub when the Run is next looked at.
 
     def reset_for_retry(
         self,
@@ -1477,15 +1480,11 @@ class Runs:
                 return delegating.carry_out_join_step(self, db, run)
             pending = self._running_issue_step(db, run_id)
             if pending is not None and attempt is None:  # a Combine step may have an Attempt
-                if pending.type == "delegate":
-                    return delegating.carry_out_delegate_step(self, db, run, pending)
                 if branch_merging.is_merging(pending):
                     return branch_merging.carry_out(self, db, run, pending)
-                if (kind := kind_of(pending.type)) is not None:
-                    return kind.look(self, db, run, pending)
-                if pending.type == "task":
-                    return self._carry_out_task_step(db, run, pending)
-                return self._carry_out_issue_step(db, run, pending)
+                kind = kind_of(pending.type)
+                assert kind is not None, "every Step carried out at the look has a kind"
+                return kind.look(self, db, run, pending)
             if attempt is None and (waiting := self._waiting_step(db, run)) is not None:
                 return admission.start_waiting(self, db, run, waiting)
             if attempt is None and queue_wait.waits_for_task(db, run):
@@ -1729,16 +1728,13 @@ class Runs:
                 self.settle(db, run, step, progress)
                 return
             if definition["type"] == "notify":
-                if not self._send_message(run, step, definition, self._values(db, run, steps)):
+                if not self._send_message(run, step, definition, self.values(db, run, steps)):
                     return
             elif definition["type"] == "condition":
                 if not self._take_branch(db, run, step, definition, steps):
                     return
             elif definition["type"] == "gate":
                 self._wait_at_gate(db, run, step)
-                return
-            elif definition["type"] == "join":
-                run.state = "at_join"  # carried on when the Run is next looked at
                 return
             else:
                 break
@@ -1871,7 +1867,7 @@ class Runs:
         if again is not None:
             verify_rounds.run_again(self, db, run, task, step, again, definition, limits)
             return
-        values = self._values(db, run, [s for s in steps if s is not step])
+        values = self.values(db, run, [s for s in steps if s is not step])
         rounds = self._answered_rounds(db, step.id)
         steering = self._steering_messages(db, step.id)
         try:
@@ -2029,7 +2025,7 @@ class Runs:
         run.state = "asking"
         self._notify("asking", run, "An Agent step has questions for you.")
 
-    def _values(self, db: Session, run: Run, steps: list[Step]) -> rendering.Values:
+    def values(self, db: Session, run: Run, steps: list[Step]) -> rendering.Values:
         """What the Run's Steps may name, with the local context filled in from the Project."""
         return values_of(run, steps, lambda name: self._context_value(db, run, name))
 
@@ -2625,119 +2621,6 @@ class Runs:
             )
         return step
 
-    # --- Issue steps (ADR-0010) ---------------------------------------------------------
-
-    def _carry_out_issue_step(self, db: Session, run: Run, step: Step) -> bool:
-        """Post the Issue step's Comment to GitHub, then carry the Run on or fail it. Whether
-        anything changed.
-
-        A step caught halfway by a restart is run again, which is safe: the Comment is posted only
-        if its marker is not on the Issue yet. A step of a file from before an Issue step only
-        commented fails, writing nothing, with what a Task step is to say in its place.
-        """
-        definition = definition_of(run, step.key)
-        look = self.begin_look(step)
-        steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
-        task = db.get(Task, run.task_id)
-        project = db.get(Project, task.project_id) if task else None
-        repo = project.github_repo if project else None
-        failure: tuple[str, str | None] | None = None
-        comment = None
-        if (moved := moved_issue_keys.explanation(definition)) is not None:
-            failure = ("issue_step_moved", moved)
-        else:
-            try:
-                comment = rendering.render(definition["comment"], self._values(db, run, steps))
-            except rendering.RenderError as error:
-                failure = ("prompt_not_rendered", str(error))
-        if failure is None and (
-            task is None
-            or repo is None
-            or self._github is None
-            or run.issue_number is None
-            or task.issue_number != run.issue_number
-            or task.issue_state != "open"
-        ):
-            failure = ("issue_not_writable", None)
-        wrote = False
-        if failure is None:
-            assert repo is not None and run.issue_number is not None and comment is not None
-            assert self._github is not None
-            run_id, number, marker = run.id, run.issue_number, _comment_marker(run, step.key)
-            db.commit()  # no transaction stays open while GitHub is written to
-            try:
-                wrote = True
-                self._comment_on_issue(repo, number, run_id, step.key, comment, marker, look)
-            except RunEnded:  # cancelled meanwhile: nothing further is written
-                # Nor is the Step settled, even if the Run has been Retried since: it was not
-                # written whole, so a later look carries it out.
-                return False
-            except GitHubError as error:
-                failure = ("github_failed", str(error))
-        if not self.relock(db, run, step, look):
-            return False
-        if failure is not None:
-            self.fail(run, step, *failure)
-        else:
-            self.succeed(db, run, step)
-        self.commit(db)
-        if wrote and self._sync is not None and project is not None:
-            self._sync(project.id)
-        return True
-
-    # --- Task steps (ADR-0036) ---------------------------------------------------------------
-
-    def _carry_out_task_step(self, db: Session, run: Run, step: Step) -> bool:
-        """Record what the Task step says on the Task, then carry the Run on or fail it. The
-        writes and the step's success are saved together, so a step caught by a restart is carried
-        out again whole, and its Note is not added twice.
-        """
-        definition = definition_of(run, step.key)
-        look = self.begin_look(step)
-        steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
-        failure: tuple[str, str | None] | None = None
-        note = None
-        items: list[task_creating.Item] = []
-        try:
-            if "note" in definition:
-                note = rendering.render(definition["note"], self._values(db, run, steps))
-            if "create" in definition:
-                items = task_creating.plan(definition["create"], values_of(run, steps))
-        except rendering.RenderError as error:
-            failure = ("prompt_not_rendered", str(error))
-        except task_creating.BadItems as error:
-            failure = (error.reason, str(error))
-        if not self.relock(db, run, step, look):
-            return False
-        assert run.id is not None
-        if failure is None and db.get(Task, run.task_id) is None:
-            failure = ("task_gone", None)
-        if failure is None:
-            try:
-                if "create" in definition:
-                    step.output = {
-                        "items": task_creating.write(
-                            db,
-                            run.id,
-                            get_task(db, run.task_id),
-                            step.key,
-                            definition["create"],
-                            items,
-                        )
-                    }
-                else:
-                    task_steps.write(db, run.id, run.task_id, step.key, definition, note)
-            except task_creating.BadItems as error:
-                failure = (error.reason, str(error))
-            except InvalidInput as error:
-                failure = (error.reason, error.message)
-        if failure is not None:
-            self.fail(run, step, *failure)
-        else:
-            self.succeed(db, run, step)
-        self.commit(db)
-        return True
-
     # --- Merge steps (ADR-0042): the kind is `merge_kind`; what it leaves due, done here ----
 
     def _finish_merged_tasks(self) -> bool:
@@ -2803,7 +2686,7 @@ class Runs:
         db.commit()
         return finished
 
-    def _comment_on_issue(
+    def comment_on_issue(
         self,
         repo: str,
         number: int,
@@ -2824,7 +2707,7 @@ class Runs:
         posted = any(marker in c.body for c in github.comments(repo, number).visible)
         self.still_unfinished(look)
         if not posted:
-            github.post_comment(repo, number, _comment_body(comment, run_id, key, marker))
+            github.post_comment(repo, number, issue.comment_body(comment, run_id, key, marker))
 
     def _fail_step(self, run: Run, step: Step, reason: str, message: str | None) -> None:
         # The branch of a merging step goes back, whatever the step failed for.
@@ -2868,9 +2751,7 @@ def answer_effects(
         effects[TRACK_GO] = f"Changes the Track from {old} to {new}{then}."
         effects[TRACK_NO] = f"Leaves the Track at {old} and ends the Run."
         return list(effects.items())
-    for delegate_step in files.walk(run.workflow["steps"]):
-        if delegate_step["type"] != "delegate" or delegate_step.get("approved_by") != gate_key:
-            continue
+    for delegate_step in delegating.delegate_steps_at(run, gate_key):
         limited = delegating.delegating_answers(run, gate_key, delegate_step["id"])
         delegation = next(
             (
@@ -2891,23 +2772,6 @@ def answer_effects(
 def _joined(message: str | None, note: str) -> str | None:
     """The reason a Step failed for, followed by what the checks found, if anything."""
     return " ".join(part for part in (message, note) if part) or None
-
-
-def _comment_marker(run: Run, key: str) -> str:
-    """What tells the Comment of this Run's Step from any other's. A Run's id is given out again
-    once it is deleted, so its creation time is part of it.
-    """
-    # Without a zone: SQLite hands the time back without one.
-    created = run.created_at.replace(tzinfo=None).isoformat(timespec="microseconds")
-    return f"<!-- cdeck run={run.id} step={key} created={created} -->"
-
-
-def _comment_body(text: str, run_id: int | None, key: str, marker: str) -> str:
-    """The Comment as posted: the step's text with no HTML comment of its own (which could forge
-    a marker) and no `@` that would notify anybody, then a visible line and the hidden marker.
-    """
-    text = rendering.HTML_COMMENT.sub("", text).replace("@", "@\u200b").strip()
-    return f"{text}\n\n_Posted by cdeck (Run {run_id}, step {key})._\n{marker}"
 
 
 @event.listens_for(SASession, "after_commit")

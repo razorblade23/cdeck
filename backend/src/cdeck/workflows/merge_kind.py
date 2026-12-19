@@ -9,12 +9,18 @@ from typing import Any
 from sqlmodel import Session
 
 from cdeck.board.models import Project, Task, as_utc
-from cdeck.board.task_lookup import get_task
 from cdeck.workflows import merge_fixes, merge_steps
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, Look
 from cdeck.workflows.run_lookup import step_definition
-from cdeck.workflows.step_kinds import CarryOutAtLook, Done, Failed, KindBase, Progress
+from cdeck.workflows.step_kinds import (
+    CarryOutAtLook,
+    Done,
+    Failed,
+    KindBase,
+    Progress,
+    Skipped,
+)
 
 
 def stands(
@@ -130,9 +136,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             ctx.commit(db)
             return True
         if isinstance(outcome, merge_steps.Skipped):
-            step.state, step.finished_at = "skipped", ctx.now()
-            step.skip_reason = merge_steps.SKIP_TEXT[outcome.reason]
-            ctx.begin_next(db, run, get_task(db, run.task_id))
+            ctx.settle(db, run, step, Skipped(merge_steps.SKIP_TEXT[outcome.reason]))
         else:
             ctx.settle(db, run, step, Failed(outcome.code, outcome.message))
     ctx.commit(db)

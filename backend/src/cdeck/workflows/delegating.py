@@ -26,9 +26,10 @@ from cdeck.workflows import (
     task_creating,
     task_text,
 )
-from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step
+from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, RunContext
 from cdeck.workflows.run_lookup import definition_of, is_cdecks_gate, values_of
+from cdeck.workflows.step_kinds import AtJoin, KindBase, LookedAtKind, Progress
 
 
 def carry_out_delegate_step(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
@@ -75,14 +76,19 @@ def carry_out_delegate_step(ctx: AgentSteps, db: Session, run: Run, step: Step) 
 def carry_out_join_step(ctx: RunContext, db: Session, run: Run) -> bool:
     """Carry on a Run At a Join once every Child Run of the Delegate step it names is
     Completed or Cancelled. Whether anything changed.
+    """
+    step = db.exec(
+        select(Step).where(Step.run_id == run.id, Step.type == JOIN.type, Step.state == "running")
+    ).first()
+    return step is not None and JOIN.look(ctx, db, run, step)
+
+
+def _carry_out_join(ctx: RunContext, db: Session, run: Run, step: Step) -> bool:
+    """The look at a Join step, as `JOIN.look` does it.
 
     A Failed Child Run holds the Join until it is Retried, and an Asking one keeps it waiting.
     """
-
-    step = db.exec(
-        select(Step).where(Step.run_id == run.id, Step.type == "join", Step.state == "running")
-    ).first()
-    if step is None or not _children_have_ended(ctx, db, run, step):
+    if not _children_have_ended(ctx, db, run, step):
         return False
     ctx.lock(db)
     db.refresh(run)
@@ -375,15 +381,22 @@ def notification_answers(run: Run, step: Step, definition: dict) -> list[str] | 
     return names
 
 
+def delegate_steps_at(run: Run, gate_key: str) -> list[dict[str, Any]]:
+    """The definitions of the Delegate steps of the Run that name the Gate in `approved_by`."""
+    return [
+        definition
+        for definition in files.walk(run.workflow["steps"])
+        if definition["type"] == DELEGATE.type and definition.get("approved_by") == gate_key
+    ]
+
+
 def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegation]:
     """What cdeck shows at the Gate of the Run with this id for each Delegate step that names it
     in `approved_by`: none for any other Gate.
     """
 
     found = []
-    for definition in files.walk(run.workflow["steps"]):
-        if definition["type"] != "delegate" or definition.get("approved_by") != gate_key:
-            continue
+    for definition in delegate_steps_at(run, gate_key):
         creating = definition_of(run, definition["tasks"])
         items: list[tuple[str, str]] = []
         stacked = 0
@@ -442,3 +455,52 @@ def delegating_answers(run: Run, gate_key: str, delegate_id: str) -> set[str] | 
         if inside:
             return inside
     return None
+
+
+class DelegateKind(LookedAtKind):
+    type = "delegate"
+
+    def look(self, ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
+        return carry_out_delegate_step(ctx, db, run, step)
+
+
+class JoinKind(KindBase):
+    """Waits for the Child Runs of a Delegate step: the Run is At a Join, and is looked at then,
+    whatever state its Step is in.
+    """
+
+    type = "join"
+
+    def begin(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+    ) -> Progress:
+        return AtJoin()
+
+    def look(self, ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
+        return _carry_out_join(ctx, db, run, step)
+
+    def resume(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        steps: list[Step],
+        limits: dict[str, Any],
+    ) -> Progress:
+        return AtJoin()  # waits for its Child Runs again, at its next look
+
+    def can_accept(self, step: Step, last: Attempt | None) -> bool:
+        return False
+
+
+DELEGATE = DelegateKind()
+JOIN = JoinKind()

@@ -61,4 +61,13 @@ class Running:
     """The Step goes on running as it is: nothing is written."""
 
 
-Progress = Done | Failed | AtGate | Asking | AtJoin | CarryOutAtLook | LaunchAttempt | Running
+@dataclass(frozen=True)
+class Skipped:
+    """The Step is skipped, for this reason as the user is shown it, and the Run goes on."""
+
+    reason: str
+
+
+Progress = (
+    Done | Failed | AtGate | Asking | AtJoin | CarryOutAtLook | LaunchAttempt | Running | Skipped
+)

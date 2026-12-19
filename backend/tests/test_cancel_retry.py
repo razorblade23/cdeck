@@ -39,7 +39,9 @@ from workflow_helpers import write_workflow
 from cdeck.workflows import merge_kind
 from cdeck.workflows.merge_steps import Stopped
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.runs import Look, RunEnded, _comment_marker
+from cdeck.workflows.runs import Look, RunEnded
+from cdeck.workflows.step_kinds.issue import comment_marker
+from cdeck.workflows.step_kinds.task import TASK
 
 
 def cancelled(client: TestClient, run: dict) -> dict:
@@ -429,10 +431,10 @@ def test_an_issue_look_begun_before_the_cancel_posts_nothing_once_the_run_is_ret
     )  # ... and the Retry came before its write
     runs = client.app.state.runs
     with Session(client.app.state.engine) as db:
-        marker = _comment_marker(db.get(Run, run["id"]), key)
+        marker = comment_marker(db.get(Run, run["id"]), key)
 
     with pytest.raises(RunEnded):
-        runs._comment_on_issue(REPO, 1, run["id"], key, "late", marker, stale)
+        runs.comment_on_issue(REPO, 1, run["id"], key, "late", marker, stale)
 
     assert github.writes == []
     assert finished(client, run["id"])["state"] == "completed"
@@ -477,7 +479,7 @@ def test_a_task_step_look_begun_before_the_cancel_writes_nothing_once_the_run_is
         client.patch(f"/api/tasks/{task['id']}", json={"title": "New title"})
         retried(client, run)  # the Retry begins the Step again
 
-        assert runs._carry_out_task_step(old, old_run, old_step) is False  # stale: it drops out
+        assert TASK.look(runs, old, old_run, old_step) is False  # stale: it drops out
 
     assert client.get(f"/api/tasks/{task['id']}/notes").json() == []
     assert finished(client, run["id"])["state"] == "completed"

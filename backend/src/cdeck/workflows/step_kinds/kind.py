@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
+from cdeck.workflows.step_kinds.progress import CarryOutAtLook
+
 if TYPE_CHECKING:  # only for the signatures: `occupancy`, which the board imports, imports this
     from sqlmodel import Session
 
@@ -167,3 +169,49 @@ class KindBase:
         ):
             return
         ctx.settle(db, run, step, self.resume(ctx, db, run, task, step, steps, limits))
+
+    def accept(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        last: Attempt | None,
+    ) -> Progress:
+        raise NotImplementedError
+
+
+class LookedAtKind(KindBase):
+    """A kind whose Step is carried out by cdeck itself at the look: it begins, and begins again
+    after a Retry, as `CarryOutAtLook`. Such a Step fails for no reason an Accept answers.
+    """
+
+    carried_out_at_look = True
+
+    def begin(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+    ) -> Progress:
+        return CarryOutAtLook()
+
+    def resume(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        steps: list[Step],
+        limits: dict[str, Any],
+    ) -> Progress:
+        return CarryOutAtLook()
+
+    def can_accept(self, step: Step, last: Attempt | None) -> bool:
+        return False

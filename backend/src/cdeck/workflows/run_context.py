@@ -26,6 +26,7 @@ from cdeck.board.models import Task
 from cdeck.git import Git
 from cdeck.github import GitHub
 from cdeck.session_host import SessionHost
+from cdeck.workflows import rendering
 from cdeck.workflows.activity import ActivityLines
 from cdeck.workflows.branch_merging import CombineMerge
 from cdeck.workflows.checks import Findings
@@ -131,6 +132,29 @@ class AgentSteps(RunContext, Protocol):
 
     @property
     def engine(self) -> Engine: ...
+
+    def values(self, db: Session, run: Run, steps: list[Step]) -> rendering.Values:
+        """What the Run's Steps may name, with the local context filled in from the Project."""
+        ...
+
+    def comment_on_issue(
+        self,
+        repo: str,
+        number: int,
+        run_id: int | None,
+        key: str,
+        comment: str,
+        marker: str,
+        look: "Look",
+    ) -> None:
+        """Post the Comment, unless the Issue has one with this marker already. Raises
+        `RunEnded` if the Run was ended, or the Step begun again, since the look began.
+        """
+        ...
+
+    def sync_project(self, project_id: int) -> None:
+        """Sync the Project with GitHub after a write to it, if cdeck has a Sync to run."""
+        ...
 
     def finish_merged_tasks(self) -> bool:
         """Finish each Task whose Run recorded a merge once that Run has ended."""

@@ -27,6 +27,7 @@ from cdeck.workflows.step_kinds import (
     KindBase,
     LaunchAttempt,
     Running,
+    Skipped,
 )
 
 # The fixtures of the Merge step tests: a Run held At a Gate just before its Merge step.
@@ -85,7 +86,7 @@ def test_a_registered_kind_is_found_by_its_type_and_an_unported_one_is_not() -> 
 
 
 def test_the_facts_of_the_registered_kinds_are_asked_of_them() -> None:
-    assert step_kinds.carried_out_types() == ("merge",)
+    assert step_kinds.carried_out_types() == ("issue", "task", "delegate", "merge")
     assert step_kinds.merging_types() == ("merge",)
     assert occupancy.changes_files({"type": "merge"}) is False
     assert occupancy.changes_files({"type": "merge", "fix_checks": {}}) is True
@@ -250,6 +251,20 @@ def test_settle_running_writes_nothing(
         ctx.settle(db, run, step, Running())
 
         assert (run.state, step.state, step.output) == before
+
+
+def test_settle_skipped_skips_the_step_with_its_reason_and_lets_the_run_go_on(
+    merge_scene: Scene, ctx: StepContext, client: TestClient
+) -> None:
+    with Session(client.app.state.engine) as db:
+        run, step = a_step(db, merge_scene)
+        step.state, run.state = "running", "running"
+
+        ctx.settle(db, run, step, Skipped("Nothing to do."))
+
+        assert (step.state, step.skip_reason) == ("skipped", "Nothing to do.")
+        assert step.finished_at is not None
+        assert run.state == "running"
 
 
 # --- The Merge kind's hooks --------------------------------------------------------------------
