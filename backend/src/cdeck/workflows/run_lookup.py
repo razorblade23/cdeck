@@ -8,7 +8,15 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.workflows import branch_merging, files, local_steps, occupancy, rendering, task_text
+from cdeck.workflows import (
+    branch_merging,
+    files,
+    local_steps,
+    merge_steps,
+    occupancy,
+    rendering,
+    task_text,
+)
 from cdeck.workflows.models import Attempt, Run, Step
 
 # The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
@@ -31,6 +39,13 @@ def agent_of_step(run: Run, definition: dict[str, Any]) -> str:
     return files.agent_of(run.workflow, definition)
 
 
+def step_definition(run: Run, step: Step) -> dict[str, Any]:
+    """The Step's definition as recorded on its row, or, for a Step with none recorded, the one in
+    the Run's copy of the Workflow.
+    """
+    return step.definition if step.definition is not None else definition_of(run, step.key)
+
+
 def last_attempt(db: Session, step_id: int) -> Attempt | None:
     """The newest Attempt of a Step, or None where it has had none."""
     query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number).desc())
@@ -51,9 +66,7 @@ def attempt_definition(run: Run, step: Step) -> dict[str, Any]:
         return branch_merging.agent_definition(run, step)
     definition = definition_of(run, step.key)
     if step.type == "merge":  # the Attempts of a round of fixing failed checks (ADR-0048)
-        from cdeck.workflows import merge_fixes  # here: it imports this module
-
-        return merge_fixes.agent_definition(definition)
+        return merge_steps.agent_definition(definition)
     return definition
 
 

@@ -26,7 +26,7 @@ from cdeck.workflows import occupancy
 from cdeck.workflows.branch_merging import resolving
 from cdeck.workflows.branch_merging.record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step
-from cdeck.workflows.run_context import AgentSteps, RunContext, _Look
+from cdeck.workflows.run_context import AgentSteps, Look, RunContext
 
 
 class BadCombine(Exception):
@@ -52,7 +52,7 @@ def joined(message: str | None, note: str) -> str | None:
 # --- saving progress ----------------------------------------------------------------------------
 
 
-def save(ctx: RunContext, db: Session, run: Run, step: Step, look: _Look, **changes: Any) -> bool:
+def save(ctx: RunContext, db: Session, run: Run, step: Step, look: Look, **changes: Any) -> bool:
     """Save where the step has got to, at once, so that it is known whatever happens next, and
     lock other changes out again. Whether the step still runs: False if a Cancel ended it or a
     Retry began it again since `look`, which is then dropped, with nothing written.

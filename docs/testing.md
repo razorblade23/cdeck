@@ -35,7 +35,7 @@ The code for all this is `backend/tests/heavy_tests.py`.
 ## Testing a step directly
 
 The code of a step reaches `Runs` through the `RunContext` Protocol ([ADR-0054](adr/0054-step-code-reaches-runs-through-a-runcontext-protocol.md)).
-`backend/tests/step_context.py` has `StepContext`, the real `Runs` over the `client` fixture's database, git and GitHub that records how a step settled (`succeed`, `fail`, `wait_at_gate`) and never begins the next step.
+`backend/tests/step_context.py` has `StepContext`, the real `Runs` over the `client` fixture's database, git and GitHub that records how a step settled (`succeed`, `fail`, `wait_at_gate`, and `settle` with the `Progress` it was given, in `settled`) and never begins the next step (see [Step kinds](step-kinds.md)).
 A test makes a Run over HTTP as usual, then calls the step with the context: no observer thread is needed.
 The race rules (a Cancel or a Retry during the outside part of a transaction) are tested once, in `backend/tests/test_run_context.py`.
 

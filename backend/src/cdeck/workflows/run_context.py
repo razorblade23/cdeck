@@ -8,7 +8,7 @@ A step that asks git or GitHub with no write lock held does it as a transaction 
     ...                    # the outside part: slow, and `ctx.still_unfinished(look)` may be asked
     if not ctx.relock(db, run, step, look):
         return False       # ended, or begun again by a Retry: nothing is written
-    ctx.succeed(db, run, step)    # or ctx.fail(...)
+    ctx.settle(db, run, step, Done())    # or Failed(...)
     ctx.commit(db)
 
 A transaction with no outside part starts with `ctx.lock(db)` instead of `relock`.
@@ -19,18 +19,21 @@ from dataclasses import field as dataclass_field
 from datetime import datetime
 from typing import Any, Protocol
 
+from sqlalchemy import Engine
 from sqlmodel import Session
 
 from cdeck.board.models import Task
 from cdeck.git import Git
 from cdeck.github import GitHub
 from cdeck.session_host import SessionHost
+from cdeck.workflows import rendering
 from cdeck.workflows.activity import ActivityLines
 from cdeck.workflows.branch_merging import CombineMerge
 from cdeck.workflows.checks import Findings
 from cdeck.workflows.files import WorkflowFile
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.notifications import RunEvent, RunNotification
+from cdeck.workflows.step_kinds.progress import Progress
 from cdeck.workflows.validation_context import ValidationContext
 
 
@@ -43,11 +46,27 @@ class RunContext(Protocol):
     @property
     def github(self) -> GitHub | None: ...
 
-    def fail(self, run: Run, step: Step, reason: str, message: str | None) -> None:
-        """Fail the Step and the Run, and call for a Notification."""
+    def now(self) -> datetime:
+        """The time, as the Runs read it."""
         ...
 
-    def begin_next(self, db: Session, run: Run, task: Task) -> None:
+    def settle(
+        self, db: Session, run: Run, step: Step, progress: Progress, *, continuing: bool = False
+    ) -> None:
+        """Apply what a Step kind answered with (ADR-0056): `Done` succeeds the Step (as
+        `succeed`) and goes on, `Failed` fails it and the Run (as `fail`), `AtGate`, `Asking` and
+        `AtJoin` put the Run where it waits, `CarryOutAtLook` and `Running` leave the Step running
+        (the first with the limits of the Attempts it may start), and `LaunchAttempt` begins an
+        Attempt. `continuing` says that the Run goes straight on from a Step that just succeeded,
+        so that the next Step it reaches may take the free place ahead of older Queued Runs.
+        """
+        ...
+
+    def fail(self, run: Run, step: Step, reason: str, message: str | None) -> None:
+        """Fail the Step and the Run, and call for a Notification: `settle` with `Failed`."""
+        ...
+
+    def begin_next(self, db: Session, run: Run, task: Task, *, continuing: bool = False) -> None:
         """Reach the Run's next Step, or complete the Run if there is none."""
         ...
 
@@ -55,7 +74,7 @@ class RunContext(Protocol):
         self, db: Session, run: Run, step: Step, output: dict[str, Any] | None = None
     ) -> None:
         """Settle the Step as succeeded (with `output`, if given): it waits for nothing, finished
-        now, the Run running, and the Run goes on with `begin_next`.
+        now, the Run running, and the Run goes on with `begin_next`: `settle` with `Done`.
         """
         ...
 
@@ -80,11 +99,11 @@ class RunContext(Protocol):
         """
         ...
 
-    def begin_look(self, step: Step) -> "_Look":
+    def begin_look(self, step: Step) -> "Look":
         """Begin a look at the Step, to be carried out with no write lock held."""
         ...
 
-    def relock(self, db: Session, run: Run, step: Step, look: "_Look") -> bool:
+    def relock(self, db: Session, run: Run, step: Step, look: "Look") -> bool:
         """Take the write lock after an outside part, forget what is due, and refresh the Run and
         Step. If the Run has ended, the Step isn't running or the look is stale, roll back and
         return False.
@@ -95,8 +114,8 @@ class RunContext(Protocol):
         """Take the write lock and forget what is due, for a transaction with no outside part."""
         ...
 
-    def still_unfinished(self, look: "_Look") -> None:
-        """Mid-flight check: raise `_RunEnded` if the Run has ended or the look is stale."""
+    def still_unfinished(self, look: "Look") -> None:
+        """Mid-flight check: raise `RunEnded` if the Run has ended or the look is stale."""
         ...
 
     def commit(self, db: Session) -> None:
@@ -109,11 +128,61 @@ class RunContext(Protocol):
 class AgentSteps(RunContext, Protocol):
     """What the code of a step that starts Agents may also ask of the Runs: Sessions, Worktrees,
     step adapters, validation and limits (ADR-0054). A module that needs none of it takes
-    `RunContext`. The named seam that T-764 splits further.
+    `RunContext`. (The kinds of ADR-0056 take it as their context.)
     """
 
     instance: str
     """Tells the Verify commands which cdeck started them."""
+
+    @property
+    def engine(self) -> Engine: ...
+
+    def values(self, db: Session, run: Run, steps: list[Step]) -> rendering.Values:
+        """What the Run's Steps may name, with the local context filled in from the Project."""
+        ...
+
+    def comment_on_issue(
+        self,
+        repo: str,
+        number: int,
+        run_id: int | None,
+        key: str,
+        comment: str,
+        marker: str,
+        look: "Look",
+    ) -> None:
+        """Post the Comment, unless the Issue has one with this marker already. Raises
+        `RunEnded` if the Run was ended, or the Step begun again, since the look began.
+        """
+        ...
+
+    def sync_project(self, project_id: int) -> None:
+        """Sync the Project with GitHub after a write to it, if cdeck has a Sync to run."""
+        ...
+
+    def finish_merged_tasks(self) -> bool:
+        """Finish each Task whose Run recorded a merge once that Run has ended."""
+        ...
+
+    def reset_for_retry(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        last: Attempt | None,
+        *,
+        verify_again: bool,
+        recorded: bool,
+    ) -> None:
+        """The generic part of a Retry: the Step and its Run are as if running again."""
+        ...
+
+    def flush_run(self, db: Session) -> None:
+        """Write the Run's change, raising the refusal for a Task that another request has begun
+        an unfinished Run for meanwhile, with the transaction rolled back.
+        """
+        ...
 
     @property
     def session_host(self) -> SessionHost | None: ...
@@ -163,37 +232,18 @@ class AgentSteps(RunContext, Protocol):
 
     def waiting_step(self, db: Session, run: Run) -> Step | None: ...
 
-    def carry_out_merge_step(self, db: Session, run: Run, step: Step) -> bool: ...
-
-    def launch(
-        self,
-        db: Session,
-        run: Run,
-        task: Task,
-        step: Step,
-        definition: dict[str, Any],
-        steps: list[Step],
-        number: int,
-        limits: dict[str, Any],
-        *,
-        continuing: bool = False,
-    ) -> None: ...
+    def launch(self, attempt: "AttemptToStart", *, continuing: bool = False) -> None:
+        """Begin the Attempt of an Agent step or Model step, or have it wait its turn."""
+        ...
 
     def start_attempt(
         self,
-        db: Session,
-        run: Run,
-        task: Task,
-        step: Step,
-        definition: dict[str, Any],
-        steps: list[Step],
-        number: int,
-        limits: dict[str, Any],
+        attempt: "AttemptToStart",
         *,
         merging: CombineMerge | dict[str, Any] | None = None,
         prompt: str | None = None,
     ) -> None:
-        """Start Attempt `number` of the step now, or fail the step."""
+        """Start the Attempt now, as nothing holds it up, or fail the step."""
         ...
 
     def wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
@@ -208,10 +258,6 @@ class AgentSteps(RunContext, Protocol):
 
     def read_workflow(self, db: Session, task: Task, workflow_id: str) -> WorkflowFile: ...
 
-    def after_output(
-        self, db: Session, run: Run, step: Step, *, continuing: bool = False
-    ) -> None: ...
-
     def note_head(self, db: Session, run: Run, step: Step) -> None: ...
 
     def branch_head(self, db: Session, run: Run) -> str | None: ...
@@ -224,7 +270,24 @@ class AgentSteps(RunContext, Protocol):
 
 
 @dataclass(frozen=True)
-class _Look:
+class AttemptToStart:
+    """Attempt `number` of `step` that is to be begun, with what beginning it needs: the Task, the
+    Run's Steps and the step as it is carried out (`definition`), under `limits` raised or set
+    over those the Workflow gives.
+    """
+
+    db: Session
+    run: Run
+    task: Task
+    step: Step
+    definition: dict[str, Any]
+    steps: list[Step]
+    number: int
+    limits: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Look:
     """The token of a look at a Step carried out outside the write lock (an Issue or Merge step):
     the Step's `started_at` when the look began, which a Retry sets anew. A look whose Step has
     since been begun again is stale, and is dropped like one whose Run was Cancelled, so that it
@@ -238,8 +301,16 @@ class _Look:
     def is_stale(self, step: Step | None) -> bool:
         return step is None or step.started_at != self.token
 
+    def has_ended(self, run: Run, step: Step) -> bool:
+        """Whether a look at the Step settles nothing now: the Run has ended, the Step isn't
+        running or the Step has been begun again since the look began. Both are read as they stand.
+        """
+        return (
+            run.state not in ("queued", "running") or step.state != "running" or self.is_stale(step)
+        )
 
-class _RunEnded(Exception):
+
+class RunEnded(Exception):
     """The Run was ended (by a Cancel) while its step was about to write."""
 
 
@@ -252,10 +323,3 @@ class _Due:
 
     notifications: list[RunNotification] = dataclass_field(default_factory=list)
     git_checks: list[int] = dataclass_field(default_factory=list)
-
-
-def has_ended(run: Run, step: Step, look: _Look) -> bool:
-    """Whether a look at the Step settles nothing now: the Run has ended, the Step isn't running
-    or the Step has been begun again since the look began. Both are read as they stand.
-    """
-    return run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step)

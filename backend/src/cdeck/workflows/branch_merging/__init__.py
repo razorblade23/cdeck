@@ -2,9 +2,11 @@
 step that merges its blockers (ADR-0049).
 
 Outside code imports from this package and nothing under it; `tests/test_branch_merging_imports.py`
-checks it. This front re-exports the records the steps keep (`Step.combining`, `Attempt.merging`)
-and the verbs that `runs.py`, `workflows.cancelling` and `retry_plan` call at each point of a Run's
-life: Cancel, failure, the stop sweep, the end of an Attempt, Accept and the Gate's Answer.
+checks it. This front re-exports the records the steps keep (`Step.combining`, `Attempt.merging`),
+the Step kinds `COMBINE_KIND` and `BLOCKERS_KIND` (ADR-0056), which `Runs` finds in the registry for
+each point of a Step's life, and the verbs that `runs.py`, `workflows.cancelling` and
+`retry_plan` call for what is not a Step kind's: Cancel, failure, the stop sweep and the Gate's
+Answer.
 
 It imports only `record`, which builds on the models alone, so that `run_context` and `run_lookup`,
 which the other parts build on, can import it. The verbs that need the other parts import them where
@@ -15,6 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sqlmodel import select
 
+from cdeck.workflows.branch_merging.kinds import BLOCKERS_KIND, COMBINE_KIND
 from cdeck.workflows.branch_merging.record import (
     BLOCKERS_TYPE,
     COMBINE_TYPE,
@@ -42,17 +45,6 @@ if TYPE_CHECKING:
     from cdeck.workflows.run_context import AgentSteps, RunContext
 
 
-def carry_out(ctx: "AgentSteps", db: "Session", run: "Run", step: "Step") -> bool:
-    """Carry a Combine step, or the step that merges a Child Run's blockers, on from wherever it has
-    got to, as its Policy says: wait for what holds it up, merge, start an Attempt where a Conflict
-    needs one, and carry the Run on or fail the step. Whether anything changed.
-    """
-    # Here: the parts build on `run_context`, which imports this package.
-    from cdeck.workflows.branch_merging import policy
-
-    return policy.carry_out(ctx, db, run, step)
-
-
 # --- what kind of step ---------------------------------------------------------------------------
 
 
@@ -71,23 +63,11 @@ def holds_branch(step: "Step") -> bool:
     return combining_of(step) is not None
 
 
-def waits(step: "Step") -> bool:
-    """Whether the step waits for a place under the cap to start an Attempt at a Conflict."""
-    return (at := combining_of(step)) is not None and at.waits
-
-
 def undoing(step: "Step") -> bool:
     """Whether cdeck is undoing the merge of an Attempt that asked. Questions whose merge was being
     undone as cdeck stopped passed the checks then.
     """
     return (at := combining_of(step)) is not None and at.unmerging
-
-
-def has_kept(attempt: "Attempt | None") -> bool:
-    """Whether the Attempt kept what it resolved, to make the merges again on an Accept."""
-    from cdeck.workflows.branch_merging import resolutions
-
-    return resolutions.has_kept(attempt)
 
 
 def agent_definition(run: "Run", step: "Step") -> dict[str, Any]:
@@ -176,15 +156,6 @@ def blockers_added(
     return blockers.take_over(ctx, db, run, task, step, error)
 
 
-def begin_again(db: "Session", run: "Run", steps: "list[Step]", limits: dict[str, Any]) -> None:
-    """A Retry of a Child Run that ended at a step that merges its blockers: they are merged anew,
-    in a step of its own, with `limits` for each Attempt. The step that ended stays as it ended.
-    """
-    from cdeck.workflows.branch_merging import blockers
-
-    blockers.begin_again(db, run, steps, limits)
-
-
 def is_retried(step: "Step", steps: "list[Step]") -> bool:
     """Whether the step is a blockers step of an earlier try, which stays as it ended: a step
     follows it. The step a Run has ended at is the last.
@@ -197,33 +168,18 @@ def is_retried(step: "Step", steps: "list[Step]") -> bool:
 # --- an Attempt ends -----------------------------------------------------------------------------
 
 
-def attempt_ended(
-    ctx: "AgentSteps",
-    db: "Session",
-    run: "Run",
-    step: "Step",
-    attempt: "Attempt",
-    output: dict[str, Any],
-    found: Any,
-) -> None:
-    """The Attempt of a merging step ended with `output` that passed its schema: take what the
-    Agent gave, which is no result of the step, or fail the step. A Combine step's Agent may ask
-    instead (the Run is left Asking). The next merge follows when the Run is next looked at.
-    `found` is what the checks after the step found, if they were made.
-    """
-    from cdeck.workflows.branch_merging import conflicts, resolving
-
-    if step.type == COMBINE_TYPE and output["outcome"] == resolving.ASKING:
-        conflicts.take_questions(ctx, db, run, step, attempt, output["questions"], found)
-    else:
-        conflicts.take_resolution(ctx, run, step, attempt, output, found)
-
-
 def note_moves(ctx: "RunContext", step: "Step", attempt: "Attempt", note: str) -> str:
     """`note`, with what the Attempt did to the Task's own branch put before it."""
     from cdeck.workflows.branch_merging import conflicts
 
     return conflicts.note_moves(ctx, step, attempt, note)
+
+
+def carry_on_fails(step: "Step") -> bool:
+    """Whether carrying on without answering what an Attempt of the step asked fails the step: a
+    Combine step has no output while its Conflict is unresolved (ADR-0038).
+    """
+    return step.type == COMBINE_TYPE
 
 
 def carried_on_unanswered(ctx: "RunContext", run: "Run", step: "Step", attempt: "Attempt") -> bool:
@@ -233,7 +189,7 @@ def carried_on_unanswered(ctx: "RunContext", run: "Run", step: "Step", attempt: 
     """
     from cdeck.workflows.branch_merging import resolving
 
-    if step.type != COMBINE_TYPE:
+    if not carry_on_fails(step):
         return False
     message = (
         "You carried on without answering what the Agent asked about "
@@ -241,27 +197,6 @@ def carried_on_unanswered(ctx: "RunContext", run: "Run", step: "Step", attempt: 
     )
     ctx.fail(run, step, "combine_conflict", message)
     return True
-
-
-# --- Accept --------------------------------------------------------------------------------------
-
-
-def check_accept(ctx: "RunContext", db: "Session", task: "Task", last: "Attempt | None") -> None:
-    """Refuse an Accept of the failed merging step whose last Attempt this is, if what the Attempt
-    resolved can't be put back onto the branch. Nothing is changed.
-    """
-    from cdeck.workflows.branch_merging import resolutions
-
-    resolutions.check_accept(ctx, db, task, last)
-
-
-def begin_accept(step: "Step", task: "Task", last: "Attempt | None") -> None:
-    """Begin an Accept: what the step's Agent resolved is put back onto the branch, carried out when
-    the Run is next looked at.
-    """
-    from cdeck.workflows.branch_merging import resolutions
-
-    resolutions.begin_accept(step, task, last)
 
 
 # --- the Gate ------------------------------------------------------------------------------------
@@ -366,22 +301,18 @@ __all__ = [
     "MERGING_STEP_TYPES",
     "CombineMerge",
     "Kept",
+    "BLOCKERS_KIND",
+    "COMBINE_KIND",
     "accept_note",
     "agent_definition",
     "answer_effects",
-    "attempt_ended",
-    "begin_accept",
-    "begin_again",
     "blockers_added",
     "cancelled",
     "before_cancel",
     "carried_on_unanswered",
-    "carry_out",
-    "check_accept",
     "failing",
     "fix_merging",
     "gate_answered",
-    "has_kept",
     "holds_branch",
     "is_gate_key",
     "is_merging",
@@ -396,5 +327,4 @@ __all__ = [
     "task_deleted_or_done",
     "tolerates_own_moves",
     "undoing",
-    "waits",
 ]

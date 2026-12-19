@@ -549,3 +549,43 @@ def _words(finding: merging.Finding) -> str:
     if finding.detail and finding.code in _DETAIL_LABEL:
         return f"{_DETAIL_LABEL[finding.code]}: {finding.detail}."
     return finding.message
+
+
+FIXED, CANNOT_FIX, ASKING = "fixed", "cannot_fix", "asking"
+
+# What the Agent gives back. Every field is required and no other allowed, which Codex insists on.
+OUTPUT = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["outcome", "summary", "reason", "questions"],
+    "properties": {
+        "outcome": {"type": "string", "enum": [FIXED, CANNOT_FIX, ASKING]},
+        "summary": {
+            "type": "string",
+            "description": "What was wrong and what you changed to fix it. Empty if you could not.",
+        },
+        "reason": {
+            "type": "string",
+            "description": "Why the failed checks can't be fixed. Empty otherwise.",
+        },
+        "questions": {
+            "type": "string",
+            "description": "Leave empty: nobody can answer questions here.",
+        },
+    },
+}
+
+
+def agent_definition(definition: dict[str, Any]) -> dict[str, Any]:
+    """The Merge step as its Attempts are carried out: an Agent step that changes files, with the
+    settings of its `fix_checks` (but for `rounds`) and cdeck's own output schema. cdeck writes
+    the prompt of each.
+    """
+    settings = {k: v for k, v in definition["fix_checks"].items() if k != "rounds"}
+    return {
+        **settings,
+        "id": definition["id"],
+        "type": "agent",
+        "changes_files": True,
+        "output": OUTPUT,
+    }

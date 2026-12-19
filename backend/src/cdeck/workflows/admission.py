@@ -17,7 +17,6 @@ from cdeck.board.task_lookup import get_task
 from cdeck.board.turns import TurnTaken, turn_to_open
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.workflows import (
-    branch_merging,
     local_steps,
     occupancy,
     plan_hold,
@@ -26,7 +25,7 @@ from cdeck.workflows import (
     verify_rounds,
 )
 from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step, WaitingFor, in_start_order
-from cdeck.workflows.run_context import AgentSteps
+from cdeck.workflows.run_context import AgentSteps, AttemptToStart
 from cdeck.workflows.run_lookup import (
     agent_of_step,
     attempt_definition,
@@ -34,6 +33,7 @@ from cdeck.workflows.run_lookup import (
     limit_of,
     next_definition,
 )
+from cdeck.workflows.step_kinds import kind_for
 
 logger = logging.getLogger(__name__)
 
@@ -71,10 +71,10 @@ def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """
 
     assert run.id is not None and step.id is not None
-    if branch_merging.is_merging(step):  # its Attempt is started as it is carried out
-        return branch_merging.carry_out(ctx, db, run, step)
-    if step.type == "merge":  # likewise: its round's Attempt is started as it is carried out
-        return ctx.carry_out_merge_step(db, run, step)
+    if (kind := kind_for(step.type)).carried_out_at_look:
+        return kind.look(
+            ctx, db, run, step
+        )  # its Attempt, if it has one, is started as it is carried out
     run_id, step_id, task_id = run.id, step.id, run.task_id
     definition = local_steps.carried_out_by(attempt_definition(run, step), step)
     failure: tuple[str, str] | None = None
@@ -114,14 +114,16 @@ def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         ctx.launch(
-            db,
-            run,
-            get_task(db, task_id),
-            step,
-            definition,
-            steps,
-            len(attempts) + 1,
-            step.waiting_limits or {},
+            AttemptToStart(
+                db,
+                run,
+                get_task(db, task_id),
+                step,
+                definition,
+                steps,
+                len(attempts) + 1,
+                step.waiting_limits or {},
+            )
         )
     if run.state == "queued":  # still held up
         if db.is_modified(step) or db.is_modified(run):  # for something else now
@@ -215,8 +217,6 @@ def _coming_definition(ctx: AgentSteps, db: Session, run: Run) -> dict[str, Any]
     it is one, so that a younger Run begun before the observer's next look does not take the
     place it could use.
     """
-    # here, and not at the top: `runs` imports this module
-
     step = ctx.waiting_step(db, run)
     if step is not None:
         return local_steps.carried_out_by(attempt_definition(run, step), step)

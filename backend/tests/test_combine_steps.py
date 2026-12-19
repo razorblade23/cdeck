@@ -33,7 +33,7 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck.board.turns import turn_to_open
-from cdeck.workflows.branch_merging import carry_out
+from cdeck.workflows.branch_merging import COMBINE_KIND
 from cdeck.workflows.models import Run, Step
 
 LINK = "  - {id: wait, type: join, delegate: hand}\n"
@@ -747,7 +747,7 @@ def test_a_combine_step_run_directly_merges_the_children_and_succeeds(
             time.sleep(0.05)
             db.rollback()
 
-        changed = carry_out(ctx, db, row, step)
+        changed = COMBINE_KIND.look(ctx, db, row, step)
 
     assert changed is True
     parent_branch = branch_of_task(client, run["task_id"])

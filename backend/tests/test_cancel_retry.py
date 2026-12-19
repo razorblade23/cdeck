@@ -36,9 +36,12 @@ from test_sync_timer import wait_until
 from test_tasks import make_task
 from workflow_helpers import write_workflow
 
+from cdeck.workflows import merge_kind
 from cdeck.workflows.merge_steps import Stopped
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.runs import _comment_marker, _Look, _RunEnded
+from cdeck.workflows.runs import Look, RunEnded
+from cdeck.workflows.step_kinds.issue import comment_marker
+from cdeck.workflows.step_kinds.task import TASK
 
 
 def cancelled(client: TestClient, run: dict) -> dict:
@@ -409,11 +412,11 @@ def test_an_older_failed_run_is_not_retried_but_the_latest_one_is(
     assert get_run(client, newer["id"])["superseded"] is False
 
 
-def _look_of(client: TestClient, run_id: int, key: str) -> _Look:
+def _look_of(client: TestClient, run_id: int, key: str) -> Look:
     """The token a look at the Step takes when it begins."""
     with Session(client.app.state.engine) as db:
         [step] = db.exec(select(Step).where(Step.run_id == run_id, Step.key == key))
-    return _Look(step.id, step.started_at)
+    return Look(step.id, step.started_at)
 
 
 def test_an_issue_look_begun_before_the_cancel_posts_nothing_once_the_run_is_retried(
@@ -428,10 +431,10 @@ def test_an_issue_look_begun_before_the_cancel_posts_nothing_once_the_run_is_ret
     )  # ... and the Retry came before its write
     runs = client.app.state.runs
     with Session(client.app.state.engine) as db:
-        marker = _comment_marker(db.get(Run, run["id"]), key)
+        marker = comment_marker(db.get(Run, run["id"]), key)
 
-    with pytest.raises(_RunEnded):
-        runs._comment_on_issue(REPO, 1, run["id"], key, "late", marker, stale)
+    with pytest.raises(RunEnded):
+        runs.comment_on_issue(REPO, 1, run["id"], key, "late", marker, stale)
 
     assert github.writes == []
     assert finished(client, run["id"])["state"] == "completed"
@@ -445,12 +448,14 @@ def test_a_merge_look_begun_before_the_cancel_stops_once_the_step_is_retried(
     key = run["steps"][0]["key"]
     runs = client.app.state.runs
     stale = _look_of(client, run["id"], key)
-    assert not isinstance(runs._merge_stands(run["id"], stale), Stopped)  # nothing changed yet
+    assert not isinstance(merge_kind.stands(runs, run["id"], stale), Stopped)  # nothing changed yet
     run = cancelled(client, run)
     retried(client, run, approved=approved_text("issue 1"))
 
-    assert isinstance(runs._merge_stands(run["id"], stale), Stopped)
-    assert not isinstance(runs._merge_stands(run["id"], _look_of(client, run["id"], key)), Stopped)
+    assert isinstance(merge_kind.stands(runs, run["id"], stale), Stopped)
+    assert not isinstance(
+        merge_kind.stands(runs, run["id"], _look_of(client, run["id"], key)), Stopped
+    )
 
 
 def test_a_task_step_look_begun_before_the_cancel_writes_nothing_once_the_run_is_retried(
@@ -474,7 +479,7 @@ def test_a_task_step_look_begun_before_the_cancel_writes_nothing_once_the_run_is
         client.patch(f"/api/tasks/{task['id']}", json={"title": "New title"})
         retried(client, run)  # the Retry begins the Step again
 
-        assert runs._carry_out_task_step(old, old_run, old_step) is False  # stale: it drops out
+        assert TASK.look(runs, old, old_run, old_step) is False  # stale: it drops out
 
     assert client.get(f"/api/tasks/{task['id']}/notes").json() == []
     assert finished(client, run["id"])["state"] == "completed"

@@ -34,6 +34,8 @@ AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit"
 # The kinds of Step that put a model to work as an Attempt: an Agent step and a Model step.
 # A Combine step has Attempts too, but only for a merge that conflicts (ADR-0038), so it is in none
 # of the places that take every Step of this kind to have one, such as the summary of a Run.
+# Written out here, as this module cannot import the registry of Step kinds (ADR-0056, which
+# imports it); a test checks them against the facts of the kinds.
 ATTEMPT_STEP_TYPES = ("agent", "model")
 # The kinds of Step whose Attempts an Agent with tools works on, which can be Steered and has an
 # Activity line.

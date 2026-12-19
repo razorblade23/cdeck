@@ -1,0 +1,31 @@
+# Step kinds
+
+How a Run reaches the code of a Step, for the one who adds or changes a Step kind.
+The design is [ADR-0056](adr/0056-step-kinds-answer-with-a-progress-that-the-core-settles.md); this is the short form.
+
+## The seam
+
+`Runs` does not branch on `Step.type`.
+It looks the Step's kind up in the closed registry (`backend/src/cdeck/workflows/step_kinds/registry.py`, `kind_for`, which raises `KeyError` for a type that is none) and asks it.
+A kind implements the `StepKind` Protocol (`step_kinds/kind.py`; `KindBase` has the defaults, `LookedAtKind` the ones for a Step cdeck carries out itself at the look):
+
+- `begin`, `resume`, `accept` and `attempt_ended` answer with a `Progress` (`step_kinds/progress.py`): `Done`, `Failed`, `AtGate`, `Asking`, `AtJoin`, `CarryOutAtLook`, `LaunchAttempt`, `Running` or `Skipped`.
+  The core applies it with `settle`; a kind never sets the state of its Step or its Run itself.
+- `look` carries the Step out when the Run is looked at, with no transaction open, and ends with `settle` itself.
+- `retry` is the generic reset of the Step and its Run followed by `resume`; a kind overrides it only when its Retry differs (the Merge kind settles `Done` at once when the Task's merge is recorded).
+- Facts the rest of the code asks (`changes_files`, `runs_attempts`, `merges_task`, `works_with_agent`, `has_tools`, `warns_near_limit`, `waits_at_gate`, `carried_out_at_look`) are attributes of the kind; the registry derives the lists (`attempt_types()` and the like) from them.
+
+A kind reaches `Runs` only through `RunContext` and `AgentSteps` (`run_context.py`, [ADR-0054](adr/0054-step-code-reaches-runs-through-a-runcontext-protocol.md)), and imports nothing from `runs`.
+`backend/tests/test_step_kind_boundary.py` fails if `runs.py`, `occupancy.py` or the Runs router compares a Step's type to a kind's name.
+
+## Adding a Step kind
+
+1. One module with the kind, a `KindBase` (or `LookedAtKind`) subclass and an instance of it.
+2. One line in `kinds()` in `step_kinds/registry.py`.
+3. The `const` of its `type:` and its definition in `workflows/schema.json`.
+   A test checks the registry against every kind in the schema.
+4. The checks of a Workflow file in `workflows/files.py`, where the kind has rules across Steps; these are not behind the seam.
+5. The tuples written out in `workflows/models.py` (`ATTEMPT_STEP_TYPES`, `AGENT_STEP_TYPES`), if the kind runs Attempts or works with an Agent with tools.
+   `models.py` cannot import the registry; a test checks the tuples against the kinds' facts.
+6. Tests: the kind through `StepContext` ([Testing](testing.md#testing-a-step-directly)), and a Run through it over HTTP.
+7. [Workflow spec](workflows/spec.md) for what the user writes.

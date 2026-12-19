@@ -63,6 +63,7 @@ from cdeck.workflows.runs import (
     waiting_gate,
 )
 from cdeck.workflows.step_facts import is_superseded
+from cdeck.workflows.step_kinds import holds_at_gate_types
 
 router = APIRouter(tags=["runs"])
 
@@ -666,7 +667,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             step_key=step.key,
             attempt_id=attempt.id,
             questions=attempt.questions,
-            carry_on_fails=step.type == "combine",
+            carry_on_fails=branch_merging.carry_on_fails(step),
         )
     waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
     project_id = db.get(Task, run.task_id).project_id
@@ -703,7 +704,8 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
 
 def _gate_count(run: Run) -> int:
     """The Gates of the Workflow as the Run began with it."""
-    return sum(1 for step in files.walk(run.workflow["steps"]) if step["type"] == "gate")
+    at_gates = holds_at_gate_types()
+    return sum(1 for step in files.walk(run.workflow["steps"]) if step["type"] in at_gates)
 
 
 def _link(run: Run) -> RunLinkRead:

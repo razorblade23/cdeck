@@ -20,7 +20,8 @@ from cdeck.workflows import delegating as delegating_module
 from cdeck.workflows import files
 from cdeck.workflows.branch_merging import branch
 from cdeck.workflows.models import Run, Step
-from cdeck.workflows.run_context import RunContext, _RunEnded
+from cdeck.workflows.run_context import RunContext, RunEnded
+from cdeck.workflows.step_kinds.issue import ISSUE
 
 
 @pytest.fixture
@@ -161,7 +162,7 @@ def test_still_unfinished_raises_once_the_run_has_ended(
         look = ctx.begin_look(step)
     cancelled(client, run)
 
-    with pytest.raises(_RunEnded):
+    with pytest.raises(RunEnded):
         ctx.still_unfinished(look)
 
 
@@ -175,7 +176,7 @@ def test_still_unfinished_raises_once_the_step_is_begun_again(
     cancelled(client, run)
     retried(client, run, approved=_approval())
 
-    with pytest.raises(_RunEnded):
+    with pytest.raises(RunEnded):
         ctx.still_unfinished(look)
 
 
@@ -205,7 +206,7 @@ def test_an_issue_step_run_directly_posts_its_comment_and_succeeds(
     with Session(client.app.state.engine) as db:
         row, step = rows(client, db, run)
 
-        changed = ctx._carry_out_issue_step(db, row, step)
+        changed = ISSUE.look(ctx, db, row, step)
 
     assert changed is True
     assert ctx.outcomes == [("succeed", "ask", None)]
@@ -232,7 +233,7 @@ def test_an_issue_step_whose_run_was_cancelled_meanwhile_writes_and_records_noth
     with Session(client.app.state.engine) as db:
         row, step = rows(client, db, run)
 
-        changed = ctx._carry_out_issue_step(db, row, step)
+        changed = ISSUE.look(ctx, db, row, step)
 
     assert changed is False
     assert ctx.outcomes == []

@@ -24,44 +24,27 @@ from cdeck.git import GitError
 from cdeck.github import FailedCheck, GitHub, GitHubError
 from cdeck.workflows import admission
 from cdeck.workflows.branch_merging import fix_merging
-from cdeck.workflows.merge_steps import failed_checks_message
+from cdeck.workflows.merge_steps import (
+    ASKING,
+    CANNOT_FIX,
+    FIXED,
+    agent_definition,
+    failed_checks_message,
+)
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.run_context import AgentSteps
+from cdeck.workflows.run_context import AgentSteps, AttemptToStart
 from cdeck.workflows.run_lookup import agent_of_step, definition_of, last_attempt
+from cdeck.workflows.step_kinds.progress import Failed, Progress, Running
 
 logger = logging.getLogger(__name__)
 
 # How many times at most an Agent is asked, where `fix_checks` says no `rounds`.
 DEFAULT_ROUNDS = 2
 
-FIXED, CANNOT_FIX, ASKING = "fixed", "cannot_fix", "asking"
-
 # What of a failing job's log the Agent is given: the last lines of its failing step, and at most
 # about this many bytes of all the logs of a round, filled in the order the checks are reported.
 EXCERPT_LINES = 200
 EXCERPT_BYTES = 20_000
-
-# What the Agent gives back. Every field is required and no other allowed, which Codex insists on.
-OUTPUT = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["outcome", "summary", "reason", "questions"],
-    "properties": {
-        "outcome": {"type": "string", "enum": [FIXED, CANNOT_FIX, ASKING]},
-        "summary": {
-            "type": "string",
-            "description": "What was wrong and what you changed to fix it. Empty if you could not.",
-        },
-        "reason": {
-            "type": "string",
-            "description": "Why the failed checks can't be fixed. Empty otherwise.",
-        },
-        "questions": {
-            "type": "string",
-            "description": "Leave empty: nobody can answer questions here.",
-        },
-    },
-}
 
 
 def rounds_of(definition: dict[str, Any]) -> int | None:
@@ -70,21 +53,6 @@ def rounds_of(definition: dict[str, Any]) -> int | None:
     if settings is None:
         return None
     return settings.get("rounds", DEFAULT_ROUNDS)
-
-
-def agent_definition(definition: dict[str, Any]) -> dict[str, Any]:
-    """The Merge step as its Attempts are carried out: an Agent step that changes files, with the
-    settings of its `fix_checks` (but for `rounds`) and cdeck's own output schema. cdeck writes
-    the prompt of each.
-    """
-    settings = {k: v for k, v in definition["fix_checks"].items() if k != "rounds"}
-    return {
-        **settings,
-        "id": definition["id"],
-        "type": "agent",
-        "changes_files": True,
-        "output": OUTPUT,
-    }
 
 
 def fixing_of(step: Step) -> dict[str, Any] | None:
@@ -260,14 +228,7 @@ def carry_on(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     checks = _checks_of(fixing)
     step.output = {**(step.output or {}), "fixing": {**fixing, "waits": False, "attempt": number}}
     ctx.start_attempt(
-        db,
-        run,
-        task,
-        step,
-        agent,
-        steps,
-        number,
-        step.waiting_limits or {},
+        AttemptToStart(db, run, task, step, agent, steps, number, step.waiting_limits or {}),
         merging=fix_merging(len(_fixes(step)) + 1, _without_job(fixing["checks"])),
         prompt=prompt(task.worktree_path, task.worktree_branch, checks, excerpts),
     )
@@ -287,11 +248,11 @@ def take_fix(
     attempt: Attempt,
     output: dict[str, Any],
     found: Any,
-) -> None:
+) -> Progress:
     """The round's Attempt ended with this `output`. If it left a new commit on the branch, the
     round counts: its `fixes` entry is made and the commit is left to be pushed at the next look.
     Otherwise the step Fails with the failed checks, with no further round. `found` is what the
-    checks after the step found, if they were made.
+    checks after the step found, if they were made. The step goes on running (`Running`), or fails.
     """
     fixing = fixing_of(step)
     assert fixing is not None
@@ -299,21 +260,18 @@ def take_fix(
     code = found.reason() if found is not None else None
     if found is not None and code is not None and code != "refs_changed":
         attempt.state, attempt.reason = "failed", code
-        ctx.fail(run, step, code, found.note() or None)
-        return
+        return Failed(code, found.note() or None)
     task = get_task(db, run.task_id)
     project = get_project(db, task.project_id)
     try:
         refs = ctx.git.refs(project.working_dir)
     except GitError as error:
         attempt.state, attempt.reason = "failed", "worktree_failed"
-        ctx.fail(run, step, "worktree_failed", str(error))
-        return
+        return Failed("worktree_failed", str(error))
     commit = refs.get(f"refs/heads/{task.worktree_branch}")
     if (broken := _broken_rule(ctx, task, fixing, commit)) is not None:
         attempt.state, attempt.reason = "failed", broken[0]
-        ctx.fail(run, step, *broken)
-        return
+        return Failed(*broken)
     questions = output["questions"].strip()
     if output["outcome"] != FIXED or questions or commit is None or commit == fixing["from"]:
         attempt.state, attempt.reason = "failed", "merge_check_failed"
@@ -325,8 +283,7 @@ def take_fix(
         said = output["summary"].strip()
         if said and (output["outcome"] != FIXED or questions) and said not in message:
             message += f"\n\nThe Agent said: {said}"
-        ctx.fail(run, step, "merge_check_failed", message)
-        return
+        return Failed("merge_check_failed", message)
     entry = {
         "checks": _without_job(fixing["checks"]),
         "commit": commit,
@@ -341,9 +298,9 @@ def take_fix(
         # Failed only because other branches or tags changed: the round is kept as it counts, so
         # that Accept takes the commit as it is (ADR-0035) and the step goes on to push it.
         attempt.state, attempt.reason = "failed", code
-        ctx.fail(run, step, code, found.note() or None)
-        return
+        return Failed(code, found.note() or None)
     attempt.state = "succeeded"
+    return Running()
 
 
 def _broken_rule(
