@@ -35,7 +35,7 @@ from cdeck.workflows import (
 )
 from cdeck.workflows.combine_record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step, WaitingFor
-from cdeck.workflows.run_context import AgentSteps
+from cdeck.workflows.run_context import AgentSteps, _Look
 from cdeck.workflows.run_lookup import definition_of, task_named
 
 
@@ -290,15 +290,16 @@ def _carry_out_resolving(
     definition = definition_of(run, step.key)
     task = get_task(db, run.task_id)
     agent = resolving.agent_definition(definition, asking=True)
+    look = ctx.begin_look(step)  # as the write lock is held: a Retry since makes it stale
     try:
         if (existing := combining_of(step)) is not None and existing.waits:
             # Asked before git is, which has nothing to do while the step waits.
             waiting = admission.waits_for(ctx, db, run, task, agent)
             if waiting is not None:
                 return combine_branch.queue(db, run, step, waiting)
-        if not _begin(ctx, db, run, step, task, definition, project):
+        if not _begin(ctx, db, run, step, look, task, definition, project):
             return True
-        if not _merge_children(ctx, db, run, step, task, agent, project):
+        if not _merge_children(ctx, db, run, step, look, task, agent, project):
             return True
         combine_gate.finish(ctx, db, run, step, task)
     except combine_branch.BadCombine as error:
@@ -313,6 +314,7 @@ def _begin(
     db: Session,
     run: Run,
     step: Step,
+    look: _Look,
     task: Task,
     definition: dict[str, Any],
     project: Project,
@@ -331,7 +333,7 @@ def _begin(
         at = replace(at, worktree=task.worktree_path)
         set_combining(step, at)
         if at.rebuild is not None:  # an Accept, which puts back what the Agent resolved
-            return combine_resolutions.rebuild(ctx, db, run, step)
+            return combine_resolutions.rebuild(ctx, db, run, step, look)
         if at.doing is not None:
             at = combine_branch.settle_doing(ctx.git, step, at)
         # Where cdeck stopped as it put the branch back, which may be done: what put it back,
@@ -378,9 +380,11 @@ def _begin(
     start = began_at or tip
     kept, seen = combine_resolutions.resolutions_held(ctx, db, run, step, task.worktree_path, tip)
     return combine_branch.save(
+        ctx,
         db,
         run,
         step,
+        look,
         branch=task.worktree_branch,
         worktree=task.worktree_path,
         start=start,
@@ -404,6 +408,7 @@ def _merge_children(
     db: Session,
     run: Run,
     step: Step,
+    look: _Look,
     task: Task,
     agent: dict[str, Any],
     project: Project,
@@ -421,7 +426,7 @@ def _merge_children(
         conflict: OpenConflict | None = None
         # Known before git is asked, so that cdeck, if it stops meanwhile, can tell its own merge
         # from a commit of the user's. This also sees to a Cancel that came in between.
-        if not combine_branch.save(db, run, step, doing=merge["commit"]):
+        if not combine_branch.save(ctx, db, run, step, look, doing=merge["commit"]):
             return False
         try:
             try:
@@ -458,7 +463,7 @@ def _merge_children(
         if tip != left_at:
             combine_branch.note_move(step, branch, left_at, tip)
             set_combining(step, replace(_held(step), asked=False))
-        if not combine_branch.save(db, run, step, left_at=tip, doing=None):
+        if not combine_branch.save(ctx, db, run, step, look, left_at=tip, doing=None):
             return False
     return True
 

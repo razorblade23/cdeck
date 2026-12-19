@@ -37,11 +37,6 @@ def last_attempt(db: Session, step_id: int) -> Attempt | None:
     return db.exec(query).first()
 
 
-# The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
-# can't have a colon in its id, so no file's Step has this key.
-TRACK_GATE_KEY = "cdeck:track"
-
-
 def definition_of(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)

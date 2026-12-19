@@ -710,9 +710,9 @@ class Runs:
     def plan_hold_percent(self) -> int | None:
         return self._plan_hold_percent
 
-    @property
-    def making_worktrees(self) -> set[int]:
-        return self._making_worktrees
+    def is_making_worktree(self, project_id: int) -> bool:
+        """Whether a Worktree is being made for a Task of the Project now."""
+        return project_id in self._making_worktrees
 
     def changed(self) -> None:
         self._changed()

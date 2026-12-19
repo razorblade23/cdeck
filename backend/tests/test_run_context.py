@@ -16,8 +16,8 @@ from test_delegate_steps import delegating
 from test_gate_steps import answer
 from test_issue_steps import issue_run
 
+from cdeck.workflows import combine_branch, files
 from cdeck.workflows import delegating as delegating_module
-from cdeck.workflows import files
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import RunContext, _RunEnded
 
@@ -83,6 +83,57 @@ def test_relock_is_false_when_the_step_is_retried_in_the_outside_part(
         assert ctx.relock(db, row, step, look) is False
         assert not db.in_transaction()
         assert db.get_one(Run, run["id"]).state in ("queued", "running")  # the Run goes on
+
+
+def a_combine_record() -> dict:
+    return {
+        "branch": "task-1",
+        "worktree": "/nowhere",
+        "start": "a1",
+        "left_at": "a1",
+        "merges": [],
+        "combined": [],
+        "left_out": [],
+        "waits": False,
+        "open": False,
+        "resolved": [],
+        "seen": [],
+    }
+
+
+def test_a_combine_save_goes_on_for_a_look_nothing_has_disturbed(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, ctx: StepContext
+) -> None:
+    run = an_issue_step(client, github, tmp_path, workflows)
+    with Session(client.app.state.engine) as db:
+        row, step = rows(client, db, run)
+        look = ctx.begin_look(step)
+
+        assert combine_branch.save(ctx, db, row, step, look, **a_combine_record()) is True
+
+    with Session(client.app.state.engine) as db:
+        assert rows(client, db, run)[1].combining is not None
+
+
+def test_a_combine_save_is_dropped_when_the_step_is_retried_after_it_commits(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, ctx: StepContext
+) -> None:
+    run = an_issue_step(client, github, tmp_path, workflows)
+    commit = ctx.commit
+
+    def commit_then_retry(db: Session) -> None:
+        """The Cancel and Retry come in the moment the write lock is let go."""
+        commit(db)
+        cancelled(client, run)
+        retried(client, run, approved=_approval())
+
+    ctx.commit = commit_then_retry  # type: ignore[method-assign]
+    with Session(client.app.state.engine) as db:
+        row, step = rows(client, db, run)
+        look = ctx.begin_look(step)
+
+        assert combine_branch.save(ctx, db, row, step, look, **a_combine_record()) is False
+        assert not db.in_transaction()
 
 
 def _approval() -> str:

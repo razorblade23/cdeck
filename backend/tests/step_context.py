@@ -43,6 +43,7 @@ class StepContext(Runs):
 
     def wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
         self.outcomes.append(("wait_at_gate", step.key))
+        super().wait_at_gate(db, run, step)
 
     def begin_next(self, db: Session, run: Run, task: Task) -> None:
         """The next step is never begun: a test looks at where this one ended."""

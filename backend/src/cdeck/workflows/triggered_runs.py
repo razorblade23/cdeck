@@ -1,8 +1,11 @@
 """Triggered Runs (ADR-0018): beginning a Run for each Label you added that has not been carried
 out.
 
-Free functions that take the `AgentSteps` context (ADR-0054).
+Free functions that take `Runs` itself: a driver that begins Runs from Trigger firings, not the code
+of a step, so it is not typed against the context Protocols (ADR-0054).
 """
+
+from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
@@ -13,10 +16,12 @@ from cdeck.board.models import Task
 from cdeck.board.projects import get_project, require_repo
 from cdeck.workflows import admission, files, label_triggers, occupancy, triggered_text
 from cdeck.workflows.models import Run, TriggerFiring, TriggerNote
-from cdeck.workflows.run_context import AgentSteps
+
+if TYPE_CHECKING:
+    from cdeck.workflows.runs import Runs
 
 
-def begin_triggered(runs: AgentSteps, project_id: int) -> None:
+def begin_triggered(runs: "Runs", project_id: int) -> None:
     """Begin a Run for each Label you added that has not been carried out, in the order the
     Labels were added, so they Queue in that order behind the cap on Agent steps. A gain that
     can't begin one is dropped, not queued, with a note on the Task's Card.
@@ -36,7 +41,7 @@ def begin_triggered(runs: AgentSteps, project_id: int) -> None:
 
 
 def _triggered_problem(
-    runs: AgentSteps, db: Session, firing: TriggerFiring
+    runs: "Runs", db: Session, firing: TriggerFiring
 ) -> tuple[Task | None, files.WorkflowFile | None, tuple[str, str] | None]:
     """The Task and Workflow a gain would begin a Run of, or why it can't: a code and the
     words for it. The Task is None where it is gone.
@@ -62,7 +67,7 @@ def _triggered_problem(
 
 
 def _drop_gain(
-    runs: AgentSteps, db: Session, firing: TriggerFiring, task: Task | None, problem
+    runs: "Runs", db: Session, firing: TriggerFiring, task: Task | None, problem
 ) -> None:
     """Forget a gain that can't begin a Run, leaving a note on the Task's Card if it has one."""
     code, message = problem
@@ -82,7 +87,7 @@ def _drop_gain(
     runs.changed()
 
 
-def _begin_one_triggered(runs: AgentSteps, firing_id: int) -> None:
+def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
     with Session(runs.engine) as db:
         firing = db.get(TriggerFiring, firing_id)
         if firing is None:
@@ -164,7 +169,7 @@ def _begin_one_triggered(runs: AgentSteps, firing_id: int) -> None:
     runs.changed()
 
 
-def begin_all_triggered(runs: AgentSteps) -> None:
+def begin_all_triggered(runs: "Runs") -> None:
     """Begin the Runs of every firing still waiting, as after a restart between a Label being
     added and its Run beginning.
     """

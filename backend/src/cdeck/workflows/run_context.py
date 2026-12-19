@@ -19,7 +19,6 @@ from dataclasses import field as dataclass_field
 from datetime import datetime
 from typing import Any, Protocol
 
-from sqlalchemy import Engine
 from sqlmodel import Session
 
 from cdeck.board.models import Task
@@ -144,9 +143,6 @@ class AgentSteps(RunContext, Protocol):
         ...
 
     @property
-    def engine(self) -> Engine: ...
-
-    @property
     def activity(self) -> ActivityLines: ...
 
     @property
@@ -161,14 +157,9 @@ class AgentSteps(RunContext, Protocol):
     @property
     def plan_hold_percent(self) -> int | None: ...
 
-    @property
-    def making_worktrees(self) -> set[int]: ...
-
-    def changed(self) -> None: ...
-
-    def check_merges(self, db: Session, task_id: int) -> None: ...
-
-    def begin_triggered(self, project_id: int) -> None: ...
+    def is_making_worktree(self, project_id: int) -> bool:
+        """Whether a Worktree is being made for a Task of the Project now."""
+        ...
 
     def waiting_step(self, db: Session, run: Run) -> Step | None: ...
 

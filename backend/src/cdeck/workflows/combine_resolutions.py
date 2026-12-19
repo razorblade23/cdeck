@@ -38,7 +38,7 @@ from cdeck.workflows.combine_record import (
     set_merge,
 )
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.run_context import AgentSteps, RunContext
+from cdeck.workflows.run_context import AgentSteps, RunContext, _Look
 from cdeck.workflows.run_lookup import last_attempt
 
 logger = logging.getLogger(__name__)
@@ -276,7 +276,7 @@ def last_attempt_of(db: Session, step: Step) -> Attempt | None:
     return last_attempt(db, step.id)
 
 
-def rebuild(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
+def rebuild(ctx: AgentSteps, db: Session, run: Run, step: Step, look: _Look) -> bool:
     """Put what the Agent resolved, which the user Accepted, back onto the branch, and have the
     step be where it would have been had the check passed. Whether the step still runs. Raises
     `BadCombine`, for the reason the step had failed for, so that Accept is still offered.
@@ -300,7 +300,7 @@ def rebuild(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             begun: dict[str, Any] = {"resolved": [*at.resolved, resolution]}
         else:
             begun = {}
-        if not combine_branch.save(db, run, step, open=True, **begun):
+        if not combine_branch.save(ctx, db, run, step, look, open=True, **begun):
             return False
     at = combining_of(step)
     assert at is not None and at.rebuild is not None
@@ -320,7 +320,7 @@ def rebuild(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     set_merge(attempt, replace(merge, kept=None))
     step.accepted = True
     if questions is None:
-        return combine_branch.save(db, run, step, left_at=made, open=False, rebuild=None)
+        return combine_branch.save(ctx, db, run, step, look, left_at=made, open=False, rebuild=None)
     # What the Agent asked, as take_questions leaves the Run: Asking, the branch just before the
     # merge that asked.
     set_combining(step, replace(at, left_at=made, open=False, rebuild=None, doing=None, asked=True))

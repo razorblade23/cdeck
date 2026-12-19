@@ -37,20 +37,20 @@ from cdeck.workflows.run_lookup import (
 logger = logging.getLogger(__name__)
 
 
-def try_to_start(runs: AgentSteps, db: Session, run_id: int) -> None:
+def try_to_start(ctx: AgentSteps, db: Session, run_id: int) -> None:
     """Start the Run's waiting step if it can be, as when it waited only for a Worktree."""
     try:
         db.expire_all()
         run = db.get(Run, run_id)
-        step = runs.waiting_step(db, run) if run is not None else None
+        step = ctx.waiting_step(db, run) if run is not None else None
         if run is not None and step is not None:
-            start_waiting(runs, db, run, step)
+            start_waiting(ctx, db, run, step)
     except Exception:
         logger.exception("Starting the step of Run %s", run_id)
         db.rollback()
 
 
-def start_waiting(runs: AgentSteps, db: Session, run: Run, step: Step) -> bool:
+def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """Start the Attempt that the Agent step or Model step waits to start, as soon as nothing
     holds it up: its Task has no Session, there is room under the cap that no older Queued
     Run could use and a step that changes files has its Task's Worktree, which is made now if
@@ -62,13 +62,13 @@ def start_waiting(runs: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     if step.type == "combine":  # its Attempt is started as it is carried out
         from cdeck.workflows import combine_steps  # here: it imports this module
 
-        return combine_steps.carry_out_combine_step(runs, db, run, step)
+        return combine_steps.carry_out_combine_step(ctx, db, run, step)
     if step.type == "blockers":  # likewise, for the Conflicts of a Child Run's blockers
         from cdeck.workflows import blockers_steps  # here: it imports this module
 
-        return blockers_steps.carry_out(runs, db, run, step)
+        return blockers_steps.carry_out(ctx, db, run, step)
     if step.type == "merge":  # likewise: its round's Attempt is started as it is carried out
-        return runs.carry_out_merge_step(db, run, step)
+        return ctx.carry_out_merge_step(db, run, step)
     run_id, step_id, task_id = run.id, step.id, run.task_id
     definition = local_steps.carried_out_by(attempt_definition(run, step), step)
     failure: tuple[str, str] | None = None
@@ -78,10 +78,10 @@ def start_waiting(runs: AgentSteps, db: Session, run: Run, step: Step) -> bool:
         changes_files_of(definition)
         and project.parallel_sessions
         and needs_new_worktree(project, task)
-        and waits_for(runs, db, run, task, definition) is None
+        and waits_for(ctx, db, run, task, definition) is None
     ):
         try:
-            runs.make_worktree(db, task, run)
+            ctx.make_worktree(db, task, run)
         except TurnTaken:
             db.rollback()
             return False  # whatever holds the Project's turn is through by the next look
@@ -90,10 +90,10 @@ def start_waiting(runs: AgentSteps, db: Session, run: Run, step: Step) -> bool:
                 "base_unavailable" if error.reason == "base_unavailable" else "worktree_failed",
                 error.message,
             )
-    runs.lock(db)
+    ctx.lock(db)
     db.refresh(run)
     db.refresh(step)
-    attempts = runs.attempts_of(db, step_id)
+    attempts = ctx.attempts_of(db, step_id)
     if (
         run.state != "queued"
         or step.state != "running"
@@ -102,12 +102,12 @@ def start_waiting(runs: AgentSteps, db: Session, run: Run, step: Step) -> bool:
         db.rollback()
         return False
     if failure is not None:
-        runs.fail(run, step, *failure)
+        ctx.fail(run, step, *failure)
     else:
         steps = list(
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
-        runs.launch(
+        ctx.launch(
             db,
             run,
             get_task(db, task_id),
@@ -123,12 +123,12 @@ def start_waiting(runs: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             return True
         db.rollback()
         return False
-    runs.commit(db)
+    ctx.commit(db)
     return True
 
 
 def waits_for(
-    runs: AgentSteps,
+    ctx: AgentSteps,
     db: Session,
     run: Run,
     task: Task,
@@ -142,18 +142,18 @@ def waits_for(
     `continuing` straight on from its last step.
     """
 
-    waiting = held_up_by(runs, db, run, task, definition)
+    waiting = held_up_by(ctx, db, run, task, definition)
     if (
         waiting is None
         and not continuing
-        and _older_run_could_start(runs, db, run, task, definition)
+        and _older_run_could_start(ctx, db, run, task, definition)
     ):
         return ("read_only_cap" if limit_of(definition) == "read_only" else "cap"), None
     return waiting
 
 
 def _older_run_could_start(
-    runs: AgentSteps, db: Session, run: Run, task: Task, definition: dict[str, Any]
+    ctx: AgentSteps, db: Session, run: Run, task: Task, definition: dict[str, Any]
 ) -> bool:
     """Whether a Queued Run ahead of this one could use a free place that this one would
     otherwise take: it competes for it, under the same limit in their shared Project, under
@@ -161,20 +161,20 @@ def _older_run_could_start(
     """
     query = select(Run).where(Run.state == "queued", col(Run.id) < run.id)
     for older in db.exec(in_start_order(query)):
-        if _could_start(runs, db, older) and _compete(runs, db, older, task, definition):
+        if _could_start(ctx, db, older) and _compete(ctx, db, older, task, definition):
             return True
     return False
 
 
 def _compete(
-    runs: AgentSteps, db: Session, older: Run, task: Task, definition: dict[str, Any]
+    ctx: AgentSteps, db: Session, older: Run, task: Task, definition: dict[str, Any]
 ) -> bool:
     """Whether the older Queued Run, were it to start, would leave a step of `task` with
     `definition` no place.
     """
 
     older_task = get_task(db, older.task_id)
-    older_definition = _coming_definition(runs, db, older)
+    older_definition = _coming_definition(ctx, db, older)
     limit = limit_of(definition)
     older_limit = limit_of(older_definition) if older_definition else None
     if limit == "local" or older_limit == "local":
@@ -189,21 +189,21 @@ def _compete(
                 db, changing=limit == "changing", project_id=task.project_id
             )
             + 1
-            >= _limit_of_kind(runs, limit)
+            >= _limit_of_kind(ctx, limit)
         )
     ):
         return True
     return (
-        runs.agent_step_ceiling is not None
-        and occupancy.running_step_count(db) + 1 >= runs.agent_step_ceiling
+        ctx.agent_step_ceiling is not None
+        and occupancy.running_step_count(db) + 1 >= ctx.agent_step_ceiling
     )
 
 
-def _limit_of_kind(runs: AgentSteps, limit: str) -> int:
-    return runs.read_only_step_limit if limit == "read_only" else runs.agent_step_limit
+def _limit_of_kind(ctx: AgentSteps, limit: str) -> int:
+    return ctx.read_only_step_limit if limit == "read_only" else ctx.agent_step_limit
 
 
-def _coming_definition(runs: AgentSteps, db: Session, run: Run) -> dict[str, Any] | None:
+def _coming_definition(ctx: AgentSteps, db: Session, run: Run) -> dict[str, Any] | None:
     """The definition of the Agent step or Model step a Queued Run waits to start. For a Run
     freed from its Task's blockers that has not reached a Step yet, that is its first Step if
     it is one, so that a younger Run begun before the observer's next look does not take the
@@ -211,7 +211,7 @@ def _coming_definition(runs: AgentSteps, db: Session, run: Run) -> dict[str, Any
     """
     # here, and not at the top: `runs` imports this module
 
-    step = runs.waiting_step(db, run)
+    step = ctx.waiting_step(db, run)
     if step is not None:
         return local_steps.carried_out_by(attempt_definition(run, step), step)
     if run.state != "queued" or run.parent_run_id is not None:
@@ -222,14 +222,14 @@ def _coming_definition(runs: AgentSteps, db: Session, run: Run) -> dict[str, Any
     return first if first is not None and first["type"] in ATTEMPT_STEP_TYPES else None
 
 
-def _could_start(runs: AgentSteps, db: Session, run: Run) -> bool:
+def _could_start(ctx: AgentSteps, db: Session, run: Run) -> bool:
     """Whether nothing of its own keeps the Queued Run's step from starting."""
 
-    definition = _coming_definition(runs, db, run)
+    definition = _coming_definition(ctx, db, run)
     if definition is None:
         return False
     task = get_task(db, run.task_id)
-    if held_up_by(runs, db, run, task, definition) is not None:
+    if held_up_by(ctx, db, run, task, definition) is not None:
         return False
     if not changes_files_of(definition):
         return True
@@ -241,12 +241,12 @@ def _could_start(runs: AgentSteps, db: Session, run: Run) -> bool:
     return not (
         needs_new_worktree(project, task)
         and turn_to_open(task.project_id).locked()
-        and task.project_id not in runs.making_worktrees
+        and not ctx.is_making_worktree(task.project_id)
     )
 
 
 def held_up_by(
-    runs: AgentSteps, db: Session, run: Run, task: Task, definition: dict[str, Any]
+    ctx: AgentSteps, db: Session, run: Run, task: Task, definition: dict[str, Any]
 ) -> tuple[WaitingFor, str | None] | None:
     """What an Agent step or Model step of the Run waits for, `blocker` (the Child Run it
     builds on has not Completed), `stopping`, `cap` (the Project's Agent step limit, for steps
@@ -265,29 +265,29 @@ def held_up_by(
         return "stopping", None
     if local:
         # An Activity line being made holds a slot, so a Model step waits for at most one.
-        taken = occupancy.running_step_count(db, local=True) + runs.activity.in_flight()
+        taken = occupancy.running_step_count(db, local=True) + ctx.activity.in_flight()
         if taken >= backends.get_local_cap(db):
             return "cap", None
     else:
         taken = occupancy.running_step_count(
             db, changing=limit == "changing", project_id=task.project_id
         )
-        if taken >= _limit_of_kind(runs, limit):
+        if taken >= _limit_of_kind(ctx, limit):
             return ("read_only_cap" if limit == "read_only" else "cap"), None
         if (
-            runs.agent_step_ceiling is not None
-            and occupancy.running_step_count(db) >= runs.agent_step_ceiling
+            ctx.agent_step_ceiling is not None
+            and occupancy.running_step_count(db) >= ctx.agent_step_ceiling
         ):
             return "ceiling", None
-    if runs.session_holds(task):
+    if ctx.session_holds(task):
         return "session", None
     if (
-        runs.plan_hold_percent is not None
+        ctx.plan_hold_percent is not None
         and not local
         and not verify_rounds.is_again_waiting(db, run)  # which starts no Agent
     ):
         agent = agent_of_step(run, definition)
-        readings = plan_hold.current_readings(db, runs.session_host, agent)
-        if (reading := plan_hold.holding(readings, runs.plan_hold_percent)) is not None:
+        readings = plan_hold.current_readings(db, ctx.session_host, agent)
+        if (reading := plan_hold.holding(readings, ctx.plan_hold_percent)) is not None:
             return "plan_limit", reading.resets_at.isoformat()
     return None

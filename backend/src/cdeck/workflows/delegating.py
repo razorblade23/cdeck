@@ -12,7 +12,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board import track_workflow
-from cdeck.board.models import Task, utcnow
+from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.board.workflow_listing import unusable_reason
@@ -59,14 +59,13 @@ def carry_out_delegate_step(ctx: AgentSteps, db: Session, run: Run, step: Step) 
     else:
         assert plan is not None
         child_ids = _begin_child_runs(ctx, db, run, step, plan)
-        step.state, step.finished_at = "succeeded", utcnow()
-        step.output = {
+        output = {
             "runs": [
                 {"index": c.index, "task_id": c.task_id, "run_id": child_ids[n]}
                 for n, c in enumerate(plan.children)
             ]
         }
-        ctx.begin_next(db, run, get_task(db, run.task_id))
+        ctx.succeed(db, run, step, output)
     ctx.commit(db)
     for child_id in child_ids:  # one that waited only for its Worktree can start now
         admission.try_to_start(ctx, db, child_id)
@@ -96,15 +95,13 @@ def carry_out_join_step(ctx: RunContext, db: Session, run: Run) -> bool:
         return False
     # A Child Run whose Task was deleted is gone, and counts as Cancelled.
     cancelled = any(c is None or c.state == "cancelled" for c in children)
-    step.output = {
+    output = {
         "outcome": "some_cancelled" if cancelled else "completed",
         "summaries": [
             summary for c in children if c is not None and (summary := _summary_of(db, c))
         ],
     }
-    step.state, step.finished_at = "succeeded", utcnow()
-    run.state = "running"
-    ctx.begin_next(db, run, get_task(db, run.task_id))
+    ctx.succeed(db, run, step, output)
     ctx.commit(db)
     return True
 

@@ -72,7 +72,7 @@ def start(
         _unavailable(ctx, run, step, attempt, str(error))
 
 
-def look(ctx: RunContext, attempt: Attempt) -> dict[str, Any] | None:
+def look(ctx: AgentSteps, attempt: Attempt) -> dict[str, Any] | None:
     """What to apply of the Attempt's verifying, or None while there is nothing to do. Commands
     that another cdeck started and that had not finished are stopped, then started again.
     """

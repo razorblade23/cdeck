@@ -21,12 +21,11 @@ from typing import Any, Literal, NamedTuple
 from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task, as_utc, utcnow
-from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.workflows import occupancy, resolving
 from cdeck.workflows.combine_record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step, WaitingFor
-from cdeck.workflows.run_context import AgentSteps, RunContext
+from cdeck.workflows.run_context import AgentSteps, RunContext, _Look
 
 
 class BadCombine(Exception):
@@ -63,20 +62,15 @@ def queue(db: Session, run: Run, step: Step, waiting: tuple[WaitingFor, str | No
     return True
 
 
-def save(db: Session, run: Run, step: Step, **changes: Any) -> bool:
+def save(ctx: RunContext, db: Session, run: Run, step: Step, look: _Look, **changes: Any) -> bool:
     """Save where the step has got to, at once, so that it is known whatever happens next, and
-    lock other changes out again. Whether the step still runs: False if a Cancel ended it.
+    lock other changes out again. Whether the step still runs: False if a Cancel ended it or a
+    Retry began it again since `look`, which is then dropped, with nothing written.
     """
     current = combining_of(step)
     set_combining(step, Combining(**changes) if current is None else replace(current, **changes))
-    db.commit()
-    lock_out_other_changes(db)
-    db.refresh(run)
-    db.refresh(step)
-    if run.state in ("queued", "running") and step.state == "running":
-        return True
-    db.rollback()
-    return False
+    ctx.commit(db)
+    return ctx.relock(db, run, step, look)
 
 
 # --- the moves cdeck made, and tolerating them ---------------------------------------------------

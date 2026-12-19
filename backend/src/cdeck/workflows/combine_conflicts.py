@@ -249,7 +249,7 @@ def take_questions(
                 )
         elif not questions:
             failure = ("combine_conflict", "The Agent asked you, but gave no question.")
-        elif not combine_branch.save(db, run, step, unmerging=True):
+        elif not combine_branch.save(ctx, db, run, step, ctx.begin_look(step), unmerging=True):
             return  # a Cancel ended the step, which puts the branch back
     if failure is None:
         at = combine_branch.take_up_unmerging(ctx.git, step)
