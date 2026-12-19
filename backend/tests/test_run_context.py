@@ -43,7 +43,7 @@ def test_relock_is_true_for_a_look_nothing_has_disturbed(
     run = an_issue_step(client, github, tmp_path, workflows)
     with Session(client.app.state.engine) as db:
         row, step = rows(client, db, run)
-        look = ctx.look(step)
+        look = ctx.begin_look(step)
         db.commit()
 
         assert ctx.relock(db, row, step, look) is True
@@ -56,7 +56,7 @@ def test_relock_is_false_and_rolls_back_when_the_run_is_cancelled_in_the_outside
     run = an_issue_step(client, github, tmp_path, workflows)
     with Session(client.app.state.engine) as db:
         row, step = rows(client, db, run)
-        look = ctx.look(step)
+        look = ctx.begin_look(step)
         db.commit()
         cancelled(client, run)
 
@@ -70,7 +70,7 @@ def test_relock_is_false_when_the_step_is_retried_in_the_outside_part(
     run = an_issue_step(client, github, tmp_path, workflows)
     with Session(client.app.state.engine) as db:
         row, step = rows(client, db, run)
-        look = ctx.look(step)
+        look = ctx.begin_look(step)
         db.commit()
         cancelled(client, run)
         retried(client, run, approved=_approval())  # running again, its Step begun anew
@@ -90,7 +90,7 @@ def test_still_unfinished_passes_while_the_run_goes_on(
     run = an_issue_step(client, github, tmp_path, workflows)
     with Session(client.app.state.engine) as db:
         _, step = rows(client, db, run)
-        look = ctx.look(step)
+        look = ctx.begin_look(step)
 
     ctx.still_unfinished(look)
 
@@ -101,7 +101,7 @@ def test_still_unfinished_raises_once_the_run_has_ended(
     run = an_issue_step(client, github, tmp_path, workflows)
     with Session(client.app.state.engine) as db:
         _, step = rows(client, db, run)
-        look = ctx.look(step)
+        look = ctx.begin_look(step)
     cancelled(client, run)
 
     with pytest.raises(_RunEnded):
@@ -114,7 +114,7 @@ def test_still_unfinished_raises_once_the_step_is_begun_again(
     run = an_issue_step(client, github, tmp_path, workflows)
     with Session(client.app.state.engine) as db:
         _, step = rows(client, db, run)
-        look = ctx.look(step)
+        look = ctx.begin_look(step)
     cancelled(client, run)
     retried(client, run, approved=_approval())
 

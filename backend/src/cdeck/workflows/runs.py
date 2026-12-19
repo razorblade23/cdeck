@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, cast, overload
+from typing import Any, cast
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
@@ -623,6 +623,10 @@ class Runs:
         run.state = "running"
         self.begin_next(db, run, get_task(db, run.task_id))
 
+    def begin_look(self, step: Step) -> _Look:
+        """Begin a look at the Step, to be carried out with no write lock held."""
+        return _Look(step.id, step.started_at, step.run_id)
+
     def lock(self, db: Session) -> None:
         """Start a transaction with no outside part: the write lock, and what an earlier one that
         never committed made due is forgotten.
@@ -1188,20 +1192,10 @@ class Runs:
 
     # --- carrying a Run on ---------------------------------------------------------------
 
-    @overload
-    def look(self) -> None: ...
-
-    @overload
-    def look(self, step: Step) -> _Look: ...
-
-    def look(self, step: Step | None = None) -> _Look | None:
-        """`look(step)` begins a look at the Step, to be carried out with no write lock held.
-        Without a Step it is the observer's pass: look at every unfinished Run and carry on those
-        whose Step has ended. A Run is carried on however long cdeck was down. So is what a
-        cancelled step held, once it has stopped.
+    def look(self) -> None:
+        """Look at every unfinished Run and carry on those whose Step has ended. A Run is carried
+        on however long cdeck was down. So is what a cancelled step held, once it has stopped.
         """
-        if step is not None:
-            return _Look(step.id, step.started_at, step.run_id)
         records.reap_children()
         records.retry_removals()
         changed = False
@@ -1233,7 +1227,6 @@ class Runs:
             logger.exception("Looking for Activity lines to make")
         if changed:
             self._changed()
-        return None
 
     def _notify_near_limit(self, db: Session, run: Run, attempt: Attempt) -> None:
         """Notify once that the running Agent step has come near its time limit (ADR-0044)."""
@@ -2468,7 +2461,7 @@ class Runs:
         commented fails, writing nothing, with what a Task step is to say in its place.
         """
         definition = definition_of(run, step.key)
-        look = self.look(step)
+        look = self.begin_look(step)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         task = db.get(Task, run.task_id)
         project = db.get(Project, task.project_id) if task else None
@@ -2525,7 +2518,7 @@ class Runs:
         out again whole, and its Note is not added twice.
         """
         definition = definition_of(run, step.key)
-        look = self.look(step)
+        look = self.begin_look(step)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         failure: tuple[str, str | None] | None = None
         note = None
@@ -2587,7 +2580,7 @@ class Runs:
         """
         assert run.id is not None
         run_id = run.id
-        look = self.look(step)
+        look = self.begin_look(step)
         if merge_fixes.awaits_attempt(step):  # a round of fixing failed checks is under way
             return merge_fixes.carry_on(self, db, run, step)
         waiting = step.checks_wait_started_at is not None

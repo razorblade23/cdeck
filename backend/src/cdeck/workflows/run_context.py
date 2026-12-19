@@ -3,7 +3,7 @@
 
 A step that asks git or GitHub with no write lock held does it as a transaction in three parts:
 
-    look = ctx.look(step)
+    look = ctx.begin_look(step)
     db.commit()            # no transaction stays open while git or GitHub is asked
     ...                    # the outside part: slow, and `ctx.still_unfinished(look)` may be asked
     if not ctx.relock(db, run, step, look):
@@ -68,7 +68,7 @@ class RunContext(Protocol):
         """Call for a Notification, to be sent when the transaction in hand commits."""
         ...
 
-    def look(self, step: Step) -> "_Look":
+    def begin_look(self, step: Step) -> "_Look":
         """Begin a look at the Step, to be carried out with no write lock held."""
         ...
 

@@ -10,7 +10,7 @@ The Cancel and Retry races therefore had no one home and no one set of tests.
 So step code is typed against `RunContext`, a Protocol in `workflows/run_context.py` that imports nothing from `runs`, and `Runs` implements it.
 It is not a wrapper class and not merely public methods on `Runs`, so a step module takes the Protocol, not `Runs`, and needs no lazy import to dodge a cycle.
 
-It offers the hot set only: `git`, `github`; `fail`, `begin_next`, `succeed`, `wait_at_gate`, `notify`; and the transaction: `look(step)`, `relock(db, run, step, look)`, `still_unfinished(look)`, `lock(db)`, `commit(db)`.
+It offers the hot set only: `git`, `github`; `fail`, `begin_next`, `succeed`, `wait_at_gate`, `notify`; and the transaction: `begin_look(step)`, `relock(db, run, step, look)`, `still_unfinished(look)`, `lock(db)`, `commit(db)`.
 The rarer members (`_session_holds`, `_make_worktree`, `_launch`, ...) stay private on `Runs` until a later change names them.
 
 One race rule: `relock` always checks the stale look and always rolls back when the Run has ended, the Step is not running or the look is stale.
