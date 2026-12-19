@@ -11,7 +11,7 @@ So step code is typed against `RunContext`, a Protocol in `workflows/run_context
 It is not a wrapper class and not merely public methods on `Runs`, so a step module takes the Protocol, not `Runs`, and needs no lazy import to dodge a cycle.
 
 It offers the hot set only: `git`, `github`; `fail`, `begin_next`, `succeed`, `wait_at_gate`, `notify`; and the transaction: `begin_look(step)`, `relock(db, run, step, look)`, `still_unfinished(look)`, `lock(db)`, `commit(db)`.
-The rarer members (`_session_holds`, `_make_worktree`, `_launch`, ...) stay private on `Runs` until a later change names them.
+The rarer members stay private on `Runs` until a later change names them (`_launch`, ...). Those that start Agents and handle Sessions, Worktrees and adapters (`session_host`, `has_adapter`, `session_holds`, `make_worktree`, `attempts_of`, `running_attempt`, `start_attempt`, `wait_while_asking`) are a second Protocol, `AgentSteps(RunContext, Protocol)`, so that the hot set stays small; `Runs` implements both. A step module whose code needs any of them takes `ctx: AgentSteps`, the rest take `ctx: RunContext`. `AgentSteps` is the named seam that T-764 splits further.
 
 One race rule: `relock` always checks the stale look and always rolls back when the Run has ended, the Step is not running or the look is stale.
 `succeed` always clears waiting, stamps `finished_at`, sets the Run running and calls `begin_next`.

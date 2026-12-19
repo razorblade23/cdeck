@@ -24,7 +24,9 @@ from sqlmodel import Session
 from cdeck.board.models import Task
 from cdeck.git import Git
 from cdeck.github import GitHub
+from cdeck.session_host import SessionHost
 from cdeck.workflows.checks import Findings
+from cdeck.workflows.combine_record import CombineMerge
 from cdeck.workflows.files import WorkflowFile
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.notifications import RunEvent, RunNotification
@@ -104,14 +106,61 @@ class RunContext(Protocol):
 
 
 class AgentSteps(RunContext, Protocol):
-    """The long tail of `Runs` that step code needs for starting Agents, Attempts, Sessions and
-    Worktrees, and for validation and limits. A module that needs none of it takes `RunContext`.
+    """What the code of a step that starts Agents may also ask of the Runs: Sessions, Worktrees,
+    step adapters, validation and limits (ADR-0054). A module that needs none of it takes
+    `RunContext`. The named seam that T-764 splits further.
     """
 
     instance: str
     """Tells the Verify commands which cdeck started them."""
 
+    @property
+    def session_host(self) -> SessionHost | None: ...
+
+    def has_adapter(self, agent: str) -> bool:
+        """Whether there is a step adapter for the Agent."""
+        ...
+
     def adapter_module_path(self, agent: str) -> str: ...
+
+    def session_holds(self, task: Task) -> bool:
+        """Whether the Task has a Session, or may have: it can't be told that there is none."""
+        ...
+
+    def make_worktree(self, db: Session, task: Task, run: Run) -> None:
+        """Make the Task a Worktree, as a Session would be given. Raises `TurnTaken` if the
+        Project's turn is taken, and RuleViolation if one can't be made.
+        """
+        ...
+
+    def attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
+        """The Attempts of the Step."""
+        ...
+
+    def running_attempt(self, db: Session, run_id: int) -> Attempt | None:
+        """The Run's Attempt that is running, if there is one."""
+        ...
+
+    def start_attempt(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+        number: int,
+        limits: dict[str, Any],
+        *,
+        merging: CombineMerge | dict[str, Any] | None = None,
+        prompt: str | None = None,
+    ) -> None:
+        """Start Attempt `number` of the step now, or fail the step."""
+        ...
+
+    def wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
+        """Leave the Run Asking, where it waits for the user's Answer."""
+        ...
 
     def begin_approved(self, db: Session, run: Run, task: Task) -> int: ...
 
