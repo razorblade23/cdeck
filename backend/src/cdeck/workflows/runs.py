@@ -1010,6 +1010,9 @@ class Runs:
         # The file's apply where there is no Attempt yet, or none since the last one was answered:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
         base = last.limits if last is not None and last.answer is None else {}
+        # After `verify_failed` only the commands run again, on the branch as you left it; the
+        # output stays that of the Attempt that did the work (ADR-0053).
+        verify_again = step.failure_reason == "verify_failed" and last is not None
         task_text.hold_text(run, text)
         if step.type == "blockers":
             # The step stays as it ended, with its Attempts. The merges are made anew in a step
@@ -1019,7 +1022,12 @@ class Runs:
             blockers_steps.begin_again(db, run, steps, {**base, **limits})
             return
         step.state, step.finished_at = "running", None
-        step.failure_reason = step.failure_message = step.output = step.ref_changes = None
+        step.failure_reason = step.failure_message = step.ref_changes = None
+        if verify_again:
+            assert last is not None
+            verify_rounds.ask_again(last, retried=True)
+        else:
+            step.output = None
         step.fallback_note = None  # a Retry starts on the Step's own Backend
         step.checks_wait_started_at = step.checks_looked_at = None  # a fresh look at the checks
         step.checks_seen = False
@@ -1730,6 +1738,7 @@ class Runs:
         assert run.id is not None and step.id is not None
         agent = _agent_of_step(run, definition)
         changes_files = _changes_files(definition)
+        again = verify_rounds.again_due(db, step) if _verifies(definition) else None
         before_round = verify_rounds.due(db, step) if _verifies(definition) else None
         verify_round = None
         if before_round is not None:
@@ -1751,6 +1760,9 @@ class Runs:
         refused = self._read_paths.grants_problem(grants, definition.get("grants", []))
         if refused is not None:
             self._fail_step(run, step, "read_path_refused", refused)
+            return
+        if again is not None:
+            verify_rounds.run_again(self, db, run, task, step, again, definition, limits)
             return
         values = self._values(db, run, [s for s in steps if s is not step])
         rounds = self._answered_rounds(db, step.id)
@@ -2431,6 +2443,8 @@ class Runs:
             self._check_parent_unfinished(db, run)  # as for a Retry
         self._check_task(db, task)
         last = last_attempt(db, step.id)
+        # A Verify round's commit is taken as it is, and verifying runs again (ADR-0053).
+        of_round = step.type == "agent" and last is not None and last.verify_round is not None
         if step.type in combine_resolutions.MERGING_STEP_TYPES:
             combine_resolutions.check_accept(self, db, task, last)  # nothing is changed yet
         task_text.hold_text(run, text)
@@ -2442,6 +2456,11 @@ class Runs:
                 last.state, last.reason = "succeeded", None
             step.state, step.accepted, step.finished_at = "running", True, None
             step.started_at = utcnow()  # a look begun before is stale now
+        elif of_round:
+            assert last is not None
+            last.state, last.reason = "succeeded", None
+            verify_rounds.ask_again(last, retried=False)
+            step.state, step.accepted, step.finished_at = "running", True, None
         else:
             if last is not None:
                 last.state, last.reason = "succeeded", None
@@ -2455,7 +2474,15 @@ class Runs:
             db.rollback()
             raise _already_has_a_run() from error
         self._forget_what_is_due()
-        if step.type not in ("combine", "merge", "blockers"):  # carried out at the next look
+        if of_round:
+            assert last is not None
+            steps = list(
+                db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
+            )
+            definition = step_definition(run, step)
+            limits = dict(last.limits)
+            self._launch(db, run, task, step, definition, steps, last.number + 1, limits)
+        elif step.type not in ("combine", "merge", "blockers"):  # carried out at the next look
             ask = _definition(run, step.key).get("ask")
             if last is not None and (questions := questions_of(ask, step.output)) is not None:
                 step.finished_at = None

@@ -3,7 +3,8 @@
 Run as `codex sandbox ... -- COMMAND` it notes the call in `sandboxed.jsonl` and runs the command
 with no sandbox, or fails with the scenario's `sandbox_error`. A scenario's `commit` (files by
 name, written and committed in the step's directory) and `write` (written only) stand for the
-Agent's work, and `remove` (files removed and committed). A `sequence` of scenarios gives one to
+Agent's work, `remove` (files removed and committed)
+and `branches` (made where the step stands). A `sequence` of scenarios gives one to
 each call in turn.
 
 Run as `codex app-server` it answers the listing of skills with the `skills` of the scenario (by
@@ -83,6 +84,8 @@ for name, content in scenario.get("commit", {{}}).items():
 for name in scenario.get("remove", []):
     git("rm", "-f", name)
     git("commit", "-m", "remove " + name)
+for name in scenario.get("branches", []):
+    git("branch", name)
 for name, content in scenario.get("write", {{}}).items():
     os.makedirs(os.path.dirname(name) or ".", exist_ok=True)
     open(name, "w").write(content)

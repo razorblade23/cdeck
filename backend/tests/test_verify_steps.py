@@ -12,7 +12,7 @@ import pytest
 import stand_in_codex
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished, get_run, retry_run
+from run_helpers import dispatched, finished, get_run, retry_run, run_approval
 from sqlmodel import Session, select
 from test_asking import answer
 from test_codex_step_adapter import THREAD
@@ -165,6 +165,7 @@ def test_a_failing_command_fails_the_step_after_every_command_ran(
     assert run["state"] == "failed"
     step = run["steps"][0]
     assert step["failure_reason"] == "verify_failed"
+    assert step["can_accept"] is False
     assert f"`{NOT_BAD}`" in step["failure_message"]
     assert "echo after" not in step["failure_message"]
     checked = work_attempt(run)["verification"]
@@ -375,6 +376,7 @@ def test_a_sandbox_that_cannot_start_runs_nothing(
     assert step["failure_reason"] == "verify_unavailable"
     assert "bwrap: no namespaces" in step["failure_message"]
     assert not (tmp_path / "ran").exists()
+    assert step["can_accept"] is False
     assert client.post(f"/api/runs/{run['id']}/accept", json={}).status_code == 409
     acts(codex, commit={"again": "x"})
     assert retry_run(client, run["id"]).status_code == 200
@@ -564,16 +566,109 @@ def test_the_attempt_an_answer_starts_has_all_rounds_again(
     assert rounds_of(done) == [None, None, {"number": 1, "rounds": 1}]
 
 
-def test_a_retry_after_the_rounds_starts_the_work_again(
+def commit_removal_of_bad(codex: Path) -> None:
+    """Fix the branch by hand, as in a Session."""
+    worktree = stand_in_codex.calls(codex)[0]["cwd"]
+    identity = ["-c", "user.name=a", "-c", "user.email=a@b"]
+    for command in (["rm", "-q", "bad"], ["commit", "-m", "by hand"]):
+        subprocess.run(["git", *identity, *command], cwd=worktree, check=True)
+
+
+def accept(client: TestClient, run: dict) -> int:
+    body = {"approved": run_approval(client, run["id"])}
+    return client.post(f"/api/runs/{run['id']}/accept", json=body).status_code
+
+
+def test_a_retry_after_the_branch_was_fixed_verifies_with_no_agent(
     client: TestClient, tmp_path: Path, workflows: Path, codex: Path
 ) -> None:
-    plays(codex, WORK, part(gives()))
+    plays(codex, WORK, part(gives("cannot_fix")))
     run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
-    acts(codex, commit={"again": "x"}, remove=["bad"])
+    assert run["steps"][0]["failure_reason"] == "verify_failed", run
+    commit_removal_of_bad(codex)
 
     assert retry_run(client, run["id"]).status_code == 200
     done = finished(client, run["id"], timeout=60)
 
     assert done["state"] == "completed", done
-    assert rounds_of(done)[-1] is None
-    assert "Build it." in stand_in_codex.calls(codex)[-1]["stdin"]
+    assert done["steps"][0]["output"] == {"outcome": "done", "summary": "Built the thing."}
+    assert len(stand_in_codex.calls(codex)) == 2
+    assert len(attempts_of(done)) == 2
+    last = attempts_of(done)[-1]
+    assert (last["state"], last["reason"]) == ("succeeded", None)
+    assert last["verification"]["passed"] is True
+
+
+def test_a_retry_that_still_fails_has_every_round_again(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    fixes = [part(gives(), commit={name: "x"}) for name in ("one", "two", "three", "four")]
+    plays(codex, WORK, *fixes)
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
+    assert run["steps"][0]["failure_reason"] == "verify_failed", run
+
+    assert retry_run(client, run["id"]).status_code == 200
+    done = finished(client, run["id"], timeout=60)
+
+    assert done["steps"][0]["failure_reason"] == "verify_failed", done
+    assert [r and r["number"] for r in rounds_of(done)] == [None, 1, 2, 1, 2]
+
+
+def test_a_retry_after_another_failure_verifies_the_new_work_with_every_round(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(
+        codex,
+        WORK,
+        {"exit_code": 1},
+        part({"outcome": "done"}, commit={"again": "x"}),
+        part(gives(), commit={"one": "1"}),
+        part(gives(), commit={"two": "2"}),
+    )
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
+    assert run["steps"][0]["failure_reason"] == "error_result", run
+
+    assert retry_run(client, run["id"]).status_code == 200
+    done = finished(client, run["id"], timeout=60)
+
+    assert done["steps"][0]["failure_reason"] == "verify_failed", done
+    assert [r and r["number"] for r in rounds_of(done)] == [None, 1, None, 1, 2]
+    assert "Build it." in stand_in_codex.calls(codex)[2]["stdin"]
+
+
+@pytest.mark.parametrize("fixes", [True, False])
+def test_accepting_a_round_that_changed_other_branches_verifies_again(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path, fixes: bool
+) -> None:
+    changes = {"remove": ["bad"]} if fixes else {"commit": {"one": "1"}}
+    plays(
+        codex,
+        WORK,
+        part(gives(), branches=["elsewhere"], **changes),
+        part(gives(), remove=["bad"]),
+    )
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
+    step = run["steps"][0]
+    assert (step["failure_reason"], step["can_accept"]) == ("refs_changed", True), run
+
+    assert accept(client, run) == 200
+    done = finished(client, run["id"], timeout=60)
+
+    assert done["state"] == "completed", done
+    assert done["steps"][0]["accepted"] is True
+    assert done["steps"][0]["output"] == {"outcome": "done", "summary": "Built the thing."}
+    numbers = [r and r["number"] for r in rounds_of(done)]
+    assert numbers == ([None, 1] if fixes else [None, 1, 2])
+
+
+def test_accepting_a_round_that_left_the_branch_still_failing_ends_the_rounds(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(codex, WORK, part(gives(), branches=["elsewhere"]))
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
+
+    assert accept(client, run) == 200
+    done = finished(client, run["id"], timeout=60)
+
+    assert done["steps"][0]["failure_reason"] == "verify_failed", done
+    assert len(attempts_of(done)) == 2
