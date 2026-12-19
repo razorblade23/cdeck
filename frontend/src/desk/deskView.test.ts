@@ -178,7 +178,7 @@ test('hiding the selected Child Run moves the selection to the toggle of its sec
 })
 
 test("a Parent's toggle counts its Child Runs, and those in each state, what needs you first", () => {
-  const states = ['completed', 'queued', 'running', 'cancelled', 'asking', 'at_gate', 'failed', 'running']  as const
+  const states = ['completed', 'queued', 'running', 'cancelled', 'asking', 'at_gate', 'failed', 'running'] as const
   const [row] = inProgressRows([
     progress(1, { children: states.map((state, i) => child(i + 2, { state })) }),
   ])
