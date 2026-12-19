@@ -39,52 +39,6 @@ class RunContext(Protocol):
     @property
     def github(self) -> GitHub | None: ...
 
-    @property
-    def session_host(self) -> SessionHost | None: ...
-
-    def has_adapter(self, agent: str) -> bool:
-        """Whether there is a step adapter for the Agent."""
-        ...
-
-    def session_holds(self, task: Task) -> bool:
-        """Whether the Task has a Session, or may have: it can't be told that there is none."""
-        ...
-
-    def make_worktree(self, db: Session, task: Task, run: Run) -> None:
-        """Make the Task a Worktree, as a Session would be given. Raises `TurnTaken` if the
-        Project's turn is taken, and RuleViolation if one can't be made.
-        """
-        ...
-
-    def attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
-        """The Attempts of the Step."""
-        ...
-
-    def running_attempt(self, db: Session, run_id: int) -> Attempt | None:
-        """The Run's Attempt that is running, if there is one."""
-        ...
-
-    def start_attempt(
-        self,
-        db: Session,
-        run: Run,
-        task: Task,
-        step: Step,
-        definition: dict[str, Any],
-        steps: list[Step],
-        number: int,
-        limits: dict[str, Any],
-        *,
-        merging: CombineMerge | dict[str, Any] | None = None,
-        prompt: str | None = None,
-    ) -> None:
-        """Start Attempt `number` of the step now, or fail the step."""
-        ...
-
-    def wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
-        """Leave the Run Asking, where it waits for the user's Answer."""
-        ...
-
     def fail(self, run: Run, step: Step, reason: str, message: str | None) -> None:
         """Fail the Step and the Run, and call for a Notification."""
         ...
@@ -139,6 +93,58 @@ class RunContext(Protocol):
         """Commit, then do what the transaction made due. The only way a transaction that called
         for Notifications commits.
         """
+        ...
+
+
+class AgentSteps(RunContext, Protocol):
+    """What the code of a step that starts Agents may also ask of the Runs: Sessions, Worktrees
+    and step adapters (ADR-0054). The named seam that T-764 splits further.
+    """
+
+    @property
+    def session_host(self) -> SessionHost | None: ...
+
+    def has_adapter(self, agent: str) -> bool:
+        """Whether there is a step adapter for the Agent."""
+        ...
+
+    def session_holds(self, task: Task) -> bool:
+        """Whether the Task has a Session, or may have: it can't be told that there is none."""
+        ...
+
+    def make_worktree(self, db: Session, task: Task, run: Run) -> None:
+        """Make the Task a Worktree, as a Session would be given. Raises `TurnTaken` if the
+        Project's turn is taken, and RuleViolation if one can't be made.
+        """
+        ...
+
+    def attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
+        """The Attempts of the Step."""
+        ...
+
+    def running_attempt(self, db: Session, run_id: int) -> Attempt | None:
+        """The Run's Attempt that is running, if there is one."""
+        ...
+
+    def start_attempt(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+        number: int,
+        limits: dict[str, Any],
+        *,
+        merging: CombineMerge | dict[str, Any] | None = None,
+        prompt: str | None = None,
+    ) -> None:
+        """Start Attempt `number` of the step now, or fail the step."""
+        ...
+
+    def wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
+        """Leave the Run Asking, where it waits for the user's Answer."""
         ...
 
 

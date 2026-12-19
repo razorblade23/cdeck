@@ -35,7 +35,7 @@ from cdeck.workflows import (
 )
 from cdeck.workflows.combine_record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step, WaitingFor
-from cdeck.workflows.run_context import RunContext
+from cdeck.workflows.run_context import AgentSteps
 from cdeck.workflows.run_lookup import definition_of, task_named
 
 
@@ -46,7 +46,7 @@ def is_resolving_combine(step: Step) -> bool:
     return step.type == "combine"
 
 
-def carry_out_combine_step(ctx: RunContext, db: Session, run: Run, step: Step) -> bool:
+def carry_out_combine_step(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """Merge the branches of the Completed Child Runs onto the Parent Task's branch, in its
     Worktree, made now if it has none, and carry the Run on, or fail the step. Whether
     anything changed.
@@ -86,7 +86,7 @@ def carry_out_combine_step(ctx: RunContext, db: Session, run: Run, step: Step) -
 
 
 def look_at(
-    ctx: RunContext, db: Session, run: Run, step: Step
+    ctx: AgentSteps, db: Session, run: Run, step: Step
 ) -> tuple[Project, WaitingFor | None, tuple[str, str | None] | None] | None:
     """What a Combine step, or the step that merges a Child Run's blockers, waits for before it is
     carried out, as the Worktree is made now if it has none: the Project, what it waits for and why
@@ -118,7 +118,7 @@ def look_at(
 
 
 def _combine(
-    ctx: RunContext, db: Session, run: Run, definition: dict[str, Any], task: Task, project: Project
+    ctx: AgentSteps, db: Session, run: Run, definition: dict[str, Any], task: Task, project: Project
 ) -> dict[str, Any]:
     """Merge, in list order, the tips of the Completed Child Runs of the Delegate step the
     Join names that no other Completed child's tip holds, onto the Task's branch, and what
@@ -153,7 +153,7 @@ def _combine(
     }
 
 
-def _check_worktree_is_clean(ctx: RunContext, task: Task) -> None:
+def _check_worktree_is_clean(ctx: AgentSteps, task: Task) -> None:
     """Raises `BadCombine` if the Task's Worktree holds unfinished work."""
     assert task.worktree_path is not None
     unfinished = ctx.git.unfinished_work(task.worktree_path)
@@ -164,7 +164,7 @@ def _check_worktree_is_clean(ctx: RunContext, task: Task) -> None:
 
 
 def _children_to_combine(
-    ctx: RunContext, db: Session, run: Run, definition: dict[str, Any], directory: str
+    ctx: AgentSteps, db: Session, run: Run, definition: dict[str, Any], directory: str
 ) -> "_Combining":
     """The Child Runs of the Delegate step the Join names, as a Combine step takes them. Raises
     `BadCombine` where a child's branch no longer holds the commit its Run Completed with.
@@ -276,7 +276,7 @@ Plan = tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
 
 
 def _carry_out_resolving(
-    ctx: RunContext, db: Session, run: Run, step: Step, project: Project
+    ctx: AgentSteps, db: Session, run: Run, step: Step, project: Project
 ) -> bool:
     """Carry the Combine step on from wherever it has got to: merge the children one by one, and
     where one conflicts, start an Attempt that resolves it once it is the step's turn. Once all
@@ -309,7 +309,7 @@ def _carry_out_resolving(
 
 
 def _begin(
-    ctx: RunContext,
+    ctx: AgentSteps,
     db: Session,
     run: Run,
     step: Step,
@@ -400,7 +400,7 @@ def _begin(
 
 
 def _merge_children(
-    ctx: RunContext,
+    ctx: AgentSteps,
     db: Session,
     run: Run,
     step: Step,

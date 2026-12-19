@@ -26,7 +26,7 @@ from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.workflows import occupancy, resolving
 from cdeck.workflows.combine_record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step, WaitingFor
-from cdeck.workflows.run_context import RunContext
+from cdeck.workflows.run_context import AgentSteps, RunContext
 
 
 class BadCombine(Exception):
@@ -409,7 +409,7 @@ def put_back_on_failure(
     return reason, joined(message, back.said)
 
 
-def step_to_put_back(ctx: RunContext, db: Session, run_id: int) -> Step | None:
+def step_to_put_back(ctx: AgentSteps, db: Session, run_id: int) -> Step | None:
     """The Combine step of the Run that has merged or is to, if no Agent is at work on it, so that
     a Cancel of the Run is to put its branch back at once. Where an Agent is at work, which holds
     the files, `put_back_awaiting` does it once the Agent has stopped.

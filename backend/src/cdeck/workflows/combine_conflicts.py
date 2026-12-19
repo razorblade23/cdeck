@@ -36,7 +36,7 @@ from cdeck.workflows.combine_record import (
     set_merge,
 )
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.run_context import RunContext
+from cdeck.workflows.run_context import AgentSteps, RunContext
 from cdeck.workflows.run_lookup import agent_of_step, last_attempt
 
 # Child Tasks of a Combine step: the entry of each, as the step lists it, and what an Agent is told.
@@ -64,7 +64,7 @@ def _merge_recorded(merging: CombineMerge) -> resolving.Merge:
 
 
 def start_resolving(
-    ctx: RunContext,
+    ctx: AgentSteps,
     db: Session,
     run: Run,
     step: Step,
@@ -214,7 +214,7 @@ def take_resolution(
 
 
 def take_questions(
-    ctx: RunContext,
+    ctx: AgentSteps,
     db: Session,
     run: Run,
     step: Step,

@@ -38,7 +38,7 @@ from cdeck.workflows.combine_record import (
     set_merge,
 )
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.run_context import RunContext
+from cdeck.workflows.run_context import AgentSteps, RunContext
 from cdeck.workflows.run_lookup import last_attempt
 
 logger = logging.getLogger(__name__)
@@ -50,7 +50,7 @@ MERGING_STEP_TYPES = ("combine", BLOCKERS_TYPE)
 
 
 def resolutions_held(
-    ctx: RunContext, db: Session, run: Run, step: Step, worktree: str, tip: str
+    ctx: AgentSteps, db: Session, run: Run, step: Step, worktree: str, tip: str
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """The Resolutions of earlier tries of the step that the branch holds, which a put-back was not
     allowed to drop, and the merge commits of all that a Gate of this Run has shown.
@@ -276,7 +276,7 @@ def last_attempt_of(db: Session, step: Step) -> Attempt | None:
     return last_attempt(db, step.id)
 
 
-def rebuild(ctx: RunContext, db: Session, run: Run, step: Step) -> bool:
+def rebuild(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """Put what the Agent resolved, which the user Accepted, back onto the branch, and have the
     step be where it would have been had the check passed. Whether the step still runs. Raises
     `BadCombine`, for the reason the step had failed for, so that Accept is still offered.

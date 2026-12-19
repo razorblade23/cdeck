@@ -26,7 +26,7 @@ from cdeck.workflows import combine_branch, resolving
 from cdeck.workflows.combine_record import Combining, combining_of, set_combining
 from cdeck.workflows.combining import entry_text
 from cdeck.workflows.models import Run, Step
-from cdeck.workflows.run_context import RunContext
+from cdeck.workflows.run_context import AgentSteps, RunContext
 
 
 def _gates_of(db: Session, step: Step) -> list[Step]:
@@ -114,7 +114,7 @@ def succeed(ctx: RunContext, db: Session, run: Run, step: Step, tip: str | None)
     ctx.succeed(db, run, step)
 
 
-def settle_gate(ctx: RunContext, db: Session, run: Run, gate: Step, combine_key: str) -> None:
+def settle_gate(ctx: AgentSteps, db: Session, run: Run, gate: Step, combine_key: str) -> None:
     """Carry the Run on after the Answer at the Gate of a Combine step: `go` gives the step its
     result, `no` puts the branch back and fails the step. Raises as `_tip_to_keep` does where `go`
     is refused, with the Gate still to answer.
@@ -134,7 +134,7 @@ def settle_gate(ctx: RunContext, db: Session, run: Run, gate: Step, combine_key:
         ctx.fail(run, step, "combine_conflict", "You answered no to how the Agent resolved that.")
 
 
-def _tip_to_keep(ctx: RunContext, db: Session, task: Task, at: Combining) -> str:
+def _tip_to_keep(ctx: AgentSteps, db: Session, task: Task, at: Combining) -> str:
     """Where the branch of the Combine step is, which `go` takes as it is. Raises RuleViolation
     while a Session is open on the Task, if the Worktree, where it is still there, has work that
     is not on the branch, or if the branch no longer holds the work of every combined child, and
