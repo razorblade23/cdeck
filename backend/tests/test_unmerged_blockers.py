@@ -66,6 +66,12 @@ def waiting_on(client: TestClient, blocker: dict, project: dict) -> tuple[dict, 
 
 def finish(client: TestClient, task_id: int, **kwargs) -> dict:
     response = client.post(f"/api/tasks/{task_id}/finish", json={}, **kwargs)
+    if response.status_code == 409 and response.json()["reason"] == "queued_runs":
+        # Your own finish asks first when it would start a Queued Run: confirm those Runs.
+        answered = [run["id"] for run in response.json()["runs"]]
+        response = client.post(
+            f"/api/tasks/{task_id}/finish", json={"runs_answered": answered}, **kwargs
+        )
     assert response.status_code == 200, response.text
     return response.json()
 

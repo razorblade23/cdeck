@@ -3,7 +3,6 @@ Note, decompose, a plan Gate whose go creates the Child Tasks, runs them as a st
 reviews (docs/workflows/breakdown.md). Triage is a Workflow of its own; this one is picked for
 `large`."""
 
-import json
 import shutil
 import time
 from pathlib import Path
@@ -13,7 +12,7 @@ import stand_in_claude
 import yaml
 from fake_git import FakeGit
 from fake_github import FakeGitHub
-from fake_push_sender import FakePushSender
+from fake_push_sender import FakePushSender, the_message
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, finished, get_run
 from sqlmodel import Session, select
@@ -166,7 +165,9 @@ def test_the_file_has_the_shape_it_promises() -> None:
         "suite-left-out",
         "tell-left-out",
     ]
-    assert "{{ combine.left_out }}" in steps["tell-left-out"]["message"]
+    left_out = steps["tell-left-out"]["message"]
+    assert "Some Child Tasks were cancelled and are not in it" in left_out
+    assert "Nothing was merged: it needs you." in left_out
     for name in ("tell-merged", "tell-tests", "tell-done", "tell-fixed-merged"):
         assert "left_out" not in steps[name]["message"]
     # Each path runs the full test suite once, with the same prompt.
@@ -180,7 +181,8 @@ def test_the_file_has_the_shape_it_promises() -> None:
     assert [s["id"] for s in steps["reviewed"]["cases"]["clean"]] == ["suite", "tested"]
     assert steps["tested"]["value"] == "suite.outcome"
     assert [s["id"] for s in steps["tested"]["cases"]["passed"]] == ["merge", "tell-merged"]
-    assert "merge." not in steps["tell-merged"]["message"]
+    # It does not claim a merge: the Project may leave the Pull request waiting for you.
+    assert "waiting for your review" in steps["tell-merged"]["message"]
     # Gaps are fixed in one step that changes files, rechecked once, and the suite runs after.
     assert [s["id"] for s in steps["reviewed"]["cases"]["fix"]] == [
         "fix",
@@ -214,7 +216,7 @@ def test_the_file_has_the_shape_it_promises() -> None:
     ]
     for name in ("tell-fixed-tests", "tell-fixed-left"):
         message = steps[name]["message"]
-        for reference in ("fix.outcome", "fix.summary", "recheck.verdict", "recheck.judgement"):
+        for reference in ("fix.outcome", "recheck.verdict"):
             assert "{{ " + reference + " }}" in message
         assert "{{ suite-fixed.outcome }}" in message
         assert "Nothing was merged" in message
@@ -384,12 +386,11 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     # may not change files is given its working directory as the one directory it is added.
     argv = seen["argv"]
     assert argv[argv.index("--add-dir") + 1] == parent["worktree_path"]
-    message = [json.loads(p)["text"] for _, p in push_sender.sent][-1]
-    assert "review says clean" in message
-    assert "Deferred: the README typo" in message
-    assert "Full test suite: passed" in message
+    message = the_message(push_sender)
+    assert "Review clean" in message
+    assert "full test suite passed" in message
     assert "cancelled" not in message
-    assert "waits for you to review it" in message
+    assert "waiting for your review" in message
     wait_for_supervisor_to_end(client)
 
 
@@ -497,7 +498,7 @@ def test_a_conflict_is_resolved_shown_at_a_gate_and_pointed_out_to_the_review(
     wait_for_supervisor_to_end(client)
 
 
-def test_a_cancelled_child_is_named_in_the_notify_message(
+def test_a_cancelled_child_is_left_out_and_the_notify_message_says_so(
     client: TestClient,
     git: FakeGit,
     tmp_path: Path,
@@ -547,7 +548,6 @@ def test_a_cancelled_child_is_named_in_the_notify_message(
         client.app.state.runs.look()
         assert time.monotonic() < deadline
         time.sleep(0.05)
-    first_task = get_run(client, first["run_id"])["task_id"]
     assert client.post(f"/api/runs/{first['run_id']}/cancel").status_code == 200
     wait_for_supervisor_to_end(client)
 
@@ -559,10 +559,10 @@ def test_a_cancelled_child_is_named_in_the_notify_message(
     assert took(done)["tell-left-out"] == "succeeded"
     # Though the review found gaps, nothing is fixed where a child was Cancelled.
     assert (took(done)["fix"], took(done)["recheck"]) == ("skipped", "skipped")
-    message = [json.loads(p)["text"] for _, p in push_sender.sent][-1]
-    assert f"T-{first_task} First" in message
-    assert "Second" not in message
-    assert "Review says fix" in message
+    message = the_message(push_sender)
+    assert "Some Child Tasks were cancelled and are not in it" in message
+    assert "Review fix" in message
+    assert "Nothing was merged" in message
     wait_for_supervisor_to_end(client)
 
 
@@ -703,7 +703,7 @@ def test_a_suite_that_did_not_pass_merges_nothing(
 
     assert took(done).get("merge", "skipped") == "skipped"
     assert took(done)[told] == "succeeded"
-    assert "Nothing was merged" in [json.loads(p)["text"] for _, p in push_sender.sent][-1]
+    assert "Nothing was merged" in the_message(push_sender)
     assert github.writes == []
 
 
@@ -773,10 +773,6 @@ def end_commit_of(client: TestClient, run_id: int, key: str) -> str | None:
         return db.exec(select(Step).where(Step.run_id == run_id, Step.key == key)).one().end_commit
 
 
-def last_message(push_sender: FakePushSender) -> str:
-    return [json.loads(p)["text"] for _, p in push_sender.sent][-1]
-
-
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
 def test_gaps_are_fixed_rechecked_and_the_suite_runs_on_the_fixed_branch(
     client: TestClient,
@@ -810,7 +806,7 @@ def test_gaps_are_fixed_rechecked_and_the_suite_runs_on_the_fixed_branch(
     # The fix changed files in the Parent Task's Worktree, where the combined branch is.
     [(parent_worktree, _)] = [m for m in git.merged if m[0] == calls[-3]["cwd"]]
     assert Path(parent_worktree).name.startswith(f"{done['task_id']}-")
-    assert "Added B." in last_message(push_sender)
+    assert "Fix fixed, recheck clean, full test suite passed" in the_message(push_sender)
     assert merges(github) == ["create_ready_pull_request", "merge"]
 
 
@@ -905,14 +901,11 @@ def test_a_fix_that_left_gaps_or_failed_the_suite_merges_nothing(
 
     assert took(done).get("merge-fixed", "skipped") == "skipped"
     assert took(done)[told] == "succeeded"
-    message = last_message(push_sender)
+    message = the_message(push_sender)
     assert "Nothing was merged" in message
-    assert "Fix: partial. Added half of B." in message
-    assert f"Recheck says {recheck['verdict']}." in message
-    if recheck["verdict"] == "fix":
-        assert f"What is left: {recheck['brief']}" in message
-    assert recheck["judgement"] in message
-    assert f"Full test suite: {suite['outcome']}. {suite['summary']}" in message
+    assert (
+        f"Fix partial, recheck {recheck['verdict']}, full test suite {suite['outcome']}" in message
+    )
     assert github.writes == []
 
 

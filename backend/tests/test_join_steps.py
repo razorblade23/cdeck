@@ -2,6 +2,7 @@
 Cancelled, then goes on with `outcome` and `summaries` (ADR-0024).
 """
 
+import json
 import time
 from pathlib import Path
 
@@ -299,7 +300,11 @@ def test_children_cancelled_with_their_parent_read_parent_cancelled_and_make_no_
     children = children_of(client, after)
     assert after["cancelled_by"] == "user"
     assert [get_run(client, c["id"])["cancelled_by"] for c in children] == ["parent_cancelled"] * 3
-    assert len(push_sender.sent) == sent_before
+    # The only news is the silent settling of the Parent's own Notification, none for a Child.
+    news = [json.loads(payload) for _, payload in push_sender.sent[sent_before:]]
+    assert news == [
+        {"kind": "run", "event": "settled", "run_id": run["id"], "task_id": run["task_id"]}
+    ]
     needing = [r["run_id"] for r in client.get("/api/desk").json()["needs_you"]]
     assert not {c["id"] for c in children} & set(needing)
     # A Child Run is never retried on its own.

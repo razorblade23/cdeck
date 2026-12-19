@@ -3,14 +3,13 @@ that file, not a copy. It only triages: it asks, notifies or routes the Issue to
 the Run and begins the Workflow the Project picked for it.
 """
 
-import json
 import shutil
 from pathlib import Path
 
 import pytest
 import stand_in_claude
 from fake_github import FakeGitHub
-from fake_push_sender import FakePushSender
+from fake_push_sender import FakePushSender, texts
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, finished
 from test_projects import make_project
@@ -61,10 +60,6 @@ def a_triaged_issue(
 def run_it(client: TestClient, task: dict) -> dict:
     run = dispatched(client, task["id"], "triage", approved_text("It crashes", "Help."))
     return finished(client, run["id"])
-
-
-def sent(push_sender: FakePushSender) -> list[str]:
-    return [json.loads(payload)["text"] for _, payload in push_sender.sent]
 
 
 def took(run: dict) -> dict[str, str]:
@@ -124,7 +119,7 @@ def test_every_other_outcome_only_notifies_and_writes_nothing(
     assert took(run)["triage"] == "succeeded"
     assert took(run)["ask"] == "skipped"
     assert github.writes == []
-    [text] = sent(push_sender)
+    [text] = texts(push_sender)
     assert text.startswith("Triage says")
 
 
@@ -206,7 +201,7 @@ def test_carrying_on_after_triage_notes_the_questions_relabels_notifies_and_comp
     [note] = client.get(f"/api/tasks/{task['id']}/notes").json()
     assert (note["author"], note["text"]) == ("cdeck", QUESTIONS)
     assert github.writes == []
-    assert sent(push_sender)[-1] == "Triage has questions. It needs your Answer."
+    assert texts(push_sender)[-1] == "Triage has questions. It needs your Answer."
     # The Task is free again.
     [card] = board(client, project["id"])["later"]
     assert {x["name"] for x in card["labels"]} == {category, "needs-info"}

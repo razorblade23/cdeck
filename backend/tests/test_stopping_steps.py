@@ -21,7 +21,6 @@ from run_helpers import (
     approved_text,
     attempt_directory,
     dispatched,
-    finished,
     get_run,
     retry_run,
 )
@@ -345,23 +344,23 @@ def test_a_retry_waits_for_the_cancelled_step_of_the_task_to_stop(
 ) -> None:
     project = a_project(client, tmp_path, workflows)
     task = make_task(client, project["id"])
-    stand_in_claude.script(claude, lines=[stand_in_claude.init()])  # never reports a result
-    failed = finished(client, dispatched(client, task["id"], "triage")["id"])
-    assert failed["state"] == "failed"
+    # The Task's only Run is cancelled, its Agent still stopping: it is the latest Run, so it may
+    # be retried (only a Task's latest Run may).
     stopping = cancel(client, claude, tmp_path, task["id"])
+    cancelled = stopping.run
     stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
 
-    response = retry_run(client, failed["id"], {})
+    response = retry_run(client, cancelled["id"], {})
     client.app.state.runs.look()
 
     assert response.status_code == 200, response.text
     assert (response.json()["state"], response.json()["queued_for"]) == ("queued", "stopping")
-    assert get_run(client, failed["id"])["state"] == "queued"
+    assert get_run(client, cancelled["id"])["state"] == "queued"
 
     stopping.stop()
     client.app.state.runs.look()
 
-    assert get_run(client, failed["id"])["state"] == "running"
+    assert get_run(client, cancelled["id"])["state"] == "running"
 
 
 def test_a_triggered_run_waits_for_the_cancelled_step_of_the_task_to_stop(

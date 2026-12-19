@@ -33,7 +33,9 @@ def test_each_time_a_run_starts_asking_a_notification_names_the_task_and_not_the
     returns(claude, {"outcome": "needs_info", "comment": "Which system?"})
     answered(client, run, "Version 2.")
 
-    assert sent(push_sender, 2) == [message, message]
+    # Answering settles the first Notification (silently), then the Run asks again.
+    settled = {"kind": "run", "event": "settled", "run_id": run["id"], "task_id": task["id"]}
+    assert sent(push_sender, 3) == [message, settled, message]
 
 
 def test_an_asking_run_is_listed_among_those_that_need_you(
