@@ -10,11 +10,14 @@ from cdeck.board.models import Task
 from cdeck.workflows import runs as runs_module
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.runs import Runs
+from cdeck.workflows.step_kinds import AtGate, Done, Failed, Progress
 
 
 class StepContext(Runs):
     """What a step did to its Run, in order, as `("succeed", step_key, output)`,
-    `("fail", step_key, reason)` and `("wait_at_gate", step_key)`.
+    `("fail", step_key, reason)` and `("wait_at_gate", step_key)`. `settled` is each Progress the
+    step was settled with, as `(step_key, progress)`: a `Done`, `Failed` or `AtGate` is in
+    `outcomes` too, as a step that calls `succeed`, `fail` or `wait_at_gate` records it.
     """
 
     def __init__(self, client: TestClient) -> None:
@@ -32,10 +35,18 @@ class StepContext(Runs):
         if registered is not None:  # the app's own Runs stays the one that announces Cancels
             runs_module._runs_on[engine] = registered
         self.outcomes: list[tuple] = []
+        self.settled: list[tuple[str, Progress]] = []
 
-    def succeed(self, db: Session, run: Run, step: Step, output: dict | None = None) -> None:
-        self.outcomes.append(("succeed", step.key, output))
-        super().succeed(db, run, step, output)
+    def settle(self, db: Session, run: Run, step: Step, progress: Progress) -> None:
+        self.settled.append((step.key, progress))
+        match progress:
+            case Done(output):
+                self.outcomes.append(("succeed", step.key, output))
+            case Failed(reason):
+                self.outcomes.append(("fail", step.key, reason))
+            case AtGate():
+                self.outcomes.append(("wait_at_gate", step.key))
+        super().settle(db, run, step, progress)
 
     def fail(self, run: Run, step: Step, reason: str, message: str | None) -> None:
         self.outcomes.append(("fail", step.key, reason))

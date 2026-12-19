@@ -34,6 +34,7 @@ from cdeck.workflows.run_lookup import (
     limit_of,
     next_definition,
 )
+from cdeck.workflows.step_kinds import kind_of
 
 logger = logging.getLogger(__name__)
 
@@ -73,8 +74,10 @@ def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     assert run.id is not None and step.id is not None
     if branch_merging.is_merging(step):  # its Attempt is started as it is carried out
         return branch_merging.carry_out(ctx, db, run, step)
-    if step.type == "merge":  # likewise: its round's Attempt is started as it is carried out
-        return ctx.carry_out_merge_step(db, run, step)
+    if (kind := kind_of(step.type)) is not None and kind.carried_out_at_look:
+        return kind.look(
+            ctx, db, run, step
+        )  # likewise: its Attempt is started as it is carried out
     run_id, step_id, task_id = run.id, step.id, run.task_id
     definition = local_steps.carried_out_by(attempt_definition(run, step), step)
     failure: tuple[str, str] | None = None

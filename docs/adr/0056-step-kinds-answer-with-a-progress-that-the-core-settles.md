@@ -16,6 +16,10 @@ A kind is exported from where its code already lives. `workflows/step_kinds/` ho
 
 The checks of a Workflow file in `files.py` are not behind the seam: they run when the file is read, mostly across Steps, and follow the schema. Nor is the Run page's view.
 
+## As built for the Merge kind
+
+`settle(db, run, step, progress)` is on `RunContext`; `succeed` calls it with `Done`, and `fail`, which takes no session, does what `Failed` does itself. The registry builds its kinds on the first lookup, because `occupancy` asks it and the board imports `occupancy`, while the kinds import the board; `step_kinds` itself imports nothing heavy. Kinds not yet ported are named in `step_kinds.UNPORTED`, which a test checks against `schema.json` and the Blockers step. A Merge step that is Skipped writes its state in its look, as there is no `Progress` value for it yet.
+
 ## Considered options
 
 - One object per kind that writes its own state changes at every hook: rejected. Each kind would write the Step's and the Run's states itself, and the copies of "succeed, then begin next" would come back once per kind.

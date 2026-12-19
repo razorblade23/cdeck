@@ -34,6 +34,7 @@ from cdeck.workflows.merge_steps import (
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
 from cdeck.workflows.run_lookup import agent_of_step, definition_of, last_attempt
+from cdeck.workflows.step_kinds.progress import Failed, Progress, Running
 
 logger = logging.getLogger(__name__)
 
@@ -254,11 +255,11 @@ def take_fix(
     attempt: Attempt,
     output: dict[str, Any],
     found: Any,
-) -> None:
+) -> Progress:
     """The round's Attempt ended with this `output`. If it left a new commit on the branch, the
     round counts: its `fixes` entry is made and the commit is left to be pushed at the next look.
     Otherwise the step Fails with the failed checks, with no further round. `found` is what the
-    checks after the step found, if they were made.
+    checks after the step found, if they were made. The step goes on running (`Running`), or fails.
     """
     fixing = fixing_of(step)
     assert fixing is not None
@@ -266,21 +267,18 @@ def take_fix(
     code = found.reason() if found is not None else None
     if found is not None and code is not None and code != "refs_changed":
         attempt.state, attempt.reason = "failed", code
-        ctx.fail(run, step, code, found.note() or None)
-        return
+        return Failed(code, found.note() or None)
     task = get_task(db, run.task_id)
     project = get_project(db, task.project_id)
     try:
         refs = ctx.git.refs(project.working_dir)
     except GitError as error:
         attempt.state, attempt.reason = "failed", "worktree_failed"
-        ctx.fail(run, step, "worktree_failed", str(error))
-        return
+        return Failed("worktree_failed", str(error))
     commit = refs.get(f"refs/heads/{task.worktree_branch}")
     if (broken := _broken_rule(ctx, task, fixing, commit)) is not None:
         attempt.state, attempt.reason = "failed", broken[0]
-        ctx.fail(run, step, *broken)
-        return
+        return Failed(*broken)
     questions = output["questions"].strip()
     if output["outcome"] != FIXED or questions or commit is None or commit == fixing["from"]:
         attempt.state, attempt.reason = "failed", "merge_check_failed"
@@ -292,8 +290,7 @@ def take_fix(
         said = output["summary"].strip()
         if said and (output["outcome"] != FIXED or questions) and said not in message:
             message += f"\n\nThe Agent said: {said}"
-        ctx.fail(run, step, "merge_check_failed", message)
-        return
+        return Failed("merge_check_failed", message)
     entry = {
         "checks": _without_job(fixing["checks"]),
         "commit": commit,
@@ -308,9 +305,9 @@ def take_fix(
         # Failed only because other branches or tags changed: the round is kept as it counts, so
         # that Accept takes the commit as it is (ADR-0035) and the step goes on to push it.
         attempt.state, attempt.reason = "failed", code
-        ctx.fail(run, step, code, found.note() or None)
-        return
+        return Failed(code, found.note() or None)
     attempt.state = "succeeded"
+    return Running()
 
 
 def _broken_rule(

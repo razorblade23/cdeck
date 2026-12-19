@@ -36,6 +36,7 @@ from test_sync_timer import wait_until
 from test_tasks import make_task
 from workflow_helpers import write_workflow
 
+from cdeck.workflows import merge_kind
 from cdeck.workflows.merge_steps import Stopped
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.runs import Look, RunEnded, _comment_marker
@@ -445,12 +446,14 @@ def test_a_merge_look_begun_before_the_cancel_stops_once_the_step_is_retried(
     key = run["steps"][0]["key"]
     runs = client.app.state.runs
     stale = _look_of(client, run["id"], key)
-    assert not isinstance(runs._merge_stands(run["id"], stale), Stopped)  # nothing changed yet
+    assert not isinstance(merge_kind.stands(runs, run["id"], stale), Stopped)  # nothing changed yet
     run = cancelled(client, run)
     retried(client, run, approved=approved_text("issue 1"))
 
-    assert isinstance(runs._merge_stands(run["id"], stale), Stopped)
-    assert not isinstance(runs._merge_stands(run["id"], _look_of(client, run["id"], key)), Stopped)
+    assert isinstance(merge_kind.stands(runs, run["id"], stale), Stopped)
+    assert not isinstance(
+        merge_kind.stands(runs, run["id"], _look_of(client, run["id"], key)), Stopped
+    )
 
 
 def test_a_task_step_look_begun_before_the_cancel_writes_nothing_once_the_run_is_retried(

@@ -8,7 +8,7 @@ A step that asks git or GitHub with no write lock held does it as a transaction 
     ...                    # the outside part: slow, and `ctx.still_unfinished(look)` may be asked
     if not ctx.relock(db, run, step, look):
         return False       # ended, or begun again by a Retry: nothing is written
-    ctx.succeed(db, run, step)    # or ctx.fail(...)
+    ctx.settle(db, run, step, Done())    # or Failed(...)
     ctx.commit(db)
 
 A transaction with no outside part starts with `ctx.lock(db)` instead of `relock`.
@@ -19,6 +19,7 @@ from dataclasses import field as dataclass_field
 from datetime import datetime
 from typing import Any, Protocol
 
+from sqlalchemy import Engine
 from sqlmodel import Session
 
 from cdeck.board.models import Task
@@ -31,6 +32,7 @@ from cdeck.workflows.checks import Findings
 from cdeck.workflows.files import WorkflowFile
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.notifications import RunEvent, RunNotification
+from cdeck.workflows.step_kinds.progress import Progress
 from cdeck.workflows.validation_context import ValidationContext
 
 
@@ -43,8 +45,20 @@ class RunContext(Protocol):
     @property
     def github(self) -> GitHub | None: ...
 
+    def now(self) -> datetime:
+        """The time, as the Runs read it."""
+        ...
+
+    def settle(self, db: Session, run: Run, step: Step, progress: Progress) -> None:
+        """Apply what a Step kind answered with (ADR-0056): `Done` succeeds the Step (as
+        `succeed`), `Failed` fails it and the Run (as `fail`), `AtGate`, `Asking` and `AtJoin` put
+        the Run where it waits, `CarryOutAtLook` and `Running` leave the Step running (the first
+        with the limits of the Attempts it may start), and `LaunchAttempt` begins an Attempt.
+        """
+        ...
+
     def fail(self, run: Run, step: Step, reason: str, message: str | None) -> None:
-        """Fail the Step and the Run, and call for a Notification."""
+        """Fail the Step and the Run, and call for a Notification: `settle` with `Failed`."""
         ...
 
     def begin_next(self, db: Session, run: Run, task: Task) -> None:
@@ -55,7 +69,7 @@ class RunContext(Protocol):
         self, db: Session, run: Run, step: Step, output: dict[str, Any] | None = None
     ) -> None:
         """Settle the Step as succeeded (with `output`, if given): it waits for nothing, finished
-        now, the Run running, and the Run goes on with `begin_next`.
+        now, the Run running, and the Run goes on with `begin_next`: `settle` with `Done`.
         """
         ...
 
@@ -116,6 +130,29 @@ class AgentSteps(RunContext, Protocol):
     """Tells the Verify commands which cdeck started them."""
 
     @property
+    def engine(self) -> Engine: ...
+
+    def finish_merged_tasks(self) -> bool:
+        """Finish each Task whose Run recorded a merge once that Run has ended."""
+        ...
+
+    def reset_for_retry(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        last: Attempt | None,
+        *,
+        verify_again: bool,
+        recorded: bool,
+    ) -> bool:
+        """The generic part of a Retry: the Step and its Run are as if running again. True if the
+        Retry ended there, because the Step's merge is recorded and it succeeds again at once.
+        """
+        ...
+
+    @property
     def session_host(self) -> SessionHost | None: ...
 
     def has_adapter(self, agent: str) -> bool:
@@ -162,8 +199,6 @@ class AgentSteps(RunContext, Protocol):
         ...
 
     def waiting_step(self, db: Session, run: Run) -> Step | None: ...
-
-    def carry_out_merge_step(self, db: Session, run: Run, step: Step) -> bool: ...
 
     def launch(
         self,

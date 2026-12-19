@@ -1,0 +1,169 @@
+"""The `StepKind` Protocol (ADR-0056): what a Step kind implements, so that `Runs` asks the kind
+instead of branching on `Step.type`. Like `run_context`, this imports nothing from `runs`.
+
+The synchronous hooks (`begin`, `resume`, `accept`, `attempt_ended`) answer with a `Progress`,
+which the core applies with `ctx.settle`. `look` writes to git or GitHub between two transactions,
+so it keeps the transaction of `run_context` and ends with `ctx.settle` itself.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:  # only for the signatures: `occupancy`, which the board imports, imports this
+    from sqlmodel import Session
+
+    from cdeck.board.models import Task
+    from cdeck.workflows.models import Attempt, Run, Step
+    from cdeck.workflows.run_context import AgentSteps
+    from cdeck.workflows.step_kinds.progress import Progress
+
+
+class StepKind(Protocol):
+    type: str
+    """The `Step.type` of the kind, as the Workflow file's `type:` spells it."""
+
+    runs_attempts: bool
+    """Whether the Step is carried out by Attempts the core launches (an Agent or Model step)."""
+
+    carried_out_at_look: bool
+    """Whether cdeck carries the Step out itself when the Run is looked at, no transaction open."""
+
+    merges_branch: bool
+    """Whether the Step merges the Task's branch, which a Sync must then leave alone."""
+
+    def changes_files(self, definition: dict[str, Any]) -> bool:
+        """Whether a Step of this definition may change files (what `occupancy` counts)."""
+        ...
+
+    def begin(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+    ) -> Progress:
+        """The Step was just added to the Run: how far it comes at once."""
+        ...
+
+    def look(self, ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
+        """Carry the Step out, as the Run is looked at, and settle it. Whether anything changed."""
+        ...
+
+    def waits_to_start(self, step: Step) -> bool:
+        """Whether a Queued Run's Step waits to start an Attempt."""
+        ...
+
+    def attempt_ended(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        step: Step,
+        attempt: Attempt,
+        output: Any,
+        found: Any,
+    ) -> Progress:
+        """An Attempt of the Step succeeded, with an output that fits its schema."""
+        ...
+
+    def resume(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        steps: list[Step],
+        limits: dict[str, Any],
+    ) -> Progress:
+        """Carry the Step on after a Retry has reset it and its Run."""
+        ...
+
+    def retry(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        steps: list[Step],
+        last: Attempt | None,
+        limits: dict[str, Any],
+        *,
+        verify_again: bool,
+        recorded: bool,
+    ) -> None:
+        """Retry the failed or cancelled Step. `KindBase` has the generic reset, then `resume`."""
+        ...
+
+    def can_accept(self, step: Step, last: Attempt | None) -> bool:
+        """Whether the Step, which failed because refs changed, may be Accepted."""
+        ...
+
+    def accept(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        last: Attempt | None,
+    ) -> Progress:
+        """The user Accepted the Step."""
+        ...
+
+
+class KindBase:
+    """What a kind need not say again: the generic Retry, and no Attempts or file changes."""
+
+    runs_attempts = False
+    carried_out_at_look = False
+    merges_branch = False
+
+    def changes_files(self, definition: dict[str, Any]) -> bool:
+        return False
+
+    def waits_to_start(self, step: Step) -> bool:
+        return False
+
+    def can_accept(self, step: Step, last: Attempt | None) -> bool:
+        return True
+
+    def resume(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        steps: list[Step],
+        limits: dict[str, Any],
+    ) -> Progress:
+        raise NotImplementedError
+
+    def retry(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        steps: list[Step],
+        last: Attempt | None,
+        limits: dict[str, Any],
+        *,
+        verify_again: bool,
+        recorded: bool,
+    ) -> None:
+        """The generic reset of the Step and its Run, then `resume`, unless the reset ended the
+        Retry (a Merge step whose merge is recorded succeeds again at once).
+        """
+        if ctx.reset_for_retry(
+            db, run, task, step, last, verify_again=verify_again, recorded=recorded
+        ):
+            return
+        ctx.settle(db, run, step, self.resume(ctx, db, run, task, step, steps, limits))
