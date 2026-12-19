@@ -18,10 +18,11 @@ from typing import Any
 from cdeck.git import OpenConflict
 from cdeck.workflows.models import Attempt, Step
 
+COMBINE_TYPE = "combine"
 BLOCKERS_TYPE = "blockers"
 
 # The steps that merge: a Combine step and a Task's blockers step.
-MERGING_STEP_TYPES = ("combine", BLOCKERS_TYPE)
+MERGING_STEP_TYPES = (COMBINE_TYPE, BLOCKERS_TYPE)
 
 
 @dataclass(frozen=True)

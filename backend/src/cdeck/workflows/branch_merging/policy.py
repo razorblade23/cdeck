@@ -19,9 +19,7 @@ from sqlmodel import Session
 
 from cdeck.board.models import Project, Task
 from cdeck.workflows import stacking
-from cdeck.workflows.branch_merging import blockers, resolving
-from cdeck.workflows.branch_merging import gate as combine_gate
-from cdeck.workflows.branch_merging import steps as combine_steps
+from cdeck.workflows.branch_merging import blockers, gate, resolving, steps
 from cdeck.workflows.branch_merging.record import BLOCKERS_TYPE
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import AgentSteps
@@ -33,7 +31,7 @@ class Policy:
     """What differs between the merging steps."""
 
     # What is merged, as `merges`, `combined` and `left_out` of the step.
-    plan: Callable[[AgentSteps, Session, Run, Step, Project], combine_steps.Plan]
+    plan: Callable[[AgentSteps, Session, Run, Step, Project], steps.Plan]
     # Whether the step may have an Agent resolve a Conflict: a Combine step with no `resolve`
     # merges all at once instead.
     resolves: Callable[[Run, Step], bool]
@@ -60,15 +58,15 @@ def _combine_agent(run: Run, step: Step) -> dict[str, Any]:
 
 
 COMBINE = Policy(
-    plan=combine_steps.plan_children,
+    plan=steps.plan_children,
     resolves=lambda run, step: "resolve" in definition_of(run, step.key),
     agent=_combine_agent,
     conflict_reason="combine_conflict",
-    merge_of=combine_steps.merge_of,
-    tasks=combine_steps.parent_task,
-    refusal=combine_gate.note_of_refusal,
-    belongs=combine_steps.is_child_of,
-    finish=combine_gate.finish,
+    merge_of=steps.merge_of,
+    tasks=steps.parent_task,
+    refusal=gate.note_of_refusal,
+    belongs=steps.is_child_of,
+    finish=gate.finish,
     failures=(),
 )
 
@@ -95,4 +93,4 @@ def policy_of(step: Step) -> Policy:
 
 def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """The front's `carry_out`: carry the step on as its Policy says. Whether anything changed."""
-    return combine_steps.carry_out(ctx, db, run, step, policy_of(step))
+    return steps.carry_out(ctx, db, run, step, policy_of(step))

@@ -2,10 +2,9 @@
 step that merges its blockers (ADR-0049).
 
 Outside code imports from this package and nothing under it; `tests/test_branch_merging_imports.py`
-checks it, with an allow-list of the parts still imported from outside. This front re-exports the
-records the steps keep (`Step.combining`, `Attempt.merging`) and the verbs that `runs.py`,
-`cancelling` and `retry_plan` call at each point of a Run's life: Cancel, failure, the stop sweep,
-the end of an Attempt, Accept and the Gate's Answer.
+checks it. This front re-exports the records the steps keep (`Step.combining`, `Attempt.merging`)
+and the verbs that `runs.py`, `workflows.cancelling` and `retry_plan` call at each point of a Run's
+life: Cancel, failure, the stop sweep, the end of an Attempt, Accept and the Gate's Answer.
 
 It imports only `record`, which builds on the models alone, so that `run_context` and `run_lookup`,
 which the other parts build on, can import it. The verbs that need the other parts import them where
@@ -18,15 +17,14 @@ from sqlmodel import select
 
 from cdeck.workflows.branch_merging.record import (
     BLOCKERS_TYPE,
+    COMBINE_TYPE,
     MERGING_STEP_TYPES,
     CombineMerge,
-    Combining,
     Kept,
     combining_of,
     fix_merging,
     merge_of,
     set_combining,
-    set_merge,
     stored_merging,
 )
 from cdeck.workflows.models import Step
@@ -215,7 +213,7 @@ def attempt_ended(
     """
     from cdeck.workflows.branch_merging import conflicts, resolving
 
-    if step.type == "combine" and output["outcome"] == resolving.ASKING:
+    if step.type == COMBINE_TYPE and output["outcome"] == resolving.ASKING:
         conflicts.take_questions(ctx, db, run, step, attempt, output["questions"], found)
     else:
         conflicts.take_resolution(ctx, run, step, attempt, output, found)
@@ -235,7 +233,7 @@ def carried_on_unanswered(ctx: "RunContext", run: "Run", step: "Step", attempt: 
     """
     from cdeck.workflows.branch_merging import resolving
 
-    if step.type != "combine":
+    if step.type != COMBINE_TYPE:
         return False
     message = (
         "You carried on without answering what the Agent asked about "
@@ -269,20 +267,20 @@ def begin_accept(step: "Step", task: "Task", last: "Attempt | None") -> None:
 # --- the Gate ------------------------------------------------------------------------------------
 
 
-def gate_answered(ctx: "AgentSteps", db: "Session", run: "Run", gate: "Step", key: str) -> None:
+def gate_answered(ctx: "AgentSteps", db: "Session", run: "Run", at_gate: "Step", key: str) -> None:
     """Carry the Run on after the Answer at the Gate of the Combine step `key`: `go` gives the step
     its result, `no` puts the branch back and fails the step. Raises where `go` is refused, with the
     Gate still to answer.
     """
-    from cdeck.workflows.branch_merging import gate as gate_part
+    from cdeck.workflows.branch_merging import gate
 
-    gate_part.settle_gate(ctx, db, run, gate, key)
+    gate.settle_gate(ctx, db, run, at_gate, key)
 
 
 # --- Cancel, failure and the stop sweep ----------------------------------------------------------
 
 
-def cancelling(ctx: "AgentSteps", db: "Session", run: "Run") -> "Step | None":
+def before_cancel(ctx: "AgentSteps", db: "Session", run: "Run") -> "Step | None":
     """Before the Run is cancelled: note on a waiting Gate what it said of the branch, which goes
     on, and return the merging step whose branch is to be put back once it is, if no Agent is at
     work on it. Where one is, `put_back_awaiting` does it once the Agent has stopped.
@@ -367,7 +365,6 @@ def task_deleted_or_done(step: "Step", *, deleted: bool, done_at_gate: bool) -> 
 __all__ = [
     "MERGING_STEP_TYPES",
     "CombineMerge",
-    "Combining",
     "Kept",
     "accept_note",
     "agent_definition",
@@ -377,11 +374,10 @@ __all__ = [
     "begin_again",
     "blockers_added",
     "cancelled",
-    "cancelling",
+    "before_cancel",
     "carried_on_unanswered",
     "carry_out",
     "check_accept",
-    "combining_of",
     "failing",
     "fix_merging",
     "gate_answered",
@@ -396,8 +392,6 @@ __all__ = [
     "note_moves",
     "put_back_awaiting",
     "resolutions_shown",
-    "set_combining",
-    "set_merge",
     "stored_merging",
     "task_deleted_or_done",
     "tolerates_own_moves",

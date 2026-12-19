@@ -22,10 +22,7 @@ from cdeck.board.turns import TurnTaken
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.git import BranchNotRestored, GitError, MergeConflict, OpenConflict
 from cdeck.workflows import admission, checks, delegating, occupancy, task_text
-from cdeck.workflows.branch_merging import branch as combine_branch
-from cdeck.workflows.branch_merging import conflicts as combine_conflicts
-from cdeck.workflows.branch_merging import resolutions as combine_resolutions
-from cdeck.workflows.branch_merging import resolving
+from cdeck.workflows.branch_merging import branch, conflicts, resolutions, resolving
 from cdeck.workflows.branch_merging.record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step, WaitingFor
 from cdeck.workflows.run_context import AgentSteps, _Look
@@ -33,13 +30,6 @@ from cdeck.workflows.run_lookup import definition_of, task_named
 
 if TYPE_CHECKING:
     from cdeck.workflows.branch_merging.policy import Policy
-
-
-def is_resolving_combine(step: Step) -> bool:
-    """Whether the step is a Combine step, which marks the places that only one whose Conflicts an
-    Agent resolves can reach: it has an Attempt or a `combining` record there.
-    """
-    return step.type == "combine"
 
 
 def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step, policy: "Policy") -> bool:
@@ -67,7 +57,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step, policy: "Polic
             output = _combine(
                 ctx, db, run, definition_of(run, step.key), get_task(db, run.task_id), project
             )
-        except combine_branch.BadCombine as error:
+        except branch.BadCombine as error:
             failure = (error.reason, str(error))
     if waiting is not None:
         if (run.state, step.waiting_for) == ("queued", waiting):
@@ -133,15 +123,15 @@ def _combine(
         child_branch = next(
             (c.branch for c in children.found if c.tip == error.commit), error.commit
         )
-        raise combine_branch.BadCombine(
+        raise branch.BadCombine(
             "combine_conflict",
             f"Merging {child_branch} onto {task.worktree_branch} conflicts in: "
             f"{', '.join(error.paths)}.",
         ) from error
     except BranchNotRestored as error:
-        raise combine_branch.BadCombine("branch_not_restored", str(error)) from error
+        raise branch.BadCombine("branch_not_restored", str(error)) from error
     except GitError as error:
-        raise combine_branch.BadCombine("worktree_failed", str(error)) from error
+        raise branch.BadCombine("worktree_failed", str(error)) from error
     return {
         "combined": children.combined(),
         "left_out": children.left_out,
@@ -156,7 +146,7 @@ def _check_worktree_is_clean(ctx: AgentSteps, task: Task) -> None:
     assert task.worktree_path is not None
     unfinished = ctx.git.unfinished_work(task.worktree_path)
     if unfinished is not None:
-        raise combine_branch.BadCombine(
+        raise branch.BadCombine(
             "worktree_dirty", f"The Worktree of {task.worktree_branch}: {unfinished}"
         )
 
@@ -183,21 +173,23 @@ def _children_to_combine(
     ]
     found: list[_ChildTip] = []
     for index, child in children:
-        branch = (get_task(db, child.task_id).worktree_branch) if child.task_id else None
+        branch_name = (get_task(db, child.task_id).worktree_branch) if child.task_id else None
         tip = child.end_commit
         try:
-            held = bool(branch and tip and ctx.git.branch_contains(directory, branch, tip))
+            held = bool(
+                branch_name and tip and ctx.git.branch_contains(directory, branch_name, tip)
+            )
         except GitError as error:
-            raise combine_branch.BadCombine(
-                "base_unavailable", f"The branch {branch} could not be read: {error}"
+            raise branch.BadCombine(
+                "base_unavailable", f"The branch {branch_name} could not be read: {error}"
             ) from error
-        if not held or branch is None or tip is None:
-            raise combine_branch.BadCombine(
+        if not held or branch_name is None or tip is None:
+            raise branch.BadCombine(
                 "base_unavailable",
-                f"The branch {branch or '(none)'} of {task_named(child)} no longer holds the "
+                f"The branch {branch_name or '(none)'} of {task_named(child)} no longer holds the "
                 "commit its Run Completed with.",
             )
-        found.append(_ChildTip(index, child, branch, tip))
+        found.append(_ChildTip(index, child, branch_name, tip))
     try:
         leaves = [
             mine
@@ -210,7 +202,7 @@ def _children_to_combine(
             )
         ]
     except GitError as error:
-        raise combine_branch.BadCombine("worktree_failed", str(error)) from error
+        raise branch.BadCombine("worktree_failed", str(error)) from error
     return _Combining(found, leaves, left_out)
 
 
@@ -299,7 +291,7 @@ def _carry_out_resolving(
         if not _merge_children(ctx, db, run, step, look, task, agent, project, policy):
             return True
         policy.finish(ctx, db, run, step, task)
-    except combine_branch.BadCombine as error:
+    except branch.BadCombine as error:
         step.clear_waiting()
         ctx.fail(run, step, error.reason, str(error))
     except policy.failures as error:
@@ -331,22 +323,22 @@ def _begin(
         at = replace(at, worktree=task.worktree_path)
         set_combining(step, at)
         if at.rebuild is not None:  # an Accept, which puts back what the Agent resolved
-            return combine_resolutions.rebuild(ctx, db, run, step, look)
+            return resolutions.rebuild(ctx, db, run, step, look)
         if at.doing is not None:
-            at = combine_branch.settle_doing(ctx.git, step, at)
+            at = branch.settle_doing(ctx.git, step, at)
         # Where cdeck stopped as it put the branch back, which may be done: what put it back,
         # a failure, is found again from what the step left, so the step begins anew.
         target = at.put_back_target
-        if at.left_at == target or not combine_branch.is_back(ctx.git, at):
-            if (changed := combine_branch.changed_by_others(ctx.git, at)) is None:
+        if at.left_at == target or not branch.is_back(ctx.git, at):
+            if (changed := branch.changed_by_others(ctx.git, at)) is None:
                 return True
             # An Agent that asked left the branch as just before its merge, whatever the user did
             # to it since is theirs, and the step goes on from there.
-            asked = at.asked and combine_branch.not_checked_out(ctx.git, at) is None
-            added = not asked and at.left_at != target and combine_branch.only_added_to(ctx.git, at)
+            asked = at.asked and branch.not_checked_out(ctx.git, at) is None
+            added = not asked and at.left_at != target and branch.only_added_to(ctx.git, at)
             if at.left_at != target and not asked and not added:
                 _check_worktree_is_clean(ctx, task)
-                raise combine_branch.BadCombine("branch_moved", changed)
+                raise branch.BadCombine("branch_moved", changed)
             # A commit of the user's on top of the merges: the step goes on above it, and nothing
             # is put back past it for the rest of the step (`floor`, set below).
             if asked or added or at.floor:
@@ -355,17 +347,15 @@ def _begin(
             set_combining(step, None)
     merges, combined, left_out = policy.plan(ctx, db, run, step, project)
     _check_worktree_is_clean(ctx, task)
-    tip = combine_branch.tip_of(ctx.git, task.worktree_path, task.worktree_branch)
+    tip = branch.tip_of(ctx.git, task.worktree_path, task.worktree_branch)
     if tip is None:
-        raise combine_branch.BadCombine(
-            "worktree_failed", f"There is no branch {task.worktree_branch}."
-        )
+        raise branch.BadCombine("worktree_failed", f"There is no branch {task.worktree_branch}.")
     if began_at is not None and at is not None and tip == at.left_at:
         return True  # what was found is gone again, and the branch never moved
-    floor = combine_branch.floor_at(ctx.git, step, tip) if began_at is not None else None
+    floor = branch.floor_at(ctx.git, step, tip) if began_at is not None else None
     start = began_at or tip
-    kept, seen = combine_resolutions.resolutions_held(ctx, db, run, step, task.worktree_path, tip)
-    return combine_branch.save(
+    kept, seen = resolutions.resolutions_held(ctx, db, run, step, task.worktree_path, tip)
+    return branch.save(
         ctx,
         db,
         run,
@@ -406,21 +396,21 @@ def _merge_children(
     """
     at = combining_of(step)
     assert at is not None
-    worktree, branch = at.worktree, at.branch
+    worktree, branch_name = at.worktree, at.branch
     for merge in at.merges:
         conflict: OpenConflict | None = None
         # Known before git is asked, so that cdeck, if it stops meanwhile, can tell its own merge
         # from a commit of the user's. This also sees to a Cancel that came in between.
-        if not combine_branch.save(ctx, db, run, step, look, doing=merge["commit"]):
+        if not branch.save(ctx, db, run, step, look, doing=merge["commit"]):
             return False
         try:
             try:
                 ctx.git.merge_commits(worktree, [merge["commit"]])  # skips one it holds
             except MergeConflict as clash:  # which changed nothing
                 if protected := [path for path in clash.paths if checks.is_protected(path)]:
-                    raise combine_branch.BadCombine(
+                    raise branch.BadCombine(
                         policy.conflict_reason,
-                        resolving.protected_message(policy.merge_of(merge, branch), protected),
+                        resolving.protected_message(policy.merge_of(merge, branch_name), protected),
                     ) from clash
                 waiting = admission.waits_for(ctx, db, run, task, agent)
                 if waiting is not None:
@@ -429,26 +419,26 @@ def _merge_children(
                     return False
                 conflict = ctx.git.leave_conflict_open(worktree, merge["commit"])
         except BranchNotRestored as error:
-            raise combine_branch.BadCombine("branch_not_restored", str(error)) from error
+            raise branch.BadCombine("branch_not_restored", str(error)) from error
         except GitError as error:
-            raise combine_branch.BadCombine("worktree_failed", str(error)) from error
+            raise branch.BadCombine("worktree_failed", str(error)) from error
         if conflict is not None:
-            combine_conflicts.start_resolving(
+            conflicts.start_resolving(
                 ctx, db, run, step, task, agent, project, merge, conflict, policy
             )
             ctx.commit(db)
             return False
         try:
-            tip = combine_branch.tip_of(ctx.git, worktree, branch)
-        except combine_branch.BadCombine:
+            tip = branch.tip_of(ctx.git, worktree, branch_name)
+        except branch.BadCombine:
             # It may hold the merge by now, so nothing may take it to be where it was.
             set_combining(step, replace(_held(step), left_at=None))
             raise
         left_at = _held(step).left_at
         if tip != left_at:
-            combine_branch.note_move(step, branch, left_at, tip)
+            branch.note_move(step, branch_name, left_at, tip)
             set_combining(step, replace(_held(step), asked=False))
-        if not combine_branch.save(ctx, db, run, step, look, left_at=tip, doing=None):
+        if not branch.save(ctx, db, run, step, look, left_at=tip, doing=None):
             return False
     return True
 

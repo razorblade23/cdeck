@@ -16,8 +16,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.models import Project, Task
 from cdeck.workflows import checks, run_blockers, stacking, task_text
-from cdeck.workflows.branch_merging import resolving
-from cdeck.workflows.branch_merging import steps as combine_steps
+from cdeck.workflows.branch_merging import resolving, steps
 from cdeck.workflows.branch_merging.record import (
     BLOCKERS_TYPE,
     combining_of,
@@ -128,9 +127,7 @@ def _blockers(db: Session, run: Run) -> list[tuple[int, Run, str | None]]:
     return found
 
 
-def plan(
-    ctx: AgentSteps, db: Session, run: Run, step: Step, project: Project
-) -> combine_steps.Plan:
+def plan(ctx: AgentSteps, db: Session, run: Run, step: Step, project: Project) -> steps.Plan:
     """What the step merges, as a Combine step's `merges`, `combined` and `left_out`: every blocker
     that is not the Worktree's start, in order. The first holds its own commit already, which the
     merge skips; all are checked to be held.
@@ -141,7 +138,7 @@ def plan(
         commit = blocker.end_commit
         assert commit is not None
         stacking.check_held(ctx.git, directory, stacking.BlockerTip(branch, commit, _name(blocker)))
-        entry = combine_steps.combined_entry(index, blocker, commit)
+        entry = steps.combined_entry(index, blocker, commit)
         combined.append(entry)
         merges.append({"commit": commit, "child_branch": branch or commit, "entry": entry})
     return merges, combined, []

@@ -26,8 +26,7 @@ from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.projects import get_project
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.git import Git, GitError, OpenConflict
-from cdeck.workflows.branch_merging import branch as combine_branch
-from cdeck.workflows.branch_merging import resolving
+from cdeck.workflows.branch_merging import branch, resolving
 from cdeck.workflows.branch_merging.record import (
     MERGING_STEP_TYPES,
     CombineMerge,
@@ -61,7 +60,7 @@ def resolutions_held(
             ):
                 kept.append(resolution)
     except GitError as error:
-        raise combine_branch.BadCombine("worktree_failed", str(error)) from error
+        raise branch.BadCombine("worktree_failed", str(error)) from error
     seen = [
         commit
         for gate in db.exec(select(Step).where(Step.run_id == run.id, Step.type == "gate"))
@@ -226,25 +225,23 @@ def rebuild_refusal(
     merge = merge_of(attempt)
     assert merge is not None and merge.kept is not None
     at = merge.kept.at
-    branch = at.branch
+    branch_name = at.branch
     if not project.parallel_sessions:
         return "parallel_sessions_off", "Parallel Sessions are off in this Project."
-    if task.worktree_branch != branch:
-        return "changed_since", f"The Task's branch is not {branch} any more."
+    if task.worktree_branch != branch_name:
+        return "changed_since", f"The Task's branch is not {branch_name} any more."
     try:
         if needs_new_worktree(project, task):
-            tip = git.refs(project.working_dir).get(f"refs/heads/{branch}")
+            tip = git.refs(project.working_dir).get(f"refs/heads/{branch_name}")
             if tip != at.left_at:
                 return (
                     "changed_since",
-                    f"{branch} is at {tip or 'no commit'}, where cdeck had left it at "
+                    f"{branch_name} is at {tip or 'no commit'}, where cdeck had left it at "
                     f"{at.left_at}.",
                 )
         else:
             assert task.worktree_path is not None
-            if changed := combine_branch.changed_by_others(
-                git, replace(at, worktree=task.worktree_path)
-            ):
+            if changed := branch.changed_by_others(git, replace(at, worktree=task.worktree_path)):
                 return "changed_since", changed
     except GitError as error:
         return "git_unavailable", str(error)
@@ -253,17 +250,17 @@ def rebuild_refusal(
     return None
 
 
-def _lost_rebuild(db: Session, step: Step, why: str) -> combine_branch.BadCombine:
+def _lost_rebuild(db: Session, step: Step, why: str) -> branch.BadCombine:
     """What the step fails with where what the Agent resolved can't be put back onto the branch:
     the reason it had failed for, so that Accept is still offered.
     """
     attempt = last_attempt_of(db, step)
     merge = merge_of(attempt) if attempt is not None else None
     assert merge is not None and merge.kept is not None
-    note, branch = merge.kept.note, merge.branch
-    return combine_branch.BadCombine(
+    note, branch_name = merge.kept.note, merge.branch
+    return branch.BadCombine(
         "refs_changed",
-        f"{note} What the Agent resolved could not be put back onto {branch}: {why}",
+        f"{note} What the Agent resolved could not be put back onto {branch_name}: {why}",
     )
 
 
@@ -288,7 +285,7 @@ def rebuild(ctx: AgentSteps, db: Session, run: Run, step: Step, look: _Look) -> 
     merge = merge_of(attempt)
     assert merge is not None and merge.kept is not None
     if not at.open:
-        if (changed := combine_branch.changed_by_others(ctx.git, at)) is not None:
+        if (changed := branch.changed_by_others(ctx.git, at)) is not None:
             raise _lost_rebuild(db, step, changed)
         kept = merge.kept
         if kept.resolution is not None:
@@ -297,19 +294,19 @@ def rebuild(ctx: AgentSteps, db: Session, run: Run, step: Step, look: _Look) -> 
             begun: dict[str, Any] = {"resolved": [*at.resolved, resolution]}
         else:
             begun = {}
-        if not combine_branch.save(ctx, db, run, step, look, open=True, **begun):
+        if not branch.save(ctx, db, run, step, look, open=True, **begun):
             return False
     at = combining_of(step)
     assert at is not None and at.rebuild is not None
-    branch, start, made = at.branch, at.put_back_target, at.rebuild
-    if (changed := combine_branch.moved_in_rebuild(ctx.git, at)) is not None:
+    branch_name, start, made = at.branch, at.put_back_target, at.rebuild
+    if (changed := branch.moved_in_rebuild(ctx.git, at)) is not None:
         raise _lost_rebuild(db, step, changed)
     try:
-        if combine_branch.tip_of(ctx.git, at.worktree, branch) != made:
+        if branch.tip_of(ctx.git, at.worktree, branch_name) != made:
             ctx.git.restore_resolution(at.worktree, made, str(pack_of(attempt)))
-    except (GitError, combine_branch.BadCombine) as error:
+    except (GitError, branch.BadCombine) as error:
         raise _lost_rebuild(db, step, str(error)) from error
-    combine_branch.note_move(step, branch, start, made)
+    branch.note_move(step, branch_name, start, made)
     attempt.state, attempt.reason = "succeeded", None
     questions = kept_questions(attempt)
     merge = merge_of(attempt)
@@ -317,7 +314,7 @@ def rebuild(ctx: AgentSteps, db: Session, run: Run, step: Step, look: _Look) -> 
     set_merge(attempt, replace(merge, kept=None))
     step.accepted = True
     if questions is None:
-        return combine_branch.save(ctx, db, run, step, look, left_at=made, open=False, rebuild=None)
+        return branch.save(ctx, db, run, step, look, left_at=made, open=False, rebuild=None)
     # What the Agent asked, as take_questions leaves the Run: Asking, the branch just before the
     # merge that asked.
     set_combining(step, replace(at, left_at=made, open=False, rebuild=None, doing=None, asked=True))

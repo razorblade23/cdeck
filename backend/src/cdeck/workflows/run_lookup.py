@@ -47,14 +47,14 @@ def attempt_definition(run: Run, step: Step) -> dict[str, Any]:
     or for a Combine step the Agent step its `resolve` stands for (ADR-0038), and for a Merge step
     the one its `fix_checks` stands for (ADR-0048).
     """
-    if step.type == "blockers":  # the Agent that resolves the Conflicts of a Child Run's blockers
+    if branch_merging.is_merging(step):  # the Agent that resolves the Conflicts of its merges
         return branch_merging.agent_definition(run, step)
     definition = definition_of(run, step.key)
     if step.type == "merge":  # the Attempts of a round of fixing failed checks (ADR-0048)
         from cdeck.workflows import merge_fixes  # here: it imports this module
 
         return merge_fixes.agent_definition(definition)
-    return branch_merging.agent_definition(run, step) if step.type == "combine" else definition
+    return definition
 
 
 def values_of(

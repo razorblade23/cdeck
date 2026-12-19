@@ -18,7 +18,7 @@ from test_issue_steps import issue_run
 
 from cdeck.workflows import delegating as delegating_module
 from cdeck.workflows import files
-from cdeck.workflows.branch_merging import branch as combine_branch
+from cdeck.workflows.branch_merging import branch
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import RunContext, _RunEnded
 
@@ -110,7 +110,7 @@ def test_a_combine_save_goes_on_for_a_look_nothing_has_disturbed(
         row, step = rows(client, db, run)
         look = ctx.begin_look(step)
 
-        assert combine_branch.save(ctx, db, row, step, look, **a_combine_record()) is True
+        assert branch.save(ctx, db, row, step, look, **a_combine_record()) is True
 
     with Session(client.app.state.engine) as db:
         assert rows(client, db, run)[1].combining is not None
@@ -133,7 +133,7 @@ def test_a_combine_save_is_dropped_when_the_step_is_retried_after_it_commits(
         row, step = rows(client, db, run)
         look = ctx.begin_look(step)
 
-        assert combine_branch.save(ctx, db, row, step, look, **a_combine_record()) is False
+        assert branch.save(ctx, db, row, step, look, **a_combine_record()) is False
         assert not db.in_transaction()
 
 

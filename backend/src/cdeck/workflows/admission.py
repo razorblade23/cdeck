@@ -71,7 +71,7 @@ def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """
 
     assert run.id is not None and step.id is not None
-    if step.type in ("combine", "blockers"):  # its Attempt is started as it is carried out
+    if branch_merging.is_merging(step):  # its Attempt is started as it is carried out
         return branch_merging.carry_out(ctx, db, run, step)
     if step.type == "merge":  # likewise: its round's Attempt is started as it is carried out
         return ctx.carry_out_merge_step(db, run, step)

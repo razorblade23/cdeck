@@ -28,13 +28,12 @@ from cdeck.board.models import Task, utcnow
 from cdeck.workflows import admission, stacking
 from cdeck.workflows import branch_merging as merging
 from cdeck.workflows import cancelling as cancelling_module
-from cdeck.workflows.branch_merging import (
-    CombineMerge,
+from cdeck.workflows.branch_merging import CombineMerge, Kept, carry_out, merge_of
+from cdeck.workflows.branch_merging.record import (
     Combining,
-    Kept,
-    carry_out,
     combining_of,
-    merge_of,
+    set_combining,
+    set_merge,
 )
 from cdeck.workflows.models import Attempt, Run, Step
 
@@ -232,7 +231,7 @@ def test_cancelling_a_run_at_the_gate_puts_the_branch_back_once_the_run_is_cance
 ) -> None:
     assert at_gate.merged()
 
-    held = merging.cancelling(at_gate.ctx, at_gate.db, at_gate.run)
+    held = merging.before_cancel(at_gate.ctx, at_gate.db, at_gate.run)
     assert held is not None and held.id == at_gate.step.id
     assert at_gate.merged()  # not before the Run is cancelled
     cancelling_module.cancel_run(at_gate.db, at_gate.run, cancelling_module.USER)
@@ -248,13 +247,13 @@ def test_cancelling_a_run_with_no_merge_to_put_back_holds_no_step(
     parent.begin()
     with Session(client.app.state.engine) as db:
         run = db.get_one(Run, parent.id)
-        assert merging.cancelling(StepContext(client), db, run) is None
+        assert merging.before_cancel(StepContext(client), db, run) is None
 
 
 def test_cancelling_notes_what_the_gate_said_of_the_branch(at_gate: AtTheGate) -> None:
     assert "moved" not in (at_gate.gate.definition or {})
 
-    merging.cancelling(at_gate.ctx, at_gate.db, at_gate.run)
+    merging.before_cancel(at_gate.ctx, at_gate.db, at_gate.run)
 
     assert at_gate.gate.definition["tip"] == at_gate.parent.head  # type: ignore[index]
     assert at_gate.gate.definition["moved"] is False  # type: ignore[index]
@@ -363,7 +362,7 @@ def test_the_step_types_the_front_answers_for(type_: str, merges: bool, blockers
 def a_combine_step(**changes: object) -> Step:
     """A Combine step that holds the branch `b`, as it is saved, with `changes` to the record."""
     step = Step(run_id=1, key="a", position=0, type="combine")
-    merging.set_combining(
+    set_combining(
         step,
         Combining(
             branch="b",
@@ -397,7 +396,7 @@ def test_a_step_holds_the_branch_while_it_has_a_record() -> None:
 
 def test_a_step_waits_for_a_place_while_its_record_says_so() -> None:
     step = a_combine_step()
-    merging.set_combining(step, replace(merging.combining_of(step), waits=True))  # type: ignore[type-var]
+    set_combining(step, replace(combining_of(step), waits=True))  # type: ignore[type-var]
 
     assert merging.waits(step)
 
@@ -597,7 +596,7 @@ def where_the_merge_began(at_gate: AtTheGate) -> None:
     merge = merging.merge_of(at_gate.attempt)
     assert merge is not None
     into = at_gate.parent.head
-    merging.set_merge(at_gate.attempt, replace(merge, conflict=replace(merge.conflict, into=into)))
+    set_merge(at_gate.attempt, replace(merge, conflict=replace(merge.conflict, into=into)))
 
 
 def test_an_attempt_that_asks_with_no_question_fails_the_step_and_puts_the_branch_back(
@@ -631,11 +630,11 @@ def test_an_attempt_that_resolves_nothing_it_said_it_did_fails_the_step(
 
 def kept_by(at_gate: AtTheGate) -> Attempt:
     """The Attempt of the Gate's step, as one that failed only because other refs changed."""
-    at = merging.combining_of(at_gate.step)
+    at = combining_of(at_gate.step)
     merge = merging.merge_of(at_gate.attempt)
     assert at is not None and merge is not None
     kept = Kept(at, "Refs changed.", resolution={})
-    merging.set_merge(at_gate.attempt, replace(merge, kept=kept))
+    set_merge(at_gate.attempt, replace(merge, kept=kept))
     return at_gate.attempt
 
 
@@ -658,12 +657,12 @@ def test_an_accept_puts_the_kept_record_back_and_has_the_step_run_again(
     last = kept_by(at_gate)
     task = at_gate.db.get_one(Task, at_gate.run.task_id)
     at_gate.step.state, at_gate.step.finished_at = "failed", datetime(2020, 1, 1)
-    merging.set_combining(at_gate.step, None)
+    set_combining(at_gate.step, None)
 
     merging.begin_accept(at_gate.step, task, last)
 
     assert at_gate.step.state == "running" and at_gate.step.finished_at is None
-    at = merging.combining_of(at_gate.step)
+    at = combining_of(at_gate.step)
     assert at is not None and at.branch == at_gate.parent.branch
     assert at.worktree == (task.worktree_path or at.worktree)
 

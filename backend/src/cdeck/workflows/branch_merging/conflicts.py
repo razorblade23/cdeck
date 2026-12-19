@@ -21,9 +21,7 @@ from sqlmodel import Session, col, select
 from cdeck.board.models import Project, Task
 from cdeck.git import Git, GitError, OpenConflict
 from cdeck.workflows import delegating, task_text
-from cdeck.workflows.branch_merging import branch as combine_branch
-from cdeck.workflows.branch_merging import resolutions as combine_resolutions
-from cdeck.workflows.branch_merging import resolving
+from cdeck.workflows.branch_merging import branch, resolutions, resolving
 from cdeck.workflows.branch_merging.record import (
     CombineMerge,
     Combining,
@@ -69,9 +67,7 @@ def start_resolving(
     at = replace(held, waits=False, open=True, asked=False)
     set_combining(step, at)
     if not ctx.has_adapter(key := agent_of_step(run, agent)):
-        raise combine_branch.BadCombine(
-            "agent_not_available", f"There is no step adapter for {key}."
-        )
+        raise branch.BadCombine("agent_not_available", f"There is no step adapter for {key}.")
     onto, merged = _involved(ctx.git, db, run, at, project.working_dir, conflict, policy.belongs)
     heading, text = policy.tasks(db, run)
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
@@ -131,7 +127,7 @@ def _involved(
             elif git.commit_contains(directory, conflict.commit, entry["commit"]):
                 merged.append((entry, told))
     except GitError as error:
-        raise combine_branch.BadCombine("worktree_failed", str(error)) from error
+        raise branch.BadCombine("worktree_failed", str(error)) from error
     return onto, merged
 
 
@@ -151,7 +147,7 @@ def take_resolution(
     assert at is not None and merging is not None
     conflict = merging.conflict
     merge = _merge_recorded(merging)
-    branch = merge.onto
+    branch_name = merge.onto
     failure: tuple[str, str | None] | None = None
     made, others, shown = "", [], {}
     given = resolving.reasons_given(output)
@@ -164,7 +160,7 @@ def take_resolution(
         if code == "refs_changed":  # alone: it would have been taken
             set_merge(
                 attempt,
-                combine_resolutions.keep_resolution(ctx.git, step, attempt, given, found.note()),
+                resolutions.keep_resolution(ctx.git, step, attempt, given, found.note()),
             )
     else:
         try:
@@ -173,17 +169,17 @@ def take_resolution(
                 conflict,
                 resolving.commit_message(merge.onto, merge.merged, conflict.paths),
             )
-            others, shown = combine_resolutions.read_resolution(ctx.git, at, merging, given, made)
+            others, shown = resolutions.read_resolution(ctx.git, at, merging, given, made)
         except GitError as error:
             failure = ("worktree_failed", str(error))
     if failure is not None:
         attempt.state, attempt.reason = "failed", failure[0]
         note = found.note() if found is not None else ""
-        ctx.fail(run, step, failure[0], combine_branch.joined(failure[1], note))
+        ctx.fail(run, step, failure[0], branch.joined(failure[1], note))
         return
     attempt.state = "succeeded"
-    resolution = combine_resolutions.resolution(merging, conflict, given, made, others, shown)
-    combine_branch.note_move(step, branch, conflict.into, made)
+    resolution = resolutions.resolution(merging, conflict, given, made, others, shown)
+    branch.note_move(step, branch_name, conflict.into, made)
     # Kept on the Attempt, so that a Retry that finds it on the branch takes it up again.
     set_merge(attempt, replace(merging, resolution=resolution))
     set_combining(
@@ -229,16 +225,14 @@ def take_questions(
             if code == "refs_changed" and questions:  # alone: Accept goes on to the questions
                 set_merge(
                     attempt,
-                    combine_resolutions.keep_questions(
-                        ctx.git, step, attempt, questions, found.note()
-                    ),
+                    resolutions.keep_questions(ctx.git, step, attempt, questions, found.note()),
                 )
         elif not questions:
             failure = ("combine_conflict", "The Agent asked you, but gave no question.")
-        elif not combine_branch.save(ctx, db, run, step, ctx.begin_look(step), unmerging=True):
+        elif not branch.save(ctx, db, run, step, ctx.begin_look(step), unmerging=True):
             return  # a Cancel ended the step, which puts the branch back
     if failure is None:
-        at = combine_branch.take_up_unmerging(ctx.git, step)
+        at = branch.take_up_unmerging(ctx.git, step)
         try:
             if at.open:
                 ctx.git.put_back(at.worktree, conflict.into, at.branch)
@@ -247,7 +241,7 @@ def take_questions(
     if failure is not None:
         attempt.state, attempt.reason = "failed", failure[0]
         note = found.note() if found is not None else ""
-        ctx.fail(run, step, failure[0], combine_branch.joined(failure[1], note))
+        ctx.fail(run, step, failure[0], branch.joined(failure[1], note))
         return
     attempt.state = "succeeded"
     after = combining_of(step)
@@ -265,7 +259,7 @@ def note_moves(ctx: RunContext, step: Step, attempt: Attempt, note: str) -> str:
     if merging is None or at is None:
         return note
     moved = _moved_by_attempt(ctx.git, at, merging.conflict)
-    return combine_branch.joined(moved, note) or ""
+    return branch.joined(moved, note) or ""
 
 
 def _moved_by_attempt(git: Git, at: Combining, conflict: OpenConflict) -> str | None:
@@ -273,16 +267,16 @@ def _moved_by_attempt(git: Git, at: Combining, conflict: OpenConflict) -> str | 
     None if the branch is where the merge began, and checked out. If it can't be read, the checks
     after the step have said so already, or the commit that follows does.
     """
-    branch = at.branch
+    branch_name = at.branch
     try:
-        tip = git.refs(at.worktree).get(f"refs/heads/{branch}")
+        tip = git.refs(at.worktree).get(f"refs/heads/{branch_name}")
         checked_out = git.checked_out_branch(at.worktree)
     except GitError:
         return None
     if tip is None:
-        return f"The Agent deleted {branch}, which was at {conflict.into}."
+        return f"The Agent deleted {branch_name}, which was at {conflict.into}."
     if tip != conflict.into:
-        return f"The Agent moved {branch} to {tip}."
-    if checked_out != branch:
-        return f"The Agent left {checked_out or 'no branch'} checked out in place of {branch}."
+        return f"The Agent moved {branch_name} to {tip}."
+    if checked_out != branch_name:
+        return f"The Agent left {checked_out or 'no branch'} checked out in place of {branch_name}."
     return None

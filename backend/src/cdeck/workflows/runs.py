@@ -869,7 +869,7 @@ class Runs:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         if run.state not in UNFINISHED_RUN_STATES:
             raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
-        combining = branch_merging.cancelling(self, db, run)
+        combining = branch_merging.before_cancel(self, db, run)
         self._forget_what_is_due()
         cancelling.cancel_run(db, run, cancelling.USER)
         if combining is not None:  # At its Gate, or between two merges
@@ -1388,7 +1388,7 @@ class Runs:
             if pending is not None and attempt is None:  # a Combine step may have an Attempt
                 if pending.type == "delegate":
                     return delegating.carry_out_delegate_step(self, db, run, pending)
-                if pending.type in ("combine", "blockers"):
+                if branch_merging.is_merging(pending):
                     return branch_merging.carry_out(self, db, run, pending)
                 if pending.type == "merge":
                     return self._carry_out_merge_step(db, run, pending)
