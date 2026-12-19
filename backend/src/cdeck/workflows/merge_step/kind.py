@@ -10,6 +10,7 @@ from sqlmodel import Session
 
 from cdeck.board.models import Project, Task, as_utc
 from cdeck.workflows.merge_step import deciding, fixing
+from cdeck.workflows.merge_step.finishing import finish_owed
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, Look
 from cdeck.workflows.run_lookup import step_definition
@@ -79,7 +80,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     that and GitHub's merge can't be: the merge is then recorded on the Step, the Run stays
     Cancelled, and the Task is finished all the same, as its code is on the default branch.
     The step only records the merge: the Task is finished once the Run has ended
-    (`ctx.finish_merged_tasks`), as moving a Task to Done would Cancel the Run.
+    (`finish_owed`), as moving a Task to Done would Cancel the Run.
     """
     assert run.id is not None
     run_id = run.id
@@ -142,7 +143,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
         else:
             ctx.settle(db, run, step, Failed(outcome.code, outcome.message))
     ctx.commit(db)
-    ctx.finish_merged_tasks()
+    finish_owed(ctx)
     return True
 
 

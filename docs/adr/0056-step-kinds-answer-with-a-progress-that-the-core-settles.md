@@ -36,3 +36,5 @@ The Agent, Model, Gate, Notify and Condition kinds are in `step_kinds/` (`agent.
 - Letting a kind's hook return a generic "handled" for the Blockers step's Retry: rejected in favour of a `retry` hook it overrides, which says what happens.
 
 The registry has one lookup, `kind_for`, which raises `KeyError` for a type that is none: every Step type is registered, and a test holds it so. The fact the Merge kind sets is `merges_task` (its merging of the Task, not what `branch_merging.MERGING_STEP_TYPES` holds), and the registry lists such types with `task_merge_types()`. `joined` and `reopen_for_accept` are exported by the package.
+
+The owed finish of a Merge step (the Task of a Run that recorded a merge, finished once the Run has ended) is a front verb of `merge_step`, `finish_owed(ctx)`, not a hook of the `RunContext` Protocol: `Runs.look` and the Merge kind call it, and it asks the context only for `engine`, `git`, `github`, `session_host` and `changed`.
