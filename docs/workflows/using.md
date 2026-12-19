@@ -367,6 +367,7 @@ At a Gate the page shows a sheet that puts the evidence first.
 In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Track picks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or the reason for a Track change); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists.
 Pressing one answers at once, without a confirmation, and **the Answer is final**.
 The note goes with it, and later Steps can use both.
+A Gate with exactly two answers can also be answered from its [Notification](../notifications.md#answering-from-a-notification), with no note, unless it is an Approval for a Delegate step or one cdeck wrote itself.
 
 What an Answer will do is written by cdeck where it knows: at a Gate a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, how many Child Tasks it creates, the Workflow of the Child Runs, that they run one at a time (or up to N at a time) and how many are stacked on an earlier one; at the Gate for a Track change, the old and new Track and the Workflow picked for the new one.
 At the Gate after an Agent resolved Conflicts, what becomes of the branch.

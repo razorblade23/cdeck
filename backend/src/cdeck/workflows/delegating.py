@@ -376,6 +376,24 @@ class Delegation:
     stacked: int = 0  # how many items build on an earlier one
 
 
+def notification_answers(run: Run, step: Step, definition: dict) -> list[str] | None:
+    """The two answers a Gate's Notification offers as buttons (ADR-0051), or None for a Gate
+    that is answered only in cdeck: one with other than two answers, one a Delegate step names
+    in `approved_by` (an Approval needs its evidence), and the two Gates cdeck writes itself.
+    """
+    from cdeck.workflows.runs import _is_cdecks_gate  # here: `runs` imports this module
+
+    if _is_cdecks_gate(step.key):
+        return None
+    names = files.answer_names(definition)
+    if len(names) != 2:
+        return None
+    for other in files.walk(run.workflow["steps"]):
+        if other["type"] == "delegate" and other.get("approved_by") == step.key:
+            return None
+    return names
+
+
 def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegation]:
     """What cdeck shows at the Gate of the Run with this id for each Delegate step that names it
     in `approved_by`: none for any other Gate.

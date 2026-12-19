@@ -488,10 +488,15 @@ def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | No
     if _is_cdecks_gate(step.key):  # cdeck wrote it, with an Agent's reason in it: no references
         return step, definition, definition["message"]
     try:
-        message = rendering.render(definition["message"], values_of(run, steps))
+        message = gate_message(run, steps, definition)
     except rendering.RenderError:  # the file's check makes this unlikely; show the text as it is
         message = definition["message"]
     return step, definition, message
+
+
+def gate_message(run: Run, steps: list[Step], definition: dict[str, Any]) -> str:
+    """A Gate's message with its references filled in. Raises rendering.RenderError."""
+    return rendering.render(definition["message"], values_of(run, steps))
 
 
 # The `Runs` of each database, for the listeners below, which hear the commits of every app in the
@@ -580,10 +585,19 @@ class Runs:
             text = "The Run was cancelled. Nothing needs you."
             self._notifier.send(RunNotification("cancelled", run_id, task_id, text))
 
-    def _notify(self, event: RunEvent, run: Run, text: str) -> None:
+    def _notify(
+        self,
+        event: RunEvent,
+        run: Run,
+        text: str,
+        step_id: int | None = None,
+        answers: list[str] | None = None,
+    ) -> None:
         """Call for a Notification, to be sent when the transaction in hand commits."""
         assert run.id is not None
-        self._what_is_due().notifications.append(RunNotification(event, run.id, run.task_id, text))
+        self._what_is_due().notifications.append(
+            RunNotification(event, run.id, run.task_id, text, step_id, answers)
+        )
 
     def _what_is_due(self) -> "_Due":
         due: _Due | None = getattr(self._due, "due", None)
@@ -1068,9 +1082,20 @@ class Runs:
         db.refresh(run)
         return run
 
-    def answer(self, db: Session, run_id: int, answer: str, note: str | None) -> None:
+    def answer(
+        self,
+        db: Session,
+        run_id: int,
+        answer: str,
+        note: str | None,
+        expected_step: int | None = None,
+    ) -> None:
         """Answer the Gate the Run waits at, which is final, and carry the Run on. Only the user
-        does this, in cdeck (ADR-0016): there is no other way for a Gate to be passed.
+        does this, in cdeck or, for a Workflow's own Gate with exactly two answers that no
+        Delegate step names in `approved_by`, from its Notification (ADR-0051): there is no other
+        way for a Gate to be passed. A Notification
+        gives the id of the Gate's Step as `expected_step`, so that one left from an earlier Gate
+        can't answer a later one.
 
         Raises NotFound, RuleViolation or InvalidInput for what stops it.
         """
@@ -1079,6 +1104,8 @@ class Runs:
         if found is None:
             raise RuleViolation("run_not_at_gate", "This Run is not waiting for an Answer.")
         step, definition, _ = found
+        if expected_step is not None and step.id != expected_step:
+            raise RuleViolation("gate_moved_on", "This Run is waiting at a different Gate now.")
         offered = files.answer_names(definition)
         if answer not in offered:
             raise InvalidInput(
@@ -1799,13 +1826,24 @@ class Runs:
             return None
 
     def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
-        """Put the Run At a Gate, where it waits for the user's Answer however long it takes. The
-        Notification names the Task only: the Gate's message is shown in cdeck.
+        """Put the Run At a Gate, where it waits for the user's Answer however long it takes. For
+        an eligible Gate (`notification_answers`: the Workflow's own, with exactly two answers,
+        that no Delegate step names in `approved_by`) the Notification shows the Gate's message,
+        filled in, on one line, and its two answers as buttons (ADR-0051); it says "Waiting at a
+        Gate for your Answer." if the message is empty or can't be filled in. Any other Gate's
+        Notification says "Waiting at a Gate for your Answer." and has no buttons.
         """
         step.state = "waiting"
         run.state = "at_gate"
         db.flush()
-        self._notify("gate", run, "Waiting at a Gate for your Answer.")
+        text = "Waiting at a Gate for your Answer."
+        definition = step_definition(run, step)
+        answers = delegating.notification_answers(run, step, definition)
+        if answers is not None:
+            steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
+            with suppress(rendering.RenderError):  # keep the fallback
+                text = " ".join(gate_message(run, steps, definition).split()) or text
+        self._notify("gate", run, text, step.id if answers else None, answers)
 
     def _wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
         """Leave the Run Asking, where it waits for the user's Answer however long it takes. The

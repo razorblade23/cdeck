@@ -183,7 +183,7 @@ The caps of your subscription to an Agent on use within 5 hours and within a wee
 _Avoid_: Quota, rate limit, usage limit
 
 **Notification**:
-A message cdeck sends to your device, even with no cdeck page open, about a Session or a Run. A Session sends one on becoming Needs input or Ready, and a Run on reaching a Gate, on Asking, on failing, on being Cancelled other than by you, or by a Notify step. It cannot be answered, only followed back to cdeck.
+A message cdeck sends to your device, even with no cdeck page open, about a Session or a Run. A Session sends one on becoming Needs input or Ready, and a Run on reaching a Gate, on Asking, on failing, on being Cancelled other than by you, or by a Notify step. Only a Workflow's own Gate with exactly two answers, that no Delegate step names in `approved_by`, can be answered from its Notification, by its two buttons (ADR-0051); every other Gate, and every Asking, is answered only in cdeck.
 _Avoid_: Alert, push
 
 **Terminal**:
