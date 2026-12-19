@@ -33,7 +33,7 @@ from cdeck.workflows.run_lookup import (
     limit_of,
     next_definition,
 )
-from cdeck.workflows.step_kinds import kind_of
+from cdeck.workflows.step_kinds import kind_for
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,7 @@ def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """
 
     assert run.id is not None and step.id is not None
-    if (kind := kind_of(step.type)) is not None and kind.carried_out_at_look:
+    if (kind := kind_for(step.type)).carried_out_at_look:
         return kind.look(
             ctx, db, run, step
         )  # its Attempt, if it has one, is started as it is carried out

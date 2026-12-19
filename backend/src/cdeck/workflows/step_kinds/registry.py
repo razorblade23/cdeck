@@ -44,36 +44,36 @@ def kinds() -> dict[str, StepKind]:
     }
 
 
-def kind_of(step_type: str) -> StepKind | None:
-    """The kind of the Step type, or None for a type that is none."""
-    return kinds().get(step_type)
-
-
 def kind_for(step_type: str) -> StepKind:
     """The kind of the Step type, which a Step that was written by cdeck has. Raises KeyError."""
     return kinds()[step_type]
 
 
+def types_where(fact: str) -> tuple[str, ...]:
+    """The types of the registered kinds whose attribute `fact` is true."""
+    return tuple(kind.type for kind in kinds().values() if getattr(kind, fact))
+
+
 def attempt_types() -> tuple[str, ...]:
     """The types of the kinds whose Steps are carried out by Attempts the core launches."""
-    return tuple(kind.type for kind in kinds().values() if kind.runs_attempts)
+    return types_where("runs_attempts")
 
 
 def agent_types() -> tuple[str, ...]:
     """The types of the kinds whose Attempts an Agent with tools works on."""
-    return tuple(kind.type for kind in kinds().values() if kind.works_with_agent)
+    return types_where("works_with_agent")
 
 
 def holds_at_gate_types() -> tuple[str, ...]:
     """The types of the kinds whose Step, while it waits, holds the Run At a Gate."""
-    return tuple(kind.type for kind in kinds().values() if kind.waits_at_gate)
+    return types_where("waits_at_gate")
 
 
 def carried_out_types() -> tuple[str, ...]:
     """The types of the registered kinds that cdeck carries out itself at the look."""
-    return tuple(kind.type for kind in kinds().values() if kind.carried_out_at_look)
+    return types_where("carried_out_at_look")
 
 
-def merging_types() -> tuple[str, ...]:
-    """The types of the registered kinds that merge the Task's branch."""
-    return tuple(kind.type for kind in kinds().values() if kind.merges_branch)
+def task_merge_types() -> tuple[str, ...]:
+    """The types of the registered kinds that merge the Task's branch (the Merge step)."""
+    return types_where("merges_task")

@@ -21,8 +21,8 @@ from cdeck.workflows.step_kinds import (
     KindBase,
     Progress,
     Skipped,
+    reopen_for_accept,
 )
-from cdeck.workflows.step_kinds.kind import reopen_for_accept
 
 
 def stands(
@@ -149,7 +149,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
 class MergeKind(KindBase):
     type = "merge"
     carried_out_at_look = True
-    merges_branch = True
+    merges_task = True
     works_with_agent = True  # of a round of fixing failed checks
 
     def changes_files(self, definition: dict[str, Any]) -> bool:

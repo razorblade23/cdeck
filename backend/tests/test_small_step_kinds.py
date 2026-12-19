@@ -16,7 +16,7 @@ from test_join_steps import JOIN
 from cdeck.workflows.delegating import DELEGATE
 from cdeck.workflows.delegating import JOIN as JOIN_KIND
 from cdeck.workflows.models import Run, Step
-from cdeck.workflows.step_kinds import AtJoin, CarryOutAtLook, Done, KindBase, kind_of
+from cdeck.workflows.step_kinds import AtJoin, CarryOutAtLook, Done, KindBase, kind_for
 from cdeck.workflows.step_kinds.issue import ISSUE
 from cdeck.workflows.step_kinds.task import TASK
 
@@ -34,7 +34,7 @@ def a_step(step_type: str) -> Step:
 
 @pytest.mark.parametrize("step_type", KINDS)
 def test_the_kind_is_registered_under_its_type(step_type: str) -> None:
-    assert kind_of(step_type) is KINDS[step_type]
+    assert kind_for(step_type) is KINDS[step_type]
     assert KINDS[step_type].type == step_type
 
 
@@ -50,7 +50,7 @@ def test_a_step_cdeck_writes_is_begun_and_resumed_to_be_carried_out_at_the_look(
     assert kind.resume(ctx, None, None, None, step, [], {}) == CarryOutAtLook()
     assert kind.changes_files({"type": step_type}) is False
     assert kind.runs_attempts is False
-    assert kind.merges_branch is False
+    assert kind.merges_task is False
 
 
 def test_a_join_step_is_begun_and_resumed_to_wait_for_the_child_runs(ctx: StepContext) -> None:

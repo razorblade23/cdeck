@@ -131,10 +131,9 @@ from cdeck.workflows.step_kinds import (
     carried_out_types,
     holds_at_gate_types,
     issue,
+    joined,
     kind_for,
-    kind_of,
 )
-from cdeck.workflows.step_kinds.attempts import joined
 from cdeck.workflows.validation_context import ValidationContext
 
 logger = logging.getLogger(__name__)
@@ -768,9 +767,6 @@ class Runs:
     def waiting_step(self, db: Session, run: Run) -> Step | None:
         return self._waiting_step(db, run)
 
-    def carry_out_merge_step(self, db: Session, run: Run, step: Step) -> bool:
-        return self._carry_out_merge_step(db, run, step)
-
     def start_attempt(
         self,
         to_start: AttemptToStart,
@@ -1200,16 +1196,19 @@ class Runs:
                 "answer_not_offered",
                 f"{answer!r} is not one of the answers: {', '.join(offered)}.",
             )
-        step.output = {"answer": answer, "note": (note or "").strip()}
-        step.state, step.finished_at = "succeeded", utcnow()
+        output = {"answer": answer, "note": (note or "").strip()}
         self._forget_what_is_due()
         self._notify("settled", run, "")  # the Gate is answered
         if step.key == TRACK_GATE_KEY:
+            step.output = output
+            step.state, step.finished_at = "succeeded", utcnow()
             track_changes.settle_track_gate(self, db, run, step)
         elif branch_merging.is_gate_key(step.key):
+            step.output = output
+            step.state, step.finished_at = "succeeded", utcnow()
             branch_merging.gate_answered(self, db, run, step, definition["combine"])
         else:
-            self._begin_next(db, run, get_task(db, run.task_id))
+            self.settle(db, run, step, Done(output))
         db.commit()
         self._do_what_is_due()
         self._changed()
@@ -1418,9 +1417,7 @@ class Runs:
                 return delegating.carry_out_join_step(self, db, run)
             pending = self._running_issue_step(db, run_id)
             if pending is not None and attempt is None:  # a Combine step may have an Attempt
-                kind = kind_of(pending.type)
-                assert kind is not None, "every Step carried out at the look has a kind"
-                return kind.look(self, db, run, pending)
+                return kind_for(pending.type).look(self, db, run, pending)
             if attempt is None and (waiting := self._waiting_step(db, run)) is not None:
                 return admission.start_waiting(self, db, run, waiting)
             if attempt is None and queue_wait.waits_for_task(db, run):
@@ -1992,7 +1989,7 @@ class Runs:
         )
         adapter = self._adapters[agent_of_step(run, step)]
         # The Attempts of a merging step are those of an Agent step with tools.
-        has_tools = (kind := kind_of(step["type"])) is None or kind.has_tools
+        has_tools = kind_for(step["type"]).has_tools
         skill = step.get("skill")  # a Model step has none
         if skill:
             prompt = adapter.skill_invocation(skill) + prompt

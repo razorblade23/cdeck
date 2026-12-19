@@ -12,7 +12,7 @@ from step_context import StepContext
 
 from cdeck.workflows.branch_merging import BLOCKERS_KIND, COMBINE_KIND
 from cdeck.workflows.models import Run, Step
-from cdeck.workflows.step_kinds import CarryOutAtLook, kind_of
+from cdeck.workflows.step_kinds import CarryOutAtLook, kind_for
 
 KINDS = {"combine": COMBINE_KIND, "blockers": BLOCKERS_KIND}
 
@@ -35,8 +35,8 @@ def a_run(*steps: dict) -> SimpleNamespace:
 def test_the_kind_is_registered_and_carried_out_at_the_look(step_type: str) -> None:
     kind = KINDS[step_type]
 
-    assert kind_of(step_type) is kind and kind.type == step_type
-    assert (kind.carried_out_at_look, kind.runs_attempts, kind.merges_branch) == (
+    assert kind_for(step_type) is kind and kind.type == step_type
+    assert (kind.carried_out_at_look, kind.runs_attempts, kind.merges_task) == (
         True,
         False,
         False,

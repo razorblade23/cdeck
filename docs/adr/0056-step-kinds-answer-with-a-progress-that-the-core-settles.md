@@ -34,3 +34,5 @@ The Agent, Model, Gate, Notify and Condition kinds are in `step_kinds/` (`agent.
 - Grouping kinds into families (instant, waiting, carried out at the look, Attempt) with a branch per family left in `runs.py`: rejected, because Combine and Merge are carried out at the look and also start Attempts, so they belong to two families.
 - One module per kind under `step_kinds/`, calling into the packages that hold the logic: rejected, as it brings back the thin delegations ADR-0055's review complained of.
 - Letting a kind's hook return a generic "handled" for the Blockers step's Retry: rejected in favour of a `retry` hook it overrides, which says what happens.
+
+The registry has one lookup, `kind_for`, which raises `KeyError` for a type that is none: every Step type is registered, and a test holds it so. The fact the Merge kind sets is `merges_task` (its merging of the Task, not what `branch_merging.MERGING_STEP_TYPES` holds), and the registry lists such types with `task_merge_types()`. `joined` and `reopen_for_accept` are exported by the package.

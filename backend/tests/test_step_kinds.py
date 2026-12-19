@@ -81,9 +81,10 @@ def test_every_kind_of_the_schema_and_the_blockers_step_is_registered() -> None:
 
 
 def test_a_registered_kind_is_found_by_its_type_and_an_unknown_one_is_not() -> None:
-    assert step_kinds.kind_of("merge") is merge_kind.MERGE
-    assert step_kinds.kind_of("agent") is not None
-    assert step_kinds.kind_of("nonsense") is None
+    assert step_kinds.kind_for("merge") is merge_kind.MERGE
+    assert step_kinds.kind_for("agent") is not None
+    with pytest.raises(KeyError):
+        step_kinds.kind_for("nonsense")
 
 
 def test_the_facts_of_the_registered_kinds_are_asked_of_them() -> None:
@@ -97,7 +98,7 @@ def test_the_facts_of_the_registered_kinds_are_asked_of_them() -> None:
         "combine",
         "blockers",
     )
-    assert step_kinds.merging_types() == ("merge",)
+    assert step_kinds.task_merge_types() == ("merge",)
     assert occupancy.changes_files({"type": "merge"}) is False
     assert occupancy.changes_files({"type": "merge", "fix_checks": {}}) is True
     assert occupancy.changes_files({"type": "combine"}) is False

@@ -31,7 +31,7 @@ class StepKind(Protocol):
     carried_out_at_look: bool
     """Whether cdeck carries the Step out itself when the Run is looked at, no transaction open."""
 
-    merges_branch: bool
+    merges_task: bool
     """Whether the Step merges the Task's branch, which a Sync must then leave alone."""
 
     works_with_agent: bool
@@ -149,6 +149,11 @@ class StepKind(Protocol):
         ...
 
 
+def joined(message: str | None, note: str) -> str | None:
+    """The reason a Step failed for, followed by what the checks found, if anything."""
+    return " ".join(part for part in (message, note) if part) or None
+
+
 def reopen_for_accept(step: Step, last: Attempt | None) -> None:
     """What an Accept does to a Step that is then carried out again at the look: its last Attempt
     counts as succeeded and the Step is running again, Accepted.
@@ -166,7 +171,7 @@ class KindBase:
 
     runs_attempts = False
     carried_out_at_look = False
-    merges_branch = False
+    merges_task = False
     works_with_agent = False
     has_tools = False
     warns_near_limit = False

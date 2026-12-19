@@ -12,7 +12,7 @@ from cdeck.workflows import rendering, verify_rounds, verifying
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
 from cdeck.workflows.run_lookup import attempt_definition, last_attempt, matching_field
-from cdeck.workflows.step_kinds.kind import KindBase
+from cdeck.workflows.step_kinds.kind import KindBase, joined
 from cdeck.workflows.step_kinds.progress import (
     Asking,
     Done,
@@ -35,11 +35,6 @@ def questions_of(ask: dict[str, Any] | None, output: Any) -> str | None:
     if not ask or matching_field(ask["when"], output) is None:
         return None
     return rendering.as_text(output[ask["questions"]])
-
-
-def joined(message: str | None, note: str) -> str | None:
-    """The reason a Step failed for, followed by what the checks found, if anything."""
-    return " ".join(part for part in (message, note) if part) or None
 
 
 class AttemptKind(KindBase):

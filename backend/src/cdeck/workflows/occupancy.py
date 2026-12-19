@@ -18,7 +18,7 @@ from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Task
 from cdeck.workflows import records
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step, StoppingAgent
-from cdeck.workflows.step_kinds import kind_for, merging_types
+from cdeck.workflows.step_kinds import kind_for, task_merge_types
 
 
 def unfinished_task_ids(db: Session) -> set[int]:
@@ -38,7 +38,7 @@ def merge_step_holds(db: Session, task_id: int) -> bool:
         .where(
             Run.task_id == task_id,
             col(Run.state).in_(UNFINISHED_RUN_STATES),
-            col(Step.type).in_(merging_types()),
+            col(Step.type).in_(task_merge_types()),
             col(Step.state).in_(("running", "succeeded")),
         )
     )

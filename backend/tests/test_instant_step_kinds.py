@@ -8,7 +8,7 @@ from sqlmodel import Session
 from step_context import StepContext
 
 from cdeck.workflows.models import Run, Step
-from cdeck.workflows.step_kinds import AtGate, Done, Failed, KindBase, kind_of
+from cdeck.workflows.step_kinds import AtGate, Done, Failed, KindBase, kind_for
 from cdeck.workflows.step_kinds.condition import CONDITION
 from cdeck.workflows.step_kinds.gate import GATE
 from cdeck.workflows.step_kinds.notify import NOTIFY
@@ -37,7 +37,7 @@ def a_step(step_type: str, key: str = "s", state: str = "running", **fields) -> 
 
 @pytest.mark.parametrize("step_type", KINDS)
 def test_the_kind_is_registered_under_its_type_and_has_the_generic_retry(step_type: str) -> None:
-    assert kind_of(step_type) is KINDS[step_type]
+    assert kind_for(step_type) is KINDS[step_type]
     assert KINDS[step_type].type == step_type
     assert type(KINDS[step_type]).retry is KindBase.retry
 
@@ -46,7 +46,7 @@ def test_the_kind_is_registered_under_its_type_and_has_the_generic_retry(step_ty
 def test_none_of_the_three_runs_attempts_changes_files_or_is_accepted(step_type: str) -> None:
     kind = KINDS[step_type]
 
-    assert (kind.runs_attempts, kind.carried_out_at_look, kind.merges_branch) == (
+    assert (kind.runs_attempts, kind.carried_out_at_look, kind.merges_task) == (
         False,
         False,
         False,
