@@ -18,6 +18,7 @@ from cdeck.board.errors import DomainError
 from cdeck.board.models import Task
 from cdeck.workflows import created_tasks
 
+
 class BadItems(Exception):
     """The list can't be created from: `reason` is a code, as a step's failure has."""
 
@@ -35,7 +36,8 @@ class Item:
 
 def plan(create: dict[str, Any], values: dict[str, Any]) -> list[Item]:
     """The items of the list, checked: no longer than `max` if `create` sets one (there is no limit
-    otherwise), each with a text title and body and with `blocked_by` an index or a list of indexes of earlier items.
+    otherwise), each with a text title and body and with `blocked_by` an index or a list of
+    indexes of earlier items.
     """
     listed = values.get(create["from"])
     if not isinstance(listed, list):
