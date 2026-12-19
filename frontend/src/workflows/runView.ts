@@ -825,6 +825,26 @@ export type LimitFields = { minutes: string; usd: string; turns: string; tokens:
 const asField = (value: unknown) => (typeof value === 'number' ? String(value) : '')
 
 /**
+ * What a Failed Step says of why: its Plan-limit reset text, its failure message or the words of
+ * its reason. Shared by the dock and the evidence; `planLimitReset` is null for any other failure.
+ */
+export function stepFailure(
+  step: DockStep,
+  failed = true,
+): { reason: string; planLimitReset: string | null } {
+  const stopped = failed && step.failure_reason === 'stopped_by_plan_limit'
+  const planLimitReset = stopped ? (step.attempts.at(-1)?.reset ?? null) : null
+  const reason = stopped
+    ? `Stopped by Plan limit. ${
+        planLimitReset
+          ? `The limit resets ${new Date(planLimitReset).toLocaleString()}.`
+          : 'When the limit resets is not known.'
+      }`
+    : step.failure_message || (step.failure_reason ? reasonWords(step.failure_reason) : 'The Run failed.')
+  return { reason, planLimitReset }
+}
+
+/**
  * What is pinned at the bottom of the Run page of a Run whose Retry the backend offers: the
  * reason (for a Cancelled one, who cancelled it), the Step to Retry from, the one where it ended,
  * and the limits its last Attempt ran under, to raise. Null for any Run it does not offer a Retry
@@ -847,15 +867,7 @@ export function failureDock(run: {
   const step = run.steps.find((s) => s.key === retry.step_key && s.state === run.state)
   if (!step) return null
   const last = retry.base_limits
-  const stopped = run.state === 'failed' && step.failure_reason === 'stopped_by_plan_limit'
-  const planLimitReset = stopped ? (step.attempts.at(-1)?.reset ?? null) : null
-  const failure = stopped
-    ? `Stopped by Plan limit. ${
-        planLimitReset
-          ? `The limit resets ${new Date(planLimitReset).toLocaleString()}.`
-          : 'When the limit resets is not known.'
-      }`
-    : step.failure_message || (step.failure_reason ? reasonWords(step.failure_reason) : 'The Run failed.')
+  const { reason: failure, planLimitReset } = stepFailure(step, run.state === 'failed')
   return {
     outcome: run.state === 'failed' ? 'Failed' : 'Cancelled',
     stepKey: step.key,
