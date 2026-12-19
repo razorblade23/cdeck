@@ -7,17 +7,17 @@ and the Answer settles it: `go` takes the branch as it is, `no` puts it back and
 Here too is what the Run page shows of that Gate, and where the branch is as the Gate is answered.
 
 This module may import `combine_branch` and `combine_resolutions`, and no other Combine module;
-`combine_steps` imports it. Free functions that take the `Runs` instance where they carry the Run
-on, and only the git Protocol where git is all they use.
+`combine_steps` imports it. Free functions that take the `RunContext` (ADR-0054) where they carry
+the Run on, and only the git Protocol where git is all they use.
 """
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sqlmodel import Session, col, select
 
 from cdeck.board.errors import RuleViolation, UpstreamFailure
-from cdeck.board.models import Task, utcnow
+from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_task
@@ -26,9 +26,7 @@ from cdeck.workflows import combine_branch, resolving
 from cdeck.workflows.combine_record import Combining, combining_of, set_combining
 from cdeck.workflows.combining import entry_text
 from cdeck.workflows.models import Run, Step
-
-if TYPE_CHECKING:
-    from cdeck.workflows.runs import Runs
+from cdeck.workflows.run_context import RunContext
 
 
 def _gates_of(db: Session, step: Step) -> list[Step]:
@@ -50,7 +48,9 @@ def note_of_refusal(db: Session, step: Step) -> str | None:
     return (last.get("note") or None) if last.get("answer") == resolving.NO else None
 
 
-def finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task, gate: bool = True) -> None:
+def finish(
+    ctx: RunContext, db: Session, run: Run, step: Step, task: Task, gate: bool = True
+) -> None:
     """Carry the Run on after the last merge, or hold it At the Gate cdeck adds where an Agent
     resolved something, unless the merge is one that no `gate` follows. Till its `go` the step has
     no result, so nothing can read one.
@@ -61,7 +61,7 @@ def finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task, gate: bo
     # A Resolution that no Gate has shown always gets one, also where a Retry found it on the
     # branch, and one that a Gate showed does not.
     if not gate or all(resolution["merge_commit"] in at.seen for resolution in at.resolved):
-        succeed(runs, db, run, step, task, at.left_at)
+        succeed(ctx, db, run, step, at.left_at)
         return
     shown = [resolution["merge_commit"] for resolution in at.resolved]
     set_combining(step, replace(at, seen=[*at.seen, *shown]))  # from the moment the Gate is there
@@ -96,10 +96,10 @@ def finish(runs: "Runs", db: Session, run: Run, step: Step, task: Task, gate: bo
     )
     db.add(gate)
     step.state = "waiting"
-    runs._wait_at_gate(db, run, gate)
+    ctx.wait_at_gate(db, run, gate)
 
 
-def succeed(runs: "Runs", db: Session, run: Run, step: Step, task: Task, tip: str | None) -> None:
+def succeed(ctx: RunContext, db: Session, run: Run, step: Step, tip: str | None) -> None:
     """Give the step its result, with the branch at `tip`, and begin the Run's next step."""
     at = combining_of(step)
     assert at is not None
@@ -111,12 +111,10 @@ def succeed(runs: "Runs", db: Session, run: Run, step: Step, task: Task, tip: st
         "resolved": [resolving.result_entry(resolution) for resolution in at.resolved],
     }
     set_combining(step, None)
-    step.state, step.finished_at = "succeeded", utcnow()
-    run.state = "running"
-    runs._begin_next(db, run, task)
+    ctx.succeed(db, run, step)
 
 
-def settle_gate(runs: "Runs", db: Session, run: Run, gate: Step, combine_key: str) -> None:
+def settle_gate(ctx: RunContext, db: Session, run: Run, gate: Step, combine_key: str) -> None:
     """Carry the Run on after the Answer at the Gate of a Combine step: `go` gives the step its
     result, `no` puts the branch back and fails the step. Raises as `_tip_to_keep` does where `go`
     is refused, with the Gate still to answer.
@@ -128,23 +126,21 @@ def settle_gate(runs: "Runs", db: Session, run: Run, gate: Step, combine_key: st
     assert at is not None
     if (gate.output or {}).get("answer") == resolving.GO:
         task = get_task(db, run.task_id)
-        tip = _tip_to_keep(runs, db, task, at)
-        keep_where_branch_is(runs, db, run, gate)
-        succeed(runs, db, run, step, task, tip)
+        tip = _tip_to_keep(ctx, db, task, at)
+        keep_where_branch_is(ctx, db, run, gate)
+        succeed(ctx, db, run, step, tip)
     else:
-        keep_where_branch_is(runs, db, run, gate)
-        runs._fail_step(
-            run, step, "combine_conflict", "You answered no to how the Agent resolved that."
-        )
+        keep_where_branch_is(ctx, db, run, gate)
+        ctx.fail(run, step, "combine_conflict", "You answered no to how the Agent resolved that.")
 
 
-def _tip_to_keep(runs: "Runs", db: Session, task: Task, at: Combining) -> str:
+def _tip_to_keep(ctx: RunContext, db: Session, task: Task, at: Combining) -> str:
     """Where the branch of the Combine step is, which `go` takes as it is. Raises RuleViolation
     while a Session is open on the Task, if the Worktree, where it is still there, has work that
     is not on the branch, or if the branch no longer holds the work of every combined child, and
     UpstreamFailure if the Sessions or the branch can't be read.
     """
-    if runs._session_host is not None and task.id in live_task_ids(runs._session_host):
+    if ctx.session_host is not None and task.id in live_task_ids(ctx.session_host):
         raise RuleViolation(
             "session_open",
             "A Session is open on this Task and may still change its files. End it, then "
@@ -152,7 +148,7 @@ def _tip_to_keep(runs: "Runs", db: Session, task: Task, at: Combining) -> str:
         )
     branch = at.branch
     if task.worktree_path is not None and not deleted_by_hand(task.worktree_path):
-        unfinished = runs._git.unfinished_work(task.worktree_path)
+        unfinished = ctx.git.unfinished_work(task.worktree_path)
         if unfinished is not None:
             raise RuleViolation(
                 "worktree_dirty",
@@ -161,7 +157,7 @@ def _tip_to_keep(runs: "Runs", db: Session, task: Task, at: Combining) -> str:
             )
     directory = get_project(db, task.project_id).working_dir
     try:
-        tip = combine_branch.tip_of(runs._git, directory, branch)
+        tip = combine_branch.tip_of(ctx.git, directory, branch)
     except combine_branch.BadCombine as error:
         raise UpstreamFailure("git_unavailable", str(error)) from error
     if tip is None:
@@ -169,7 +165,7 @@ def _tip_to_keep(runs: "Runs", db: Session, task: Task, at: Combining) -> str:
     missing = [
         f"{entry_text(entry)} ({entry['commit'][:8]})"
         for entry in at.combined
-        if not runs._git.commit_contains(directory, tip, entry["commit"])
+        if not ctx.git.commit_contains(directory, tip, entry["commit"])
     ]
     if missing:
         raise RuleViolation(
@@ -185,7 +181,7 @@ def shows_resolutions(step: Step) -> bool:
     return resolving.is_gate_key(step.key) and "resolutions" in (step.definition or {})
 
 
-def resolutions_at(runs: "Runs", db: Session, run: Run, step: Step) -> dict[str, Any] | None:
+def resolutions_at(ctx: RunContext, db: Session, run: Run, step: Step) -> dict[str, Any] | None:
     """What the Gate of a Combine step shows of the Conflicts an Agent resolved, None for any
     other Step: `resolutions`, `left_at`, the commit cdeck left the branch at, `tip`, where the
     branch is now or was when the Gate was answered (None if it is gone), and `moved`, whether
@@ -195,7 +191,7 @@ def resolutions_at(runs: "Runs", db: Session, run: Run, step: Step) -> dict[str,
         return None
     definition = step.definition or {}
     since = (
-        _where_branch_is(runs._git, db, run, definition)
+        _where_branch_is(ctx.git, db, run, definition)
         if step.state == "waiting"
         else {"tip": definition.get("tip"), "moved": definition.get("moved")}
     )
@@ -214,8 +210,8 @@ def _where_branch_is(git: Git, db: Session, run: Run, definition: dict[str, Any]
     return {"tip": tip, "moved": tip != definition["left_at"]}
 
 
-def keep_where_branch_is(runs: "Runs", db: Session, run: Run, gate: Step) -> None:
+def keep_where_branch_is(ctx: RunContext, db: Session, run: Run, gate: Step) -> None:
     """Note on the Gate that is being answered what it said of the branch, which goes on."""
     if shows_resolutions(gate):
         definition = gate.definition or {}
-        gate.definition = {**definition, **_where_branch_is(runs._git, db, run, definition)}
+        gate.definition = {**definition, **_where_branch_is(ctx.git, db, run, definition)}

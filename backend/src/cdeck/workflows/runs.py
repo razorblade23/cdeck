@@ -593,6 +593,31 @@ class Runs:
     def github(self) -> GitHub | None:
         return self._github
 
+    @property
+    def session_host(self) -> SessionHost | None:
+        return self._session_host
+
+    def has_adapter(self, agent: str) -> bool:
+        return agent in self._adapters
+
+    def session_holds(self, task: Task) -> bool:
+        return self._session_holds(task)
+
+    def make_worktree(self, db: Session, task: Task, run: Run) -> None:
+        self._make_worktree(db, task, run)
+
+    def attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
+        return self._attempts_of(db, step_id)
+
+    def running_attempt(self, db: Session, run_id: int) -> Attempt | None:
+        return self._running_attempt(db, run_id)
+
+    def start_attempt(self, *args: Any, **kwargs: Any) -> None:
+        self._start_attempt(*args, **kwargs)
+
+    def wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
+        self._wait_while_asking(run, step, attempt, questions)
+
     def fail(self, run: Run, step: Step, reason: str, message: str | None) -> None:
         self._fail_step(run, step, reason, message)
 
