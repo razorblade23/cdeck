@@ -255,6 +255,10 @@ _Avoid_: fix loop, retry, Resolution
 A named block in a Workflow file that widens what the Agent steps naming it may reach. A Step's Grants add up, and none may read a place known to hold credentials, cdeck's own files or a runtime directory.
 _Avoid_: Permission, scope
 
+**MCP server**:
+A program that gives an Agent step tools of its own, named in a Workflow file and given to the Agent steps that name it, never taken from a repository or your own Agent settings. cdeck treats it as untrusted, whatever its code, and contains it with Grants of its own, apart from its step's.
+_Avoid_: Plugin, connector, tool server
+
 **Gate**:
 The kind of Step where a Run asks you, never anyone else, and waits in cdeck until you answer. A Combine step that has a Resolution also brings one of its own, which no Workflow lists and none can leave out.
 _Avoid_: Human Gate, approval, pause
