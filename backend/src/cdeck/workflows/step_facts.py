@@ -1,5 +1,5 @@
 """What a Step, a Task and a Run's Workflow say about whether a Retry may carry on: the lowest
-module under `runs`, `retry_plan` and `parent_retry`, so that none imports another for them.
+module under `runs`, and `retry_plan`, so that none imports another for them.
 """
 
 from typing import Any

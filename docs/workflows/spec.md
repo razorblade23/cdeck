@@ -379,7 +379,7 @@ A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so th
   Candidates are the Parent's Child Runs that are Cancelled with `parent_cancelled` or `blocker_cancelled`; those Cancelled by `user`, `given_up`, `task_done`, `task_deleted` or `blocker_dropped` are never listed.
   A child that was Cancelled while Queued, with no Step, can come back, and goes back to Queued.
   A candidate **stays Cancelled** if its own Retry would be refused for another reason, with these reason codes:
-  `task_done` (its Task is in Done), `task_deleted`, `later_run` (its Task has a later Run), `track_change_gate` (it is at the Track-change Gate), `merge_made` (it is at a Merge step whose merge was made) and `issue_moved` (`task_changed`: its Task is no longer linked to its Issue).
+  `task_done` (its Task is in Done), `task_deleted`, `later_run` (its Task has a later Run), `track_change_gate` (it is at the Track-change Gate), `merge_made` (it is at a Merge step whose merge was made), `combine_not_put_back` (it is at a Combine step whose branch is yet to be put back) and `issue_moved` (`task_changed`: its Task is no longer linked to its Issue).
   Then, down the stacks, a candidate comes back only if every blocker of it that is Cancelled comes back in the same Retry; otherwise it stays Cancelled with `builds_on_cancelled`, naming that child (`blocker_task_id`), or `builds_on_deleted` where the child it built on is gone with its Task.
   Each excluded child has its Task id, title, reason `code` and the `message` the form shows; each returning child has its Task id, title and current text, which the Parent's one Retry approves.
 - **Retry of a Parent Run cancelled At a Join (ADR-0047).**

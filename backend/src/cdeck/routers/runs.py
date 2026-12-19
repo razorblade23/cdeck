@@ -47,9 +47,9 @@ from cdeck.workflows import (
     extending,
     files,
     old_branch,
-    parent_retry,
     queue_wait,
     records,
+    retry_plan,
     task_text,
 )
 from cdeck.workflows.combine_record import merge_of
@@ -1111,7 +1111,7 @@ def get_parent_retry(run_id: int, session: SessionDep, github: GitHubDep):
     approved with, and which stay Cancelled and why.
     """
     parent = _get_run(session, run_id)
-    outcome = parent_retry.plan(session, parent)
+    outcome = retry_plan.parent_plan(session, parent)
     if not outcome.offered:
         return ParentRetryRead(offered=False)
     returning = []

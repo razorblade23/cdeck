@@ -222,7 +222,15 @@ def test_each_way_of_refusing_has_its_own_code_and_answers_with_its_coarse_one(
 
 
 def test_the_entries_that_a_child_staying_cancelled_meets_have_both_phrasings() -> None:
-    for code in ("issue_moved", "task_done", "later_run", "track_change_gate", "merge_made"):
+    for code in (
+        "issue_moved",
+        "task_done",
+        "later_run",
+        "track_change_gate",
+        "merge_made",
+        "combine_not_put_back",
+        "task_deleted",
+    ):
         reason = retry_plan.REASONS[code]
         assert reason.own and reason.as_child
 
@@ -397,3 +405,165 @@ def test_a_step_with_no_agent_to_limit_names_no_limits(
     build.step(run, key, type, "failed")
 
     assert planned(db, run).limit_names == ()
+
+
+# The Child Runs a Parent Retry brings back, and those that stay Cancelled: each Child is judged by
+# its own Retry's rules, minus "is a Child Run" and "Parent unfinished".
+
+
+def _parent_at_its_join(b: Builder) -> Run:
+    parent = b.run(b.task(), "cancelled")
+    b.step(parent, "join", "join", "cancelled")
+    return parent
+
+
+def _child(b: Builder, parent: Run, task: Task | None = None, **fields: Any) -> Run:
+    return b.run(
+        task or b.task(),
+        "cancelled",
+        parent_run_id=parent.id,
+        cancelled_by="parent_cancelled",
+        **fields,
+    )
+
+
+def _child_with_nothing_wrong(b: Builder, parent: Run) -> Run:
+    child = _child(b, parent)
+    b.step(child, "work", "agent", "cancelled")
+    return child
+
+
+def _child_task_done(b: Builder, parent: Run) -> Run:
+    return _child(b, parent, b.task(column="done"))
+
+
+def _child_task_deleted(b: Builder, parent: Run) -> Run:
+    task = b.task()
+    child = _child(b, parent, task)
+    b.db.delete(task)
+    b.db.commit()
+    return child
+
+
+def _child_later_run(b: Builder, parent: Run) -> Run:
+    child = _child(b, parent)
+    b.run(b.db.get(Task, child.task_id), "completed")
+    return child
+
+
+def _child_issue_moved(b: Builder, parent: Run) -> Run:
+    return _child(b, parent, issue_number=7)
+
+
+def _child_at_track_gate(b: Builder, parent: Run) -> Run:
+    child = _child(b, parent)
+    b.step(child, TRACK_GATE_KEY, "gate", "cancelled")
+    return child
+
+
+def _child_merge_made(b: Builder, parent: Run) -> Run:
+    child = _child(b, parent)
+    b.step(child, "merge", "merge", "cancelled", output={"merge_commit": "abc"})
+    return child
+
+
+def _child_combine_not_put_back(b: Builder, parent: Run) -> Run:
+    child = _child(b, parent)
+    step = b.step(child, "combine", "combine", "cancelled")
+    set_combining(step, Combining("b", "/w", "s", None, [], [], [], False, False, [], []))
+    b.db.add(step)
+    b.db.commit()
+    return child
+
+
+def _child_task_done_and_merge_made(b: Builder, parent: Run) -> Run:
+    child = _child(b, parent, b.task(column="done"))
+    b.step(child, "merge", "merge", "cancelled", output={"merge_commit": "abc"})
+    return child
+
+
+CHILD_REFUSALS = [
+    (_child_task_done, "task_done"),
+    (_child_task_deleted, "task_deleted"),
+    (_child_later_run, "later_run"),
+    (_child_issue_moved, "issue_moved"),
+    (_child_at_track_gate, "track_change_gate"),
+    (_child_merge_made, "merge_made"),
+    (_child_combine_not_put_back, "combine_not_put_back"),
+    # Two reasons at once: the one a Run's own Retry checks first.
+    (_child_task_done_and_merge_made, "merge_made"),
+]
+
+
+@pytest.mark.parametrize(
+    ("setup", "code"), CHILD_REFUSALS, ids=[r[0].__name__ for r in CHILD_REFUSALS]
+)
+def test_a_child_whose_own_retry_would_be_refused_stays_cancelled_with_that_reason(
+    db: Session, build: Builder, setup: Callable[[Builder, Run], Run], code: str
+) -> None:
+    parent = _parent_at_its_join(build)
+    child = setup(build, parent)
+
+    plan = retry_plan.parent_plan(db, parent)
+
+    assert [(e.run.id, e.reason.code) for e in plan.excluded] == [(child.id, code)]
+    assert plan.excluded[0].reason.message == retry_plan.REASONS[code].as_child
+    assert plan.returning == ()
+
+
+def test_a_child_with_nothing_wrong_comes_back(db: Session, build: Builder) -> None:
+    parent = _parent_at_its_join(build)
+    child = _child_with_nothing_wrong(build, parent)
+
+    plan = retry_plan.parent_plan(db, parent)
+
+    assert plan.offered
+    assert [r.id for r in plan.returning] == [child.id]
+    assert plan.excluded == ()
+
+
+def test_a_child_cancelled_before_any_step_comes_back(db: Session, build: Builder) -> None:
+    parent = _parent_at_its_join(build)
+    child = _child(build, parent)
+
+    assert [r.id for r in retry_plan.parent_plan(db, parent).returning] == [child.id]
+
+
+def test_a_child_that_ended_at_a_step_a_later_blockers_step_replaced_is_judged_on_the_real_one(
+    db: Session, build: Builder
+) -> None:
+    parent = _parent_at_its_join(build)
+    child = _child(build, parent)
+    build.step(child, "blockers", "blockers", "cancelled")  # an earlier try, retried since
+    real = build.step(child, "merge", "merge", "cancelled", output={"merge_commit": "abc"})
+    assert real.id
+
+    plan = retry_plan.parent_plan(db, parent)
+
+    assert [(e.run.id, e.reason.code) for e in plan.excluded] == [(child.id, "merge_made")]
+
+
+def test_a_child_whose_only_cancelled_step_is_a_retried_blockers_one_is_not_judged_on_it(
+    db: Session, build: Builder
+) -> None:
+    parent = _parent_at_its_join(build)
+    child = _child(build, parent)
+    step = build.step(child, "blockers", "blockers", "cancelled")
+    set_combining(step, Combining("b", "/w", "s", None, [], [], [], False, False, [], []))
+    build.db.add(step)
+    build.db.commit()
+    build.step(child, "work", "agent", "running")  # the blockers step was retried
+
+    assert [r.id for r in retry_plan.parent_plan(db, parent).returning] == [child.id]
+
+
+def test_the_decision_for_a_parent_at_its_join_carries_the_children_plan(
+    db: Session, build: Builder
+) -> None:
+    parent = _parent_at_its_join(build)
+    child = _child_with_nothing_wrong(build, parent)
+
+    plan = planned(db, parent)
+
+    assert plan.children is not None
+    assert [r.id for r in plan.children.returning] == [child.id]
