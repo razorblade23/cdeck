@@ -39,7 +39,7 @@ Docs are written one sentence to a line, so that two edits to one paragraph seld
 ## Developing it
 
 - [Testing](testing.md): fast and heavy tests, the lock on heavy runs, and who runs what.
-- [Coding standards](../CODING_STANDARDS.md): what a review checks.
+- [Coding standards](../CODING_STANDARDS.md): what a change must meet before it is done, and what a review checks.
 - [Working beside other Agents](agents/parallel-work.md): previews, API types, migration and ADR numbers, and merges, with several worktrees and a live cdeck on one machine.
 
 ## Design

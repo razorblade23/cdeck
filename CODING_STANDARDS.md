@@ -1,8 +1,22 @@
 # Coding standards
 
-For reviewing a change. Each rule is here because a review found it broken. What ruff, oxlint, the type check and the tests enforce is left out.
+For writing and reviewing a change. The review rules are here because a review found each of them broken. What ruff, oxlint, the type check and the tests enforce is left out.
 
 A finding names the rule, the file and line, and what goes wrong for the user.
+
+## Before a change is done
+
+- **The build is clean.** `make lint` and the frontend's type check (`npm run typecheck` in `frontend/`) pass with no warnings or errors, and so do the tests the change affects. The full backend suite runs once per branch, before the Pull request (see [docs/testing.md](docs/testing.md)). A warning is fixed when it appears, not later.
+- **A warning is fixed, not hidden.** Look for its cause first. A new `noqa`, an `oxlint-disable` or a skipped test needs a comment saying why, and the reason can't be "to make it pass".
+- **Fix it, or give it a Task: the 2x rule.** For a warning, an error or a broken rule found along the way, estimate how long the fix takes. If that is less than twice the work left on the change, fix it now. If not, make a cdeck Task for it (`cdeck task`; see [docs/task-command.md](docs/task-command.md)) that says what is wrong, how to reproduce it, what it affects, and the estimate. "It's only a warning", "later" and "out of scope" are not estimates.
+- **A fix comes with a test that failed before it.** For a bug, write the test first and watch it fail for the reason the bug gives. For new behaviour, a test shows it works. A test written only after the code, never seen failing, may test nothing.
+- **Check the change against this file** and the documents it points to, then say it is done. Each finding is fixed, or has its Task under the 2x rule.
+
+## Secrets
+
+- **No secret is committed:** no key, token, password or `.env` file, not in tests or examples either. Sensitive settings come from the environment or the data directory, and their files are in `.gitignore`.
+- **Look at the diff for them** before a commit and in every review.
+- **What setup needs is written down.** A new tool, account, access or setting is in [docs/setup.md](docs/setup.md), with where to get it and the versions it needs.
 
 ## One rule, one place
 
@@ -34,6 +48,9 @@ Requests, the run observer, the Session watch and Sync all write.
 
 - **The change leaves no document wrong.** Search `docs/`, `GLOSSARY.md`, the ADRs and comments for the behaviour that changed. An ADR the change goes against gets an addendum, and its status line is brought up to date.
 - **Glossary terms hold everywhere:** in comments, test names and messages too. Check new words against the _Avoid_ lists.
+- **Link, don't copy.** A fact is written in one document and linked from the others. Documents are grouped by topic, as `docs/README.md` indexes them, not by the Task or skill that wrote them.
+- **One good example beats several.** An example in a document or comment is real, complete and runnable, with no placeholders, and says why as well as what.
+- **Code blocks name their language**, and headings use `#`.
 - **The diff holds only the change.** A file reformatted as a whole is a finding.
 
 ## Interface
