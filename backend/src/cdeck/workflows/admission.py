@@ -17,6 +17,7 @@ from cdeck.board.task_lookup import get_task
 from cdeck.board.turns import TurnTaken, turn_to_open
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.workflows import (
+    branch_merging,
     local_steps,
     occupancy,
     plan_hold,
@@ -59,16 +60,8 @@ def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """
 
     assert run.id is not None and step.id is not None
-    if step.type == "combine":  # its Attempt is started as it is carried out
-        # Here: the package imports this module.
-        from cdeck.workflows.branch_merging import steps as combine_steps
-
-        return combine_steps.carry_out_combine_step(ctx, db, run, step)
-    if step.type == "blockers":  # likewise, for the Conflicts of a Child Run's blockers
-        # Here: the package imports this module.
-        from cdeck.workflows.branch_merging import blockers as blockers_steps
-
-        return blockers_steps.carry_out(ctx, db, run, step)
+    if step.type in ("combine", "blockers"):  # its Attempt is started as it is carried out
+        return branch_merging.carry_out(ctx, db, run, step)
     if step.type == "merge":  # likewise: its round's Attempt is started as it is carried out
         return ctx.carry_out_merge_step(db, run, step)
     run_id, step_id, task_id = run.id, step.id, run.task_id

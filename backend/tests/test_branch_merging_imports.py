@@ -21,6 +21,7 @@ PARTS = {
     "branch",
     "conflicts",
     "gate",
+    "policy",
     "record",
     "resolutions",
     "resolving",
@@ -29,7 +30,6 @@ PARTS = {
 
 # The private parts, by file, that code outside the package still imports (T-763, slices 2 to 4).
 ALLOWED: dict[str, set[str]] = {
-    "workflows/admission.py": {f"{FRONT}.blockers", f"{FRONT}.steps"},
     "workflows/merge_fixes.py": {f"{FRONT}.branch"},
     "workflows/retry_plan.py": {f"{FRONT}.blockers"},
     "workflows/run_lookup.py": {f"{FRONT}.blockers", f"{FRONT}.resolving"},

@@ -4,8 +4,8 @@ conflicts, and taking what it ends with.
 `start_resolving` starts the Attempt that resolves the Conflict just left open. When it ends,
 `take_resolution` commits the merge it resolved, `take_questions` leaves the Run Asking what it
 asked (after putting the merge back), and `note_moves` says what it did to the Task's own branch,
-which only cdeck may move. `How` is what differs between the merges of a Combine step and those of
-a Child Run's blockers (ADR-0049).
+which only cdeck may move. The `Policy` says what differs between the merges of a Combine step
+and those of a Child Run's blockers (ADR-0049).
 
 This module may import `resolutions` and `branch`, and no other Combine module;
 `steps` imports it. Leaf functions take the git Protocol and the step or `at` (the step's
@@ -14,7 +14,7 @@ This module may import `resolutions` and `branch`, and no other Combine module;
 
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session, col, select
 
@@ -36,22 +36,11 @@ from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, RunContext
 from cdeck.workflows.run_lookup import agent_of_step, last_attempt
 
+if TYPE_CHECKING:
+    from cdeck.workflows.branch_merging.policy import Policy
+
 # Child Tasks of a Combine step: the entry of each, as the step lists it, and what an Agent is told.
 _Children = list[tuple[dict[str, Any], resolving.Child]]
-
-
-class How(NamedTuple):
-    """What differs between the merges of a Combine step and those of a Child Run's blockers: the
-    reason a Conflict that no Agent may resolve fails the step with, the merge as Attempts record
-    it, the heading and text of the Tasks the Agent is told of, the note of a refusal it is told
-    of, and which of the Runs the step lists the Agent is told of.
-    """
-
-    conflict_reason: str
-    merge_of: Callable[[dict[str, Any], str], resolving.Merge]
-    tasks: Callable[[Session, Run], tuple[str, str]]
-    refusal: Callable[[Session, Step], str | None]
-    belongs: Callable[[Run, Run], bool]
 
 
 def _merge_recorded(merging: CombineMerge) -> resolving.Merge:
@@ -70,7 +59,7 @@ def start_resolving(
     project: Project,
     merge: dict[str, Any],
     conflict: OpenConflict,
-    how: "How",
+    policy: "Policy",
 ) -> None:
     """Start the Attempt that resolves the Conflict just left open, or fail the step."""
 
@@ -83,8 +72,8 @@ def start_resolving(
         raise combine_branch.BadCombine(
             "agent_not_available", f"There is no step adapter for {key}."
         )
-    onto, merged = _involved(ctx.git, db, run, at, project.working_dir, conflict, how.belongs)
-    heading, text = how.tasks(db, run)
+    onto, merged = _involved(ctx.git, db, run, at, project.working_dir, conflict, policy.belongs)
+    heading, text = policy.tasks(db, run)
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     last = last_attempt(db, step.id)
     ctx.start_attempt(
@@ -105,13 +94,13 @@ def start_resolving(
             merged=[entry for entry, _ in merged],
         ),
         prompt=resolving.prompt(
-            how.merge_of(merge, at.branch),
+            policy.merge_of(merge, at.branch),
             at.worktree,
             conflict.paths,
             resolving.Context(
                 heading, text, [told for _, told in onto], [told for _, told in merged]
             ),
-            how.refusal(db, step),
+            policy.refusal(db, step),
         ),
     )
 

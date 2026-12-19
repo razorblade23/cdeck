@@ -1,16 +1,16 @@
 """Combine steps (ADR-0029): carrying out the step that merges the branches of the Completed Child
 Runs onto the Parent Task's branch.
 
-Here are the entry point `carry_out_combine_step`, the plain merge, choosing the children, and, for
-a step with a `resolve` (ADR-0038), merging them one by one. How the branch is noted and put back
-is `branch`; Resolutions are `resolutions`; the Gate is `gate`; an Agent's
+Here are the entry point `carry_out`, which serves the Combine step and the step that merges a
+Child Run's blockers alike, told apart by their `Policy`; the plain merge, choosing the children,
+and, for a step with a `resolve` (ADR-0038), merging them one by one. How the branch is noted and
+put back is `branch`; Resolutions are `resolutions`; the Gate is `gate`; an Agent's
 Attempt at a Conflict is `conflicts`. This module may import any of them, and none imports
-it. Free functions that take the `RunContext` (ADR-0054).
+it, but `policy`, which builds on it. Free functions that take the `RunContext` (ADR-0054).
 """
 
-from collections.abc import Callable
 from dataclasses import replace
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sqlmodel import Session
 
@@ -24,13 +24,15 @@ from cdeck.git import BranchNotRestored, GitError, MergeConflict, OpenConflict
 from cdeck.workflows import admission, checks, delegating, occupancy, task_text
 from cdeck.workflows.branch_merging import branch as combine_branch
 from cdeck.workflows.branch_merging import conflicts as combine_conflicts
-from cdeck.workflows.branch_merging import gate as combine_gate
 from cdeck.workflows.branch_merging import resolutions as combine_resolutions
 from cdeck.workflows.branch_merging import resolving
 from cdeck.workflows.branch_merging.record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step, WaitingFor
 from cdeck.workflows.run_context import AgentSteps, _Look
 from cdeck.workflows.run_lookup import definition_of, task_named
+
+if TYPE_CHECKING:
+    from cdeck.workflows.branch_merging.policy import Policy
 
 
 def is_resolving_combine(step: Step) -> bool:
@@ -40,29 +42,31 @@ def is_resolving_combine(step: Step) -> bool:
     return step.type == "combine"
 
 
-def carry_out_combine_step(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
-    """Merge the branches of the Completed Child Runs onto the Parent Task's branch, in its
-    Worktree, made now if it has none, and carry the Run on, or fail the step. Whether
+def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step, policy: "Policy") -> bool:
+    """Carry the step on from wherever it has got to, as its `policy` says: merge the branches of
+    the Completed Child Runs onto the Parent Task's branch, in its Worktree, made now if it has
+    none, or the Child Run's blockers onto its own, and carry the Run on, or fail the step. Whether
     anything changed.
 
     The step waits like an Agent step that changes files: for a cancelled step of the Task to
-    stop, for the Task's Session to end and for the Project's turn to make the Worktree. It
-    runs no Agent, so it takes no place under the cap, unless it has a `resolve` and meets a
-    Conflict (see `_carry_out_resolving`). The merge is made while the write lock is held, so
-    that a Cancel waits for it and never meets half of it.
+    stop, for the Task's Session to end and for the Project's turn to make the Worktree. A
+    Combine step with no `resolve` runs no Agent and merges all at once (`_combine`); any other
+    takes a place under the cap if it meets a Conflict (see `_carry_out_resolving`). The merge is
+    made while the write lock is held, so that a Cancel waits for it and never meets half of it.
     """
 
-    definition = definition_of(run, step.key)
     found = look_at(ctx, db, run, step)
     if found is None:
         return False
     project, waiting, failure = found
     output: dict[str, Any] | None = None
     if failure is None and waiting is None:
-        if "resolve" in definition:
-            return _carry_out_resolving(ctx, db, run, step, project)
+        if policy.resolves(run, step):
+            return _carry_out_resolving(ctx, db, run, step, project, policy)
         try:  # as the database is now, which a request may have changed meanwhile
-            output = _combine(ctx, db, run, definition, get_task(db, run.task_id), project)
+            output = _combine(
+                ctx, db, run, definition_of(run, step.key), get_task(db, run.task_id), project
+            )
         except combine_branch.BadCombine as error:
             failure = (error.reason, str(error))
     if waiting is not None:
@@ -173,7 +177,7 @@ def _children_to_combine(
     ]
     # Cancelled children, and those whose Run is gone, are left out.
     left_out = [
-        _combined_entry(index, child)
+        combined_entry(index, child)
         for index, child in listed
         if child is None or child.state == "cancelled"
     ]
@@ -220,7 +224,7 @@ class _Combining(NamedTuple):
     left_out: list[dict[str, Any]]
 
     def combined(self) -> list[dict[str, Any]]:
-        return [_combined_entry(c.index, c.run, c.tip) for c in self.found]
+        return [combined_entry(c.index, c.run, c.tip) for c in self.found]
 
 
 class _ChildTip(NamedTuple):
@@ -234,7 +238,7 @@ class _ChildTip(NamedTuple):
     tip: str
 
 
-def _combined_entry(index: int, child: Run | None, commit: str | None = None) -> dict[str, Any]:
+def combined_entry(index: int, child: Run | None, commit: str | None = None) -> dict[str, Any]:
     """How a Combine step lists a Child Run it combined or left out; one whose Run is gone has
     only its place. A combined one holds the `commit` its Run ended with.
     """
@@ -256,7 +260,7 @@ def _combined_entry(index: int, child: Run | None, commit: str | None = None) ->
     }
 
 
-def _merge_of(merge: dict[str, Any], branch: str) -> resolving.Merge:
+def merge_of(merge: dict[str, Any], branch: str) -> resolving.Merge:
     """What the Combine step merges when it merges one Child Run's branch onto its own: an Agent
     may ask, and a Gate follows what it resolved.
     """
@@ -270,7 +274,7 @@ Plan = tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
 
 
 def _carry_out_resolving(
-    ctx: AgentSteps, db: Session, run: Run, step: Step, project: Project
+    ctx: AgentSteps, db: Session, run: Run, step: Step, project: Project, policy: "Policy"
 ) -> bool:
     """Carry the Combine step on from wherever it has got to: merge the children one by one, and
     where one conflicts, start an Attempt that resolves it once it is the step's turn. Once all
@@ -281,9 +285,8 @@ def _carry_out_resolving(
     left the branch is saved then. A Cancel in between puts the branch back.
     """
 
-    definition = definition_of(run, step.key)
     task = get_task(db, run.task_id)
-    agent = resolving.agent_definition(definition, asking=True)
+    agent = policy.agent(run, step)
     look = ctx.begin_look(step)  # as the write lock is held: a Retry since makes it stale
     try:
         if (existing := combining_of(step)) is not None and existing.waits:
@@ -291,14 +294,17 @@ def _carry_out_resolving(
             waiting = admission.waits_for(ctx, db, run, task, agent)
             if waiting is not None:
                 return combine_branch.queue(db, run, step, waiting)
-        if not _begin(ctx, db, run, step, look, task, definition, project):
+        if not _begin(ctx, db, run, step, look, task, project, policy):
             return True
-        if not _merge_children(ctx, db, run, step, look, task, agent, project):
+        if not _merge_children(ctx, db, run, step, look, task, agent, project, policy):
             return True
-        combine_gate.finish(ctx, db, run, step, task)
+        policy.finish(ctx, db, run, step, task)
     except combine_branch.BadCombine as error:
         step.clear_waiting()
         ctx.fail(run, step, error.reason, str(error))
+    except policy.failures as error:
+        step.clear_waiting()
+        ctx.fail(run, step, error.reason, error.message)
     ctx.commit(db)
     return True
 
@@ -310,15 +316,13 @@ def _begin(
     step: Step,
     look: _Look,
     task: Task,
-    definition: dict[str, Any],
     project: Project,
-    plan: "Callable[[], Plan] | None" = None,
+    policy: "Policy",
 ) -> bool:
     """Note where the branch is before anything is merged, or, for a step that goes on, see to
     it that the branch is as cdeck left it: whoever changed it while the step waited is not to
     lose that. A step that had merged nothing yet begins anew then. Whether the step still runs.
-    `plan` says what is to be merged, as `merges`, `combined` and `left_out` of the step: where
-    there is none it is the Completed Child Runs of the Join's Delegate step.
+    The `policy` says what is to be merged, as `merges`, `combined` and `left_out` of the step.
     """
     assert task.worktree_path is not None and task.worktree_branch is not None
     began_at = None  # of a step that begins anew after its Agent asked: where the branch began
@@ -349,19 +353,7 @@ def _begin(
                 began_at = at.start
         if began_at is None:
             set_combining(step, None)
-    if plan is None:
-        children = _children_to_combine(ctx, db, run, definition, project.working_dir)
-        merges = [
-            {
-                "commit": child.tip,
-                "child_branch": child.branch,
-                "entry": _combined_entry(child.index, child.run),
-            }
-            for child in children.to_merge
-        ]
-        combined, left_out = children.combined(), children.left_out
-    else:
-        merges, combined, left_out = plan()
+    merges, combined, left_out = policy.plan(ctx, db, run, step, project)
     _check_worktree_is_clean(ctx, task)
     tip = combine_branch.tip_of(ctx.git, task.worktree_path, task.worktree_branch)
     if tip is None:
@@ -406,13 +398,12 @@ def _merge_children(
     task: Task,
     agent: dict[str, Any],
     project: Project,
-    how: "combine_conflicts.How | None" = None,
+    policy: "Policy",
 ) -> bool:
     """Merge the children that the branch does not hold yet. Whether all are merged: if not, the
     step waits, or an Attempt is at work on a Conflict, or the Run has ended meanwhile, and all of
-    that is saved. `how` says what differs where the merges are a Child Run's blockers.
+    that is saved.
     """
-    how = how or _COMBINE
     at = combining_of(step)
     assert at is not None
     worktree, branch = at.worktree, at.branch
@@ -428,8 +419,8 @@ def _merge_children(
             except MergeConflict as clash:  # which changed nothing
                 if protected := [path for path in clash.paths if checks.is_protected(path)]:
                     raise combine_branch.BadCombine(
-                        how.conflict_reason,
-                        resolving.protected_message(how.merge_of(merge, branch), protected),
+                        policy.conflict_reason,
+                        resolving.protected_message(policy.merge_of(merge, branch), protected),
                     ) from clash
                 waiting = admission.waits_for(ctx, db, run, task, agent)
                 if waiting is not None:
@@ -443,7 +434,7 @@ def _merge_children(
             raise combine_branch.BadCombine("worktree_failed", str(error)) from error
         if conflict is not None:
             combine_conflicts.start_resolving(
-                ctx, db, run, step, task, agent, project, merge, conflict, how
+                ctx, db, run, step, task, agent, project, merge, conflict, policy
             )
             ctx.commit(db)
             return False
@@ -469,21 +460,26 @@ def _held(step: Step) -> Combining:
     return at
 
 
-def _parent_task(db: Session, run: Run) -> tuple[str, str]:
+def plan_children(ctx: AgentSteps, db: Session, run: Run, step: Step, project: Project) -> Plan:
+    """What a Combine step merges, as `merges`, `combined` and `left_out` of the step: the
+    Completed Child Runs of the Join's Delegate step.
+    """
+    children = _children_to_combine(ctx, db, run, definition_of(run, step.key), project.working_dir)
+    merges = [
+        {
+            "commit": child.tip,
+            "child_branch": child.branch,
+            "entry": combined_entry(child.index, child.run),
+        }
+        for child in children.to_merge
+    ]
+    return merges, children.combined(), children.left_out
+
+
+def parent_task(db: Session, run: Run) -> tuple[str, str]:
     """The Task a Combine step's Agent is told of: the Parent Task, as its Run holds it."""
     return "The Parent Task", task_text.held(run)
 
 
-def _is_child_of(child: Run, run: Run) -> bool:
+def is_child_of(child: Run, run: Run) -> bool:
     return child.parent_run_id == run.id
-
-
-_COMBINE = combine_conflicts.How(
-    "combine_conflict", _merge_of, _parent_task, combine_gate.note_of_refusal, _is_child_of
-)
-
-
-# What `blockers`, which merges a Child Run's blockers, takes from the Combine step's merging.
-begin_merging = _begin
-merge_children = _merge_children
-combined_entry = _combined_entry

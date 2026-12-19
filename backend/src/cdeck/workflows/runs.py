@@ -57,6 +57,7 @@ from cdeck.session_host import SessionHost
 from cdeck.workflows import (
     admission,
     approval,
+    branch_merging,
     cancelling,
     checks,
     delegating,
@@ -1406,10 +1407,8 @@ class Runs:
             if pending is not None and attempt is None:  # a Combine step may have an Attempt
                 if pending.type == "delegate":
                     return delegating.carry_out_delegate_step(self, db, run, pending)
-                if pending.type == "combine":
-                    return combine_steps.carry_out_combine_step(self, db, run, pending)
-                if pending.type == "blockers":
-                    return blockers_steps.carry_out(self, db, run, pending)
+                if pending.type in ("combine", "blockers"):
+                    return branch_merging.carry_out(self, db, run, pending)
                 if pending.type == "merge":
                     return self._carry_out_merge_step(db, run, pending)
                 if pending.type == "task":
