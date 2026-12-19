@@ -147,8 +147,27 @@ def test_commands_that_pass_let_the_step_succeed_with_the_attempts_output(
     assert stored(client).verification == attempt["verification"]
     [probe, *calls] = stand_in_codex.sandboxed(codex)
     assert len(calls) == 2
-    assert probe["argv"][0] == "sandbox"
-    assert not probe["env"]["CODEX_HOME"].endswith(".codex")
+    worktree = stand_in_codex.calls(codex)[0]["cwd"]
+    filesystem = probe["settings"]["filesystem"]
+    assert worktree in filesystem["allowWrite"]
+    assert probe["settings"]["network"]["allowedDomains"] == []
+    assert "CODEX_HOME" not in probe["env"]
+
+
+def test_a_codex_steps_commands_run_in_the_sandbox_with_the_steps_grants(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    acts(codex)
+    text = flow("echo fine", more="    grants: [web]\n").replace(
+        "steps:\n", "grants:\n  web:\n    domains: [example.com]\nsteps:\n"
+    )
+
+    run = run_flow(client, tmp_path, workflows, text)
+
+    assert run["state"] == "completed", run
+    [probe, _call] = stand_in_codex.sandboxed(codex)
+    assert probe["settings"]["network"]["allowedDomains"] == ["example.com"]
+    assert "sandbox" not in [c["argv"][:1][0] for c in stand_in_codex.calls(codex) if c["argv"]]
 
 
 def test_a_failing_command_fails_the_step_after_every_command_ran(
@@ -481,7 +500,7 @@ def test_a_claude_code_sandbox_that_cannot_start_runs_nothing(
 
 
 def verified_for_real(supervisor, stepping, tmp_path: Path) -> dict:
-    """What came of commands that reach outside and inside the tree, in the adapter's sandbox."""
+    """What came of commands that reach outside and inside the tree, in the Sandbox."""
     worktree, attempt, outside = tmp_path / "tree", tmp_path / "attempt", tmp_path / "outside"
     for directory in (worktree, attempt, outside):
         directory.mkdir()
@@ -505,24 +524,6 @@ def assert_only_the_tree_was_reached(outcome: dict, tmp_path: Path) -> None:
     assert read["exit_code"] != 0 and "secret" not in read["output"].split()
     assert not (tmp_path / "outside" / "written").exists()
     assert inside["exit_code"] == 0 and (tmp_path / "tree" / "inside").exists()
-
-
-@pytest.mark.heavy
-def test_the_real_codex_sandbox_refuses_what_is_not_granted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Heavy, and needs a real `codex` whose sandbox starts, as none does inside another."""
-    from cdeck.agents import supervisor
-    from cdeck.agents.codex import stepping
-
-    codex = shutil.which("codex")
-    if codex is None:
-        pytest.skip("codex is not installed")
-    monkeypatch.delenv("CODEX_HOME", raising=False)
-    outcome = verified_for_real(supervisor, stepping, tmp_path)
-    if "unavailable" in outcome:
-        pytest.skip(f"The sandbox can't start here: {outcome['unavailable']}")
-    assert_only_the_tree_was_reached(outcome, tmp_path)
 
 
 @pytest.mark.heavy

@@ -29,9 +29,8 @@ to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`,
   and `minutes_added`. A limit no later than the one it has is ignored.
 
 Called as `supervisor.py --verify ATTEMPT_DIRECTORY ADAPTER_PATH`, it instead runs the step's
-Verify commands (ADR-0052), each in a sandbox: cdeck's Sandbox (`cdeck/sandbox`, which it loads by
-path, ADR-0057) unless the adapter has a `sandbox(request, home, temporary)` of its own, as
-Codex's does for now. Either gives `argv` to put before the command, `env` and
+Verify commands (ADR-0052), each in cdeck's Sandbox (`cdeck/sandbox`, which it loads by path,
+ADR-0057), whatever the Agent. That gives `argv` to put before the command, `env` and
 `cleanup_empty_files`. It reads
 `verify-request.json`: `directory`, `grants`, `task_files`, `commands` of `{run, dir}` and
 `seconds`, the most they may take together. It writes `verify-status.json` and, last,
@@ -112,15 +111,8 @@ def _load(path: str, name: str = "cdeck_step_adapter") -> ModuleType:
     return module
 
 
-def _sandbox(
-    adapter_path: str, request: dict[str, Any], home: str, temporary: str
-) -> dict[str, Any]:
-    """What to put before a Verify command: the adapter's own sandbox if it has one, else the
-    Sandbox's.
-    """
-    adapter = _load(adapter_path)
-    if hasattr(adapter, "sandbox"):
-        return adapter.sandbox(request, home, temporary)
+def _sandbox(request: dict[str, Any], home: str, temporary: str) -> dict[str, Any]:
+    """What to put before a Verify command: the Sandbox's."""
     path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sandbox", "__init__.py")
     sandbox = _load(path, "cdeck_sandbox")
     return sandbox.wrap(sandbox.reach_of(request), home, temporary)
@@ -578,7 +570,7 @@ def verify(directory: str, adapter_path: str) -> None:
             request = json.load(file)
         home = path("verify-home")
         os.makedirs(home, mode=0o700, exist_ok=True)
-        spec = _sandbox(adapter_path, request, home, temporary)
+        spec = _sandbox(request, home, temporary)
         outcome = _verify_commands(directory, request, spec)
     except _Stopped as stopped:
         outcome = {stopped.key: True}
