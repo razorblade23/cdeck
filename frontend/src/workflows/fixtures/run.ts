@@ -1,0 +1,103 @@
+import type { Run, RunAttempt, RunStep } from '../api.ts'
+
+/** A complete Attempt, running; `overrides` replace fields shallowly. */
+export function anAttempt(overrides: Partial<RunAttempt> = {}): RunAttempt {
+  return {
+    id: 1,
+    number: 1,
+    state: 'running',
+    reason: null,
+    reset: null,
+    agent: 'claude',
+    conversation_id: null,
+    can_resume: false,
+    limits: {},
+    cost_usd: null,
+    turns: null,
+    duration_ms: null,
+    tokens: null,
+    plan_limits: null,
+    started_at: '2026-01-01T00:00:00Z',
+    finished_at: null,
+    questions: null,
+    answer: null,
+    can_steer: false,
+    can_extend: false,
+    ...overrides,
+  }
+}
+
+/** A complete Step, running with no Attempts; `overrides` replace fields shallowly. */
+export function aStep(overrides: Partial<RunStep> = {}): RunStep {
+  return {
+    id: 1,
+    key: 'implement',
+    type: 'agent',
+    state: 'running',
+    output: null,
+    branch: null,
+    took_otherwise: false,
+    failure_reason: null,
+    failure_message: null,
+    ref_changes: null,
+    accepted: false,
+    can_accept: false,
+    skip_reason: null,
+    checks_wait_started_at: null,
+    checks_seen: false,
+    started_at: '2026-01-01T00:00:00Z',
+    finished_at: null,
+    attempts: [],
+    ...overrides,
+  }
+}
+
+/** A complete Run, running with no Steps; `overrides` replace fields shallowly. */
+export function aRun(overrides: Partial<Run> = {}): Run {
+  return {
+    id: 1,
+    task_id: 1,
+    project_id: 1,
+    workflow_id: 'pipeline',
+    workflow_name: 'Pipeline',
+    gate_count: 0,
+    state: 'running',
+    task_title: 'A Task',
+    issue_number: null,
+    issue_url: null,
+    trigger_label: null,
+    trigger_detected_at: null,
+    track: null,
+    track_source: null,
+    track_reason: null,
+    track_to: null,
+    track_to_reason: null,
+    track_note: null,
+    follow_on: null,
+    carried_from: null,
+    model: null,
+    model_agent: null,
+    created_at: '2026-01-01T00:00:00Z',
+    finished_at: null,
+    queued_for: null,
+    queued_reset: null,
+    held_by: [],
+    cancelled_by: null,
+    dropped_blocker_id: null,
+    dropped_blocker_title: null,
+    steps: [],
+    gate: null,
+    asking: null,
+    parent: null,
+    approval: null,
+    blocked_by_run_id: null,
+    base: null,
+    issue_edit_note: null,
+    children: [],
+    superseded: false,
+    reached_file_changing_step: false,
+    outline: [],
+    retry: { offered: false, refusal: { code: 'none', message: 'No Retry.' } },
+    ...overrides,
+  }
+}
