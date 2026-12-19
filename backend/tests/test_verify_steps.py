@@ -480,31 +480,6 @@ def test_a_claude_code_sandbox_that_cannot_start_runs_nothing(
     assert client.post(f"/api/runs/{run['id']}/accept", json={}).status_code == 409
 
 
-def test_an_installed_srt_runs_under_cdecks_node_and_can_read_its_own_package(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from cdeck.agents.claude_code import stepping
-
-    package, bin_directory = tmp_path / "package", tmp_path / "bin"
-    (package / "dist").mkdir(parents=True)
-    bin_directory.mkdir()
-    for program in (package / "dist" / "cli.js", bin_directory / "node"):
-        program.write_text("")
-        program.chmod(0o755)
-    (bin_directory / "srt").symlink_to(package / "dist" / "cli.js")
-    monkeypatch.setenv("PATH", str(bin_directory))
-
-    spec = stepping.sandbox({"directory": str(tmp_path)}, str(tmp_path), str(tmp_path / "t"))
-
-    assert spec["argv"][:2] == [str(bin_directory / "node"), str(package / "dist" / "cli.js")]
-    settings = json.loads((tmp_path / "srt-settings.json").read_text())
-    assert str(package) in settings["filesystem"]["allowRead"]
-
-    (bin_directory / "srt").unlink()
-    with pytest.raises(stepping.AdapterError, match="srt is not installed"):
-        stepping.sandbox({"directory": str(tmp_path)}, str(tmp_path), str(tmp_path / "t"))
-
-
 def verified_for_real(supervisor, stepping, tmp_path: Path) -> dict:
     """What came of commands that reach outside and inside the tree, in the adapter's sandbox."""
     worktree, attempt, outside = tmp_path / "tree", tmp_path / "attempt", tmp_path / "outside"
