@@ -15,8 +15,6 @@ from cdeck.workflows.step_kinds.kind import StepKind
 UNPORTED = frozenset(
     {
         "agent",
-        "blockers",
-        "combine",
         "condition",
         "gate",
         "model",
@@ -28,12 +26,16 @@ UNPORTED = frozenset(
 @cache
 def kinds() -> dict[str, StepKind]:
     # See the module docstring.
+    from cdeck.workflows.branch_merging import BLOCKERS_KIND, COMBINE_KIND
     from cdeck.workflows.delegating import DELEGATE, JOIN
     from cdeck.workflows.merge_kind import MERGE
     from cdeck.workflows.step_kinds.issue import ISSUE
     from cdeck.workflows.step_kinds.task import TASK
 
-    return {kind.type: kind for kind in (ISSUE, TASK, DELEGATE, JOIN, MERGE)}
+    return {
+        kind.type: kind
+        for kind in (ISSUE, TASK, DELEGATE, JOIN, MERGE, COMBINE_KIND, BLOCKERS_KIND)
+    }
 
 
 def kind_of(step_type: str) -> StepKind | None:

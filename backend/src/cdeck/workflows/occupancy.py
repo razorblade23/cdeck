@@ -61,12 +61,6 @@ def changes_files(definition: dict[str, Any]) -> bool:
     """
     if (kind := kind_of(definition["type"])) is not None:
         return kind.changes_files(definition)
-    if (
-        definition["type"] == "blockers"
-    ):  # a Child Run's Agent that resolves its blockers' Conflicts
-        return True
-    if definition["type"] == "combine":
-        return "resolve" in definition
     return definition["type"] == "agent" and definition.get("changes_files", True)
 
 

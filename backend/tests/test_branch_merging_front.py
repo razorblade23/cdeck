@@ -28,7 +28,13 @@ from cdeck.board.models import Task, utcnow
 from cdeck.workflows import admission, stacking
 from cdeck.workflows import branch_merging as merging
 from cdeck.workflows import cancelling as cancelling_module
-from cdeck.workflows.branch_merging import CombineMerge, Kept, carry_out, merge_of
+from cdeck.workflows.branch_merging import (
+    BLOCKERS_KIND,
+    COMBINE_KIND,
+    CombineMerge,
+    Kept,
+    merge_of,
+)
 from cdeck.workflows.branch_merging.record import (
     Combining,
     combining_of,
@@ -70,7 +76,11 @@ def test_the_front_reads_what_a_resolved_conflict_left_at_the_gate(
         run = db.get_one(Run, parent.id)
         shown = merging.resolutions_shown(StepContext(client), db, run, gate)
         named = merging.merge_named(attempt)
-        kinds = (merging.is_merging(step), merging.holds_branch(step), merging.waits(step))
+        kinds = (
+            merging.is_merging(step),
+            merging.holds_branch(step),
+            COMBINE_KIND.waits_to_start(step),
+        )
         gate_key = merging.is_gate_key(gate.key)
 
     assert isinstance(combining, Combining)
@@ -132,7 +142,7 @@ def test_the_blockers_step_with_nothing_to_resolve_is_gone_and_sets_the_base(
 
     with Session(client.app.state.engine) as db:
         run, step = db.get_one(Run, run_id), db.get_one(Step, step_id)
-        assert carry_out(ctx, db, run, step) is True
+        assert BLOCKERS_KIND.look(ctx, db, run, step) is True
 
         db.refresh(run)
         assert db.get(Step, step_id) is None  # nothing conflicted: no step to show
@@ -184,7 +194,7 @@ def test_the_combine_step_with_no_resolve_fails_on_a_conflict_with_nothing_chang
         git.conflicts[tips_of_children(client, git, tmp_path, run)[2]] = ["a.txt"]
         before = git.branches_of(tmp_path)
 
-        assert carry_out(ctx, db, row, step) is True
+        assert COMBINE_KIND.look(ctx, db, row, step) is True
 
     assert ctx.outcomes == [("fail", "combine", "combine_conflict")]
     assert git.merged == []
@@ -384,13 +394,20 @@ def a_combine_step(**changes: object) -> Step:
 
 def test_a_step_holds_the_branch_while_it_has_a_record() -> None:
     bare = Step(run_id=1, key="a", position=0, type="combine")
-    assert (merging.holds_branch(bare), merging.waits(bare), merging.undoing(bare)) == (
+    assert (
+        merging.holds_branch(bare),
+        COMBINE_KIND.waits_to_start(bare),
+        merging.undoing(bare),
+    ) == (
         False,
         False,
         False,
     )
     assert merging.holds_branch(a_combine_step())
-    assert (merging.waits(a_combine_step()), merging.undoing(a_combine_step())) == (False, False)
+    assert (COMBINE_KIND.waits_to_start(a_combine_step()), merging.undoing(a_combine_step())) == (
+        False,
+        False,
+    )
     assert merging.undoing(a_combine_step(unmerging=True))
 
 
@@ -398,7 +415,7 @@ def test_a_step_waits_for_a_place_while_its_record_says_so() -> None:
     step = a_combine_step()
     set_combining(step, replace(combining_of(step), waits=True))  # type: ignore[type-var]
 
-    assert merging.waits(step)
+    assert COMBINE_KIND.waits_to_start(step)
 
 
 def test_a_deleted_task_or_a_done_task_at_the_gate_lets_go_of_the_branch() -> None:
@@ -513,13 +530,25 @@ def test_a_retry_adds_a_blockers_step_of_its_own_with_the_limits(
     client: TestClient, clash: Clash
 ) -> None:
     clash.begin({1: ["a.txt"]}, blockers_resolving("a.txt"))
-    _, run_id, step_id = a_blockers_step(client, clash)
+    ctx, run_id, step_id = a_blockers_step(client, clash)
 
     with Session(client.app.state.engine) as db:
         run = db.get_one(Run, run_id)
+        task = db.get_one(Task, run.task_id)
         steps = list(db.exec(select(Step).where(Step.run_id == run_id)))
 
-        merging.begin_again(db, run, steps, {"max_turns": 3})
+        BLOCKERS_KIND.retry(
+            ctx,
+            db,
+            run,
+            task,
+            steps[-1],
+            steps,
+            None,
+            {"max_turns": 3},
+            verify_again=False,
+            recorded=False,
+        )
         db.flush()
 
         known = {s.id for s in steps}
@@ -605,7 +634,7 @@ def test_an_attempt_that_asks_with_no_question_fails_the_step_and_puts_the_branc
     where_the_merge_began(at_gate)
     output = {"outcome": "asking", "files": [], "reason": "", "questions": " "}
 
-    merging.attempt_ended(
+    COMBINE_KIND.attempt_ended(
         at_gate.ctx, at_gate.db, at_gate.run, at_gate.step, at_gate.attempt, output, None
     )
 
@@ -620,7 +649,7 @@ def test_an_attempt_that_resolves_nothing_it_said_it_did_fails_the_step(
     where_the_merge_began(at_gate)
     output = {"outcome": "resolved", "files": [], "reason": "", "questions": ""}
 
-    merging.attempt_ended(
+    COMBINE_KIND.attempt_ended(
         at_gate.ctx, at_gate.db, at_gate.run, at_gate.step, at_gate.attempt, output, None
     )
 
@@ -646,7 +675,7 @@ def test_an_accept_is_refused_where_the_task_is_not_on_the_branch_any_more(
     task.worktree_branch = "somewhere-else"
 
     with pytest.raises(RuleViolation) as refused:
-        merging.check_accept(at_gate.ctx, at_gate.db, task, last)
+        COMBINE_KIND.check_accept(at_gate.ctx, at_gate.db, task, at_gate.step, last)
 
     assert refused.value.reason == "changed_since"
 
@@ -659,7 +688,7 @@ def test_an_accept_puts_the_kept_record_back_and_has_the_step_run_again(
     at_gate.step.state, at_gate.step.finished_at = "failed", datetime(2020, 1, 1)
     set_combining(at_gate.step, None)
 
-    merging.begin_accept(at_gate.step, task, last)
+    COMBINE_KIND.accept(at_gate.ctx, at_gate.db, at_gate.run, task, at_gate.step, last)
 
     assert at_gate.step.state == "running" and at_gate.step.finished_at is None
     at = combining_of(at_gate.step)

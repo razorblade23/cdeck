@@ -86,10 +86,20 @@ def test_a_registered_kind_is_found_by_its_type_and_an_unported_one_is_not() -> 
 
 
 def test_the_facts_of_the_registered_kinds_are_asked_of_them() -> None:
-    assert step_kinds.carried_out_types() == ("issue", "task", "delegate", "merge")
+    assert step_kinds.carried_out_types() == (
+        "issue",
+        "task",
+        "delegate",
+        "merge",
+        "combine",
+        "blockers",
+    )
     assert step_kinds.merging_types() == ("merge",)
     assert occupancy.changes_files({"type": "merge"}) is False
     assert occupancy.changes_files({"type": "merge", "fix_checks": {}}) is True
+    assert occupancy.changes_files({"type": "combine"}) is False
+    assert occupancy.changes_files({"type": "combine", "resolve": {}}) is True
+    assert occupancy.changes_files({"type": "blockers"}) is True
 
 
 # --- Settle -----------------------------------------------------------------------------------

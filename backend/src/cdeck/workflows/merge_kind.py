@@ -21,6 +21,7 @@ from cdeck.workflows.step_kinds import (
     Progress,
     Skipped,
 )
+from cdeck.workflows.step_kinds.kind import reopen_for_accept
 
 
 def stands(
@@ -211,6 +212,7 @@ class MergeKind(KindBase):
         self, ctx: AgentSteps, db: Session, run: Run, task: Task, step: Step, last: Attempt | None
     ) -> Progress:
         """The round counts and its commit is pushed, its checks awaited, at the next look."""
+        reopen_for_accept(step, last)
         return CarryOutAtLook()
 
 

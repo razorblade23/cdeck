@@ -19,6 +19,7 @@ PARTS = {
     "branch",
     "conflicts",
     "gate",
+    "kinds",
     "policy",
     "record",
     "resolutions",

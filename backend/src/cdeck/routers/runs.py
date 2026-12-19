@@ -666,7 +666,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             step_key=step.key,
             attempt_id=attempt.id,
             questions=attempt.questions,
-            carry_on_fails=step.type == "combine",
+            carry_on_fails=branch_merging.carry_on_fails(step),
         )
     waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
     project_id = db.get(Task, run.task_id).project_id

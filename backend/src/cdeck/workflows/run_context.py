@@ -176,6 +176,12 @@ class AgentSteps(RunContext, Protocol):
         """
         ...
 
+    def flush_run(self, db: Session) -> None:
+        """Write the Run's change, raising the refusal for a Task that another request has begun
+        an unfinished Run for meanwhile, with the transaction rolled back.
+        """
+        ...
+
     @property
     def session_host(self) -> SessionHost | None: ...
 

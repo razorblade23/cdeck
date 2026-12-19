@@ -17,7 +17,6 @@ from cdeck.board.task_lookup import get_task
 from cdeck.board.turns import TurnTaken, turn_to_open
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.workflows import (
-    branch_merging,
     local_steps,
     occupancy,
     plan_hold,
@@ -72,12 +71,10 @@ def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """
 
     assert run.id is not None and step.id is not None
-    if branch_merging.is_merging(step):  # its Attempt is started as it is carried out
-        return branch_merging.carry_out(ctx, db, run, step)
     if (kind := kind_of(step.type)) is not None and kind.carried_out_at_look:
         return kind.look(
             ctx, db, run, step
-        )  # likewise: its Attempt is started as it is carried out
+        )  # its Attempt, if it has one, is started as it is carried out
     run_id, step_id, task_id = run.id, step.id, run.task_id
     definition = local_steps.carried_out_by(attempt_definition(run, step), step)
     failure: tuple[str, str] | None = None

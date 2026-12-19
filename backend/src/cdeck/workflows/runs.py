@@ -118,7 +118,7 @@ from cdeck.workflows.run_lookup import (
     task_named,
     values_of,
 )
-from cdeck.workflows.step_facts import merged_record, resolves
+from cdeck.workflows.step_facts import merged_record
 from cdeck.workflows.step_kinds import (
     Asking,
     AtGate,
@@ -288,7 +288,7 @@ FAILURE_TEXT = {
 
 
 # The Steps cdeck carries out itself when the Run is looked at, with no transaction open.
-_CARRIED_OUT_STEP_TYPES = ("combine", "blockers", *carried_out_types())
+_CARRIED_OUT_STEP_TYPES = carried_out_types()
 
 
 def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
@@ -412,7 +412,7 @@ def can_accept(step: Step, last: Attempt | None) -> bool:
         return False
     if (kind := kind_of(step.type)) is not None:
         return kind.can_accept(step, last)
-    return not branch_merging.is_merging(step) or branch_merging.has_kept(last)
+    return True
 
 
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
@@ -423,7 +423,7 @@ def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
         return None
     query = select(Step).where(
         Step.run_id == run.id,
-        col(Step.type).in_((*ATTEMPT_STEP_TYPES, "combine")),
+        col(Step.type).in_((*ATTEMPT_STEP_TYPES, *branch_merging.MERGING_STEP_TYPES)),
         Step.state == "waiting",
     )
     step = db.exec(query).first()
@@ -1114,13 +1114,6 @@ class Runs:
                 recorded=recorded,
             )
             return
-        if step.type == "blockers":
-            # The step stays as it ended, with its Attempts. The merges are made anew in a step
-            # of its own, which there is only if one conflicts (ADR-0049).
-            run.state, run.finished_at, run.cancelled_by = "running", None, None
-            self._flush_run(db)
-            branch_merging.begin_again(db, run, steps, {**base, **limits})
-            return
         if self.reset_for_retry(
             db, run, task, step, last, verify_again=verify_again, recorded=recorded
         ):
@@ -1137,10 +1130,6 @@ class Runs:
                 (last.number if last else 0) + 1,
                 {**base, **limits},
             )
-        elif resolves(run, step):
-            # A Combine step an Agent resolves Conflicts for: carried out anew when the Run is next
-            # looked at, and the limits are those of each Attempt it then starts.
-            step.waiting_limits = {**base, **limits}
         elif step.type == "gate":
             self._wait_at_gate(db, run, step)
         elif step.type == "notify":
@@ -1212,6 +1201,9 @@ class Runs:
         except RuleViolation:
             db.rollback()
             raise
+
+    def flush_run(self, db: Session) -> None:
+        self._flush_run(db)
 
     def _flush_run(self, db: Session) -> None:
         try:
@@ -1300,7 +1292,7 @@ class Runs:
         )
         self._forget_what_is_due()
         self._notify("settled", run, "")  # the questions are answered
-        if step.type != "combine":
+        if (kind := kind_of(step.type)) is None or kind.runs_attempts:
             self._launch(
                 db,
                 run,
@@ -1480,8 +1472,6 @@ class Runs:
                 return delegating.carry_out_join_step(self, db, run)
             pending = self._running_issue_step(db, run_id)
             if pending is not None and attempt is None:  # a Combine step may have an Attempt
-                if branch_merging.is_merging(pending):
-                    return branch_merging.carry_out(self, db, run, pending)
                 kind = kind_of(pending.type)
                 assert kind is not None, "every Step carried out at the look has a kind"
                 return kind.look(self, db, run, pending)
@@ -1550,11 +1540,7 @@ class Runs:
             return None
         for step in db.exec(select(Step).where(Step.run_id == run.id, Step.state == "running")):
             kind = kind_of(step.type)
-            if (
-                step.type in ATTEMPT_STEP_TYPES
-                or branch_merging.waits(step)
-                or (kind is not None and kind.waits_to_start(step))
-            ):
+            if step.type in ATTEMPT_STEP_TYPES or (kind is not None and kind.waits_to_start(step)):
                 return step
         return None
 
@@ -1739,8 +1725,6 @@ class Runs:
             else:
                 break
         db.flush()
-        if definition["type"] in _CARRIED_OUT_STEP_TYPES:
-            return  # carried out when the Run is next looked at, with no transaction open
         self._launch(db, run, task, step, definition, steps, 1, {}, continuing=continuing)
 
     def _committed_something(self, db: Session, run: Run, task: Task, steps: list[Step]) -> bool:
@@ -2273,9 +2257,6 @@ class Runs:
                     return
                 self._fail_step(run, step, "output_not_matching_schema", _joined(problem, note))
                 return
-            if branch_merging.is_merging(step):  # what the Agent gave is no result
-                branch_merging.attempt_ended(self, db, run, step, attempt, output, found)
-                return
             if (kind := kind_of(step.type)) is not None:
                 progress = kind.attempt_ended(self, db, run, step, attempt, output, found)
                 self.settle(db, run, step, progress)
@@ -2556,18 +2537,11 @@ class Runs:
         # A Verify round's commit is taken as it is, and verifying runs again (ADR-0053).
         of_round = step.type == "agent" and last is not None and last.verify_round is not None
         kind = kind_of(step.type)
-        if branch_merging.is_merging(step):
-            branch_merging.check_accept(self, db, task, last)  # nothing is changed yet
+        if kind is not None:
+            kind.check_accept(self, db, task, step, last)  # nothing is changed yet
         task_text.hold_text(run, text)
-        if branch_merging.is_merging(step):
-            branch_merging.begin_accept(step, task, last)
-        elif kind is not None:
-            progress = kind.accept(self, db, run, task, step, last)
-            assert isinstance(progress, CarryOutAtLook), "no ported kind is Accepted otherwise yet"
-            if last is not None:
-                last.state, last.reason = "succeeded", None
-            step.state, step.accepted, step.finished_at = "running", True, None
-            step.started_at = utcnow()  # a look begun before is stale now
+        if kind is not None:
+            self.settle(db, run, step, kind.accept(self, db, run, task, step, last))
         elif of_round:
             assert last is not None
             last.state, last.reason = "succeeded", None
@@ -2594,7 +2568,7 @@ class Runs:
             definition = step_definition(run, step)
             limits = dict(last.limits)
             self._launch(db, run, task, step, definition, steps, last.number + 1, limits)
-        elif kind is None and step.type not in ("combine", "blockers"):  # carried at the next look
+        elif kind is None:  # else carried at the next look
             ask = definition_of(run, step.key).get("ask")
             if last is not None and (questions := questions_of(ask, step.output)) is not None:
                 step.finished_at = None

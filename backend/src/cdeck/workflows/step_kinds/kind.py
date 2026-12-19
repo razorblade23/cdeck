@@ -106,6 +106,14 @@ class StepKind(Protocol):
         """Whether the Step, which failed because refs changed, may be Accepted."""
         ...
 
+    def check_accept(
+        self, ctx: AgentSteps, db: Session, task: Task, step: Step, last: Attempt | None
+    ) -> None:
+        """Refuse an Accept of the Step, by raising, if it can't be carried out. Nothing has been
+        changed yet.
+        """
+        ...
+
     def accept(
         self,
         ctx: AgentSteps,
@@ -115,8 +123,22 @@ class StepKind(Protocol):
         step: Step,
         last: Attempt | None,
     ) -> Progress:
-        """The user Accepted the Step."""
+        """The user Accepted the Step: the kind changes the Step and its last Attempt for it (see
+        `reopen_for_accept`) and answers how far it comes.
+        """
         ...
+
+
+def reopen_for_accept(step: Step, last: Attempt | None) -> None:
+    """What an Accept does to a Step that is then carried out again at the look: its last Attempt
+    counts as succeeded and the Step is running again, Accepted.
+    """
+    from cdeck.board.models import utcnow  # here: the board imports `occupancy`, which imports this
+
+    if last is not None:
+        last.state, last.reason = "succeeded", None
+    step.state, step.accepted, step.finished_at = "running", True, None
+    step.started_at = utcnow()  # a look begun before is stale now
 
 
 class KindBase:
@@ -134,6 +156,11 @@ class KindBase:
 
     def can_accept(self, step: Step, last: Attempt | None) -> bool:
         return True
+
+    def check_accept(
+        self, ctx: AgentSteps, db: Session, task: Task, step: Step, last: Attempt | None
+    ) -> None:
+        pass
 
     def resume(
         self,
