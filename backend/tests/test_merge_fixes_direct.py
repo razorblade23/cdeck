@@ -15,10 +15,10 @@ from step_context import StepContext
 from test_combine_steps import step_of
 from test_merge_fixing import fail_the_checks, one_round, scene  # noqa: F401
 from test_merge_steps import Scene
-from test_merge_waiting import Clock, clock, look, waits  # noqa: F401
+from test_merge_waiting import Clock, app_clock, clock, look, waits  # noqa: F401
 
 from cdeck.board.models import utcnow
-from cdeck.workflows import merge_fixes
+from cdeck.workflows import merge_step
 from cdeck.workflows.models import Attempt, Run, Step
 
 pytestmark = [
@@ -56,13 +56,13 @@ def test_a_step_retried_while_the_check_logs_are_read_is_dropped_and_nothing_is_
             other.commit()
         return {}
 
-    monkeypatch.setattr(merge_fixes, "read_excerpts", retried_meanwhile)
+    monkeypatch.setattr("cdeck.workflows.merge_step.fixing.read_excerpts", retried_meanwhile)
     with Session(engine) as db:
         run = db.get_one(Run, scene.run["id"])
         [step] = db.exec(select(Step).where(Step.run_id == run.id, Step.key == "merge"))
         before = (run.state, dict(step.output or {}))
 
-        assert merge_fixes.carry_on(ctx, db, run, step) is False
+        assert merge_step.carry_on(ctx, db, run, step) is False
 
     with Session(engine) as db:
         run = db.get_one(Run, scene.run["id"])

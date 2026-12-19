@@ -150,7 +150,7 @@ class Waiting:
 class Fix:
     """A check failed where a round of fixing may follow (ADR-0048): the step stops waiting, and
     keeps the failing checks for the Agent's prompt and the commit they failed on. Which Attempt
-    follows, and what it leaves, is `merge_fixes`'.
+    follows, and what it leaves, is `fixing`'.
     """
 
     wait: Wait

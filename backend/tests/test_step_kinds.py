@@ -15,7 +15,7 @@ from step_context import StepContext
 from test_merge_steps import Scene
 
 from cdeck.board.models import Task, utcnow
-from cdeck.workflows import merge_kind, occupancy, step_kinds
+from cdeck.workflows import merge_step, occupancy, step_kinds
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.step_facts import merged_record
 from cdeck.workflows.step_kinds import (
@@ -81,7 +81,7 @@ def test_every_kind_of_the_schema_and_the_blockers_step_is_registered() -> None:
 
 
 def test_a_registered_kind_is_found_by_its_type_and_an_unknown_one_is_not() -> None:
-    assert step_kinds.kind_for("merge") is merge_kind.MERGE
+    assert step_kinds.kind_for("merge") is merge_step.MERGE
     assert step_kinds.kind_for("agent") is not None
     with pytest.raises(KeyError):
         step_kinds.kind_for("nonsense")
@@ -341,7 +341,7 @@ def test_the_merge_kind_look_merges_and_settles_the_step_as_done(
         db.commit()
         ctx.settled.clear()
 
-        changed = merge_kind.MERGE.look(ctx, db, run, step)
+        changed = merge_step.MERGE.look(ctx, db, run, step)
 
     assert changed is True
     assert ctx.settled == [("merge", Done())]
@@ -360,7 +360,7 @@ def test_the_merge_kind_look_settles_a_missing_github_as_failed(
         ctx.settled.clear()
         ctx._github = None
 
-        changed = merge_kind.MERGE.look(ctx, db, run, step)
+        changed = merge_step.MERGE.look(ctx, db, run, step)
 
     assert changed is True
     assert ctx.settled == [
@@ -369,7 +369,7 @@ def test_the_merge_kind_look_settles_a_missing_github_as_failed(
 
 
 def test_the_merge_kind_waits_to_start_only_a_round_that_waits_for_a_place() -> None:
-    kind = merge_kind.MERGE
+    kind = merge_step.MERGE
     assert kind.waits_to_start(Step(run_id=1, key="m", position=0, type="merge")) is False
     waiting = Step(run_id=1, key="m", position=0, type="merge", output={"fixing": {"waits": True}})
     assert kind.waits_to_start(waiting) is True
@@ -390,7 +390,7 @@ def test_the_merge_kind_fails_a_round_whose_checks_found_other_branches_moved() 
     attempt = Attempt(step_id=1, number=1, directory="/d", limits={})
     found = SimpleNamespace(reason=lambda: "worktree_dirty", note=lambda: "dirty")
 
-    progress = merge_kind.MERGE.attempt_ended(None, None, None, step, attempt, {}, found)  # type: ignore[arg-type]
+    progress = merge_step.MERGE.attempt_ended(None, None, None, step, attempt, {}, found)  # type: ignore[arg-type]
 
     assert progress == Failed("worktree_dirty", "dirty")
     assert (attempt.state, attempt.reason) == ("failed", "worktree_dirty")
@@ -403,14 +403,14 @@ def test_the_merge_kind_resumes_on_the_branch_as_it_stands(
         run, task, step = past_the_gate(ctx, db, merge_scene)
         step.end_commit = None
 
-        progress = merge_kind.MERGE.resume(ctx, db, run, task, step, [step], {})
+        progress = merge_step.MERGE.resume(ctx, db, run, task, step, [step], {})
 
         assert progress == CarryOutAtLook()
         assert step.end_commit == merge_scene.head
 
 
 def test_the_merge_kind_is_accepted_only_for_a_round_commit_that_was_not_pushed() -> None:
-    kind = merge_kind.MERGE
+    kind = merge_step.MERGE
     bare = Step(run_id=1, key="m", position=0, type="merge")
     kept = Step(run_id=1, key="m", position=0, type="merge", output={"fixing": {"commit": "c1"}})
     assert (kind.can_accept(bare, None), kind.can_accept(kept, None)) == (False, True)
@@ -422,7 +422,7 @@ def test_the_merge_kind_accepts_by_carrying_the_step_out_at_the_look(
     with Session(client.app.state.engine) as db:
         run, task, step = past_the_gate(ctx, db, merge_scene)
 
-        assert merge_kind.MERGE.accept(ctx, db, run, task, step, None) == CarryOutAtLook()
+        assert merge_step.MERGE.accept(ctx, db, run, task, step, None) == CarryOutAtLook()
 
 
 # --- The generic Retry -------------------------------------------------------------------------
@@ -445,7 +445,7 @@ def test_the_default_retry_resets_the_step_and_the_run_then_resumes_the_kind(
         run, task, step = failed_merge(ctx, db, merge_scene)
         before = step.started_at
 
-        merge_kind.MERGE.retry(
+        merge_step.MERGE.retry(
             ctx, db, run, task, step, [step], None, {}, verify_again=False, recorded=False
         )
 
@@ -472,7 +472,7 @@ def test_the_merge_retry_of_a_step_whose_merge_is_recorded_settles_done_and_resu
         task.merged_pull_request_url = "https://example.test/pull/7"
         task.merge_commit = "a" * 40
 
-        merge_kind.MERGE.retry(
+        merge_step.MERGE.retry(
             ctx, db, run, task, step, [step], None, {}, verify_again=False, recorded=True
         )
 

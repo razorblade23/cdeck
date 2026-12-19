@@ -12,6 +12,8 @@ from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, get_run, retry_run
+from sqlmodel import Session, select
+from step_context import StepContext
 from test_blockers import block
 from test_combine_steps import ended, step_of
 from test_gate_steps import answer
@@ -24,7 +26,8 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck.github import Checks, FailedCheck
-from cdeck.workflows.merge_steps import failed_checks_message
+from cdeck.workflows.merge_step import failed_checks_message, finish_owed
+from cdeck.workflows.models import Step
 
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
@@ -682,16 +685,47 @@ def test_a_cancel_before_the_merge_merges_nothing(
     assert task_of(client, scene.task)["column"] != "done"
 
 
-def test_the_task_is_finished_when_the_run_ends_however_it_ends_even_after_a_restart(
-    client: TestClient, scene: Scene, monkeypatch: pytest.MonkeyPatch
+def test_finish_owed_finishes_the_task_of_a_run_that_recorded_a_merge_and_clears_what_is_owed(
+    client: TestClient, scene: Scene, github: FakeGitHub
 ) -> None:
-    from cdeck.workflows.runs import Runs
+    github.after_merge = lambda: setattr(github, "merged_failure", "not now")
+    done = scene.go()  # the merge is recorded, but could not be read back: the Task is not done
+    assert done["state"] == "completed", done
+    assert task_of(client, scene.task)["column"] != "done"
+    github.merged_failure = None
+    with Session(client.app.state.engine) as db:  # as owed after a restart
+        step = db.exec(
+            select(Step).where(Step.run_id == scene.run["id"], Step.key == "merge")
+        ).one()
+        step.finish_owed = True
+        db.add(step)
+        db.commit()
+        step_id = step.id
 
-    monkeypatch.setattr(Runs, "_finish_merged_tasks", lambda self: False)
+    assert finish_owed(StepContext(client)) is True
+
+    assert task_of(client, scene.task)["column"] == "done"
+    with Session(client.app.state.engine) as db:
+        step = db.get(Step, step_id)
+        assert step is not None and not step.finish_owed
+    assert finish_owed(StepContext(client)) is False
+
+
+def test_the_apps_look_pays_a_finish_an_ended_run_is_owed(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    github.after_merge = lambda: setattr(github, "merged_failure", "not now")
     done = scene.go()
     assert done["state"] == "completed", done
-    assert task_of(client, scene.task)["column"] != "done"  # owed, and not yet paid
-    monkeypatch.undo()
+    github.merged_failure = None
+    with Session(client.app.state.engine) as db:
+        step = db.exec(
+            select(Step).where(Step.run_id == scene.run["id"], Step.key == "merge")
+        ).one()
+        step.finish_owed = True
+        db.add(step)
+        db.commit()
+    assert task_of(client, scene.task)["column"] != "done"
 
     client.app.state.runs.look()
 
@@ -745,7 +779,7 @@ def test_a_chain_the_merge_of_one_task_begins_the_run_waiting_for_it_with_no_syn
 
 
 def test_the_head_to_compare_with_is_the_newest_a_changing_step_left_not_a_reading_ones() -> None:
-    from cdeck.workflows.merge_steps import accepted_head
+    from cdeck.workflows.merge_step import accepted_head
     from cdeck.workflows.models import Step
 
     def step(position: int, type_: str, **fields) -> Step:
@@ -831,9 +865,7 @@ def test_retry_of_a_failed_merge_step_succeeds_from_the_record_of_a_merged_and_f
 def test_a_cancelled_run_is_not_retried_on_a_done_task_whose_merge_was_recorded(
     client: TestClient, scene: Scene, github: FakeGitHub, git: FakeGit
 ) -> None:
-    from sqlmodel import Session, select
-
-    from cdeck.workflows.models import Run, Step
+    from cdeck.workflows.models import Run
 
     git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
     scene.stopped("merge_conflict")
@@ -855,9 +887,7 @@ def test_a_cancelled_run_is_not_retried_on_a_done_task_whose_merge_was_recorded(
 
 def _cancelled_at_merge(client: TestClient, scene: Scene, **fields) -> None:
     """Make the Failed Run, as it would be if Cancelled at its Merge step, with `fields` on it."""
-    from sqlmodel import Session, select
-
-    from cdeck.workflows.models import Run, Step
+    from cdeck.workflows.models import Run
 
     with Session(client.app.state.engine) as db:
         run = db.get(Run, scene.run["id"])

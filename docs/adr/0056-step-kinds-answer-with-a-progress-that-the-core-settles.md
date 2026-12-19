@@ -12,7 +12,7 @@ A `retry` hook defaults to the generic reset of the Step and its Run, then `resu
 
 Attempts stay in the core: launching, supervising, reading the outcome, the near-limit Notification, falling back from a local Backend and running Verify commands. A kind asks for an Attempt with `LaunchAttempt` and hears its end in `attempt_ended`. Verify rounds are the Agent kind's, decided in its `attempt_ended`. Each kind also owns its facts: whether it changes files (for `occupancy`), whether it runs Attempts and whether it is carried out at the look. The tuples other modules query, `ATTEMPT_STEP_TYPES` and `AGENT_STEP_TYPES`, stay written out in `models.py`, which cannot import the registry; a test checks them against the facts of the kinds (`runs_attempts`, `works_with_agent`). `_CARRIED_OUT_STEP_TYPES` in `runs.py` is derived from the registry.
 
-A kind is exported from where its code already lives. `workflows/step_kinds/` holds the Protocol, `Progress`, the registry and the small kinds (Notify, Condition, Gate, Issue, Task, Agent, Model). The Combine and Blockers kinds are exported by the `branch_merging` front, the Delegate and Join kinds by `delegating`, and the Merge kind sits next to `merge_steps`. A static test fails if `runs.py`, `occupancy.py` or `routers/runs.py` compares a Step's kind to a literal.
+A kind is exported from where its code already lives. `workflows/step_kinds/` holds the Protocol, `Progress`, the registry and the small kinds (Notify, Condition, Gate, Issue, Task, Agent, Model). The Combine and Blockers kinds are exported by the `branch_merging` front, the Delegate and Join kinds by `delegating`, and the Merge kind sits in `workflows/merge_step/`. A static test fails if `runs.py`, `occupancy.py` or `routers/runs.py` compares a Step's kind to a literal.
 
 The checks of a Workflow file in `files.py` are not behind the seam: they run when the file is read, mostly across Steps, and follow the schema. Nor is the Run page's view.
 
@@ -36,3 +36,5 @@ The Agent, Model, Gate, Notify and Condition kinds are in `step_kinds/` (`agent.
 - Letting a kind's hook return a generic "handled" for the Blockers step's Retry: rejected in favour of a `retry` hook it overrides, which says what happens.
 
 The registry has one lookup, `kind_for`, which raises `KeyError` for a type that is none: every Step type is registered, and a test holds it so. The fact the Merge kind sets is `merges_task` (its merging of the Task, not what `branch_merging.MERGING_STEP_TYPES` holds), and the registry lists such types with `task_merge_types()`. `joined` and `reopen_for_accept` are exported by the package.
+
+The owed finish of a Merge step (the Task of a Run that recorded a merge, finished once the Run has ended) is a front verb of `merge_step`, `finish_owed(ctx)`, not a hook of the `RunContext` Protocol: `Runs.look` and the Merge kind call it, and it asks the context only for `engine`, `git`, `github`, `session_host` and `changed`.

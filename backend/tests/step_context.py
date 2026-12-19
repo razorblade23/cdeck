@@ -3,10 +3,13 @@ test app's SQLite database, git and GitHub, that records how a step settles and 
 next step. No HTTP, no observer thread.
 """
 
+from collections.abc import Callable
+from datetime import datetime
+
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
-from cdeck.board.models import Task
+from cdeck.board.models import Task, utcnow
 from cdeck.workflows import runs as runs_module
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.runs import Runs
@@ -20,7 +23,7 @@ class StepContext(Runs):
     `outcomes` too, as a step that calls `succeed`, `fail` or `wait_at_gate` records it.
     """
 
-    def __init__(self, client: TestClient) -> None:
+    def __init__(self, client: TestClient, now: Callable[[], datetime] = utcnow) -> None:
         state = client.app.state
         engine = state.engine
         registered = runs_module._runs_on.get(engine)
@@ -30,7 +33,9 @@ class StepContext(Runs):
             state.git,
             lambda: None,
             github=state.github,
+            session_host=state.session_host,
             read_paths=state.read_paths,
+            now=now,
         )
         if registered is not None:  # the app's own Runs stays the one that announces Cancels
             runs_module._runs_on[engine] = registered
