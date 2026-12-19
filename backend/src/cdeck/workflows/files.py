@@ -461,6 +461,13 @@ CODEX = "codex"
 _AGENT_NAMES = {CLAUDE_CODE: "Claude Code", CODEX: "Codex"}
 # The limits each Agent refuses: Claude Code reports spend and turns, Codex tokens only.
 _REFUSED_LIMITS = {CLAUDE_CODE: ("tokens",), CODEX: ("usd", "turns")}
+# Every limit a step may be given, in the order a form lists them.
+LIMITS = ("minutes", "usd", "turns", "tokens")
+
+
+def limits_taken(agent: str) -> tuple[str, ...]:
+    """The names of the limits the Agent takes: all but those `refused_limit` refuses."""
+    return tuple(name for name in LIMITS if name not in _REFUSED_LIMITS[agent])
 
 
 _SETTINGS_KEY = {"combine": "resolve", "delegate": "resolve", "merge": "fix_checks"}

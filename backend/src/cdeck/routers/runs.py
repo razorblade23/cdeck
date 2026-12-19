@@ -61,10 +61,10 @@ from cdeck.workflows.runs import (
     asking_attempt,
     can_accept,
     can_steer,
-    is_superseded,
     reached_file_changing_step,
     waiting_gate,
 )
+from cdeck.workflows.step_facts import is_superseded
 
 router = APIRouter(tags=["runs"])
 

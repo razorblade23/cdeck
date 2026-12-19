@@ -12,7 +12,7 @@ from sqlmodel import Session, col, select
 from cdeck.board.models import Task
 from cdeck.workflows import cancelling, run_blockers
 from cdeck.workflows.models import Run, Step
-from cdeck.workflows.runs import is_superseded, is_track_gate, merge_made
+from cdeck.workflows.step_facts import is_superseded, is_track_gate, merge_made
 from cdeck.workflows.task_text import issue_moved
 
 # Why a Child Run stays Cancelled, as stable codes.

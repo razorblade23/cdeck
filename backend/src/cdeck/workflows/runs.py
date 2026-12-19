@@ -79,6 +79,8 @@ from cdeck.workflows import (
     records,
     rendering,
     resolving,
+    retry_plan,
+    retrying_children,
     run_blockers,
     stacking,
     task_creating,
@@ -111,6 +113,15 @@ from cdeck.workflows.models import (
 )
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 from cdeck.workflows.read_paths import ReadPathPolicy
+from cdeck.workflows.step_facts import (
+    TRACK_GATE_KEY,
+    _agent_of_step,
+    _attempt_definition,
+    _definition,
+    _resolves,
+    last_attempt,
+    merged_record,
+)
 from cdeck.workflows.validation_context import ValidationContext
 
 logger = logging.getLogger(__name__)
@@ -120,13 +131,6 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_LIMITS = {"minutes": 30, "usd": 5.0, "turns": None}
 DEFAULT_CODEX_TOKENS = 2_000_000
-
-
-def _agent_of_step(run: Run, definition: dict[str, Any]) -> str:
-    """The key of the Agent a step of the Run is run by: only an Agent step may name one."""
-    if definition["type"] != "agent":
-        return files.CLAUDE_CODE
-    return files.agent_of(run.workflow, definition)
 
 
 def default_limits(agent: str) -> dict[str, Any]:
@@ -275,20 +279,6 @@ FAILURE_TEXT = {
 _CARRIED_OUT_STEP_TYPES = ("issue", "task", "delegate", "combine", "merge", "blockers")
 
 
-def merged_record(task: Task) -> dict[str, Any] | None:
-    """What a Task in Done records of its merge into the default branch, in the shape of a
-    Merge step's output; None if it records none, or is not in Done.
-    """
-    if (
-        task.column != "done"
-        or task.merged_pull_request_at is None
-        or task.merged_pull_request_url is None
-        or task.merge_commit is None
-    ):
-        return None
-    return {"pull_request": task.merged_pull_request_url, "merge_commit": task.merge_commit}
-
-
 def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
     """The grants a Step names, added up: domains and paths together, a switch on if any is,
     and the longest command timeout.
@@ -350,9 +340,6 @@ def questions_of(ask: dict[str, Any] | None, output: Any) -> str | None:
     return rendering.as_text(output[ask["questions"]])
 
 
-# The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
-# can't have a colon in its id, so no file's Step has this key.
-TRACK_GATE_KEY = "cdeck:track"
 # The Answers of the Track Gate: `go` changes the Track, `no` leaves it.
 TRACK_GO, TRACK_NO = "go", "no"
 
@@ -390,12 +377,6 @@ def reached_file_changing_step(db: Session, run: Run, steps: list[Step]) -> bool
         and _definition(run, step.key).get("changes_files", True)
         for step in steps
     )
-
-
-def last_attempt(db: Session, step_id: int) -> Attempt | None:
-    """The newest Attempt of a Step, or None where it has had none."""
-    query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number).desc())
-    return db.exec(query).first()
 
 
 # Why a Run in a state other than running refuses a Steering message, as reason and message.
@@ -848,16 +829,17 @@ class Runs:
 
         Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
         """
-        from cdeck.workflows import parent_retry, retrying_children  # here: they import this
-
         run = db.get(Run, run_id)
         if run is None:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         task = get_task(db, run.task_id)
+        if task_text.issue_moved(run, task):
+            raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
+        # An early refusal, before any read of GitHub.
+        if isinstance(early := retry_plan.decide(db, run), retry_plan.Refusal):
+            raise _retry_violation(early)
         text = None
         if task.issue_number is not None or run.issue_number is not None:
-            if task_text.issue_moved(run, task):
-                raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
         child_texts = retrying_children.read_linked(db, github, run, children)
@@ -868,103 +850,25 @@ class Runs:
         if text is None:  # a Local Task's, read with changes locked out
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
-        if run.state not in ("failed", "cancelled"):
-            raise RuleViolation(
-                "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
-            )
-        if task_text.issue_moved(run, task):
-            raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
-        # A Child Run is retried only with its Parent Run unfinished (at its Join, which a Failed
-        # one holds): once the Parent has ended, its commits would land on a branch no Join
-        # combines, its Join passes without a Cancelled one, and a stacked one would wait for good
-        # (ADR-0024).
-        self._check_parent_unfinished(db, run)
-        steps = list(
-            db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
-        )
-        # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its
-        # Step failed, has none that ended with it.
-        step = next(
-            (s for s in steps if s.state == run.state and not blockers_steps.is_retried(s, steps)),
-            None,
-        )
-        if step is not None and combining_of(step) is not None and run.state == "cancelled":
-            raise RuleViolation(
-                "run_not_retryable",
-                "The branch of the cancelled Combine step is yet to be put back, once its Agent "
-                "has stopped. Retry then.",
-            )
-        # A Parent Run Cancelled At its Join brings back the Child Runs its Cancel took with it.
-        plan = None
-        if run.state == "cancelled" and step is not None and step.type == "join":
-            plan = parent_retry.plan(db, run)
-            if not plan.offered:  # also a Parent Cancelled before Child Runs were Cancelled so
-                raise RuleViolation(
-                    "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
-                )
-        # Not yet retried when Cancelled: a Parent Run that has begun Child Runs and ended before
-        # its Join is done (they were cancelled with it, so its Join would drop them all), and a
-        # Child Run (its Parent's Join passes without it, and a stacked one would wait for good).
-        # One that ended after its Join is retried from its Step: its children's work is combined
-        # or counted, and nothing is done to them.
-        if step is None or (
-            run.state == "cancelled"
-            and (
-                # The Gate cdeck added for a Track change: `go` picks the Project's Workflow anew,
-                # so a Retry could show an Approval for another Workflow than it begins.
-                is_track_gate(step)
-                or run.parent_run_id is not None
-                or (
-                    plan is None
-                    and db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first()
-                    is not None
-                    and not any(
-                        s.type == "join" and s.position < step.position and s.state == "succeeded"
-                        for s in steps
-                    )
-                )
-                or (plan is None and step.type == "join")
-            )
-        ):
-            raise RuleViolation(
-                "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
-            )
-        # A Merge step Cancelled while GitHub's merge was in flight has the merge recorded: the
-        # Task is finished at the next Sync, and a Retry would merge a merged Pull request again.
-        # Only a merge has an entry for its commit, which is None where GitHub could not be read
-        # back; `finish_owed` is cleared once the Task is finished, the entry stays.
-        if run.state == "cancelled" and merge_made(step):
-            raise RuleViolation(
-                "run_not_retryable",
-                "The merge was already made, so the Task is finished at the next Sync.",
-            )
-        # A Merge step that Failed, its Task since merged from cdeck or finished by a Sync: the
-        # Retry is the user's word that it is dealt with, and it succeeds from that record.
-        recorded = step.type == "merge" and merged_record(task) is not None
-        self._check_task(db, task, may_be_done=recorded and run.state == "failed")
-        # A Failed or Cancelled Run is retried only as its Task's latest Run (the largest id, as the
-        # Card and the Desk take it): an older one would run its old copy of the Workflow and text
-        # on top of later work.
-        if is_superseded(db, run):
-            raise RuleViolation(
-                "run_not_retryable",
-                "A later Run of this Task exists, so only that one can be retried.",
-            )
-        if step.type in ATTEMPT_STEP_TYPES or _resolves(run, step):
+        # What is decided under the lock counts.
+        if isinstance(plan := retry_plan.decide(db, run), retry_plan.Refusal):
+            raise _retry_violation(plan)
+        step, steps = plan.step, list(plan.steps)
+        if plan.limit_names:  # a step that has an Agent
             agent = _agent_of_step(run, _attempt_definition(run, step))
             if (refused := files.refused_limit(agent, limits)) is not None:
                 raise InvalidInput("limit_not_taken", refused)
         returning = []
-        if plan is not None:
-            texts = retrying_children.check_under_lock(db, plan, children, child_texts)
-            returning = [(child, texts[child.task_id]) for child in plan.returning]
+        if plan.children is not None:
+            texts = retrying_children.check_under_lock(db, plan.children, children, child_texts)
+            returning = [(child, texts[child.task_id]) for child in plan.children.returning]
         self._forget_what_is_due()
         # The failure a Failed Run showed is dealt with. A Run you Cancelled was settled by its
         # Cancel, and a Cancelled Notification sent by something else is never settled, only
         # replaced by the Run's next one.
         if run.state == "failed":
             self._notify("settled", run, "")
-        self._resume(db, run, task, step, steps, text, limits, recorded=recorded)
+        self._resume(db, run, task, step, steps, text, limits, recorded=plan.recorded)
         for child, child_text in returning:  # in the order of their ids: a blocker before its own
             self._resume_child(db, child, child_text)
         db.commit()
@@ -3011,53 +2915,6 @@ def _named(run: Run) -> str:
     return f"T-{run.task_id}" if run.issue_number is None else f"Issue #{run.issue_number}"
 
 
-def _definition(run: Run, key: str) -> dict[str, Any]:
-    """The Step of the Run's copy of the Workflow with this id."""
-    return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
-
-
-def _resolves(run: Run, step: Step) -> bool:
-    """Whether the Step is a Combine step whose Conflicts an Agent may resolve."""
-    if step.type == "blockers":
-        return True
-    return step.type == "combine" and "resolve" in _definition(run, step.key)
-
-
-def _attempt_definition(run: Run, step: Step) -> dict[str, Any]:
-    """The Step as its Attempts are carried out: its definition in the Run's copy of the Workflow,
-    or for a Combine step the Agent step its `resolve` stands for (ADR-0038), and for a Merge step
-    the one its `fix_checks` stands for (ADR-0048).
-    """
-    if step.type == "blockers":  # the Agent that resolves the Conflicts of a Child Run's blockers
-        return blockers_steps.agent_definition(run)
-    definition = _definition(run, step.key)
-    if step.type == "merge":  # the Attempts of a round of fixing failed checks (ADR-0048)
-        return merge_fixes.agent_definition(definition)
-    return (
-        resolving.agent_definition(definition)
-        if combine_steps.is_resolving_combine(step)
-        else definition
-    )
-
-
-def is_track_gate(step: Step) -> bool:
-    """Whether the Step is the Gate cdeck added for a Track change, which a Retry refuses."""
-    return step.key == TRACK_GATE_KEY
-
-
-def merge_made(step: Step) -> bool:
-    """Whether a Merge step has GitHub's merge recorded, so a Retry would merge a merged Pull
-    request again.
-    """
-    return step.type == "merge" and bool(step.finish_owed or "merge_commit" in (step.output or {}))
-
-
-def is_superseded(db: Session, run: Run) -> bool:
-    """Whether the Task has a later Run than this one (Run ids rise as Runs are begun)."""
-    later = select(Run.id).where(Run.task_id == run.task_id, col(Run.id) > run.id)
-    return db.exec(later).first() is not None
-
-
 def step_definition(run: Run, step: Step) -> dict[str, Any]:
     """The Step's definition as recorded on its row, or, for a Step with none recorded, the one in
     the Run's copy of the Workflow.
@@ -3096,6 +2953,11 @@ _INTERRUPTED = {
     "message": None,
     "facts": {},
 }
+
+
+def _retry_violation(refusal: retry_plan.Refusal) -> RuleViolation:
+    """The refusal of a Retry as POST /retry answers it."""
+    return RuleViolation(refusal.reason.wire_code, refusal.message)
 
 
 def _already_has_a_run() -> RuleViolation:
