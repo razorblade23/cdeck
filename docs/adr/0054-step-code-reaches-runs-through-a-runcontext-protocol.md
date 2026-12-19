@@ -26,3 +26,8 @@ A Merge step's merge is the one write that survives `relock` returning False: Gi
 That step takes `lock` and checks `has_ended` itself.
 
 The other step modules move onto the Protocol one family at a time.
+
+Addendum (T-797): the Protocol keeps the hot set. The long tail that step code needs for Agents, Attempts, Sessions, Worktrees, validation and limits is a second Protocol, `AgentSteps(RunContext)`, in the same module; a module that needs none of it takes `RunContext`.
+`Runs` implements both, with a public alias beside each private original (`validation_context`, `read_workflow`, `launch`, `after_output`, `note_head`, `branch_head`, `findings`, `snapshot`, `busy_tasks`, `adapter_module_path`).
+`delegating` now follows the one race rule: it takes `relock`, so a Run ended meanwhile, or a Step begun again, rolls the transaction back.
+`RunContext` gains `check_merges_after_commit(task_id)`, which like `notify` is due on commit: git is asked about the Task's blockers once the transaction has committed.

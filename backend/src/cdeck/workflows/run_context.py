@@ -26,9 +26,10 @@ from cdeck.board.models import Task
 from cdeck.git import Git
 from cdeck.github import GitHub
 from cdeck.session_host import SessionHost
-from cdeck.workflows import files
 from cdeck.workflows.activity import ActivityLines
+from cdeck.workflows.checks import Findings
 from cdeck.workflows.combine_record import CombineMerge
+from cdeck.workflows.files import WorkflowFile
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.notifications import RunEvent, RunNotification
 from cdeck.workflows.validation_context import ValidationContext
@@ -74,6 +75,12 @@ class RunContext(Protocol):
         """Call for a Notification, to be sent when the transaction in hand commits."""
         ...
 
+    def check_merges_after_commit(self, task_id: int) -> None:
+        """Ask git, once the transaction in hand commits, whether the Task's blockers in Done
+        have merged, which may free it before the observer's look.
+        """
+        ...
+
     def begin_look(self, step: Step) -> "_Look":
         """Begin a look at the Step, to be carried out with no write lock held."""
         ...
@@ -102,9 +109,12 @@ class RunContext(Protocol):
 
 class AgentSteps(RunContext, Protocol):
     """What the code of a step that starts Agents may also ask of the Runs: Sessions, Worktrees,
-    step adapters, the limits and the rest of the long tail (ADR-0054). The named seam that T-764
-    splits further.
+    step adapters, validation and limits (ADR-0054). A module that needs none of it takes
+    `RunContext`. The named seam that T-764 splits further.
     """
+
+    instance: str
+    """Tells the Verify commands which cdeck started them."""
 
     @property
     def session_host(self) -> SessionHost | None: ...
@@ -112,6 +122,8 @@ class AgentSteps(RunContext, Protocol):
     def has_adapter(self, agent: str) -> bool:
         """Whether there is a step adapter for the Agent."""
         ...
+
+    def adapter_module_path(self, agent: str) -> str: ...
 
     def session_holds(self, task: Task) -> bool:
         """Whether the Task has a Session, or may have: it can't be told that there is none."""
@@ -156,10 +168,6 @@ class AgentSteps(RunContext, Protocol):
 
     def check_merges(self, db: Session, task_id: int) -> None: ...
 
-    def validation_context(self, db: Session) -> ValidationContext: ...
-
-    def read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile: ...
-
     def begin_triggered(self, project_id: int) -> None: ...
 
     def waiting_step(self, db: Session, run: Run) -> Step | None: ...
@@ -200,6 +208,28 @@ class AgentSteps(RunContext, Protocol):
     def wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
         """Leave the Run Asking, where it waits for the user's Answer."""
         ...
+
+    def begin_approved(self, db: Session, run: Run, task: Task) -> int: ...
+
+    def validation_context(self, db: Session) -> ValidationContext:
+        """What a Workflow file is checked against, read now."""
+        ...
+
+    def read_workflow(self, db: Session, task: Task, workflow_id: str) -> WorkflowFile: ...
+
+    def after_output(
+        self, db: Session, run: Run, step: Step, *, continuing: bool = False
+    ) -> None: ...
+
+    def note_head(self, db: Session, run: Run, step: Step) -> None: ...
+
+    def branch_head(self, db: Session, run: Run) -> str | None: ...
+
+    def findings(self, db: Session, run: Run, step: Step, attempt: Attempt) -> Findings | None: ...
+
+    def snapshot(self, directory: str) -> tuple[dict[str, str], dict[str, str], dict[str, Any]]: ...
+
+    def busy_tasks(self, db: Session, task: Task) -> list[int]: ...
 
 
 @dataclass(frozen=True)

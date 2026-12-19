@@ -5,14 +5,19 @@ step run directly against a test context.
 from pathlib import Path
 
 import pytest
+from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from run_helpers import approved_text
 from sqlmodel import Session, select
 from step_context import StepContext
 from test_cancel_retry import cancelled, retried
+from test_delegate_steps import delegating
+from test_gate_steps import answer
 from test_issue_steps import issue_run
 
+from cdeck.workflows import delegating as delegating_module
+from cdeck.workflows import files
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import RunContext, _RunEnded
 
@@ -180,3 +185,44 @@ def test_an_issue_step_whose_run_was_cancelled_meanwhile_writes_and_records_noth
     assert changed is False
     assert ctx.outcomes == []
     assert github.writes == []
+
+
+def test_a_delegate_step_whose_run_was_cancelled_meanwhile_rolls_back_and_begins_nothing(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    git: FakeGit,
+    ctx: StepContext,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    git.make_repository(tmp_path)
+    git.commits_on_add = True
+    _, run = delegating(client, tmp_path, workflows, claude)
+    answer(client, run["id"], "go")
+    client.app.state.runs._look_at_once(run["id"])  # the Task step: the Delegate step is next
+    real = files.read
+
+    def read_then_cancel(*args, **kwargs):
+        found = real(*args, **kwargs)
+        cancelled(client, run)  # before the Delegate step takes the lock
+        return found
+
+    monkeypatch.setattr(files, "read", read_then_cancel)
+    with Session(client.app.state.engine) as db:
+        row, step = rows_of(db, run, "hand")
+
+        changed = delegating_module.carry_out_delegate_step(ctx, db, row, step)
+
+        assert changed is False
+        assert not db.in_transaction()  # rolled back, as relock does, and the lock is let go
+    with Session(client.app.state.engine) as db:
+        assert db.exec(select(Run).where(Run.parent_run_id == run["id"])).first() is None
+        assert db.get_one(Run, run["id"]).state == "cancelled"
+        assert rows_of(db, run, "hand")[1].state != "succeeded"
+    assert ctx.outcomes == []
+
+
+def rows_of(db: Session, run: dict, key: str) -> tuple[Run, Step]:
+    step = db.exec(select(Step).where(Step.run_id == run["id"], Step.key == key)).one()
+    return db.get_one(Run, run["id"]), step
