@@ -45,7 +45,10 @@ import { onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
   acceptOffer,
   attemptFigures,
+  attemptLabel,
   attemptRound,
+  endedBy,
+  verifyView,
   attemptTime,
   EXTEND_MINUTES,
   retryBaseLimits,
@@ -1149,7 +1152,10 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
             </details>
           )}
           {step.attempts.map((attempt) => (
-            <AttemptFold key={attempt.id} run={run} attempt={attempt} />
+            <Fragment key={attempt.id}>
+              <AttemptFold run={run} attempt={attempt} />
+              <VerifyLine attempt={attempt} />
+            </Fragment>
           ))}
         </details>
       )}
@@ -1241,6 +1247,45 @@ function TimeLimit({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   )
 }
 
+/**
+ * What came of the Verify commands run after an Attempt: passed, in a line, or failed, in a fold
+ * with each failing command and the uncommitted files.
+ */
+function VerifyLine({ attempt }: { attempt: RunAttempt }) {
+  const view = verifyView(attempt.verification)
+  if (!view) return null
+  if (view.passed) return <p className="run-step-note">{view.line}</p>
+  return (
+    <details className="run-verify">
+      <summary>{view.line}</summary>
+      {view.commands.map((command, index) => (
+        <div key={index}>
+          <p>
+            <code>{command.run}</code> <small className="muted">{command.ended}</small>
+          </p>
+          {command.output && (
+            <pre className="run-plain" aria-label={`Output of ${command.run}`}>
+              {command.output}
+            </pre>
+          )}
+        </div>
+      ))}
+      {view.uncommitted.length > 0 && (
+        <div>
+          <p className="muted">Uncommitted files</p>
+          <ul aria-label="Uncommitted files">
+            {view.uncommitted.map((file) => (
+              <li key={file}>
+                <code>{file}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </details>
+  )
+}
+
 function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const runId = run.id
   const resume = useResumeAttempt(runId)
@@ -1262,7 +1307,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
       <summary>
-        Attempt {attempt.number} · {attempt.state.replaceAll('_', ' ')} ·{' '}
+        {attemptLabel(attempt)} · {attempt.state.replaceAll('_', ' ')} ·{' '}
         {figures.time} · {figures.spend}
       </summary>
       <p className="muted">
@@ -1277,7 +1322,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
       ))}
       {attempt.note && <p className="muted">{attempt.note}</p>}
       {merge && <p className="muted">{merge}</p>}
-      {attempt.reason && <p className="muted">Ended by: {attempt.reason.replaceAll('_', ' ')}</p>}
+      {attempt.reason && <p className="muted">{endedBy(attempt.reason)}</p>}
       {canResumeAttempt(run.state, attempt) && (
         <p>
           <button

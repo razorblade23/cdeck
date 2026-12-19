@@ -51,6 +51,7 @@ The phone comes first: design the 390px layout, then give the wide one more room
 
 ## Showing state
 
+- **What a check found** is one line where the thing it checked is shown: what passed, or what failed, with the output folded until you open it, as "Verified:" and "Verify failed:" are on a [Run page](workflows/using.md#the-run-page).
 - **One order for an item:** its title, then Project, state and details on one line. The state is in words, in its colour, and the same words everywhere: use the [Glossary](../GLOSSARY.md)'s.
 - **Show the count next to the heading**, and nothing at zero.
 - **Say what it waits for.** Queued alone is not enough: "waiting for a free place".

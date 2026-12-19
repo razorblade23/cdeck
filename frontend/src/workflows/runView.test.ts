@@ -17,6 +17,10 @@ import {
   nearTimeLimit,
   runningTime,
   attemptRound,
+  attemptLabel,
+  verifyView,
+  reasonWords,
+  endedBy,
   cardRunLine,
   describeEvent,
   logLines,
@@ -1498,4 +1502,75 @@ test('more time given is a line of its own in the log, with its time', () => {
   assert.deepEqual(lines, [
     { kind: 'extended', text: 'You added 15 min · limit now 75 min', time: '10:55' },
   ])
+})
+
+test('a Verify round is labelled with its number and the rounds there are', () => {
+  assert.equal(attemptLabel({ number: 1, verify_round: null }), 'Attempt 1')
+  assert.equal(attemptLabel({ number: 3, verify_round: { number: 2, rounds: 3 } }), 'Verify round 2 of 3')
+})
+
+const command = (run: string, exit_code: number | null, more = {}) => ({
+  run,
+  dir: '.',
+  exit_code,
+  timed_out: false,
+  output: '',
+  ...more,
+})
+
+test('failed verifying lists each failing command with how it ended and its output', () => {
+  const view = verifyView({
+    passed: false,
+    commands: [
+      command('make lint', 0, { output: 'fine' }),
+      command('pytest', 1, { dir: 'backend', output: '1 failed\n' }),
+      command('npm test', null, { timed_out: true }),
+      command('make types', null),
+    ],
+    uncommitted: [],
+  })
+  assert.deepEqual(view, {
+    passed: false,
+    line: 'Verify failed: pytest, npm test, make types',
+    commands: [
+      { run: 'pytest', ended: 'exit code 1 · in backend', output: '1 failed' },
+      { run: 'npm test', ended: 'timed out', output: '' },
+      { run: 'make types', ended: 'no exit code', output: '' },
+    ],
+    uncommitted: [],
+  })
+})
+
+test('uncommitted files fail verifying too, and are listed', () => {
+  const view = verifyView({ passed: false, commands: [command('make', 0)], uncommitted: ['a.txt'] })
+  assert.equal(view?.line, 'Verify failed: uncommitted files')
+  assert.deepEqual(view?.passed === false && view.uncommitted, ['a.txt'])
+  const both = verifyView({ passed: false, commands: [command('make', 2)], uncommitted: ['a.txt'] })
+  assert.equal(both?.line, 'Verify failed: make, uncommitted files')
+})
+
+test('passed verifying says how many commands passed, and no verifying says nothing', () => {
+  const passed = (commands: ReturnType<typeof command>[]) =>
+    verifyView({ passed: true, commands, uncommitted: [] })
+  assert.deepEqual(passed([command('a', 0), command('b', 0)]), {
+    passed: true,
+    line: 'Verified: 2 commands passed',
+  })
+  assert.equal(passed([command('a', 0)])?.line, 'Verified: 1 command passed')
+  assert.equal(verifyView(null), null)
+  assert.equal(verifyView(undefined), null)
+})
+
+test('the Verify failure reasons have words of their own', () => {
+  assert.equal(reasonWords('verify_failed'), 'A Verify command failed.')
+  assert.equal(reasonWords('verify_unavailable'), 'The Verify commands could not be run in a sandbox.')
+  assert.equal(endedBy('verify_failed'), 'A Verify command failed.')
+  assert.equal(endedBy('verify_unavailable'), 'The Verify commands could not be run in a sandbox.')
+  assert.equal(endedBy('time_limit'), 'Ended by: time limit')
+
+  for (const reason of ['verify_failed', 'verify_unavailable']) {
+    const run = failedRun()
+    Object.assign(run.steps[1], { failure_reason: reason, failure_message: null })
+    assert.equal(failureDock(run)?.reason, reasonWords(reason))
+  }
 })

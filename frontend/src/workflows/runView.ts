@@ -899,7 +899,7 @@ export function failureDock(run: {
           ? `The limit resets ${new Date(planLimitReset).toLocaleString()}.`
           : 'When the limit resets is not known.'
       }`
-    : step.failure_message || step.failure_reason?.replaceAll('_', ' ') || 'The Run failed.'
+    : step.failure_message || (step.failure_reason ? reasonWords(step.failure_reason) : 'The Run failed.')
   return {
     outcome: run.state === 'failed' ? 'Failed' : 'Cancelled',
     stepKey: step.key,
@@ -1209,6 +1209,67 @@ export function attemptRound(attempt: { questions: string | null; answer: string
   const { questions, answer } = attempt
   return questions === null ? null : { questions, answer }
 }
+
+/** What an Attempt is called: a Verify round by its number and the rounds there are. */
+export function attemptLabel(attempt: {
+  number: number
+  verify_round?: { number: number; rounds: number } | null
+}) {
+  const round = attempt.verify_round
+  return round ? `Verify round ${round.number} of ${round.rounds}` : `Attempt ${attempt.number}`
+}
+
+/** What the Run page says of the verifying that followed an Attempt. */
+export type VerifyView =
+  | { passed: true; line: string }
+  | {
+      passed: false
+      line: string
+      commands: { run: string; ended: string; output: string }[]
+      uncommitted: string[]
+    }
+
+type Verification = components['schemas']['VerificationRead']
+
+/** How a failed Verify command ended, and where it ran if not at the Worktree's top. */
+function commandEnd({ exit_code, timed_out, dir }: Verification['commands'][number]) {
+  const ended = timed_out ? 'timed out' : exit_code === null ? 'no exit code' : `exit code ${exit_code}`
+  return dir === '.' ? ended : `${ended} · in ${dir}`
+}
+
+/** Null where no Verify commands were run, and while they run. */
+export function verifyView(verification: Verification | null | undefined): VerifyView | null {
+  if (!verification) return null
+  const { passed, commands, uncommitted } = verification
+  if (passed) {
+    const count = commands.length === 1 ? '1 command' : `${commands.length} commands`
+    return { passed, line: `Verified: ${count} passed` }
+  }
+  const failed = commands.filter((command) => command.exit_code !== 0)
+  const named = failed.map((command) => command.run)
+  if (uncommitted.length > 0) named.push('uncommitted files')
+  return {
+    passed,
+    line: `Verify failed: ${named.join(', ')}`,
+    commands: failed.map((command) => ({
+      run: command.run,
+      ended: commandEnd(command),
+      output: command.output.trimEnd(),
+    })),
+    uncommitted,
+  }
+}
+
+const REASON_WORDS: Record<string, string> = {
+  verify_failed: 'A Verify command failed.',
+  verify_unavailable: 'The Verify commands could not be run in a sandbox.',
+}
+
+/** A failure reason's code in words. */
+export const reasonWords = (reason: string) => REASON_WORDS[reason] ?? reason.replaceAll('_', ' ')
+
+/** The line of an Attempt's fold that says why it ended. */
+export const endedBy = (reason: string) => REASON_WORDS[reason] ?? `Ended by: ${reasonWords(reason)}`
 
 /** The questions a Run is Asking, or null for a Run that is not Asking. */
 export function askingDock(run: {
