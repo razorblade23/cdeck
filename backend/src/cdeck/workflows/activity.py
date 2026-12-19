@@ -60,7 +60,7 @@ INSTRUCTIONS = (
 
 def describe_event(event: dict[str, Any]) -> str | None:
     """One line of the log for an event, as the Run page's log shows it (`describeEvent` of
-    `runView.ts`), or None for one that is not shown there or that the prompt leaves out.
+    `attemptLines.ts`), or None for one that is not shown there or that the prompt leaves out.
     """
 
     def text(value: Any) -> str:

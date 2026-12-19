@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { conflictRows, diffRows, evidenceSections, type EvidenceRun } from './evidence.ts'
 
 const base: EvidenceRun = {
-  state: 'succeeded',
+  state: 'completed',
   issue_number: null,
   reached_file_changing_step: true,
   gate: null,

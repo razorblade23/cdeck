@@ -3632,8 +3632,11 @@ export interface components {
             task_title: string;
             /** Workflow Name */
             workflow_name: string;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled";
             /** Base */
             base: string | null;
             /**
@@ -3658,8 +3661,11 @@ export interface components {
             workflow_name: string;
             /** Gate Count */
             gate_count: number;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled";
             /** Task Title */
             task_title: string;
             /** Issue Number */

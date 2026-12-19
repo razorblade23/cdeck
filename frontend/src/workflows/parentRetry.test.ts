@@ -6,8 +6,10 @@ import {
   parentRetryView,
 } from './parentRetry.ts'
 import { ApiError } from '../api/client.ts'
+import type { ParentRetry } from './api.ts'
 
 const text = (title: string) => ({ title, body: `${title} body`, comments: [], notes: [] })
+const noPlan = (): ParentRetry => ({ offered: true, returning: [], excluded: [] })
 const returning = (id: number) => ({
   run_id: id * 10,
   task_id: id,
@@ -27,7 +29,7 @@ test('the form lists returning children, those that stay Cancelled with why, and
         reason: { code: 'blocker_stays', message: 'builds on Child 4, which stays Cancelled' },
       },
     ],
-  } as never)
+  })
   assert.ok(view)
   assert.deepEqual(view.returning.map((c) => c.title), ['Child 1', 'Child 2'])
   assert.equal(view.excluded[0].reason, 'builds on Child 4, which stays Cancelled')
@@ -36,13 +38,13 @@ test('the form lists returning children, those that stay Cancelled with why, and
 })
 
 test('no returning child shows a warning, and the Retry is still offered', () => {
-  const view = parentRetryView({ offered: true, returning: [], excluded: [] } as never)
+  const view = parentRetryView(noPlan())
   assert.match(view!.warning ?? '', /No Child Run comes back/)
   assert.deepEqual(childrenToSend(view!), {})
 })
 
 test('no Parent Retry on offer gives no form', () => {
-  assert.equal(parentRetryView({ offered: false, returning: [], excluded: [] } as never), null)
+  assert.equal(parentRetryView({ ...noPlan(), offered: false }), null)
   assert.equal(parentRetryView(undefined), null)
 })
 

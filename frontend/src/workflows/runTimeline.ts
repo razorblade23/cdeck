@@ -1,13 +1,12 @@
+import { activityLine, type ActivityLine } from './attemptLines.ts'
+import { formatDuration } from './runSummary.ts'
 import {
-  activityLine,
-  formatDuration,
   reachedSteps,
-  runStateLabel,
   stepsNotReached,
   type OutlineRow,
-  type ActivityLine,
   type OutlineSource,
-} from './runView.ts'
+} from './stepLines.ts'
+import { runStateLabel } from './runStates.ts'
 
 type ChildSource = {
   run_id: number

@@ -5,10 +5,9 @@ import { PullRequestSection } from '../tasks/PullRequestSection'
 import { noteByWhom } from '../tasks/timeline'
 import { useModels } from '../tasks/api'
 import { useAgentName } from '../agents/api'
-import { runModelLine } from '../tasks/modelChoices'
 import { BOARD_PATH, DESK_PATH, goBackOrHome, navigate, openRun, useRunPageId } from '../navigation'
 import { openProjectTrackPicks } from './overlays'
-import { runTimeline, workflowHeader, type ChildLine, type TimelineRow } from './runTimeline'
+import { runTimeline, type ChildLine, type TimelineRow } from './runTimeline'
 import { usePanes } from '../layout'
 import { useDeskKeys } from '../shortcuts'
 import { evidencePlacement, type Panes } from '../panes'
@@ -37,62 +36,59 @@ import {
 import { ApprovedText } from './DispatchSheet'
 import { childrenToSend, isIssueChanged, parentRetryView } from './parentRetry'
 import { conflictRows, diffRows, evidenceSections, type EvidenceSection } from './evidence'
-import { runTrackParts, trackHandover } from './trackRun'
+import { trackHandover } from './trackRun'
 import { gateSheet, resolutionsAfterGate } from './gateSheet'
 import { Resolutions } from './Resolutions'
 import { useNow } from '../useNow'
 import { onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
   acceptOffer,
+  checksWaitLine,
+  combineView,
+  mergeLine,
+  mergeView,
+  pullRequestName,
+  resolvedLines,
+  stepLabel,
+} from './stepLines'
+import {
   attemptFigures,
   attemptLabel,
   attemptRound,
-  endedBy,
-  verifyView,
   attemptTime,
+  endedBy,
   EXTEND_MINUTES,
-  resumeConfirmation,
-  cancelledNote,
-  cancelledWithParent,
-  cancelQuestion,
   logLines,
+  planLimitLines,
+  resumeConfirmation,
   steeringComposer,
   steeringProblem,
   STEERING_LIMIT,
-  reviewNotice,
-  ANSWER_MAX_LENGTH,
-  answerReply,
-  answerToSend,
-  askingDock,
-  carryOnReply,
-  carryOnWarning,
-  recommendedReply,
-  recommendedBlocked,
-  refusedReply,
-  combineView,
-  mergeLine,
-  stepLabel,
-  mergeView,
-  resolvedLines,
-  checksWaitLine,
-  pullRequestName,
-  failureDock,
-  gateDock,
-  isUnfinished,
-  limitsToSend,
-  planLimitLines,
-  queuedReason,
+  verifyView,
+} from './attemptLines'
+import {
   isWaitingRun,
   oldBranchApplies,
-  waitingKey,
-  TEXT_UNREADABLE_WARNING,
   oldBranchWarning,
-  TEXT_CHANGED_WARNING,
   runLinks,
-  runStateLabel,
-  totalCost,
-  type LimitFields,
-} from './runView'
+  TEXT_CHANGED_WARNING,
+  TEXT_UNREADABLE_WARNING,
+  waitingKey,
+} from './runSummary'
+import { runPage } from './runPage'
+import { limitsToSend, type FailureDock, type LimitFields } from './failureDock'
+import { answerToSend, type GateDock } from './gateDock'
+import {
+  ANSWER_MAX_LENGTH,
+  type AskingDock,
+  answerReply,
+  carryOnReply,
+  carryOnWarning,
+  recommendedBlocked,
+  recommendedReply,
+  refusedReply,
+} from './askingDock'
+import { isUnfinished, runStateLabel } from './runStates'
 
 /** The page of the Run the address names, if it names one. */
 export function RunPageHost() {
@@ -175,7 +171,6 @@ function RunPage({ runId, inPane = false }: { runId: number; inPane?: boolean })
 
 function RunView({ run, panes }: { run: Run; panes: Panes }) {
   const earlier = useTaskRuns(run.task_id).data ?? []
-  const notice = reviewNotice(run)
   const cancel = useCancelRun(run.id)
   const [showUnreached, setShowUnreached] = useState(false)
   const [view, setView] = useState<'run' | 'evidence'>('run')
@@ -185,23 +180,19 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
   // Each second, for the Child Runs still running.
   const now = useNow(1000)
   const timeline = runTimeline(run, showUnreached, now)
-  // A Cancelled Run with a Step it ended at says who cancelled it in its dock.
-  const note = failureDock(run) ? null : cancelledNote(run)
-  const parentRunId = cancelledWithParent(run)
-  const waiting = queuedReason(run)
-  const total = totalCost(run.steps)
   const models = useModels()
-  const modelLine = runModelLine(models.data, run.model, run.model_agent)
-  const track = runTrackParts(run)
+  const { header, notes, dock } = runPage(run, { models: models.data })
+  const { track } = header
+  const parentRunId = notes.cancelled?.parentRunId ?? null
   return (
     <>
       <header className="run-bar">
         <div className="run-title">
-          <strong className="run-page-title">{run.task_title}</strong>
+          <strong className="run-page-title">{header.taskTitle}</strong>
           <small className="run-page-meta">
-            {workflowHeader(run)} ·{' '}
-            <span className="run-state" data-state={run.state}>
-              {runStateLabel(run.state)}
+            {header.workflow} ·{' '}
+            <span className="run-state" data-state={header.state}>
+              {header.stateLabel}
             </span>
           </small>
           <small className="run-page-track">
@@ -209,12 +200,12 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
           </small>
           {track.why && <TrackReason why={track.why} />}
         </div>
-        {isUnfinished(run.state) && (
+        {header.cancellable && (
           <button
             type="button"
             disabled={cancel.isPending}
             onClick={() => {
-              if (window.confirm(cancelQuestion(run))) cancel.mutate()
+              if (window.confirm(header.cancelQuestion)) cancel.mutate()
             }}
           >
             Cancel Run
@@ -245,12 +236,12 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
         </div>
       ) : (
       <div className="run-body run-stack">
-        {notice && (
+        {notes.review && (
           <p className="run-warning" role="note">
-            {notice}
+            {notes.review}
           </p>
         )}
-        {notice && (
+        {notes.review && (
           <PullRequestSection
             taskId={run.task_id}
             hasBranch
@@ -258,9 +249,9 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
           />
         )}
         {cancel.error && <p role="alert">{cancel.error.message}</p>}
-        {note && (
+        {notes.cancelled && (
           <p className="muted">
-            {note}
+            {notes.cancelled.text}
             {parentRunId != null && (
               <>
                 {' '}
@@ -271,10 +262,10 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
             )}
           </p>
         )}
-        {waiting && <p className="muted">{waiting}</p>}
+        {notes.queued && <p className="muted">{notes.queued}</p>}
         <RunWarnings run={run} />
         {run.issue_edit_note && <p className="muted">{run.issue_edit_note}</p>}
-        {modelLine && <p className="muted">{modelLine}</p>}
+        {notes.model && <p className="muted">{notes.model}</p>}
         <RunLinksSection run={run} />
         {placement === 'folded' && <EvidencePart run={run} />}
         {earlier.length > 1 && (
@@ -290,7 +281,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
             </select>
           </label>
         )}
-        {total && <p className="muted">{total}</p>}
+        {notes.totalCost && <p className="muted">{notes.totalCost}</p>}
         <ol className="run-timeline" aria-label="Steps">
           {timeline.rows.map((row) => (
             <StepEntry
@@ -327,9 +318,9 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
         )}
       </div>
       )}
-      <FailureDock run={run} />
-      <GateDock run={run} />
-      <AskingDockHost run={run} />
+      {dock?.kind === 'failure' && <FailureDockBody run={run} dock={dock} />}
+      {dock?.kind === 'gate' && <GateDockBody run={run} dock={dock} />}
+      <AskingDockHost run={run} dock={dock?.kind === 'asking' ? dock : null} />
     </>
   )
 }
@@ -616,12 +607,7 @@ function RunLinksSection({ run }: { run: Run }) {
  * it ended, with its limits to raise. Retrying is an Approval, so for a Linked Task it shows the Issue text as it
  * is now and sends it back, as Dispatch does. Nothing is retried but by this button.
  */
-function FailureDock({ run }: { run: Run }) {
-  const dock = failureDock(run)
-  return dock ? <FailureDockBody run={run} dock={dock} /> : null
-}
-
-function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<typeof failureDock>> }) {
+function FailureDockBody({ run, dock }: { run: Run; dock: FailureDock }) {
   const retry = useRetry(run.id)
   const [edited, setEdited] = useState<Partial<LimitFields>>({})
   const [problem, setProblem] = useState<string | null>(null)
@@ -782,15 +768,6 @@ function AcceptOffer({
   )
 }
 
-/**
- * Pinned at the bottom of a Run At a Gate: the message, the answers, an optional note and, if the
- * Issue changed since you approved it, a warning that does not stop you. Your Answer is final.
- */
-function GateDock({ run }: { run: Run }) {
-  const dock = gateDock(run)
-  return dock ? <GateDockBody run={run} dock={dock} /> : null
-}
-
 /** Past this many characters the reason may run past two lines, and is folded to them. */
 const FOLDED_REASON_LENGTH = 90
 
@@ -827,7 +804,11 @@ function TrackPicksButton({ projectId }: { projectId: number }) {
   )
 }
 
-function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<typeof gateDock>> }) {
+/**
+ * Pinned at the bottom of a Run At a Gate: the message, the answers, an optional note and, if the
+ * Issue changed since you approved it, a warning that does not stop you. Your Answer is final.
+ */
+function GateDockBody({ run, dock }: { run: Run; dock: GateDock }) {
   const answer = useAnswer(run.id)
   const change = useIssueChange(run.id, run.issue_number !== null)
   const [note, setNote] = useState('')
@@ -917,14 +898,8 @@ function GateDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType<ty
   )
 }
 
-/**
- * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer,
- * **Answer** and **Go with recommended**, which run the Step again, and **Carry on without
- * answering**, which lets the Step succeed as it stands, or, as the page then says at the button,
- * fails a Combine step. Each acts at once and is final. If the Issue changed since you approved it, a warning says so and does not stop you.
- */
-function AskingDockHost({ run }: { run: Run }) {
-  const dock = askingDock(run)
+/** The Asking dock, and the refusal of a reply, which stays on the page where the dock goes. */
+function AskingDockHost({ run, dock }: { run: Run; dock: AskingDock | null }) {
   // Held here, as a refused reply reads the Run afresh, which may replace or remove the dock.
   const reply = useReplyToAsking(run.id)
   // By round, so that what was typed for one is never sent for the next.
@@ -963,6 +938,12 @@ function AskingDockHost({ run }: { run: Run }) {
   )
 }
 
+/**
+ * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer,
+ * **Answer** and **Go with recommended**, which run the Step again, and **Carry on without
+ * answering**, which lets the Step succeed as it stands, or, as the page then says at the button,
+ * fails a Combine step. Each acts at once and is final. If the Issue changed since you approved it, a warning says so and does not stop you.
+ */
 function AskingDockBody({
   run,
   dock,
@@ -972,7 +953,7 @@ function AskingDockBody({
   refusal,
 }: {
   run: Run
-  dock: NonNullable<ReturnType<typeof askingDock>>
+  dock: AskingDock
   reply: ReturnType<typeof useReplyToAsking>
   text: string
   setText: (text: string) => void

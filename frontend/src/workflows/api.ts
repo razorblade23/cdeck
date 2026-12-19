@@ -21,7 +21,8 @@ import {
   steerRun,
 } from './runRequests'
 import { SLOW_POLL_MS, STEERING_POLL_MS } from '../polling'
-import { steeringPending, type RaisedLimits } from './runView'
+import { steeringPending } from './attemptLines'
+import type { RaisedLimits } from './failureDock'
 import { notesByTask } from './triggerNotes'
 import type { components } from '../api/schema'
 

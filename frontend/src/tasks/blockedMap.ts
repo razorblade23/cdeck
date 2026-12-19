@@ -11,7 +11,8 @@ import {
   type DeskRow,
   type RowTone,
 } from '../desk/deskView.ts'
-import { isUnfinished, queuedShort, runListLabel, type HeldTask } from '../workflows/runView.ts'
+import { queuedShort, type HeldTask } from '../workflows/runSummary.ts'
+import { isUnfinished, runListLabel } from '../workflows/runStates.ts'
 import type { CardTask, ColumnName } from './api'
 import { blockedByNumbers, openBlockers } from './blockers.ts'
 import { COLUMN_NAMES } from './columns.ts'

@@ -13,6 +13,30 @@ import {
   RESOLVE_HELP,
   RESOLVE_LABEL,
 } from './runChildren.ts'
+import type { LeftOutChild, PlannedChild, RunChildrenPlan } from './runChildren.ts'
+
+const planned = (): PlannedChild => ({
+  task_id: 1,
+  issue_number: null,
+  title: 'x',
+  body: '',
+  comments: [],
+  notes: [],
+  labels: [],
+  blocked_by: [],
+})
+const leftOut = (): LeftOutChild => ({ task_id: 2, title: 'y', reason: 'done', message: 'z' })
+const aPlan = (overrides: Partial<RunChildrenPlan> = {}): RunChildrenPlan => ({
+  task_id: 1,
+  task_title: 'Parent',
+  children: [],
+  left_out: [],
+  workflows: [],
+  refusal: null,
+  merge_unavailable: null,
+  digest: 'd',
+  ...overrides,
+})
 
 const child = (column: 'now' | 'next' | 'later' | 'done') => ({ id: 1, title: 'x', column })
 
@@ -56,9 +80,9 @@ test('a Child Task left out is listed with its number, title and reason', () => 
 })
 
 test('the summary counts what is carried out and what is left out', () => {
-  assert.match(planSummary({ children: [{} as never], left_out: [] }), /^1 Child Task will/)
+  assert.match(planSummary(aPlan({ children: [planned()] })), /^1 Child Task will/)
   assert.match(
-    planSummary({ children: [{} as never, {} as never], left_out: [{} as never] }),
+    planSummary(aPlan({ children: [planned(), planned()], left_out: [leftOut()] })),
     /^2 Child Tasks will.* 1 left out\.$/,
   )
 })
@@ -70,10 +94,10 @@ test('only a refused plan_changed is told from another failure', () => {
 })
 
 test('it begins only from a plan with no refusal and a Workflow chosen', () => {
-  const plan = { refusal: null } as never
+  const plan = aPlan()
   assert.equal(canBegin(plan, 'a'), true)
   assert.equal(canBegin(plan, null), false)
-  assert.equal(canBegin({ refusal: { reason: 'x', message: 'y' } } as never, 'a'), false)
+  assert.equal(canBegin(aPlan({ refusal: { reason: 'x', message: 'y' } }), 'a'), false)
   assert.equal(canBegin(undefined, 'a'), false)
 })
 

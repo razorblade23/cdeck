@@ -54,7 +54,7 @@ from cdeck.workflows import (
 )
 from cdeck.workflows.combine_record import merge_of
 from cdeck.workflows.delegating import delegations_at
-from cdeck.workflows.models import Attempt, Run, Step, WaitingFor
+from cdeck.workflows.models import Attempt, Run, RunState, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.runs import (
     Runs,
@@ -376,7 +376,7 @@ class RunLinkRead(BaseModel):
     task_id: int
     task_title: str
     workflow_name: str
-    state: str
+    state: RunState
     # What a Child Run's line on the Run page shows: the commit its branch started from, once
     # its Worktree is made (None otherwise), and when it began and ended.
     base: str | None
@@ -510,7 +510,7 @@ class RunRead(BaseModel):
     workflow_name: str
     # How many Gates the Workflow, as the Run began with it, has.
     gate_count: int
-    state: str
+    state: RunState
     task_title: str
     issue_number: int | None
     issue_url: str | None

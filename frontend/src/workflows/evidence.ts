@@ -1,11 +1,8 @@
 import type { Evidence, Run, RunAttempt, RunStep } from './api'
-import {
-  askingDock,
-  stepFailure,
-  gateDock,
-  planLimitLines,
-  type TrackChangeView,
-} from './runView.ts'
+import { planLimitLines } from './attemptLines.ts'
+import { askingDock } from './askingDock.ts'
+import { stepFailure } from './failureDock.ts'
+import { gateDock, type TrackChangeView } from './gateDock.ts'
 
 /** What the Run page's evidence is chosen from: the Run, as it is read. */
 export type EvidenceRun = Pick<Run, 'state' | 'issue_number' | 'reached_file_changing_step' | 'asking'> & {
