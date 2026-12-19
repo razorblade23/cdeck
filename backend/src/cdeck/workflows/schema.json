@@ -257,7 +257,7 @@
             "max": {
               "type": "integer",
               "minimum": 1,
-              "description": "The most items the list may hold, 8 unless said. A longer list fails the step before anything is created."
+              "description": "The most items the list may hold. Without it, there is no limit. A longer list fails the step before anything is created."
             }
           },
           "description": "Creates each item of an approved list as a Child Task of the Run's Task. A Gate must lie on every path from the Agent step to this one."

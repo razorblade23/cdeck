@@ -177,6 +177,23 @@ def test_a_blocker_named_twice_is_one_blocker(
     assert [len(c["blocked_by"]) for c in children_of(client, task)] == [0, 1]
 
 
+def test_without_max_a_long_list_is_created_whole(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    items: list[dict] = [{"title": f"Slice {n}", "body": ""} for n in range(25)]
+    items[1]["blocked_by"] = 0
+    items[20]["blocked_by"] = [3]
+    _, task, run = creating(client, tmp_path, workflows, claude, items=items)
+
+    done = approve(client, run)
+
+    assert done["state"] == "completed", done
+    children = children_of(client, task)
+    assert [child["title"] for child in children] == [item["title"] for item in items]
+    assert [b["id"] for b in children[1]["blocked_by"]] == [children[0]["id"]]
+    assert [b["id"] for b in children[20]["blocked_by"]] == [children[3]["id"]]
+
+
 def test_a_list_longer_than_max_fails_the_step_before_anything_is_created(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
