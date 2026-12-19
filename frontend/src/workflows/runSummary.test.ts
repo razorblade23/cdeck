@@ -3,14 +3,11 @@ import { test } from 'node:test'
 import {
   runningTime,
   cardRunLine,
-  cancelQuestion,
   cardRunLinks,
   mergeApprovalLine,
   runLinks,
   cancelledNote,
-  cancelledWithParent,
   formatDuration,
-  reviewNotice,
   queuedReason,
   heldNote,
   isWaitingRun,
@@ -19,7 +16,6 @@ import {
   TEXT_UNREADABLE_WARNING,
   oldBranchWarning,
   queuedShort,
-  totalCost,
 } from './runSummary.ts'
 
 const summary = (state: string, step_key: string | null = 'triage') => ({
@@ -101,78 +97,6 @@ test('durations read in seconds, minutes and hours', () => {
   assert.equal(formatDuration(null), 'unknown')
 })
 
-test('a local Attempt adds nothing to the cost of a Run and is not one whose cost is unknown', () => {
-  const local = { cost_usd: null, state: 'succeeded', backend: 'ollama' }
-  assert.equal(totalCost([{ attempts: [local] }]), 'Total cost none (local)')
-  const claude = { cost_usd: 0.5, state: 'succeeded', backend: null }
-  assert.equal(totalCost([{ attempts: [local, claude] }]), 'Total cost $0.50 (estimate)')
-})
-
-test('the cost of a Run with Codex Attempts says Codex cost is not reported, never $0', () => {
-  const codex = { cost_usd: null, state: 'succeeded', token_limit: 2_000_000 }
-  const claude = { cost_usd: 0.5, state: 'succeeded', token_limit: null }
-  assert.equal(totalCost([{ attempts: [codex] }]), 'Total cost not reported')
-  assert.equal(
-    totalCost([{ attempts: [codex, claude] }]),
-    'Total cost $0.50 (estimate) · Codex cost not reported',
-  )
-})
-
-const steps = (...attempts: [number | null, string?][][]) =>
-  attempts.map((of) => ({
-    attempts: of.map(([cost_usd, state = 'succeeded']) => ({ cost_usd, state })),
-  }))
-
-test('a Run totals the cost of every Attempt of every Step, as an estimate', () => {
-  assert.equal(totalCost(steps([[1, 'failed'], [0.2]], [], [[0.03]])), 'Total cost $1.23 (estimate)')
-})
-
-test('costs are added unrounded and only the total is rounded', () => {
-  assert.equal(totalCost(steps([[0.004], [0.004]])), 'Total cost $0.01 (estimate)')
-})
-
-test('a total over Attempts of unknown cost is a minimum that says how many it leaves out', () => {
-  assert.equal(
-    totalCost(steps([[1.23], [null, 'failed']])),
-    "At least $1.23 (estimate) · 1 Attempt's cost unknown",
-  )
-  assert.equal(
-    totalCost(steps([[1.23], [null, 'failed'], [null, 'cancelled']])),
-    "At least $1.23 (estimate) · 2 Attempts' costs unknown",
-  )
-})
-
-test('a running Attempt is said to be running, not counted among the unknown costs', () => {
-  assert.equal(
-    totalCost(steps([[1.23], [null, 'running']])),
-    'At least $1.23 (estimate) · 1 Attempt still running',
-  )
-  assert.equal(
-    totalCost(steps([[1.23], [null, 'failed'], [null, 'running']])),
-    "At least $1.23 (estimate) · 1 Attempt's cost unknown · 1 Attempt still running",
-  )
-})
-
-test('a total with no known cost is unknown, whether the Attempts ended or not', () => {
-  assert.equal(totalCost(steps([[null, 'failed']])), 'Total cost unknown')
-  assert.equal(totalCost(steps([[null, 'running']])), 'Total cost unknown')
-})
-
-test('a reported cost of zero is a known cost', () => {
-  assert.equal(totalCost(steps([[0]])), 'Total cost $0.00 (estimate)')
-})
-
-test('a Run with no Attempts has no total', () => {
-  assert.equal(totalCost(steps([], [])), null)
-  assert.equal(totalCost([]), null)
-})
-
-test('the question before a Cancel names the Workflow and the Task', () => {
-  const question = cancelQuestion({ workflow_name: 'Triage', task_title: 'Fix it' })
-  assert.match(question, /Triage/)
-  assert.match(question, /Fix it/)
-})
-
 test('a Cancelled Run says whether the user did it, and a Run not Cancelled says nothing', () => {
   assert.equal(cancelledNote({ state: 'cancelled', cancelled_by: 'user' }), 'Cancelled by you.')
   assert.match(cancelledNote({ state: 'cancelled', cancelled_by: 'task_done' }) ?? '', /Done/)
@@ -188,11 +112,6 @@ test('an Asking Run is an amber line reading Has questions', () => {
     state: 'Has questions',
     detail: null,
   })
-})
-
-test('the review notice is shown once a Run reached a step that changes files', () => {
-  assert.match(String(reviewNotice({ reached_file_changing_step: true })), /stranger's pull request/)
-  assert.equal(reviewNotice({ reached_file_changing_step: false }), null)
 })
 
 test('a Queued Run on the Card says what it waits for', () => {
@@ -278,23 +197,6 @@ test('a Parent Run links to each Child Run with its state', () => {
   ])
 })
 
-test('cancelling a Parent Run says its unfinished Child Runs are cancelled too', () => {
-  const asked = cancelQuestion({
-    workflow_name: 'Plan',
-    task_title: 'Big',
-    children: [
-      { state: 'running' },
-      { state: 'completed' },
-      { state: 'queued' },
-    ],
-  })
-  assert.match(asked, /2 unfinished Child Runs are cancelled too/)
-  assert.doesNotMatch(
-    cancelQuestion({ workflow_name: 'Plan', task_title: 'Big' }),
-    /Child/,
-  )
-})
-
 test('a Card links a Child Run to its Parent Run and a Parent Run to its Child Runs', () => {
   const child = { ...summary('running'), parent_run_id: 4, child_run_count: 0 }
   const parent = {
@@ -340,24 +242,19 @@ test('a Child Run cancelled with its Parent says so and points to the Parent', (
     cancelledNote(child),
     'Cancelled because its Parent Run was Cancelled. Retry the Parent Run to carry it on.',
   )
-  assert.equal(cancelledWithParent(child), 7)
-  assert.equal(cancelledWithParent({ ...child, cancelled_by: 'user' }), null)
 })
 
 test('a Failed Child Run whose Parent was Cancelled points to the Parent', () => {
   const child = { state: 'failed', cancelled_by: null, parent: { run_id: 7, state: 'cancelled' } }
-  assert.equal(cancelledWithParent(child), 7)
   assert.match(cancelledNote(child) ?? '', /Parent Run was Cancelled\. Retry the Parent Run/)
   const waiting = { ...child, parent: { run_id: 7, state: 'running' } }
-  assert.equal(cancelledWithParent(waiting), null)
   assert.equal(cancelledNote(waiting), null)
 })
 
 test('a Failed Child Run whose Parent Failed or Completed points to the Parent', () => {
   for (const parentState of ['failed', 'completed']) {
     const child = { state: 'failed', cancelled_by: null, parent: { run_id: 7, state: parentState } }
-    assert.equal(cancelledWithParent(child), 7)
-    assert.equal(
+      assert.equal(
       cancelledNote(child),
       "Failed, and its Parent Run has ended, so it can't be retried on its own.",
     )

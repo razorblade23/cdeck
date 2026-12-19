@@ -324,64 +324,6 @@ export function runningTime(startedAt: string, limit: unknown, now: number): Run
 
 export const usd = (amount: number) => `$${amount.toFixed(2)}`
 
-type CostedStep = {
-  attempts: {
-    cost_usd: number | null
-    state: string
-    backend?: string | null
-    token_limit?: number | null
-  }[]
-}
-
-/**
- * The estimated cost of a Run over every Attempt of its Steps; null where there are none. Where
- * some cost isn't known the sum is only a minimum, and says why: an Attempt is still running, so
- * its cost isn't due yet, or it ended without one being reported. An Attempt on a local Backend
- * costs none, which is not unknown.
- */
-export function totalCost(steps: CostedStep[]): string | null {
-  const all = steps.flatMap((step) => step.attempts)
-  if (all.length === 0) return null
-  // An Agent that counts tokens reports no cost at all, which is not unknown, and never $0.
-  const unreportedAgent = all.filter((a) => !a.backend && typeof a.token_limit === 'number')
-  const notReported = unreportedAgent.length > 0 ? ' · Codex cost not reported' : ''
-  const attempts = all.filter((a) => !a.backend && typeof a.token_limit !== 'number')
-  if (attempts.length === 0) {
-    return unreportedAgent.length > 0 ? 'Total cost not reported' : 'Total cost none (local)'
-  }
-  const known = attempts.flatMap((a) => (a.cost_usd === null ? [] : [a.cost_usd]))
-  if (known.length === 0) return `Total cost unknown${notReported}`
-  const sum = `${usd(known.reduce((total, cost) => total + cost, 0))} (estimate)`
-  const unreported = attempts.filter((a) => a.cost_usd === null)
-  if (unreported.length === 0) return `Total cost ${sum}${notReported}`
-  const running = unreported.filter((a) => a.state === 'running').length
-  const ended = unreported.length - running
-  return [
-    `At least ${sum}`,
-    ended > 0 && (ended === 1 ? "1 Attempt's cost unknown" : `${ended} Attempts' costs unknown`),
-    running > 0 && `${running} ${running === 1 ? 'Attempt' : 'Attempts'} still running`,
-  ]
-    .filter(Boolean)
-    .join(' · ') + notReported
-}
-
-/** What the user is asked before a Run is Cancelled. */
-export function cancelQuestion(run: {
-  workflow_name: string
-  task_title: string
-  children?: { state: string }[]
-}): string {
-  const unfinished = (run.children ?? []).filter((c) => isUnfinished(c.state)).length
-  const also =
-    unfinished > 0
-      ? ` Its ${unfinished} unfinished Child ${unfinished === 1 ? 'Run is' : 'Runs are'} cancelled too.`
-      : ''
-  return (
-    `Cancel the Run of ${run.workflow_name} on “${run.task_title}”? Its Agent step is stopped, ` +
-    `and what it had done stays as it is.${also}`
-  )
-}
-
 const CANCELLED_BY: Record<string, string> = {
   user: 'Cancelled by you.',
   task_done: 'Cancelled because its Task went to Done.',
@@ -422,25 +364,11 @@ export function cancelledNote(run: {
  * Whether a Failed Child Run's Parent Run has ended (Cancelled, Failed or Completed): as the
  * backend, it is retried only while its Parent is unfinished.
  */
-function failedWithEndedParent(run: {
+export function failedWithEndedParent(run: {
   state: string
   parent?: { state: string } | null
 }): boolean {
   return run.state === 'failed' && !!run.parent && !isUnfinished(run.parent.state)
-}
-
-/**
- * The Parent Run a Child Run was Cancelled with, or a Failed Child Run's Parent that has ended;
- * null for any other Run. Such a Child Run has no Retry of its own.
- */
-export function cancelledWithParent(run: {
-  state: string
-  cancelled_by: string | null
-  parent?: { run_id: number; state: string } | null
-}): number | null {
-  if (failedWithEndedParent(run)) return run.parent?.run_id ?? null
-  if (run.state !== 'cancelled' || run.cancelled_by !== 'parent_cancelled') return null
-  return run.parent?.run_id ?? null
 }
 
 type LinkSource = {
@@ -484,11 +412,4 @@ export function runLinks(run: {
       text: `${c.task_title} · ${runStateLabel(c.state)}`,
     })),
   }
-}
-
-/** The notice for a Run that reached a step that changes files, or null for one that did not. */
-export function reviewNotice(run: { reached_file_changing_step: boolean }): string | null {
-  return run.reached_file_changing_step
-    ? "Review this Run's code like a stranger's pull request: an Agent that read an Issue wrote it."
-    : null
 }
