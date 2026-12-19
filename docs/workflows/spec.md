@@ -182,7 +182,7 @@ Meanwhile the step keeps its place under the Agent step limit and its Task's Wor
 The commands run apart from cdeck, as an Agent does: Cancel stops them, and after a restart cdeck reads the result if they had finished, else runs all of them again.
 
 **The sandbox** is the step's Agent's, with the step's own Grants: the Worktree writable, the shared `.git` as for the Agent, network and paths only as the Grants give. They never run without one.
-cdeck can do this for a Codex step; a Claude Code step with `verify:` fails as `verify_unavailable` before its Agent starts.
+A Codex step's run in `codex sandbox`. A Claude Code step's run in [`srt`](../setup.md#requirements), Anthropic's sandbox runtime, which must be installed. It reads nothing under your home but the Worktree, the shared `.git`, what a `read` Grant names and the Task's files, so grant the toolchains your commands need.
 
 **How it ends.** If every command passes and nothing is uncommitted, the step succeeds with the Attempt's output.
 Otherwise it fails as `verify_failed`, naming each command that failed (and "uncommitted files").

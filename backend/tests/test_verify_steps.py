@@ -1,6 +1,6 @@
 """Verify commands (ADR-0052): what an Agent step with `verify:` runs after its Attempt, and how
-their result ends the step. The stand-in `codex` commits the file `bad` and runs what it is told to
-sandbox with no sandbox; the real one is tried in the last test.
+their result ends the step. The stand-in Agents commit the file `bad`, and the stand-in `codex` and
+`srt` run what they are told to sandbox with no sandbox; the real ones are tried in the last tests.
 """
 
 import json
@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import stand_in_claude
 import stand_in_codex
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
@@ -353,29 +354,116 @@ def test_a_sandbox_that_cannot_start_runs_nothing(
     assert finished(client, run["id"], timeout=60)["state"] == "completed"
 
 
-def test_a_claude_code_step_with_verify_is_unavailable_and_runs_nothing(
+def claude_acts(claude: Path, **scenario) -> None:
+    scenario.setdefault("commit", {"bad": "x"})
+    lines = [stand_in_claude.init(), stand_in_claude.result({"outcome": "done"})]
+    stand_in_claude.script(claude, lines=lines, **scenario)
+
+
+def claude_flow(*commands: str, more: str = "") -> str:
+    return flow(*commands, more=more).replace("agent: codex", "agent: claude-code")
+
+
+def test_a_claude_code_steps_commands_run_in_a_sandbox_with_the_steps_grants(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    text = flow(f"touch {tmp_path}/ran").replace("agent: codex", "agent: claude-code")
+    claude_acts(claude)
+    text = claude_flow("test -f bad", "echo fine", more="    grants: [web]\n").replace(
+        "steps:\n", "grants:\n  web:\n    domains: [example.com]\nsteps:\n"
+    )
 
     run = run_flow(client, tmp_path, workflows, text)
 
-    assert run["steps"][0]["failure_reason"] == "verify_unavailable", run
+    assert run["state"] == "completed", run
+    checked = only_attempt(run)["verification"]
+    assert checked["passed"] is True
+    assert [c["output"] for c in checked["commands"]] == ["", "fine"]
+    [probe, *calls] = stand_in_claude.sandboxed(claude)
+    assert len(calls) == 2
+    [agent] = stand_in_claude.calls(claude)
+    worktree = agent["argv"][agent["argv"].index("--add-dir") + 1]
+    settings = probe["settings"]
+    assert settings["network"] == {
+        "allowedDomains": ["example.com"],
+        "deniedDomains": [],
+        "strictAllowlist": True,
+    }
+    filesystem = settings["filesystem"]
+    common = str(tmp_path / "mine" / ".git")
+    assert {worktree, common} <= set(filesystem["allowWrite"])
+    assert str(tmp_path / "home") in filesystem["denyRead"]
+    assert f"{worktree}/.claude" in filesystem["denyWrite"]
+    assert probe["env"]["CLAUDE_CODE_TMPDIR"] in filesystem["allowWrite"]
+
+
+def test_a_claude_code_step_fails_to_verify_until_a_retry_fixes_it(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    claude_acts(claude)
+    run = run_flow(client, tmp_path, workflows, claude_flow("grep -q fixed bad", "echo after"))
+
+    assert run["steps"][0]["failure_reason"] == "verify_failed", run
+    assert [c["output"] for c in only_attempt(run)["verification"]["commands"]] == ["", "after"]
+    assert client.post(f"/api/runs/{run['id']}/accept", json={}).status_code == 409
+
+    claude_acts(claude, commit={"other": "x"})
+    assert retry_run(client, run["id"]).status_code == 200
+    run = finished(client, run["id"], timeout=60)
+    assert run["steps"][0]["failure_reason"] == "verify_failed", run
+
+    claude_acts(claude, commit={"bad": "fixed"})
+    assert retry_run(client, run["id"]).status_code == 200
+    run = finished(client, run["id"], timeout=60)
+
+    assert run["state"] == "completed", run
+    assert [a["verification"]["passed"] for a in run["steps"][0]["attempts"]] == [
+        False,
+        False,
+        True,
+    ]
+
+
+def test_a_claude_code_sandbox_that_cannot_start_runs_nothing(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    claude_acts(claude, sandbox_error="bwrap: no namespaces")
+
+    run = run_flow(client, tmp_path, workflows, claude_flow(f"touch {tmp_path}/ran"))
+
+    step = run["steps"][0]
+    assert step["failure_reason"] == "verify_unavailable", run
+    assert "bwrap: no namespaces" in step["failure_message"]
     assert not (tmp_path / "ran").exists()
+    assert client.post(f"/api/runs/{run['id']}/accept", json={}).status_code == 409
 
 
-@pytest.mark.heavy
-def test_the_real_codex_sandbox_refuses_what_is_not_granted(
+def test_an_installed_srt_runs_under_cdecks_node_and_can_read_its_own_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Heavy, and needs a real `codex` whose sandbox starts, as none does inside another."""
-    from cdeck.agents import supervisor
-    from cdeck.agents.codex import stepping
+    from cdeck.agents.claude_code import stepping
 
-    codex = shutil.which("codex")
-    if codex is None:
-        pytest.skip("codex is not installed")
-    monkeypatch.delenv("CODEX_HOME", raising=False)
+    package, bin_directory = tmp_path / "package", tmp_path / "bin"
+    (package / "dist").mkdir(parents=True)
+    bin_directory.mkdir()
+    for program in (package / "dist" / "cli.js", bin_directory / "node"):
+        program.write_text("")
+        program.chmod(0o755)
+    (bin_directory / "srt").symlink_to(package / "dist" / "cli.js")
+    monkeypatch.setenv("PATH", str(bin_directory))
+
+    spec = stepping.sandbox({"directory": str(tmp_path)}, str(tmp_path), str(tmp_path / "t"))
+
+    assert spec["argv"][:2] == [str(bin_directory / "node"), str(package / "dist" / "cli.js")]
+    settings = json.loads((tmp_path / "srt-settings.json").read_text())
+    assert str(package) in settings["filesystem"]["allowRead"]
+
+    (bin_directory / "srt").unlink()
+    with pytest.raises(stepping.AdapterError, match="srt is not installed"):
+        stepping.sandbox({"directory": str(tmp_path)}, str(tmp_path), str(tmp_path / "t"))
+
+
+def verified_for_real(supervisor, stepping, tmp_path: Path) -> dict:
+    """What came of commands that reach outside and inside the tree, in the adapter's sandbox."""
     worktree, attempt, outside = tmp_path / "tree", tmp_path / "attempt", tmp_path / "outside"
     for directory in (worktree, attempt, outside):
         directory.mkdir()
@@ -391,10 +479,45 @@ def test_the_real_codex_sandbox_refuses_what_is_not_granted(
 
     supervisor.verify(str(attempt), stepping.__file__)
 
-    outcome = json.loads((attempt / "verify-outcome.json").read_text())
-    if "unavailable" in outcome:
-        pytest.skip(f"The sandbox can't start here: {outcome['unavailable']}")
+    return json.loads((attempt / "verify-outcome.json").read_text())
+
+
+def assert_only_the_tree_was_reached(outcome: dict, tmp_path: Path) -> None:
     read, write, inside = outcome["commands"]
     assert read["exit_code"] != 0 and "secret" not in read["output"].split()
-    assert write["exit_code"] != 0 and not (outside / "written").exists()
-    assert inside["exit_code"] == 0
+    assert not (tmp_path / "outside" / "written").exists()
+    assert inside["exit_code"] == 0 and (tmp_path / "tree" / "inside").exists()
+
+
+@pytest.mark.heavy
+def test_the_real_codex_sandbox_refuses_what_is_not_granted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Heavy, and needs a real `codex` whose sandbox starts, as none does inside another."""
+    from cdeck.agents import supervisor
+    from cdeck.agents.codex import stepping
+
+    codex = shutil.which("codex")
+    if codex is None:
+        pytest.skip("codex is not installed")
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    outcome = verified_for_real(supervisor, stepping, tmp_path)
+    if "unavailable" in outcome:
+        pytest.skip(f"The sandbox can't start here: {outcome['unavailable']}")
+    assert_only_the_tree_was_reached(outcome, tmp_path)
+
+
+@pytest.mark.heavy
+def test_the_real_srt_sandbox_refuses_what_is_not_granted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Heavy, and needs a real `srt` whose sandbox starts, as none does inside another."""
+    from cdeck.agents import supervisor
+    from cdeck.agents.claude_code import stepping
+
+    if shutil.which("srt") is None:
+        pytest.skip("srt is not installed")
+    outcome = verified_for_real(supervisor, stepping, tmp_path)
+    if "unavailable" in outcome:
+        pytest.skip(f"The sandbox can't start here: {outcome['unavailable']}")
+    assert_only_the_tree_was_reached(outcome, tmp_path)

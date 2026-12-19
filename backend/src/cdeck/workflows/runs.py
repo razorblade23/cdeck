@@ -1732,11 +1732,6 @@ class Runs:
         if merging is None:  # those of a Combine step are for each of its Attempts since a Retry
             step.waiting_limits = None
         step.clear_waiting()
-        if _verifies(definition) and not self._adapters[agent].runs_verify_commands:
-            name = self._adapters[agent].display_name
-            message = f"cdeck can't yet run them sandboxed for a {name} step."
-            self._fail_step(run, step, "verify_unavailable", message)
-            return
         # The Run's copy of the file passed this when it was read, but links change.
         grants = (definition.get("grants_document") or run.workflow).get("grants", {})
         refused = self._read_paths.grants_problem(grants, definition.get("grants", []))
