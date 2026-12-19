@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  atCancelledJoin,
   childrenToSend,
   isIssueChanged,
   parentRetryView,
 } from './parentRetry.ts'
 import { ApiError } from '../api/client.ts'
-import { failureDock } from './runView.ts'
 
 const text = (title: string) => ({ title, body: `${title} body`, comments: [], notes: [] })
 const returning = (id: number) => ({
@@ -43,20 +41,9 @@ test('no returning child shows a warning, and the Retry is still offered', () =>
   assert.deepEqual(childrenToSend(view!), {})
 })
 
-test('no Parent Retry on offer gives no form, and the Join Parent keeps no Retry button', () => {
+test('no Parent Retry on offer gives no form', () => {
   assert.equal(parentRetryView({ offered: false, returning: [], excluded: [] } as never), null)
   assert.equal(parentRetryView(undefined), null)
-  const run = {
-    state: 'cancelled',
-    cancelled_by: 'user',
-    parent: null,
-    children: [{}],
-    superseded: false,
-    steps: [{ key: 'join', type: 'join', state: 'cancelled', attempts: [] }],
-  }
-  assert.equal(atCancelledJoin(run), true)
-  assert.equal(failureDock(run as never), null)
-  assert.equal(failureDock(run as never, true)?.stepKey, 'join')
 })
 
 test('issue_changed is told apart from other refusals', () => {

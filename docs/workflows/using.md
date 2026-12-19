@@ -565,7 +565,7 @@ The bottom of the page shows which Step the Run failed at and why, or which Step
   - A Step that failed after an [Answer](#asking) before its new Attempt began is treated the same: Retry uses the file's limits, not those of the Attempt that asked, and shows no limit fields.
   - A Retry keeps every earlier round of questions and Answers in the new Attempt's prompt.
 - A Combine step whose Conflicts [an Agent may resolve](spec.md#letting-an-agent-resolve-conflicts-adr-0038) is retried by merging the children again from the start, so an Agent resolves each Conflict anew.
-  Once an Agent has been at work on it, the page offers its limits to raise, which hold for each Attempt of that Retry.
+  The page offers the limits of the step's Agent to raise, which hold for each Attempt of that Retry, also where no Agent has yet been at work on it, when the step has `resolve`.
   After a `no` with a note, the Agent is given the note, which is about all the Conflicts of the step.
   A Conflict in `.claude/`, `.codex/`, `.agents/` or `.mcp.json` fails the step with `combine_conflict` without an Agent, naming the files, and only you can resolve it, in a Session: merge the child's branch there, then Retry.
   A Resolution that stays on the branch (as after a `no` with your commits on it) is taken up again by the Retry, with or without a Gate as it says.
@@ -589,7 +589,7 @@ The same holds for a Local Task, whose text is its own: Retry and Accept send th
 Editing, removing or breaking the Workflow file doesn't stop either, as the Run has its own copy.
 If the Issue's text can't be read, the dock says why and neither button works.
 
-Both are refused for a Task in Done or with another unfinished Run.
+Both are refused for a Task in Done or with another unfinished Run, and the page then shows no **Retry** for it: the Run says whether a Retry is on offer (`retry` of the Run, ADR-0047), and the page only shows that.
 Nothing is retried by itself.
 
 A Cancelled Run is retried in the same way, with the same limits and the same Approval, whether you cancelled it, cdeck did because its Task went to Done (once the Task has left Done) or something else did.

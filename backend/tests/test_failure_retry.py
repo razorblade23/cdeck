@@ -36,6 +36,9 @@ FAILS_ON = TRIAGE_LOCAL.replace("    changes_files: false\n", FAILS_ON_LINE)
 FAILS_ON_LINKED = TRIAGE.replace("    changes_files: false\n", FAILS_ON_LINE)
 
 
+ANOTHER_RUN = "This Task already has an unfinished Run."
+
+
 def retry(client: TestClient, run_id: int, **body) -> Response:
     if "approved" not in body and (approved := run_approval(client, run_id)) is not None:
         body["approved"] = approved
@@ -141,6 +144,27 @@ def test_retry_refuses_while_the_task_has_another_unfinished_run(
 
     assert (response.status_code, response.json()["reason"]) == (409, "run_unfinished")
     assert get_run(client, done["id"])["state"] == "failed"
+
+
+def test_a_run_read_says_whether_a_retry_is_offered_and_why_not(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    done = failed_run(client, tmp_path, workflows, claude)
+
+    offered = get_run(client, done["id"])["retry"]
+    assert offered["offered"] is True
+    assert offered["step_key"] == done["steps"][0]["key"]
+    assert offered["limit_names"] == ["minutes", "usd", "turns"]
+    assert offered["base_limits"] == done["steps"][0]["attempts"][-1]["limits"]
+    assert offered["brings_children"] is False
+
+    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+    newer = dispatched(client, done["task_id"], "triage")
+    refused = {"offered": False, "refusal": {"code": "task_occupied", "message": ANOTHER_RUN}}
+    assert get_run(client, done["id"])["retry"] == refused
+    listed = {r["id"]: r for r in client.get(f"/api/tasks/{done['task_id']}/runs").json()}
+    assert listed[done["id"]]["retry"] == refused
+    assert listed[newer["id"]]["retry"]["refusal"]["code"] == "run_state"
 
 
 def test_retry_on_a_linked_task_is_an_approval_that_checks_the_issue_as_dispatch_does(

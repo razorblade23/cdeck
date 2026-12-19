@@ -8,6 +8,7 @@ const base: EvidenceRun = {
   reached_file_changing_step: true,
   gate: null,
   asking: null,
+  retry: { offered: false, refusal: { code: 'run_state', message: 'x' } },
   steps: [],
 }
 
@@ -124,6 +125,13 @@ test('Failed shows the reason and the limits, and no CI checks or criteria', () 
   const run: EvidenceRun = {
     ...base,
     state: 'failed',
+    retry: {
+      offered: true,
+      step_key: 'work',
+      base_limits: { minutes: 30, usd: 5 },
+      limit_names: ['minutes', 'usd', 'turns'],
+      brings_children: false,
+    },
     steps: [
       {
         key: 'work',
@@ -146,6 +154,13 @@ test('a Failed Combine step whose Agent was at work shows its reason and the lim
   const run: EvidenceRun = {
     ...base,
     state: 'failed',
+    retry: {
+      offered: true,
+      step_key: 'combine',
+      base_limits: { minutes: 30 },
+      limit_names: ['minutes', 'usd', 'turns'],
+      brings_children: false,
+    },
     steps: [
       {
         key: 'combine',

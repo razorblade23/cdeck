@@ -3505,6 +3505,50 @@ export interface components {
             against_onto: components["schemas"]["DifferenceRead"];
             against_merged: components["schemas"]["DifferenceRead"];
         };
+        /**
+         * RetryOffered
+         * @description A Retry of the Run, from `step_key`, with the limits its Attempt starts from and those its
+         *     Agent takes (none for a Step with no Attempt). `brings_children` is whether it brings back the
+         *     Child Runs the Run's Cancel took with it (a Parent Run Cancelled At its Join).
+         */
+        RetryOffered: {
+            /**
+             * Offered
+             * @default true
+             * @constant
+             */
+            offered: true;
+            /** Step Key */
+            step_key: string;
+            /** Base Limits */
+            base_limits: {
+                [key: string]: unknown;
+            };
+            /** Limit Names */
+            limit_names: string[];
+            /** Brings Children */
+            brings_children: boolean;
+        };
+        /**
+         * RetryRefusalRead
+         * @description Why a Retry of the Run is refused: the fine code and the Run's-own-Retry message.
+         */
+        RetryRefusalRead: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** RetryRefused */
+        RetryRefused: {
+            /**
+             * Offered
+             * @default false
+             * @constant
+             */
+            offered: false;
+            refusal: components["schemas"]["RetryRefusalRead"];
+        };
         /** ReturningChildRead */
         ReturningChildRead: {
             /** Run Id */
@@ -3683,6 +3727,8 @@ export interface components {
             reached_file_changing_step: boolean;
             /** Outline */
             outline: components["schemas"]["OutlineStep"][];
+            /** Retry */
+            retry: components["schemas"]["RetryOffered"] | components["schemas"]["RetryRefused"];
         };
         /** RunRetry */
         RunRetry: {

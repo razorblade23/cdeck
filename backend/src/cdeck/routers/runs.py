@@ -461,6 +461,46 @@ class OldBranchRead(BaseModel):
     blockers: list[BlockerLink]
 
 
+class RetryRefusalRead(BaseModel):
+    """Why a Retry of the Run is refused: the fine code and the Run's-own-Retry message."""
+
+    code: str
+    message: str
+
+
+class RetryRefused(BaseModel):
+    offered: Literal[False] = False
+    refusal: RetryRefusalRead
+
+
+class RetryOffered(BaseModel):
+    """A Retry of the Run, from `step_key`, with the limits its Attempt starts from and those its
+    Agent takes (none for a Step with no Attempt). `brings_children` is whether it brings back the
+    Child Runs the Run's Cancel took with it (a Parent Run Cancelled At its Join).
+    """
+
+    offered: Literal[True] = True
+    step_key: str
+    base_limits: dict[str, Any]
+    limit_names: list[str]
+    brings_children: bool
+
+
+RetryRead = RetryOffered | RetryRefused
+
+
+def _read_retry(db: Session, run: Run) -> RetryOffered | RetryRefused:
+    decided = retry_plan.decide(db, run)
+    if isinstance(decided, retry_plan.Refusal):
+        return RetryRefused(refusal=RetryRefusalRead(code=decided.code, message=decided.message))
+    return RetryOffered(
+        step_key=decided.step.key,
+        base_limits=decided.base_limits,
+        limit_names=list(decided.limit_names),
+        brings_children=decided.children is not None,
+    )
+
+
 class RunRead(BaseModel):
     id: int
     task_id: int
@@ -530,6 +570,8 @@ class RunRead(BaseModel):
     # The Steps of the Workflow as the Run began with it, so that the Run page can show those not
     # reached, which `steps` leaves out.
     outline: list[OutlineStep]
+    # Whether a Retry is offered, decided in full for every Run (ADR-0047): the page formats it.
+    retry: RetryRead
 
 
 class EventsRead(BaseModel):
@@ -660,6 +702,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         gate=gate,
         asking=asking,
         outline=outline(run.workflow["steps"]),
+        retry=_read_retry(db, run),
         reached_file_changing_step=reached_file_changing_step(db, run, steps),
     )
 

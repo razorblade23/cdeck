@@ -8,7 +8,7 @@ import {
 } from './runView.ts'
 
 /** What the Run page's evidence is chosen from: the Run, as it is read. */
-export type EvidenceRun = Pick<Run, 'state' | 'issue_number' | 'reached_file_changing_step' | 'asking'> & {
+export type EvidenceRun = Pick<Run, 'state' | 'issue_number' | 'reached_file_changing_step' | 'asking' | 'retry'> & {
   gate: Parameters<typeof gateDock>[0]['gate']
   steps: (Pick<RunStep, 'key' | 'type' | 'state'> &
     Partial<Pick<RunStep, 'output' | 'failure_reason' | 'failure_message'>> & {
@@ -75,7 +75,7 @@ export function evidenceSections(run: EvidenceRun): EvidenceSection[] {
   const asking = askingDock(run)
   if (asking) return [{ kind: 'questions', text: asking.questions }, ...spec]
   // A Cancelled Run keeps the evidence of the work it did: its reason is in the dock.
-  const failed = run.state === 'failed' ? failureDock({ ...run, cancelled_by: null, parent: null, children: [], superseded: false }) : null
+  const failed = run.state === 'failed' ? failureDock({ ...run, cancelled_by: null }) : null
   if (failed) {
     const set = failed.names.filter((name) => failed.fields[name] !== '')
     const reason: EvidenceSection = { kind: 'failure', reason: failed.reason }

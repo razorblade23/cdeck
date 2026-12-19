@@ -374,7 +374,9 @@ A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so th
 - **Cancel.**
   Cancelling a Run At a Join cancels its unfinished Child Runs, as for any Parent Run.
 - **Which children a Retry of the Parent brings back.**
-  `GET /api/runs/{id}/parent-retry` reads it for a Parent Run cancelled At a Join, and the Retry, under the lock, works it out again from the same function (`workflows/parent_retry.py`) and compares.
+  `GET /api/runs/{id}/parent-retry` reads it for a Parent Run cancelled At a Join, and the Retry, under the lock, works it out again from the same module (`workflows/retry_plan.py`) and compares.
+  Every Run read carries `retry` from the same module: `{offered: false, refusal: {code, message}}`, or `{offered: true, step_key, base_limits, limit_names, brings_children}`, decided in full for each Run, also in `GET /api/tasks/{id}/runs`. `brings_children` is whether the Retry brings Child Runs back, so the page needs no copy of the rule.
+  A Retry is not offered for a Task in Done (other than a Failed Merge step whose merge is recorded) or with another unfinished Run, and a Combine step with `resolve` offers its limits to raise whether or not its Agent has begun.
   It is offered only if at least one Child Run is `parent_cancelled`; a Parent with none, such as one cancelled before this existed, is not offered it.
   Candidates are the Parent's Child Runs that are Cancelled with `parent_cancelled` or `blocker_cancelled`; those Cancelled by `user`, `given_up`, `task_done`, `task_deleted` or `blocker_dropped` are never listed.
   A child that was Cancelled while Queued, with no Step, can come back, and goes back to Queued.

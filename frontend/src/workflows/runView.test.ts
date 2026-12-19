@@ -388,6 +388,10 @@ test('the outline lists Steps in order, a Condition followed by its branches one
   )
 })
 
+const REFUSED = { offered: false, refusal: { code: 'later_run', message: 'x' } }
+
+type Retry = Parameters<typeof failureDock>[0]['retry']
+
 const failedRun = (
   stepType = 'agent',
   limits: { [key: string]: unknown } = { minutes: 30, usd: 5, turns: null },
@@ -396,8 +400,15 @@ const failedRun = (
   cancelled_by: null as string | null,
   // As a Run is read: the Run it is a Child of, and its Child Runs.
   parent: null as { run_id: number; state: string } | null,
-  children: [] as { run_id: number }[],
-  superseded: false,
+  // As the backend decides it: a Retry from the Step where the Run ended, with the limits it starts
+  // from and those the Agent takes.
+  retry: {
+    offered: true,
+    step_key: 'implement',
+    base_limits: limits,
+    limit_names: ['minutes', 'usd', 'turns'],
+    brings_children: false,
+  } as Retry,
   steps: [
     { key: 'triage', type: 'agent', state: 'succeeded', failure_message: null, attempts: [] },
     {
@@ -437,6 +448,7 @@ test('a Run that did not fail has no dock, and a Step with no Attempt has no lim
   assert.equal(failureDock({ ...failedRun(), state: 'running' }), null)
   const run = failedRun('issue')
   run.steps[1].attempts = []
+  run.retry = { ...run.retry, base_limits: {}, limit_names: [] } as Retry
   assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
 })
 
@@ -460,6 +472,7 @@ test('a Cancelled Run pins who cancelled it, the Step to retry from and its limi
 test('a Run cancelled at a Gate has no limits to raise, and no Cancelled Run is offered Accept', () => {
   const run = cancelledRun()
   run.steps[1] = { ...run.steps[1], type: 'gate', attempts: [] }
+  run.retry = { ...run.retry, base_limits: {}, limit_names: [] } as Retry
   assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
   const changed = cancelledRun()
   const ref_changes = [{ ref: 'refs/tags/v1', old: null, new: 'abc' }]
@@ -467,51 +480,45 @@ test('a Run cancelled at a Gate has no limits to raise, and no Cancelled Run is 
   assert.equal(acceptOffer(changed), null)
 })
 
-test('a Cancelled Parent Run and a Cancelled Child Run have no dock; a Failed one has', () => {
+test('the dock is null whenever the backend does not offer a Retry, whatever the Steps', () => {
+  const refused = REFUSED as Retry
   const link = { run_id: 7, state: 'running' }
-  assert.equal(failureDock({ ...cancelledRun(), children: [link] }), null) // at a Step before its Join
-  // A Parent Cancelled at a Step after its Join is retried from it; one At a Join is not.
-  const after = cancelledRun()
-  after.steps = [
-    { key: 'wait', type: 'join', state: 'succeeded', failure_message: null, attempts: [] },
-    ...after.steps,
-  ]
-  assert.equal(failureDock({ ...after, children: [link] })?.outcome, 'Cancelled')
   const atJoin = cancelledRun()
   atJoin.steps = [{ key: 'wait', type: 'join', state: 'cancelled', failure_message: null, attempts: [] }]
-  assert.equal(failureDock({ ...atJoin, children: [link] }), null)
-  for (const by of ['user', 'blocker_cancelled']) {
-    assert.equal(failureDock({ ...cancelledRun(by), parent: link }), null)
-  }
-  assert.equal(failureDock({ ...failedRun(), parent: link })?.outcome, 'Failed')
-  assert.equal(failureDock({ ...failedRun(), children: [link] })?.outcome, 'Failed')
-  assert.equal(failureDock(cancelledRun())?.outcome, 'Cancelled')
-  // An older Cancelled Run, with a later Run of its Task, has no dock; so has a Failed one.
-  assert.equal(failureDock({ ...cancelledRun(), superseded: true }), null)
-  assert.equal(failureDock({ ...failedRun(), superseded: true }), null)
-  assert.equal(failureDock({ ...failedRun(), superseded: false })?.outcome, 'Failed')
-  // A Merge step Cancelled once its merge was made has no dock; one that merged nothing has.
   const merge = cancelledRun()
-  const base = merge.steps[1]
-  merge.steps[1] = { ...base, type: 'merge', output: { merge_commit: 'a'.repeat(40) } } as never
-  assert.equal(failureDock(merge), null)
-  merge.steps[1] = { ...base, type: 'merge', output: { merge_commit: null } } as never
-  assert.equal(failureDock(merge), null) // recorded without a commit
-  merge.steps[1] = { ...base, type: 'merge', output: { pull_request: 'u' } } as never
-  assert.equal(failureDock(merge)?.outcome, 'Cancelled')
-  // Cancelled at the Gate cdeck adds for a Track change: Dispatch again.
+  merge.steps[1] = { ...merge.steps[1], type: 'merge', output: { merge_commit: 'a'.repeat(40) } } as never
   const track = cancelledRun()
   track.steps[1] = { ...track.steps[1], type: 'gate', key: 'cdeck:track', attempts: [] }
-  assert.equal(failureDock(track), null)
-  // Cancelled At a Join whose Child Runs are gone with their Tasks.
-  const join = cancelledRun()
-  join.steps[1] = { ...join.steps[1], type: 'join', attempts: [] }
-  assert.equal(failureDock(join), null)
+  const runs = [
+    failedRun(),
+    cancelledRun(),
+    { ...failedRun(), parent: link },
+    atJoin,
+    merge,
+    track,
+    { ...cancelledRun('blocker_dropped'), steps: [] },
+  ]
+  for (const run of runs) {
+    assert.equal(failureDock({ ...run, retry: refused } as never), null)
+  }
 })
 
-test('a Cancelled Run with no Step that ended with it has no dock', () => {
-  const run = { ...cancelledRun('blocker_dropped'), steps: [] }
-  assert.equal(failureDock(run), null)
+test('the dock is formed from what the backend offers, and null for no Step that ended', () => {
+  assert.equal(failureDock(failedRun())?.outcome, 'Failed')
+  assert.equal(failureDock(cancelledRun())?.outcome, 'Cancelled')
+  assert.equal(failureDock({ ...failedRun(), steps: [] }), null)
+  // A Parent Cancelled At its Join whose Retry brings Child Runs back has a dock.
+  const atJoin = cancelledRun()
+  atJoin.steps = [{ key: 'wait', type: 'join', state: 'cancelled', failure_message: null, attempts: [] }]
+  atJoin.retry = { ...atJoin.retry, step_key: 'wait', base_limits: {}, limit_names: [], brings_children: true } as Retry
+  assert.equal(failureDock(atJoin)?.stepKey, 'wait')
+})
+
+test('a Combine step with resolve whose Agent never began offers the limits it takes', () => {
+  const run = failedRun('combine')
+  run.steps[1].attempts = []
+  run.retry = { ...run.retry, base_limits: {}, limit_names: ['minutes', 'usd', 'turns'] } as Retry
+  assert.deepEqual(failureDock(run)?.names, ['minutes', 'usd', 'turns'])
 })
 
 test('limits left as they were are not sent, and raised ones are', () => {
@@ -527,6 +534,7 @@ test('a Failed Codex step offers minutes and tokens to raise, and sends tokens a
   Object.assign(run.steps[1], { failure_reason: 'token_limit' })
   const limits = { minutes: 30, tokens: 2000000 }
   run.steps[1].attempts = [{ number: 1, agent: 'codex', limits }]
+  run.retry = { ...run.retry, base_limits: limits, limit_names: ['minutes', 'tokens'] } as Retry
   const dock = failureDock(run)
   assert.deepEqual(dock?.names, ['minutes', 'tokens'])
   assert.deepEqual(dock?.fields, { minutes: '30', usd: '', turns: '', tokens: '2000000' })
@@ -701,6 +709,7 @@ test('a Step whose Answer began no Attempt has no limit fields: Retry takes the 
   run.steps[1].attempts = [
     { number: 1, limits: { minutes: 30, usd: 9 }, answer: 'Version 2.' } as never,
   ]
+  run.retry = { ...run.retry, base_limits: {} } as Retry
   assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
 })
 
@@ -1013,7 +1022,8 @@ test('a Child Run cancelled with its Parent says so and points to the Parent, wi
   )
   assert.equal(cancelledWithParent(child), 7)
   assert.equal(cancelledWithParent({ ...child, cancelled_by: 'user' }), null)
-  assert.equal(failureDock({ ...cancelledRun('parent_cancelled'), parent: { run_id: 7, state: 'cancelled' } } as never), null)
+  const run = { ...cancelledRun('parent_cancelled'), parent: { run_id: 7, state: 'cancelled' }, retry: REFUSED }
+  assert.equal(failureDock(run as never), null)
 })
 
 test('a Failed Child Run whose Parent was Cancelled has no Retry and points to the Parent', () => {
@@ -1022,7 +1032,7 @@ test('a Failed Child Run whose Parent was Cancelled has no Retry and points to t
     state: 'failed',
     parent: { run_id: 7, state: 'cancelled' },
   }
-  assert.equal(failureDock(child as never), null)
+  assert.equal(failureDock({ ...child, retry: REFUSED } as never), null)
   assert.equal(cancelledWithParent(child), 7)
   assert.match(cancelledNote(child) ?? '', /Parent Run was Cancelled\. Retry the Parent Run/)
   const waiting = { ...child, parent: { run_id: 7, state: 'running' } }
@@ -1033,7 +1043,7 @@ test('a Failed Child Run whose Parent was Cancelled has no Retry and points to t
 test('a Failed Child Run whose Parent Failed or Completed has no Retry and points to the Parent', () => {
   for (const parentState of ['failed', 'completed']) {
     const child = { ...failedRun(), parent: { run_id: 7, state: parentState } }
-    assert.equal(failureDock(child as never), null)
+    assert.equal(failureDock({ ...child, retry: REFUSED } as never), null)
     assert.equal(cancelledWithParent(child), 7)
     assert.equal(
       cancelledNote(child),
@@ -1225,13 +1235,11 @@ test('a Combine step that failed offers Accept only where it kept what its Agent
   assert.deepEqual(acceptOffer(run)?.changes.length, 3)
 })
 
-test('a Combine step offers the limits of its Agent to raise once one has been at work', () => {
+test('a Combine step offers the limits of its Agent to raise', () => {
   const run = refsFailedRun()
   ;(run.steps[1] as { [key: string]: unknown }).type = 'combine'
   assert.deepEqual(failureDock(run)?.names, ['minutes', 'usd', 'turns'])
   assert.deepEqual(failureDock(run)?.fields, { minutes: '30', usd: '5', turns: '', tokens: '' })
-  run.steps[1].attempts = []
-  assert.deepEqual(failureDock(run)?.names, [])
 })
 
 test('a Card shows the Combine step by name while it runs, and only then', () => {
