@@ -113,7 +113,7 @@ steps:
             go:
               - id: create-subtasks
                 type: task
-                create: { from: decompose.subtasks, add: [ready-for-agent], max: 8 }
+                create: { from: decompose.subtasks, add: [ready-for-agent] }
               - id: build
                 type: delegate
                 tasks: create-subtasks

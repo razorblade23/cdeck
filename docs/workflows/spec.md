@@ -144,15 +144,15 @@ It does nothing else: it may not also add or remove Labels or add a Note.
 ```yaml
 - id: make
   type: task
-  create: { from: decompose.subtasks, add: [ready-for-agent], max: 8 }
+  create: { from: decompose.subtasks, add: [ready-for-agent] }
 ```
 
 - `from:` is `<step>.<field>`, which must be a required `array` field of the `output` of an earlier Agent step.
-  `add:` are Labels put on every Child Task, literal like all Labels, from the file and never from the list; `max:` is how many items the list may hold, 8 unless said.
+  `add:` are Labels put on every Child Task, literal like all Labels, from the file and never from the list; `max:` is optional and sets how many items the list may hold; without it there is no limit.
   **A Gate must lie on every path** from that Agent step to the creating step, so that a list nobody saw is never made into Tasks; a file where some path has none, such as a Gate before the Agent step, or a Gate in only one branch of a Condition, is refused.
   Each item is an object with a text `title`, a text `body` (it may be empty) and optionally `blocked_by`: the index (from 0) of one earlier item, or a list of such indexes.
   Several blockers are created fine.
-- Before anything is created the step fails (`list_invalid`, `list_too_long`) if the list is longer than `max`, if an item has no title or no text body, or if a `blocked_by` is not the index of an earlier item.
+- Before anything is created the step fails (`list_invalid`, `list_too_long`) if the list is longer than a `max` that is set, if an item has no title or no text body, or if a `blocked_by` is not the index of an earlier item.
   A blocker named twice counts once.
 - Each item becomes a Local Task in Later under the Run's Task, in the order of the list, with the title and body as listed and the Labels of `add`, which have the origin `cdeck` and the Run.
   Each is Blocked by the Tasks its `blocked_by` names.

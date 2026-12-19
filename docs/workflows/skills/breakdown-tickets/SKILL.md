@@ -53,4 +53,4 @@ Avoid specific file paths or code snippets: they go stale fast.
 
 Each glossary term and ADR in the spec's "Glossary and ADRs" section goes into the body of the ticket that introduces it, so that ticket writes it.
 
-Return at most 8 tickets, outcome `done`. Only when you genuinely cannot choose the granularity or the blocking edges, return outcome `needs_info` with numbered questions in `questions`, each with a recommended answer worded so "yes" accepts it.
+Make the tickets as small as the work allows, however many that takes: each a thin vertical slice an Agent can finish and test alone, with a small blast radius. Return them with outcome `done`. Only when you genuinely cannot choose the granularity or the blocking edges, return outcome `needs_info` with numbered questions in `questions`, each with a recommended answer worded so "yes" accepts it.

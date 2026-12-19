@@ -218,8 +218,8 @@ repository; it need not be Linked to GitHub. It goes the long path:
    sees only its own Task. It may ask you, too, if it can't choose the granularity or blockers. Read the list in the Run's page.
 5. The plan Gate asks whether to approve the plan, and shows the Workflow and the Child Tasks as they
    will be written. `no` completes the Run. Your `go` is the Approval of every Child Run, and then:
-   - A Task step creates the items as Child Tasks of the Task, labelled `ready-for-agent` (at
-     most 8), each Blocked by every item its `blocked_by` names.
+   - A Task step creates the items as Child Tasks of the Task, labelled `ready-for-agent`, however
+     many there are, each Blocked by every item its `blocked_by` names.
    - A Delegate step begins one Child Run of `implement` on each Child Task. They run one at a
      time, and one that builds on another starts from that one's branch, so they form a stack.
      The `implement` Agent step must commit, or its Child Run Fails.
