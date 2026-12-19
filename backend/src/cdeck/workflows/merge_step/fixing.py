@@ -2,7 +2,7 @@
 in the Task's own Worktree, whose commit the step pushes and whose checks it then waits for, as
 for the commit it first pushed.
 
-`merge_steps` decides what a look at the checks comes to; where that is `Fix`, this module carries
+`deciding` decides what a look at the checks comes to; where that is `Fix`, this module carries
 the round on. The step's state between looks is in its output: `fixes` (a round that pushed a
 commit has an entry) and, while a round is under way, `fixing` (the failing checks, the commit they
 failed on, whether its Attempt is yet to start, and the commit the Attempt left). The commit the
@@ -24,7 +24,7 @@ from cdeck.git import GitError
 from cdeck.github import FailedCheck, GitHub, GitHubError
 from cdeck.workflows import admission
 from cdeck.workflows.branch_merging import fix_merging
-from cdeck.workflows.merge_steps import (
+from cdeck.workflows.merge_step.deciding import (
     ASKING,
     CANNOT_FIX,
     FIXED,

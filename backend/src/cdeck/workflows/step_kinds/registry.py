@@ -16,7 +16,7 @@ def kinds() -> dict[str, StepKind]:
     # See the module docstring.
     from cdeck.workflows.branch_merging import BLOCKERS_KIND, COMBINE_KIND
     from cdeck.workflows.delegating import DELEGATE, JOIN
-    from cdeck.workflows.merge_kind import MERGE
+    from cdeck.workflows.merge_step import MERGE
     from cdeck.workflows.step_kinds.agent import AGENT
     from cdeck.workflows.step_kinds.condition import CONDITION
     from cdeck.workflows.step_kinds.gate import GATE

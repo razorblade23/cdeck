@@ -1,6 +1,6 @@
 """The Merge Step kind (ADR-0042, ADR-0048, ADR-0056): what the Run does at a Merge step, which
 merges the Task's branch through its Pull request and holds back rather than guesses. The logic is
-in `merge_steps` (what a look comes to) and `merge_fixes` (a round of fixing failed checks); this
+in `deciding` (what a look comes to) and `fixing` (a round of fixing failed checks); this
 is the kind that `Runs` finds in the registry, and the look that ties them to a transaction.
 """
 
@@ -9,7 +9,7 @@ from typing import Any
 from sqlmodel import Session
 
 from cdeck.board.models import Project, Task, as_utc
-from cdeck.workflows import merge_fixes, merge_steps
+from cdeck.workflows.merge_step import deciding, fixing
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, Look
 from cdeck.workflows.run_lookup import step_definition
@@ -27,38 +27,38 @@ from cdeck.workflows.step_kinds import (
 
 def stands(
     ctx: AgentSteps, run_id: int, look: Look | None = None
-) -> merge_steps.Skipped | merge_steps.Stopped | None:
+) -> deciding.Skipped | deciding.Stopped | None:
     """Read afresh, just before a Merge step writes to GitHub: whether it may still go on, or
     what it comes to now. The Project is read in a session of its own, with no lock held.
     """
     with Session(ctx.engine) as fresh:
         run = fresh.get(Run, run_id)
         if run is None or run.state not in ("queued", "running"):
-            return merge_steps.Stopped()
+            return deciding.Stopped()
         if look is not None and look.is_stale(fresh.get(Step, look.step_id)):
-            return merge_steps.Stopped()
+            return deciding.Stopped()
         task = fresh.get(Task, run.task_id)
         project = fresh.get(Project, task.project_id) if task else None
         if project is None:
-            return merge_steps.Stopped()
+            return deciding.Stopped()
         if project.github_repo is None:
-            return merge_steps.Skipped("no_repo")
+            return deciding.Skipped("no_repo")
         if not project.merge_without_you:
-            return merge_steps.Skipped("switch_off")
+            return deciding.Skipped("switch_off")
     return None
 
 
 def _looked_lately(ctx: AgentSteps, step: Step) -> bool:
     looked = step.checks_looked_at
-    return looked is not None and ctx.now() - as_utc(looked) < merge_steps.LOOK_EVERY
+    return looked is not None and ctx.now() - as_utc(looked) < deciding.LOOK_EVERY
 
 
-def _kept_wait(step: Step) -> merge_steps.Wait | None:
+def _kept_wait(step: Step) -> deciding.Wait | None:
     """What a Merge step that waits for checks kept, None for one that does not wait yet."""
-    stored = merge_steps.stored_output(step.output)
+    stored = deciding.stored_output(step.output)
     if step.checks_wait_started_at is None or stored is None:
         return None
-    return merge_steps.Wait(
+    return deciding.Wait(
         stored.url,
         stored.head,
         stored.method,
@@ -84,21 +84,21 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     assert run.id is not None
     run_id = run.id
     look = ctx.begin_look(step)
-    if merge_fixes.awaits_attempt(step):  # a round of fixing failed checks is under way
-        return merge_fixes.carry_on(ctx, db, run, step)
+    if fixing.awaits_attempt(step):  # a round of fixing failed checks is under way
+        return fixing.carry_on(ctx, db, run, step)
     waiting = step.checks_wait_started_at is not None
     if waiting and _looked_lately(ctx, step) and stands(ctx, run_id) is None:
         return False  # GitHub is asked about the checks no oftener than that
-    facts = merge_steps.facts_of(db, run, step, merge_fixes.rounds_of(step_definition(run, step)))
+    facts = deciding.facts_of(db, run, step, fixing.rounds_of(step_definition(run, step)))
     kept = _kept_wait(step)
     db.commit()  # no transaction stays open while GitHub or git is asked
-    outcome: merge_steps.Outcome
-    if (skipped := merge_steps.skip_of(facts)) is not None:
+    outcome: deciding.Outcome
+    if (skipped := deciding.skip_of(facts)) is not None:
         outcome = skipped
     elif ctx.github is None:
-        outcome = merge_steps.Failed("merge_github_unavailable", "cdeck has no GitHub to ask.")
+        outcome = deciding.Failed("merge_github_unavailable", "cdeck has no GitHub to ask.")
     else:
-        outcome = merge_steps.carry_out(
+        outcome = deciding.carry_out(
             db,
             ctx.git,
             ctx.github,
@@ -108,7 +108,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             ctx.now,
             kept,
         )
-    if isinstance(outcome, merge_steps.Merged):
+    if isinstance(outcome, deciding.Merged):
         # The merge is recorded on the Step even if the Run has ended since: the code is on the
         # default branch all the same, so this is the one outcome `relock` must not roll back.
         ctx.lock(db)
@@ -119,10 +119,10 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
         if not look.has_ended(run, step):
             ctx.settle(db, run, step, Done())
     else:
-        if not ctx.relock(db, run, step, look) or isinstance(outcome, merge_steps.Stopped):
+        if not ctx.relock(db, run, step, look) or isinstance(outcome, deciding.Stopped):
             db.rollback()
             return False
-        if isinstance(outcome, merge_steps.Waiting):
+        if isinstance(outcome, deciding.Waiting):
             changed = step.checks_wait_started_at is None or step.checks_seen != outcome.wait.seen
             step.output = outcome.output
             step.checks_wait_started_at = outcome.wait.started_at
@@ -130,15 +130,15 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             step.checks_looked_at = ctx.now()
             ctx.commit(db)
             return changed
-        if isinstance(outcome, merge_steps.Fix):
+        if isinstance(outcome, deciding.Fix):
             # No longer waiting for checks: the round's Attempt follows, at the next look.
             step.output = outcome.output
             step.checks_wait_started_at = step.checks_looked_at = None
             step.checks_seen = False
             ctx.commit(db)
             return True
-        if isinstance(outcome, merge_steps.Skipped):
-            ctx.settle(db, run, step, Skipped(merge_steps.SKIP_TEXT[outcome.reason]))
+        if isinstance(outcome, deciding.Skipped):
+            ctx.settle(db, run, step, Skipped(deciding.SKIP_TEXT[outcome.reason]))
         else:
             ctx.settle(db, run, step, Failed(outcome.code, outcome.message))
     ctx.commit(db)
@@ -173,7 +173,7 @@ class MergeKind(KindBase):
 
     def waits_to_start(self, step: Step) -> bool:
         """A round of fixing failed checks, whose Attempt waits for a place."""
-        return merge_fixes.starts_attempt(step)
+        return fixing.starts_attempt(step)
 
     def attempt_ended(
         self,
@@ -188,7 +188,7 @@ class MergeKind(KindBase):
         """What a round's Attempt gave is no result of the step: its commit is pushed at the next
         look (ADR-0048).
         """
-        return merge_fixes.take_fix(ctx, db, run, step, attempt, output, found)
+        return fixing.take_fix(ctx, db, run, step, attempt, output, found)
 
     def resume(
         self,
@@ -242,7 +242,7 @@ class MergeKind(KindBase):
 
     def can_accept(self, step: Step, last: Attempt | None) -> bool:
         """Only a round's commit that was not pushed (ADR-0048)."""
-        return merge_fixes.has_kept(step)
+        return fixing.has_kept(step)
 
     def accept(
         self, ctx: AgentSteps, db: Session, run: Run, task: Task, step: Step, last: Attempt | None

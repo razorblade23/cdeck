@@ -17,3 +17,11 @@ The move changed no behaviour.
 - One file in place of nine: rejected. The internal layering was sound, and a 2,700-line module hides it.
 - A front module beside the nine files with no package: rejected, because nothing would stop outside code from importing past it.
 - Moving the plain Combine step onto the one-at-a-time path: rejected, because it would add put-backs where nothing moves today.
+
+## As built for the Merge step
+
+The Merge step (ADR-0042, ADR-0048) follows the same pattern. Its three flat modules moved into `workflows/merge_step/`, with no change in behaviour: `merge_kind` is `merge_step.kind` (the Step kind `MERGE`, ADR-0056), `merge_steps` is `merge_step.deciding` (what a look at the checks comes to) and `merge_fixes` is `merge_step.fixing` (a round of fixing failed checks). The old modules are gone.
+
+`merge_step/__init__.py` is the only front: `MERGE`, `agent_definition`, `stored_output`, the outcome types (`Skipped`, `Failed`, `Merged`, `Waiting`, `Fix`, `Stopped`) and the few names tests need (`SKIP_TEXT`, `accepted_head`, `failed_checks_message`, `stands`, `carry_on`). Code outside imports only from it, tests included. `tests/test_merge_step_imports.py` fails if any module outside the package, or any test, imports a part. The one reach past the front is `conftest.py`'s monkeypatch of `deciding.NO_CHECK_AFTER`, and `test_merge_fixes_direct.py`'s of `fixing.read_excerpts`: both are string targets, not imports.
+
+The front imports only `deciding`, so `run_lookup`, which `kind` and `fixing` build on through `run_context`, can import it. `MERGE`, `stands` and `carry_on` are found when first asked for, by a module `__getattr__`. `board/merging.py` stays where it is, and the Merge-only Step columns (`checks_wait_started_at`, `checks_looked_at`, `checks_seen`, `finish_owed`) stay, with no migration.

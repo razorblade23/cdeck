@@ -65,7 +65,7 @@ from cdeck.workflows import (
     extending,
     files,
     local_steps,
-    merge_steps,
+    merge_step,
     occupancy,
     queue_wait,
     records,
@@ -2403,7 +2403,7 @@ class Runs:
             )
         return step
 
-    # --- Merge steps (ADR-0042): the kind is `merge_kind`; what it leaves due, done here ----
+    # --- Merge steps (ADR-0042): the kind is `merge_step.MERGE`; what it leaves due, done here ----
 
     def _finish_merged_tasks(self) -> bool:
         """Finish each Task whose Run recorded a merge once that Run has ended, however it ended
@@ -2444,7 +2444,7 @@ class Runs:
         task = db.get(Task, run.task_id) if run else None
         if step is None or run is None or task is None:
             return self._settled(db, step_id, False)
-        stored = merge_steps.stored_output(step.output)
+        stored = merge_step.stored_output(step.output)
         project = get_project(db, task.project_id)
         repo, branch, task_id = project.github_repo, task.worktree_branch, task.id
         db.commit()  # no transaction stays open while GitHub is asked

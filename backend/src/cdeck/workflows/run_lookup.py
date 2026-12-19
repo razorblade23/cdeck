@@ -12,7 +12,7 @@ from cdeck.workflows import (
     branch_merging,
     files,
     local_steps,
-    merge_steps,
+    merge_step,
     occupancy,
     rendering,
     task_text,
@@ -66,7 +66,7 @@ def attempt_definition(run: Run, step: Step) -> dict[str, Any]:
         return branch_merging.agent_definition(run, step)
     definition = definition_of(run, step.key)
     if step.type == "merge":  # the Attempts of a round of fixing failed checks (ADR-0048)
-        return merge_steps.agent_definition(definition)
+        return merge_step.agent_definition(definition)
     return definition
 
 

@@ -96,7 +96,7 @@ def no_ci_is_found_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
     waited 60 seconds for. A module asks for it with `usefixtures`. test_merge_waiting.py has the
     real limit.
     """
-    monkeypatch.setattr("cdeck.workflows.merge_steps.NO_CHECK_AFTER", timedelta(0))
+    monkeypatch.setattr("cdeck.workflows.merge_step.deciding.NO_CHECK_AFTER", timedelta(0))
 
 
 @pytest.fixture

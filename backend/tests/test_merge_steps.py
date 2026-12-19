@@ -24,7 +24,7 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck.github import Checks, FailedCheck
-from cdeck.workflows.merge_steps import failed_checks_message
+from cdeck.workflows.merge_step import failed_checks_message
 
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
@@ -745,7 +745,7 @@ def test_a_chain_the_merge_of_one_task_begins_the_run_waiting_for_it_with_no_syn
 
 
 def test_the_head_to_compare_with_is_the_newest_a_changing_step_left_not_a_reading_ones() -> None:
-    from cdeck.workflows.merge_steps import accepted_head
+    from cdeck.workflows.merge_step import accepted_head
     from cdeck.workflows.models import Step
 
     def step(position: int, type_: str, **fields) -> Step:

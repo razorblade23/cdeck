@@ -6,7 +6,7 @@ Until its Attempt starts, a round is told by `next_round` on the verifying of th
 it, so that it waits its turn as any Attempt of the step does. Likewise `again` marks the step's
 last Attempt, whose commands a Retry or an Accept is to run once more with no Agent. Free
 functions that take the `AgentSteps`
-instance, as in `merge_fixes`.
+instance, as in `merge_step.fixing`.
 """
 
 from pathlib import Path
