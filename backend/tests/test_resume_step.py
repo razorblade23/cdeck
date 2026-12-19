@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 import stand_in_claude
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
@@ -16,7 +17,7 @@ from test_tasks import make_task
 from workflow_helpers import write_workflow
 
 from cdeck.session_host import ResumedConversation
-from cdeck.workflows.models import Run
+from cdeck.workflows.models import Attempt, Run
 
 
 def resume_attempt(client: TestClient, run: dict, **options) -> Response:
@@ -172,3 +173,42 @@ def test_it_runs_with_the_runs_model_which_the_task_then_keeps(
     session_host.end(task["id"])
     assert client.post(f"/api/tasks/{task['id']}/resume", json={}).status_code == 200
     assert session_host.launches[-1].model == "haiku"
+
+
+@pytest.mark.parametrize(
+    ("run_state", "backend", "conversation_id", "can_resume"),
+    [
+        ("at_gate", None, "abc", False),
+        ("completed", "ollama", "abc", False),
+        ("completed", None, None, False),
+        ("completed", None, "abc", True),
+    ],
+)
+def test_the_run_says_for_each_attempt_whether_it_can_be_resumed(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    workflows: Path,
+    claude: Path,
+    tmp_path: Path,
+    run_state: str,
+    backend: str | None,
+    conversation_id: str | None,
+    can_resume: bool,
+) -> None:
+    _, run = ended_run(client, workflows, claude, tmp_path)
+    attempt_id = run["steps"][0]["attempts"][0]["id"]
+    with Session(client.app.state.engine) as db:
+        stored = db.get(Run, run["id"])
+        attempt = db.get(Attempt, attempt_id)
+        assert stored is not None and attempt is not None
+        stored.state = run_state
+        attempt.backend = backend
+        attempt.conversation_id = conversation_id
+        db.add(stored)
+        db.add(attempt)
+        db.commit()
+
+    read = get_run(client, run["id"])
+
+    assert read["steps"][0]["attempts"][0]["can_resume"] is can_resume
+    assert (resume_attempt(client, read).status_code == 200) is can_resume

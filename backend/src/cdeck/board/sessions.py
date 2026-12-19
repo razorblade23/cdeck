@@ -610,6 +610,25 @@ def resume_session(
     )
 
 
+def resume_refusal(run: Run, attempt: Attempt) -> tuple[str, str] | None:
+    """The code and message for why an Attempt's conversation can't be Resumed, or None where it
+    can: its Run has ended, it ran on no local Backend, and its Agent gave a conversation id.
+    """
+    if run.state in UNFINISHED_RUN_STATES:
+        return "run_unfinished", "This Run has not ended, so its conversation can't be Resumed yet."
+    if attempt.backend is not None:
+        return (
+            "attempt_not_resumable",
+            "An Attempt on a local Backend has no conversation to Resume.",
+        )
+    if attempt.conversation_id is None:
+        return (
+            "attempt_not_resumable",
+            "This Attempt has no conversation to Resume: its Agent never gave an id.",
+        )
+    return None
+
+
 def resume_attempt(
     db: Session,
     host: SessionHost,
@@ -632,24 +651,9 @@ def resume_attempt(
         run = db.get(Run, step.run_id) if step else None
         if attempt is None or run is None or run.id != run_id:
             raise NotFound("attempt_not_found", f"Run {run_id} has no Attempt {attempt_id}.")
-        if run.state in UNFINISHED_RUN_STATES:
-            raise RuleViolation(
-                "run_unfinished",
-                "This Run has not ended, so its conversation can't be Resumed yet.",
-                run_id=run_id,
-            )
-        if attempt.backend is not None:
-            raise RuleViolation(
-                "attempt_not_resumable",
-                "An Attempt on a local Backend has no conversation to Resume.",
-                run_id=run_id,
-            )
-        if attempt.conversation_id is None:
-            raise RuleViolation(
-                "attempt_not_resumable",
-                "This Attempt has no conversation to Resume: its Agent never gave an id.",
-                run_id=run_id,
-            )
+        if (refusal := resume_refusal(run, attempt)) is not None:
+            code, message = refusal
+            raise RuleViolation(code, message, run_id=run_id)
         return run, attempt
 
     run, _ = ended_run()
