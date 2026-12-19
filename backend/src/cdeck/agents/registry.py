@@ -30,6 +30,8 @@ CODEX = "codex"
 # How long what was found of whether an Agent is installed is kept, so that a logout or an
 # uninstall is noticed without a restart and a look at the Agents does not run a program each time.
 INSTALLED_CACHE_SECONDS = 45.0
+# Claude Code's models, which need no Settings: what Workflow files are checked against.
+CLAUDE_CODE_MODELS = ClaudeCodeLauncher.models
 
 
 def cached(

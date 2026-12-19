@@ -16,7 +16,7 @@ import yaml
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
-from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
+from cdeck.agents.registry import CLAUDE_CODE_MODELS
 from cdeck.data_dir import config_directory
 from cdeck.workflows import moved_issue_keys
 from cdeck.workflows.validation_context import ValidationContext
@@ -601,7 +601,7 @@ def _verify_problem(document: dict, step: dict, path: _Path) -> _Problem | None:
             )
     if (model := block.get("model")) is not None:
         agent = agent_of(document, step)
-        claude_models = {choice.id for choice in ClaudeCodeLauncher.models}
+        claude_models = {choice.id for choice in CLAUDE_CODE_MODELS}
         # Codex's list is asked of Codex and changes, so a file is not checked against it
         # (ADR-0033): only a Claude model is certain not to be on it.
         if (model not in claude_models) if agent == CLAUDE_CODE else (model in claude_models):

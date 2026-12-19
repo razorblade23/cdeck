@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 import stand_in_claude
+import yaml
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender, texts
 from fastapi.testclient import TestClient
@@ -304,6 +305,13 @@ def test_a_routed_issue_sets_the_track_ends_the_run_and_begins_the_picked_workfl
     project, task = a_triaged_issue(client, github, tmp_path, workflows)
     for name in ("trivial", "small", "breakdown", "implement"):
         shutil.copy(WORKFLOWS / f"{name}.yaml", workflows / f"{name}.yaml")
+    # The test repository has no `backend` or `frontend` for the Verify commands of `trivial`'s
+    # `implement` Step to run in, and Verify is covered by test_verify_steps.py.
+    trivial = yaml.safe_load((workflows / "trivial.yaml").read_text())
+    for step in trivial["steps"]:
+        if step["id"] == "implement":
+            del step["verify"]
+    (workflows / "trivial.yaml").write_text(yaml.safe_dump(trivial, sort_keys=False))
     picked, following, state = FOLLOW_ON[track]
     picks = {"triage": "triage", "trivial": "trivial", "small": "small", "large": "breakdown"}
     patched = client.patch(f"/api/projects/{project['id']}", json={"track_workflows": picks})
