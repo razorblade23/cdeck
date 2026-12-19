@@ -303,6 +303,12 @@ steps:
                           changes_files: true
                           grants: [python, node, tests]
                           limits: { minutes: 60, usd: 10 }
+                          verify:
+                            rounds: 2
+                            commands:
+                              - { run: uv run ruff check ., dir: backend }
+                              - { run: uv run ruff format --check ., dir: backend }
+                              - { run: npm run lint, dir: frontend }
                           prompt: |
                             The combined branch you are on holds the work of every Child Run. A review
                             against the spec below found what the brief lists. Fix every item of it on

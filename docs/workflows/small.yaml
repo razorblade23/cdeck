@@ -96,6 +96,12 @@ steps:
                 model: sonnet
                 grants: [python, node, tests]
                 limits: { minutes: 60, usd: 10 }
+                verify:
+                  rounds: 2
+                  commands:
+                    - { run: uv run ruff check ., dir: backend }
+                    - { run: uv run ruff format --check ., dir: backend }
+                    - { run: npm run lint, dir: frontend }
                 prompt: |
                   Implement the Task below, following the agent brief.
                   Commit as soon as the tests your change affects pass, before any review, and
@@ -241,6 +247,12 @@ steps:
                             changes_files: true
                             grants: [python, node, tests]
                             limits: { minutes: 60, usd: 10 }
+                            verify:
+                              rounds: 2
+                              commands:
+                                - { run: uv run ruff check ., dir: backend }
+                                - { run: uv run ruff format --check ., dir: backend }
+                                - { run: npm run lint, dir: frontend }
                             prompt: |
                               A review of the work on the branch you are on found what the brief below lists. Fix
                               every item of it on this branch, and nothing else.
