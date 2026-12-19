@@ -14,7 +14,7 @@ import stand_in_claude
 import yaml
 from fake_git import FakeGit
 from fake_github import FakeGitHub
-from fake_push_sender import FakePushSender
+from fake_push_sender import FakePushSender, the_message
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, finished, get_run
 from test_backends import add as add_backend
@@ -343,7 +343,7 @@ def test_a_suite_that_did_not_pass_merges_nothing_and_the_report_says_so(
     assert (took(done)["merge"], took(done)["report-tested"]) == ("skipped", "succeeded")
     assert took(done)["report-merged"] == "skipped"
     assert github.writes == []
-    message = [json.loads(p)["text"] for _, p in push_sender.sent][-1]
+    message = the_message(push_sender)
     assert f"full test suite {suite}" in message
     assert "Nothing was merged" in message
 
@@ -559,10 +559,6 @@ def a_trivial_run(*args, results: list[dict], allowed: bool = True) -> dict:
     return a_run_of(
         "trivial", client, git, github, tmp_path, workflows, claude, results, allowed=allowed
     )
-
-
-def the_message(push_sender: FakePushSender) -> str:
-    return [json.loads(p)["text"] for _, p in push_sender.sent][-1]
 
 
 @pytest.mark.usefixtures("no_ci_is_found_at_once")

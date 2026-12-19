@@ -1,3 +1,4 @@
+import json
 from threading import Event, Lock
 
 from cdeck.push_sender import PushError, PushTarget, SubscriptionGone
@@ -40,3 +41,14 @@ class FakePushSender:
         with self._lock:
             self.topics.append(topic)
             self.sent.append((target, payload))
+
+
+def texts(push_sender: FakePushSender) -> list[str]:
+    """The text of each push sent, leaving out settled ones: those close a Notification silently."""
+    pushes = [json.loads(payload) for _, payload in push_sender.sent]
+    return [p["text"] for p in pushes if p.get("event") != "settled"]
+
+
+def the_message(push_sender: FakePushSender) -> str:
+    """The text of the last push that carries one."""
+    return texts(push_sender)[-1]

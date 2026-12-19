@@ -165,15 +165,10 @@ def test_at_a_delegates_gate_the_effect_is_derived_for_the_answer_that_goes_on(
         {"title": "B", "body": "b", "blocked_by": 0},
         {"title": "C", "body": "c", "blocked_by": 1},
     ]
-    import test_delegate_steps as base
+    from test_delegate_steps import PARENT
 
-    original = base.PARENT
-    head, _, _ = original.partition("  - id: make")
-    base.PARENT = head + flow
-    try:
-        _, run = delegating(client, tmp_path, workflows, claude, plan=items)
-    finally:
-        base.PARENT = original
+    head, _, _ = PARENT.partition("  - id: make")
+    _, run = delegating(client, tmp_path, workflows, claude, plan=items, parent=head + flow)
 
     by_answer = effects(run)
     assert by_answer["go"] == (
