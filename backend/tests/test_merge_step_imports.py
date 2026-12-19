@@ -2,10 +2,11 @@
 of what cdeck's own modules import, in the style of `test_branch_merging_imports.py`.
 
 No module outside `cdeck.workflows.merge_step` imports anything under the package except the
-package itself. The one allowed reach is `conftest.py`'s monkeypatch of `NO_CHECK_AFTER`, which is
-a string target and no import, so the check never sees it.
+package itself. The allowed reaches are two string targets, no imports: `conftest.py`'s monkeypatch
+of `NO_CHECK_AFTER` and `test_merge_fixes_direct.py`'s of `read_excerpts`.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,22 @@ INSIDE = PACKAGE / "workflows" / "merge_step"
 
 # The files of the package. Everything else the front names is the front's own.
 PARTS = {"deciding", "finishing", "fixing", "kind"}
+
+
+def part_of(name: str) -> str | None:
+    """The part of the package a dotted name reaches into, or None if it is not one."""
+    if not name.startswith(f"{FRONT}."):
+        return None
+    part = name.removeprefix(f"{FRONT}.").split(".")[0]
+    return part if part in PARTS else None
+
+
+def string_targets(source: str) -> set[str]:
+    """The parts a source file names as a string target, such as a monkeypatch of
+    `cdeck.workflows.merge_step.deciding.NO_CHECK_AFTER`.
+    """
+    quoted = re.findall(r"""["']({re}(?:\.\w+)+)["']""".replace("{re}", re.escape(FRONT)), source)
+    return {f"{FRONT}.{part}" for name in quoted if (part := part_of(name))}
 
 
 def private_imports(root: Path) -> dict[str, set[str]]:
@@ -29,12 +46,7 @@ def private_imports(root: Path) -> dict[str, set[str]]:
             continue
         package = [root.name, *path.relative_to(root).parent.parts]
         names = imported_names(path.read_text(encoding="utf-8"), package)
-        parts = {
-            f"{FRONT}.{name.removeprefix(f'{FRONT}.').split('.')[0]}"
-            for name in names
-            if name.startswith(f"{FRONT}.")
-            and name.removeprefix(f"{FRONT}.").split(".")[0] in PARTS
-        }
+        parts = {f"{FRONT}.{part}" for name in names if (part := part_of(name))}
         if parts:
             found[path.relative_to(root).as_posix()] = parts
     return found
@@ -63,13 +75,40 @@ def test_tests_import_only_the_front() -> None:
         if path.name != Path(__file__).name
         and (
             names := {
-                n
+                f"{FRONT}.{part}"
                 for n in imported_names(path.read_text(encoding="utf-8"), ["tests"])
-                if n.startswith(f"{FRONT}.") and n.removeprefix(f"{FRONT}.").split(".")[0] in PARTS
+                if (part := part_of(n))
             }
         )
     }
     assert found == {}
+
+
+def test_tests_reach_past_the_front_by_string_target_only_where_allowed() -> None:
+    tests = Path(__file__).parent
+    found = {
+        path.name: targets
+        for path in tests.glob("*.py")
+        if path.name != Path(__file__).name
+        and (targets := string_targets(path.read_text(encoding="utf-8")))
+    }
+    assert found == {
+        "conftest.py": {f"{FRONT}.deciding"},
+        "test_merge_fixes_direct.py": {f"{FRONT}.fixing"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ('monkeypatch.setattr("cdeck.workflows.merge_step.deciding.X", 1)', {"deciding"}),
+        ("patch('cdeck.workflows.merge_step.fixing.read_excerpts')", {"fixing"}),
+        ('"cdeck.workflows.merge_step.MERGE"', set()),
+        ('"cdeck.workflows.merge_step.other.X"', set()),
+    ],
+)
+def test_the_check_finds_string_targets(source: str, expected: set[str]) -> None:
+    assert string_targets(source) == {f"{FRONT}.{part}" for part in expected}
 
 
 @pytest.mark.parametrize(

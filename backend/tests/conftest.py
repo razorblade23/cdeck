@@ -27,7 +27,7 @@ import shutil
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -146,8 +146,15 @@ def database_file() -> Iterator[Path]:
 
 
 @pytest.fixture
+def app_clock() -> Callable[[], datetime] | None:
+    """The clock the app's Runs asks the time of: the real one, until a module gives another."""
+    return None
+
+
+@pytest.fixture
 def client(
     tmp_path: Path,
+    app_clock: Callable[[], datetime] | None,
     database_file: Path,
     github: FakeGitHub,
     session_host: FakeSessionHost,
@@ -183,6 +190,7 @@ def client(
         },
         push_sender=push_sender,
         git=git,
+        **({} if app_clock is None else {"now": app_clock}),
     )
     fill_migrated(app.state.engine)
     with TestClient(app) as client:

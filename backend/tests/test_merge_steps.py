@@ -711,6 +711,27 @@ def test_finish_owed_finishes_the_task_of_a_run_that_recorded_a_merge_and_clears
     assert finish_owed(StepContext(client)) is False
 
 
+def test_the_apps_look_pays_a_finish_an_ended_run_is_owed(
+    client: TestClient, scene: Scene, github: FakeGitHub
+) -> None:
+    github.after_merge = lambda: setattr(github, "merged_failure", "not now")
+    done = scene.go()
+    assert done["state"] == "completed", done
+    github.merged_failure = None
+    with Session(client.app.state.engine) as db:
+        step = db.exec(
+            select(Step).where(Step.run_id == scene.run["id"], Step.key == "merge")
+        ).one()
+        step.finish_owed = True
+        db.add(step)
+        db.commit()
+    assert task_of(client, scene.task)["column"] != "done"
+
+    client.app.state.runs.look()
+
+    assert task_of(client, scene.task)["column"] == "done"
+
+
 def test_a_merge_that_could_not_be_read_back_is_left_to_the_next_sync(
     client: TestClient, scene: Scene, github: FakeGitHub
 ) -> None:

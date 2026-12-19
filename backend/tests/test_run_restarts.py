@@ -7,8 +7,9 @@ import json
 import os
 import signal
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 import stand_in_claude
@@ -36,6 +37,7 @@ from test_tasks import make_task
 from test_web_push import register
 from workflow_helpers import write_workflow
 
+from cdeck.board.models import utcnow
 from cdeck.config import Settings
 from cdeck.main import create_app
 from cdeck.workflows.models import Attempt, Run
@@ -48,8 +50,11 @@ def restarted(
     github: FakeGitHub,
     git: FakeGit,
     push_sender: FakePushSender,
+    now: Callable[[], datetime] = utcnow,
 ) -> Iterator[TestClient]:
-    """cdeck started afresh on the database file the `client` fixture's app uses."""
+    """cdeck started afresh on the database file the `client` fixture's app uses, with `now` as the
+    clock its Runs ask the time of.
+    """
     settings = Settings(
         database_url=f"sqlite:///{database_file}",
         frontend_dist=tmp_path / "no-dist",
@@ -61,6 +66,7 @@ def restarted(
         session_host=FakeSessionHost(),
         git=git,
         push_sender=push_sender,
+        now=now,
     )
     with TestClient(app) as again:
         yield again

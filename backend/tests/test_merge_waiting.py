@@ -65,10 +65,14 @@ class Clock:
 
 
 @pytest.fixture
-def clock(client: TestClient) -> Clock:
-    moving = Clock()
-    client.app.state.runs._now = moving  # the clock `Runs(now=...)` takes
-    return moving
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def app_clock(clock: Clock) -> Clock:
+    """The app's Runs ask the time of the test's clock."""
+    return clock
 
 
 def look(client: TestClient) -> None:
@@ -409,8 +413,7 @@ def test_the_wait_survives_a_restart_with_its_original_start(
     before = waits(scene, github)
     clock.advance(minutes=2)
 
-    with restarted(tmp_path, database_file, github, git, push_sender) as again:
-        again.app.state.runs._now = clock  # the same clock, in the Runs of the new app
+    with restarted(tmp_path, database_file, github, git, push_sender, now=clock) as again:
         again.app.state.runs.look()
         after = step_of(get_run(again, scene.run["id"]), "merge")
         assert after["state"] == "running"

@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager, nullcontext
+from datetime import datetime
 from functools import partial
 from threading import Event, Thread
 
@@ -20,6 +21,7 @@ from cdeck.board import (
     watch,
     worktrees,
 )
+from cdeck.board.models import utcnow
 from cdeck.changes import Changes, PublishRequestedChanges, closed_on_shutdown
 from cdeck.config import Settings, get_settings
 from cdeck.db import database_file, make_engine, run_migrations
@@ -276,12 +278,13 @@ def create_app(
     git: Git | None = None,
     agents: Mapping[str, Agent] | None = None,
     runtime_paths: Sequence[str] = RUNTIME_PATHS,
+    now: Callable[[], datetime] = utcnow,
 ) -> FastAPI:
     """The app, wired to what it is given. `agents` are the Agents by key, Claude Code and Codex
     if none are given. Starting needs the launcher of the Agent it opens, and Claude Code's
     condenser and step adapter, and listing an Agent's skills its skill lister. `runtime_paths` are
     the runtime directories no Grant may read, which only a test whose files are under one of them
-    has reason to change.
+    has reason to change. `now` is the clock a Merge step asks the time of, which only a test moves.
     """
     settings = settings or get_settings()
     stopping = Event()  # set once the app is to stop
@@ -345,6 +348,7 @@ def create_app(
         RunNotifier(app.state.engine, app.state.push_sender),
         github=app.state.github,
         session_host=app.state.session_host,
+        now=now,
         agent_step_limit=settings.agent_step_limit,
         read_only_step_limit=settings.read_only_step_limit,
         agent_adapters=step_adapters,

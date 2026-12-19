@@ -1,4 +1,4 @@
-# ruff: noqa: F811  (the `clock` and `scene` fixtures are imported, and the tests take them by name)
+# ruff: noqa: F811  (the `scene` fixtures are imported, and the tests take them by name)
 """A Merge step looked at directly (ADR-0054): `MERGE.look` against a test context, the fake
 GitHub, the fake git and a clock the test moves. No HTTP once the Run is at its Merge step, no
 supervisor and nothing patched on `Runs`.
@@ -15,7 +15,7 @@ from step_context import StepContext
 from test_gate_steps import answer
 from test_merge_fixing import FAILED, FIXED, scene  # noqa: F401
 from test_merge_steps import Scene, kinds
-from test_merge_waiting import REPO, Clock, clock, number_of  # noqa: F401
+from test_merge_waiting import REPO, Clock, number_of
 from test_merge_waiting import scene as plain_scene  # noqa: F401
 
 from cdeck.github import Checks
@@ -53,6 +53,12 @@ class Looking:
             step = self.rows(db)[1]
             db.expunge(step)
             return step
+
+
+@pytest.fixture
+def clock() -> Clock:
+    """Only the test's own StepContext asks it the time; the app's Runs keep the real clock."""
+    return Clock()
 
 
 @pytest.fixture

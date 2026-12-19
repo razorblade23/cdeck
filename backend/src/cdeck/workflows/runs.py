@@ -619,9 +619,6 @@ class Runs:
         if self._sync is not None:
             self._sync(project_id)
 
-    def finish_merged_tasks(self) -> bool:
-        return merge_step.finish_owed(self)
-
     def begin_next(self, db: Session, run: Run, task: Task, *, continuing: bool = False) -> None:
         self._begin_next(db, run, task, continuing=continuing)
 
