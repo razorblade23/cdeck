@@ -643,7 +643,7 @@ verify:
   After that the step fails as `verify_failed`.
 - **Retry** of a `verify_failed` step runs the commands again before any Agent, so you can fix the branch in a Session first.
   **Accept** is not offered for it.
-- The commands run in a sandbox with the step's own Grants, so grant what they read.
+- The commands run in cdeck's Sandbox with the step's own Grants, so grant what they read.
   Without a network Grant nothing can be downloaded: dependencies such as `.venv` and `node_modules` must already be in the Worktree.
 
 The shipped Workflows use it for backend and frontend lint: the build step of [`implement.yaml`](implement.yaml), the implement and fix steps of [`small.yaml`](small.yaml), the implement step of [`trivial.yaml`](trivial.yaml) and the fix step of [`breakdown.yaml`](breakdown.yaml).
