@@ -153,7 +153,7 @@ _Avoid_: Worktree mode
 
 **Worktree**:
 A Task's own checkout of its Project's repository, which all of that Task's Sessions and Agent steps run in.
-_Avoid_: Workspace, sandbox
+_Avoid_: Workspace
 
 **Session state**:
 What a live Session is doing, above all whether it is waiting on you. It ends with the Session and says nothing about whether the Task is finished.
@@ -254,6 +254,14 @@ _Avoid_: fix loop, retry, Resolution
 **Grant**:
 A named block in a Workflow file that widens what the Agent steps naming it may reach. A Step's Grants add up, and none may read a place known to hold credentials, cdeck's own files or a runtime directory.
 _Avoid_: Permission, scope
+
+**Sandbox**:
+What cdeck runs the programs of a Run in: an Agent step's Agent, a Verify command, an MCP server. Each reaches what its own Grants add up to over a restrictive default, and nothing in the repository or your own settings widens it. Never an Agent's own built-in sandbox, which is that Agent's business.
+_Avoid_: Containment, jail, isolation
+
+**Sandbox backend**:
+One way of providing the Sandbox, such as a process sandbox on this machine or a container. Every program of a Run goes through the same Sandbox, whichever backend provides it.
+_Avoid_: Sandbox adapter, runtime
 
 **MCP server**:
 A program that gives an Agent step tools of its own, named in a Workflow file and given to the Agent steps that name it, never taken from a repository or your own Agent settings. cdeck treats it as untrusted, whatever its code, and contains it with Grants of its own, apart from its step's.
