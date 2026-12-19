@@ -83,7 +83,6 @@ class CodexStepAdapter:
     offers_models = True
     # Codex treats an unknown `$name` as text, so the skill is checked against its list first.
     checks_skill_before_launch = True
-    runs_verify_commands = True  # its `sandbox` runs them in `codex sandbox`
 
     @property
     def module_path(self) -> str:
