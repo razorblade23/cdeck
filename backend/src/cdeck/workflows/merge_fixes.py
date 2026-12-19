@@ -7,28 +7,27 @@ the round on. The step's state between looks is in its output: `fixes` (a round 
 commit has an entry) and, while a round is under way, `fixing` (the failing checks, the commit they
 failed on, whether its Attempt is yet to start, and the commit the Attempt left). The commit the
 checks are awaited on is the output's `head`, and when the wait began is the step's
-`checks_wait_started_at`, as for any wait. Free functions that take the `Runs` instance, as in
-`combine_conflicts`, whose way of starting an Attempt of a step that is no Agent step is followed.
+`checks_wait_started_at`, as for any wait. Free functions that take the `AgentSteps` context
+(ADR-0054), as in `combine_conflicts`, whose way of starting an Attempt of a step that is no Agent
+step is followed.
 """
 
 import logging
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sqlmodel import Session, col, select
 
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
-from cdeck.db import lock_out_other_changes
 from cdeck.git import GitError
 from cdeck.github import FailedCheck, GitHub, GitHubError
 from cdeck.workflows import admission, combine_branch
 from cdeck.workflows.combine_record import fix_merging
 from cdeck.workflows.merge_steps import failed_checks_message
 from cdeck.workflows.models import Attempt, Run, Step
-
-if TYPE_CHECKING:
-    from cdeck.workflows.runs import Runs
+from cdeck.workflows.run_context import AgentSteps
+from cdeck.workflows.run_lookup import agent_of_step, definition_of, last_attempt
 
 logger = logging.getLogger(__name__)
 
@@ -217,27 +216,20 @@ def _log_excerpts(checks: Sequence[FailedCheck], excerpts: dict[int, str]) -> st
     return "\n".join(parts)
 
 
-def carry_on(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
+def carry_on(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """Start the Attempt of the round under way, or have the step wait for a place for it, as it
     waits for the cap and the Plan limits like any Agent Attempt. Nothing is done while its
     Attempt runs: that is looked at, and `take_fix` is what it comes to. Whether anything changed.
     """
-    from cdeck.workflows.runs import agent_of_step, definition_of, last_attempt
 
     fixing = fixing_of(step)
     assert fixing is not None and step.id is not None and run.id is not None
     # The logs are read before the database is locked, for GitHub may be slow to answer.
-    excerpts = read_excerpts(
-        runs._github,
-        get_project(db, get_task(db, run.task_id).project_id).github_repo,
-        _checks_of(fixing),
-    )
-    lock_out_other_changes(db)
-    runs._forget_what_is_due()
-    db.refresh(run)
-    db.refresh(step)
-    if run.state not in ("queued", "running") or step.state != "running":
-        db.rollback()
+    look = ctx.begin_look(step)
+    repo = get_project(db, get_task(db, run.task_id).project_id).github_repo
+    db.commit()
+    excerpts = read_excerpts(ctx.github, repo, _checks_of(fixing))
+    if not ctx.relock(db, run, step, look):  # ended, or the Step Retried meanwhile
         return False
     fixing = fixing_of(step)
     if fixing is None or not fixing.get("waits"):
@@ -246,30 +238,28 @@ def carry_on(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     task = get_task(db, run.task_id)
     project = get_project(db, task.project_id)
     if not project.parallel_sessions or task.worktree_path is None or task.worktree_branch is None:
-        runs._fail_step(
-            run, step, "worktree_failed", "The Task has no Worktree to fix the checks in."
-        )
-        db.commit()
+        ctx.fail(run, step, "worktree_failed", "The Task has no Worktree to fix the checks in.")
+        ctx.commit(db)
         return True
     agent = agent_definition(definition_of(run, step.key))
-    waiting = admission.waits_for(runs, db, run, task, agent)
+    waiting = admission.waits_for(ctx, db, run, task, agent)
     if waiting is not None:
         return combine_branch.queue(db, run, step, waiting)
-    if agent_of_step(run, agent) not in runs._adapters:
-        runs._fail_step(
+    if not ctx.has_adapter(agent_of_step(run, agent)):
+        ctx.fail(
             run,
             step,
             "agent_not_available",
             f"There is no step adapter for {agent_of_step(run, agent)}.",
         )
-        db.commit()
+        ctx.commit(db)
         return True
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     last = last_attempt(db, step.id)
     number = (last.number if last else 0) + 1
     checks = _checks_of(fixing)
     step.output = {**(step.output or {}), "fixing": {**fixing, "waits": False, "attempt": number}}
-    runs._start_attempt(
+    ctx.start_attempt(
         db,
         run,
         task,
@@ -281,8 +271,7 @@ def carry_on(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
         merging=fix_merging(len(_fixes(step)) + 1, _without_job(fixing["checks"])),
         prompt=prompt(task.worktree_path, task.worktree_branch, checks, excerpts),
     )
-    db.commit()
-    runs._do_what_is_due()
+    ctx.commit(db)
     return True
 
 
@@ -291,7 +280,7 @@ def _fixes(step: Step) -> list[dict[str, Any]]:
 
 
 def take_fix(
-    runs: "Runs",
+    ctx: AgentSteps,
     db: Session,
     run: Run,
     step: Step,
@@ -310,20 +299,20 @@ def take_fix(
     code = found.reason() if found is not None else None
     if found is not None and code is not None and code != "refs_changed":
         attempt.state, attempt.reason = "failed", code
-        runs._fail_step(run, step, code, found.note() or None)
+        ctx.fail(run, step, code, found.note() or None)
         return
     task = get_task(db, run.task_id)
     project = get_project(db, task.project_id)
     try:
-        refs = runs._git.refs(project.working_dir)
+        refs = ctx.git.refs(project.working_dir)
     except GitError as error:
         attempt.state, attempt.reason = "failed", "worktree_failed"
-        runs._fail_step(run, step, "worktree_failed", str(error))
+        ctx.fail(run, step, "worktree_failed", str(error))
         return
     commit = refs.get(f"refs/heads/{task.worktree_branch}")
-    if (broken := _broken_rule(runs, task, fixing, commit)) is not None:
+    if (broken := _broken_rule(ctx, task, fixing, commit)) is not None:
         attempt.state, attempt.reason = "failed", broken[0]
-        runs._fail_step(run, step, *broken)
+        ctx.fail(run, step, *broken)
         return
     questions = output["questions"].strip()
     if output["outcome"] != FIXED or questions or commit is None or commit == fixing["from"]:
@@ -336,7 +325,7 @@ def take_fix(
         said = output["summary"].strip()
         if said and (output["outcome"] != FIXED or questions) and said not in message:
             message += f"\n\nThe Agent said: {said}"
-        runs._fail_step(run, step, "merge_check_failed", message)
+        ctx.fail(run, step, "merge_check_failed", message)
         return
     entry = {
         "checks": _without_job(fixing["checks"]),
@@ -352,25 +341,25 @@ def take_fix(
         # Failed only because other branches or tags changed: the round is kept as it counts, so
         # that Accept takes the commit as it is (ADR-0035) and the step goes on to push it.
         attempt.state, attempt.reason = "failed", code
-        runs._fail_step(run, step, code, found.note() or None)
+        ctx.fail(run, step, code, found.note() or None)
         return
     attempt.state = "succeeded"
 
 
 def _broken_rule(
-    runs: "Runs", task: Any, fixing: dict[str, Any], commit: str | None
+    ctx: AgentSteps, task: Any, fixing: dict[str, Any], commit: str | None
 ) -> tuple[str, str] | None:
     """The code and message of the safety rule the Attempt broke, if it did: it left the Worktree
     with work that is not committed, or its commit changes files under `.github/`, the codes of a
     Merge step that finds so when it looks at the branch. Nothing is pushed then.
     """
     assert task.worktree_path is not None
-    if (unfinished := runs._git.unfinished_work(task.worktree_path)) is not None:
+    if (unfinished := ctx.git.unfinished_work(task.worktree_path)) is not None:
         return "merge_worktree_dirty", f"The Worktree of {task.worktree_branch}: {unfinished}"
     if commit is None or commit == fixing["from"]:
         return None
     try:
-        changed = runs._git.changed_files(task.worktree_path, fixing["from"], commit)
+        changed = ctx.git.changed_files(task.worktree_path, fixing["from"], commit)
     except GitError as error:
         return "worktree_failed", str(error)
     under = [p for p in changed if p == ".github" or p.startswith(".github/")]

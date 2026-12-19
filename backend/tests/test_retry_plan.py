@@ -14,7 +14,7 @@ from cdeck.board.models import Project, Task
 from cdeck.workflows import retry_plan
 from cdeck.workflows.combine_record import Combining, set_combining
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.step_facts import TRACK_GATE_KEY
+from cdeck.workflows.run_lookup import TRACK_GATE_KEY
 
 WORKFLOW = {
     "steps": [

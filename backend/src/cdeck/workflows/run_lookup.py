@@ -1,0 +1,132 @@
+"""What a Run and its Workflow say about a Step, free of `runs` and the step modules, so that
+they all can import it at the top: the Step's definition, its newest Attempt, the Agent and the
+limit it counts under, the values a text may name and the Track Gate's keys.
+"""
+
+from collections.abc import Callable
+from typing import Any
+
+from sqlmodel import Session, col, select
+
+from cdeck.workflows import files, local_steps, occupancy, rendering, resolving, task_text
+from cdeck.workflows.models import Attempt, Run, Step
+
+# The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
+# can't have a colon in its id, so no file's Step has this key.
+TRACK_GATE_KEY = "cdeck:track"
+
+# The Answers of the Track Gate: `go` changes the Track, `no` leaves it.
+TRACK_GO, TRACK_NO = "go", "no"
+
+
+def is_cdecks_gate(key: str) -> bool:
+    """Whether cdeck wrote the Gate with this key itself."""
+    return key == TRACK_GATE_KEY or resolving.is_gate_key(key)
+
+
+def agent_of_step(run: Run, definition: dict[str, Any]) -> str:
+    """The key of the Agent a step of the Run is run by: only an Agent step may name one."""
+    if definition["type"] != "agent":
+        return files.CLAUDE_CODE
+    return files.agent_of(run.workflow, definition)
+
+
+def last_attempt(db: Session, step_id: int) -> Attempt | None:
+    """The newest Attempt of a Step, or None where it has had none."""
+    query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number).desc())
+    return db.exec(query).first()
+
+
+def definition_of(run: Run, key: str) -> dict[str, Any]:
+    """The Step of the Run's copy of the Workflow with this id."""
+    return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
+
+
+def attempt_definition(run: Run, step: Step) -> dict[str, Any]:
+    """The Step as its Attempts are carried out: its definition in the Run's copy of the Workflow,
+    or for a Combine step the Agent step its `resolve` stands for (ADR-0038), and for a Merge step
+    the one its `fix_checks` stands for (ADR-0048).
+    """
+    if step.type == "blockers":  # the Agent that resolves the Conflicts of a Child Run's blockers
+        from cdeck.workflows import blockers_steps  # here: it imports this module
+
+        return blockers_steps.agent_definition(run)
+    definition = definition_of(run, step.key)
+    if step.type == "merge":  # the Attempts of a round of fixing failed checks (ADR-0048)
+        from cdeck.workflows import merge_fixes  # here: it imports this module
+
+        return merge_fixes.agent_definition(definition)
+    return resolving.agent_definition(definition) if step.type == "combine" else definition
+
+
+def values_of(
+    run: Run, steps: list[Step], context: Callable[[str], str] | None = None
+) -> rendering.Values:
+    """What `{{ ... }}` may name: the Task's text (as `task` and `issue`), the Task's title,
+    what earlier Steps gave, which for a Gate is its `answer` and `note`, and, where there is a
+    `context`, the local context names it works out when a text first names one.
+    """
+    values: dict[str, Any] = {"task.title": run.task_title}
+    values["task"] = values["issue"] = task_text.held(run)
+    for step in steps:
+        for name, value in (step.output or {}).items():
+            values[f"{step.key}.{name}"] = value
+    return rendering.Values(values, context)
+
+
+def matching_field(named: dict[str, list[str]] | None, output: Any) -> str | None:
+    """The field of the output that has one of the values `named` gives for it, or None. It is how
+    a step's `fails_on` and its `ask.when` are matched: values as text, as a Condition matches its
+    cases.
+    """
+    if not named or not isinstance(output, dict):
+        return None
+    for field, values in named.items():
+        if field in output and rendering.as_text(output[field]) in values:
+            return field
+    return None
+
+
+def changes_files_of(definition: dict[str, Any]) -> bool:
+    """Whether the Step may change files: an Agent step does unless it says not, and a Model step,
+    which has no tools, never does.
+    """
+    return occupancy.changes_files(definition)
+
+
+def limit_of(definition: dict[str, Any]) -> str:
+    """The limit a step counts under, `local` (the cap on local Attempts), `changing` (the Agent
+    step limit) or `read_only` (the Read-only step limit). `definition` is as the step is carried
+    out, so that a Model step falling back to Claude counts there.
+    """
+    if local_steps.names_backend(definition):
+        return "local"
+    return "changing" if changes_files_of(definition) else "read_only"
+
+
+def task_named(run: Run) -> str:
+    """How a message names the Task of a Child Run: `T-<id>`, or `Issue #<number>`."""
+    return f"T-{run.task_id}" if run.issue_number is None else f"Issue #{run.issue_number}"
+
+
+def next_definition(
+    definitions: list[dict[str, Any]], recorded: list[Step]
+) -> dict[str, Any] | None:
+    """The first Step not yet recorded, going into the branch each Condition took, so that a Run
+    carries on with what follows the Condition once the branch is done.
+    """
+    by_key = {step.key: step for step in recorded}
+    for definition in definitions:
+        step = by_key.get(definition["id"])
+        if step is None:
+            return definition
+        if definition["type"] == "condition" and step.state == "succeeded":
+            if step.took_otherwise:
+                branch = definition["otherwise"]
+            else:
+                branch = next(
+                    b for c, b in definition["cases"].items() if rendering.as_text(c) == step.branch
+                )
+            if (found := next_definition(branch, recorded)) is not None:
+                return found
+    return None

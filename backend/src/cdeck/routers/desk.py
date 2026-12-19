@@ -17,7 +17,8 @@ from cdeck.session_host import SessionState
 from cdeck.workflows import activity, cancelling, extending, queue_wait
 from cdeck.workflows.models import AGENT_STEP_TYPES, Attempt, Run, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
-from cdeck.workflows.runs import TRACK_GATE_KEY, asking_attempt, reached_file_changing_step
+from cdeck.workflows.run_lookup import TRACK_GATE_KEY
+from cdeck.workflows.runs import asking_attempt, reached_file_changing_step
 
 router = APIRouter(tags=["desk"])
 

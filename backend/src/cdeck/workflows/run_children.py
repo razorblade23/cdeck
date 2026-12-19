@@ -15,7 +15,7 @@ import hashlib
 import json
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sqlmodel import Session, col, select
 
@@ -35,10 +35,8 @@ from cdeck.workflows import approval, files, task_text
 from cdeck.workflows.models import RUN_CHILDREN_WORKFLOW_ID, Run
 from cdeck.workflows.occupancy import unfinished_task_ids
 from cdeck.workflows.read_paths import ReadPathPolicy
+from cdeck.workflows.run_context import AgentSteps
 from cdeck.workflows.validation_context import ValidationContext
-
-if TYPE_CHECKING:
-    from cdeck.workflows.runs import Runs
 
 # A Workflow id no file can have (a file's is letters, digits, dots, dashes and underscores).
 WORKFLOW_ID = RUN_CHILDREN_WORKFLOW_ID
@@ -431,7 +429,7 @@ def preview(
 
 
 def begin(
-    runs: "Runs",
+    ctx: AgentSteps,
     db: Session,
     github: GitHub,
     host: SessionHost,
@@ -507,4 +505,4 @@ def begin(
     )
     project.run_children_workflow = workflow_id
     db.add(project)
-    return runs.begin_approved(db, run, parent)
+    return ctx.begin_approved(db, run, parent)

@@ -1,7 +1,8 @@
 """Triggered Runs (ADR-0018): beginning a Run for each Label you added that has not been carried
 out.
 
-Free functions that take the `Runs` instance, as in `run_children`.
+Free functions that take `Runs` itself: a driver that begins Runs from Trigger firings, not the code
+of a step, so it is not typed against the context Protocols (ADR-0054).
 """
 
 from typing import TYPE_CHECKING
@@ -13,7 +14,6 @@ from cdeck.board import labels, track_workflow
 from cdeck.board.errors import DomainError, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project, require_repo
-from cdeck.db import lock_out_other_changes
 from cdeck.workflows import admission, files, label_triggers, occupancy, triggered_text
 from cdeck.workflows.models import Run, TriggerFiring, TriggerNote
 
@@ -29,7 +29,7 @@ def begin_triggered(runs: "Runs", project_id: int) -> None:
     A gain on a Linked Task whose Issue can't be read now stays, and is tried at the next Sync
     or start.
     """
-    with Session(runs._engine) as db:
+    with Session(runs.engine) as db:
         query = (
             select(TriggerFiring.id)
             .where(TriggerFiring.project_id == project_id)
@@ -58,7 +58,7 @@ def _triggered_problem(
     if task.id in occupancy.unfinished_task_ids(db):
         return task, None, ("already_has_a_run", "The Task has an unfinished Run.")
     try:
-        workflow = runs._read_workflow(db, task, firing.workflow_id)
+        workflow = runs.read_workflow(db, task, firing.workflow_id)
     except DomainError as error:
         return task, None, (error.reason, error.message)
     if workflow.trigger_label is None or not workflow.trigger_enabled:
@@ -72,7 +72,7 @@ def _drop_gain(
     """Forget a gain that can't begin a Run, leaving a note on the Task's Card if it has one."""
     code, message = problem
     if task is not None:
-        workflow = files.read(firing.workflow_id, runs._validation_context(db))
+        workflow = files.read(firing.workflow_id, runs.validation_context(db))
         db.add(
             TriggerNote(
                 task_id=task.id,
@@ -84,11 +84,11 @@ def _drop_gain(
         )
     db.delete(firing)
     db.commit()
-    runs._changed()
+    runs.changed()
 
 
 def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
-    with Session(runs._engine) as db:
+    with Session(runs.engine) as db:
         firing = db.get(TriggerFiring, firing_id)
         if firing is None:
             return
@@ -98,30 +98,30 @@ def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
             return
         task, _, problem = _triggered_problem(runs, db, firing)
         if problem is not None:
-            lock_out_other_changes(db)
+            runs.lock(db)
             _drop_gain(runs, db, firing, task, problem)
             return
         assert task is not None
         task_id = task.id  # read now: the Task may be deleted while GitHub and git are asked
         issue = None
         if task.issue_number is not None:  # the Issue is read as the Run begins
-            if runs._github is None:
+            if runs.github is None:
                 return
             repo, number = require_repo(get_project(db, task.project_id)), task.issue_number
             db.commit()  # no transaction stays open while GitHub is read
             try:
-                issue = triggered_text.read_issue(runs._github, repo, number)
+                issue = triggered_text.read_issue(runs.github, repo, number)
             except UpstreamFailure:
                 return  # tried again at the next Sync or start
             except RuleViolation as error:
-                lock_out_other_changes(db)
+                runs.lock(db)
                 firing = db.get(TriggerFiring, firing_id)
                 if firing is not None:
                     task = db.get(Task, firing.task_id)
                     _drop_gain(runs, db, firing, task, (error.reason, error.message))
                 return
-        runs._check_merges(db, task_id)  # git is asked before the write lock, not under it
-        lock_out_other_changes(db)
+        runs.check_merges(db, task_id)  # git is asked before the write lock, not under it
+        runs.lock(db)
         firing = db.get(TriggerFiring, firing_id)
         if firing is None:
             return
@@ -161,21 +161,19 @@ def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
                 )
             return
         assert run.id is not None
-        runs._forget_what_is_due()
-        runs._begin_next(db, run, task)
+        runs.begin_next(db, run, task)
         run_id = run.id
-        db.commit()
-        runs._do_what_is_due()
+        runs.commit(db)
         if run.state == "queued":
             admission.try_to_start(runs, db, run_id)
-    runs._changed()
+    runs.changed()
 
 
 def begin_all_triggered(runs: "Runs") -> None:
     """Begin the Runs of every firing still waiting, as after a restart between a Label being
     added and its Run beginning.
     """
-    with Session(runs._engine) as db:
+    with Session(runs.engine) as db:
         projects = list(db.exec(select(TriggerFiring.project_id).distinct()))
     for project_id in projects:
         runs.begin_triggered(project_id)

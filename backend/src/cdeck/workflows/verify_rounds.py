@@ -5,12 +5,12 @@ run again.
 Until its Attempt starts, a round is told by `next_round` on the verifying of the Attempt before
 it, so that it waits its turn as any Attempt of the step does. Likewise `again` marks the step's
 last Attempt, whose commands a Retry or an Accept is to run once more with no Agent. Free
-functions that take the `Runs`
+functions that take the `AgentSteps`
 instance, as in `merge_fixes`.
 """
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sqlmodel import Session, col, select
 
@@ -21,9 +21,7 @@ from cdeck.board.worktrees import session_directory
 from cdeck.git import GitError
 from cdeck.workflows import files, records, task_text, verifying
 from cdeck.workflows.models import Attempt, Run, Step
-
-if TYPE_CHECKING:
-    from cdeck.workflows.runs import Runs
+from cdeck.workflows.run_context import AgentSteps
 
 FIXED, CANNOT_FIX = "fixed", "cannot_fix"
 LISTED_FILES = 200  # how many uncommitted files a round is told of
@@ -109,7 +107,7 @@ def ask_again(attempt: Attempt, *, retried: bool) -> None:
 
 
 def run_again(
-    runs: "Runs",
+    ctx: AgentSteps,
     db: Session,
     run: Run,
     task: Task,
@@ -126,25 +124,25 @@ def run_again(
     request = records.read_json(directory, "request.json") or {}
     try:
         project = get_project(db, task.project_id)
-        worktree = str(session_directory(runs._git, project, task, None))
+        worktree = str(session_directory(ctx.git, project, task, None))
     except RuleViolation as error:
-        runs._fail_step(run, step, "worktree_failed", error.message)
+        ctx.fail(run, step, "worktree_failed", error.message)
         return
     began = verifying.began_at(attempt, task)
     try:
-        refs, configuration, rules = runs._snapshot(worktree)
+        refs, configuration, rules = ctx.snapshot(worktree)
         records.write_json(directory, "request.json", {**request, "directory": worktree})
     except (GitError, OSError) as error:
-        runs._fail_step(run, step, "checks_unavailable", str(error))
+        ctx.fail(run, step, "checks_unavailable", str(error))
         return
     attempt.refs_before, attempt.configuration_before = refs, configuration
     attempt.ignore_rules_before = rules
-    attempt.busy_tasks_before = runs._busy_tasks(db, task)
+    attempt.busy_tasks_before = ctx.busy_tasks(db, task)
     attempt.verification = {**verifying.lasting(attempt), "began": began}
     attempt.state, attempt.reason = "running", None
     attempt.limits = {**attempt.limits, **limits}
     db.add(attempt)
-    verifying.start(runs, run, step, attempt, definition)
+    verifying.start(ctx, run, step, attempt, definition)
 
 
 def record(before: Attempt, definition: dict[str, Any]) -> dict[str, Any]:
@@ -235,7 +233,7 @@ def _summary(step: Step, before: Attempt) -> str:
 
 
 def take(
-    runs: "Runs",
+    ctx: AgentSteps,
     db: Session,
     run: Run,
     step: Step,
@@ -255,7 +253,7 @@ def take(
     code = found.reason() if found is not None else None
     if code is not None and code != "refs_changed":
         attempt.state, attempt.reason = "failed", code
-        runs._fail_step(run, step, code, note or None)
+        ctx.fail(run, step, code, note or None)
         return
     questions = output["questions"].strip()
     if output["outcome"] != FIXED or questions:
@@ -268,12 +266,12 @@ def take(
             message += f"\n\nThe Agent asked, though it may not: {questions}"
         elif summary:
             message += f"\n\nThe Agent could not fix it: {summary}"
-        runs._fail_step(run, step, "verify_failed", " ".join(p for p in (message, note) if p))
+        ctx.fail(run, step, "verify_failed", " ".join(p for p in (message, note) if p))
         return
     if code is not None:
         # Failed only because other branches or tags changed: Accept takes the round's commit as
         # it is and verifies again (ADR-0048).
         attempt.state, attempt.reason = "failed", code
-        runs._fail_step(run, step, code, note or None)
+        ctx.fail(run, step, code, note or None)
         return
-    verifying.start(runs, run, step, attempt, definition)  # still Running
+    verifying.start(ctx, run, step, attempt, definition)  # still Running

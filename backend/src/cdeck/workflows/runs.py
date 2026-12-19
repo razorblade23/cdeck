@@ -9,9 +9,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
-from dataclasses import asdict, dataclass
-from dataclasses import field as dataclass_field
-from datetime import datetime
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
@@ -113,15 +111,24 @@ from cdeck.workflows.models import (
 )
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 from cdeck.workflows.read_paths import ReadPathPolicy
-from cdeck.workflows.step_facts import (
+from cdeck.workflows.run_context import _Due, _Look, _RunEnded, has_ended
+from cdeck.workflows.run_lookup import (
     TRACK_GATE_KEY,
+    TRACK_GO,
+    TRACK_NO,
     agent_of_step,
     attempt_definition,
+    changes_files_of,
     definition_of,
+    is_cdecks_gate,
     last_attempt,
-    merged_record,
-    resolves,
+    limit_of,
+    matching_field,
+    next_definition,
+    task_named,
+    values_of,
 )
+from cdeck.workflows.step_facts import merged_record, resolves
 from cdeck.workflows.validation_context import ValidationContext
 
 logger = logging.getLogger(__name__)
@@ -313,19 +320,6 @@ def schema_problem(schema: dict[str, Any] | None, output: Any) -> str | None:
     return f"{where}: {error.message}" if where else error.message
 
 
-def matching_field(named: dict[str, list[str]] | None, output: Any) -> str | None:
-    """The field of the output that has one of the values `named` gives for it, or None. It is how
-    a step's `fails_on` and its `ask.when` are matched: values as text, as a Condition matches its
-    cases.
-    """
-    if not named or not isinstance(output, dict):
-        return None
-    for field, values in named.items():
-        if field in output and rendering.as_text(output[field]) in values:
-            return field
-    return None
-
-
 def fails_on_problem(fails_on: dict[str, list[str]] | None, output: Any) -> str | None:
     """Which field of the output has a value the step's `fails_on` names, in words, or None."""
     if (field := matching_field(fails_on, output)) is None:
@@ -338,30 +332,6 @@ def questions_of(ask: dict[str, Any] | None, output: Any) -> str | None:
     if not ask or matching_field(ask["when"], output) is None:
         return None
     return rendering.as_text(output[ask["questions"]])
-
-
-# The Answers of the Track Gate: `go` changes the Track, `no` leaves it.
-TRACK_GO, TRACK_NO = "go", "no"
-
-
-def _is_cdecks_gate(key: str) -> bool:
-    """Whether cdeck wrote the Gate with this key itself."""
-    return key == TRACK_GATE_KEY or resolving.is_gate_key(key)
-
-
-def values_of(
-    run: Run, steps: list[Step], context: Callable[[str], str] | None = None
-) -> rendering.Values:
-    """What `{{ ... }}` may name: the Task's text (as `task` and `issue`), the Task's title,
-    what earlier Steps gave, which for a Gate is its `answer` and `note`, and, where there is a
-    `context`, the local context names it works out when a text first names one.
-    """
-    values: dict[str, Any] = {"task.title": run.task_title}
-    values["task"] = values["issue"] = task_text.held(run)
-    for step in steps:
-        for name, value in (step.output or {}).items():
-            values[f"{step.key}.{name}"] = value
-    return rendering.Values(values, context)
 
 
 def reached_file_changing_step(db: Session, run: Run, steps: list[Step]) -> bool:
@@ -471,7 +441,7 @@ def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | No
     if step is None:
         return None
     definition = step_definition(run, step)
-    if _is_cdecks_gate(step.key):  # cdeck wrote it, with an Agent's reason in it: no references
+    if is_cdecks_gate(step.key):  # cdeck wrote it, with an Agent's reason in it: no references
         return step, definition, definition["message"]
     try:
         message = gate_message(run, steps, definition)
@@ -592,6 +562,9 @@ class Runs:
             due = self._due.due = _Due()
         return due
 
+    def check_merges_after_commit(self, task_id: int) -> None:
+        self._what_is_due().git_checks.append(task_id)
+
     def _do_what_is_due(self) -> None:
         """After the commit: send the Notifications called for, then ask git about the blockers of
         the Tasks of Follow-on Runs begun in it, which may free them before the observer's look.
@@ -612,6 +585,168 @@ class Runs:
     def _forget_what_is_due(self) -> None:
         """Before a transaction: drop what an earlier one that never committed made due."""
         self._due.due = _Due()
+
+    # --- The RunContext (ADR-0054) -------------------------------------------------------
+
+    @property
+    def git(self) -> Git:
+        return self._git
+
+    @property
+    def github(self) -> GitHub | None:
+        return self._github
+
+    @property
+    def session_host(self) -> SessionHost | None:
+        return self._session_host
+
+    def has_adapter(self, agent: str) -> bool:
+        return agent in self._adapters
+
+    def session_holds(self, task: Task) -> bool:
+        return self._session_holds(task)
+
+    def make_worktree(self, db: Session, task: Task, run: Run) -> None:
+        self._make_worktree(db, task, run)
+
+    def attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
+        return self._attempts_of(db, step_id)
+
+    def running_attempt(self, db: Session, run_id: int) -> Attempt | None:
+        return self._running_attempt(db, run_id)
+
+    def wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
+        self._wait_while_asking(run, step, attempt, questions)
+
+    def fail(self, run: Run, step: Step, reason: str, message: str | None) -> None:
+        self._fail_step(run, step, reason, message)
+
+    def begin_next(self, db: Session, run: Run, task: Task) -> None:
+        self._begin_next(db, run, task)
+
+    def wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
+        self._wait_at_gate(db, run, step)
+
+    def notify(
+        self,
+        event: RunEvent,
+        run: Run,
+        text: str,
+        step_id: int | None = None,
+        answers: list[str] | None = None,
+    ) -> None:
+        self._notify(event, run, text, step_id, answers)
+
+    def succeed(
+        self, db: Session, run: Run, step: Step, output: dict[str, Any] | None = None
+    ) -> None:
+        """The Step succeeded: it waits for nothing, the Run is running, and goes on."""
+        if output is not None:
+            step.output = output
+        step.clear_waiting()
+        step.state, step.finished_at = "succeeded", utcnow()
+        run.state = "running"
+        self.begin_next(db, run, get_task(db, run.task_id))
+
+    def begin_look(self, step: Step) -> _Look:
+        """Begin a look at the Step, to be carried out with no write lock held."""
+        return _Look(step.id, step.started_at, step.run_id)
+
+    def lock(self, db: Session) -> None:
+        """Start a transaction with no outside part: the write lock, and what an earlier one that
+        never committed made due is forgotten.
+        """
+        lock_out_other_changes(db)
+        self._forget_what_is_due()
+
+    def relock(self, db: Session, run: Run, step: Step, look: _Look) -> bool:
+        """Take the write lock again after an outside part, and read the Run and Step afresh.
+        False, with the transaction rolled back, if the Run has ended, the Step is not running or
+        the look is stale (a Retry began the Step again): the look then settles nothing.
+        """
+        self.lock(db)
+        db.refresh(run)
+        db.refresh(step)
+        if has_ended(run, step, look):
+            db.rollback()
+            return False
+        return True
+
+    def still_unfinished(self, look: _Look) -> None:
+        """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel, or the
+        Step begun again by a Retry since the look began.
+        """
+        with Session(self._engine) as fresh:
+            state = fresh.exec(select(Run.state).where(Run.id == look.run_id)).first()
+            stale = look.is_stale(fresh.get(Step, look.step_id))
+        if state not in ("queued", "running") or stale:
+            raise _RunEnded
+
+    def commit(self, db: Session) -> None:
+        """Commit, then do what the transaction made due (Notifications)."""
+        db.commit()
+        self._do_what_is_due()
+
+    # --- What admission, triggered Runs, merge fixes and Blockers steps reach beyond the context.
+    # Named public over the private members, which stay for the step modules not yet moved.
+
+    @property
+    def engine(self) -> Engine:
+        return self._engine
+
+    @property
+    def agent_step_limit(self) -> int:
+        return self._agent_step_limit
+
+    @property
+    def read_only_step_limit(self) -> int:
+        return self._read_only_step_limit
+
+    @property
+    def agent_step_ceiling(self) -> int | None:
+        return self._agent_step_ceiling
+
+    @property
+    def plan_hold_percent(self) -> int | None:
+        return self._plan_hold_percent
+
+    def is_making_worktree(self, project_id: int) -> bool:
+        """Whether a Worktree is being made for a Task of the Project now."""
+        return project_id in self._making_worktrees
+
+    def changed(self) -> None:
+        self._changed()
+
+    def check_merges(self, db: Session, task_id: int) -> None:
+        self._check_merges(db, task_id)
+
+    def waiting_step(self, db: Session, run: Run) -> Step | None:
+        return self._waiting_step(db, run)
+
+    def carry_out_merge_step(self, db: Session, run: Run, step: Step) -> bool:
+        return self._carry_out_merge_step(db, run, step)
+
+    def start_attempt(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+        number: int,
+        limits: dict[str, Any],
+        *,
+        merging: CombineMerge | dict[str, Any] | None = None,
+        prompt: str | None = None,
+    ) -> None:
+        self._start_attempt(
+            db, run, task, step, definition, steps, number, limits, merging=merging, prompt=prompt
+        )
+
+    def adapter_module_path(self, agent: str) -> str:
+        """The module the supervisor of an Attempt of the Agent runs."""
+        return self._adapters[agent].module_path
 
     # --- Dispatch ------------------------------------------------------------------------
 
@@ -711,6 +846,8 @@ class Runs:
         """
         return validation_context(db, self._read_paths)
 
+    validation_context = _validation_context  # public, for step code (ADR-0054)
+
     def _read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile:
         project = get_project(db, task.project_id)
         workflow = files.read(workflow_id, self._validation_context(db))
@@ -720,6 +857,8 @@ class Runs:
         if reason is not None:
             raise RuleViolation("workflow_unusable", reason)
         return workflow
+
+    read_workflow = _read_workflow  # public, for step code (ADR-0054)
 
     def _check_task(self, db: Session, task: Task, *, may_be_done: bool = False) -> None:
         if task.column == "done" and not may_be_done:
@@ -1417,7 +1556,7 @@ class Runs:
                 stacking.BlockerTip(
                     task.worktree_branch if task else None,
                     blocker.end_commit if blocker else None,
-                    _named(blocker) if blocker else f"Run {blocker_id}",
+                    task_named(blocker) if blocker else f"Run {blocker_id}",
                 )
             )
         return tips
@@ -1497,7 +1636,7 @@ class Runs:
             # Queued with no Step, until its Task's blockers are all in Done and merged (ADR-0039)
             return
         while True:
-            definition = _next_definition(run.workflow["steps"], steps)
+            definition = next_definition(run.workflow["steps"], steps)
             if definition is None:
                 if run.parent_run_id is None or self._committed_something(db, run, task, steps):
                     run.state = "completed"
@@ -1585,7 +1724,7 @@ class Runs:
         assert run.id is not None and step.id is not None
         definition = local_steps.carried_out_by(definition, step)
         project = get_project(db, task.project_id)
-        changes_files = _changes_files(definition)
+        changes_files = changes_files_of(definition)
         if changes_files and not project.parallel_sessions:
             # It was refused at Dispatch where they were off; the switch went off since.
             self._fail_step(run, step, "parallel_sessions_off", None)
@@ -1613,6 +1752,8 @@ class Runs:
             return
         self._start_attempt(db, run, task, step, definition, steps, number, limits)
 
+    launch = _launch  # public, for step code (ADR-0054)
+
     def _start_attempt(
         self,
         db: Session,
@@ -1632,7 +1773,7 @@ class Runs:
         """
         assert run.id is not None and step.id is not None
         agent = agent_of_step(run, definition)
-        changes_files = _changes_files(definition)
+        changes_files = changes_files_of(definition)
         again = verify_rounds.again_due(db, step) if _verifies(definition) else None
         before_round = verify_rounds.due(db, step) if _verifies(definition) else None
         verify_round = None
@@ -1740,7 +1881,7 @@ class Runs:
                     done = {**done, "backend": True}  # it ran on a local Backend
                 else:
                     done = {k: v for k, v in done.items() if k != "backend"}  # or fell back
-                return _limit_of(done) == _limit_of(definition)
+                return limit_of(done) == limit_of(definition)
         return False
 
     def _after_output(self, db: Session, run: Run, step: Step, *, continuing: bool = False) -> None:
@@ -1758,13 +1899,17 @@ class Runs:
         else:
             self._begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
+    after_output = _after_output  # public, for step code (ADR-0054)
+
     def _note_head(self, db: Session, run: Run, step: Step) -> None:
         """A Step that changes files notes where the Task's branch stands as its work is applied
         (and, if it asks, before the user answers), which a later Merge step compares the branch
         with: commits made since, in a Session, count as the branch having moved.
         """
-        if _changes_files(definition_of(run, step.key)):
+        if changes_files_of(definition_of(run, step.key)):
             step.end_commit = self._branch_head(db, run)
+
+    note_head = _note_head  # public, for step code (ADR-0054)
 
     def _branch_head(self, db: Session, run: Run) -> str | None:
         """Where the Run's Task's branch is now, or None if it has none or git can't say."""
@@ -1776,6 +1921,8 @@ class Runs:
             return self._git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
         except GitError:
             return None
+
+    branch_head = _branch_head  # public, for step code (ADR-0054)
 
     def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
         """Put the Run At a Gate, where it waits for the user's Answer however long it takes. For
@@ -1934,7 +2081,7 @@ class Runs:
             # Where a Session of the Task would run: its Worktree, which a step that changes
             # files always has (see `_launch`).
             "directory": session_directory(self._git, project, task, None),
-            "changes_files": _changes_files(step),
+            "changes_files": changes_files_of(step),
             "grants": merged_grants(
                 step.get("grants_document") or run.workflow, step.get("grants", [])
             ),
@@ -2165,6 +2312,8 @@ class Runs:
             rules,
         )
 
+    snapshot = _snapshot  # public, for step code (ADR-0054)
+
     def _busy_tasks(self, db: Session, task: Task) -> list[int]:
         """The ids of the other Tasks of the Task's Project with a live Session or a cancelled
         step still stopping now. A Session host that can't be read tells of none, which never
@@ -2181,6 +2330,8 @@ class Runs:
             Task.project_id == task.project_id, Task.id != task.id, col(Task.id).in_(busy)
         )
         return sorted(id_ for id_ in db.exec(query) if id_ is not None)
+
+    busy_tasks = _busy_tasks  # public, for step code (ADR-0054)
 
     def _busy_during(self, db: Session, task: Task, attempt: Attempt) -> set[int]:
         """The ids of the other Tasks of the Project that were busy while the Attempt ran
@@ -2233,7 +2384,7 @@ class Runs:
         """What changed since the Attempt began, or None if it was not one that is checked: a step
         that may not change files, or an Attempt made before the checks were.
         """
-        if not _changes_files(attempt_definition(run, step)):
+        if not changes_files_of(attempt_definition(run, step)):
             return None
         if attempt.refs_before is None or attempt.configuration_before is None:
             return None
@@ -2293,6 +2444,8 @@ class Runs:
             checks.ref_changes(attempt.refs_before, refs, task.worktree_branch, tolerates),
             checks.configuration_changes(configuration_before, configuration),
         )
+
+    findings = _findings  # public, for step code (ADR-0054)
 
     # --- Accept ---------------------------------------------------------------------------
 
@@ -2412,7 +2565,7 @@ class Runs:
         commented fails, writing nothing, with what a Task step is to say in its place.
         """
         definition = definition_of(run, step.key)
-        look = _Look(step.id, step.started_at)
+        look = self.begin_look(step)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         task = db.get(Task, run.task_id)
         project = db.get(Project, task.project_id) if task else None
@@ -2450,19 +2603,13 @@ class Runs:
                 return False
             except GitHubError as error:
                 failure = ("github_failed", str(error))
-        lock_out_other_changes(db)
-        self._forget_what_is_due()
-        db.refresh(run)
-        db.refresh(step)
-        if run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step):
+        if not self.relock(db, run, step, look):
             return False
         if failure is not None:
-            self._fail_step(run, step, *failure)
+            self.fail(run, step, *failure)
         else:
-            step.state, step.finished_at = "succeeded", utcnow()
-            self._begin_next(db, run, get_task(db, run.task_id))
-        db.commit()
-        self._do_what_is_due()
+            self.succeed(db, run, step)
+        self.commit(db)
         if wrote and self._sync is not None and project is not None:
             self._sync(project.id)
         return True
@@ -2475,7 +2622,7 @@ class Runs:
         out again whole, and its Note is not added twice.
         """
         definition = definition_of(run, step.key)
-        look = _Look(step.id, step.started_at)
+        look = self.begin_look(step)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         failure: tuple[str, str | None] | None = None
         note = None
@@ -2489,11 +2636,7 @@ class Runs:
             failure = ("prompt_not_rendered", str(error))
         except task_creating.BadItems as error:
             failure = (error.reason, str(error))
-        lock_out_other_changes(db)
-        self._forget_what_is_due()
-        db.refresh(run)
-        db.refresh(step)
-        if run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step):
+        if not self.relock(db, run, step, look):
             return False
         assert run.id is not None
         if failure is None and db.get(Task, run.task_id) is None:
@@ -2518,12 +2661,10 @@ class Runs:
             except InvalidInput as error:
                 failure = (error.reason, error.message)
         if failure is not None:
-            self._fail_step(run, step, *failure)
+            self.fail(run, step, *failure)
         else:
-            step.state, step.finished_at = "succeeded", utcnow()
-            self._begin_next(db, run, get_task(db, run.task_id))
-        db.commit()
-        self._do_what_is_due()
+            self.succeed(db, run, step)
+        self.commit(db)
         return True
 
     # --- Merge steps (ADR-0042) --------------------------------------------------------------
@@ -2543,7 +2684,7 @@ class Runs:
         """
         assert run.id is not None
         run_id = run.id
-        look = _Look(step.id, step.started_at)
+        look = self.begin_look(step)
         if merge_fixes.awaits_attempt(step):  # a round of fixing failed checks is under way
             return merge_fixes.carry_on(self, db, run, step)
         waiting = step.checks_wait_started_at is not None
@@ -2570,46 +2711,44 @@ class Runs:
                 lambda: utcnow(),
                 kept,
             )
-        lock_out_other_changes(db)
-        self._forget_what_is_due()
-        db.refresh(run)
-        db.refresh(step)
-        # A Retry since the look began makes it stale, as a Cancel ends it: it settles nothing.
-        ended = (
-            run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step)
-        )
         if isinstance(outcome, merge_steps.Merged):
+            # The merge is recorded on the Step even if the Run has ended since: the code is on the
+            # default branch all the same, so this is the one outcome `relock` must not roll back.
+            self.lock(db)
+            db.refresh(run)
+            db.refresh(step)
             step.output = outcome.output
             step.finish_owed = True  # in the commit that records the merge
-            if not ended:
-                step.state, step.finished_at = "succeeded", utcnow()
-                self._begin_next(db, run, get_task(db, run.task_id))
-        elif ended or isinstance(outcome, merge_steps.Stopped):
-            db.rollback()
-            return False
-        elif isinstance(outcome, merge_steps.Waiting):
-            changed = step.checks_wait_started_at is None or step.checks_seen != outcome.wait.seen
-            step.output = outcome.output
-            step.checks_wait_started_at = outcome.wait.started_at
-            step.checks_seen = outcome.wait.seen
-            step.checks_looked_at = utcnow()
-            db.commit()
-            return changed
-        elif isinstance(outcome, merge_steps.Fix):
-            # No longer waiting for checks: the round's Attempt follows, at the next look.
-            step.output = outcome.output
-            step.checks_wait_started_at = step.checks_looked_at = None
-            step.checks_seen = False
-            db.commit()
-            return True
-        elif isinstance(outcome, merge_steps.Skipped):
-            step.state, step.finished_at = "skipped", utcnow()
-            step.skip_reason = merge_steps.SKIP_TEXT[outcome.reason]
-            self._begin_next(db, run, get_task(db, run.task_id))
+            if not has_ended(run, step, look):
+                self.succeed(db, run, step)
         else:
-            self._fail_step(run, step, outcome.code, outcome.message)
-        db.commit()
-        self._do_what_is_due()
+            if not self.relock(db, run, step, look) or isinstance(outcome, merge_steps.Stopped):
+                db.rollback()
+                return False
+            if isinstance(outcome, merge_steps.Waiting):
+                changed = (
+                    step.checks_wait_started_at is None or step.checks_seen != outcome.wait.seen
+                )
+                step.output = outcome.output
+                step.checks_wait_started_at = outcome.wait.started_at
+                step.checks_seen = outcome.wait.seen
+                step.checks_looked_at = utcnow()
+                self.commit(db)
+                return changed
+            if isinstance(outcome, merge_steps.Fix):
+                # No longer waiting for checks: the round's Attempt follows, at the next look.
+                step.output = outcome.output
+                step.checks_wait_started_at = step.checks_looked_at = None
+                step.checks_seen = False
+                self.commit(db)
+                return True
+            if isinstance(outcome, merge_steps.Skipped):
+                step.state, step.finished_at = "skipped", utcnow()
+                step.skip_reason = merge_steps.SKIP_TEXT[outcome.reason]
+                self.begin_next(db, run, get_task(db, run.task_id))
+            else:
+                self.fail(run, step, outcome.code, outcome.message)
+        self.commit(db)
         self._finish_merged_tasks()
         return True
 
@@ -2718,16 +2857,6 @@ class Runs:
         db.commit()
         return finished
 
-    def _still_unfinished(self, run_id: int | None, look: "_Look | None" = None) -> None:
-        """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel, or the
-        Step begun again by a Retry since the look began.
-        """
-        with Session(self._engine) as fresh:
-            state = fresh.exec(select(Run.state).where(Run.id == run_id)).first()
-            stale = look is not None and look.is_stale(fresh.get(Step, look.step_id))
-        if state not in ("queued", "running") or stale:
-            raise _RunEnded
-
     def _comment_on_issue(
         self,
         repo: str,
@@ -2736,7 +2865,7 @@ class Runs:
         key: str,
         comment: str,
         marker: str,
-        look: "_Look | None" = None,
+        look: _Look,
     ) -> None:
         """Post the Comment, unless the Issue has one with this marker already. Nothing else is
         ever written to GitHub by an Issue step.
@@ -2747,7 +2876,7 @@ class Runs:
         github = self._github
         assert github is not None
         posted = any(marker in c.body for c in github.comments(repo, number).visible)
-        self._still_unfinished(run_id, look)
+        self.still_unfinished(look)
         if not posted:
             github.post_comment(repo, number, _comment_body(comment, run_id, key, marker))
 
@@ -2767,36 +2896,6 @@ class Runs:
 
 class _BackendNotSet(Exception):
     pass
-
-
-@dataclass(frozen=True)
-class _Look:
-    """The token of a look at a Step carried out outside the write lock (an Issue or Merge step):
-    the Step's `started_at` when the look began, which a Retry sets anew. A look whose Step has
-    since been begun again is stale, and is dropped like one whose Run was Cancelled, so that it
-    never carries on beside the look the Retry makes.
-    """
-
-    step_id: int | None
-    token: datetime | None
-
-    def is_stale(self, step: Step | None) -> bool:
-        return step is None or step.started_at != self.token
-
-
-class _RunEnded(Exception):
-    """The Run was ended (by a Cancel) while its Issue step was about to write."""
-
-
-@dataclass
-class _Due:
-    """What a transaction has made due once it has committed, kept per thread: the Notifications
-    to send, and the Tasks whose blockers in Done git is asked about, as that is slow and is never
-    done under the write lock.
-    """
-
-    notifications: list[RunNotification] = dataclass_field(default_factory=list)
-    git_checks: list[int] = dataclass_field(default_factory=list)
 
 
 def answer_effects(
@@ -2886,56 +2985,11 @@ def _verifies(definition: dict[str, Any]) -> bool:
     return definition["type"] == "agent" and "verify" in definition
 
 
-def _changes_files(definition: dict[str, Any]) -> bool:
-    """Whether the Step may change files: an Agent step does unless it says not, and a Model step,
-    which has no tools, never does.
-    """
-    return occupancy.changes_files(definition)
-
-
-def _limit_of(definition: dict[str, Any]) -> str:
-    """The limit a step counts under, `local` (the cap on local Attempts), `changing` (the Agent
-    step limit) or `read_only` (the Read-only step limit). `definition` is as the step is carried
-    out, so that a Model step falling back to Claude counts there.
-    """
-    if local_steps.names_backend(definition):
-        return "local"
-    return "changing" if _changes_files(definition) else "read_only"
-
-
-def _named(run: Run) -> str:
-    """How a message names the Task of a Child Run: `T-<id>`, or `Issue #<number>`."""
-    return f"T-{run.task_id}" if run.issue_number is None else f"Issue #{run.issue_number}"
-
-
 def step_definition(run: Run, step: Step) -> dict[str, Any]:
     """The Step's definition as recorded on its row, or, for a Step with none recorded, the one in
     the Run's copy of the Workflow.
     """
     return step.definition if step.definition is not None else definition_of(run, step.key)
-
-
-def _next_definition(
-    definitions: list[dict[str, Any]], recorded: list[Step]
-) -> dict[str, Any] | None:
-    """The first Step not yet recorded, going into the branch each Condition took, so that a Run
-    carries on with what follows the Condition once the branch is done.
-    """
-    by_key = {step.key: step for step in recorded}
-    for definition in definitions:
-        step = by_key.get(definition["id"])
-        if step is None:
-            return definition
-        if definition["type"] == "condition" and step.state == "succeeded":
-            if step.took_otherwise:
-                branch = definition["otherwise"]
-            else:
-                branch = next(
-                    b for c, b in definition["cases"].items() if rendering.as_text(c) == step.branch
-                )
-            if (found := _next_definition(branch, recorded)) is not None:
-                return found
-    return None
 
 
 _INTERRUPTED = {
