@@ -24,7 +24,13 @@ from cdeck.git import GitError
 from cdeck.github import FailedCheck, GitHub, GitHubError
 from cdeck.workflows import admission
 from cdeck.workflows.branch_merging import fix_merging
-from cdeck.workflows.merge_steps import failed_checks_message
+from cdeck.workflows.merge_steps import (
+    ASKING,
+    CANNOT_FIX,
+    FIXED,
+    agent_definition,
+    failed_checks_message,
+)
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
 from cdeck.workflows.run_lookup import agent_of_step, definition_of, last_attempt
@@ -34,34 +40,10 @@ logger = logging.getLogger(__name__)
 # How many times at most an Agent is asked, where `fix_checks` says no `rounds`.
 DEFAULT_ROUNDS = 2
 
-FIXED, CANNOT_FIX, ASKING = "fixed", "cannot_fix", "asking"
-
 # What of a failing job's log the Agent is given: the last lines of its failing step, and at most
 # about this many bytes of all the logs of a round, filled in the order the checks are reported.
 EXCERPT_LINES = 200
 EXCERPT_BYTES = 20_000
-
-# What the Agent gives back. Every field is required and no other allowed, which Codex insists on.
-OUTPUT = {
-    "type": "object",
-    "additionalProperties": False,
-    "required": ["outcome", "summary", "reason", "questions"],
-    "properties": {
-        "outcome": {"type": "string", "enum": [FIXED, CANNOT_FIX, ASKING]},
-        "summary": {
-            "type": "string",
-            "description": "What was wrong and what you changed to fix it. Empty if you could not.",
-        },
-        "reason": {
-            "type": "string",
-            "description": "Why the failed checks can't be fixed. Empty otherwise.",
-        },
-        "questions": {
-            "type": "string",
-            "description": "Leave empty: nobody can answer questions here.",
-        },
-    },
-}
 
 
 def rounds_of(definition: dict[str, Any]) -> int | None:
@@ -70,21 +52,6 @@ def rounds_of(definition: dict[str, Any]) -> int | None:
     if settings is None:
         return None
     return settings.get("rounds", DEFAULT_ROUNDS)
-
-
-def agent_definition(definition: dict[str, Any]) -> dict[str, Any]:
-    """The Merge step as its Attempts are carried out: an Agent step that changes files, with the
-    settings of its `fix_checks` (but for `rounds`) and cdeck's own output schema. cdeck writes
-    the prompt of each.
-    """
-    settings = {k: v for k, v in definition["fix_checks"].items() if k != "rounds"}
-    return {
-        **settings,
-        "id": definition["id"],
-        "type": "agent",
-        "changes_files": True,
-        "output": OUTPUT,
-    }
 
 
 def fixing_of(step: Step) -> dict[str, Any] | None:

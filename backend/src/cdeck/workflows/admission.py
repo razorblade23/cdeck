@@ -215,8 +215,6 @@ def _coming_definition(ctx: AgentSteps, db: Session, run: Run) -> dict[str, Any]
     it is one, so that a younger Run begun before the observer's next look does not take the
     place it could use.
     """
-    # here, and not at the top: `runs` imports this module
-
     step = ctx.waiting_step(db, run)
     if step is not None:
         return local_steps.carried_out_by(attempt_definition(run, step), step)

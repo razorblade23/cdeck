@@ -103,7 +103,7 @@ from cdeck.workflows.models import (
 )
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 from cdeck.workflows.read_paths import ReadPathPolicy
-from cdeck.workflows.run_context import _Due, _Look, _RunEnded, has_ended
+from cdeck.workflows.run_context import Look, RunEnded, _Due
 from cdeck.workflows.run_lookup import (
     TRACK_GATE_KEY,
     TRACK_GO,
@@ -638,9 +638,9 @@ class Runs:
         run.state = "running"
         self.begin_next(db, run, get_task(db, run.task_id))
 
-    def begin_look(self, step: Step) -> _Look:
+    def begin_look(self, step: Step) -> Look:
         """Begin a look at the Step, to be carried out with no write lock held."""
-        return _Look(step.id, step.started_at, step.run_id)
+        return Look(step.id, step.started_at, step.run_id)
 
     def lock(self, db: Session) -> None:
         """Start a transaction with no outside part: the write lock, and what an earlier one that
@@ -649,7 +649,7 @@ class Runs:
         lock_out_other_changes(db)
         self._forget_what_is_due()
 
-    def relock(self, db: Session, run: Run, step: Step, look: _Look) -> bool:
+    def relock(self, db: Session, run: Run, step: Step, look: Look) -> bool:
         """Take the write lock again after an outside part, and read the Run and Step afresh.
         False, with the transaction rolled back, if the Run has ended, the Step is not running or
         the look is stale (a Retry began the Step again): the look then settles nothing.
@@ -657,20 +657,20 @@ class Runs:
         self.lock(db)
         db.refresh(run)
         db.refresh(step)
-        if has_ended(run, step, look):
+        if look.has_ended(run, step):
             db.rollback()
             return False
         return True
 
-    def still_unfinished(self, look: _Look) -> None:
-        """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel, or the
+    def still_unfinished(self, look: Look) -> None:
+        """Raise `RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel, or the
         Step begun again by a Retry since the look began.
         """
         with Session(self._engine) as fresh:
             state = fresh.exec(select(Run.state).where(Run.id == look.run_id)).first()
             stale = look.is_stale(fresh.get(Step, look.step_id))
         if state not in ("queued", "running") or stale:
-            raise _RunEnded
+            raise RunEnded
 
     def commit(self, db: Session) -> None:
         """Commit, then do what the transaction made due (Notifications)."""
@@ -1054,7 +1054,7 @@ class Runs:
         step.checks_wait_started_at = step.checks_looked_at = None  # a fresh look at the checks
         step.checks_seen = False
         step.accepted = False
-        # The Step begins again: a look begun before (see `_Look`) is told by this that it is stale.
+        # The Step begins again: a look begun before (see `Look`) is told by this that it is stale.
         step.started_at = utcnow()
         if recorded:
             step.state, step.finished_at = "succeeded", utcnow()
@@ -2568,7 +2568,7 @@ class Runs:
             try:
                 wrote = True
                 self._comment_on_issue(repo, number, run_id, step.key, comment, marker, look)
-            except _RunEnded:  # cancelled meanwhile: nothing further is written
+            except RunEnded:  # cancelled meanwhile: nothing further is written
                 # Nor is the Step settled, even if the Run has been Retried since: it was not
                 # written whole, so a later look carries it out.
                 return False
@@ -2690,7 +2690,7 @@ class Runs:
             db.refresh(step)
             step.output = outcome.output
             step.finish_owed = True  # in the commit that records the merge
-            if not has_ended(run, step, look):
+            if not look.has_ended(run, step):
                 self.succeed(db, run, step)
         else:
             if not self.relock(db, run, step, look) or isinstance(outcome, merge_steps.Stopped):
@@ -2744,7 +2744,7 @@ class Runs:
         )
 
     def _merge_stands(
-        self, run_id: int, look: "_Look | None" = None
+        self, run_id: int, look: "Look | None" = None
     ) -> merge_steps.Skipped | merge_steps.Stopped | None:
         """Read afresh, just before a Merge step writes to GitHub: whether it may still go on, or
         what it comes to now. The Project is read in a session of its own, with no lock held.
@@ -2836,12 +2836,12 @@ class Runs:
         key: str,
         comment: str,
         marker: str,
-        look: _Look,
+        look: Look,
     ) -> None:
         """Post the Comment, unless the Issue has one with this marker already. Nothing else is
         ever written to GitHub by an Issue step.
 
-        Just before the write the Run is read afresh, and the writing stops, raising `_RunEnded`,
+        Just before the write the Run is read afresh, and the writing stops, raising `RunEnded`,
         if a Cancel has ended it meanwhile.
         """
         github = self._github

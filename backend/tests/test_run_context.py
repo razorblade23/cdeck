@@ -20,7 +20,7 @@ from cdeck.workflows import delegating as delegating_module
 from cdeck.workflows import files
 from cdeck.workflows.branch_merging import branch
 from cdeck.workflows.models import Run, Step
-from cdeck.workflows.run_context import RunContext, _RunEnded
+from cdeck.workflows.run_context import RunContext, RunEnded
 
 
 @pytest.fixture
@@ -161,7 +161,7 @@ def test_still_unfinished_raises_once_the_run_has_ended(
         look = ctx.begin_look(step)
     cancelled(client, run)
 
-    with pytest.raises(_RunEnded):
+    with pytest.raises(RunEnded):
         ctx.still_unfinished(look)
 
 
@@ -175,7 +175,7 @@ def test_still_unfinished_raises_once_the_step_is_begun_again(
     cancelled(client, run)
     retried(client, run, approved=_approval())
 
-    with pytest.raises(_RunEnded):
+    with pytest.raises(RunEnded):
         ctx.still_unfinished(look)
 
 

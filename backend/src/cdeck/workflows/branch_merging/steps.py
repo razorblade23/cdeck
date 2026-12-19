@@ -25,7 +25,7 @@ from cdeck.workflows import admission, checks, delegating, occupancy, task_text
 from cdeck.workflows.branch_merging import branch, conflicts, resolutions, resolving
 from cdeck.workflows.branch_merging.record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step, WaitingFor
-from cdeck.workflows.run_context import AgentSteps, _Look
+from cdeck.workflows.run_context import AgentSteps, Look
 from cdeck.workflows.run_lookup import definition_of, task_named
 
 if TYPE_CHECKING:
@@ -306,7 +306,7 @@ def _begin(
     db: Session,
     run: Run,
     step: Step,
-    look: _Look,
+    look: Look,
     task: Task,
     project: Project,
     policy: "Policy",
@@ -384,7 +384,7 @@ def _merge_children(
     db: Session,
     run: Run,
     step: Step,
-    look: _Look,
+    look: Look,
     task: Task,
     agent: dict[str, Any],
     project: Project,

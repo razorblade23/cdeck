@@ -38,7 +38,7 @@ from workflow_helpers import write_workflow
 
 from cdeck.workflows.merge_steps import Stopped
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.runs import _comment_marker, _Look, _RunEnded
+from cdeck.workflows.runs import Look, RunEnded, _comment_marker
 
 
 def cancelled(client: TestClient, run: dict) -> dict:
@@ -409,11 +409,11 @@ def test_an_older_failed_run_is_not_retried_but_the_latest_one_is(
     assert get_run(client, newer["id"])["superseded"] is False
 
 
-def _look_of(client: TestClient, run_id: int, key: str) -> _Look:
+def _look_of(client: TestClient, run_id: int, key: str) -> Look:
     """The token a look at the Step takes when it begins."""
     with Session(client.app.state.engine) as db:
         [step] = db.exec(select(Step).where(Step.run_id == run_id, Step.key == key))
-    return _Look(step.id, step.started_at)
+    return Look(step.id, step.started_at)
 
 
 def test_an_issue_look_begun_before_the_cancel_posts_nothing_once_the_run_is_retried(
@@ -430,7 +430,7 @@ def test_an_issue_look_begun_before_the_cancel_posts_nothing_once_the_run_is_ret
     with Session(client.app.state.engine) as db:
         marker = _comment_marker(db.get(Run, run["id"]), key)
 
-    with pytest.raises(_RunEnded):
+    with pytest.raises(RunEnded):
         runs._comment_on_issue(REPO, 1, run["id"], key, "late", marker, stale)
 
     assert github.writes == []

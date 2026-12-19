@@ -80,11 +80,11 @@ class RunContext(Protocol):
         """
         ...
 
-    def begin_look(self, step: Step) -> "_Look":
+    def begin_look(self, step: Step) -> "Look":
         """Begin a look at the Step, to be carried out with no write lock held."""
         ...
 
-    def relock(self, db: Session, run: Run, step: Step, look: "_Look") -> bool:
+    def relock(self, db: Session, run: Run, step: Step, look: "Look") -> bool:
         """Take the write lock after an outside part, forget what is due, and refresh the Run and
         Step. If the Run has ended, the Step isn't running or the look is stale, roll back and
         return False.
@@ -95,8 +95,8 @@ class RunContext(Protocol):
         """Take the write lock and forget what is due, for a transaction with no outside part."""
         ...
 
-    def still_unfinished(self, look: "_Look") -> None:
-        """Mid-flight check: raise `_RunEnded` if the Run has ended or the look is stale."""
+    def still_unfinished(self, look: "Look") -> None:
+        """Mid-flight check: raise `RunEnded` if the Run has ended or the look is stale."""
         ...
 
     def commit(self, db: Session) -> None:
@@ -224,7 +224,7 @@ class AgentSteps(RunContext, Protocol):
 
 
 @dataclass(frozen=True)
-class _Look:
+class Look:
     """The token of a look at a Step carried out outside the write lock (an Issue or Merge step):
     the Step's `started_at` when the look began, which a Retry sets anew. A look whose Step has
     since been begun again is stale, and is dropped like one whose Run was Cancelled, so that it
@@ -238,8 +238,16 @@ class _Look:
     def is_stale(self, step: Step | None) -> bool:
         return step is None or step.started_at != self.token
 
+    def has_ended(self, run: Run, step: Step) -> bool:
+        """Whether a look at the Step settles nothing now: the Run has ended, the Step isn't
+        running or the Step has been begun again since the look began. Both are read as they stand.
+        """
+        return (
+            run.state not in ("queued", "running") or step.state != "running" or self.is_stale(step)
+        )
 
-class _RunEnded(Exception):
+
+class RunEnded(Exception):
     """The Run was ended (by a Cancel) while its step was about to write."""
 
 
@@ -252,10 +260,3 @@ class _Due:
 
     notifications: list[RunNotification] = dataclass_field(default_factory=list)
     git_checks: list[int] = dataclass_field(default_factory=list)
-
-
-def has_ended(run: Run, step: Step, look: _Look) -> bool:
-    """Whether a look at the Step settles nothing now: the Run has ended, the Step isn't running
-    or the Step has been begun again since the look began. Both are read as they stand.
-    """
-    return run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step)

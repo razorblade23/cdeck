@@ -39,7 +39,7 @@ from cdeck.workflows.branch_merging.record import (
     set_merge,
 )
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.run_context import AgentSteps, RunContext, _Look
+from cdeck.workflows.run_context import AgentSteps, Look, RunContext
 from cdeck.workflows.run_lookup import last_attempt
 
 logger = logging.getLogger(__name__)
@@ -270,7 +270,7 @@ def last_attempt_of(db: Session, step: Step) -> Attempt | None:
     return last_attempt(db, step.id)
 
 
-def rebuild(ctx: AgentSteps, db: Session, run: Run, step: Step, look: _Look) -> bool:
+def rebuild(ctx: AgentSteps, db: Session, run: Run, step: Step, look: Look) -> bool:
     """Put what the Agent resolved, which the user Accepted, back onto the branch, and have the
     step be where it would have been had the check passed. Whether the step still runs. Raises
     `BadCombine`, for the reason the step had failed for, so that Accept is still offered.

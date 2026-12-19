@@ -16,7 +16,7 @@ So step code is typed against two Protocols in `workflows/run_context.py`, which
 One race rule: `relock` always checks the stale look and always rolls back when the Run has ended, the Step is not running or the look is stale.
 `succeed` always clears waiting, stamps `finished_at`, sets the Run running and calls `begin_next`.
 `commit` is the only way a transaction that called for Notifications commits.
-The context module also owns `_Look`, `_RunEnded`, `_Due` and `has_ended`.
+The context module also owns `Look`, `RunEnded`, `_Due` and `has_ended`.
 
 Two exceptions are accepted. A Merge step's Merged outcome is the one write that survives a Cancel: GitHub has merged the code, so the Step records it even if the Run has ended meanwhile, and it takes `lock` and checks `has_ended` itself, not `relock`. `admission.start_waiting` has no Step look, as it starts from the Run's waiting Step, so it takes `lock`.
 
