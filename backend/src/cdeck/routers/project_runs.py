@@ -11,7 +11,14 @@ from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.routers.deps import SessionDep
 from cdeck.workflows import queue_wait
-from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run, Step, WaitingFor, in_start_order
+from cdeck.workflows.models import (
+    UNFINISHED_RUN_STATES,
+    Run,
+    RunState,
+    Step,
+    WaitingFor,
+    in_start_order,
+)
 from cdeck.workflows.queue_wait import HeldBy
 
 router = APIRouter(tags=["runs"])
@@ -30,7 +37,7 @@ class ProjectRun(BaseModel):
     task_title: str
     workflow_id: str
     workflow_name: str
-    state: str
+    state: RunState
     step_key: str | None  # the Step it has reached last
     created_at: datetime
     finished_at: datetime | None

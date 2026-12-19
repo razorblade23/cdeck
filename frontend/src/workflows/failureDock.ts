@@ -2,6 +2,7 @@
 import type { components } from '../api/schema'
 import { reasonWords } from './attemptLines.ts'
 import { cancelledNote } from './runSummary.ts'
+import type { RunState } from './runStates.ts'
 
 type DockStep = {
   key: string
@@ -68,11 +69,11 @@ export function stepFailure(step: DockStep): { reason: string; planLimitReset: s
  * empty for it. One whose Answer began none has no limits to start from: its `base_limits` is.
  */
 export function failureDock(run: {
-  state: string
+  state: RunState
   cancelled_by: string | null
   dropped_blocker_id?: number | null
   dropped_blocker_title?: string | null
-  parent?: { run_id: number; state: string } | null
+  parent?: { run_id: number; state: RunState } | null
   steps: DockStep[]
   retry: components['schemas']['RunRead']['retry']
 }): FailureDock | null {

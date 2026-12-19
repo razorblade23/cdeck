@@ -17,8 +17,9 @@ import {
   oldBranchWarning,
   queuedShort,
 } from './runSummary.ts'
+import type { RunState } from './runStates.ts'
 
-const summary = (state: string, step_key: string | null = 'triage') => ({
+const summary = (state: RunState, step_key: string | null = 'triage') => ({
   task_id: 1,
   run_id: 7,
   workflow_name: 'Triage',
@@ -161,7 +162,7 @@ test('there is no reason for a Run that is not Queued or has none recorded', () 
   assert.equal(queuedReason({ state: 'queued', queued_for: null }), null)
 })
 
-const link = (run_id: number, state = 'queued') => ({
+const link = (run_id: number, state: RunState = 'queued') => ({
   run_id,
   task_title: `Task ${run_id}`,
   workflow_name: 'Implement',
@@ -237,7 +238,7 @@ test('a Child Run cancelled for its blocker says so, and a waiting one says what
 })
 
 test('a Child Run cancelled with its Parent says so and points to the Parent', () => {
-  const child = { state: 'cancelled', cancelled_by: 'parent_cancelled', parent: { run_id: 7, state: 'cancelled' } }
+  const child = { state: 'cancelled' as const, cancelled_by: 'parent_cancelled', parent: { run_id: 7, state: 'cancelled' as const } }
   assert.equal(
     cancelledNote(child),
     'Cancelled because its Parent Run was Cancelled. Retry the Parent Run to carry it on.',
@@ -245,15 +246,15 @@ test('a Child Run cancelled with its Parent says so and points to the Parent', (
 })
 
 test('a Failed Child Run whose Parent was Cancelled points to the Parent', () => {
-  const child = { state: 'failed', cancelled_by: null, parent: { run_id: 7, state: 'cancelled' } }
+  const child = { state: 'failed' as const, cancelled_by: null, parent: { run_id: 7, state: 'cancelled' as const } }
   assert.match(cancelledNote(child) ?? '', /Parent Run was Cancelled\. Retry the Parent Run/)
-  const waiting = { ...child, parent: { run_id: 7, state: 'running' } }
+  const waiting = { ...child, parent: { run_id: 7, state: 'running' as const } }
   assert.equal(cancelledNote(waiting), null)
 })
 
 test('a Failed Child Run whose Parent Failed or Completed points to the Parent', () => {
-  for (const parentState of ['failed', 'completed']) {
-    const child = { state: 'failed', cancelled_by: null, parent: { run_id: 7, state: parentState } }
+  for (const parentState of ['failed', 'completed'] as const) {
+    const child = { state: 'failed' as const, cancelled_by: null, parent: { run_id: 7, state: parentState } }
       assert.equal(
       cancelledNote(child),
       "Failed, and its Parent Run has ended, so it can't be retried on its own.",
@@ -362,7 +363,7 @@ test('the old-branch warning is for any unfinished Run that is no Child Run', ()
 })
 
 test('a waiting Run is read again when what it waits for, its state or its Steps change', () => {
-  const run = { state: 'queued', steps: [], held_by: [{ id: 4, title: 'a', state: 'open' as const }] }
+  const run = { state: 'queued' as const, steps: [], held_by: [{ id: 4, title: 'a', state: 'open' as const }] }
   const key = waitingKey(run)
   assert.equal(waitingKey({ ...run }), key)
   assert.notEqual(waitingKey({ ...run, held_by: [{ id: 4, title: 'a', state: 'unmerged' }] }), key)

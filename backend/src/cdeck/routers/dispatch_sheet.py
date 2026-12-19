@@ -15,7 +15,7 @@ from cdeck.routers.deps import GitHubDep, ReadPathsDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.runs import ApprovedText
 from cdeck.workflows import files, queue_wait, task_text
-from cdeck.workflows.models import Run, Step, WaitingFor
+from cdeck.workflows.models import Run, RunState, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 
 router = APIRouter(tags=["runs"])
@@ -46,7 +46,7 @@ class RunSummary(BaseModel):
     task_id: int
     run_id: int
     workflow_name: str
-    state: str
+    state: RunState
     step_key: str | None  # the Step it has reached last
     # Of a Queued Run: stopping, cap, session, worktree, blocker, task_blocked or
     # plan_limit, and when a Plan limit resets.

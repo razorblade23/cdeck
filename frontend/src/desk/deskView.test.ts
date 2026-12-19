@@ -129,7 +129,7 @@ test('a Queued row with no Step yet still says what it waits for', () => {
 })
 
 test('a Run listed in two sections, and a Child Run nested and alone, have a key in each', () => {
-  const child = { run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed', step_key: 'build', queued_for: null }
+  const child = { run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed' as const, step_key: 'build', queued_for: null }
   const sections = [
     deskRows([run(1, { state: 'failed', children: [child] }), run(2, { state: 'failed' })]),
     inProgressRows([progress(1, { state: 'at_join', children: [child] })]),
@@ -178,7 +178,7 @@ test('hiding the selected Child Run moves the selection to the toggle of its sec
 })
 
 test("a Parent's toggle counts its Child Runs, and those in each state, what needs you first", () => {
-  const states = ['completed', 'queued', 'running', 'cancelled', 'asking', 'at_gate', 'failed', 'running']
+  const states = ['completed', 'queued', 'running', 'cancelled', 'asking', 'at_gate', 'failed', 'running'] as const
   const [row] = inProgressRows([
     progress(1, { children: states.map((state, i) => child(i + 2, { state })) }),
   ])
@@ -453,7 +453,7 @@ test('a Queued Child Run says what it waits for in every section, and one in ano
 
 test("a Child Run's Activity line is led by its title only while two or more are Running", () => {
   const activity = {
-    state: 'at_join',
+    state: 'at_join' as const,
     activity_line: 'running tests on the marker helper',
     activity_at: '2026-12-12T12:07:00',
   }

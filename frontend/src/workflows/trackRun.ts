@@ -1,6 +1,6 @@
 import type { Task } from '../tasks/api'
 import { offersWorkflow } from './workflowButton.ts'
-import { runStateLabel } from './runStates.ts'
+import { runStateLabel, type RunState } from './runStates.ts'
 import type { TrackPickRead } from './api'
 
 export type TrackRunButton = {
@@ -52,7 +52,7 @@ export function runTrackParts(run: RunTrack): { track: string; why: string | nul
   return { track: run.track, why }
 }
 
-type HandoverLink = { run_id: number; workflow_name: string; state: string }
+type HandoverLink = { run_id: number; workflow_name: string; state: RunState }
 
 type RunHandover = {
   track: string | null

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { RunState } from './runStates.ts'
 import { childLine, gateCountText, runTimeline, workflowHeader } from './runTimeline.ts'
 
 const step = (key: string, type: string, state: string) => ({ key, type, state })
-const child = (over: Record<string, unknown> = {}) => ({
+const child = (over: { run_id?: number; state?: RunState; base?: string | null; finished_at?: string | null } = {}) => ({
   run_id: 7,
   task_title: 'Add login',
-  state: 'running',
+  state: 'running' as const,
   base: null as string | null,
   created_at: '2026-01-01T10:00:00',
   finished_at: null as string | null,

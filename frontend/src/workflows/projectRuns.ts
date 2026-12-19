@@ -2,7 +2,7 @@
 
 import { duration } from '../duration.ts'
 import { queuedReason, type HeldTask } from './runSummary.ts'
-import { runListLabel } from './runStates.ts'
+import { runListLabel, type RunState } from './runStates.ts'
 
 /** A Run as the server lists a Project's Runs. */
 export type ProjectRunSource = {
@@ -10,7 +10,7 @@ export type ProjectRunSource = {
   task_id: number
   task_title: string
   workflow_name: string
-  state: string
+  state: RunState
   step_key: string | null
   created_at: string
   finished_at: string | null
@@ -26,7 +26,7 @@ export type RunRow = {
   workflowName: string
   /** The Step it has reached last. */
   stepKey: string | null
-  state: string
+  state: RunState
   stateLabel: string
   /** The time it has taken: so far for an unfinished Run, in all for a finished one. */
   elapsed: string
@@ -38,7 +38,7 @@ export type RunGroup = {
   rows: RunRow[]
 }
 
-const GROUPS: { key: RunGroup['key']; title: string; states: string[] }[] = [
+const GROUPS: { key: RunGroup['key']; title: string; states: RunState[] }[] = [
   { key: 'at_gate', title: 'At a Gate', states: ['at_gate'] },
   { key: 'asking', title: 'Has questions', states: ['asking'] },
   { key: 'at_join', title: 'At a Join', states: ['at_join'] },

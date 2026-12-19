@@ -2,7 +2,7 @@
 // The `.ts` extension lets node's test runner load this file.
 import { blockerNames } from '../tasks/blockers.ts'
 import { taskNumber } from '../tasks/taskNumber.ts'
-import { isUnfinished, runListLabel, runStateLabel } from './runStates.ts'
+import { isUnfinished, runListLabel, runStateLabel, type RunState } from './runStates.ts'
 
 /** A Task a Queued Run waits for, before its first Step. */
 export type HeldTask = { id: number; title: string; state: 'open' | 'unmerged' }
@@ -59,13 +59,13 @@ export const TEXT_UNREADABLE_WARNING =
   'Whether the Task’s text has changed since you approved it can’t be told: its Issue can’t be read now.'
 
 /** Whether the old-branch warning applies: any unfinished Run, but a Child Run. */
-export function oldBranchApplies(run: { state: string; parent?: unknown }): boolean {
+export function oldBranchApplies(run: { state: RunState; parent?: unknown }): boolean {
   return isUnfinished(run.state) && !run.parent
 }
 
 /** What a waiting Run's checks are read again for: what it waits for, its state and its Steps. */
 export function waitingKey(run: {
-  state: string
+  state: RunState
   steps: readonly unknown[]
   held_by?: readonly HeldTask[]
 }): string {
@@ -78,7 +78,7 @@ export function waitingKey(run: {
  * is Queued with no Step reached and is no Child Run.
  */
 export function isWaitingRun(run: {
-  state: string
+  state: RunState
   steps: readonly unknown[]
   parent?: unknown
 }): boolean {
@@ -87,7 +87,7 @@ export function isWaitingRun(run: {
 
 type SummarySource = {
   run_id: number
-  state: string
+  state: RunState
   step_key: string | null
   queued_for?: string | null
   queued_reset?: string | null
@@ -151,7 +151,7 @@ export function queuedShort(
  */
 export function queuedReason(
   run: {
-    state: string
+    state: RunState
     queued_for?: string | null
     queued_reset?: string | null
     held_by?: readonly HeldTask[]
@@ -338,11 +338,11 @@ const CANCELLED_BY: Record<string, string> = {
 
 /** Who Cancelled a Run, in words, or null for a Run that was not Cancelled. */
 export function cancelledNote(run: {
-  state: string
+  state: RunState
   cancelled_by: string | null
   dropped_blocker_id?: number | null
   dropped_blocker_title?: string | null
-  parent?: { run_id: number; state: string } | null
+  parent?: { run_id: number; state: RunState } | null
 }): string | null {
   if (failedWithEndedParent(run)) {
     return run.parent?.state === 'cancelled'
@@ -365,8 +365,8 @@ export function cancelledNote(run: {
  * backend, it is retried only while its Parent is unfinished.
  */
 export function failedWithEndedParent(run: {
-  state: string
-  parent?: { state: string } | null
+  state: RunState
+  parent?: { state: RunState } | null
 }): boolean {
   return run.state === 'failed' && !!run.parent && !isUnfinished(run.parent.state)
 }
@@ -375,7 +375,7 @@ type LinkSource = {
   run_id: number
   task_title: string
   workflow_name: string
-  state: string
+  state: RunState
 }
 
 /** What the Dispatch sheet says when the Run may merge without the user, or null. */

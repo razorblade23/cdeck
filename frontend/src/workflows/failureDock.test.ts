@@ -107,7 +107,7 @@ test('a Run cancelled at a Gate has no limits to raise', () => {
 })
 
 test('the dock is null whenever the backend does not offer a Retry, whatever the Steps', () => {
-  const link = { run_id: 7, state: 'running' }
+  const link = { run_id: 7, state: 'running' as const }
   const atJoin: Run = { ...cancelledRun(), steps: [aStep({ key: 'wait', type: 'join', state: 'cancelled' })] }
   const merge = withStep(cancelledRun(), { type: 'merge', output: { merge_commit: 'a'.repeat(40) } })
   const track = withStep(cancelledRun(), { type: 'gate', key: 'cdeck:track', attempts: [] })

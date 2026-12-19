@@ -12,7 +12,7 @@ import {
   type RowTone,
 } from '../desk/deskView.ts'
 import { queuedShort, type HeldTask } from '../workflows/runSummary.ts'
-import { isUnfinished, runListLabel } from '../workflows/runStates.ts'
+import { isUnfinished, runListLabel, type RunState } from '../workflows/runStates.ts'
 import type { CardTask, ColumnName } from './api'
 import { blockedByNumbers, openBlockers } from './blockers.ts'
 import { COLUMN_NAMES } from './columns.ts'
@@ -344,17 +344,17 @@ export function filterGroups<T extends MapTask>(
   return groups.filter((group) => group.rows.some(({ task }) => matchesLabels(task, chosen)))
 }
 
-type RunState = {
+type LatestRun = {
   run_id: number
-  state: string
+  state: RunState
   queued_for?: string | null
   held_by?: readonly HeldTask[]
 }
 
 /** What is known of a Task's work: its latest Run, and what the Desk lists of it. */
 export type Work = {
-  run: RunState | undefined
-  needsYouRun: { run_id: number; state: string; has_questions: boolean } | undefined
+  run: LatestRun | undefined
+  needsYouRun: { run_id: number; state: RunState; has_questions: boolean } | undefined
   needsYouSession: { session_state: keyof typeof SESSION_LABELS } | undefined
   toReview: { run_id: number } | undefined
 }
@@ -362,7 +362,7 @@ export type Work = {
 /** A Task's work, from the Runs of its Project and the Desk, which alone says what needs you. */
 export function workOf(
   taskId: number,
-  runs: ReadonlyMap<number, RunState>,
+  runs: ReadonlyMap<number, LatestRun>,
   desk: Pick<DeskData, 'needs_you' | 'to_review'>,
 ): Work {
   const mine = desk.needs_you.filter((item) => item.task_id === taskId)
@@ -382,7 +382,7 @@ export type NextStep =
   | { form: 'button'; text: string; opens: DeskRow['opens']; needsYou: boolean }
   | { form: 'text' | 'note'; text: string }
 
-const RUN_STEPS: Record<string, string> = {
+const RUN_STEPS: Partial<Record<RunState, string>> = {
   at_gate: 'Answer its Gate',
   asking: 'Answer its questions',
   failed: 'Look at the failed Run',
@@ -397,7 +397,7 @@ function urgentStep(taskId: number, work: Work): NextStep | null {
   if (run) {
     return {
       form: 'button',
-      text: run.has_questions ? RUN_STEPS.asking : (RUN_STEPS[run.state] ?? 'Look at its Run'),
+      text: RUN_STEPS[run.has_questions ? 'asking' : run.state] ?? 'Look at its Run',
       opens: { to: 'run', runId: run.run_id },
       needsYou: true,
     }
