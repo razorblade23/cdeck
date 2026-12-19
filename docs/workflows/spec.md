@@ -77,7 +77,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 A tree.
 Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine` or `merge`.
 
-- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; and `limits`.
+- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
   Codex takes `minutes` and `tokens` (by default 30 minutes and 2,000,000 tokens) and refuses `usd`, `turns` and a Grant with `unix_sockets` or `command_minutes`.
   A file may also name `agent:` at its top, for each Agent step that names none.
@@ -134,6 +134,40 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
 - **merge:** no field beyond `id`.
   cdeck, with no Agent, merges the Task's branch through its Pull request if the Project allows it (see [Merging](#merging-adr-0042)).
   The Project says how (its Merge method), and when it is read: as the step begins.
+
+### Verify commands
+
+`verify:` is an optional block of an Agent step that changes files, naming its Verify commands.
+It is part of the file format only: cdeck checks it as the file loads and does not yet run the commands.
+
+```yaml
+verify:
+  commands:
+    - run: ruff check .
+      dir: backend
+    - run: npm run lint
+      dir: frontend
+```
+
+| Field | What it is |
+| --- | --- |
+| `commands` | required, 1 to 10 items, each `run` and an optional `dir` |
+| `commands[].run` | required, not empty, a command for `sh -c`. It is literal text: a `{{ }}` in it is not filled in |
+| `commands[].dir` | a path relative to the Worktree's root, the root by default |
+| `rounds` | a whole number from 1 to 3, default 2: how many times at most the Agent is sent back to fix what failed |
+| `minutes` | a whole number from 1 to 30, default 10: the most all the commands of one go may take together |
+| `model` | a model the step's Agent offers (ADR-0033), the step's model by default |
+
+The Agent, Grants and limits are always the step's own, so saving a `verify:` block needs no confirmation of its own.
+
+The file is invalid when:
+
+- `verify:` is on an Agent step with `changes_files: false` (a read-only step) or on any other kind of Step;
+- the block is bare or empty, or `commands` is missing or has no item or more than 10;
+- it or a command has any other key, such as `agent`, `grants`, `limits`, `prompt` or a path filter;
+- `rounds` or `minutes` is out of range;
+- a `run` is empty, or a `dir` is absolute or leaves the Worktree through `..`;
+- `model` is one the step's Agent doesn't offer. For Claude Code that is anything but its own aliases. Codex's list changes, so for a Codex step only a Claude Code alias is refused (ADR-0033).
 
 ### Creating Child Tasks (ADR-0036)
 

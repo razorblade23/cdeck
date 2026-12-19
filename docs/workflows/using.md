@@ -756,6 +756,7 @@ Choosing one writes the whole reference, such as `{{ triage.comment }}`.
   For a field of another type you write the values.
 - **Ask** names the questions field (a required text field) and ticks the values of a required choice field that mean the Step is asking.
 - A list or block that loses its last entry (`grants`, `limits`, `fails_on`, `ask`) is removed.
+- A Step with [`verify:`](spec.md#verify-commands) says so on its card and in its panel; the block is edited in the YAML view.
 
 #### A Step's track
 

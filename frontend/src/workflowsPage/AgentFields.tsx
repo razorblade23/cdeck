@@ -94,6 +94,9 @@ export function AgentFields({ source, step }: Props<'agent'>) {
       <FailsOn {...part} />
       <Ask {...part} />
       <TrackFields {...part} />
+      {step.verify && (
+        <small className="muted">This Step names Verify commands. Edit them in the YAML view.</small>
+      )}
     </>
   )
 }

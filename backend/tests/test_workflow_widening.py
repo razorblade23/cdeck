@@ -391,3 +391,11 @@ def test_saving_unreadable_text_first_does_not_get_around_confirming(
     assert save(client, path, WIDE + "  broken: [\n", save_anyway=True).status_code == 200
 
     assert save(client, path, WIDE).json()["changes"] == ALL_OF_WIDE
+
+
+def test_adding_or_changing_verify_commands_is_not_asked_about(client: TestClient, workflows: Path):
+    step = "  - {{id: build, type: agent, verify: {{commands: [{{run: {run}}}]}}}}\n"
+    added = workflow(steps=step.format(run="make lint"))
+
+    written_unasked(client, workflows, workflow(), added)
+    written_unasked(client, workflows, added, workflow(steps=step.format(run="make fmt")))
