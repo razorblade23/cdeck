@@ -3,7 +3,9 @@ conversation of its own and with a prompt cdeck writes, that fixes what failed. 
 run again.
 
 Until its Attempt starts, a round is told by `next_round` on the verifying of the Attempt before
-it, so that it waits its turn as any Attempt of the step does. Free functions that take the `Runs`
+it, so that it waits its turn as any Attempt of the step does. Likewise `again` marks the step's
+last Attempt, whose commands a Retry or an Accept is to run once more with no Agent. Free
+functions that take the `Runs`
 instance, as in `merge_fixes`.
 """
 
@@ -12,6 +14,11 @@ from typing import TYPE_CHECKING, Any
 
 from sqlmodel import Session, col, select
 
+from cdeck.board.errors import RuleViolation
+from cdeck.board.models import Task
+from cdeck.board.projects import get_project
+from cdeck.board.worktrees import session_directory
+from cdeck.git import GitError
 from cdeck.workflows import files, records, task_text, verifying
 from cdeck.workflows.models import Attempt, Run, Step
 
@@ -54,20 +61,92 @@ def agent_definition(definition: dict[str, Any]) -> dict[str, Any]:
     return {**kept, "changes_files": True, "output": OUTPUT}
 
 
+def _last(db: Session, step: Step) -> Attempt | None:
+    query = select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
+    return db.exec(query).first()
+
+
 def due(db: Session, step: Step) -> Attempt | None:
     """The Attempt whose failed verifying the step's next Attempt is a round for, if any."""
-    query = select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
-    last = db.exec(query).first()
+    last = _last(db, step)
     if last is None or not (last.verification or {}).get("next_round"):
         return None
     return last
 
 
+def again_due(db: Session, step: Step) -> Attempt | None:
+    """The Attempt whose Verify commands are to run once more, if any."""
+    last = _last(db, step)
+    if last is None or not (last.verification or {}).get("again"):
+        return None
+    return last
+
+
+def is_again_waiting(db: Session, run: Run) -> bool:
+    """Whether what the Run's step waits to start is only its Verify commands."""
+    query = select(Step).where(Step.run_id == run.id, Step.state == "running")
+    return any(again_due(db, step) is not None for step in db.exec(query))
+
+
 def forget(db: Session, step: Step) -> None:
-    """Drop a round that never started, as at a Retry, which begins the step's work again."""
-    if (last := due(db, step)) is not None:
-        assert last.verification is not None
-        last.verification = {k: v for k, v in last.verification.items() if k != "next_round"}
+    """Drop a round, or a go of the commands, that never started, as at a Retry."""
+    last = _last(db, step)
+    if last is not None and last.verification is not None:
+        kept = {k: v for k, v in last.verification.items() if k not in ("next_round", "again")}
+        last.verification = kept
+
+
+def ask_again(attempt: Attempt, *, retried: bool) -> None:
+    """Have the Attempt's Verify commands run once more, when the step's turn comes. At a Retry
+    every round is to be had again; an Accept goes on with the rounds that are left.
+    """
+    before = verifying.lasting(attempt)
+    attempt.verification = {
+        **(attempt.verification or {}),
+        "again": True,
+        "retried": retried or before.get("retried", False),
+    }
+
+
+def run_again(
+    runs: "Runs",
+    db: Session,
+    run: Run,
+    task: Task,
+    step: Step,
+    attempt: Attempt,
+    definition: dict[str, Any],
+    limits: dict[str, Any],
+) -> None:
+    """Run the Verify commands on the branch as it now stands, on the Attempt they were last for:
+    no Agent runs. What the checks after them compare with is taken anew, so that what changed
+    since the Attempt's Agent ran is not held against it.
+    """
+    directory = Path(attempt.directory)
+    request = records.read_json(directory, "request.json") or {}
+    try:
+        project = get_project(db, task.project_id)
+        worktree = str(session_directory(runs._git, project, task, None))
+    except RuleViolation as error:
+        runs._fail_step(run, step, "worktree_failed", error.message)
+        return
+    began = verifying.lasting(attempt).get("began") or (attempt.refs_before or {}).get(
+        f"refs/heads/{task.worktree_branch}"
+    )
+    try:
+        refs, configuration, rules = runs._snapshot(worktree)
+        records.write_json(directory, "request.json", {**request, "directory": worktree})
+    except (GitError, OSError) as error:
+        runs._fail_step(run, step, "checks_unavailable", str(error))
+        return
+    attempt.refs_before, attempt.configuration_before = refs, configuration
+    attempt.ignore_rules_before = rules
+    attempt.busy_tasks_before = runs._busy_tasks(db, task)
+    attempt.verification = {**verifying.lasting(attempt), "began": began}
+    attempt.state, attempt.reason = "running", None
+    attempt.limits = {**attempt.limits, **limits}
+    db.add(attempt)
+    verifying.start(runs, run, step, attempt, definition)
 
 
 def record(before: Attempt, definition: dict[str, Any]) -> dict[str, Any]:
@@ -78,7 +157,11 @@ def record(before: Attempt, definition: dict[str, Any]) -> dict[str, Any]:
 
 
 def spent(attempt: Attempt) -> int:
-    """How many rounds there were up to and including this Attempt, since the step's work."""
+    """How many rounds there were up to and including this Attempt, since the step's work or
+    the last Retry.
+    """
+    if (attempt.verification or {}).get("retried"):
+        return 0
     return (attempt.verify_round or {}).get("number", 0)
 
 
@@ -171,7 +254,8 @@ def take(
     summary = output["summary"].strip()
     attempt.verify_round = {**attempt.verify_round, "summary": summary}
     note = found.note() if found else ""
-    if found is not None and (code := found.reason()) is not None:
+    code = found.reason() if found is not None else None
+    if code is not None and code != "refs_changed":
         attempt.state, attempt.reason = "failed", code
         runs._fail_step(run, step, code, note or None)
         return
@@ -187,5 +271,11 @@ def take(
         elif summary:
             message += f"\n\nThe Agent could not fix it: {summary}"
         runs._fail_step(run, step, "verify_failed", " ".join(p for p in (message, note) if p))
+        return
+    if code is not None:
+        # Failed only because other branches or tags changed: Accept takes the round's commit as
+        # it is and verifies again (ADR-0048).
+        attempt.state, attempt.reason = "failed", code
+        runs._fail_step(run, step, code, note or None)
         return
     verifying.start(runs, run, step, attempt, definition)  # still Running

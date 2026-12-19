@@ -624,6 +624,33 @@ What **Retry from** does depends on where the Run was:
 
 The branch, tag and configuration checks that follow a file-changing step are not run on a cancelled Attempt, and a Retry compares against the branches and tags as they are when it begins.
 
+## Verify commands
+
+An Agent step that changes files may carry a `verify:` block: commands, such as a repository's lint checks, that cdeck itself runs on the step's work once the Agent has finished, so the check doesn't rest on the Agent doing what its prompt asks.
+
+```yaml
+verify:
+  rounds: 2
+  commands:
+    - { run: uv run ruff check ., dir: backend }
+    - { run: uv run ruff format --check ., dir: backend }
+    - { run: npm run lint, dir: frontend }
+```
+
+- Each command has a `run` and an optional `dir`, relative to the Worktree's root.
+  All of them run, and the step also fails verification if it left uncommitted or untracked files.
+- If any fails, the Agent is sent back to fix it, at most `rounds` times (1 to 3, 2 if not said).
+  After that the step fails as `verify_failed`.
+- **Retry** of a `verify_failed` step runs the commands again before any Agent, so you can fix the branch in a Session first.
+  **Accept** is not offered for it.
+- The commands run in a sandbox with the step's own Grants, so grant what they read.
+  Without a network Grant nothing can be downloaded: dependencies such as `.venv` and `node_modules` must already be in the Worktree.
+
+The shipped Workflows use it for backend and frontend lint: the build step of [`implement.yaml`](implement.yaml), the implement and fix steps of [`small.yaml`](small.yaml), the implement step of [`trivial.yaml`](trivial.yaml) and the fix step of [`breakdown.yaml`](breakdown.yaml).
+Their commands and directories are those of cdeck's own repository, so change them in your copy to your Project's.
+
+Every field and rule is in the [file format](spec.md#verify-commands).
+
 ## The Workflows page
 
 **Workflows** opens it, at `/workflows`.

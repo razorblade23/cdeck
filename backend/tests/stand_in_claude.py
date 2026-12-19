@@ -3,7 +3,13 @@
 `install(directory)` puts an executable `claude` in the directory, which a test puts on PATH. The
 stand-in notes how it was called in `calls.jsonl` beside it, then does what `scenario.json` beside
 it says: print the lines, and end as asked. `script(...)` writes that scenario. A scenario with a
-`sequence` of scenarios plays the nth for the nth call, and the last for any after it.
+`sequence` of scenarios plays the nth for the nth call, and the last for any after it. A
+scenario's `commit` (files by name, written and committed in the step's directory) stands for the
+Agent's work.
+
+It puts a stand-in `srt` beside it, which notes each call in `sandboxed.jsonl` with the settings it
+was given and runs the command after `--` with no sandbox, or fails with the scenario's
+`sandbox_error`.
 """
 
 import json
@@ -47,6 +53,14 @@ while scenario.get("wait_for") and not os.path.exists(scenario["wait_for"]):
 for name, text in scenario.get("write_files", {{}}).items():
     os.makedirs(os.path.dirname(os.path.abspath(name)), exist_ok=True)
     open(name, "w").write(text)
+if scenario.get("commit"):
+    import subprocess
+    directory = argv[argv.index("--add-dir") + 1]
+    for name, text in scenario["commit"].items():
+        open(os.path.join(directory, name), "w").write(text)
+    git = ["git", "-C", directory, "-c", "user.name=a", "-c", "user.email=a@b"]
+    for args in (["add", "-A", "--", *scenario["commit"]], ["commit", "-m", "work"]):
+        subprocess.run([*git, *args], check=True, capture_output=True)
 for line in scenario.get("lines", []):
     print(line if isinstance(line, str) else json.dumps(line), flush=True)
     time.sleep(scenario.get("pause", 0))
@@ -81,11 +95,28 @@ sys.exit(scenario.get("exit_code", 0))
 """
 
 
+SRT = """#!{python}
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+argv = sys.argv[1:]
+settings = json.load(open(argv[argv.index("--settings") + 1]))
+scenario = json.load(open(os.path.join(here, "scenario.json")))
+with open(os.path.join(here, "sandboxed.jsonl"), "a") as f:
+    f.write(json.dumps({{"argv": argv, "env": dict(os.environ), "settings": settings}}) + "\\n")
+if scenario.get("sandbox_error"):
+    print(scenario["sandbox_error"], file=sys.stderr)
+    sys.exit(1)
+command = argv[argv.index("--") + 1:]
+os.execvp(command[0], command)
+"""
+
+
 def install(directory: Path) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
-    program = directory / "claude"
-    program.write_text(PROGRAM.format(python=sys.executable))
-    program.chmod(program.stat().st_mode | stat.S_IXUSR)
+    for name, text in (("claude", PROGRAM), ("srt", SRT)):
+        program = directory / name
+        program.write_text(text.format(python=sys.executable))
+        program.chmod(program.stat().st_mode | stat.S_IXUSR)
     script(directory)
     return directory
 
@@ -96,6 +127,12 @@ def script(directory: Path, **scenario: Any) -> None:
 
 def calls(directory: Path) -> list[dict[str, Any]]:
     path = directory / "calls.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def sandboxed(directory: Path) -> list[dict[str, Any]]:
+    """The calls of `srt`."""
+    path = directory / "sandboxed.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 

@@ -1,6 +1,6 @@
 """Verify commands (ADR-0052): what an Agent step with `verify:` runs after its Attempt, and how
-their result ends the step. The stand-in `codex` commits the file `bad` and runs what it is told to
-sandbox with no sandbox; the real one is tried in the last test.
+their result ends the step. The stand-in Agents commit the file `bad`, and the stand-in `codex` and
+`srt` run what they are told to sandbox with no sandbox; the real ones are tried in the last tests.
 """
 
 import json
@@ -9,10 +9,11 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import stand_in_claude
 import stand_in_codex
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished, get_run, retry_run
+from run_helpers import dispatched, finished, get_run, retry_run, run_approval
 from sqlmodel import Session, select
 from test_asking import answer
 from test_codex_step_adapter import THREAD
@@ -165,6 +166,7 @@ def test_a_failing_command_fails_the_step_after_every_command_ran(
     assert run["state"] == "failed"
     step = run["steps"][0]
     assert step["failure_reason"] == "verify_failed"
+    assert step["can_accept"] is False
     assert f"`{NOT_BAD}`" in step["failure_message"]
     assert "echo after" not in step["failure_message"]
     checked = work_attempt(run)["verification"]
@@ -375,35 +377,136 @@ def test_a_sandbox_that_cannot_start_runs_nothing(
     assert step["failure_reason"] == "verify_unavailable"
     assert "bwrap: no namespaces" in step["failure_message"]
     assert not (tmp_path / "ran").exists()
+    assert step["can_accept"] is False
     assert client.post(f"/api/runs/{run['id']}/accept", json={}).status_code == 409
     acts(codex, commit={"again": "x"})
     assert retry_run(client, run["id"]).status_code == 200
     assert finished(client, run["id"], timeout=60)["state"] == "completed"
 
 
-def test_a_claude_code_step_with_verify_is_unavailable_and_runs_nothing(
+def claude_acts(claude: Path, **scenario) -> None:
+    scenario.setdefault("commit", {"bad": "x"})
+    lines = [stand_in_claude.init(), stand_in_claude.result({"outcome": "done"})]
+    stand_in_claude.script(claude, lines=lines, **scenario)
+
+
+def claude_flow(*commands: str, more: str = "") -> str:
+    return flow(*commands, more=more).replace("agent: codex", "agent: claude-code")
+
+
+def test_a_claude_code_steps_commands_run_in_a_sandbox_with_the_steps_grants(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    text = flow(f"touch {tmp_path}/ran").replace("agent: codex", "agent: claude-code")
+    claude_acts(claude)
+    text = claude_flow("test -f bad", "echo fine", more="    grants: [web]\n").replace(
+        "steps:\n", "grants:\n  web:\n    domains: [example.com]\nsteps:\n"
+    )
 
     run = run_flow(client, tmp_path, workflows, text)
 
-    assert run["steps"][0]["failure_reason"] == "verify_unavailable", run
+    assert run["state"] == "completed", run
+    checked = only_attempt(run)["verification"]
+    assert checked["passed"] is True
+    assert [c["output"] for c in checked["commands"]] == ["", "fine"]
+    [probe, *calls] = stand_in_claude.sandboxed(claude)
+    assert len(calls) == 2
+    [agent] = stand_in_claude.calls(claude)
+    worktree = agent["argv"][agent["argv"].index("--add-dir") + 1]
+    settings = probe["settings"]
+    assert settings["network"] == {
+        "allowedDomains": ["example.com"],
+        "deniedDomains": [],
+        "strictAllowlist": True,
+    }
+    filesystem = settings["filesystem"]
+    common = str(tmp_path / "mine" / ".git")
+    assert {worktree, common} <= set(filesystem["allowWrite"])
+    assert str(tmp_path / "home") in filesystem["denyRead"]
+    assert f"{worktree}/.claude" in filesystem["denyWrite"]
+    assert probe["env"]["CLAUDE_CODE_TMPDIR"] in filesystem["allowWrite"]
+
+
+def claude_part(output: dict, **scenario) -> dict:
+    """What one call of the stand-in `claude` does, in a `sequence`."""
+    return {"lines": [stand_in_claude.init(), stand_in_claude.result(output)], **scenario}
+
+
+CLAUDE_WORK = claude_part({"outcome": "done"}, commit={"bad": "x"})
+
+
+def test_a_claude_code_steps_verify_round_fixes_what_failed(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    sequence = [CLAUDE_WORK, claude_part(gives(), commit={"bad": "fixed"})]
+    stand_in_claude.script(claude, sequence=sequence)
+
+    run = run_flow(client, tmp_path, workflows, claude_flow("grep -q fixed bad", "echo after"))
+
+    assert run["state"] == "completed", run
+    assert run["steps"][0]["output"] == {"outcome": "done"}
+    assert rounds_of(run) == [None, {"number": 1, "rounds": 2}]
+    first, second = attempts_of(run)
+    assert [c["output"] for c in first["verification"]["commands"]] == ["", "after"]
+    assert first["verification"]["passed"] is False
+    assert second["verification"]["passed"] is True
+    prompt = stand_in_claude.calls(claude)[1]["stdin"]
+    assert "grep -q fixed bad" in prompt and "Fix only what failed" in prompt
+
+
+def test_a_claude_code_steps_commands_that_fail_every_round_fail_the_step(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    fixes = [claude_part(gives(), commit={name: "x"}) for name in ("one", "two")]
+    stand_in_claude.script(claude, sequence=[CLAUDE_WORK, *fixes])
+
+    run = run_flow(client, tmp_path, workflows, claude_flow("grep -q fixed bad"))
+
+    assert run["steps"][0]["failure_reason"] == "verify_failed", run
+    assert [r and r["number"] for r in rounds_of(run)] == [None, 1, 2]
+    assert len(stand_in_claude.calls(claude)) == 3
+
+
+def test_a_claude_code_sandbox_that_cannot_start_runs_nothing(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    claude_acts(claude, sandbox_error="bwrap: no namespaces")
+
+    run = run_flow(client, tmp_path, workflows, claude_flow(f"touch {tmp_path}/ran"))
+
+    step = run["steps"][0]
+    assert step["failure_reason"] == "verify_unavailable", run
+    assert "bwrap: no namespaces" in step["failure_message"]
     assert not (tmp_path / "ran").exists()
+    assert client.post(f"/api/runs/{run['id']}/accept", json={}).status_code == 409
 
 
-@pytest.mark.heavy
-def test_the_real_codex_sandbox_refuses_what_is_not_granted(
+def test_an_installed_srt_runs_under_cdecks_node_and_can_read_its_own_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Heavy, and needs a real `codex` whose sandbox starts, as none does inside another."""
-    from cdeck.agents import supervisor
-    from cdeck.agents.codex import stepping
+    from cdeck.agents.claude_code import stepping
 
-    codex = shutil.which("codex")
-    if codex is None:
-        pytest.skip("codex is not installed")
-    monkeypatch.delenv("CODEX_HOME", raising=False)
+    package, bin_directory = tmp_path / "package", tmp_path / "bin"
+    (package / "dist").mkdir(parents=True)
+    bin_directory.mkdir()
+    for program in (package / "dist" / "cli.js", bin_directory / "node"):
+        program.write_text("")
+        program.chmod(0o755)
+    (bin_directory / "srt").symlink_to(package / "dist" / "cli.js")
+    monkeypatch.setenv("PATH", str(bin_directory))
+
+    spec = stepping.sandbox({"directory": str(tmp_path)}, str(tmp_path), str(tmp_path / "t"))
+
+    assert spec["argv"][:2] == [str(bin_directory / "node"), str(package / "dist" / "cli.js")]
+    settings = json.loads((tmp_path / "srt-settings.json").read_text())
+    assert str(package) in settings["filesystem"]["allowRead"]
+
+    (bin_directory / "srt").unlink()
+    with pytest.raises(stepping.AdapterError, match="srt is not installed"):
+        stepping.sandbox({"directory": str(tmp_path)}, str(tmp_path), str(tmp_path / "t"))
+
+
+def verified_for_real(supervisor, stepping, tmp_path: Path) -> dict:
+    """What came of commands that reach outside and inside the tree, in the adapter's sandbox."""
     worktree, attempt, outside = tmp_path / "tree", tmp_path / "attempt", tmp_path / "outside"
     for directory in (worktree, attempt, outside):
         directory.mkdir()
@@ -419,13 +522,48 @@ def test_the_real_codex_sandbox_refuses_what_is_not_granted(
 
     supervisor.verify(str(attempt), stepping.__file__)
 
-    outcome = json.loads((attempt / "verify-outcome.json").read_text())
-    if "unavailable" in outcome:
-        pytest.skip(f"The sandbox can't start here: {outcome['unavailable']}")
+    return json.loads((attempt / "verify-outcome.json").read_text())
+
+
+def assert_only_the_tree_was_reached(outcome: dict, tmp_path: Path) -> None:
     read, write, inside = outcome["commands"]
     assert read["exit_code"] != 0 and "secret" not in read["output"].split()
-    assert write["exit_code"] != 0 and not (outside / "written").exists()
-    assert inside["exit_code"] == 0
+    assert not (tmp_path / "outside" / "written").exists()
+    assert inside["exit_code"] == 0 and (tmp_path / "tree" / "inside").exists()
+
+
+@pytest.mark.heavy
+def test_the_real_codex_sandbox_refuses_what_is_not_granted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Heavy, and needs a real `codex` whose sandbox starts, as none does inside another."""
+    from cdeck.agents import supervisor
+    from cdeck.agents.codex import stepping
+
+    codex = shutil.which("codex")
+    if codex is None:
+        pytest.skip("codex is not installed")
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    outcome = verified_for_real(supervisor, stepping, tmp_path)
+    if "unavailable" in outcome:
+        pytest.skip(f"The sandbox can't start here: {outcome['unavailable']}")
+    assert_only_the_tree_was_reached(outcome, tmp_path)
+
+
+@pytest.mark.heavy
+def test_the_real_srt_sandbox_refuses_what_is_not_granted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Heavy, and needs a real `srt` whose sandbox starts, as none does inside another."""
+    from cdeck.agents import supervisor
+    from cdeck.agents.claude_code import stepping
+
+    if shutil.which("srt") is None:
+        pytest.skip("srt is not installed")
+    outcome = verified_for_real(supervisor, stepping, tmp_path)
+    if "unavailable" in outcome:
+        pytest.skip(f"The sandbox can't start here: {outcome['unavailable']}")
+    assert_only_the_tree_was_reached(outcome, tmp_path)
 
 
 def attempts_of(run: dict) -> list[dict]:
@@ -564,16 +702,109 @@ def test_the_attempt_an_answer_starts_has_all_rounds_again(
     assert rounds_of(done) == [None, None, {"number": 1, "rounds": 1}]
 
 
-def test_a_retry_after_the_rounds_starts_the_work_again(
+def commit_removal_of_bad(codex: Path) -> None:
+    """Fix the branch by hand, as in a Session."""
+    worktree = stand_in_codex.calls(codex)[0]["cwd"]
+    identity = ["-c", "user.name=a", "-c", "user.email=a@b"]
+    for command in (["rm", "-q", "bad"], ["commit", "-m", "by hand"]):
+        subprocess.run(["git", *identity, *command], cwd=worktree, check=True)
+
+
+def accept(client: TestClient, run: dict) -> int:
+    body = {"approved": run_approval(client, run["id"])}
+    return client.post(f"/api/runs/{run['id']}/accept", json=body).status_code
+
+
+def test_a_retry_after_the_branch_was_fixed_verifies_with_no_agent(
     client: TestClient, tmp_path: Path, workflows: Path, codex: Path
 ) -> None:
-    plays(codex, WORK, part(gives()))
+    plays(codex, WORK, part(gives("cannot_fix")))
     run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
-    acts(codex, commit={"again": "x"}, remove=["bad"])
+    assert run["steps"][0]["failure_reason"] == "verify_failed", run
+    commit_removal_of_bad(codex)
 
     assert retry_run(client, run["id"]).status_code == 200
     done = finished(client, run["id"], timeout=60)
 
     assert done["state"] == "completed", done
-    assert rounds_of(done)[-1] is None
-    assert "Build it." in stand_in_codex.calls(codex)[-1]["stdin"]
+    assert done["steps"][0]["output"] == {"outcome": "done", "summary": "Built the thing."}
+    assert len(stand_in_codex.calls(codex)) == 2
+    assert len(attempts_of(done)) == 2
+    last = attempts_of(done)[-1]
+    assert (last["state"], last["reason"]) == ("succeeded", None)
+    assert last["verification"]["passed"] is True
+
+
+def test_a_retry_that_still_fails_has_every_round_again(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    fixes = [part(gives(), commit={name: "x"}) for name in ("one", "two", "three", "four")]
+    plays(codex, WORK, *fixes)
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
+    assert run["steps"][0]["failure_reason"] == "verify_failed", run
+
+    assert retry_run(client, run["id"]).status_code == 200
+    done = finished(client, run["id"], timeout=60)
+
+    assert done["steps"][0]["failure_reason"] == "verify_failed", done
+    assert [r and r["number"] for r in rounds_of(done)] == [None, 1, 2, 1, 2]
+
+
+def test_a_retry_after_another_failure_verifies_the_new_work_with_every_round(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(
+        codex,
+        WORK,
+        {"exit_code": 1},
+        part({"outcome": "done"}, commit={"again": "x"}),
+        part(gives(), commit={"one": "1"}),
+        part(gives(), commit={"two": "2"}),
+    )
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
+    assert run["steps"][0]["failure_reason"] == "error_result", run
+
+    assert retry_run(client, run["id"]).status_code == 200
+    done = finished(client, run["id"], timeout=60)
+
+    assert done["steps"][0]["failure_reason"] == "verify_failed", done
+    assert [r and r["number"] for r in rounds_of(done)] == [None, 1, None, 1, 2]
+    assert "Build it." in stand_in_codex.calls(codex)[2]["stdin"]
+
+
+@pytest.mark.parametrize("fixes", [True, False])
+def test_accepting_a_round_that_changed_other_branches_verifies_again(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path, fixes: bool
+) -> None:
+    changes = {"remove": ["bad"]} if fixes else {"commit": {"one": "1"}}
+    plays(
+        codex,
+        WORK,
+        part(gives(), branches=["elsewhere"], **changes),
+        part(gives(), remove=["bad"]),
+    )
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
+    step = run["steps"][0]
+    assert (step["failure_reason"], step["can_accept"]) == ("refs_changed", True), run
+
+    assert accept(client, run) == 200
+    done = finished(client, run["id"], timeout=60)
+
+    assert done["state"] == "completed", done
+    assert done["steps"][0]["accepted"] is True
+    assert done["steps"][0]["output"] == {"outcome": "done", "summary": "Built the thing."}
+    numbers = [r and r["number"] for r in rounds_of(done)]
+    assert numbers == ([None, 1] if fixes else [None, 1, 2])
+
+
+def test_accepting_a_round_that_left_the_branch_still_failing_ends_the_rounds(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(codex, WORK, part(gives(), branches=["elsewhere"]))
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
+
+    assert accept(client, run) == 200
+    done = finished(client, run["id"], timeout=60)
+
+    assert done["steps"][0]["failure_reason"] == "verify_failed", done
+    assert len(attempts_of(done)) == 2

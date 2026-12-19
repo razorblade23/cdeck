@@ -1,5 +1,6 @@
 """Workflow files for the tests that list and read them."""
 
+import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -59,6 +60,14 @@ def write_workflow(
 
 def minimal(directory: Path, file_id: str, projects: str, name: str | None = None) -> Path:
     return write_workflow(directory, file_id, MINIMAL, name=name or file_id, projects=projects)
+
+
+def install_unverified(shipped: Path, directory: Path) -> None:
+    """Copy a shipped Workflow file without its `verify:` blocks, for the tests that walk its paths
+    with a stand-in Agent: the fake Worktree has nothing for its lint commands to run on.
+    """
+    text = re.sub(r"(?m)^( *)verify:\n(?:\1 .*\n)+", "", shipped.read_text())
+    (directory / shipped.name).write_text(text)
 
 
 def listed(client: TestClient, task_id: int) -> list[dict]:

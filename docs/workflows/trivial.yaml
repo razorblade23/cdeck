@@ -36,6 +36,12 @@ steps:
     model: sonnet
     grants: [python, node, tests]
     limits: { minutes: 60, usd: 10 }
+    verify:
+      rounds: 2
+      commands:
+        - { run: uv run ruff check ., dir: backend }
+        - { run: uv run ruff format --check ., dir: backend }
+        - { run: npm run lint, dir: frontend }
     prompt: |
       Implement the Task below.
       Commit as soon as the tests your change affects pass, before any review, and commit again

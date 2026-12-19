@@ -26,6 +26,15 @@ LISTED_FILES = 20  # how many uncommitted files the failure message names
 
 _START_AGAIN: dict[str, Any] = {"start_again": True}
 
+# What of an Attempt's verifying lasts from one go to the next on the same Attempt (ADR-0053):
+# `retried`, that a Retry began this go, so every round is to be had, and `began`, where the
+# Task's branch was as a round's Attempt began, which an Accept's fresh snapshot no longer says.
+_LASTING = ("retried", "began")
+
+
+def lasting(attempt: Attempt) -> dict[str, Any]:
+    return {k: v for k, v in (attempt.verification or {}).items() if k in _LASTING}
+
 
 def is_verifying(attempt: Attempt) -> bool:
     return attempt.state == "running" and attempt.verification is not None
@@ -44,7 +53,7 @@ def start(runs: "Runs", run: Run, step: Step, attempt: Attempt, definition: dict
         "commands": [{"run": c.run, "dir": c.dir} for c in verify.commands],
         "seconds": verify.minutes * MINUTE_SECONDS,
     }
-    attempt.verification = {"by": runs.instance}
+    attempt.verification = {**lasting(attempt), "by": runs.instance}
     attempt.activity_line = attempt.activity_at = None
     try:
         for name in (OUTCOME_FILE, STOP_FILE):
@@ -102,7 +111,12 @@ def apply(runs: "Runs", db: Session, run: Run, attempt: Attempt, outcome: dict[s
     commands = capped(outcome["commands"])
     failed = [c for c in commands if c["exit_code"] != 0]
     passed = not failed and not uncommitted
-    attempt.verification = {"passed": passed, "commands": commands, "uncommitted": uncommitted}
+    attempt.verification = {
+        **lasting(attempt),
+        "passed": passed,
+        "commands": commands,
+        "uncommitted": uncommitted,
+    }
     # The commands ran code the Agent may have changed: what was checked is checked again.
     found = runs._findings(db, run, step, attempt)
     code = found.reason() if found else None
@@ -121,7 +135,7 @@ def apply(runs: "Runs", db: Session, run: Run, attempt: Attempt, outcome: dict[s
         attempt.state, attempt.reason = "failed", code
         runs._fail_step(run, step, code, found.note())
         return
-    attempt.state = "succeeded"
+    attempt.state, attempt.reason = "succeeded", None
     runs._note_head(db, run, step)
     step.state, step.finished_at = "succeeded", utcnow()
     runs._after_output(db, run, step, continuing=True)
@@ -140,8 +154,10 @@ def _round_follows(runs: "Runs", db: Session, run: Run, step: Step, attempt: Att
     if verify_rounds.spent(attempt) >= verify.rounds:
         return False
     task = get_task(db, run.task_id)
-    if attempt.verify_round is not None:
-        began = (attempt.refs_before or {}).get(f"refs/heads/{task.worktree_branch}")
+    verification = attempt.verification or {}
+    if attempt.verify_round is not None and not verification.get("retried"):
+        refs = attempt.refs_before or {}
+        began = verification.get("began") or refs.get(f"refs/heads/{task.worktree_branch}")
         if runs._branch_head(db, run) == began:
             return False
     assert attempt.verification is not None
