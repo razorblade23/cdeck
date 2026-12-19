@@ -9,11 +9,9 @@ import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
-from dataclasses import asdict, dataclass
-from dataclasses import field as dataclass_field
-from datetime import datetime
+from dataclasses import asdict
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, overload
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
@@ -113,6 +111,7 @@ from cdeck.workflows.models import (
 )
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 from cdeck.workflows.read_paths import ReadPathPolicy
+from cdeck.workflows.run_context import _Due, _Look, _RunEnded, has_ended
 from cdeck.workflows.run_lookup import (
     TRACK_GATE_KEY,
     TRACK_GO,
@@ -583,6 +582,81 @@ class Runs:
     def _forget_what_is_due(self) -> None:
         """Before a transaction: drop what an earlier one that never committed made due."""
         self._due.due = _Due()
+
+    # --- The RunContext (ADR-0054) -------------------------------------------------------
+
+    @property
+    def git(self) -> Git:
+        return self._git
+
+    @property
+    def github(self) -> GitHub | None:
+        return self._github
+
+    def fail(self, run: Run, step: Step, reason: str, message: str | None) -> None:
+        self._fail_step(run, step, reason, message)
+
+    def begin_next(self, db: Session, run: Run, task: Task) -> None:
+        self._begin_next(db, run, task)
+
+    def wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
+        self._wait_at_gate(db, run, step)
+
+    def notify(
+        self,
+        event: RunEvent,
+        run: Run,
+        text: str,
+        step_id: int | None = None,
+        answers: list[str] | None = None,
+    ) -> None:
+        self._notify(event, run, text, step_id, answers)
+
+    def succeed(
+        self, db: Session, run: Run, step: Step, output: dict[str, Any] | None = None
+    ) -> None:
+        """The Step succeeded: it waits for nothing, the Run is running, and goes on."""
+        if output is not None:
+            step.output = output
+        step.clear_waiting()
+        step.state, step.finished_at = "succeeded", utcnow()
+        run.state = "running"
+        self.begin_next(db, run, get_task(db, run.task_id))
+
+    def lock(self, db: Session) -> None:
+        """Start a transaction with no outside part: the write lock, and what an earlier one that
+        never committed made due is forgotten.
+        """
+        lock_out_other_changes(db)
+        self._forget_what_is_due()
+
+    def relock(self, db: Session, run: Run, step: Step, look: _Look) -> bool:
+        """Take the write lock again after an outside part, and read the Run and Step afresh.
+        False, with the transaction rolled back, if the Run has ended, the Step is not running or
+        the look is stale (a Retry began the Step again): the look then settles nothing.
+        """
+        self.lock(db)
+        db.refresh(run)
+        db.refresh(step)
+        if has_ended(run, step, look):
+            db.rollback()
+            return False
+        return True
+
+    def still_unfinished(self, look: _Look) -> None:
+        """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel, or the
+        Step begun again by a Retry since the look began.
+        """
+        with Session(self._engine) as fresh:
+            state = fresh.exec(select(Run.state).where(Run.id == look.run_id)).first()
+            stale = look.is_stale(fresh.get(Step, look.step_id))
+        if state not in ("queued", "running") or stale:
+            raise _RunEnded
+
+    def commit(self, db: Session) -> None:
+        """Commit, then do what the transaction made due (Notifications)."""
+        db.commit()
+        self._do_what_is_due()
 
     # --- Dispatch ------------------------------------------------------------------------
 
@@ -1114,10 +1188,20 @@ class Runs:
 
     # --- carrying a Run on ---------------------------------------------------------------
 
-    def look(self) -> None:
-        """Look at every unfinished Run and carry on those whose Step has ended. A Run is carried
-        on however long cdeck was down. So is what a cancelled step held, once it has stopped.
+    @overload
+    def look(self) -> None: ...
+
+    @overload
+    def look(self, step: Step) -> _Look: ...
+
+    def look(self, step: Step | None = None) -> _Look | None:
+        """`look(step)` begins a look at the Step, to be carried out with no write lock held.
+        Without a Step it is the observer's pass: look at every unfinished Run and carry on those
+        whose Step has ended. A Run is carried on however long cdeck was down. So is what a
+        cancelled step held, once it has stopped.
         """
+        if step is not None:
+            return _Look(step.id, step.started_at, step.run_id)
         records.reap_children()
         records.retry_removals()
         changed = False
@@ -1149,6 +1233,7 @@ class Runs:
             logger.exception("Looking for Activity lines to make")
         if changed:
             self._changed()
+        return None
 
     def _notify_near_limit(self, db: Session, run: Run, attempt: Attempt) -> None:
         """Notify once that the running Agent step has come near its time limit (ADR-0044)."""
@@ -2383,7 +2468,7 @@ class Runs:
         commented fails, writing nothing, with what a Task step is to say in its place.
         """
         definition = definition_of(run, step.key)
-        look = _Look(step.id, step.started_at)
+        look = self.look(step)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         task = db.get(Task, run.task_id)
         project = db.get(Project, task.project_id) if task else None
@@ -2421,19 +2506,13 @@ class Runs:
                 return False
             except GitHubError as error:
                 failure = ("github_failed", str(error))
-        lock_out_other_changes(db)
-        self._forget_what_is_due()
-        db.refresh(run)
-        db.refresh(step)
-        if run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step):
+        if not self.relock(db, run, step, look):
             return False
         if failure is not None:
-            self._fail_step(run, step, *failure)
+            self.fail(run, step, *failure)
         else:
-            step.state, step.finished_at = "succeeded", utcnow()
-            self._begin_next(db, run, get_task(db, run.task_id))
-        db.commit()
-        self._do_what_is_due()
+            self.succeed(db, run, step)
+        self.commit(db)
         if wrote and self._sync is not None and project is not None:
             self._sync(project.id)
         return True
@@ -2446,7 +2525,7 @@ class Runs:
         out again whole, and its Note is not added twice.
         """
         definition = definition_of(run, step.key)
-        look = _Look(step.id, step.started_at)
+        look = self.look(step)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         failure: tuple[str, str | None] | None = None
         note = None
@@ -2460,11 +2539,7 @@ class Runs:
             failure = ("prompt_not_rendered", str(error))
         except task_creating.BadItems as error:
             failure = (error.reason, str(error))
-        lock_out_other_changes(db)
-        self._forget_what_is_due()
-        db.refresh(run)
-        db.refresh(step)
-        if run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step):
+        if not self.relock(db, run, step, look):
             return False
         assert run.id is not None
         if failure is None and db.get(Task, run.task_id) is None:
@@ -2489,12 +2564,10 @@ class Runs:
             except InvalidInput as error:
                 failure = (error.reason, error.message)
         if failure is not None:
-            self._fail_step(run, step, *failure)
+            self.fail(run, step, *failure)
         else:
-            step.state, step.finished_at = "succeeded", utcnow()
-            self._begin_next(db, run, get_task(db, run.task_id))
-        db.commit()
-        self._do_what_is_due()
+            self.succeed(db, run, step)
+        self.commit(db)
         return True
 
     # --- Merge steps (ADR-0042) --------------------------------------------------------------
@@ -2514,7 +2587,7 @@ class Runs:
         """
         assert run.id is not None
         run_id = run.id
-        look = _Look(step.id, step.started_at)
+        look = self.look(step)
         if merge_fixes.awaits_attempt(step):  # a round of fixing failed checks is under way
             return merge_fixes.carry_on(self, db, run, step)
         waiting = step.checks_wait_started_at is not None
@@ -2541,46 +2614,44 @@ class Runs:
                 lambda: utcnow(),
                 kept,
             )
-        lock_out_other_changes(db)
-        self._forget_what_is_due()
-        db.refresh(run)
-        db.refresh(step)
-        # A Retry since the look began makes it stale, as a Cancel ends it: it settles nothing.
-        ended = (
-            run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step)
-        )
         if isinstance(outcome, merge_steps.Merged):
+            # The merge is recorded on the Step even if the Run has ended since: the code is on the
+            # default branch all the same, so this is the one outcome `relock` must not roll back.
+            self.lock(db)
+            db.refresh(run)
+            db.refresh(step)
             step.output = outcome.output
             step.finish_owed = True  # in the commit that records the merge
-            if not ended:
-                step.state, step.finished_at = "succeeded", utcnow()
-                self._begin_next(db, run, get_task(db, run.task_id))
-        elif ended or isinstance(outcome, merge_steps.Stopped):
-            db.rollback()
-            return False
-        elif isinstance(outcome, merge_steps.Waiting):
-            changed = step.checks_wait_started_at is None or step.checks_seen != outcome.wait.seen
-            step.output = outcome.output
-            step.checks_wait_started_at = outcome.wait.started_at
-            step.checks_seen = outcome.wait.seen
-            step.checks_looked_at = utcnow()
-            db.commit()
-            return changed
-        elif isinstance(outcome, merge_steps.Fix):
-            # No longer waiting for checks: the round's Attempt follows, at the next look.
-            step.output = outcome.output
-            step.checks_wait_started_at = step.checks_looked_at = None
-            step.checks_seen = False
-            db.commit()
-            return True
-        elif isinstance(outcome, merge_steps.Skipped):
-            step.state, step.finished_at = "skipped", utcnow()
-            step.skip_reason = merge_steps.SKIP_TEXT[outcome.reason]
-            self._begin_next(db, run, get_task(db, run.task_id))
+            if not has_ended(run, step, look):
+                self.succeed(db, run, step)
         else:
-            self._fail_step(run, step, outcome.code, outcome.message)
-        db.commit()
-        self._do_what_is_due()
+            if not self.relock(db, run, step, look) or isinstance(outcome, merge_steps.Stopped):
+                db.rollback()
+                return False
+            if isinstance(outcome, merge_steps.Waiting):
+                changed = (
+                    step.checks_wait_started_at is None or step.checks_seen != outcome.wait.seen
+                )
+                step.output = outcome.output
+                step.checks_wait_started_at = outcome.wait.started_at
+                step.checks_seen = outcome.wait.seen
+                step.checks_looked_at = utcnow()
+                self.commit(db)
+                return changed
+            if isinstance(outcome, merge_steps.Fix):
+                # No longer waiting for checks: the round's Attempt follows, at the next look.
+                step.output = outcome.output
+                step.checks_wait_started_at = step.checks_looked_at = None
+                step.checks_seen = False
+                self.commit(db)
+                return True
+            if isinstance(outcome, merge_steps.Skipped):
+                step.state, step.finished_at = "skipped", utcnow()
+                step.skip_reason = merge_steps.SKIP_TEXT[outcome.reason]
+                self.begin_next(db, run, get_task(db, run.task_id))
+            else:
+                self.fail(run, step, outcome.code, outcome.message)
+        self.commit(db)
         self._finish_merged_tasks()
         return True
 
@@ -2689,16 +2760,6 @@ class Runs:
         db.commit()
         return finished
 
-    def _still_unfinished(self, run_id: int | None, look: "_Look | None" = None) -> None:
-        """Raise `_RunEnded` if the Run, read afresh, has been ended meanwhile by a Cancel, or the
-        Step begun again by a Retry since the look began.
-        """
-        with Session(self._engine) as fresh:
-            state = fresh.exec(select(Run.state).where(Run.id == run_id)).first()
-            stale = look is not None and look.is_stale(fresh.get(Step, look.step_id))
-        if state not in ("queued", "running") or stale:
-            raise _RunEnded
-
     def _comment_on_issue(
         self,
         repo: str,
@@ -2707,7 +2768,7 @@ class Runs:
         key: str,
         comment: str,
         marker: str,
-        look: "_Look | None" = None,
+        look: _Look,
     ) -> None:
         """Post the Comment, unless the Issue has one with this marker already. Nothing else is
         ever written to GitHub by an Issue step.
@@ -2718,7 +2779,7 @@ class Runs:
         github = self._github
         assert github is not None
         posted = any(marker in c.body for c in github.comments(repo, number).visible)
-        self._still_unfinished(run_id, look)
+        self.still_unfinished(look)
         if not posted:
             github.post_comment(repo, number, _comment_body(comment, run_id, key, marker))
 
@@ -2738,36 +2799,6 @@ class Runs:
 
 class _BackendNotSet(Exception):
     pass
-
-
-@dataclass(frozen=True)
-class _Look:
-    """The token of a look at a Step carried out outside the write lock (an Issue or Merge step):
-    the Step's `started_at` when the look began, which a Retry sets anew. A look whose Step has
-    since been begun again is stale, and is dropped like one whose Run was Cancelled, so that it
-    never carries on beside the look the Retry makes.
-    """
-
-    step_id: int | None
-    token: datetime | None
-
-    def is_stale(self, step: Step | None) -> bool:
-        return step is None or step.started_at != self.token
-
-
-class _RunEnded(Exception):
-    """The Run was ended (by a Cancel) while its Issue step was about to write."""
-
-
-@dataclass
-class _Due:
-    """What a transaction has made due once it has committed, kept per thread: the Notifications
-    to send, and the Tasks whose blockers in Done git is asked about, as that is slow and is never
-    done under the write lock.
-    """
-
-    notifications: list[RunNotification] = dataclass_field(default_factory=list)
-    git_checks: list[int] = dataclass_field(default_factory=list)
 
 
 def answer_effects(

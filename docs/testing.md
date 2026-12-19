@@ -32,6 +32,13 @@ Each app a test makes is freed with it (`tests/test_apps_do_not_leak.py`). The `
 
 The code for all this is `backend/tests/heavy_tests.py`.
 
+## Testing a step directly
+
+The code of a step reaches `Runs` through the `RunContext` Protocol ([ADR-0054](adr/0054-step-code-reaches-runs-through-a-runcontext-protocol.md)).
+`backend/tests/step_context.py` has `StepContext`, the real `Runs` over the `client` fixture's database, git and GitHub that records how a step settled (`succeed`, `fail`, `wait_at_gate`) and never begins the next step.
+A test makes a Run over HTTP as usual, then calls the step with the context: no observer thread is needed.
+The race rules (a Cancel or a Retry during the outside part of a transaction) are tested once, in `backend/tests/test_run_context.py`.
+
 ## CI
 
 GitHub Actions runs little, as the repository is private and its minutes are limited. A Pull request gets one job: the backend's lint and format check, and the frontend's lint, tests and build. It does not run the backend's tests, so **a green Pull request doesn't mean they pass**: run the full suite locally before opening it. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/`, and a newer push ends the run of the one before. `make lint` runs the same lint and format checks locally (the backend's, then the frontend's lint).

@@ -1,0 +1,132 @@
+"""What step code reaches `Runs` through: the `RunContext` Protocol, and the types of its races
+(ADR-0054). This module imports nothing from `runs`, so step modules can import it at the top.
+
+A step that asks git or GitHub with no write lock held does it as a transaction in three parts:
+
+    look = ctx.look(step)
+    db.commit()            # no transaction stays open while git or GitHub is asked
+    ...                    # the outside part: slow, and `ctx.still_unfinished(look)` may be asked
+    if not ctx.relock(db, run, step, look):
+        return False       # ended, or begun again by a Retry: nothing is written
+    ctx.succeed(db, run, step)    # or ctx.fail(...)
+    ctx.commit(db)
+
+A transaction with no outside part starts with `ctx.lock(db)` instead of `relock`.
+"""
+
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
+from datetime import datetime
+from typing import Any, Protocol
+
+from sqlmodel import Session
+
+from cdeck.board.models import Task
+from cdeck.git import Git
+from cdeck.github import GitHub
+from cdeck.workflows.models import Run, Step
+from cdeck.workflows.notifications import RunEvent, RunNotification
+
+
+class RunContext(Protocol):
+    """What the code of a step may ask of the Runs it runs in."""
+
+    @property
+    def git(self) -> Git: ...
+
+    @property
+    def github(self) -> GitHub | None: ...
+
+    def fail(self, run: Run, step: Step, reason: str, message: str | None) -> None:
+        """Fail the Step and the Run, and call for a Notification."""
+        ...
+
+    def begin_next(self, db: Session, run: Run, task: Task) -> None:
+        """Reach the Run's next Step, or complete the Run if there is none."""
+        ...
+
+    def succeed(
+        self, db: Session, run: Run, step: Step, output: dict[str, Any] | None = None
+    ) -> None:
+        """Settle the Step as succeeded (with `output`, if given): it waits for nothing, finished
+        now, the Run running, and the Run goes on with `begin_next`.
+        """
+        ...
+
+    def wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
+        """Put the Run At a Gate, waiting for the user's Answer."""
+        ...
+
+    def notify(
+        self,
+        event: RunEvent,
+        run: Run,
+        text: str,
+        step_id: int | None = None,
+        answers: list[str] | None = None,
+    ) -> None:
+        """Call for a Notification, to be sent when the transaction in hand commits."""
+        ...
+
+    def look(self, step: Step) -> "_Look":
+        """Begin a look at the Step, to be carried out with no write lock held."""
+        ...
+
+    def relock(self, db: Session, run: Run, step: Step, look: "_Look") -> bool:
+        """Take the write lock after an outside part, forget what is due, and refresh the Run and
+        Step. If the Run has ended, the Step isn't running or the look is stale, roll back and
+        return False.
+        """
+        ...
+
+    def lock(self, db: Session) -> None:
+        """Take the write lock and forget what is due, for a transaction with no outside part."""
+        ...
+
+    def still_unfinished(self, look: "_Look") -> None:
+        """Mid-flight check: raise `_RunEnded` if the Run has ended or the look is stale."""
+        ...
+
+    def commit(self, db: Session) -> None:
+        """Commit, then do what the transaction made due. The only way a transaction that called
+        for Notifications commits.
+        """
+        ...
+
+
+@dataclass(frozen=True)
+class _Look:
+    """The token of a look at a Step carried out outside the write lock (an Issue or Merge step):
+    the Step's `started_at` when the look began, which a Retry sets anew. A look whose Step has
+    since been begun again is stale, and is dropped like one whose Run was Cancelled, so that it
+    never carries on beside the look the Retry makes.
+    """
+
+    step_id: int | None
+    token: datetime | None
+    run_id: int | None = None
+
+    def is_stale(self, step: Step | None) -> bool:
+        return step is None or step.started_at != self.token
+
+
+class _RunEnded(Exception):
+    """The Run was ended (by a Cancel) while its step was about to write."""
+
+
+@dataclass
+class _Due:
+    """What a transaction has made due once it has committed, kept per thread: the Notifications
+    to send, and the Tasks whose blockers in Done git is asked about, as that is slow and is never
+    done under the write lock.
+    """
+
+    notifications: list[RunNotification] = dataclass_field(default_factory=list)
+    git_checks: list[int] = dataclass_field(default_factory=list)
+
+
+def has_ended(run: Run, step: Step, look: _Look) -> bool:
+    """Whether a look at the Step settles nothing now: the Run has ended, the Step isn't running
+    or the Step has been begun again since the look began. Both are read as they stand.
+    """
+    return run.state not in ("queued", "running") or step.state != "running" or look.is_stale(step)
