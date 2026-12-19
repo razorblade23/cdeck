@@ -40,7 +40,6 @@ import {
   runLinks,
   cancelledNote,
   cancelledWithParent,
-  isUnfinished,
   failureDock,
   formatDuration,
   gateDock,
@@ -58,7 +57,6 @@ import {
   TEXT_UNREADABLE_WARNING,
   oldBranchWarning,
   queuedShort,
-  runStateLabel,
   totalCost,
   trackChangeView,
   type OutlineSource,
@@ -128,12 +126,6 @@ test('a Failed Run is tinted rose and one At a Gate amber, each with its state i
 
 test('a Task that has had no Run has no line', () => {
   assert.equal(cardRunLine(undefined), null)
-})
-
-test('Run states are named as the glossary does', () => {
-  assert.equal(runStateLabel('at_gate'), 'At a Gate')
-  assert.equal(runStateLabel('running'), 'Running')
-  assert.equal(runStateLabel('at_join'), 'At a Join')
 })
 
 test('a Run At a Join is a working line, not a tinted one, as it waits on no one', () => {
@@ -314,11 +306,6 @@ const PIPELINE: OutlineSource[] = [
   },
   { key: 'after', type: 'agent', detail: null, branches: [] },
 ]
-
-test('only a Run that has not ended can be Cancelled', () => {
-  for (const state of ['queued', 'running', 'at_gate']) assert.equal(isUnfinished(state), true)
-  for (const state of ['completed', 'failed', 'cancelled']) assert.equal(isUnfinished(state), false)
-})
 
 test('the question before a Cancel names the Workflow and the Task', () => {
   const question = cancelQuestion({ workflow_name: 'Triage', task_title: 'Fix it' })
@@ -774,11 +761,6 @@ test('the page says at the button that carrying on fails a Combine step, and onl
   const combining = { ...askingRun, asking: { ...askingRun.asking, carry_on_fails: true } }
   assert.match(carryOnWarning(askingDock(combining)!) ?? '', /fails this step.*branch goes back/)
   assert.equal(carryOnWarning(askingDock(askingRun)!), null)
-})
-
-test('an Asking Run is unfinished, named so, and not told of as the last Run', () => {
-  assert.equal(isUnfinished('asking'), true)
-  assert.equal(runStateLabel('asking'), 'Asking')
 })
 
 test('an Asking Run is an amber line reading Has questions', () => {

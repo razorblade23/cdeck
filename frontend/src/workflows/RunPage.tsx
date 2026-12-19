@@ -78,7 +78,6 @@ import {
   pullRequestName,
   failureDock,
   gateDock,
-  isUnfinished,
   limitsToSend,
   planLimitLines,
   queuedReason,
@@ -89,10 +88,10 @@ import {
   oldBranchWarning,
   TEXT_CHANGED_WARNING,
   runLinks,
-  runStateLabel,
   totalCost,
   type LimitFields,
 } from './runView'
+import { isUnfinished, runStateLabel } from './runStates.ts'
 
 /** The page of the Run the address names, if it names one. */
 export function RunPageHost() {
