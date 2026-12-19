@@ -11,7 +11,7 @@ So step code is typed against `RunContext`, a Protocol in `workflows/run_context
 It is not a wrapper class and not merely public methods on `Runs`, so a step module takes the Protocol, not `Runs`, and needs no lazy import to dodge a cycle.
 
 It offers the hot set only: `git`, `github`; `fail`, `begin_next`, `succeed`, `wait_at_gate`, `notify`; and the transaction: `begin_look(step)`, `relock(db, run, step, look)`, `still_unfinished(look)`, `lock(db)`, `commit(db)`.
-The rarer members (`_session_holds`, `_make_worktree`, `_launch`, ...) stay private on `Runs` until a later change names them.
+The rarer members (`session_holds`, `make_worktree`, `launch`, `start_attempt`, the limits, ...) are on a second Protocol, `AgentSteps(RunContext)`, which `Runs` implements with public one-line methods beside the private ones. A step module that needs none of them takes `RunContext`.
 
 One race rule: `relock` always checks the stale look and always rolls back when the Run has ended, the Step is not running or the look is stale.
 `succeed` always clears waiting, stamps `finished_at`, sets the Run running and calls `begin_next`.

@@ -19,13 +19,19 @@ from dataclasses import field as dataclass_field
 from datetime import datetime
 from typing import Any, Protocol
 
+from sqlalchemy import Engine
 from sqlmodel import Session
 
 from cdeck.board.models import Task
 from cdeck.git import Git
 from cdeck.github import GitHub
-from cdeck.workflows.models import Run, Step
+from cdeck.session_host import SessionHost
+from cdeck.workflows import files
+from cdeck.workflows.activity import ActivityLines
+from cdeck.workflows.combine_record import CombineMerge
+from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.notifications import RunEvent, RunNotification
+from cdeck.workflows.validation_context import ValidationContext
 
 
 class RunContext(Protocol):
@@ -92,6 +98,88 @@ class RunContext(Protocol):
         for Notifications commits.
         """
         ...
+
+
+class AgentSteps(RunContext, Protocol):
+    """The context with the long tail of what step code asks of `Runs`: starting Agents and
+    Attempts, Sessions, Worktrees, adapters, the limits. A step module that needs none of it takes
+    `RunContext`.
+    """
+
+    @property
+    def engine(self) -> Engine: ...
+
+    @property
+    def activity(self) -> ActivityLines: ...
+
+    @property
+    def session_host(self) -> SessionHost | None: ...
+
+    @property
+    def agent_step_limit(self) -> int: ...
+
+    @property
+    def read_only_step_limit(self) -> int: ...
+
+    @property
+    def agent_step_ceiling(self) -> int | None: ...
+
+    @property
+    def plan_hold_percent(self) -> int | None: ...
+
+    @property
+    def making_worktrees(self) -> set[int]: ...
+
+    def has_adapter(self, agent: str) -> bool: ...
+
+    def changed(self) -> None: ...
+
+    def check_merges(self, db: Session, task_id: int) -> None: ...
+
+    def validation_context(self, db: Session) -> ValidationContext: ...
+
+    def read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile: ...
+
+    def begin_triggered(self, project_id: int) -> None: ...
+
+    def waiting_step(self, db: Session, run: Run) -> Step | None: ...
+
+    def attempts_of(self, db: Session, step_id: int) -> list[Attempt]: ...
+
+    def make_worktree(self, db: Session, task: Task, run: Run) -> None: ...
+
+    def session_holds(self, task: Task) -> bool: ...
+
+    def carry_out_merge_step(self, db: Session, run: Run, step: Step) -> bool: ...
+
+    def launch(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+        number: int,
+        limits: dict[str, Any],
+        *,
+        continuing: bool = False,
+    ) -> None: ...
+
+    def start_attempt(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+        number: int,
+        limits: dict[str, Any],
+        *,
+        merging: CombineMerge | dict[str, Any] | None = None,
+        prompt: str | None = None,
+    ) -> None: ...
 
 
 @dataclass(frozen=True)

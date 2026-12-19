@@ -662,6 +662,100 @@ class Runs:
         db.commit()
         self._do_what_is_due()
 
+    # --- What admission, triggered Runs, merge fixes and Blockers steps reach beyond the context.
+    # Named public over the private members, which stay for the step modules not yet moved.
+
+    @property
+    def engine(self) -> Engine:
+        return self._engine
+
+    def has_adapter(self, agent: str) -> bool:
+        return agent in self._adapters
+
+    @property
+    def session_host(self) -> SessionHost | None:
+        return self._session_host
+
+    @property
+    def agent_step_limit(self) -> int:
+        return self._agent_step_limit
+
+    @property
+    def read_only_step_limit(self) -> int:
+        return self._read_only_step_limit
+
+    @property
+    def agent_step_ceiling(self) -> int | None:
+        return self._agent_step_ceiling
+
+    @property
+    def plan_hold_percent(self) -> int | None:
+        return self._plan_hold_percent
+
+    @property
+    def making_worktrees(self) -> set[int]:
+        return self._making_worktrees
+
+    def changed(self) -> None:
+        self._changed()
+
+    def check_merges(self, db: Session, task_id: int) -> None:
+        self._check_merges(db, task_id)
+
+    def validation_context(self, db: Session) -> ValidationContext:
+        return self._validation_context(db)
+
+    def read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile:
+        return self._read_workflow(db, task, workflow_id)
+
+    def waiting_step(self, db: Session, run: Run) -> Step | None:
+        return self._waiting_step(db, run)
+
+    def attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
+        return self._attempts_of(db, step_id)
+
+    def make_worktree(self, db: Session, task: Task, run: Run) -> None:
+        self._make_worktree(db, task, run)
+
+    def session_holds(self, task: Task) -> bool:
+        return self._session_holds(task)
+
+    def carry_out_merge_step(self, db: Session, run: Run, step: Step) -> bool:
+        return self._carry_out_merge_step(db, run, step)
+
+    def launch(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+        number: int,
+        limits: dict[str, Any],
+        *,
+        continuing: bool = False,
+    ) -> None:
+        self._launch(db, run, task, step, definition, steps, number, limits, continuing=continuing)
+
+    def start_attempt(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+        number: int,
+        limits: dict[str, Any],
+        *,
+        merging: CombineMerge | dict[str, Any] | None = None,
+        prompt: str | None = None,
+    ) -> None:
+        self._start_attempt(
+            db, run, task, step, definition, steps, number, limits, merging=merging, prompt=prompt
+        )
+
     # --- Dispatch ------------------------------------------------------------------------
 
     def dispatch(
