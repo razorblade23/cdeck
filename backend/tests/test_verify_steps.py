@@ -70,6 +70,27 @@ def acts(codex: Path, output: str = '{"outcome": "done"}', **scenario) -> None:
     )
 
 
+def part(output: dict, **scenario) -> dict:
+    """What one call of the stand-in does, in a `sequence`."""
+    lines = [
+        stand_in_codex.thread_started(THREAD),
+        stand_in_codex.agent_message(json.dumps(output)),
+        stand_in_codex.turn_completed(),
+    ]
+    return {"lines": lines, **scenario}
+
+
+WORK = part({"outcome": "done", "summary": "Built the thing."}, commit={"bad": "x"})
+
+
+def gives(outcome: str = "fixed", summary: str = "Fixed it.", questions: str = "") -> dict:
+    return {"outcome": outcome, "summary": summary, "questions": questions}
+
+
+def plays(codex: Path, *parts: dict) -> None:
+    stand_in_codex.script(codex, sequence=list(parts))
+
+
 def start(client: TestClient, tmp_path: Path, workflows: Path, text: str) -> dict:
     repository = tmp_path / "mine"
     repository.mkdir()
@@ -90,6 +111,11 @@ def run_flow(client: TestClient, tmp_path: Path, workflows: Path, text: str) -> 
 def only_attempt(run: dict) -> dict:
     [attempt] = run["steps"][0]["attempts"]
     return attempt
+
+
+def work_attempt(run: dict) -> dict:
+    """The first of the step's Attempts, where Verify rounds may have followed it."""
+    return run["steps"][0]["attempts"][0]
 
 
 def stored(client: TestClient) -> Attempt:
@@ -132,7 +158,7 @@ def test_a_failing_command_fails_the_step_after_every_command_ran(
     push_sender: FakePushSender,
 ) -> None:
     register(client)
-    acts(codex)
+    plays(codex, WORK, part(gives("cannot_fix")))
 
     run = run_flow(client, tmp_path, workflows, flow(NOT_BAD, "echo after"))
 
@@ -141,7 +167,7 @@ def test_a_failing_command_fails_the_step_after_every_command_ran(
     assert step["failure_reason"] == "verify_failed"
     assert f"`{NOT_BAD}`" in step["failure_message"]
     assert "echo after" not in step["failure_message"]
-    checked = only_attempt(run)["verification"]
+    checked = work_attempt(run)["verification"]
     assert checked["passed"] is False
     assert [c["output"] for c in checked["commands"]] == ["", "after"]
     assert client.get("/api/desk").json()["needs_you"]
@@ -152,18 +178,19 @@ def test_a_failing_command_fails_the_step_after_every_command_ran(
 def test_uncommitted_and_untracked_files_fail_the_step_and_are_listed(
     client: TestClient, tmp_path: Path, workflows: Path, codex: Path
 ) -> None:
-    acts(
-        codex,
+    work = part(
+        {"outcome": "done"},
         commit={".gitignore": "ignored\n", "kept": "1"},
         write={"kept": "2", "new": "x", "ignored": "x"},
     )
+    plays(codex, work, part(gives("cannot_fix")))
 
     run = run_flow(client, tmp_path, workflows, flow("true"))
 
     step = run["steps"][0]
     assert step["failure_reason"] == "verify_failed"
     assert "uncommitted files" in step["failure_message"]
-    assert sorted(only_attempt(run)["verification"]["uncommitted"]) == ["kept", "new"]
+    assert sorted(work_attempt(run)["verification"]["uncommitted"]) == ["kept", "new"]
 
 
 def test_commands_past_the_time_limit_are_timed_out(
@@ -174,12 +201,12 @@ def test_commands_past_the_time_limit_are_timed_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(verifying, "MINUTE_SECONDS", 1.0)
-    acts(codex)
+    plays(codex, WORK, part(gives("cannot_fix")))
     text = flow("sleep 30", "echo never", verify="      minutes: 1\n")
 
     run = run_flow(client, tmp_path, workflows, text)
 
-    commands = only_attempt(run)["verification"]["commands"]
+    commands = work_attempt(run)["verification"]["commands"]
     assert [c["timed_out"] for c in commands] == [True, True]
     assert [c["exit_code"] for c in commands] == [None, None]
     assert commands[1]["output"] == ""
@@ -189,11 +216,11 @@ def test_commands_past_the_time_limit_are_timed_out(
 def test_a_directory_that_is_not_there_fails_that_command(
     client: TestClient, tmp_path: Path, workflows: Path, codex: Path
 ) -> None:
-    acts(codex)
+    plays(codex, WORK, part(gives("cannot_fix")))
 
     run = run_flow(client, tmp_path, workflows, flow("true") + "          dir: gone\n")
 
-    [command] = only_attempt(run)["verification"]["commands"]
+    [command] = work_attempt(run)["verification"]["commands"]
     assert command["output"] == "directory not found: gone"
     assert run["steps"][0]["failure_reason"] == "verify_failed"
 
@@ -227,7 +254,8 @@ def test_output_that_asks_is_not_verified_until_the_answered_attempt(
     assert only_attempt(run)["verification"] is None
     assert stand_in_codex.sandboxed(codex) == []
 
-    acts(codex, '{"outcome": "done", "question": ""}', commit={"other": "x"})
+    answered = part({"outcome": "done", "question": ""}, commit={"other": "x"})
+    plays(codex, answered, answered, part(gives("cannot_fix")))  # the first was played
     assert answer(client, run, "That one.").status_code == 200
     done = finished(client, run["id"], timeout=60)
 
@@ -398,3 +426,154 @@ def test_the_real_codex_sandbox_refuses_what_is_not_granted(
     assert read["exit_code"] != 0 and "secret" not in read["output"].split()
     assert write["exit_code"] != 0 and not (outside / "written").exists()
     assert inside["exit_code"] == 0
+
+
+def attempts_of(run: dict) -> list[dict]:
+    return run["steps"][0]["attempts"]
+
+
+def rounds_of(run: dict) -> list[dict | None]:
+    return [a["verify_round"] for a in attempts_of(run)]
+
+
+def test_a_verify_round_fixes_what_failed_and_the_work_attempts_output_stands(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(codex, WORK, part(gives(), remove=["bad"]))
+
+    run = run_flow(client, tmp_path, workflows, flow(f"echo the-tail; {NOT_BAD}", "echo fine"))
+
+    assert run["state"] == "completed", run
+    assert run["steps"][0]["output"] == {"outcome": "done", "summary": "Built the thing."}
+    assert rounds_of(run) == [None, {"number": 1, "rounds": 2}]
+    first, second = attempts_of(run)
+    assert first["verification"]["passed"] is False
+    assert second["verification"]["passed"] is True
+    assert second["state"] == "succeeded"
+    _, call = stand_in_codex.calls(codex)
+    prompt = call["stdin"]
+    assert "Build" in prompt
+    assert "Built the thing." in prompt
+    assert f"echo the-tail; {NOT_BAD}" in prompt
+    assert "Directory: `.`" in prompt
+    assert "Exit code: 1" in prompt
+    assert "\nthe-tail\n" in prompt
+    assert "Fix only what failed" in prompt
+    assert "Never change the Verify commands' configuration" in prompt
+    assert "Do not ask questions" in prompt
+    assert "echo fine" not in prompt
+    assert "Build it." not in prompt
+
+
+def test_commands_that_fail_every_round_fail_the_step_once_the_rounds_are_spent(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(
+        codex,
+        WORK,
+        part(gives(summary="First try."), commit={"one": "1"}),
+        part(gives(summary="Second try."), commit={"two": "2"}),
+        part(gives(summary="Third try."), commit={"three": "3"}),
+    )
+
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD, verify="      rounds: 3\n"))
+
+    step = run["steps"][0]
+    assert step["failure_reason"] == "verify_failed", run
+    assert f"`{NOT_BAD}`" in step["failure_message"]
+    assert [r and r["number"] for r in rounds_of(run)] == [None, 1, 2, 3]
+    assert client.get("/api/desk").json()["needs_you"]
+    last = stand_in_codex.calls(codex)[-1]["stdin"]
+    assert "Second try." in last and "Built the thing." not in last
+
+
+@pytest.mark.parametrize(
+    "output", [gives("cannot_fix", "It can't be."), gives(questions="Which way?")]
+)
+def test_a_round_that_cannot_fix_or_asks_fails_the_step_at_once(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path, output: dict
+) -> None:
+    plays(codex, WORK, part(output, remove=["bad"]))
+
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
+
+    step = run["steps"][0]
+    assert step["failure_reason"] == "verify_failed", run
+    assert f"`{NOT_BAD}`" in step["failure_message"]
+    assert (output["questions"] or output["summary"]) in step["failure_message"]
+    assert len(attempts_of(run)) == 2
+    assert attempts_of(run)[1]["verification"] is None
+
+
+def test_a_round_that_commits_nothing_and_still_fails_ends_the_rounds(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(codex, WORK, part(gives()))
+
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
+
+    assert run["steps"][0]["failure_reason"] == "verify_failed", run
+    assert len(attempts_of(run)) == 2
+
+
+def test_uncommitted_files_are_listed_in_the_rounds_prompt(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    work = {**WORK, "commit": {"kept": "1"}, "write": {"kept": "2", "stray": "x"}}
+    plays(codex, work, part(gives(), commit={"stray": "x", "kept": "2"}))
+
+    run = run_flow(client, tmp_path, workflows, flow("true"))
+
+    assert run["state"] == "completed", run
+    prompt = stand_in_codex.calls(codex)[1]["stdin"]
+    assert "- kept\n" in prompt and "- stray\n" in prompt
+
+
+def test_the_blocks_model_is_the_rounds(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(codex, WORK, part(gives(), remove=["bad"]))
+
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD, verify="      model: cheap-one\n"))
+
+    assert run["state"] == "completed", run
+    work, fix = stand_in_codex.calls(codex)
+    assert "cheap-one" not in work["argv"]
+    assert fix["argv"][fix["argv"].index("-m") + 1] == "cheap-one"
+    assert attempts_of(run)[1]["model"] == "cheap-one"
+
+
+def test_the_attempt_an_answer_starts_has_all_rounds_again(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    ask = "    ask: {when: {outcome: [blocked]}, questions: question}\n"
+    plays(
+        codex,
+        part({"outcome": "blocked", "question": "Which?"}, commit={"bad": "x"}),
+        part({"outcome": "done", "question": ""}, commit={"a": "1"}),
+        part(gives(), commit={"b": "2"}),
+    )
+    text = flow(NOT_BAD, more=ask, required="outcome, question", verify="      rounds: 1\n")
+    run = run_flow(client, tmp_path, workflows, text)
+    assert run["state"] == "asking", run
+
+    assert answer(client, run, "That one.").status_code == 200
+    done = finished(client, run["id"], timeout=60)
+
+    assert done["steps"][0]["failure_reason"] == "verify_failed", done
+    assert rounds_of(done) == [None, None, {"number": 1, "rounds": 1}]
+
+
+def test_a_retry_after_the_rounds_starts_the_work_again(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(codex, WORK, part(gives()))
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD))
+    acts(codex, commit={"again": "x"}, remove=["bad"])
+
+    assert retry_run(client, run["id"]).status_code == 200
+    done = finished(client, run["id"], timeout=60)
+
+    assert done["state"] == "completed", done
+    assert rounds_of(done)[-1] is None
+    assert "Build it." in stand_in_codex.calls(codex)[-1]["stdin"]

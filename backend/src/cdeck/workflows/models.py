@@ -328,6 +328,12 @@ class Attempt(SQLModel, table=True):
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
 
+    # Of a Verify round (ADR-0053): its `number`, the `rounds` there are and, once it has ended,
+    # its `summary`. None for an Attempt that does the step's work.
+    verify_round: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+
     def record_facts(self, facts: dict[str, Any]) -> None:
         """Keep what the outcome reports the Agent used. What it does not report stays None."""
         self.cost_usd = facts.get("cost_usd")

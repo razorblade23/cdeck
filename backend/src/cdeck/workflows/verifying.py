@@ -6,9 +6,10 @@ the step limit and its Task's Worktree, and Cancel stops the commands as it stop
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from cdeck.board.models import utcnow
+from cdeck.board.task_lookup import get_task
 from cdeck.git import GitError
 from cdeck.workflows import files, records
 from cdeck.workflows.models import Attempt, Run, Step
@@ -98,7 +99,7 @@ def apply(runs: "Runs", db: Session, run: Run, attempt: Attempt, outcome: dict[s
         attempt.state, attempt.reason = "failed", "checks_unavailable"
         runs._fail_step(run, step, "checks_unavailable", str(error))
         return
-    commands = _capped(outcome["commands"])
+    commands = capped(outcome["commands"])
     failed = [c for c in commands if c["exit_code"] != 0]
     passed = not failed and not uncommitted
     attempt.verification = {"passed": passed, "commands": commands, "uncommitted": uncommitted}
@@ -109,6 +110,8 @@ def apply(runs: "Runs", db: Session, run: Run, attempt: Attempt, outcome: dict[s
         if found is not None and code is not None:
             step.ref_changes = list(found.refs) or None
         attempt.state, attempt.reason = "failed", "verify_failed"
+        if code is None and _round_follows(runs, db, run, step, attempt):
+            return
         note = found.note() if found else None
         message = " ".join(part for part in (_problem(failed, uncommitted), note) if part)
         runs._fail_step(run, step, "verify_failed", message)
@@ -124,6 +127,37 @@ def apply(runs: "Runs", db: Session, run: Run, attempt: Attempt, outcome: dict[s
     runs._after_output(db, run, step, continuing=True)
 
 
+def _round_follows(runs: "Runs", db: Session, run: Run, step: Step, attempt: Attempt) -> bool:
+    """Start the next Verify round, or have it wait its turn, unless the rounds are spent or the
+    round that was just verified left the branch where it was (ADR-0053).
+    """
+    from cdeck.workflows import verify_rounds  # here: it imports this module
+    from cdeck.workflows.runs import _attempt_definition
+
+    definition = _attempt_definition(run, step)
+    verify = files.verify_of(definition)
+    assert verify is not None
+    if verify_rounds.spent(attempt) >= verify.rounds:
+        return False
+    task = get_task(db, run.task_id)
+    if attempt.verify_round is not None:
+        began = (attempt.refs_before or {}).get(f"refs/heads/{task.worktree_branch}")
+        if runs._branch_head(db, run) == began:
+            return False
+    assert attempt.verification is not None
+    attempt.verification = {**attempt.verification, "next_round": True}
+    steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
+    number = attempt.number + 1
+    runs._launch(db, run, task, step, definition, steps, number, dict(attempt.limits or {}))
+    return True
+
+
+def problem_of(verification: dict[str, Any]) -> str:
+    """What failed, in words for the user, of an Attempt's recorded verifying."""
+    failed = [c for c in verification.get("commands", []) if c["exit_code"] != 0]
+    return _problem(failed, verification.get("uncommitted") or [])
+
+
 def _unavailable(runs: "Runs", run: Run, step: Step, attempt: Attempt, why: str | None) -> None:
     attempt.verification = None
     attempt.state, attempt.reason = "failed", "verify_unavailable"
@@ -131,7 +165,7 @@ def _unavailable(runs: "Runs", run: Run, step: Step, attempt: Attempt, why: str 
     runs._fail_step(run, step, "verify_unavailable", why)
 
 
-def _capped(commands: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def capped(commands: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The commands with the end of each one's output, as far as `OUTPUT_LIMIT` goes, filled in
     the commands' order.
     """

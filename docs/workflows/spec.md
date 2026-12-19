@@ -185,11 +185,40 @@ The commands run apart from cdeck, as an Agent does: Cancel stops them, and afte
 cdeck can do this for a Codex step; a Claude Code step with `verify:` fails as `verify_unavailable` before its Agent starts.
 
 **How it ends.** If every command passes and nothing is uncommitted, the step succeeds with the Attempt's output.
-Otherwise it fails as `verify_failed`, naming each command that failed (and "uncommitted files").
+Otherwise cdeck starts a [Verify round](#verify-rounds), and once no more are to be had the step fails as `verify_failed`, naming each command that failed (and "uncommitted files").
 A sandbox that can't start fails it as `verify_unavailable`.
 Either is a failed step like any other: under Needs you, with a Notification, and Retry. **Accept** is offered for neither.
 Branches, tags and Agent configuration are compared once more after the commands, so a change they made fails the step as after an Agent.
 The Attempt keeps each command's `run`, `dir`, exit code, whether it timed out and the end of its output (the last 200 lines of each, about 20 KB in all, in the commands' order), the uncommitted files, and whether it passed.
+
+#### Verify rounds
+
+A Verify round is a new Attempt of the same Agent step, in a new conversation, that cdeck starts to fix what failed (ADR-0053).
+It has the step's Agent, Grants and limits (with what a Retry raised them to), and the block's `model` where it names one, which then also wins over the model chosen at Dispatch.
+It runs no skill and not the step's `prompt`, `ask`, `fails_on` or `track:`.
+It is an Attempt like any other: it waits for a place under the Agent step limit and the Plan limits, can be Steered where the Agent allows it, has an Activity line and can be Resumed, and the checks after a step that changes files apply to it.
+
+cdeck writes its prompt, which holds:
+
+- the Task's text;
+- the last summary: the previous round's, or for the first round the work Attempt's (the `summary` of its output, else what its Agent said last);
+- each failed command's `run`, `dir`, exit code and the end of its output (the last 200 lines of each, about 20 KB in all, in the commands' order; a command past that is listed without output);
+- the uncommitted files;
+- the rules: fix only what failed, commit the fixes, never change the Verify commands' configuration (lint or format config, scripts, the commands themselves) to make them pass, don't ask questions.
+
+Its output is cdeck's own: `outcome`, `fixed` or `cannot_fix`, a `summary` and `questions`, which is to be left empty.
+The step's output stays that of the Attempt that did the work, so later Steps and Conditions read it unchanged.
+
+After a round:
+
+- `cannot_fix`, or a round that writes questions, fails the step as `verify_failed` at once;
+- else the commands run again, and if they pass the step succeeds;
+- if they fail and the round left the branch where it was, the step fails as `verify_failed` at once;
+- else the next round follows, until `rounds` of them are spent.
+
+A round that itself fails (an error, a limit, a check after the step) fails the step as any Attempt does.
+The Attempt your Answer starts, and the one a Retry starts, does the step's work again and has all `rounds` afresh.
+Each Attempt records whether it is the step's work or a Verify round, with the round's number and `rounds`, and a go of verifying is kept on the Attempt before it.
 
 ### Creating Child Tasks (ADR-0036)
 

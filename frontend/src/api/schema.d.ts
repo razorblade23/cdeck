@@ -2128,6 +2128,7 @@ export interface components {
             /** Activity At */
             activity_at?: string | null;
             verification?: components["schemas"]["VerificationRead"] | null;
+            verify_round?: components["schemas"]["VerifyRoundRead"] | null;
         };
         /**
          * Author
@@ -4284,6 +4285,16 @@ export interface components {
             timed_out: boolean;
             /** Output */
             output: string;
+        };
+        /**
+         * VerifyRoundRead
+         * @description That the Attempt is a Verify round (ADR-0053), and which.
+         */
+        VerifyRoundRead: {
+            /** Number */
+            number: number;
+            /** Rounds */
+            rounds: number;
         };
         /** WipStatus */
         WipStatus: {

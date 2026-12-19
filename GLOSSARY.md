@@ -247,6 +247,10 @@ _Avoid_: Block, node, action, merge step for a Combine step (a Merge is of a Pul
 A command that a Workflow names on an Agent step. cdeck runs it in the Task's Worktree after the step's Agent has finished, and any failure is given back to the Agent to fix.
 _Avoid_: check, hook, pre-commit, lint step
 
+**Verify round**:
+One Attempt of the Agent, started by cdeck because a Verify command failed, to fix what failed.
+_Avoid_: fix loop, retry, Resolution
+
 **Grant**:
 A named block in a Workflow file that widens what the Agent steps naming it may reach. A Step's Grants add up, and none may read a place known to hold credentials, cdeck's own files or a runtime directory.
 _Avoid_: Permission, scope

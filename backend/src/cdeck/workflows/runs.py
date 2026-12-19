@@ -86,6 +86,7 @@ from cdeck.workflows import (
     task_text,
     track_changes,
     triggered_runs,
+    verify_rounds,
     verifying,
 )
 from cdeck.workflows import (
@@ -1004,6 +1005,7 @@ class Runs:
         has forgotten what was due. Raises the refusal for a Task that already has a Run, with the
         transaction rolled back.
         """
+        verify_rounds.forget(db, step)
         last = last_attempt(db, step.id)
         # The file's apply where there is no Attempt yet, or none since the last one was answered:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
@@ -1728,6 +1730,13 @@ class Runs:
         assert run.id is not None and step.id is not None
         agent = _agent_of_step(run, definition)
         changes_files = _changes_files(definition)
+        before_round = verify_rounds.due(db, step) if _verifies(definition) else None
+        verify_round = None
+        if before_round is not None:
+            verify_round = verify_rounds.record(before_round, definition)
+            prompt = verify_rounds.prompt(run, step, before_round)
+            model = definition["verify"].get("model")
+            definition = verify_rounds.agent_definition(definition)
         run.state = "running"
         if merging is None:  # those of a Combine step are for each of its Attempts since a Retry
             step.waiting_limits = None
@@ -1765,6 +1774,8 @@ class Runs:
             return
         if local_steps.awaits_fallback(step):
             request["model"] = local_steps.fallback_model(run, definition)
+        if before_round is not None and model is not None:
+            request["model"] = model  # over the one chosen at Dispatch too
         request["limits"] = {**request["limits"], **limits}
         if local_steps.request_is_local(request):  # which has no spend or turns to limit
             request["limits"] = {**request["limits"], "usd": None, "turns": None}
@@ -1795,6 +1806,7 @@ class Runs:
             configuration_before=before[1] if before else None,
             ignore_rules_before=before[2] if before else None,
             merging=stored_merging(merging),
+            verify_round=verify_round,
         )
         db.add(attempt)
         step.fallback_note = None  # the Attempt has it now
@@ -2153,6 +2165,9 @@ class Runs:
                 return
             if step.type == "merge":  # likewise: its commit is pushed at the next look
                 merge_fixes.take_fix(self, db, run, step, attempt, output, found)
+                return
+            if attempt.verify_round is not None:  # the step's output stays that of its work
+                verify_rounds.take(self, db, run, step, attempt, output, found, definition)
                 return
             step.output = output
             if (failing := fails_on_problem(definition.get("fails_on"), output)) is not None:

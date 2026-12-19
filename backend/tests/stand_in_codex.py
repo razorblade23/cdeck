@@ -3,7 +3,8 @@
 Run as `codex sandbox ... -- COMMAND` it notes the call in `sandboxed.jsonl` and runs the command
 with no sandbox, or fails with the scenario's `sandbox_error`. A scenario's `commit` (files by
 name, written and committed in the step's directory) and `write` (written only) stand for the
-Agent's work.
+Agent's work, and `remove` (files removed and committed). A `sequence` of scenarios gives one to
+each call in turn.
 
 Run as `codex app-server` it answers the listing of skills with the `skills` of the scenario (by
 default just `tdd`), noting it in `listings.jsonl`, not `calls.jsonl`.
@@ -57,6 +58,9 @@ with open(os.path.join(here, "calls.jsonl"), "a") as f:
     f.write(json.dumps({{"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ),
                          "stdin": stdin}}) + "\\n")
 scenario = json.load(open(os.path.join(here, "scenario.json")))
+if "sequence" in scenario:  # the n-th call plays the n-th part, and later ones the last
+    number = len(open(os.path.join(here, "calls.jsonl")).readlines())
+    scenario = scenario["sequence"][min(number, len(scenario["sequence"])) - 1]
 if scenario.get("ignore_sigint"):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 if scenario.get("record_signals"):
@@ -76,6 +80,9 @@ for name, content in scenario.get("commit", {{}}).items():
     open(name, "w").write(content)
     git("add", name)
     git("commit", "--allow-empty", "-m", name)
+for name in scenario.get("remove", []):
+    git("rm", "-f", name)
+    git("commit", "-m", "remove " + name)
 for name, content in scenario.get("write", {{}}).items():
     os.makedirs(os.path.dirname(name) or ".", exist_ok=True)
     open(name, "w").write(content)

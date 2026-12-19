@@ -1,0 +1,191 @@
+"""Verify rounds (ADR-0053): where the Verify commands fail, a new Attempt of the Agent step, in a
+conversation of its own and with a prompt cdeck writes, that fixes what failed. The commands then
+run again.
+
+Until its Attempt starts, a round is told by `next_round` on the verifying of the Attempt before
+it, so that it waits its turn as any Attempt of the step does. Free functions that take the `Runs`
+instance, as in `merge_fixes`.
+"""
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from sqlmodel import Session, col, select
+
+from cdeck.workflows import files, records, task_text, verifying
+from cdeck.workflows.models import Attempt, Run, Step
+
+if TYPE_CHECKING:
+    from cdeck.workflows.runs import Runs
+
+FIXED, CANNOT_FIX = "fixed", "cannot_fix"
+LISTED_FILES = 200  # how many uncommitted files a round is told of
+
+# What the Agent gives back. Every field is required and no other allowed, which Codex insists on.
+OUTPUT = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["outcome", "summary", "questions"],
+    "properties": {
+        "outcome": {"type": "string", "enum": [FIXED, CANNOT_FIX]},
+        "summary": {
+            "type": "string",
+            "description": "What was wrong and what you changed, or why you can't fix it.",
+        },
+        "questions": {
+            "type": "string",
+            "description": "Leave empty: nobody can answer questions here.",
+        },
+    },
+}
+
+# What of the step's definition a round keeps: its Agent, Grants, limits, model and `verify`.
+_KEPT = ("id", "type", "agent", "grants", "grants_document", "limits", "model", "verify")
+
+
+def agent_definition(definition: dict[str, Any]) -> dict[str, Any]:
+    """The Agent step as a round's Attempt is carried out: no skill, cdeck's output schema and,
+    where `verify` names one, its model.
+    """
+    kept = {key: definition[key] for key in _KEPT if key in definition}
+    model = definition["verify"].get("model")
+    if model is not None:
+        kept["model"] = model
+    return {**kept, "changes_files": True, "output": OUTPUT}
+
+
+def due(db: Session, step: Step) -> Attempt | None:
+    """The Attempt whose failed verifying the step's next Attempt is a round for, if any."""
+    query = select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number).desc())
+    last = db.exec(query).first()
+    if last is None or not (last.verification or {}).get("next_round"):
+        return None
+    return last
+
+
+def forget(db: Session, step: Step) -> None:
+    """Drop a round that never started, as at a Retry, which begins the step's work again."""
+    if (last := due(db, step)) is not None:
+        assert last.verification is not None
+        last.verification = {k: v for k, v in last.verification.items() if k != "next_round"}
+
+
+def record(before: Attempt, definition: dict[str, Any]) -> dict[str, Any]:
+    """What the round's Attempt records of itself: its number and the rounds there are."""
+    verify = files.verify_of(definition)
+    assert verify is not None
+    return {"number": spent(before) + 1, "rounds": verify.rounds}
+
+
+def spent(attempt: Attempt) -> int:
+    """How many rounds there were up to and including this Attempt, since the step's work."""
+    return (attempt.verify_round or {}).get("number", 0)
+
+
+def prompt(run: Run, step: Step, before: Attempt) -> str:
+    """What the round's Agent is told about the Attempt `before` it, whose verifying failed."""
+    directory = Path(before.directory)
+    outcome = records.read_json(directory, verifying.OUTCOME_FILE) or {}
+    # The cap is on what the failed commands printed: what the passing ones did takes none of it.
+    failed = verifying.capped(
+        [c for c in outcome.get("commands", []) if c["exit_code"] != 0],
+    )
+    commands = "\n".join(_command(c) for c in failed)
+    uncommitted = (before.verification or {}).get("uncommitted") or []
+    if uncommitted:
+        listed = "".join(f"- {name}\n" for name in uncommitted[:LISTED_FILES])
+        more = len(uncommitted) - LISTED_FILES
+        listed += f"- and {more} more\n" if more > 0 else ""
+        commands += (
+            "\nThese files are uncommitted or untracked, which fails too. Commit them, or remove "
+            f"the ones that don't belong:\n\n{listed}"
+        )
+    return f"""\
+The work on a Task is done, but cdeck's check of it failed. Fix what failed.
+
+## The Task
+
+{task_text.held(run)}
+
+## The last summary
+
+{_summary(step, before) or "None was given."}
+
+## What failed
+
+{commands}
+## Rules
+
+- Fix only what failed. Do not redo or extend the work.
+- Commit your fixes. Leave no uncommitted or stray file.
+- Never change the Verify commands' configuration to make them pass: not lint or format config, \
+not scripts, not the commands themselves.
+- Do not push, and do not make, move or switch branches.
+- Do not ask questions: nobody can answer them.
+
+Give back `outcome`: `{FIXED}` where you committed a fix, else `{CANNOT_FIX}`; `summary`: what \
+was wrong and what you changed, or why you can't fix it; and `questions`: leave it empty.
+"""
+
+
+def _command(command: dict[str, Any]) -> str:
+    code = command["exit_code"]
+    ended = "timed out" if command["timed_out"] else "none" if code is None else str(code)
+    text = f"Command: `{command['run']}`\nDirectory: `{command['dir']}`\nExit code: {ended}\n"
+    if not (output := command["output"].rstrip("\n")):
+        return text
+    fence = "```"
+    while fence in output:
+        fence += "`"
+    return f"{text}The end of its output:\n{fence}\n{output}\n{fence}\n"
+
+
+def _summary(step: Step, before: Attempt) -> str:
+    """The previous round's summary, or the work Attempt's: its output's `summary`, else what its
+    Agent said last.
+    """
+    if before.verify_round is not None:
+        return before.verify_round.get("summary", "")
+    said = (step.output or {}).get("summary")
+    if isinstance(said, str) and said.strip():
+        return said.strip()
+    outcome = records.read_json(Path(before.directory), "outcome.json") or {}
+    return str((outcome.get("facts") or {}).get("final_text") or "").strip()
+
+
+def take(
+    runs: "Runs",
+    db: Session,
+    run: Run,
+    step: Step,
+    attempt: Attempt,
+    output: dict[str, Any],
+    found: Any,
+    definition: dict[str, Any],
+) -> None:
+    """The round's Attempt ended with this `output`, which is not the step's: verify again, or
+    fail the step where the Agent could not fix it. `found` is what the checks after the step
+    found, if they were made.
+    """
+    assert attempt.verify_round is not None
+    summary = output["summary"].strip()
+    attempt.verify_round = {**attempt.verify_round, "summary": summary}
+    note = found.note() if found else ""
+    if found is not None and (code := found.reason()) is not None:
+        attempt.state, attempt.reason = "failed", code
+        runs._fail_step(run, step, code, note or None)
+        return
+    questions = output["questions"].strip()
+    if output["outcome"] != FIXED or questions:
+        attempt.state, attempt.reason = "failed", "verify_failed"
+        before = db.exec(
+            select(Attempt).where(Attempt.step_id == step.id, Attempt.number == attempt.number - 1)
+        ).one()
+        message = verifying.problem_of(before.verification or {})
+        if questions:
+            message += f"\n\nThe Agent asked, though it may not: {questions}"
+        elif summary:
+            message += f"\n\nThe Agent could not fix it: {summary}"
+        runs._fail_step(run, step, "verify_failed", " ".join(p for p in (message, note) if p))
+        return
+    verifying.start(runs, run, step, attempt, definition)  # still Running

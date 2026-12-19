@@ -163,6 +163,13 @@ class VerificationRead(BaseModel):
     uncommitted: list[str]  # files left uncommitted in the Worktree, which is a failure
 
 
+class VerifyRoundRead(BaseModel):
+    """That the Attempt is a Verify round (ADR-0053), and which."""
+
+    number: int
+    rounds: int  # how many rounds the step's `verify` allows
+
+
 class AttemptRead(BaseModel):
     id: int
     number: int
@@ -208,6 +215,8 @@ class AttemptRead(BaseModel):
     activity_at: str | None = None
     # None where no Verify commands were run, and while they run.
     verification: VerificationRead | None = None
+    # None for an Attempt that does the step's work.
+    verify_round: VerifyRoundRead | None = None
 
 
 class RefChangeRead(BaseModel):
