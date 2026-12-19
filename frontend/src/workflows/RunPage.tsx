@@ -52,7 +52,6 @@ import {
   attemptTime,
   EXTEND_MINUTES,
   retryBaseLimits,
-  canResumeAttempt,
   resumeConfirmation,
   cancelledNote,
   cancelledWithParent,
@@ -1323,7 +1322,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
       {attempt.note && <p className="muted">{attempt.note}</p>}
       {merge && <p className="muted">{merge}</p>}
       {attempt.reason && <p className="muted">{endedBy(attempt.reason)}</p>}
-      {canResumeAttempt(run.state, attempt) && (
+      {attempt.can_resume && (
         <p>
           <button
             type="button"

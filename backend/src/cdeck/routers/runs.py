@@ -21,6 +21,7 @@ from cdeck.board import (
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project
+from cdeck.board.sessions import resume_refusal
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git, GitError, GitTooOld, deleted_by_hand
 from cdeck.github import GitHubError
@@ -179,6 +180,8 @@ class AttemptRead(BaseModel):
     agent: str  # its key, such as `claude-code` (ADR-0030)
     # None until the Agent says it; an Attempt with none is never offered for Resume.
     conversation_id: str | None
+    # Whether its conversation can be Resumed in a Session now: the one rule `resume_attempt` keeps.
+    can_resume: bool = False
     limits: dict[str, Any]
     # The local Backend it ran on (ADR-0028), None for an Attempt on Claude, and the model it ran
     # with. Where there is a Backend, the cost is none and `cost_usd` is None for that reason.
@@ -555,6 +558,7 @@ def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> 
         )
     directory = Path(attempt.directory)
     read.can_steer = can_steer(run, step, attempt)
+    read.can_resume = resume_refusal(run, attempt) is None
     refused = extending.refusal(run, step, attempt)
     read.can_extend = refused is None
     if refused is not None and refused[0] == "step_stopping":

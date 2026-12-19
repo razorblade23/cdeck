@@ -2069,6 +2069,11 @@ export interface components {
             agent: string;
             /** Conversation Id */
             conversation_id: string | null;
+            /**
+             * Can Resume
+             * @default false
+             */
+            can_resume: boolean;
             /** Limits */
             limits: {
                 [key: string]: unknown;
