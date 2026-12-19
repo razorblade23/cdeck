@@ -9,14 +9,14 @@ put-back and the hooks that call it. It imports no other Combine module, so that
 merges, and the one that resolves Conflicts, can build on it.
 
 Leaf functions take the git Protocol and the step or `at` (the step's `combining`) they act on;
-those that need more of `Runs`, such as to fail a step, take it as in `run_children`.
+those that need more of `Runs`, such as to fail a step, take the `RunContext` (ADR-0054).
 """
 
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 from sqlmodel import Session, col, select
 
@@ -26,9 +26,7 @@ from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.workflows import occupancy, resolving
 from cdeck.workflows.combine_record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step, WaitingFor
-
-if TYPE_CHECKING:
-    from cdeck.workflows.runs import Runs
+from cdeck.workflows.run_context import AgentSteps, RunContext
 
 
 class BadCombine(Exception):
@@ -399,31 +397,31 @@ def _retry_note(git: Git, at: Combining) -> str:
 
 
 def put_back_on_failure(
-    runs: "Runs", step: Step, reason: str, message: str | None, texts: dict[str, str]
+    ctx: RunContext, step: Step, reason: str, message: str | None, texts: dict[str, str]
 ) -> tuple[str, str | None]:
     """The branch goes back whatever the step failed for: the reason and message of the failure,
     as they are to be recorded. A branch that could not be put back is the reason then.
     """
-    back = _put_back(runs._git, step)
+    back = _put_back(ctx.git, step)
     if back.state == "failed" and reason != "branch_not_restored":
         message = joined(texts.get(reason), message or "")
         reason = "branch_not_restored"
     return reason, joined(message, back.said)
 
 
-def step_to_put_back(runs: "Runs", db: Session, run_id: int) -> Step | None:
+def step_to_put_back(ctx: AgentSteps, db: Session, run_id: int) -> Step | None:
     """The Combine step of the Run that has merged or is to, if no Agent is at work on it, so that
     a Cancel of the Run is to put its branch back at once. Where an Agent is at work, which holds
     the files, `put_back_awaiting` does it once the Agent has stopped.
     """
-    if runs._running_attempt(db, run_id) is not None:
+    if ctx.running_attempt(db, run_id) is not None:
         return None
     return db.exec(
         select(Step).where(Step.run_id == run_id, col(Step.combining).is_not(None))
     ).first()
 
 
-def put_back_awaiting(runs: "Runs", db: Session) -> list[int]:
+def put_back_awaiting(ctx: RunContext, db: Session) -> list[int]:
     """Put back the branch of each cancelled Combine step whose Agent has stopped, or had none,
     and the ids of their Tasks. The caller holds the write lock and commits.
     """
@@ -433,18 +431,18 @@ def put_back_awaiting(runs: "Runs", db: Session) -> list[int]:
         assert run is not None
         if occupancy.agent_is_stopping(db, run.task_id):
             continue
-        put_back_cancelled(runs, step)
+        put_back_cancelled(ctx, step)
         db.add(step)
         done.append(run.task_id)
     return done
 
 
-def put_back_cancelled(runs: "Runs", step: Step) -> None:
+def put_back_cancelled(ctx: RunContext, step: Step) -> None:
     """Put the branch of a Combine step back as its Run was Cancelled, at its Gate or between two
     merges, and say what became of it on the step.
     """
     floor = at.floor if (at := combining_of(step)) is not None else None
-    back = _put_back(runs._git, step)
+    back = _put_back(ctx.git, step)
     if back.state != "back" or floor:  # which names the commit of the user's it left the branch at
         step.failure_message = back.said
     if back.state == "failed":

@@ -12,7 +12,8 @@ from fake_git import FakeGit
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, get_run, retry_run, wait_for_calls
-from sqlmodel import Session
+from sqlmodel import Session, select
+from step_context import StepContext
 from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
 from test_delegate_steps import (
     SUMMARY,
@@ -32,7 +33,8 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck.board.turns import turn_to_open
-from cdeck.workflows.models import Run
+from cdeck.workflows.combine_steps import carry_out_combine_step
+from cdeck.workflows.models import Run, Step
 
 LINK = "  - {id: wait, type: join, delegate: hand}\n"
 COMBINE = "  - {id: combine, type: combine, join: wait}\n"
@@ -720,3 +722,48 @@ def test_a_child_whose_completed_commit_is_no_longer_on_its_branch_fails_the_ste
     assert failed["state"] == "failed"
     assert step_of(failed, "combine")["failure_reason"] == "base_unavailable"
     assert git.merged == []
+
+
+def test_a_combine_step_run_directly_merges_the_children_and_succeeds(
+    client: TestClient,
+    git: FakeGit,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    run = combining(client, tmp_path, workflows, claude, plan=blocked_flow_items(None, 0, 1))
+    go(client, run)
+    ctx = StepContext(client)
+    deadline = time.monotonic() + 60
+    with Session(client.app.state.engine) as db:
+        row = db.get_one(Run, run["id"])
+        while (
+            step := db.exec(
+                select(Step).where(Step.run_id == row.id, Step.key == "combine")
+            ).first()
+        ) is None:
+            assert time.monotonic() < deadline, "The Run did not reach the Combine step"
+            client.app.state.runs.look()  # until the children are in and the Join has passed
+            time.sleep(0.05)
+            db.rollback()
+
+        changed = carry_out_combine_step(ctx, db, row, step)
+
+    assert changed is True
+    parent_branch = branch_of_task(client, run["task_id"])
+    tip = git.branches_of(tmp_path)[parent_branch]
+    assert ctx.outcomes == [
+        (
+            "succeed",
+            "combine",
+            {
+                "combined": listed_as_combined(client, run, 0, 1, 2),
+                "left_out": [],
+                "branch": parent_branch,
+                "tip": tip,
+                "resolved": [],
+            },
+        )
+    ]
+    tips = tips_of_children(client, git, tmp_path, run)
+    assert [commit for _, commit in git.merged] == [tips[2]]

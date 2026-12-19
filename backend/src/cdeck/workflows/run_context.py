@@ -101,19 +101,41 @@ class RunContext(Protocol):
 
 
 class AgentSteps(RunContext, Protocol):
-    """The context with the long tail of what step code asks of `Runs`: starting Agents and
-    Attempts, Sessions, Worktrees, adapters, the limits. A step module that needs none of it takes
-    `RunContext`.
+    """What the code of a step that starts Agents may also ask of the Runs: Sessions, Worktrees,
+    step adapters, the limits and the rest of the long tail (ADR-0054). The named seam that T-764
+    splits further.
     """
+
+    @property
+    def session_host(self) -> SessionHost | None: ...
+
+    def has_adapter(self, agent: str) -> bool:
+        """Whether there is a step adapter for the Agent."""
+        ...
+
+    def session_holds(self, task: Task) -> bool:
+        """Whether the Task has a Session, or may have: it can't be told that there is none."""
+        ...
+
+    def make_worktree(self, db: Session, task: Task, run: Run) -> None:
+        """Make the Task a Worktree, as a Session would be given. Raises `TurnTaken` if the
+        Project's turn is taken, and RuleViolation if one can't be made.
+        """
+        ...
+
+    def attempts_of(self, db: Session, step_id: int) -> list[Attempt]:
+        """The Attempts of the Step."""
+        ...
+
+    def running_attempt(self, db: Session, run_id: int) -> Attempt | None:
+        """The Run's Attempt that is running, if there is one."""
+        ...
 
     @property
     def engine(self) -> Engine: ...
 
     @property
     def activity(self) -> ActivityLines: ...
-
-    @property
-    def session_host(self) -> SessionHost | None: ...
 
     @property
     def agent_step_limit(self) -> int: ...
@@ -130,8 +152,6 @@ class AgentSteps(RunContext, Protocol):
     @property
     def making_worktrees(self) -> set[int]: ...
 
-    def has_adapter(self, agent: str) -> bool: ...
-
     def changed(self) -> None: ...
 
     def check_merges(self, db: Session, task_id: int) -> None: ...
@@ -143,12 +163,6 @@ class AgentSteps(RunContext, Protocol):
     def begin_triggered(self, project_id: int) -> None: ...
 
     def waiting_step(self, db: Session, run: Run) -> Step | None: ...
-
-    def attempts_of(self, db: Session, step_id: int) -> list[Attempt]: ...
-
-    def make_worktree(self, db: Session, task: Task, run: Run) -> None: ...
-
-    def session_holds(self, task: Task) -> bool: ...
 
     def carry_out_merge_step(self, db: Session, run: Run, step: Step) -> bool: ...
 
@@ -179,7 +193,13 @@ class AgentSteps(RunContext, Protocol):
         *,
         merging: CombineMerge | dict[str, Any] | None = None,
         prompt: str | None = None,
-    ) -> None: ...
+    ) -> None:
+        """Start Attempt `number` of the step now, or fail the step."""
+        ...
+
+    def wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
+        """Leave the Run Asking, where it waits for the user's Answer."""
+        ...
 
 
 @dataclass(frozen=True)

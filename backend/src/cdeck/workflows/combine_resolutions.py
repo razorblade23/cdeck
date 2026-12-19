@@ -11,13 +11,13 @@ offers (`accept_note`, `check_accept`, `rebuild_refusal`) and carries out (`begi
 `combine_branch` only, so that the modules that merge, and that show the Gate, can build on it.
 
 Leaf functions take the git Protocol and the step or `at` (the step's `combining`) they act on;
-those that carry the Run on take `Runs`, as in `run_children`.
+those that carry the Run on take the `RunContext` (ADR-0054).
 """
 
 import logging
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sqlmodel import Session, select
 
@@ -38,10 +38,8 @@ from cdeck.workflows.combine_record import (
     set_merge,
 )
 from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.run_context import AgentSteps, RunContext
 from cdeck.workflows.run_lookup import last_attempt
-
-if TYPE_CHECKING:
-    from cdeck.workflows.runs import Runs
 
 logger = logging.getLogger(__name__)
 
@@ -52,16 +50,16 @@ MERGING_STEP_TYPES = ("combine", BLOCKERS_TYPE)
 
 
 def resolutions_held(
-    runs: "Runs", db: Session, run: Run, step: Step, worktree: str, tip: str
+    ctx: AgentSteps, db: Session, run: Run, step: Step, worktree: str, tip: str
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """The Resolutions of earlier tries of the step that the branch holds, which a put-back was not
     allowed to drop, and the merge commits of all that a Gate of this Run has shown.
     """
     kept: list[dict[str, Any]] = []
     try:
-        for attempt in sorted(runs._attempts_of(db, step.id), key=lambda a: a.number):
+        for attempt in sorted(ctx.attempts_of(db, step.id), key=lambda a: a.number):
             resolution = resolution_of(attempt)
-            if resolution is not None and runs._git.commit_contains(
+            if resolution is not None and ctx.git.commit_contains(
                 worktree, tip, resolution["merge_commit"]
             ):
                 kept.append(resolution)
@@ -198,13 +196,13 @@ def accept_note(step: Step, last: Attempt | None) -> str | None:
     )
 
 
-def check_accept(runs: "Runs", db: Session, task: Task, last: Attempt | None) -> None:
+def check_accept(ctx: RunContext, db: Session, task: Task, last: Attempt | None) -> None:
     """Refuse an Accept of the failed Combine step whose last Attempt this is, if what the Attempt
     resolved can't be put back onto the branch. Nothing is changed.
     """
     assert last is not None and merge_of(last) is not None
     project = get_project(db, task.project_id)
-    if (refused := rebuild_refusal(runs._git, task, project, last)) is not None:
+    if (refused := rebuild_refusal(ctx.git, task, project, last)) is not None:
         raise RuleViolation(*refused)
 
 
@@ -278,7 +276,7 @@ def last_attempt_of(db: Session, step: Step) -> Attempt | None:
     return last_attempt(db, step.id)
 
 
-def rebuild(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
+def rebuild(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """Put what the Agent resolved, which the user Accepted, back onto the branch, and have the
     step be where it would have been had the check passed. Whether the step still runs. Raises
     `BadCombine`, for the reason the step had failed for, so that Accept is still offered.
@@ -293,7 +291,7 @@ def rebuild(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     merge = merge_of(attempt)
     assert merge is not None and merge.kept is not None
     if not at.open:
-        if (changed := combine_branch.changed_by_others(runs._git, at)) is not None:
+        if (changed := combine_branch.changed_by_others(ctx.git, at)) is not None:
             raise _lost_rebuild(db, step, changed)
         kept = merge.kept
         if kept.resolution is not None:
@@ -307,11 +305,11 @@ def rebuild(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     at = combining_of(step)
     assert at is not None and at.rebuild is not None
     branch, start, made = at.branch, at.put_back_target, at.rebuild
-    if (changed := combine_branch.moved_in_rebuild(runs._git, at)) is not None:
+    if (changed := combine_branch.moved_in_rebuild(ctx.git, at)) is not None:
         raise _lost_rebuild(db, step, changed)
     try:
-        if combine_branch.tip_of(runs._git, at.worktree, branch) != made:
-            runs._git.restore_resolution(at.worktree, made, str(pack_of(attempt)))
+        if combine_branch.tip_of(ctx.git, at.worktree, branch) != made:
+            ctx.git.restore_resolution(at.worktree, made, str(pack_of(attempt)))
     except (GitError, combine_branch.BadCombine) as error:
         raise _lost_rebuild(db, step, str(error)) from error
     combine_branch.note_move(step, branch, start, made)
@@ -326,7 +324,6 @@ def rebuild(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     # What the Agent asked, as take_questions leaves the Run: Asking, the branch just before the
     # merge that asked.
     set_combining(step, replace(at, left_at=made, open=False, rebuild=None, doing=None, asked=True))
-    runs._wait_while_asking(run, step, attempt, questions)
-    db.commit()
-    runs._do_what_is_due()
+    ctx.wait_while_asking(run, step, attempt, questions)
+    ctx.commit(db)
     return False
