@@ -162,6 +162,38 @@ test('a Failed Combine step whose Agent was at work shows its reason and the lim
   ])
 })
 
+const failedStep = (key: string, message: string, limits = { minutes: 30 }) => ({
+  key,
+  type: 'agent',
+  state: 'failed',
+  failure_message: message,
+  attempts: [{ number: 1, agent: 'claude', limits }],
+})
+
+test('a Failed Run shows why and its limits whether or not a Retry is on offer', () => {
+  // A superseded Run, and a Failed Child whose Parent has ended, have no Retry: the evidence stays.
+  const run: EvidenceRun = { ...base, state: 'failed', steps: [failedStep('work', 'It broke')] }
+  assert.deepEqual(evidenceSections(run), [
+    { kind: 'failure', reason: 'It broke' },
+    { kind: 'limits', text: 'minutes 30' },
+  ])
+})
+
+test('a Failed Run with a retried Blockers step shows the reason of the later step', () => {
+  const run: EvidenceRun = {
+    ...base,
+    state: 'failed',
+    steps: [
+      failedStep('cdeck:blockers', 'First try', { minutes: 10 }),
+      failedStep('cdeck:blockers:2', 'Second try', { minutes: 20 }),
+    ],
+  }
+  assert.deepEqual(evidenceSections(run), [
+    { kind: 'failure', reason: 'Second try' },
+    { kind: 'limits', text: 'minutes 20' },
+  ])
+})
+
 test('a Cancelled Run that changed files keeps its diff: its reason is in the dock', () => {
   const run: EvidenceRun = {
     ...base,

@@ -35,7 +35,7 @@ import {
   type RunStep,
 } from './api'
 import { ApprovedText } from './DispatchSheet'
-import { atCancelledJoin, childrenToSend, isIssueChanged, parentRetryView } from './parentRetry'
+import { childrenToSend, isIssueChanged, parentRetryView } from './parentRetry'
 import { conflictRows, diffRows, evidenceSections, type EvidenceSection } from './evidence'
 import { runTrackParts, trackHandover } from './trackRun'
 import { gateSheet, resolutionsAfterGate } from './gateSheet'
@@ -51,8 +51,6 @@ import {
   verifyView,
   attemptTime,
   EXTEND_MINUTES,
-  retryBaseLimits,
-  canResumeAttempt,
   resumeConfirmation,
   cancelledNote,
   cancelledWithParent,
@@ -188,8 +186,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
   const now = useNow(1000)
   const timeline = runTimeline(run, showUnreached, now)
   // A Cancelled Run with a Step it ended at says who cancelled it in its dock.
-  const joinRetry = useParentRetry(run.id, atCancelledJoin(run))
-  const note = failureDock(run, joinRetry.data?.offered === true) ? null : cancelledNote(run)
+  const note = failureDock(run) ? null : cancelledNote(run)
   const parentRunId = cancelledWithParent(run)
   const waiting = queuedReason(run)
   const total = totalCost(run.steps)
@@ -620,8 +617,7 @@ function RunLinksSection({ run }: { run: Run }) {
  * is now and sends it back, as Dispatch does. Nothing is retried but by this button.
  */
 function FailureDock({ run }: { run: Run }) {
-  const joinRetry = useParentRetry(run.id, atCancelledJoin(run))
-  const dock = failureDock(run, joinRetry.data?.offered === true)
+  const dock = failureDock(run)
   return dock ? <FailureDockBody run={run} dock={dock} /> : null
 }
 
@@ -631,10 +627,10 @@ function FailureDockBody({ run, dock }: { run: Run; dock: NonNullable<ReturnType
   const [problem, setProblem] = useState<string | null>(null)
   const issue = useRunText(run.id)
   const fields = { ...dock.fields, ...edited }
-  const last = retryBaseLimits(run.steps.find((s) => s.key === dock.stepKey))
+  const last = run.retry.offered ? run.retry.base_limits : {}
   const waiting = !issue.data || issue.isError
   const approved = issue.data ?? null
-  const joinRetry = useParentRetry(run.id, atCancelledJoin(run))
+  const joinRetry = useParentRetry(run.id, run.retry.offered && run.retry.brings_children)
   const plan = parentRetryView(joinRetry.data)
   const changed = isIssueChanged(retry.error)
   // The set or the texts changed: read them again, so that what is approved is what is shown.
@@ -1323,7 +1319,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
       {attempt.note && <p className="muted">{attempt.note}</p>}
       {merge && <p className="muted">{merge}</p>}
       {attempt.reason && <p className="muted">{endedBy(attempt.reason)}</p>}
-      {canResumeAttempt(run.state, attempt) && (
+      {attempt.can_resume && (
         <p>
           <button
             type="button"

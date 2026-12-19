@@ -21,6 +21,7 @@ from cdeck.board import (
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, Track, TrackSource
 from cdeck.board.projects import get_project
+from cdeck.board.sessions import resume_refusal
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git, GitError, GitTooOld, deleted_by_hand
 from cdeck.github import GitHubError
@@ -46,9 +47,9 @@ from cdeck.workflows import (
     extending,
     files,
     old_branch,
-    parent_retry,
     queue_wait,
     records,
+    retry_plan,
     task_text,
 )
 from cdeck.workflows.combine_record import merge_of
@@ -61,10 +62,10 @@ from cdeck.workflows.runs import (
     asking_attempt,
     can_accept,
     can_steer,
-    is_superseded,
     reached_file_changing_step,
     waiting_gate,
 )
+from cdeck.workflows.step_facts import is_superseded
 
 router = APIRouter(tags=["runs"])
 
@@ -179,6 +180,8 @@ class AttemptRead(BaseModel):
     agent: str  # its key, such as `claude-code` (ADR-0030)
     # None until the Agent says it; an Attempt with none is never offered for Resume.
     conversation_id: str | None
+    # Whether its conversation can be Resumed in a Session now: the one rule `resume_attempt` keeps.
+    can_resume: bool = False
     limits: dict[str, Any]
     # The local Backend it ran on (ADR-0028), None for an Attempt on Claude, and the model it ran
     # with. Where there is a Backend, the cost is none and `cost_usd` is None for that reason.
@@ -458,6 +461,46 @@ class OldBranchRead(BaseModel):
     blockers: list[BlockerLink]
 
 
+class RetryRefusalRead(BaseModel):
+    """Why a Retry of the Run is refused: the fine code and the Run's-own-Retry message."""
+
+    code: str
+    message: str
+
+
+class RetryRefused(BaseModel):
+    offered: Literal[False] = False
+    refusal: RetryRefusalRead
+
+
+class RetryOffered(BaseModel):
+    """A Retry of the Run, from `step_key`, with the limits its Attempt starts from and those its
+    Agent takes (none for a Step with no Attempt). `brings_children` is whether it brings back the
+    Child Runs the Run's Cancel took with it (a Parent Run Cancelled At its Join).
+    """
+
+    offered: Literal[True] = True
+    step_key: str
+    base_limits: dict[str, Any]
+    limit_names: list[files.LimitName]
+    brings_children: bool
+
+
+RetryRead = RetryOffered | RetryRefused
+
+
+def _read_retry(db: Session, run: Run) -> RetryOffered | RetryRefused:
+    decided = retry_plan.decide(db, run)
+    if isinstance(decided, retry_plan.Refusal):
+        return RetryRefused(refusal=RetryRefusalRead(code=decided.code, message=decided.message))
+    return RetryOffered(
+        step_key=decided.step.key,
+        base_limits=decided.base_limits,
+        limit_names=list(decided.limit_names),
+        brings_children=decided.children is not None,
+    )
+
+
 class RunRead(BaseModel):
     id: int
     task_id: int
@@ -527,6 +570,8 @@ class RunRead(BaseModel):
     # The Steps of the Workflow as the Run began with it, so that the Run page can show those not
     # reached, which `steps` leaves out.
     outline: list[OutlineStep]
+    # Whether a Retry is offered, decided in full for every Run (ADR-0047): the page formats it.
+    retry: RetryRead
 
 
 class EventsRead(BaseModel):
@@ -555,6 +600,7 @@ def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> 
         )
     directory = Path(attempt.directory)
     read.can_steer = can_steer(run, step, attempt)
+    read.can_resume = resume_refusal(run, attempt) is None
     refused = extending.refusal(run, step, attempt)
     read.can_extend = refused is None
     if refused is not None and refused[0] == "step_stopping":
@@ -656,6 +702,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         gate=gate,
         asking=asking,
         outline=outline(run.workflow["steps"]),
+        retry=_read_retry(db, run),
         reached_file_changing_step=reached_file_changing_step(db, run, steps),
     )
 
@@ -1107,7 +1154,7 @@ def get_parent_retry(run_id: int, session: SessionDep, github: GitHubDep):
     approved with, and which stay Cancelled and why.
     """
     parent = _get_run(session, run_id)
-    outcome = parent_retry.plan(session, parent)
+    outcome = retry_plan.parent_plan(session, parent)
     if not outcome.offered:
         return ParentRetryRead(offered=False)
     returning = []

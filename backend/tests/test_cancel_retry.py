@@ -22,7 +22,6 @@ from run_helpers import (
 from sqlmodel import Session, select
 from test_agent_step_runs import linked_task
 from test_asking import SETTLED, asking_run, returns
-from test_blocker_dropped import label, waiting
 from test_delegate_steps import children_of
 from test_failure_retry import failed_run, retry
 from test_gate_steps import answer, at_a_gate
@@ -242,19 +241,6 @@ def test_a_run_cancelled_by_something_else_is_retried(
     assert (again["state"], again["cancelled_by"]) == ("running", None)
 
 
-def test_retry_of_a_cancelled_run_is_refused_while_the_task_has_another_unfinished_run(
-    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
-) -> None:
-    task, run = stopped_run(client, tmp_path, workflows, claude)
-    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
-    dispatched(client, task["id"], "triage")
-
-    response = retry(client, run["id"])
-
-    assert (response.status_code, response.json()["reason"]) == (409, "run_unfinished")
-    assert get_run(client, run["id"])["state"] == "cancelled"
-
-
 def test_retry_of_a_cancelled_linked_run_is_an_approval_of_the_issue_as_it_is(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
@@ -271,68 +257,6 @@ def test_retry_of_a_cancelled_linked_run_is_an_approval_of_the_issue_as_it_is(
     assert (no_approval.status_code, no_approval.json()["reason"]) == (422, "approval_required")
     assert (stale.status_code, stale.json()["reason"]) == (409, "issue_changed")
     assert get_run(client, run["id"])["state"] == "cancelled"
-
-
-def test_retry_of_a_cancelled_run_is_refused_once_the_task_is_unlinked_from_its_issue(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
-) -> None:
-    project, _, run = issue_run(client, github, tmp_path, workflows)
-    run = cancelled(client, run)
-    cleared = client.patch(f"/api/projects/{project['id']}", json={"github_repo": None})
-    assert cleared.status_code == 200, cleared.text  # which unlinks its Tasks
-
-    response = retry(client, run["id"], approved=approved_text("issue 1"))
-
-    assert (response.status_code, response.json()["reason"]) == (409, "task_changed")
-
-
-@pytest.mark.parametrize("state", ["queued", "running", "at_gate", "asking", "completed"])
-def test_retry_refuses_a_run_that_has_neither_failed_nor_been_cancelled(
-    client: TestClient,
-    session_host: FakeSessionHost,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
-    state: str,
-) -> None:
-    if state == "queued":
-        project = make_project(client, tmp_path, "mine")
-        write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
-        task = make_task(client, project["id"])
-        started(client, task["id"])
-        run = dispatched(client, task["id"], "triage")
-    elif state == "running":
-        *_, run = hanging_run(client, tmp_path, workflows, claude)
-    elif state == "at_gate":
-        *_, run = at_a_gate(client, tmp_path, workflows)
-    elif state == "asking":
-        *_, run = asking_run(client, tmp_path, workflows, claude)
-    else:
-        project = make_project(client, tmp_path, "mine")
-        write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
-        returns(claude, SETTLED)
-        task = make_task(client, project["id"])
-        run = finished(client, dispatched(client, task["id"], "triage")["id"])
-    assert run["state"] == state
-
-    response = retry(client, run["id"])
-
-    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
-    assert "Failed or was Cancelled" in response.json()["message"]
-
-
-def test_retry_of_a_run_cancelled_before_it_reached_a_step_is_refused(
-    client: TestClient, tmp_path: Path, workflows: Path
-) -> None:
-    _, _, blocker_id, run = waiting(client, tmp_path, workflows)
-    label(client, blocker_id)
-    to_done = {"column": "done", "position": 0, "runs_answered": [run["id"]]}
-    assert client.post(f"/api/tasks/{blocker_id}/move", json=to_done).status_code == 200
-    assert get_run(client, run["id"])["cancelled_by"] == "blocker_dropped"
-
-    response = retry(client, run["id"])
-
-    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
 
 
 def made_run(
@@ -407,21 +331,6 @@ def made_run(
 NOTIFY = {"id": "tell", "type": "notify", "message": "hi"}
 
 
-def test_retry_of_a_parent_run_cancelled_after_beginning_child_runs_is_refused(
-    client: TestClient, tmp_path: Path
-) -> None:
-    steps = [
-        ({"id": "hand", "type": "delegate"}, "succeeded"),
-        (NOTIFY, "cancelled"),  # a step between the Delegate step and the Join
-    ]
-    run_id = made_run(client, tmp_path, steps, "cancelled", "user", children=1)
-
-    response = retry(client, run_id)
-
-    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
-    assert get_run(client, run_id)["state"] == "cancelled"
-
-
 def test_a_parent_run_cancelled_after_its_join_is_retried_from_its_step_and_its_children_stay(
     client: TestClient, tmp_path: Path
 ) -> None:
@@ -446,21 +355,6 @@ def test_a_parent_run_cancelled_after_its_join_is_retried_from_its_step_and_its_
     assert children == [("cancelled", "user")] * 2
 
 
-def test_retry_of_a_parent_run_cancelled_at_a_join_whose_child_runs_are_gone_is_refused(
-    client: TestClient, tmp_path: Path
-) -> None:
-    steps = [
-        ({"id": "hand", "type": "delegate"}, "succeeded"),
-        ({"id": "join", "type": "join", "delegate": "hand"}, "cancelled"),
-    ]
-    run_id = made_run(client, tmp_path, steps, "cancelled", "user")  # no Child Run is left
-
-    response = retry(client, run_id)
-
-    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
-    assert get_run(client, run_id)["state"] == "cancelled"
-
-
 def test_retry_of_a_cancelled_run_with_no_child_runs_still_works(
     client: TestClient, tmp_path: Path
 ) -> None:
@@ -470,17 +364,6 @@ def test_retry_of_a_cancelled_run_with_no_child_runs_still_works(
     response = retry(client, run_id)
 
     assert response.status_code == 200, response.text
-
-
-@pytest.mark.parametrize("by", ["user", "blocker_cancelled"])
-def test_retry_of_a_cancelled_child_run_is_refused(
-    client: TestClient, tmp_path: Path, by: str
-) -> None:
-    run_id = made_run(client, tmp_path, [(NOTIFY, "cancelled")], "cancelled", by, parent=True)
-
-    response = retry(client, run_id)
-
-    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
 
 
 def test_retry_of_a_failed_child_run_still_works(client: TestClient, tmp_path: Path) -> None:

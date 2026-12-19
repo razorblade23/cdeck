@@ -1,16 +1,6 @@
 // The `.ts` extension lets node's test runner load this file.
 import type { ApprovedTaskText, ParentRetry } from './api'
 
-/** Whether the Run is a Parent cancelled At its Join, so that its Retry may bring Child Runs back. */
-export function atCancelledJoin(run: {
-  state: string
-  parent: unknown | null
-  steps: { state: string; type: string }[]
-}): boolean {
-  if (run.state !== 'cancelled' || run.parent !== null) return false
-  return run.steps.some((s) => s.state === 'cancelled' && s.type === 'join')
-}
-
 export type ParentRetryView = {
   /** Each returning Child Run, with the text its Retry approves. */
   returning: { taskId: number; title: string; text: ApprovedTaskText }[]

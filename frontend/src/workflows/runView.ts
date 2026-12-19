@@ -803,15 +803,6 @@ type DockStep = {
 }
 
 /**
- * The limits a Retry of the Step starts from: those of its last Attempt. None where it has no
- * Attempt, or none since the last one was answered, as the file's then apply.
- */
-export function retryBaseLimits(step: DockStep | undefined): { [key: string]: unknown } {
-  const last = step?.attempts.at(-1)
-  return last && last.answer == null ? last.limits : {}
-}
-
-/**
  * What the pinned dock of a Failed or Cancelled Run shows. The fields are the limits as text to
  * edit.
  */
@@ -831,86 +822,55 @@ export type RaisedLimits = { minutes?: number; usd?: number; turns?: number; tok
 
 export type LimitFields = { minutes: string; usd: string; turns: string; tokens: string }
 
-/** The limits an Agent takes, as the dock offers them to raise: Codex counts tokens, not spend. */
-export function limitNames(agent: string | undefined): (keyof LimitFields)[] {
-  return agent === 'codex' ? ['minutes', 'tokens'] : ['minutes', 'usd', 'turns']
-}
-
 const asField = (value: unknown) => (typeof value === 'number' ? String(value) : '')
 
-/** Whether a Step ended after a Join that was passed: its Child Runs' work is combined or counted. */
-function endedAfterJoin(steps: DockStep[], step: DockStep): boolean {
-  const at = steps.indexOf(step)
-  return steps.slice(0, at).some((s) => s.type === 'join' && s.state === 'succeeded')
-}
-
 /**
- * What is pinned at the bottom of the Run page of a Run that Failed or was Cancelled: the reason
- * (for a Cancelled one, who cancelled it), the Step to Retry from, the one where it ended, and the
- * limits its last Attempt ran under, to raise. Null for any other Run, and for one with no Step
- * that ended with it (one Cancelled before it reached a Step, or Given up), for a Cancelled Run
- * that has begun Child Runs and ended before its Join, for a Cancelled Child Run, and for a
- * Failed or Cancelled Run whose Task has a later Run, none of which can be retried. A Step that
- * has no Attempt (a Gate, a Condition, a Notify or an Issue step, or an Agent step that never
- * began) has no limits to raise, nor has one whose Answer began none.
+ * What a Failed Step says of why: its Plan-limit reset text, its failure message or the words of
+ * its reason. Shared by the dock and the evidence; `planLimitReset` is null for any other failure.
  */
-export function failureDock(run: {
-  state: string
-  cancelled_by: string | null
-  dropped_blocker_id?: number | null
-  dropped_blocker_title?: string | null
-  parent: { run_id: number; state: string } | null
-  children: unknown[]
-  superseded: boolean
-  steps: DockStep[]
-}, parentRetryOffered = false): FailureDock | null {
-  if (run.state !== 'failed' && run.state !== 'cancelled') return null
-  // A Failed Child Run whose Parent has ended is not retried on its own, as the backend refuses it.
-  if (failedWithEndedParent(run)) return null
-  // A Run with a later Run of its Task is not retried, as the backend refuses it.
-  if (run.superseded) return null
-  const step = run.steps.find((s) => s.state === run.state)
-  if (!step) return null
-  // A Merge step Cancelled after its merge was made: the Task is finished at the next Sync.
-  // Only a merge has an entry for its commit, as `mergeView` takes it, null where GitHub could not
-  // be read back.
-  if (run.state === 'cancelled' && step.type === 'merge' && step.output && 'merge_commit' in (step.output as object)) {
-    return null
-  }
-  // As the backend: not yet retried when Cancelled at the Track Gate, as a Child Run or with Child
-  // Runs begun.
-  if (run.state === 'cancelled' && step.key === 'cdeck:track') return null
-  if (
-    run.state === 'cancelled' &&
-    ((step.type === 'join' && !parentRetryOffered) ||
-      run.parent !== null ||
-      (run.children.length > 0 &&
-        !(parentRetryOffered && step.type === 'join') &&
-        !endedAfterJoin(run.steps, step)))
-  ) {
-    return null
-  }
-  const last = retryBaseLimits(step)
-  const stopped = run.state === 'failed' && step.failure_reason === 'stopped_by_plan_limit'
+export function stepFailure(step: DockStep): { reason: string; planLimitReset: string | null } {
+  const stopped = step.failure_reason === 'stopped_by_plan_limit'
   const planLimitReset = stopped ? (step.attempts.at(-1)?.reset ?? null) : null
-  const failure = stopped
+  const reason = stopped
     ? `Stopped by Plan limit. ${
         planLimitReset
           ? `The limit resets ${new Date(planLimitReset).toLocaleString()}.`
           : 'When the limit resets is not known.'
       }`
     : step.failure_message || (step.failure_reason ? reasonWords(step.failure_reason) : 'The Run failed.')
+  return { reason, planLimitReset }
+}
+
+/**
+ * What is pinned at the bottom of the Run page of a Run whose Retry the backend offers: the
+ * reason (for a Cancelled one, who cancelled it), the Step to Retry from, the one where it ended,
+ * and the limits its last Attempt ran under, to raise. Null for any Run it does not offer a Retry
+ * of (a refusal shows no dock); whether it is offered is the backend's to say (`run.retry`), and
+ * this only formats it. A Step that has no Attempt (a Gate, a Condition, a Notify or an Issue
+ * step, or an Agent step that never began) has no limits to raise: the backend's `limit_names` is
+ * empty for it. One whose Answer began none has no limits to start from: its `base_limits` is.
+ */
+export function failureDock(run: {
+  state: string
+  cancelled_by: string | null
+  dropped_blocker_id?: number | null
+  dropped_blocker_title?: string | null
+  parent?: { run_id: number; state: string } | null
+  steps: DockStep[]
+  retry: components['schemas']['RunRead']['retry']
+}): FailureDock | null {
+  const retry = run.retry
+  if (!retry.offered) return null
+  const step = run.steps.find((s) => s.key === retry.step_key && s.state === run.state)
+  if (!step) return null
+  const last = retry.base_limits
+  const { reason: failure, planLimitReset } = stepFailure(step)
   return {
     outcome: run.state === 'failed' ? 'Failed' : 'Cancelled',
     stepKey: step.key,
     reason: cancelledNote(run) ?? failure,
     planLimitReset,
-    // A Retry of a Combine step merges anew, and the limits it raises hold for each Attempt of it:
-    // a Combine step that no Agent has been at work for has none to raise.
-    names:
-      step.type === 'combine' && step.attempts.length === 0
-        ? []
-        : limitNames(step.attempts.at(-1)?.agent),
+    names: retry.limit_names,
     fields: {
       minutes: asField(last.minutes),
       usd: asField(last.usd),
@@ -1402,15 +1362,6 @@ export function reviewNotice(run: { reached_file_changing_step: boolean }): stri
     ? "Review this Run's code like a stranger's pull request: an Agent that read an Issue wrote it."
     : null
 }
-
-/**
- * Whether an Attempt's conversation can be Resumed in a Session: only once its Run has ended, for
- * an Attempt that has a conversation id and did not run on a local Backend.
- */
-export const canResumeAttempt = (
-  runState: string,
-  attempt: { backend?: string | null; conversation_id?: string | null },
-) => !isUnfinished(runState) && !attempt.backend && !!attempt.conversation_id
 
 /** The question asked before an Attempt's conversation is Resumed in a Session. */
 export function resumeConfirmation(

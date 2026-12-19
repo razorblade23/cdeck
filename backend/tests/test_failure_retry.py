@@ -18,6 +18,7 @@ from run_helpers import (
     get_run,
     run_approval,
 )
+from sqlmodel import Session
 from test_agent_step_runs import linked_task, succeeds
 from test_file_changing_steps import BUILD, BUILD_THEN_BUILD, script, wait_until_called
 from test_issue_steps import issue_run
@@ -30,10 +31,15 @@ from workflow_helpers import CHANGES_FILES, write_workflow
 from worktree_helpers import switched_on, updated
 
 from cdeck.github import GitHubError
+from cdeck.workflows import runs as runs_module
+from cdeck.workflows.models import Step
 
 FAILS_ON_LINE = "    changes_files: false\n    fails_on: {{outcome: [needs_info]}}\n"
 FAILS_ON = TRIAGE_LOCAL.replace("    changes_files: false\n", FAILS_ON_LINE)
 FAILS_ON_LINKED = TRIAGE.replace("    changes_files: false\n", FAILS_ON_LINE)
+
+
+ANOTHER_RUN = "This Task already has an unfinished Run."
 
 
 def retry(client: TestClient, run_id: int, **body) -> Response:
@@ -141,6 +147,27 @@ def test_retry_refuses_while_the_task_has_another_unfinished_run(
 
     assert (response.status_code, response.json()["reason"]) == (409, "run_unfinished")
     assert get_run(client, done["id"])["state"] == "failed"
+
+
+def test_a_run_read_says_whether_a_retry_is_offered_and_why_not(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    done = failed_run(client, tmp_path, workflows, claude)
+
+    offered = get_run(client, done["id"])["retry"]
+    assert offered["offered"] is True
+    assert offered["step_key"] == done["steps"][0]["key"]
+    assert offered["limit_names"] == ["minutes", "usd", "turns"]
+    assert offered["base_limits"] == done["steps"][0]["attempts"][-1]["limits"]
+    assert offered["brings_children"] is False
+
+    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
+    newer = dispatched(client, done["task_id"], "triage")
+    refused = {"offered": False, "refusal": {"code": "task_occupied", "message": ANOTHER_RUN}}
+    assert get_run(client, done["id"])["retry"] == refused
+    listed = {r["id"]: r for r in client.get(f"/api/tasks/{done['task_id']}/runs").json()}
+    assert listed[done["id"]]["retry"] == refused
+    assert listed[newer["id"]]["retry"]["refusal"]["code"] == "run_state"
 
 
 def test_retry_on_a_linked_task_is_an_approval_that_checks_the_issue_as_dispatch_does(
@@ -429,3 +456,29 @@ def test_retry_of_a_claude_code_step_refuses_tokens(
     assert response.json()["reason"] == "limit_not_taken"
     assert "Claude Code takes no `tokens` limit" in response.json()["message"]
     assert get_run(client, done["id"])["state"] == "failed"
+
+
+def test_a_step_changed_while_the_retry_waited_for_the_lock_is_decided_as_it_is_now(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    done = failed_run(client, tmp_path, workflows, claude)
+    take_the_lock = runs_module.lock_out_other_changes
+
+    def another_change_first(db: Session) -> None:
+        with Session(client.app.state.engine) as other:  # a change made while this one waited
+            step = other.get(Step, done["steps"][0]["id"])
+            step.state = "cancelled"
+            other.add(step)
+            other.commit()
+        take_the_lock(db)
+
+    monkeypatch.setattr(runs_module, "lock_out_other_changes", another_change_first)
+
+    response = retry(client, done["id"])
+
+    assert response.status_code == 409, response.text
+    assert response.json()["reason"] == "run_not_retryable"

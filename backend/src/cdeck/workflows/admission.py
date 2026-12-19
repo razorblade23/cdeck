@@ -54,8 +54,8 @@ def start_waiting(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     Whether anything changed.
     """
     from cdeck.workflows.runs import (  # here: `runs` imports this module
-        _attempt_definition,
         _changes_files,
+        attempt_definition,
     )
 
     assert run.id is not None and step.id is not None
@@ -70,7 +70,7 @@ def start_waiting(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     if step.type == "merge":  # likewise: its round's Attempt is started as it is carried out
         return runs._carry_out_merge_step(db, run, step)
     run_id, step_id, task_id = run.id, step.id, run.task_id
-    definition = local_steps.carried_out_by(_attempt_definition(run, step), step)
+    definition = local_steps.carried_out_by(attempt_definition(run, step), step)
     failure: tuple[str, str] | None = None
     task = get_task(db, task_id)
     project = get_project(db, task.project_id)
@@ -206,11 +206,11 @@ def _coming_definition(runs: "Runs", db: Session, run: Run) -> dict[str, Any] | 
     place it could use.
     """
     # here, and not at the top: `runs` imports this module
-    from cdeck.workflows.runs import _attempt_definition, _next_definition
+    from cdeck.workflows.runs import _next_definition, attempt_definition
 
     step = runs._waiting_step(db, run)
     if step is not None:
-        return local_steps.carried_out_by(_attempt_definition(run, step), step)
+        return local_steps.carried_out_by(attempt_definition(run, step), step)
     if run.state != "queued" or run.parent_run_id is not None:
         return None
     if not queue_wait.reached_no_step(db, run) or queue_wait.waits_for_task(db, run):
@@ -254,7 +254,7 @@ def held_up_by(
     place and holds up no other. A Model step on a local Backend is held by the cap on local
     Attempts, not the Agent step limit or ceiling, and never by the Plan limits (ADR-0028).
     """
-    from cdeck.workflows.runs import _agent_of_step, _limit_of  # here: `runs` imports this module
+    from cdeck.workflows.runs import _limit_of, agent_of_step  # here: `runs` imports this module
 
     limit = _limit_of(definition)
     local = limit == "local"
@@ -285,7 +285,7 @@ def held_up_by(
         and not local
         and not verify_rounds.is_again_waiting(db, run)  # which starts no Agent
     ):
-        agent = _agent_of_step(run, definition)
+        agent = agent_of_step(run, definition)
         readings = plan_hold.current_readings(db, runs._session_host, agent)
         if (reading := plan_hold.holding(readings, runs._plan_hold_percent)) is not None:
             return "plan_limit", reading.resets_at.isoformat()

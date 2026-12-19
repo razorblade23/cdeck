@@ -1,7 +1,7 @@
 import type { Evidence, Run, RunAttempt, RunStep } from './api'
 import {
   askingDock,
-  failureDock,
+  stepFailure,
   gateDock,
   planLimitLines,
   type TrackChangeView,
@@ -75,18 +75,21 @@ export function evidenceSections(run: EvidenceRun): EvidenceSection[] {
   const asking = askingDock(run)
   if (asking) return [{ kind: 'questions', text: asking.questions }, ...spec]
   // A Cancelled Run keeps the evidence of the work it did: its reason is in the dock.
-  const failed = run.state === 'failed' ? failureDock({ ...run, cancelled_by: null, parent: null, children: [], superseded: false }) : null
-  if (failed) {
-    const set = failed.names.filter((name) => failed.fields[name] !== '')
-    const reason: EvidenceSection = { kind: 'failure', reason: failed.reason }
-    if (failed.names.length === 0) return [reason]
+  // Whether a Retry is offered does not matter: a Failed Run shows why, and the limits it ran under.
+  const ended = run.state === 'failed' ? run.steps.findLast((s) => s.state === 'failed') : undefined
+  if (ended) {
+    const reason: EvidenceSection = { kind: 'failure', reason: stepFailure(ended).reason }
+    const last = ended.attempts.at(-1)
+    if (!last) return [reason]
+    const limits = last.answer == null ? last.limits : {}
+    const set = (['minutes', 'usd', 'turns', 'tokens'] as const).filter(
+      (name) => typeof limits[name] === 'number',
+    )
     return [
       reason,
       {
         kind: 'limits',
-        text: set.length
-          ? set.map((name) => `${name} ${failed.fields[name]}`).join(' · ')
-          : 'No limits set.',
+        text: set.length ? set.map((name) => `${name} ${limits[name]}`).join(' · ') : 'No limits set.',
       },
     ]
   }

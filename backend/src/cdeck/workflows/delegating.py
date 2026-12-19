@@ -40,9 +40,9 @@ def carry_out_delegate_step(runs: "Runs", db: Session, run: Run, step: Step) -> 
     The Answer at the Gate the step names is the Approval of every Child Run. Nothing begins
     unless every Child Run can, so a Retry of a failed step begins them all, once.
     """
-    from cdeck.workflows.runs import _definition, _Look  # here: `runs` imports this module
+    from cdeck.workflows.runs import _Look, definition_of  # here: `runs` imports this module
 
-    definition = _definition(run, step.key)
+    definition = definition_of(run, step.key)
     look = _Look(step.id, step.started_at)  # a Retry since makes this look stale
     failure: tuple[str, str | None] | None = None
     plan: _Delegation | None = None
@@ -88,7 +88,7 @@ def carry_out_join_step(runs: "Runs", db: Session, run: Run) -> bool:
 
     A Failed Child Run holds the Join until it is Retried, and an Asking one keeps it waiting.
     """
-    from cdeck.workflows.runs import _definition  # here: `runs` imports this module
+    from cdeck.workflows.runs import definition_of  # here: `runs` imports this module
 
     step = db.exec(
         select(Step).where(Step.run_id == run.id, Step.type == "join", Step.state == "running")
@@ -102,7 +102,7 @@ def carry_out_join_step(runs: "Runs", db: Session, run: Run) -> bool:
     # As the database is now: a Retry may have begun a Child Run again meanwhile.
     if run.state != "at_join" or step.state != "running":
         return False
-    children = _children_of(runs, db, run, _definition(run, step.key)["delegate"])
+    children = _children_of(runs, db, run, definition_of(run, step.key)["delegate"])
     if any(c is not None and c.state not in _ENDED_RUN_STATES for c in children):
         return False
     # A Child Run whose Task was deleted is gone, and counts as Cancelled.
@@ -122,9 +122,9 @@ def carry_out_join_step(runs: "Runs", db: Session, run: Run) -> bool:
 
 
 def _children_have_ended(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
-    from cdeck.workflows.runs import _definition  # here: `runs` imports this module
+    from cdeck.workflows.runs import definition_of  # here: `runs` imports this module
 
-    children = _children_of(runs, db, run, _definition(run, step.key)["delegate"])
+    children = _children_of(runs, db, run, definition_of(run, step.key)["delegate"])
     return all(c is None or c.state in _ENDED_RUN_STATES for c in children)
 
 
@@ -159,7 +159,7 @@ def _plan_delegation(
     can be checked without GitHub checked. Raises `_BadDelegation` where a Child Run can't be
     begun, naming why.
     """
-    from cdeck.workflows.runs import _definition, values_of  # here: `runs` imports this module
+    from cdeck.workflows.runs import definition_of, values_of  # here: `runs` imports this module
 
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     own = run_children.approved_children(definition)  # Run children holds its own list
@@ -173,7 +173,7 @@ def _plan_delegation(
         listed = (creating.output or {}).get("items") if creating else None
         if creating is None or gate is None or not isinstance(listed, list):
             raise _BadDelegation("children_not_listed", "No Task was created by that step.")
-        creating_definition = _definition(run, creating.key)
+        creating_definition = definition_of(run, creating.key)
         if (moved := moved_issue_keys.explanation(creating_definition)) is not None:
             raise _BadDelegation("issue_step_moved", moved)
         try:
@@ -307,9 +307,9 @@ def _blocker_resolve(run: Run, step: Step) -> dict[str, Any] | None:
     """The `resolve` of the Delegate step as the Parent Run holds it, with the Grants it names as
     its Workflow defines them now, for each Child Run to keep; None where the step has none.
     """
-    from cdeck.workflows.runs import _definition  # here: `runs` imports this module
+    from cdeck.workflows.runs import definition_of  # here: `runs` imports this module
 
-    block = _definition(run, step.key).get("resolve")
+    block = definition_of(run, step.key).get("resolve")
     if block is None:
         return None
     grants = run.workflow.get("grants", {})
@@ -398,13 +398,13 @@ def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegatio
     """What cdeck shows at the Gate of the Run with this id for each Delegate step that names it
     in `approved_by`: none for any other Gate.
     """
-    from cdeck.workflows.runs import _definition, values_of  # here: `runs` imports this module
+    from cdeck.workflows.runs import definition_of, values_of  # here: `runs` imports this module
 
     found = []
     for definition in files.walk(run.workflow["steps"]):
         if definition["type"] != "delegate" or definition.get("approved_by") != gate_key:
             continue
-        creating = _definition(run, definition["tasks"])
+        creating = definition_of(run, definition["tasks"])
         items: list[tuple[str, str]] = []
         stacked = 0
         problem = None

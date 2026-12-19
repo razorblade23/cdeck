@@ -235,6 +235,9 @@ A Run cancelled meanwhile does the step's work again at its next Retry.
 If they pass the step succeeds; if not, the rounds that are left follow as [after any round](#verify-rounds).
 Where it is the step's work Attempt that failed with `refs_changed`, Accept is your own decision and verifies nothing.
 
+**The Run read** carries the decision: `retry`, from `workflows/retry_plan.py`: `{offered: false, refusal: {code, message}}`, or `{offered: true, step_key, base_limits, limit_names, brings_children}`, decided in full for each Run, also in `GET /api/tasks/{id}/runs`. `brings_children` is whether the Retry brings Child Runs back, so the page needs no copy of the rule.
+A Retry is not offered for a Task in Done (other than a Failed Merge step whose merge is recorded) or with another unfinished Run, and a Combine step with `resolve` offers its limits to raise whether or not its Agent has begun.
+
 ### Creating Child Tasks (ADR-0036)
 
 A Task step may create the items of an approved list as Child Tasks of the Run's Task, in cdeck.
@@ -374,12 +377,12 @@ A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so th
 - **Cancel.**
   Cancelling a Run At a Join cancels its unfinished Child Runs, as for any Parent Run.
 - **Which children a Retry of the Parent brings back.**
-  `GET /api/runs/{id}/parent-retry` reads it for a Parent Run cancelled At a Join, and the Retry, under the lock, works it out again from the same function (`workflows/parent_retry.py`) and compares.
+  `GET /api/runs/{id}/parent-retry` reads it for a Parent Run cancelled At a Join, and the Retry, under the lock, works it out again from the same module (`workflows/retry_plan.py`) and compares.
   It is offered only if at least one Child Run is `parent_cancelled`; a Parent with none, such as one cancelled before this existed, is not offered it.
   Candidates are the Parent's Child Runs that are Cancelled with `parent_cancelled` or `blocker_cancelled`; those Cancelled by `user`, `given_up`, `task_done`, `task_deleted` or `blocker_dropped` are never listed.
   A child that was Cancelled while Queued, with no Step, can come back, and goes back to Queued.
   A candidate **stays Cancelled** if its own Retry would be refused for another reason, with these reason codes:
-  `task_done` (its Task is in Done), `task_deleted`, `later_run` (its Task has a later Run), `track_change_gate` (it is at the Track-change Gate), `merge_made` (it is at a Merge step whose merge was made) and `issue_moved` (`task_changed`: its Task is no longer linked to its Issue).
+  `task_done` (its Task is in Done), `task_occupied` (its Task has another unfinished Run), `task_deleted`, `later_run` (its Task has a later Run), `track_change_gate` (it is at the Track-change Gate), `merge_made` (it is at a Merge step whose merge was made), `combine_not_put_back` (it is at a Combine step whose branch is yet to be put back) and `issue_moved` (`task_changed`: its Task is no longer linked to its Issue).
   Then, down the stacks, a candidate comes back only if every blocker of it that is Cancelled comes back in the same Retry; otherwise it stays Cancelled with `builds_on_cancelled`, naming that child (`blocker_task_id`), or `builds_on_deleted` where the child it built on is gone with its Task.
   Each excluded child has its Task id, title, reason `code` and the `message` the form shows; each returning child has its Task id, title and current text, which the Parent's one Retry approves.
 - **Retry of a Parent Run cancelled At a Join (ADR-0047).**

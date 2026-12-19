@@ -11,7 +11,7 @@ from sqlmodel import Session
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Task
 from cdeck.github import GitHub
-from cdeck.workflows import approval, parent_retry, task_text
+from cdeck.workflows import approval, retry_plan, task_text
 from cdeck.workflows.models import Run
 
 
@@ -32,7 +32,7 @@ def read_linked(
     read: dict[int, approval.TaskText] = {}
     if parent.state != "cancelled" or not approved:
         return read
-    for child in parent_retry.plan(db, parent).returning:
+    for child in retry_plan.parent_plan(db, parent).returning:
         task = db.get(Task, child.task_id)
         if task is None or child.task_id not in approved or not _is_linked(child, task):
             continue
@@ -46,7 +46,7 @@ def read_linked(
 
 def check_under_lock(
     db: Session,
-    plan: parent_retry.ParentRetryPlan,
+    plan: retry_plan.ParentRetryPlan,
     approved: dict[int, approval.Approved] | None,
     read: dict[int, approval.TaskText],
 ) -> dict[int, approval.TaskText]:

@@ -59,9 +59,9 @@ def carry_out_combine_step(runs: "Runs", db: Session, run: Run, step: Step) -> b
     Conflict (see `_carry_out_resolving`). The merge is made while the write lock is held, so
     that a Cancel waits for it and never meets half of it.
     """
-    from cdeck.workflows.runs import _definition  # here: `runs` imports this module
+    from cdeck.workflows.runs import definition_of  # here: `runs` imports this module
 
-    definition = _definition(run, step.key)
+    definition = definition_of(run, step.key)
     found = look_at(runs, db, run, step)
     if found is None:
         return False
@@ -184,9 +184,9 @@ def _children_to_combine(
     """The Child Runs of the Delegate step the Join names, as a Combine step takes them. Raises
     `BadCombine` where a child's branch no longer holds the commit its Run Completed with.
     """
-    from cdeck.workflows.runs import _definition, _named  # here: `runs` imports this module
+    from cdeck.workflows.runs import _named, definition_of  # here: `runs` imports this module
 
-    join = _definition(run, definition["join"])
+    join = definition_of(run, definition["join"])
     listed = delegating.listed_children(runs, db, run, join["delegate"])
     children = [
         (index, child)
@@ -300,9 +300,9 @@ def _carry_out_resolving(runs: "Runs", db: Session, run: Run, step: Step, projec
     Called with the write lock held, which is let go for a moment after each merge, as where it
     left the branch is saved then. A Cancel in between puts the branch back.
     """
-    from cdeck.workflows.runs import _definition  # here: `runs` imports this module
+    from cdeck.workflows.runs import definition_of  # here: `runs` imports this module
 
-    definition = _definition(run, step.key)
+    definition = definition_of(run, step.key)
     task = get_task(db, run.task_id)
     agent = resolving.agent_definition(definition, asking=True)
     try:
