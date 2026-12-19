@@ -22,7 +22,7 @@ from cdeck.push_sender import PushSender
 
 logger = logging.getLogger(__name__)
 
-RunEvent = Literal["notify", "failed", "cancelled", "gate", "asking", "time_limit"]
+RunEvent = Literal["notify", "failed", "cancelled", "gate", "asking", "time_limit", "settled"]
 # The most of a message's text, in characters: see the limits in session_notifications.
 MAX_TEXT_CHARACTERS = 200
 
@@ -53,6 +53,17 @@ class RunNotifier:
     def send(self, notification: RunNotification) -> None:
         """Send it to every enabled browser. Never raises. Call it with no transaction open."""
         try:
+            if notification.event == "settled":
+                # Closes what the Run's last Notification showed, and shows nothing: so it holds
+                # no title, name or text.
+                message = {
+                    "kind": "run",
+                    "event": "settled",
+                    "run_id": notification.run_id,
+                    "task_id": notification.task_id,
+                }
+                self._outbox.send_to_all(message, _topic(notification.run_id), next(self._numbers))
+                return
             with Session(self._engine) as db:
                 task = db.get(Task, notification.task_id)
                 if task is None:

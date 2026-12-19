@@ -20,6 +20,7 @@ Each enabled browser gets a Notification when a Session of any Project becomes *
 
 - Each wait is told of once. A move between Needs input and Ready notifies again; a further prompt while the Session still reads Needs input doesn't, and neither does going back to **Working**.
 - A Session that ends, or moves on, within the 10 seconds sends nothing.
+- Once a Session that has been told of goes back to **Working**, reports nothing waiting, or ends, a *settled* message closes its Notification in every enabled browser and shows nothing. A move between Needs input and Ready doesn't settle: the new Notification replaces the old one. Nothing settles for a Session already waiting when cdeck started, or while tmux can't be queried. What was told of is kept in memory only.
 - A browser stays quiet about Sessions while a cdeck window in it is visible and focused. A window that is visible but not focused, such as one on a second monitor while you type elsewhere, does not quiet it, and neither does looking at the Session with `tmux attach`. What a browser kept quiet about is not shown after you switch away. Your other browsers are notified all the same, and the test Notification always shows.
 - Sessions already waiting when cdeck starts send nothing, nor do changes made while it was down. After tmux has been unqueryable for a while, nothing is sent a second time.
 - A push service keeps a message for an hour for a browser it can't reach, then drops it. A newer message about a Task replaces one still undelivered. While one is still being sent to a browser, only the newest of those that follow it about that Task is sent after it.
@@ -40,13 +41,16 @@ Pressing one of the two buttons answers the Gate without opening cdeck. The Noti
 
 Tapping the replacement takes you to the Run page. A tap on the Notification itself, not a button, does what it always did. Browsers that show no buttons, such as Firefox on the desktop, show the Notification without them. Browsers show at most two.
 
+A *settled* message, which holds no Task title, Project name or text, closes a Run's Notification in every enabled browser, once what it asked of you has been done, and shows nothing: a Gate is answered, Asking is answered or carried on, a failed Run is retried, a Run is Cancelled by you (whatever it last showed, or while At a Gate or Asking), and, after a near-limit Notification, an extension takes the step out of that range or its Attempt ends. A Notify step's message and a Cancel by something other than you are never settled; the Run's next Notification replaces them. If the same step also sends a newer Notification about the Run, such as the next Gate, only that is sent.
+
 ## Replacing, tapping and clearing
 
 - A browser shows at most one Notification about each Task's Session, and one about each Run. A newer one replaces it and gets your attention again.
 - Tapping one about a Session brings an open cdeck window forward and takes it to that Task's [Terminal](terminal.md#terminal) page without reloading, or opens a window there if none is open. Of several, it picks the focused one, else a visible one. A window that leaves another page for it loses what was typed there and not saved. If the Session has ended meanwhile, you see what that page shows without one.
 - Tapping one about a Run takes an open cdeck window to that Run's [page](workflows/using.md#the-run-page), `/runs/<id>`, without reloading, or opens a window there if none is open, picking among several as above. In a window wide enough for [two or three panes](desk.md#panes) that address shows the Desk with that Run in the middle pane. One about a step near its Time limit scrolls to the step's **+15 min** and **+30 min** and focuses them.
 - Tapping a test Notification brings an open cdeck window forward as it is, or opens the board.
-- Loading cdeck in a focused window, or coming back to one, clears all of that browser's Notifications. A window that is only visible clears nothing. One answered elsewhere, such as in another browser or with `tmux attach`, stays until you open or come back to cdeck in that browser, or dismiss it.
+- Loading cdeck in a focused window, or coming back to one, clears all of that browser's Notifications. A window that is only visible clears nothing.
+- A Notification whose Gate, questions or wait has been dealt with is [settled](#what-notifies): it disappears in every enabled browser, the one you answered in included, and a browser that was offline never shows it, as the settled message replaces one the push service still holds. A Notification that was not settled, such as a Notify step's message, stays until you open or come back to cdeck in that browser, or dismiss it.
 
 ## Supported browsers
 
@@ -59,6 +63,7 @@ Tapping the replacement takes you to the Run page. A tap on the Notification its
 - A **desktop browser that is fully closed** should be expected to receive nothing.
 - **Brave on Android** relies on Google Play Services, and delivery with it closed is unconfirmed. Android may delay messages to save battery, and a force-stopped browser probably receives nothing.
 - Private windows may not support web push.
+- A *settled* message shows nothing, which browsers limit. **Chrome** and **Brave** may show their own "site updated in the background" notice once the site's allowance of silent pushes runs out, **Firefox** counts them against a quota, and **Safari** and **iOS** may drop the subscription.
 - **Safari** and **iOS web apps**, best effort like the rest, require every push to show something, as far as is known (untested). [Staying quiet](#what-notifies) while cdeck is focused may then lead them to drop the subscription or the permission. If Notifications stop there, enable them again.
 
 ## What turns them off
