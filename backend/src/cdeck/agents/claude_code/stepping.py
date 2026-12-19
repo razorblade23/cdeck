@@ -62,6 +62,7 @@ class ClaudeCodeStepAdapter:
 
     display_name = "Claude Code"
     checks_skill_before_launch = False  # its `init` event shows an unknown skill at once
+    runs_verify_commands = False  # no sandbox of cdeck's own for them yet
     offers_models = True
     gives_conversation_id = True  # `claude --session-id` is given one before launch
     credential_paths = CREDENTIAL_PATHS

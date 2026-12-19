@@ -213,7 +213,11 @@ class ActivityLines:
                         select(Attempt, Step, Run)
                         .join(Step, col(Step.id) == col(Attempt.step_id))
                         .join(Run, col(Run.id) == col(Step.run_id))
-                        .where(Attempt.state == "running", col(Step.type).in_(AGENT_STEP_TYPES))
+                        .where(
+                            Attempt.state == "running",
+                            col(Attempt.verification).is_(None),  # whose Agent still runs
+                            col(Step.type).in_(AGENT_STEP_TYPES),
+                        )
                         .order_by(col(Attempt.id))
                     )
                 )
@@ -333,6 +337,7 @@ class ActivityLines:
             if (
                 attempt is None
                 or attempt.state != "running"
+                or attempt.verification is not None
                 or backends.get_activity_backend(db) != backend_name
             ):
                 return False

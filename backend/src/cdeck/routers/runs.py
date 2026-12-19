@@ -147,6 +147,22 @@ class AttemptMergeRead(BaseModel):
     files: list[str]  # those in Conflict
 
 
+class VerifyCommandRead(BaseModel):
+    run: str
+    dir: str  # relative to the Worktree's root
+    exit_code: int | None  # None for one stopped at the time limit or that could not be run
+    timed_out: bool
+    output: str  # the end of what it printed; empty past the cap on what an Attempt keeps
+
+
+class VerificationRead(BaseModel):
+    """The Verify commands run after an Attempt (ADR-0055)."""
+
+    passed: bool
+    commands: list[VerifyCommandRead]
+    uncommitted: list[str]  # files left uncommitted in the Worktree, which is a failure
+
+
 class AttemptRead(BaseModel):
     id: int
     number: int
@@ -190,6 +206,8 @@ class AttemptRead(BaseModel):
     # None for an Attempt that has ended, while Activity lines are Off, and before the first.
     activity_line: str | None = None
     activity_at: str | None = None
+    # None where no Verify commands were run, and while they run.
+    verification: VerificationRead | None = None
 
 
 class RefChangeRead(BaseModel):
@@ -509,7 +527,16 @@ class EventsRead(BaseModel):
 
 
 def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> AttemptRead:
-    read = AttemptRead(**{**attempt.model_dump(), "activity_line": None, "activity_at": None})
+    read = AttemptRead(
+        **{
+            **attempt.model_dump(),
+            "activity_line": None,
+            "activity_at": None,
+            "verification": None,
+        }
+    )
+    if attempt.verification is not None and "passed" in attempt.verification:
+        read.verification = VerificationRead(**attempt.verification)
     read.activity_line, read.activity_at = activity.shown(attempt, activity_on)
     if (merging := merge_of(attempt)) is not None:
         read.merge = AttemptMergeRead(

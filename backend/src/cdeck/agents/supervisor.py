@@ -28,6 +28,15 @@ to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`,
   to the start plus N minutes, adding a `time_limit_extended` event with `minutes` (the new limit)
   and `minutes_added`. A limit no later than the one it has is ignored.
 
+Called as `supervisor.py --verify ATTEMPT_DIRECTORY ADAPTER_PATH`, it instead runs the step's
+Verify commands (ADR-0055), each in the sandbox the adapter's `sandbox(request, home,
+temporary)` gives: `argv` to put before the command, `env` and `cleanup_empty_files`. It reads
+`verify-request.json`: `directory`, `grants`, `task_files`, `commands` of `{run, dir}` and
+`seconds`, the most they may take together. It writes `verify-status.json` and, last,
+`verify-outcome.json`, which holds one of `commands` (each `run`, `dir`, `exit_code`,
+`timed_out`, `output`), `unavailable` (why the sandbox could not start), `cancelled` (the
+`cancel` file) or `stopped` (`verify-cancel`, which cdeck writes to start them again).
+
 Formats only grow. A reader ignores the fields it doesn't know.
 
 The adapter has three functions, and a fourth if the Agent takes messages while it runs:
@@ -75,6 +84,10 @@ TEMPORARY_PREFIX = "cdeck-step-"  # what names a step's temporary directory, whi
 CHECK_SECONDS = 0.05  # how often the supervisor looks whether the step is to be ended
 DEFAULT_GENTLE_SECONDS = 30.0
 DEFAULT_TERM_SECONDS = 10.0
+VERIFY_TERM_SECONDS = 2.0  # what a Verify command has between SIGTERM and SIGKILL
+PROBE_SECONDS = 60.0  # the most it may take to find that the sandbox starts
+OUTPUT_BYTES = 64 * 1024  # of the end of a Verify command's output that is kept
+OUTPUT_LINES = 200
 
 
 def _now() -> str:
@@ -438,5 +451,132 @@ def _carry_out(
     return outcome
 
 
+class _Stopped(Exception):
+    """A file asked for the Verify commands to end. `key` is what the outcome then says."""
+
+    def __init__(self, key: str) -> None:
+        self.key = key
+
+
+def _stop_asked(directory: str) -> None:
+    for name, key in (("cancel", "cancelled"), ("verify-cancel", "stopped")):
+        if os.path.exists(os.path.join(directory, name)):
+            raise _Stopped(key)
+
+
+def _sandboxed(
+    directory: str, argv: list[str], cwd: str, env: dict[str, str], deadline: float
+) -> tuple[int | None, bool, str]:
+    """Run one command to its end or the deadline: its exit code (None if it was stopped or
+    could not be run), whether it timed out, and the end of what it printed.
+    """
+    try:
+        process = subprocess.Popen(
+            argv,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    except OSError as error:
+        return None, False, f"It could not be run: {error}"
+    kept = bytearray()
+
+    def read() -> None:
+        while chunk := process.stdout.read1(8192):
+            kept.extend(chunk)
+            del kept[:-OUTPUT_BYTES]
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    timed_out = False
+    try:
+        while process.poll() is None:
+            _stop_asked(directory)
+            if time.monotonic() >= deadline:
+                timed_out = True
+                break
+            time.sleep(CHECK_SECONDS)
+    finally:
+        if process.poll() is None:
+            _signal_group(process, signal.SIGTERM)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(VERIFY_TERM_SECONDS)
+        _signal_group(process, signal.SIGKILL)  # and whatever it left running
+        process.wait()
+        reader.join(timeout=5)
+    lines = bytes(kept).decode("utf-8", errors="replace").splitlines()
+    output = "\n".join(lines[-OUTPUT_LINES:])
+    return (None if timed_out else process.returncode), timed_out, output
+
+
+def _verify_commands(
+    directory: str, request: dict[str, Any], spec: dict[str, Any]
+) -> dict[str, Any]:
+    worktree = request["directory"]
+    probe = time.monotonic() + PROBE_SECONDS
+    code, timed_out, output = _sandboxed(
+        directory, [*spec["argv"], "sh", "-c", ":"], worktree, spec["env"], probe
+    )
+    if code != 0:
+        why = "It did not start in time." if timed_out else output.strip()[-500:]
+        return {"unavailable": why}
+    deadline = time.monotonic() + request["seconds"]
+    results = []
+    for command in request["commands"]:
+        _stop_asked(directory)
+        result = {**command, "exit_code": None, "timed_out": False, "output": ""}
+        results.append(result)
+        where = os.path.join(worktree, command["dir"])
+        if time.monotonic() >= deadline:
+            result["timed_out"] = True
+        elif not os.path.isdir(where):
+            result["output"] = f"directory not found: {command['dir']}"
+        else:
+            argv = [*spec["argv"], "sh", "-c", 'cd -- "$1" && exec sh -c "$2"', "sh"]
+            code, timed_out, output = _sandboxed(
+                directory, [*argv, where, command["run"]], worktree, spec["env"], deadline
+            )
+            result.update(exit_code=code, timed_out=timed_out, output=output)
+    return {"commands": results}
+
+
+def verify(directory: str, adapter_path: str) -> None:
+    """Run the Verify commands of the Attempt in this directory, and write what came of them."""
+
+    def path(name: str) -> str:
+        return os.path.join(directory, name)
+
+    status: dict[str, Any] = {"format": FORMAT, "pid": os.getpid(), "started_at": _now()}
+    _write_json(path("verify-status.json"), status)
+    temporary: str | None = None
+    spec: dict[str, Any] = {}
+    try:
+        temporary = tempfile.mkdtemp(prefix=TEMPORARY_PREFIX)
+        os.chmod(temporary, 0o700)
+        status["temporary_directory"] = temporary
+        _write_json(path("verify-status.json"), status)
+        with open(path("verify-request.json"), encoding="utf-8") as file:
+            request = json.load(file)
+        home = path("verify-home")
+        os.makedirs(home, mode=0o700, exist_ok=True)
+        spec = _load(adapter_path).sandbox(request, home, temporary)
+        outcome = _verify_commands(directory, request, spec)
+    except _Stopped as stopped:
+        outcome = {stopped.key: True}
+    except Exception as error:  # whatever it was, nothing is run outside the sandbox
+        outcome = {"unavailable": str(error)}
+    finally:
+        _clean_up(spec)
+        if temporary:
+            shutil.rmtree(temporary, ignore_errors=True)
+    _write_json(path("verify-outcome.json"), {"format": FORMAT, **outcome})
+
+
 if __name__ == "__main__":
-    run(sys.argv[1], sys.argv[2])
+    if sys.argv[1] == "--verify":
+        verify(sys.argv[2], sys.argv[3])
+    else:
+        run(sys.argv[1], sys.argv[2])

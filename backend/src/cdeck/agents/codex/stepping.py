@@ -83,6 +83,7 @@ class CodexStepAdapter:
     offers_models = True
     # Codex treats an unknown `$name` as text, so the skill is checked against its list first.
     checks_skill_before_launch = True
+    runs_verify_commands = True  # its `sandbox` runs them in `codex sandbox`
 
     @property
     def module_path(self) -> str:
@@ -117,7 +118,6 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     filesystem = _filesystem(
         directory, changes_files, common, git_directory, codex, grants, task_files
     )
-    domains = [str(domain) for domain in grants.get("domains") or []]
 
     last_message = os.path.join(attempt_directory, "last-message.txt")
     argv = [
@@ -131,16 +131,71 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         "hooks",
         "-c",
         'approval_policy="never"',
-        "-c",
-        f"permissions.{PROFILE}.filesystem={_table(filesystem)}",
-        "-c",
-        f"permissions.{PROFILE}.network.enabled={'true' if domains else 'false'}",
+        *_profile(filesystem, grants),
         "-c",
         f'default_permissions="{PROFILE}"',
         "-c",
         f'web_search="{"live" if grants.get("web_tools") else "disabled"}"',
         "-o",
         last_message,
+    ]
+    if request.get("output_schema"):
+        schema = os.path.join(attempt_directory, "output-schema.json")
+        with open(os.open(schema, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+            json.dump(request["output_schema"], file)
+        argv += ["--output-schema", schema]
+    if request.get("model"):
+        argv += ["-m", request["model"]]
+    argv.append("-")  # the prompt is read from stdin, not an argument that others could read
+
+    return {
+        "argv": argv,
+        "cwd": directory,
+        "env": _environment(temporary, codex, grants),
+        "stdin": request["prompt"],
+        "close_stdin_on": None,  # closed once the prompt is in
+        "gentle_signal": "SIGINT",  # Codex interrupts its turn, and exits
+        "gentle_seconds": GENTLE_SECONDS,
+        "term_seconds": TERM_SECONDS,
+        "poll_seconds": POLL_SECONDS,
+        "cleanup_empty_files": _git_locks(common),
+    }
+
+
+def sandbox(request: dict[str, Any], home: str, temporary: str) -> dict[str, Any]:
+    """What to put before a Verify command to run it under the profile the step's Agent had
+    (ADR-0055). `home` stands for `CODEX_HOME`, empty, so that none of the user's Codex settings
+    widen it.
+    """
+    codex = shutil.which("codex")
+    if codex is None:
+        raise AdapterError("codex is not installed or not on cdeck's PATH.")
+    directory = os.path.abspath(request["directory"])
+    grants = request.get("grants") or {}
+    common, git_directory = _git_directories(directory)
+    filesystem = _filesystem(
+        directory, True, common, git_directory, codex, grants, request.get("task_files")
+    )
+    argv = [codex, "sandbox", *_profile(filesystem, grants)]
+    argv += ["-P", PROFILE, "-C", directory, "--"]
+    environment = {**_environment(temporary, codex, grants), "CODEX_HOME": home}
+    return {"argv": argv, "env": environment, "cleanup_empty_files": _git_locks(common)}
+
+
+def _git_locks(common: str) -> list[str]:
+    if not common:
+        return []
+    return [os.path.join(common, name) for name in ("config.lock", "config.worktree.lock")]
+
+
+def _profile(filesystem: dict[str, str], grants: dict[str, Any]) -> list[str]:
+    """The permission profile as `-c` overrides: what may be read, written and reached."""
+    domains = [str(domain) for domain in grants.get("domains") or []]
+    argv = [
+        "-c",
+        f"permissions.{PROFILE}.filesystem={_table(filesystem)}",
+        "-c",
+        f"permissions.{PROFILE}.network.enabled={'true' if domains else 'false'}",
     ]
     if domains:
         # Egress only through the proxy, which lets through the domains named and answers any
@@ -152,28 +207,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
             "-c",
             f"permissions.{PROFILE}.network.domains={allowed}",
         ]
-    if request.get("output_schema"):
-        schema = os.path.join(attempt_directory, "output-schema.json")
-        with open(os.open(schema, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
-            json.dump(request["output_schema"], file)
-        argv += ["--output-schema", schema]
-    if request.get("model"):
-        argv += ["-m", request["model"]]
-    argv.append("-")  # the prompt is read from stdin, not an argument that others could read
-
-    git_locks = [os.path.join(common, name) for name in ("config.lock", "config.worktree.lock")]
-    return {
-        "argv": argv,
-        "cwd": directory,
-        "env": _environment(temporary, codex, grants),
-        "stdin": request["prompt"],
-        "close_stdin_on": None,  # closed once the prompt is in
-        "gentle_signal": "SIGINT",  # Codex interrupts its turn, and exits
-        "gentle_seconds": GENTLE_SECONDS,
-        "term_seconds": TERM_SECONDS,
-        "poll_seconds": POLL_SECONDS,
-        "cleanup_empty_files": git_locks if common else [],
-    }
+    return argv
 
 
 def _table(entries: dict[str, str]) -> str:

@@ -56,14 +56,30 @@ def write_request(directory: Path, request: dict[str, Any]) -> None:
         json.dump(request, f)
 
 
-def start_supervisor(directory: Path, adapter_path: str) -> int:
-    """Run the supervisor of the Attempt apart from cdeck, and return its process id.
+def write_json(directory: Path, name: str, content: dict[str, Any]) -> None:
+    """Write a file of the record, private, over any there was."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    with open(os.open(directory / name, flags, 0o600), "w") as file:
+        json.dump(content, file)
+
+
+def start_supervisor(directory: Path, adapter_path: str, *, verify: bool = False) -> int:
+    """Run the supervisor of the Attempt apart from cdeck, and return its process id. With
+    `verify`, it runs the step's Verify commands.
 
     Raises OSError if it can't be run.
     """
     process = subprocess.Popen(
         # Isolated, and without site packages: the supervisor imports only the standard library.
-        [sys.executable, "-I", "-S", supervisor.__file__, str(directory), adapter_path],
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            supervisor.__file__,
+            *(["--verify"] if verify else []),
+            str(directory),
+            adapter_path,
+        ],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -124,18 +140,19 @@ def remove_left_temporary_directory(directory: Path) -> None:
     looking in the system's temporary directory, which other programs share. A failure is logged,
     not raised, and tried again (see `retry_removals`).
     """
-    try:
-        status = read_json(directory, "status.json") or {}
-        left, pid = status.get("temporary_directory"), status.get("pid")
-        if not isinstance(left, str) or not isinstance(pid, int):
-            return
-        path = Path(left)
-        if not path.is_absolute() or not path.name.startswith(supervisor.TEMPORARY_PREFIX):
-            return
-        if not supervisor_alive(pid, directory):
-            _remove(path)
-    except Exception:
-        logger.exception("Removing the temporary directory the step in %s left", directory)
+    for name in ("status.json", "verify-status.json"):
+        try:
+            status = read_json(directory, name) or {}
+            left, pid = status.get("temporary_directory"), status.get("pid")
+            if not isinstance(left, str) or not isinstance(pid, int):
+                continue
+            path = Path(left)
+            if not path.is_absolute() or not path.name.startswith(supervisor.TEMPORARY_PREFIX):
+                continue
+            if not supervisor_alive(pid, directory):
+                _remove(path)
+        except Exception:
+            logger.exception("Removing the temporary directory the step in %s left", directory)
 
 
 def _remove(path: Path) -> None:

@@ -71,6 +71,7 @@ def refusal(
         or run.state != "running"
         or step.state != "running"
         or attempt.state != "running"
+        or attempt.verification is not None  # its Agent has ended
     ):
         return (
             "not_extendable",

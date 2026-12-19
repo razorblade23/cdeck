@@ -724,6 +724,9 @@ class FakeGit:
         if made_for_it and not self._is_checked_out(*key):
             del self.branches[key]
 
+    def uncommitted_files(self, worktree: str) -> list[str]:
+        return []
+
     def unfinished_work(self, worktree: str) -> str | None:
         hook, self.during_check = self.during_check, None
         if hook is not None:

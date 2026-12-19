@@ -86,6 +86,7 @@ from cdeck.workflows import (
     task_text,
     track_changes,
     triggered_runs,
+    verifying,
 )
 from cdeck.workflows import (
     context as local_context,
@@ -138,6 +139,8 @@ def default_limits(agent: str) -> dict[str, Any]:
 
 # Why a Step failed, in words for the user, by the code of its reason.
 FAILURE_TEXT = {
+    "verify_failed": "A Verify command failed.",
+    "verify_unavailable": "The Verify commands could not be run in a sandbox.",
     "error_result": "The Agent reported an error.",
     "no_structured_output": "The Agent finished without the structured output the step asks for.",
     "unknown_skill": "The Agent has no such skill.",
@@ -420,6 +423,7 @@ def steering_refusal(
         or run.state != "running"
         or step.state != "running"
         or attempt.state != "running"
+        or attempt.verification is not None  # its Agent has ended
     ):
         return "not_steerable", "The Run has no running Agent step to steer."
     if attempt_id is not None and attempt.id != attempt_id:
@@ -531,6 +535,7 @@ class Runs:
         launchers: Mapping[str, Launcher] | None = None,
         stopping: threading.Event | None = None,
     ) -> None:
+        self.instance = uuid4().hex  # tells the Verify commands this cdeck started
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
         the Project is run after it (ADR-0010, ADR-0003). Without them Issue steps fail.
 
@@ -1371,7 +1376,10 @@ class Runs:
             if attempt is None and queue_wait.waits_for_task(db, run):
                 return False  # still held by its Task's blockers
             outcome = None
-            if attempt is not None:
+            if attempt is not None and verifying.is_verifying(attempt):
+                if (outcome := verifying.look(self, attempt)) is None:
+                    return False
+            elif attempt is not None:
                 directory = Path(attempt.directory)
                 outcome = records.read_json(directory, "outcome.json")
                 if outcome is None and records.supervisor_alive(attempt.supervisor_pid, directory):
@@ -1397,7 +1405,10 @@ class Runs:
                 db.refresh(attempt)
                 if attempt.state != "running":
                     return False
-                self._apply(db, run, attempt, outcome or _INTERRUPTED)
+                if verifying.is_verifying(attempt):
+                    verifying.apply(self, db, run, attempt, outcome or _INTERRUPTED)
+                else:
+                    self._apply(db, run, attempt, outcome or _INTERRUPTED)
             db.commit()
             self._do_what_is_due()
             return True
@@ -1721,6 +1732,11 @@ class Runs:
         if merging is None:  # those of a Combine step are for each of its Attempts since a Retry
             step.waiting_limits = None
         step.clear_waiting()
+        if _verifies(definition) and not self._adapters[agent].runs_verify_commands:
+            name = self._adapters[agent].display_name
+            message = f"cdeck can't yet run them sandboxed for a {name} step."
+            self._fail_step(run, step, "verify_unavailable", message)
+            return
         # The Run's copy of the file passed this when it was read, but links change.
         grants = (definition.get("grants_document") or run.workflow).get("grants", {})
         refused = self._read_paths.grants_problem(grants, definition.get("grants", []))
@@ -2148,12 +2164,16 @@ class Runs:
                 attempt.state, attempt.reason = "failed", code
                 self._fail_step(run, step, code, note)
                 return
-            attempt.state = "succeeded"
             self._note_head(db, run, step)
             # Only a Step that passed everything above can ask: a failure wins (ADR-0021).
             if (questions := questions_of(definition.get("ask"), output)) is not None:
+                attempt.state = "succeeded"
                 self._wait_while_asking(run, step, attempt, questions)
                 return
+            if _verifies(definition):
+                verifying.start(self, run, step, attempt, definition)  # still Running
+                return
+            attempt.state = "succeeded"
             step.state, step.finished_at = "succeeded", utcnow()
             self._after_output(db, run, step, continuing=True)
         elif result == "cancelled":
@@ -2926,6 +2946,10 @@ def _announce_cancels(db: SASession) -> None:
 @event.listens_for(SASession, "after_rollback")
 def _forget_cancels(db: SASession) -> None:
     db.info.pop(cancelling.NOTIFY_KEY, None)
+
+
+def _verifies(definition: dict[str, Any]) -> bool:
+    return definition["type"] == "agent" and "verify" in definition
 
 
 def _changes_files(definition: dict[str, Any]) -> bool:
