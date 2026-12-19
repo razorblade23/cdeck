@@ -161,26 +161,6 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     }
 
 
-def sandbox(request: dict[str, Any], home: str, temporary: str) -> dict[str, Any]:
-    """What to put before a Verify command to run it under the profile the step's Agent had
-    (ADR-0052). `home` stands for `CODEX_HOME`, empty, so that none of the user's Codex settings
-    widen it.
-    """
-    codex = shutil.which("codex")
-    if codex is None:
-        raise AdapterError("codex is not installed or not on cdeck's PATH.")
-    directory = os.path.abspath(request["directory"])
-    grants = request.get("grants") or {}
-    common, git_directory = _git_directories(directory)
-    filesystem = _filesystem(
-        directory, True, common, git_directory, codex, grants, request.get("task_files")
-    )
-    argv = [codex, "sandbox", *_profile(filesystem, grants)]
-    argv += ["-P", PROFILE, "-C", directory, "--"]
-    environment = {**_environment(temporary, codex, grants), "CODEX_HOME": home}
-    return {"argv": argv, "env": environment, "cleanup_empty_files": _git_locks(common)}
-
-
 def _git_locks(common: str) -> list[str]:
     if not common:
         return []

@@ -1,7 +1,7 @@
 """A stand-in for `codex exec` for the tests of Codex Agent steps, which never call the real one.
 
-Run as `codex sandbox ... -- COMMAND` it notes the call in `sandboxed.jsonl` and runs the command
-with no sandbox, or fails with the scenario's `sandbox_error`. A scenario's `commit` (files by
+It puts the stand-in `srt` of `stand_in_claude` beside it, which stands for cdeck's Sandbox
+(`sandboxed`, and the scenario's `sandbox_error`). A scenario's `commit` (files by
 name, written and committed in the step's directory) and `write` (written only) stand for the
 Agent's work, `remove` (files removed and committed)
 and `branches` (made where the step stands). A `sequence` of scenarios gives one to
@@ -27,6 +27,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import stand_in_claude
+
 PROGRAM = """#!{python}
 import json, os, signal, subprocess, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
@@ -45,15 +47,6 @@ if argv[:1] == ["app-server"]:  # the listing of skills, which is no call of a s
             result = {{"data": [{{"cwd": os.getcwd(), "errors": [], "skills": skills}}]}}
             print(json.dumps({{"id": message["id"], "result": result}}), flush=True)
     sys.exit(0)
-if argv[:1] == ["sandbox"]:  # no sandbox here: the command after `--` is run as it is
-    scenario = json.load(open(os.path.join(here, "scenario.json")))
-    with open(os.path.join(here, "sandboxed.jsonl"), "a") as f:
-        f.write(json.dumps({{"argv": argv, "env": dict(os.environ)}}) + "\\n")
-    if scenario.get("sandbox_error"):
-        print(scenario["sandbox_error"], file=sys.stderr)
-        sys.exit(1)
-    command = argv[argv.index("--") + 1:]
-    os.execvp(command[0], command)
 stdin = sys.stdin.read()
 with open(os.path.join(here, "calls.jsonl"), "a") as f:
     f.write(json.dumps({{"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ),
@@ -112,9 +105,10 @@ sys.exit(scenario.get("exit_code", 0))
 
 def install(directory: Path) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
-    program = directory / "codex"
-    program.write_text(PROGRAM.format(python=sys.executable))
-    program.chmod(program.stat().st_mode | stat.S_IXUSR)
+    for name, text in (("codex", PROGRAM), ("srt", stand_in_claude.SRT)):
+        program = directory / name
+        program.write_text(text.format(python=sys.executable))
+        program.chmod(program.stat().st_mode | stat.S_IXUSR)
     script(directory)
     return directory
 
@@ -129,7 +123,7 @@ def calls(directory: Path) -> list[dict[str, Any]]:
 
 
 def sandboxed(directory: Path) -> list[dict[str, Any]]:
-    """The calls of `codex sandbox`."""
+    """The calls of `srt`."""
     path = directory / "sandboxed.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 

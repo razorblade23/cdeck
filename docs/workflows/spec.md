@@ -181,8 +181,8 @@ It then looks at the Worktree: a tracked file with uncommitted changes, or a fil
 Meanwhile the step keeps its place under the Agent step limit and its Task's Worktree. It takes no new Plan limit check, and it can't be Steered or given more time.
 The commands run apart from cdeck, as an Agent does: Cancel stops them, and after a restart cdeck reads the result if they had finished, else runs all of them again.
 
-**The sandbox** is the step's Agent's, with the step's own Grants: the Worktree writable, the shared `.git` as for the Agent, network and paths only as the Grants give. They never run without one.
-A Codex step's run in `codex sandbox`. A Claude Code step's run in [`srt`](../setup.md#requirements), Anthropic's sandbox runtime, which must be installed. It reads nothing under your home but the Worktree, the shared `.git`, what a `read` Grant names and the Task's files, so grant the toolchains your commands need.
+**The sandbox** is cdeck's own Sandbox (ADR-0057), whatever the step's Agent, with the step's own Grants: the Worktree writable, the shared `.git` as for the Agent, network and paths only as the Grants give. They never run without one.
+They run in cdeck's Sandbox, which is built on [`srt`](../setup.md#requirements), Anthropic's sandbox runtime, which must be installed (the `cdeck.sandbox` package; the Agent's adapter no longer has a part in it). It reads nothing under your home but the Worktree, the shared `.git`, what a `read` Grant names and the Task's files, so grant the toolchains your commands need.
 
 **How it ends.** If every command passes and nothing is uncommitted, the step succeeds with the Attempt's output.
 Otherwise cdeck starts a [Verify round](#verify-rounds), and once no more are to be had the step fails as `verify_failed`, naming each command that failed (and "uncommitted files").
@@ -754,6 +754,12 @@ See [Tracks](tracks.md) for using them, and [Example Workflows](README.md) for t
   A Step's grants add up.
   Nothing can turn the sandbox off, add MCP servers, hand over credentials or remove the time or spend limit (ADR-0013).
   Which read paths are refused is below.
+- A `domains` entry is a domain name (`*.example.com` too) or an `IP:port`, such as `172.18.0.5:8080`, which grants that one port of that one IPv4 address.
+  A program in the Sandbox reaches it through the Sandbox's proxy: cdeck narrows its `NO_PROXY` (and `no_proxy`) to `localhost,127.0.0.1,::1`, because `srt` sets it to the private ranges, whose traffic would skip the proxy and find no route.
+  A file with an entry that has a colon but is not an IPv4 address and a port from 1 to 65535 (`172.18.0.5:0`, `example.com:80`) is refused, naming the Grant and the entry.
+  Reaching a container this way needs its address to be fixed, as a compose file does with a static `ipv4_address` on a network with a set subnet; a name or an address Docker picks at start can't be granted.
+  The bridge gateway (such as `172.17.0.1`) counts as a host address and is denied by `srt`, so grant the container's own address.
+  A Codex step takes `domains` through Codex's own proxy, which this does not change (ADR-0057).
 - A path under `read:` is absolute, `~` or starts with `~/`, and has none of `* ? [ ] { }`.
   It is refused where it is a protected location, is inside one or contains one, so `~`, `/`, `~/.config` and `~/.local` are all refused.
   It is judged both as written and with symlinks resolved, against each location as written and resolved, whether or not the location exists.

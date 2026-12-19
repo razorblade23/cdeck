@@ -1,0 +1,199 @@
+"""The Sandbox: what cdeck runs the programs of a Run in (ADR-0057).
+
+It is given what a program may reach (`Reach`) and the program's private temporary directory and
+home, and gives back what to put before the program's argv, the environment to run it with and
+the files to clean up after it. Callers own running, timing, cancelling and reading output.
+
+Its one backend is built on `srt`, Anthropic's sandbox runtime. This module is one file that
+imports only the standard library, so that the supervisor can load it by path after cdeck has gone,
+as it does an adapter (ADR-0019, ADR-0015).
+"""
+
+import json
+import os
+import shutil
+from pathlib import Path
+from typing import Any, NamedTuple
+
+# What commands may not read: the places other programs keep their files and sockets.
+DENIED_READS = ("/tmp", "/run", "/var", "/mnt", "/media", "/srv", "~/.claude/session-env")
+HOME_DIRECTORIES = ("~", "/home", "/root", "/Users")
+# What Agent configuration in the directory no program may write.
+PROTECTED_NAMES = (".claude", ".mcp.json", ".codex", ".agents")
+FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
+# Files that the backend leaves empty in a directory it ran in when it is killed hard.
+# `srt` sets `NO_PROXY` to the private ranges, so that a client skips its proxy for a container's
+# address and finds no route (its network is unshared). This runs inside it and narrows it to
+# loopback, so a granted `IP:port` goes through the proxy. Setting it in the environment doesn't
+# survive: `srt` overwrites it.
+NARROW_NO_PROXY = 'NO_PROXY=localhost,127.0.0.1,::1 no_proxy=localhost,127.0.0.1,::1 exec "$@"'
+PLACEHOLDERS = (
+    ".bashrc",
+    ".bash_profile",
+    ".zshrc",
+    ".zprofile",
+    ".profile",
+    ".gitconfig",
+    ".gitmodules",
+    ".ripgreprc",
+    ".mcp.json",
+)
+
+
+class SandboxError(Exception):
+    """The Sandbox can't start, and the message names what is missing."""
+
+
+class Reach(NamedTuple):
+    """What one program may reach, and nothing else."""
+
+    directory: str
+    writable: bool  # whether the directory may be written
+    git_directory: str  # the `.git` shared by the directory's Worktrees, or ''
+    task_files: str | None  # read only (ADR-0041)
+    read: tuple[str, ...]  # granted `read` paths
+    domains: tuple[str, ...]  # granted `domains`, which may name `IP:port`
+    unix_sockets: bool
+    command_minutes: float | None  # not reach; kept for the environment as before
+
+
+def reach_of(request: dict[str, Any]) -> Reach:
+    """The reach that a request, as of a Verify command, asks for: its directory, its step's
+    Grants and its Task's files.
+    """
+    directory = os.path.abspath(request["directory"])
+    grants = request.get("grants") or {}
+    return Reach(
+        directory=directory,
+        writable=True,
+        git_directory=_common_git_directory(directory),
+        task_files=request.get("task_files"),
+        read=tuple(os.path.abspath(os.path.expanduser(p)) for p in grants.get("read", [])),
+        domains=tuple(grants.get("domains", [])),
+        unix_sockets=bool(grants.get("unix_sockets")),
+        command_minutes=grants.get("command_minutes"),
+    )
+
+
+def wrap(reach: Reach, home: str, temporary: str) -> dict[str, Any]:
+    """What to run a program with: `argv` to put before it, `env` and `cleanup_empty_files`.
+    The backend's settings are written in `home`. Raises `SandboxError` if it can't be started.
+    """
+    srt = shutil.which("srt")
+    if srt is None:
+        raise SandboxError(
+            "srt is not installed or not on cdeck's PATH. Install it with "
+            "`npm install -g @anthropic-ai/sandbox-runtime`."
+        )
+    script = os.path.realpath(srt)
+    argv, package = [script], None
+    if script.endswith(".js"):  # `node` of cdeck's own: the cleaned PATH may have none
+        node = shutil.which("node")
+        if node is None:
+            raise SandboxError("node, which runs srt, is not on cdeck's PATH.")
+        # Its helper that blocks unix sockets runs inside the sandbox, from its package.
+        argv, package = [node, script], os.path.dirname(os.path.dirname(script))
+    settings_path = os.path.join(home, "srt-settings.json")
+    settings = _settings(reach, temporary, package)
+    with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+        json.dump(settings, file, indent=1)
+    return {
+        "argv": [
+            *argv,
+            "--settings",
+            settings_path,
+            "--",
+            "/bin/sh",
+            "-c",
+            NARROW_NO_PROXY,
+            "cdeck-sandbox",
+        ],
+        "env": _environment(reach, temporary),
+        "cleanup_empty_files": _left_behind(reach),
+    }
+
+
+def _settings(reach: Reach, temporary: str, package: str | None) -> dict[str, Any]:
+    """The settings of `srt`. It lets programs read whatever is not denied, so the home
+    directories are denied here, and what may be read in them is allowed again.
+    """
+    directory = reach.directory
+    written = [temporary, *([directory] if reach.writable else [])]
+    if reach.git_directory:
+        written.append(reach.git_directory)
+    read = [*written, *reach.read, *([directory] if not reach.writable else [])]
+    deny_write = [os.path.join(directory, name) for name in PROTECTED_NAMES]
+    if reach.task_files:
+        read.append(reach.task_files)
+        deny_write.append(reach.task_files)
+    network: dict[str, Any] = {
+        "allowedDomains": list(reach.domains),
+        "strictAllowlist": True,
+        "deniedDomains": [],
+    }
+    if reach.unix_sockets:
+        network["allowAllUnixSockets"] = True  # which turns the seccomp filter off
+    settings: dict[str, Any] = {
+        "network": network,
+        "filesystem": {
+            "denyRead": [
+                *DENIED_READS,
+                *(os.path.expanduser(path) for path in HOME_DIRECTORIES),
+            ],
+            "allowRead": [*read, *([package] if package else [])],
+            "allowWrite": written,
+            "denyWrite": deny_write,
+        },
+    }
+    ripgrep = shutil.which("rg")  # which `srt` needs, and may not find in the cleaned PATH
+    if ripgrep:
+        settings["ripgrep"] = {"command": ripgrep}
+    return settings
+
+
+def _environment(reach: Reach, temporary: str) -> dict[str, str]:
+    """All a program inherits: no `TMUX`, no `ANTHROPIC_API_KEY`, no tokens, nothing that was in
+    cdeck's own environment.
+    """
+    path = [os.path.expanduser(entry) for entry in FALLBACK_PATH]
+    for granted in reach.read:
+        path += [granted, os.path.join(granted, "bin")]
+    environment = {
+        "HOME": os.path.expanduser("~"),
+        "USER": os.environ.get("USER", ""),
+        "LANG": os.environ.get("LANG", "C.UTF-8"),
+        "PATH": os.pathsep.join(path),
+        "TMPDIR": temporary,
+        "CLAUDE_CODE_TMPDIR": temporary,
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+    }
+    if reach.command_minutes:
+        milliseconds = str(int(float(reach.command_minutes) * 60_000))
+        environment["BASH_DEFAULT_TIMEOUT_MS"] = milliseconds
+        environment["BASH_MAX_TIMEOUT_MS"] = milliseconds
+    return {name: value for name, value in environment.items() if value}
+
+
+def _left_behind(reach: Reach) -> list[str]:
+    """The empty files that the backend leaves when it is killed hard."""
+    locks = ("config.lock", "config.worktree.lock") if reach.git_directory else ()
+    return [
+        *(os.path.join(reach.directory, name) for name in PLACEHOLDERS),
+        *(os.path.join(reach.git_directory, name) for name in locks),
+    ]
+
+
+def _common_git_directory(directory: str) -> str:
+    """The `.git` directory shared by the working directory's Worktrees, or '' without one."""
+    try:
+        dot_git = Path(directory) / ".git"
+        if dot_git.is_dir():
+            return str(dot_git)
+        pointer = dot_git.read_text(encoding="utf-8").strip()
+        git_dir = Path(directory, pointer.removeprefix("gitdir:").strip())
+        common = git_dir / "commondir"
+        if common.is_file():
+            return str((git_dir / common.read_text(encoding="utf-8").strip()).resolve())
+        return str(git_dir.resolve())
+    except (OSError, ValueError):
+        return ""
