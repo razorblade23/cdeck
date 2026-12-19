@@ -828,11 +828,8 @@ const asField = (value: unknown) => (typeof value === 'number' ? String(value) :
  * What a Failed Step says of why: its Plan-limit reset text, its failure message or the words of
  * its reason. Shared by the dock and the evidence; `planLimitReset` is null for any other failure.
  */
-export function stepFailure(
-  step: DockStep,
-  failed = true,
-): { reason: string; planLimitReset: string | null } {
-  const stopped = failed && step.failure_reason === 'stopped_by_plan_limit'
+export function stepFailure(step: DockStep): { reason: string; planLimitReset: string | null } {
+  const stopped = step.failure_reason === 'stopped_by_plan_limit'
   const planLimitReset = stopped ? (step.attempts.at(-1)?.reset ?? null) : null
   const reason = stopped
     ? `Stopped by Plan limit. ${
@@ -850,8 +847,8 @@ export function stepFailure(
  * and the limits its last Attempt ran under, to raise. Null for any Run it does not offer a Retry
  * of (a refusal shows no dock); whether it is offered is the backend's to say (`run.retry`), and
  * this only formats it. A Step that has no Attempt (a Gate, a Condition, a Notify or an Issue
- * step, or an Agent step that never began) has no limits to raise, nor has one whose Answer began
- * none: the backend's `limit_names` is empty for it.
+ * step, or an Agent step that never began) has no limits to raise: the backend's `limit_names` is
+ * empty for it. One whose Answer began none has no limits to start from: its `base_limits` is.
  */
 export function failureDock(run: {
   state: string
@@ -867,13 +864,13 @@ export function failureDock(run: {
   const step = run.steps.find((s) => s.key === retry.step_key && s.state === run.state)
   if (!step) return null
   const last = retry.base_limits
-  const { reason: failure, planLimitReset } = stepFailure(step, run.state === 'failed')
+  const { reason: failure, planLimitReset } = stepFailure(step)
   return {
     outcome: run.state === 'failed' ? 'Failed' : 'Cancelled',
     stepKey: step.key,
     reason: cancelledNote(run) ?? failure,
     planLimitReset,
-    names: retry.limit_names as (keyof LimitFields)[],
+    names: retry.limit_names,
     fields: {
       minutes: asField(last.minutes),
       usd: asField(last.usd),

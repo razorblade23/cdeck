@@ -222,7 +222,7 @@ def carry_on(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     waits for the cap and the Plan limits like any Agent Attempt. Nothing is done while its
     Attempt runs: that is looked at, and `take_fix` is what it comes to. Whether anything changed.
     """
-    from cdeck.workflows.runs import _agent_of_step, _definition, last_attempt
+    from cdeck.workflows.runs import agent_of_step, definition_of, last_attempt
 
     fixing = fixing_of(step)
     assert fixing is not None and step.id is not None and run.id is not None
@@ -251,16 +251,16 @@ def carry_on(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
         )
         db.commit()
         return True
-    agent = agent_definition(_definition(run, step.key))
+    agent = agent_definition(definition_of(run, step.key))
     waiting = admission.waits_for(runs, db, run, task, agent)
     if waiting is not None:
         return combine_branch.queue(db, run, step, waiting)
-    if _agent_of_step(run, agent) not in runs._adapters:
+    if agent_of_step(run, agent) not in runs._adapters:
         runs._fail_step(
             run,
             step,
             "agent_not_available",
-            f"There is no step adapter for {_agent_of_step(run, agent)}.",
+            f"There is no step adapter for {agent_of_step(run, agent)}.",
         )
         db.commit()
         return True

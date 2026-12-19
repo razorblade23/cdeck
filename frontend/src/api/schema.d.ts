@@ -3525,7 +3525,7 @@ export interface components {
                 [key: string]: unknown;
             };
             /** Limit Names */
-            limit_names: string[];
+            limit_names: ("minutes" | "usd" | "turns" | "tokens")[];
             /** Brings Children */
             brings_children: boolean;
         };

@@ -225,6 +225,7 @@ def test_the_entries_that_a_child_staying_cancelled_meets_have_both_phrasings() 
     for code in (
         "issue_moved",
         "task_done",
+        "task_occupied",
         "later_run",
         "track_change_gate",
         "merge_made",
@@ -233,6 +234,10 @@ def test_the_entries_that_a_child_staying_cancelled_meets_have_both_phrasings() 
     ):
         reason = retry_plan.REASONS[code]
         assert reason.own and reason.as_child
+
+
+def test_every_code_a_child_staying_cancelled_can_get_has_its_phrasing() -> None:
+    assert set(retry_plan.CHILD_CODES) <= set(retry_plan.AS_CHILD)
 
 
 # Two reasons at once: the first checked is the one given.
@@ -445,6 +450,12 @@ def _child_task_deleted(b: Builder, parent: Run) -> Run:
     return child
 
 
+def _child_task_occupied(b: Builder, parent: Run) -> Run:
+    child = _child(b, parent)
+    b.run(b.db.get(Task, child.task_id), "running")
+    return child
+
+
 def _child_later_run(b: Builder, parent: Run) -> Run:
     child = _child(b, parent)
     b.run(b.db.get(Task, child.task_id), "completed")
@@ -485,6 +496,7 @@ def _child_task_done_and_merge_made(b: Builder, parent: Run) -> Run:
 CHILD_REFUSALS = [
     (_child_task_done, "task_done"),
     (_child_task_deleted, "task_deleted"),
+    (_child_task_occupied, "task_occupied"),
     (_child_later_run, "later_run"),
     (_child_issue_moved, "issue_moved"),
     (_child_at_track_gate, "track_change_gate"),

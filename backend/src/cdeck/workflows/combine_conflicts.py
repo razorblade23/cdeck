@@ -78,14 +78,14 @@ def start_resolving(
     how: "How",
 ) -> None:
     """Start the Attempt that resolves the Conflict just left open, or fail the step."""
-    from cdeck.workflows.runs import _agent_of_step, last_attempt  # here: `runs` imports this
+    from cdeck.workflows.runs import agent_of_step, last_attempt  # here: `runs` imports this
 
     assert step.id is not None
     held = combining_of(step)
     assert held is not None
     at = replace(held, waits=False, open=True, asked=False)
     set_combining(step, at)
-    if (key := _agent_of_step(run, agent)) not in runs._adapters:
+    if (key := agent_of_step(run, agent)) not in runs._adapters:
         raise combine_branch.BadCombine(
             "agent_not_available", f"There is no step adapter for {key}."
         )

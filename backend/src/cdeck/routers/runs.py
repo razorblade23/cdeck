@@ -482,7 +482,7 @@ class RetryOffered(BaseModel):
     offered: Literal[True] = True
     step_key: str
     base_limits: dict[str, Any]
-    limit_names: list[str]
+    limit_names: list[files.LimitName]
     brings_children: bool
 
 

@@ -17,7 +17,7 @@ from cdeck.workflows import (
 from cdeck.workflows.models import Attempt, Run, Step
 
 
-def _agent_of_step(run: Run, definition: dict[str, Any]) -> str:
+def agent_of_step(run: Run, definition: dict[str, Any]) -> str:
     """The key of the Agent a step of the Run is run by: only an Agent step may name one."""
     if definition["type"] != "agent":
         return files.CLAUDE_CODE
@@ -49,26 +49,26 @@ def last_attempt(db: Session, step_id: int) -> Attempt | None:
 TRACK_GATE_KEY = "cdeck:track"
 
 
-def _definition(run: Run, key: str) -> dict[str, Any]:
+def definition_of(run: Run, key: str) -> dict[str, Any]:
     """The Step of the Run's copy of the Workflow with this id."""
     return next(step for step in files.walk(run.workflow["steps"]) if step["id"] == key)
 
 
-def _resolves(run: Run, step: Step) -> bool:
+def resolves(run: Run, step: Step) -> bool:
     """Whether the Step is a Combine step whose Conflicts an Agent may resolve."""
     if step.type == "blockers":
         return True
-    return step.type == "combine" and "resolve" in _definition(run, step.key)
+    return step.type == "combine" and "resolve" in definition_of(run, step.key)
 
 
-def _attempt_definition(run: Run, step: Step) -> dict[str, Any]:
+def attempt_definition(run: Run, step: Step) -> dict[str, Any]:
     """The Step as its Attempts are carried out: its definition in the Run's copy of the Workflow,
     or for a Combine step the Agent step its `resolve` stands for (ADR-0038), and for a Merge step
     the one its `fix_checks` stands for (ADR-0048).
     """
     if step.type == "blockers":  # the Agent that resolves the Conflicts of a Child Run's blockers
         return blockers_steps.agent_definition(run)
-    definition = _definition(run, step.key)
+    definition = definition_of(run, step.key)
     if step.type == "merge":  # the Attempts of a round of fixing failed checks (ADR-0048)
         return merge_fixes.agent_definition(definition)
     return (

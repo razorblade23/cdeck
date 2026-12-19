@@ -115,12 +115,12 @@ from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 from cdeck.workflows.read_paths import ReadPathPolicy
 from cdeck.workflows.step_facts import (
     TRACK_GATE_KEY,
-    _agent_of_step,
-    _attempt_definition,
-    _definition,
-    _resolves,
+    agent_of_step,
+    attempt_definition,
+    definition_of,
     last_attempt,
     merged_record,
+    resolves,
 )
 from cdeck.workflows.validation_context import ValidationContext
 
@@ -374,7 +374,7 @@ def reached_file_changing_step(db: Session, run: Run, steps: list[Step]) -> bool
         if step.type in combine_resolutions.MERGING_STEP_TYPES
         else step.type == "agent"
         and step.state != "skipped"
-        and _definition(run, step.key).get("changes_files", True)
+        and definition_of(run, step.key).get("changes_files", True)
         for step in steps
     )
 
@@ -845,7 +845,8 @@ class Runs:
         child_texts = retrying_children.read_linked(db, github, run, children)
 
         lock_out_other_changes(db)
-        db.refresh(run)
+        # What the early decision loaded (Steps, Child Runs) may have changed meanwhile.
+        db.expire_all()
         task = get_task(db, run.task_id)
         if text is None:  # a Local Task's, read with changes locked out
             text = task_text.read(db, github, task)
@@ -854,10 +855,11 @@ class Runs:
         if isinstance(plan := retry_plan.decide(db, run), retry_plan.Refusal):
             raise _retry_violation(plan)
         step, steps = plan.step, list(plan.steps)
-        if plan.limit_names:  # a step that has an Agent
-            agent = _agent_of_step(run, _attempt_definition(run, step))
-            if (refused := files.refused_limit(agent, limits)) is not None:
-                raise InvalidInput("limit_not_taken", refused)
+        if (
+            plan.agent is not None
+            and (refused := files.refused_limit(plan.agent, limits)) is not None
+        ):
+            raise InvalidInput("limit_not_taken", refused)
         returning = []
         if plan.children is not None:
             texts = retrying_children.check_under_lock(db, plan.children, children, child_texts)
@@ -875,23 +877,12 @@ class Runs:
         self._do_what_is_due()
         self._changed()
 
-    def _check_parent_unfinished(self, db: Session, run: Run) -> None:
+    def _check_parent_unfinished(self, db: Session, run: Run, task: Task) -> None:
         """A Child Run is retried, and its Accept taken, only with its Parent Run unfinished (see
-        `retry`). Raises RuleViolation.
+        `retry_plan`). Raises RuleViolation.
         """
-        if run.parent_run_id is None:
-            return
-        parent = db.get(Run, run.parent_run_id)
-        if parent is None:
-            raise RuleViolation(
-                "run_not_retryable", "Only a Run that Failed or was Cancelled can be retried."
-            )
-        if parent.state not in UNFINISHED_RUN_STATES:
-            raise RuleViolation(
-                "run_not_retryable",
-                f"Its Parent Run {parent.id} has ended, so this Child Run is not retried on "
-                "its own. Retry the Parent Run to carry it on.",
-            )
+        if (refusal := retry_plan.parent_refusal(db, run, task)) is not None:
+            raise _retry_violation(refusal)
 
     def _resume(
         self,
@@ -961,7 +952,7 @@ class Runs:
                 (last.number if last else 0) + 1,
                 {**base, **limits},
             )
-        elif _resolves(run, step):
+        elif resolves(run, step):
             # A Combine step an Agent resolves Conflicts for: carried out anew when the Run is next
             # looked at, and the limits are those of each Attempt it then starts.
             step.waiting_limits = {**base, **limits}
@@ -1094,7 +1085,7 @@ class Runs:
                 run,
                 get_task(db, run.task_id),
                 step,
-                _definition(run, step.key),
+                definition_of(run, step.key),
                 steps,
                 attempt.number + 1,
                 {},
@@ -1216,7 +1207,7 @@ class Runs:
             step = self._waiting_step(db, run)
             if step is None:
                 continue
-            definition = local_steps.carried_out_by(_attempt_definition(run, step), step)
+            definition = local_steps.carried_out_by(attempt_definition(run, step), step)
             if not local_steps.names_backend(definition):
                 continue
             held = admission.held_up_by(self, db, run, get_task(db, run.task_id), definition)
@@ -1599,7 +1590,7 @@ class Runs:
             # It was refused at Dispatch where they were off; the switch went off since.
             self._fail_step(run, step, "parallel_sessions_off", None)
             return
-        agent = _agent_of_step(run, definition)
+        agent = agent_of_step(run, definition)
         if agent not in self._adapters:
             self._fail_step(
                 run, step, "agent_not_available", f"There is no step adapter for {agent}."
@@ -1640,7 +1631,7 @@ class Runs:
         Attempt of a Combine step has the merge it is for and the `prompt` cdeck wrote.
         """
         assert run.id is not None and step.id is not None
-        agent = _agent_of_step(run, definition)
+        agent = agent_of_step(run, definition)
         changes_files = _changes_files(definition)
         again = verify_rounds.again_due(db, step) if _verifies(definition) else None
         before_round = verify_rounds.due(db, step) if _verifies(definition) else None
@@ -1757,7 +1748,7 @@ class Runs:
         passed, or the user carried on or accepted it): where the output matches the Step's
         `track` the Track changes (ADR-0026), otherwise the next Step begins.
         """
-        change = track_changes.track_change(_definition(run, step.key).get("track"), step.output)
+        change = track_changes.track_change(definition_of(run, step.key).get("track"), step.output)
         if change is not None:
             # A Step that had an Attempt on a local Backend only proposes: a Claude Attempt that
             # fell back after it does not pass Approval on either.
@@ -1772,7 +1763,7 @@ class Runs:
         (and, if it asks, before the user answers), which a later Merge step compares the branch
         with: commits made since, in a Session, count as the branch having moved.
         """
-        if _changes_files(_definition(run, step.key)):
+        if _changes_files(definition_of(run, step.key)):
             step.end_commit = self._branch_head(db, run)
 
     def _branch_head(self, db: Session, run: Run) -> str | None:
@@ -1930,7 +1921,7 @@ class Runs:
             + rendering.rounds_text(rounds)
             + rendering.steering_text(steering)
         )
-        adapter = self._adapters[_agent_of_step(run, step)]
+        adapter = self._adapters[agent_of_step(run, step)]
         skill = step.get("skill")  # a Model step has none
         if skill:
             prompt = adapter.skill_invocation(skill) + prompt
@@ -1954,7 +1945,7 @@ class Runs:
                 [t.name for t in tracks.offered(db, project)],
             ),
             "limits": {
-                **default_limits(_agent_of_step(run, step)),
+                **default_limits(agent_of_step(run, step)),
                 **step.get("limits", {}),
             },
             # The model chosen at Dispatch never applies to a local Attempt: the Backend's own does.
@@ -2025,7 +2016,7 @@ class Runs:
         """
         if not adapter.offers_models:
             return step.get("model")
-        agent = _agent_of_step(run, step)
+        agent = agent_of_step(run, step)
         launcher = self._launchers.get(agent)
         dispatched = run.model if (run.model_agent or files.CLAUDE_CODE) == agent else None
         chosen = dispatched if dispatched is not None else step.get("model")
@@ -2053,7 +2044,7 @@ class Runs:
             note = combine_conflicts.note_moves(self, step, attempt, note)
         if result == "succeeded":
             output = facts.get("structured_output")
-            definition = _attempt_definition(run, step)
+            definition = attempt_definition(run, step)
             # The schema the Attempt was given, with the Tracks it was offered (ADR-0043).
             given = records.read_json(Path(attempt.directory), "request.json") or {}
             schema = given.get("output_schema", definition.get("output"))
@@ -2148,7 +2139,9 @@ class Runs:
             db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
         )
         task = get_task(db, run.task_id)
-        self._launch(db, run, task, step, _definition(run, step.key), steps, attempt.number + 1, {})
+        self._launch(
+            db, run, task, step, definition_of(run, step.key), steps, attempt.number + 1, {}
+        )
         return True
 
     # --- the checks after a step that changes files (ADR-0013) ---------------------------
@@ -2240,7 +2233,7 @@ class Runs:
         """What changed since the Attempt began, or None if it was not one that is checked: a step
         that may not change files, or an Attempt made before the checks were.
         """
-        if not _changes_files(_attempt_definition(run, step)):
+        if not _changes_files(attempt_definition(run, step)):
             return None
         if attempt.refs_before is None or attempt.configuration_before is None:
             return None
@@ -2339,7 +2332,7 @@ class Runs:
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
         if step.type == blockers_steps.TYPE:
-            self._check_parent_unfinished(db, run)  # as for a Retry
+            self._check_parent_unfinished(db, run, task)  # as for a Retry
         self._check_task(db, task)
         last = last_attempt(db, step.id)
         # A Verify round's commit is taken as it is, and verifying runs again (ADR-0053).
@@ -2382,7 +2375,7 @@ class Runs:
             limits = dict(last.limits)
             self._launch(db, run, task, step, definition, steps, last.number + 1, limits)
         elif step.type not in ("combine", "merge", "blockers"):  # carried out at the next look
-            ask = _definition(run, step.key).get("ask")
+            ask = definition_of(run, step.key).get("ask")
             if last is not None and (questions := questions_of(ask, step.output)) is not None:
                 step.finished_at = None
                 self._wait_while_asking(run, step, last, questions)
@@ -2418,7 +2411,7 @@ class Runs:
         if its marker is not on the Issue yet. A step of a file from before an Issue step only
         commented fails, writing nothing, with what a Task step is to say in its place.
         """
-        definition = _definition(run, step.key)
+        definition = definition_of(run, step.key)
         look = _Look(step.id, step.started_at)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         task = db.get(Task, run.task_id)
@@ -2481,7 +2474,7 @@ class Runs:
         writes and the step's success are saved together, so a step caught by a restart is carried
         out again whole, and its Note is not added twice.
         """
-        definition = _definition(run, step.key)
+        definition = definition_of(run, step.key)
         look = _Look(step.id, step.started_at)
         steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
         failure: tuple[str, str | None] | None = None
@@ -2832,15 +2825,15 @@ def answer_effects(
         effects[TRACK_GO] = f"Changes the Track from {old} to {new}{then}."
         effects[TRACK_NO] = f"Leaves the Track at {old} and ends the Run."
         return list(effects.items())
-    for definition_of in files.walk(run.workflow["steps"]):
-        if definition_of["type"] != "delegate" or definition_of.get("approved_by") != gate_key:
+    for delegate_step in files.walk(run.workflow["steps"]):
+        if delegate_step["type"] != "delegate" or delegate_step.get("approved_by") != gate_key:
             continue
-        limited = delegating.delegating_answers(run, gate_key, definition_of["id"])
+        limited = delegating.delegating_answers(run, gate_key, delegate_step["id"])
         delegation = next(
             (
                 d
                 for d in delegating.delegations_at(run, steps, gate_key)
-                if d.workflow_id == definition_of["workflow"]
+                if d.workflow_id == delegate_step["workflow"]
             ),
             None,
         )
@@ -2919,7 +2912,7 @@ def step_definition(run: Run, step: Step) -> dict[str, Any]:
     """The Step's definition as recorded on its row, or, for a Step with none recorded, the one in
     the Run's copy of the Workflow.
     """
-    return step.definition if step.definition is not None else _definition(run, step.key)
+    return step.definition if step.definition is not None else definition_of(run, step.key)
 
 
 def _next_definition(

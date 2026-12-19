@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from jsonschema import Draft202012Validator
@@ -462,10 +462,11 @@ _AGENT_NAMES = {CLAUDE_CODE: "Claude Code", CODEX: "Codex"}
 # The limits each Agent refuses: Claude Code reports spend and turns, Codex tokens only.
 _REFUSED_LIMITS = {CLAUDE_CODE: ("tokens",), CODEX: ("usd", "turns")}
 # Every limit a step may be given, in the order a form lists them.
-LIMITS = ("minutes", "usd", "turns", "tokens")
+LimitName = Literal["minutes", "usd", "turns", "tokens"]
+LIMITS: tuple[LimitName, ...] = ("minutes", "usd", "turns", "tokens")
 
 
-def limits_taken(agent: str) -> tuple[str, ...]:
+def limits_taken(agent: str) -> tuple[LimitName, ...]:
     """The names of the limits the Agent takes: all but those `refused_limit` refuses."""
     return tuple(name for name in LIMITS if name not in _REFUSED_LIMITS[agent])
 

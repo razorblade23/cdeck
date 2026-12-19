@@ -9,11 +9,13 @@ Each way of refusing is one entry of `REASONS`, with a fine code, the message of
 Retry (what POST /retry says), and the message of a Child Run staying Cancelled when its Parent is
 Retried, where there is one. `parent_plan` is that second reading: which Child Runs a Retry of a
 Parent Run, Cancelled At a Join, brings back, and which stay Cancelled (ADR-0024). A Child's
-refusal is the Run's own, minus "is a Child Run" and "Parent unfinished", which the Parent's Retry
-overrides.
+refusal is the Run's own, minus the rules of `_RULES` that are `own_only`, which the Parent's
+Retry overrides.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 from sqlmodel import Session, col, select
@@ -35,14 +37,14 @@ from cdeck.workflows.models import (
     Step,
 )
 from cdeck.workflows.step_facts import (
-    _agent_of_step,
-    _attempt_definition,
-    _resolves,
+    agent_of_step,
+    attempt_definition,
     is_superseded,
     is_track_gate,
     last_attempt,
     merge_made,
     merged_record,
+    resolves,
 )
 
 # The codes, in the order the rules are checked.
@@ -74,7 +76,7 @@ _NOT_RETRYABLE = "Only a Run that Failed or was Cancelled can be retried."
 class Reason:
     """One way a Retry is refused. `code` is the fine code, `wire_code` the coarse one POST /retry
     answers with, `own` the message of the Run's own Retry, `as_child` that of a Child Run staying
-    Cancelled (None where a Child Run never meets it, or the Task that adds it hasn't).
+    Cancelled (None where a Child Run never meets it).
     """
 
     code: str
@@ -121,7 +123,12 @@ REASONS = {
             "Its merge was already made.",
         ),
         Reason(TASK_DONE, "task_done", "No Run begins on a Task in Done.", "Its Task is in Done."),
-        Reason(TASK_OCCUPIED, "run_unfinished", "This Task already has an unfinished Run."),
+        Reason(
+            TASK_OCCUPIED,
+            "run_unfinished",
+            "This Task already has an unfinished Run.",
+            "Its Task has another unfinished Run.",
+        ),
         Reason(
             LATER_RUN,
             "run_not_retryable",
@@ -131,6 +138,9 @@ REASONS = {
         Reason(TASK_DELETED, "run_not_retryable", _NOT_RETRYABLE, "Its Task was deleted."),
     )
 }
+
+# What a Child Run staying Cancelled is told, by the code of the rule that refuses it.
+AS_CHILD = {code: r.as_child for code, r in REASONS.items() if r.as_child is not None}
 
 
 @dataclass(frozen=True)
@@ -148,8 +158,9 @@ class Refusal:
 @dataclass(frozen=True)
 class Plan:
     """What a Retry of the Run does. `step` is where it ended; `base_limits` those the new
-    Attempt starts from (the last Attempt's, none where there is none since the last Answer) and
-    `limit_names` the limits its Agent takes (empty for a Step that has no Attempt). `recorded` is
+    Attempt starts from (the last Attempt's, none where there is none since the last Answer),
+    `agent` the key of the Agent that works on it and `limit_names` the limits that Agent takes
+    (None and empty for a Step that has no Attempt). `recorded` is
     a Merge step that Failed, its Task since merged, which succeeds from that record. `children`
     is what a Parent Run Cancelled At its Join brings back, None for any other Run.
     """
@@ -157,7 +168,8 @@ class Plan:
     step: Step
     steps: tuple[Step, ...]
     base_limits: dict[str, Any]
-    limit_names: tuple[str, ...]
+    agent: str | None
+    limit_names: tuple[files.LimitName, ...]
     recorded: bool
     children: "ParentRetryPlan | None"
 
@@ -167,93 +179,201 @@ def _refuse(code: str, message: str | None = None) -> Refusal:
     return Refusal(reason, message or reason.own)
 
 
+def ended_step(run: Run, steps: list[Step]) -> Step | None:
+    """The Step where the Run ended. A Run Cancelled before it reached a Step, or Given up after
+    its Step failed, has none that ended with it.
+    """
+    return next(
+        (s for s in steps if s.state == run.state and not blockers_steps.is_retried(s, steps)),
+        None,
+    )
+
+
+class _Facts:
+    """What the rules look at for one Run, each read from the database once and when first asked
+    for. A Child Run staying Cancelled has no `children`: its Parent's Retry is being decided.
+    """
+
+    def __init__(self, db: Session, run: Run, task: Task, *, as_child: bool = False) -> None:
+        self.db, self.run, self.task, self.as_child = db, run, task, as_child
+
+    @property
+    def cancelled(self) -> bool:
+        return self.run.state == "cancelled"
+
+    @cached_property
+    def parent(self) -> Run | None:
+        parent_id = self.run.parent_run_id
+        return None if parent_id is None else self.db.get(Run, parent_id)
+
+    @cached_property
+    def steps(self) -> list[Step]:
+        query = select(Step).where(Step.run_id == self.run.id).order_by(col(Step.position))
+        return list(self.db.exec(query))
+
+    @cached_property
+    def step(self) -> Step | None:
+        return ended_step(self.run, self.steps)
+
+    @cached_property
+    def children(self) -> "ParentRetryPlan | None":
+        """What a Parent Run Cancelled At its Join brings back, None for any other Run."""
+        if self.as_child or not self.cancelled or self.step is None or self.step.type != "join":
+            return None
+        return parent_plan(self.db, self.run)
+
+    @cached_property
+    def recorded(self) -> bool:
+        """Whether the Step is a Merge step that Failed, its Task since merged from cdeck or
+        finished by a Sync: the Retry is the user's word that it is dealt with, and it succeeds
+        from that record.
+        """
+        step = self.step
+        return step is not None and step.type == "merge" and merged_record(self.task) is not None
+
+
+def _parent_gone(f: _Facts) -> bool:
+    return f.run.parent_run_id is not None and f.parent is None
+
+
+def _parent_ended(f: _Facts) -> bool:
+    return f.parent is not None and f.parent.state not in UNFINISHED_RUN_STATES
+
+
+def _parent_ended_message(f: _Facts) -> str:
+    assert f.parent is not None
+    return (
+        f"Its Parent Run {f.parent.id} has ended, so this Child Run is not retried on its own. "
+        "Retry the Parent Run to carry it on."
+    )
+
+
+def _brings_no_children_back(f: _Facts) -> bool:
+    # Also a Parent Cancelled before Child Runs were Cancelled so.
+    return f.children is not None and not f.children.offered
+
+
+def _began_children_before_its_join(f: _Facts) -> bool:
+    """Whether the Run has begun Child Runs and ended before its Join is done: they were
+    cancelled with it, so its Join would drop them all. One that ended after its Join is retried
+    from its Step: its children's work is combined or counted, and nothing is done to them.
+    """
+    step = f.step
+    if not f.cancelled or step is None or f.children is not None:
+        return False
+    has_child_runs = f.db.exec(select(Run.id).where(Run.parent_run_id == f.run.id)).first()
+    joined_before = any(
+        s.type == "join" and s.position < step.position and s.state == "succeeded" for s in f.steps
+    )
+    return has_child_runs is not None and not joined_before
+
+
+def _at_track_gate(f: _Facts) -> bool:
+    """The Gate cdeck added for a Track change: `go` picks the Project's Workflow anew, so a Retry
+    could show an Approval for another Workflow than it begins.
+    """
+    return f.cancelled and f.step is not None and is_track_gate(f.step)
+
+
+def _combine_not_put_back(f: _Facts) -> bool:
+    return f.cancelled and f.step is not None and combining_of(f.step) is not None
+
+
+def _merge_made_when_cancelled(f: _Facts) -> bool:
+    """A Merge step Cancelled while GitHub's merge was in flight has the merge recorded: the Task
+    is finished at the next Sync, and a Retry would merge a merged Pull request again.
+    """
+    return f.cancelled and f.step is not None and merge_made(f.step)
+
+
+def _task_done(f: _Facts) -> bool:
+    return f.task.column == "done" and not (f.recorded and f.run.state == "failed")
+
+
+@dataclass(frozen=True)
+class _Rule:
+    """One way of refusing, `test` true where it applies. `own_only` rules are the Run's own
+    Retry's alone: a Child Run staying Cancelled is exempt from them (it is a Child Run whose
+    Parent is being Retried, and its Parent's Retry overrides where it ended, and what its Join
+    holds).
+    `message` is where the entry's own message needs more than the entry.
+    """
+
+    code: str
+    test: Callable[[_Facts], bool]
+    own_only: bool = False
+    message: Callable[[_Facts], str] | None = None
+
+
+_PARENT_GONE = _Rule(RUN_STATE, _parent_gone, own_only=True)
+_PARENT_ENDED = _Rule(PARENT_ENDED, _parent_ended, own_only=True, message=_parent_ended_message)
+
+# The order the rules are checked in, for a Run's own Retry and a Child Run staying Cancelled.
+_RULES = (
+    _Rule(RUN_STATE, lambda f: f.run.state not in ("failed", "cancelled"), own_only=True),
+    _Rule(ISSUE_MOVED, lambda f: task_text.issue_moved(f.run, f.task)),
+    # A Child Run is retried only with its Parent Run unfinished (at its Join, which a Failed one
+    # holds): once the Parent has ended, its commits would land on a branch no Join combines, its
+    # Join passes without a Cancelled one, and a stacked one would wait for good (ADR-0024).
+    _PARENT_GONE,
+    _PARENT_ENDED,
+    _Rule(COMBINE_NOT_PUT_BACK, _combine_not_put_back),
+    _Rule(CHILDREN_NOT_BROUGHT_BACK, _brings_no_children_back, own_only=True),
+    # A Child Cancelled before it reached a Step has none that ended with it, and goes back to
+    # Queued.
+    _Rule(NO_ENDED_STEP, lambda f: f.step is None, own_only=True),
+    _Rule(TRACK_CHANGE_GATE, _at_track_gate),
+    _Rule(CHILD_RUN, lambda f: f.cancelled and f.run.parent_run_id is not None, own_only=True),
+    _Rule(CHILDREN_NOT_BROUGHT_BACK, _began_children_before_its_join, own_only=True),
+    _Rule(MERGE_MADE, _merge_made_when_cancelled),
+    _Rule(TASK_DONE, _task_done),
+    _Rule(TASK_OCCUPIED, lambda f: f.task.id in occupancy.unfinished_task_ids(f.db)),
+    # A Failed or Cancelled Run is retried only as its Task's latest Run (the largest id, as the
+    # Card and the Desk take it): an older one would run its old copy of the Workflow and text on
+    # top of later work.
+    _Rule(LATER_RUN, lambda f: is_superseded(f.db, f.run)),
+)
+
+# The codes a Child Run staying Cancelled can be given: all have a phrasing of their own.
+CHILD_CODES = (TASK_DELETED, *(r.code for r in _RULES if not r.own_only))
+
+
+def _first_refusal(facts: _Facts) -> _Rule | None:
+    return next((r for r in _RULES if not (facts.as_child and r.own_only) and r.test(facts)), None)
+
+
+def parent_refusal(db: Session, run: Run, task: Task) -> Refusal | None:
+    """Why a Child Run is not Retried, or its Accept taken, on its own: its Parent Run is gone or
+    has ended. None for a Run that is not a Child, or whose Parent is unfinished.
+    """
+    facts = _Facts(db, run, task)
+    for rule in (_PARENT_GONE, _PARENT_ENDED):
+        if rule.test(facts):
+            return _refuse(rule.code, rule.message(facts) if rule.message else None)
+    return None
+
+
 def decide(db: Session, run: Run) -> Refusal | Plan:
-    """Whether the Run is Retried, checked in this order: its state, its Issue, its Parent, the
-    Step where it ended, and what that Step, its Children, its Task and its later Runs say.
+    """Whether the Run is Retried, checked in the order of `_RULES`: its Task, its state, its
+    Issue, its Parent, the Step where it ended, and what that Step, its Children, its Task and
+    its later Runs say.
     """
     task = db.get(Task, run.task_id)
     if task is None:
         return _refuse(TASK_DELETED)
-    if run.state not in ("failed", "cancelled"):
-        return _refuse(RUN_STATE)
-    if task_text.issue_moved(run, task):
-        return _refuse(ISSUE_MOVED)
-    # A Child Run is retried only with its Parent Run unfinished (at its Join, which a Failed one
-    # holds): once the Parent has ended, its commits would land on a branch no Join combines, its
-    # Join passes without a Cancelled one, and a stacked one would wait for good (ADR-0024).
-    if run.parent_run_id is not None:
-        parent = db.get(Run, run.parent_run_id)
-        if parent is None:
-            return _refuse(RUN_STATE)
-        if parent.state not in UNFINISHED_RUN_STATES:
-            return _refuse(
-                PARENT_ENDED,
-                f"Its Parent Run {parent.id} has ended, so this Child Run is not retried on "
-                "its own. Retry the Parent Run to carry it on.",
-            )
-    steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
-    # The Step where it ended. A Run Cancelled before it reached a Step, or Given up after its Step
-    # failed, has none that ended with it.
-    step = next(
-        (s for s in steps if s.state == run.state and not blockers_steps.is_retried(s, steps)),
-        None,
-    )
-    if step is not None and combining_of(step) is not None and run.state == "cancelled":
-        return _refuse(COMBINE_NOT_PUT_BACK)
-    # A Parent Run Cancelled At its Join brings back the Child Runs its Cancel took with it.
-    children = None
-    if run.state == "cancelled" and step is not None and step.type == "join":
-        children = parent_plan(db, run)
-        if not children.offered:  # also a Parent Cancelled before Child Runs were Cancelled so
-            return _refuse(CHILDREN_NOT_BROUGHT_BACK)
-    # Not yet retried when Cancelled: a Parent Run that has begun Child Runs and ended before its
-    # Join is done (they were cancelled with it, so its Join would drop them all), and a Child Run
-    # (its Parent's Join passes without it, and a stacked one would wait for good). One that ended
-    # after its Join is retried from its Step: its children's work is combined or counted, and
-    # nothing is done to them.
-    if step is None:
-        return _refuse(NO_ENDED_STEP)
-    if run.state == "cancelled":
-        # The Gate cdeck added for a Track change: `go` picks the Project's Workflow anew, so a
-        # Retry could show an Approval for another Workflow than it begins.
-        if is_track_gate(step):
-            return _refuse(TRACK_CHANGE_GATE)
-        if run.parent_run_id is not None:
-            return _refuse(CHILD_RUN)
-        if children is None and (
-            (
-                db.exec(select(Run.id).where(Run.parent_run_id == run.id)).first() is not None
-                and not any(
-                    s.type == "join" and s.position < step.position and s.state == "succeeded"
-                    for s in steps
-                )
-            )
-            or step.type == "join"
-        ):
-            return _refuse(CHILDREN_NOT_BROUGHT_BACK)
-        # A Merge step Cancelled while GitHub's merge was in flight has the merge recorded: the
-        # Task is finished at the next Sync, and a Retry would merge a merged Pull request again.
-        if merge_made(step):
-            return _refuse(MERGE_MADE)
-    # A Merge step that Failed, its Task since merged from cdeck or finished by a Sync: the Retry
-    # is the user's word that it is dealt with, and it succeeds from that record.
-    recorded = step.type == "merge" and merged_record(task) is not None
-    if task.column == "done" and not (recorded and run.state == "failed"):
-        return _refuse(TASK_DONE)
-    if task.id in occupancy.unfinished_task_ids(db):
-        return _refuse(TASK_OCCUPIED)
-    # A Failed or Cancelled Run is retried only as its Task's latest Run (the largest id, as the
-    # Card and the Desk take it): an older one would run its old copy of the Workflow and text on
-    # top of later work.
-    if is_superseded(db, run):
-        return _refuse(LATER_RUN)
+    facts = _Facts(db, run, task)
+    if (rule := _first_refusal(facts)) is not None:
+        return _refuse(rule.code, rule.message(facts) if rule.message else None)
+    step = facts.step
+    assert step is not None  # NO_ENDED_STEP would have refused
     base: dict[str, Any] = {}
-    names: tuple[str, ...] = ()
-    if step.type in ATTEMPT_STEP_TYPES or _resolves(run, step):
+    agent, names = None, ()
+    if step.type in ATTEMPT_STEP_TYPES or resolves(run, step):
         last = last_attempt(db, step.id)
         base = dict(last.limits) if last is not None and last.answer is None else {}
-        names = files.limits_taken(_agent_of_step(run, _attempt_definition(run, step)))
-    return Plan(step, tuple(steps), base, names, recorded, children)
+        agent = agent_of_step(run, attempt_definition(run, step))
+        names = files.limits_taken(agent)
+    return Plan(step, tuple(facts.steps), base, agent, names, facts.recorded, facts.children)
 
 
 @dataclass(frozen=True)
@@ -299,39 +419,14 @@ def _cancelled_at_a_join(db: Session, parent: Run) -> bool:
     return any(step.type == "join" for step in steps)
 
 
-def _child_reason(code: str) -> ChildReason:
-    message = REASONS[code].as_child
-    assert message is not None, code
-    return ChildReason(code, message)
-
-
 def child_refusal(db: Session, run: Run, task: Task | None) -> ChildReason | None:
-    """Why a Child Run stays Cancelled when its Parent is Retried: the rules of its own Retry
-    (checked in the order `decide` does), apart from its being a Child Run and its Parent being
-    unfinished. A Child Cancelled before it reached a Step has none that ended with it, and goes
-    back to Queued.
+    """Why a Child Run stays Cancelled when its Parent is Retried: the rules of its own Retry,
+    checked in the same order (`_RULES`), apart from those only a Run's own Retry has.
     """
     if task is None:
-        return _child_reason(TASK_DELETED)
-    if task_text.issue_moved(run, task):
-        return _child_reason(ISSUE_MOVED)
-    steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
-    step = next(
-        (s for s in steps if s.state == run.state and not blockers_steps.is_retried(s, steps)),
-        None,
-    )
-    if step is not None:
-        if combining_of(step) is not None:
-            return _child_reason(COMBINE_NOT_PUT_BACK)
-        if is_track_gate(step):
-            return _child_reason(TRACK_CHANGE_GATE)
-        if merge_made(step):
-            return _child_reason(MERGE_MADE)
-    if task.column == "done":
-        return _child_reason(TASK_DONE)
-    if is_superseded(db, run):
-        return _child_reason(LATER_RUN)
-    return None
+        return ChildReason(TASK_DELETED, AS_CHILD[TASK_DELETED])
+    rule = _first_refusal(_Facts(db, run, task, as_child=True))
+    return None if rule is None else ChildReason(rule.code, AS_CHILD[rule.code])
 
 
 def _builds_on(blocker_task: Task | None, blocker_id: int) -> ChildReason:
