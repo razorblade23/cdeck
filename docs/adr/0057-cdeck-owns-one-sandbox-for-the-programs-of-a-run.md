@@ -44,3 +44,83 @@ Model steps (ADR-0028) run no program of the Run, and Sessions run with your own
 - A program ended by SIGINT or SIGTERM makes `srt` exit 0, so an exit code alone doesn't say how a wrapped program ended.
 - How an MCP server starts once Agent steps are wrapped, inside the Agent's Sandbox or by cdeck outside it and bridged to it, is left to the prototype. The interface, a command to wrap with its Grants, is the same either way.
 - What `srt` does was read from its source and documentation at version 0.0.84, not run: whole-process wrapping, nesting and reaching a Docker container are untried.
+
+## Addendum: what the prototype found (T-820)
+
+Tried on one machine (Ubuntu, Linux 7.0, `kernel.apparmor_restrict_unprivileged_userns=1`) with `srt` 0.0.84, Claude Code 2.1.353 and Codex CLI 0.174.0, bubblewrap and `socat` from the distribution, Docker 29.10.1. Real Agents were called a handful of times with a prompt that ran `echo` or a short script, each Agent with a copy of its login kept in a scratch directory, never the real one; the copies are deleted. The prototype is throwaway and is not merged.
+
+**The decision stands: Agent steps go through the Sandbox.** Nesting works for both Agents. Two things in the decisions need to change in the build, and four open points are listed at the end.
+
+### 1. Do both Agents run inside `srt`, with their own sandbox on inside it?
+
+Yes, for both, and only with `allowNestedUserNamespaces: true` on the outer layer.
+
+- **Claude Code.** `claude -p` under `srt`, with its own sandbox enabled and `failIfUnavailable`, ran a shell command. Without the nesting flag its sandbox failed with `bwrap: Creating new namespace failed ... (ENOSPC)`. With the flag but without `allowAllUnixSockets` it failed with `listen EPERM` on its own `srt-mux-*.sock`: the outer seccomp filter refuses creating a Unix socket, and Claude Code's own sandbox listens on one. So the Claude Code process needs **both** `allowNestedUserNamespaces` and `allowAllUnixSockets` on the outer layer. Neither is a Grant of the Workflow file: they belong to the Agent's declared needs.
+- **Codex.** `codex exec` under `srt` with the flag ran a shell command in its own sandbox (`hi-from-codex`, exit 0). Without the flag Codex failed at start (`bwrap: No permissions to create a new namespace`). It needed no Unix sockets.
+- **Both** need a temporary directory that is not `srt`'s. `srt` sets `TMPDIR=/tmp/claude` inside, which is read only there: Claude Code fails with `EROFS: mkdir '/tmp/claude'` (set `CLAUDE_CODE_TMPDIR`), and Codex's sandbox helper panics on the missing `/tmp/claude` (set `TMPDIR`). Both are set after `srt`, on the program (`srt ... -- env TMPDIR=... program`), because `srt` overwrites `TMPDIR`, `NO_PROXY` and `no_proxy` it is given from outside.
+
+### 2. Can a command read the Agent's login with a fixed inner profile?
+
+No, for both, with a caveat for Claude Code. The checks used `test -r`, `wc -c` and the error only; no content was shown. The real `~/.claude`, `~/.claude.json` and `~/.codex` were never readable from inside, as the outer layer denies the home directory.
+
+- **Codex.** The inner profile (`:minimal` read, `:tmpdir` and the working directory write, the Codex program's `vendor` directory read, `CODEX_HOME` denied) hid the login: opening `auth.json` gave `Permission denied`, and Claude Code's login was not visible at all. The `vendor` directory must be in the profile, or the inner `bwrap` can't start Codex's own helper (`execvp ... No such file`).
+- **Claude Code.** `sandbox.filesystem.denyRead` with `~/.claude`, `~/.claude.json` and `~/.codex` hid them: `.credentials.json` was missing, `~/.claude` and `~/.codex` came up empty, and `~/.claude.json` gave `Permission denied`. **The same list written as absolute paths under `/tmp` did not hide them** (the files stayed readable). In Claude Code settings a path may be read relative to the settings, and `~/` worked, so the adapter's inner profile must name the login with `~/` (as `CREDENTIAL_PATHS` does) and a test of the real thing must check it, not trust the setting. A denied file reads as `test -r` yes and empty or `Permission denied`, so a check must use `wc -c` or the open, as above.
+- The inner network is the reverse of Grant-free. A Claude Code inner profile with no `allowedDomains` leaves its commands no network at all (its proxy blocks every host); Codex with `network.enabled=false` the same. To keep the Grants meaning the same for commands, the inner Claude Code profile must allow `"*"`, so that the outer Sandbox's allowlist alone decides, and this worked: a domain granted on the outer layer (`example.com`) was reached from a command, one not granted was not. For Codex it did not: with `network_proxy` and `domains={"*"="allow"}` the one try gave no answer for a public host (the command was cut short), and a private address was refused by Codex's own proxy (`403`, "local/private network addresses are blocked by the sandbox policy"). **Not settled for Codex: a Codex step's commands may get no network, or none to a container, through the inner profile. Needs a second try in T-821.**
+
+### 3. How much does nesting weaken `srt`'s write denies?
+
+`srt` says that with the flag its `denyWrite` and mandatory denies "do not hold" against a command. What was measured, with `denyWrite` on a directory and a file, once without the flag and once with it (and once with it and `allowAllUnixSockets`):
+
+- Without the flag every user-namespace route (`unshare -Urm`, nested `bwrap`) failed with `Operation not permitted`.
+- With it, `unshare -Urm` works, and a process there can mount a `tmpfs`. Remounting the denied directory read-write, unmounting it, and a nested `bwrap` binding the root or the working directory or its parent all still gave a read-only file system on the denied paths. Plain writes to them failed. **I found no way to write a denied path, so the deny held against every route I tried. That is not proof that it holds**: `srt` has switched off the namespace filter that is meant to keep it, and the kernel here locks the inherited mounts, which is what stopped me. Treat the protected paths (`.claude/`, `.mcp.json`, `.codex/`, `.agents/`) as protected against the Agent's tools and the commands of a step that are not out to evade it, not against a hostile command. The Agent's inner sandbox (Claude Code's, Codex's) still keeps its commands from the same paths as before, and that is the layer that now holds them.
+- With `allowAllUnixSockets` the seccomp filter that blocks Unix sockets is off too: a Claude Code step's own commands are covered by its inner sandbox's filter, as the check showed (`socket(AF_UNIX)` refused), but its process is not.
+- Verify commands and MCP servers don't need the flag, and don't get it.
+
+### 4. A real container through a `domains` Grant
+
+Yes, under a single `srt`, as ADR decision 11 says. A throwaway container (Python `http.server`, a bridge address `172.17.0.2:8099`) was reached with `domains: ["172.17.0.2:8099"]`:
+
+- Default `NO_PROXY` (which `srt` sets to loopback plus `10/8`, `172.16/12`, `192.168/16`): no connection.
+- `NO_PROXY=localhost,127.0.0.1` set on the command: `200`. Another port on the same address, the bridge gateway `172.17.0.1:8099`, a public host not granted (`403` from the proxy), and a direct connection (`--noproxy "*"`) all failed. Python's `urllib` also worked.
+- **`srt` overwrites a `NO_PROXY` given from outside.** It has to be set after `srt`, as in `srt ... -- env NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 program`.
+- **Inside a wrapped Claude Code step it works only part way.** With the process's `NO_PROXY` narrowed that way and the outer layer granting the address, a command reached the container only if the command narrowed `NO_PROXY` itself (`200`); a plain `curl` got nothing. Claude Code's inner sandbox sets the full `NO_PROXY` for its commands, and neither the process's environment nor the `env` of its settings changes it. With the process's `NO_PROXY` left at `srt`'s value the inner proxy answered `502`. **So for an Agent step a container is reached only by a command that sets `NO_PROXY` itself.** For Verify commands and MCP servers (one `srt`) the `env` prefix is enough. For Codex a private address is refused by its own proxy, as in 2.
+- Reaching it by name (T-818) was not tried.
+
+### 5. MCP servers once the Agent is wrapped
+
+**Nested works: the Agent starts the server already wrapped, and the wrapped server runs inside the Agent's Sandbox.** Claude Code, started under the outer `srt` with the flag, ran a stdio MCP server whose command was `node srt --settings <its own> -- python3 server.py` (an `srt` inside the outer one), and called its tool. The server had its own reach: it could not write the working directory, and could not read the Agent's login (`cred_readable: false`) once its settings denied it. For this the outer layer must let the server's `node`, the `srt` package and its `rg` be read, as the Agent process's own do. That makes the Agent-side configuration as ADR decision 14 had it (the Agent launches servers already wrapped), and it is the one to build. "Started by cdeck outside and bridged" was **not tried**: a stdio server has no socket to bridge, so it would need a bridge of cdeck's own, which nesting makes unnecessary. A server started this way for Codex was **not tried**; Codex starts its MCP servers outside its own shell sandbox, and the same `srt` inside `srt` worked, so it should work the same, but that is a guess.
+
+### 6. What each Agent's process needs the adapter to declare
+
+What the adapter declares for the **outer** layer (the Agent process only; never a Verify command or MCP server). Paths are read unless written.
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| Always | `allowNestedUserNamespaces` | `allowNestedUserNamespaces` |
+| Unix sockets | `allowAllUnixSockets` (its inner sandbox listens on one) | not needed |
+| Read | the Claude Code install (`~/.local/share/claude`); the home it uses | the Codex package and its `vendor` directory; Node's install (its launcher is a script); the home it uses |
+| Write | `~/.claude`, `~/.claude.json` and its lock file (the login and state), a private temporary directory | `CODEX_HOME` (login and state), a private temporary directory |
+| Environment | `HOME`, `PATH`, `CLAUDE_CODE_TMPDIR`, `TMPDIR` (set after `srt`, in an `env` prefix) | `HOME`, `PATH`, `CODEX_HOME`, `TMPDIR` (the same) |
+| Domains | `api.anthropic.com` (`*.anthropic.com` was used; the least that works was not found) | `chatgpt.com` and `api.openai.com` (`*.chatgpt.com`, `*.openai.com` were used; the same) |
+
+What the adapter supplies for the **inner** profile:
+
+- **Claude Code:** `sandbox.enabled`, `failIfUnavailable`, `allowUnsandboxedCommands: false`; `filesystem.denyRead` with `~/.claude`, `~/.claude.json` and `~/.codex` written with `~/` (see 2); network `allowedDomains: ["*"]` so that the outer allowlist decides; the working directory and temporary directory read and written. `ripgrep` is not on `PATH` here (it is a shell function of Claude Code): `srt` needs a real `rg`, and a wrapper that runs the Claude Code binary as `rg` served for the prototype. The adapter, and `docs/setup.md`, must say where `rg` comes from.
+- **Codex:** `:minimal` read, `:tmpdir` write, the working directory write, the `vendor` directory read, and `CODEX_HOME` denied; `default_permissions` named to that profile. Network: see 2, not settled.
+
+The outer layer also needs the `srt` package, `node`, and `rg` readable and findable, whichever program it wraps.
+
+### Open and not tried
+
+- Codex step commands' network through the inner profile (2); to settle in T-821.
+- The least domain list of each Agent; wildcards were used.
+- A Codex step's MCP server, and an MCP server bridged from outside (5).
+- Running a whole Workflow step through cdeck's supervisor with this wrapping; the prototype called the Agents by hand.
+- A hostile command trying to write a protected path with the flag on (3).
+
+### What changes in the decisions
+
+- **Decision 10's inner profile is not Grant-free for the network.** Claude Code needs `"*"` in it and Codex may need a rule of its own, or its commands have no network whatever the Grants say. No Grant is translated: the outer Sandbox still decides. Say it so in T-821.
+- **Decision 11 holds for Verify commands and MCP servers; for an Agent step's commands a container needs the command to narrow `NO_PROXY` itself.** The step's Grants for a container don't fail, but the command must be written for it.
+- **Consequences: the outer layer of an Agent step also turns off `srt`'s Unix-socket filter (Claude Code) and its namespace filter (both).** Not a change of the decisions, but a larger weakening than the text above names.
+- Nothing contradicts that Agent steps stay on the stopgap until T-821 is ready; nesting works, so they need not wait for T-818.
