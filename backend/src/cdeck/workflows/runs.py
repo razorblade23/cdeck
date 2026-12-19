@@ -31,7 +31,6 @@ from cdeck.board import (
     backends,
     default_model,
     merge_check,
-    merging,
     track_workflow,
     tracks,
 )
@@ -618,7 +617,7 @@ class Runs:
             self._sync(project_id)
 
     def finish_merged_tasks(self) -> bool:
-        return self._finish_merged_tasks()
+        return merge_step.finish_owed(self)
 
     def begin_next(self, db: Session, run: Run, task: Task, *, continuing: bool = False) -> None:
         self._begin_next(db, run, task, continuing=continuing)
@@ -1321,7 +1320,7 @@ class Runs:
                 logger.exception("Looking at Run %s", run_id)
         try:
             # After the Runs: one that ended in this round, or before cdeck went down, is owed it.
-            changed |= self._finish_merged_tasks()
+            changed |= merge_step.finish_owed(self)
         except Exception:
             logger.exception("Finishing the Tasks of merged Runs")
         try:
@@ -2402,71 +2401,6 @@ class Runs:
                 "Accept is only for a Step that failed because branches or tags changed.",
             )
         return step
-
-    # --- Merge steps (ADR-0042): the kind is `merge_step.MERGE`; what it leaves due, done here ----
-
-    def _finish_merged_tasks(self) -> bool:
-        """Finish each Task whose Run recorded a merge once that Run has ended, however it ended
-        (Completed, Failed or Cancelled), as a Sync would on finding the merge: the combined Child
-        Tasks, the Worktrees and the Queue are looked at too. Idempotent, and left to the next
-        Sync where GitHub can't be read back. Whether any Task was finished.
-        """
-        if self._session_host is None or self._github is None:
-            return False
-        with Session(self._engine) as db:
-            query = (
-                select(Step.id)
-                .join(Run, col(Run.id) == Step.run_id)
-                .where(
-                    Step.finish_owed,
-                    col(Run.state).not_in(UNFINISHED_RUN_STATES),
-                )
-            )
-            owed = [step_id for step_id in db.exec(query) if step_id is not None]
-        finished = False
-        for step_id in owed:
-            try:
-                with Session(self._engine) as db:
-                    finished |= self._finish_merged_task(db, step_id)
-            except Exception:
-                logger.exception("Finishing the Task of the Merge step %s", step_id)
-        if finished:
-            self._changed()
-        return finished
-
-    def _finish_merged_task(self, db: Session, step_id: int) -> bool:
-        """Finish the Task of one Merge step that recorded a merge, then clear what says it is
-        owed. Whether the Task was finished.
-        """
-        assert self._github is not None and self._session_host is not None
-        step = db.get(Step, step_id)
-        run = db.get(Run, step.run_id) if step else None
-        task = db.get(Task, run.task_id) if run else None
-        if step is None or run is None or task is None:
-            return self._settled(db, step_id, False)
-        stored = merge_step.stored_output(step.output)
-        project = get_project(db, task.project_id)
-        repo, branch, task_id = project.github_repo, task.worktree_branch, task.id
-        db.commit()  # no transaction stays open while GitHub is asked
-        if not (stored and repo and branch and task_id):
-            return self._settled(db, step_id, False)
-        pull = merging.read_back(self._github, repo, branch, stored.url)
-        merged = merging.Merged(stored.url, stored.head, stored.method, stored.merge_commit, pull)
-        done = merging.finish_after_merge(
-            db, self._git, self._session_host, self._changed, task_id, merged
-        )
-        self._settled(db, step_id, done.finished)
-        return done.finished
-
-    def _settled(self, db: Session, step_id: int, finished: bool) -> bool:
-        """The Task is owed nothing more by the Step: what a later Sync finds, it finishes."""
-        lock_out_other_changes(db)
-        step = db.get(Step, step_id)
-        if step is not None and step.finish_owed:
-            step.finish_owed = False
-            db.add(step)
-        db.commit()
-        return finished
 
     def comment_on_issue(
         self,

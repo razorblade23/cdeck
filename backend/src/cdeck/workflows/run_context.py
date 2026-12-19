@@ -160,10 +160,6 @@ class AgentSteps(RunContext, Protocol):
         """Sync the Project with GitHub after a write to it, if cdeck has a Sync to run."""
         ...
 
-    def finish_merged_tasks(self) -> bool:
-        """Finish each Task whose Run recorded a merge once that Run has ended."""
-        ...
-
     def reset_for_retry(
         self,
         db: Session,
@@ -186,6 +182,10 @@ class AgentSteps(RunContext, Protocol):
 
     @property
     def session_host(self) -> SessionHost | None: ...
+
+    def changed(self) -> None:
+        """Tell open pages that something changed apart from a request of theirs."""
+        ...
 
     def has_adapter(self, agent: str) -> bool:
         """Whether there is a step adapter for the Agent."""

@@ -30,6 +30,7 @@ class StepContext(Runs):
             state.git,
             lambda: None,
             github=state.github,
+            session_host=state.session_host,
             read_paths=state.read_paths,
         )
         if registered is not None:  # the app's own Runs stays the one that announces Cancels

@@ -6,9 +6,9 @@ Outside code imports from this package and nothing under it; `tests/test_merge_s
 checks it. The one reach past it is `conftest.py`'s monkeypatch of `deciding.NO_CHECK_AFTER`, a
 string target.
 
-It imports only `deciding`, which builds on the board, git and the models, so that `run_lookup`,
-which `kind` and `fixing` build on, can import it. `MERGE`, `stands` and `carry_on` are found when
-they are first asked for.
+It imports `deciding` and `finishing` (the owed finish, `finish_owed`), which build on the board,
+git and the models, so that `run_lookup`, which `kind` and `fixing` build on, can import it.
+`MERGE`, `stands` and `carry_on` are found when they are first asked for.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -26,6 +26,7 @@ from cdeck.workflows.merge_step.deciding import (
     failed_checks_message,
     stored_output,
 )
+from cdeck.workflows.merge_step.finishing import finish_owed
 
 if TYPE_CHECKING:
     from cdeck.workflows.merge_step.fixing import carry_on
@@ -57,6 +58,7 @@ __all__ = [
     "agent_definition",
     "carry_on",
     "failed_checks_message",
+    "finish_owed",
     "stands",
     "stored_output",
 ]

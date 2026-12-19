@@ -15,7 +15,7 @@ FRONT = "cdeck.workflows.merge_step"
 INSIDE = PACKAGE / "workflows" / "merge_step"
 
 # The files of the package. Everything else the front names is the front's own.
-PARTS = {"deciding", "fixing", "kind"}
+PARTS = {"deciding", "finishing", "fixing", "kind"}
 
 
 def private_imports(root: Path) -> dict[str, set[str]]:
