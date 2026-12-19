@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from cdeck.workflows.combine_record import (
+from cdeck.workflows.branch_merging.record import (
     CombineMerge,
     Combining,
     combining_of,

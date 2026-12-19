@@ -26,8 +26,8 @@ from cdeck.git import Git
 from cdeck.github import GitHub
 from cdeck.session_host import SessionHost
 from cdeck.workflows.activity import ActivityLines
+from cdeck.workflows.branch_merging import CombineMerge
 from cdeck.workflows.checks import Findings
-from cdeck.workflows.combine_record import CombineMerge
 from cdeck.workflows.files import WorkflowFile
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.notifications import RunEvent, RunNotification

@@ -1,6 +1,6 @@
 """What an Agent that resolves a Combine step's Conflicts is told and has to give back, and what
-cdeck says of it (ADR-0038). Nothing here touches git or the database: `combine_steps` carries
-the step out, `combine_conflicts` starts and takes the Attempt, and `combine_gate` finishes it.
+cdeck says of it (ADR-0038). Nothing here touches git or the database: `steps` carries
+the step out, `conflicts` starts and takes the Attempt, and `gate` finishes it.
 """
 
 from collections.abc import Iterable
@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from cdeck.git import FileDifference, OpenConflict
-from cdeck.workflows.combine_record import CombineMerge
+from cdeck.workflows.branch_merging.record import CombineMerge
 from cdeck.workflows.combining import entry_text
 
 # The key of the Gate cdeck adds to a Run whose Combine step has a Resolution begins with this. A

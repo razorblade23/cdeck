@@ -17,11 +17,11 @@ blocker's commit with `base` there; when the user has merged the rest by hand an
 commit the Worktree then stands at becomes `base`.
 
 A Run that holds a `resolve` (`blocker_resolve`) lets an Agent resolve such a Conflict, in a step of
-its own that `blockers_steps` carries out (ADR-0049). It fails all or nothing: every merge, those
-already resolved included, is put back, the Worktree going back to how it was before the merges
-(for a Worktree cdeck made, the first blocker's commit). That is done only if the branch is exactly
-as cdeck or its running Attempt left it, never past a commit of the user's (ADR-0038): otherwise
-it is left alone, and the message names the commit the Worktree began at.
+its own that `branch_merging.blockers` carries out (ADR-0049). It fails all or nothing: every
+merge, those already resolved included, is put back, the Worktree going back to how it was before
+the merges (for a Worktree cdeck made, the first blocker's commit). That is done only if the branch
+is exactly as cdeck or its running Attempt left it, never past a commit of the user's (ADR-0038):
+otherwise it is left alone, and the message names the commit the Worktree began at.
 """
 
 from collections.abc import Sequence

@@ -21,15 +21,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task
-from cdeck.workflows import (
-    blockers_steps,
-    cancelling,
-    files,
-    occupancy,
-    run_blockers,
-    task_text,
-)
-from cdeck.workflows.combine_record import combining_of
+from cdeck.workflows import branch_merging, cancelling, files, occupancy, run_blockers, task_text
 from cdeck.workflows.models import (
     ATTEMPT_STEP_TYPES,
     UNFINISHED_RUN_STATES,
@@ -182,7 +174,7 @@ def ended_step(run: Run, steps: list[Step]) -> Step | None:
     its Step failed, has none that ended with it.
     """
     return next(
-        (s for s in steps if s.state == run.state and not blockers_steps.is_retried(s, steps)),
+        (s for s in steps if s.state == run.state and not branch_merging.is_retried(s, steps)),
         None,
     )
 
@@ -274,7 +266,7 @@ def _at_track_gate(f: _Facts) -> bool:
 
 
 def _combine_not_put_back(f: _Facts) -> bool:
-    return f.cancelled and f.step is not None and combining_of(f.step) is not None
+    return f.cancelled and f.step is not None and branch_merging.holds_branch(f.step)
 
 
 def _merge_made_when_cancelled(f: _Facts) -> bool:

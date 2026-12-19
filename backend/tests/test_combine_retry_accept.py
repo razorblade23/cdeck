@@ -32,7 +32,7 @@ from test_join_steps import settle
 from test_post_step_checks import accept
 from test_run_restarts import restarted
 
-from cdeck.workflows.resolving import commit_message
+from cdeck.workflows.branch_merging.resolving import commit_message
 
 
 class Stopped(Exception):

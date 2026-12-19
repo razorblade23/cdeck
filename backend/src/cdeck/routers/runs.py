@@ -41,9 +41,7 @@ from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import (
     activity,
     approval,
-    blockers_steps,
-    combine_gate,
-    combine_resolutions,
+    branch_merging,
     extending,
     files,
     old_branch,
@@ -52,7 +50,6 @@ from cdeck.workflows import (
     retry_plan,
     task_text,
 )
-from cdeck.workflows.combine_record import merge_of
 from cdeck.workflows.delegating import delegations_at
 from cdeck.workflows.models import Attempt, Run, RunState, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
@@ -592,7 +589,7 @@ def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> 
     if attempt.verification is not None and "passed" in attempt.verification:
         read.verification = VerificationRead(**attempt.verification)
     read.activity_line, read.activity_at = activity.shown(attempt, activity_on)
-    if (merging := merge_of(attempt)) is not None:
+    if (merging := branch_merging.merge_of(attempt)) is not None:
         read.merge = AttemptMergeRead(
             child_branch=merging.child_branch,
             branch=merging.branch,
@@ -629,12 +626,9 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             StepRead(
                 **step.model_dump(),
                 can_accept=can_accept(step, attempts[-1] if attempts else None),
-                accept_note=combine_resolutions.accept_note(
-                    step, attempts[-1] if attempts else None
-                ),
+                accept_note=branch_merging.accept_note(step, attempts[-1] if attempts else None),
                 attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],
-                resolutions=combine_gate.resolutions_at(runs, db, run, step)
-                or blockers_steps.resolutions_of(db, step),
+                resolutions=branch_merging.resolutions_shown(runs, db, run, step),
             )
         )
     gate = None
@@ -654,7 +648,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             workflow_name=run.workflow_name,
             workflow_gate_count=_gate_count(run),
             track_change=definition.get("track_change"),
-            resolutions=combine_gate.resolutions_at(runs, db, run, step),
+            resolutions=branch_merging.resolutions_shown(runs, db, run, step),
             delegations=[
                 DelegationRead(
                     workflow_id=d.workflow_id,

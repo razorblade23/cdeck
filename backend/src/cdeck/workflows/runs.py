@@ -57,14 +57,9 @@ from cdeck.session_host import SessionHost
 from cdeck.workflows import (
     admission,
     approval,
-    blockers_steps,
+    branch_merging,
     cancelling,
     checks,
-    combine_branch,
-    combine_conflicts,
-    combine_gate,
-    combine_resolutions,
-    combine_steps,
     delegating,
     extending,
     files,
@@ -76,7 +71,6 @@ from cdeck.workflows import (
     queue_wait,
     records,
     rendering,
-    resolving,
     retry_plan,
     retrying_children,
     run_blockers,
@@ -93,10 +87,8 @@ from cdeck.workflows import (
     context as local_context,
 )
 from cdeck.workflows.activity import ActivityLines
-from cdeck.workflows.combine_record import (
+from cdeck.workflows.branch_merging import (
     CombineMerge,
-    combining_of,
-    merge_of,
     stored_merging,
 )
 from cdeck.workflows.models import (
@@ -341,7 +333,7 @@ def reached_file_changing_step(db: Session, run: Run, steps: list[Step]) -> bool
     """
     return any(
         last_attempt(db, cast(int, step.id)) is not None
-        if step.type in combine_resolutions.MERGING_STEP_TYPES
+        if branch_merging.is_merging(step)
         else step.type == "agent"
         and step.state != "skipped"
         and definition_of(run, step.key).get("changes_files", True)
@@ -407,9 +399,7 @@ def can_accept(step: Step, last: Attempt | None) -> bool:
         return False
     if step.type == "merge":  # a round's commit that was not pushed (ADR-0048)
         return merge_fixes.has_kept(step)
-    return step.type not in combine_resolutions.MERGING_STEP_TYPES or combine_resolutions.has_kept(
-        last
-    )
+    return not branch_merging.is_merging(step) or branch_merging.has_kept(last)
 
 
 def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
@@ -879,13 +869,11 @@ class Runs:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         if run.state not in UNFINISHED_RUN_STATES:
             raise RuleViolation("run_finished", "The Run has ended, so it can't be cancelled.")
-        combining = combine_branch.step_to_put_back(self, db, run_id)
-        for step in db.exec(select(Step).where(Step.run_id == run_id, Step.state == "waiting")):
-            combine_gate.keep_where_branch_is(self, db, run, step)  # before a put back moves it
+        combining = branch_merging.before_cancel(self, db, run)
         self._forget_what_is_due()
         cancelling.cancel_run(db, run, cancelling.USER)
         if combining is not None:  # At its Gate, or between two merges
-            combine_branch.put_back_cancelled(self, combining)
+            branch_merging.cancelled(self, combining)
         self._notify("settled", run, "")  # whatever it last showed is dealt with
         db.commit()
         self._do_what_is_due()
@@ -1053,7 +1041,7 @@ class Runs:
             # of its own, which there is only if one conflicts (ADR-0049).
             run.state, run.finished_at, run.cancelled_by = "running", None, None
             self._flush_run(db)
-            blockers_steps.begin_again(db, run, steps, {**base, **limits})
+            branch_merging.begin_again(db, run, steps, {**base, **limits})
             return
         step.state, step.finished_at = "running", None
         step.failure_reason = step.failure_message = step.ref_changes = None
@@ -1186,8 +1174,8 @@ class Runs:
         self._notify("settled", run, "")  # the Gate is answered
         if step.key == TRACK_GATE_KEY:
             track_changes.settle_track_gate(self, db, run, step)
-        elif resolving.is_gate_key(step.key):
-            combine_gate.settle_gate(self, db, run, step, definition["combine"])
+        elif branch_merging.is_gate_key(step.key):
+            branch_merging.gate_answered(self, db, run, step, definition["combine"])
         else:
             self._begin_next(db, run, get_task(db, run.task_id))
         db.commit()
@@ -1247,13 +1235,7 @@ class Runs:
         run, step, attempt = self._lock_asking_round(db, run_id, attempt_id)
         self._forget_what_is_due()
         self._notify("settled", run, "")  # the questions are dealt with
-        if combine_steps.is_resolving_combine(step):
-            message = (
-                "You carried on without answering what the Agent asked about "
-                f"{resolving.merge_named(merge_of(attempt))}."
-            )
-            self._fail_step(run, step, "combine_conflict", message)
-        else:
+        if not branch_merging.carried_on_unanswered(self, run, step, attempt):  # else it failed
             step.state, step.finished_at = "succeeded", utcnow()
             run.state = "running"
             self._after_output(db, run, step)
@@ -1369,7 +1351,7 @@ class Runs:
             task_ids = cancelling.forget_stopped(db)
             # Once the Agent has gone, the branch is put back, before a Session or the removal
             # of the Worktree of a Done Task may follow (ADR-0038).
-            task_ids += combine_branch.put_back_awaiting(self, db)
+            task_ids += branch_merging.put_back_awaiting(self, db)
             db.commit()
             # Once the lock is released, so that a large removal does not hold the database.
             for directory in directories:
@@ -1406,10 +1388,8 @@ class Runs:
             if pending is not None and attempt is None:  # a Combine step may have an Attempt
                 if pending.type == "delegate":
                     return delegating.carry_out_delegate_step(self, db, run, pending)
-                if pending.type == "combine":
-                    return combine_steps.carry_out_combine_step(self, db, run, pending)
-                if pending.type == "blockers":
-                    return blockers_steps.carry_out(self, db, run, pending)
+                if branch_merging.is_merging(pending):
+                    return branch_merging.carry_out(self, db, run, pending)
                 if pending.type == "merge":
                     return self._carry_out_merge_step(db, run, pending)
                 if pending.type == "task":
@@ -1481,8 +1461,7 @@ class Runs:
         for step in db.exec(select(Step).where(Step.run_id == run.id, Step.state == "running")):
             if (
                 step.type in ATTEMPT_STEP_TYPES
-                or (at := combining_of(step)) is not None
-                and at.waits
+                or branch_merging.waits(step)
                 or (step.type == "merge" and merge_fixes.starts_attempt(step))
             ):
                 return step
@@ -1584,7 +1563,7 @@ class Runs:
             )
         except stacking.StackingFailed as error:
             # Where an Agent may resolve it, a step of its own takes this one's place (ADR-0049).
-            blockers_steps.take_over(self, db, run, task, step, error)
+            branch_merging.blockers_added(self, db, run, task, step, error)
             return False
         if base is not None:
             run.base = base
@@ -2028,7 +2007,7 @@ class Runs:
             .order_by(col(Attempt.number))
         )
         return [
-            rendering.Round(a.questions or "", a.answer or "", resolving.merge_named(merge_of(a)))
+            rendering.Round(a.questions or "", a.answer or "", branch_merging.merge_named(a))
             for a in db.exec(query)
         ]
 
@@ -2040,7 +2019,7 @@ class Runs:
         query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number))
         messages: list[records.CarriedMessage] = []
         for a in db.exec(query):
-            about = resolving.merge_named(merge_of(a))
+            about = branch_merging.merge_named(a)
             messages += [
                 message._replace(about=about)
                 for message in records.steering_messages(Path(a.directory))
@@ -2182,13 +2161,13 @@ class Runs:
         attempt.finished_at = utcnow()
         result = outcome.get("result")
         # Questions whose merge was being undone as cdeck stopped passed the checks then.
-        undoing = (at := combining_of(step)) is not None and at.unmerging
+        undoing = branch_merging.undoing(step)
         found = None if result == "cancelled" or undoing else self._findings(db, run, step, attempt)
         note = found.note() if found else ""
         if found is not None:
             if found.refs or not step.accepted:  # those Accepted earlier stay to look at
                 step.ref_changes = list(found.refs) or None
-            note = combine_conflicts.note_moves(self, step, attempt, note)
+            note = branch_merging.note_moves(self, step, attempt, note)
         if result == "succeeded":
             output = facts.get("structured_output")
             definition = attempt_definition(run, step)
@@ -2201,16 +2180,8 @@ class Runs:
                     return
                 self._fail_step(run, step, "output_not_matching_schema", _joined(problem, note))
                 return
-            if combine_steps.is_resolving_combine(step) and output["outcome"] == resolving.ASKING:
-                combine_conflicts.take_questions(
-                    self, db, run, step, attempt, output["questions"], found
-                )
-                return
-            if combine_steps.is_resolving_combine(step):  # what the Agent gave is no result
-                combine_conflicts.take_resolution(self, run, step, attempt, output, found)
-                return
-            if step.type == "blockers":  # likewise: the next merge follows at the next look
-                combine_conflicts.take_resolution(self, run, step, attempt, output, found)
+            if branch_merging.is_merging(step):  # what the Agent gave is no result
+                branch_merging.attempt_ended(self, db, run, step, attempt, output, found)
                 return
             if step.type == "merge":  # likewise: its commit is pushed at the next look
                 merge_fixes.take_fix(self, db, run, step, attempt, output, found)
@@ -2352,7 +2323,7 @@ class Runs:
             or_(col(Attempt.finished_at).is_(None), Attempt.finished_at >= start),
         )
         combined = others.where(
-            col(Step.type).in_(combine_resolutions.MERGING_STEP_TYPES),
+            col(Step.type).in_(branch_merging.MERGING_STEP_TYPES),
             Step.finished_at >= start,
             Step.finished_at <= end,
         )
@@ -2420,7 +2391,7 @@ class Runs:
                 return owner_id in busy
 
             # Where cdeck moved the branch itself in a Combine step, that is no one's rewrite.
-            own = combine_branch.tolerates_own_moves(
+            own = branch_merging.tolerates_own_moves(
                 self._git,
                 directory,
                 db,
@@ -2484,17 +2455,17 @@ class Runs:
         step = self._acceptable_step(db, run)
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task's Issue changed meanwhile.")
-        if step.type == blockers_steps.TYPE:
+        if branch_merging.merges_blockers(step):
             self._check_parent_unfinished(db, run, task)  # as for a Retry
         self._check_task(db, task)
         last = last_attempt(db, step.id)
         # A Verify round's commit is taken as it is, and verifying runs again (ADR-0053).
         of_round = step.type == "agent" and last is not None and last.verify_round is not None
-        if step.type in combine_resolutions.MERGING_STEP_TYPES:
-            combine_resolutions.check_accept(self, db, task, last)  # nothing is changed yet
+        if branch_merging.is_merging(step):
+            branch_merging.check_accept(self, db, task, last)  # nothing is changed yet
         task_text.hold_text(run, text)
-        if step.type in combine_resolutions.MERGING_STEP_TYPES:
-            combine_resolutions.begin_accept(step, task, last)
+        if branch_merging.is_merging(step):
+            branch_merging.begin_accept(step, task, last)
         elif step.type == "merge":
             # The round counts and its commit is pushed, its checks awaited, at the next look.
             if last is not None:
@@ -2881,10 +2852,8 @@ class Runs:
             github.post_comment(repo, number, _comment_body(comment, run_id, key, marker))
 
     def _fail_step(self, run: Run, step: Step, reason: str, message: str | None) -> None:
-        texts = FAILURE_TEXT
-        if combining_of(step) is not None:  # the branch goes back, whatever the step failed for
-            texts = {**FAILURE_TEXT, **resolving.FAILURE_TEXT}
-            reason, message = combine_branch.put_back_on_failure(self, step, reason, message, texts)
+        # The branch of a merging step goes back, whatever the step failed for.
+        reason, message, texts = branch_merging.failing(self, step, reason, message, FAILURE_TEXT)
         step.state = "failed"
         step.failure_reason = reason
         step.failure_message = " ".join(part for part in (texts.get(reason), message) if part)
@@ -2909,8 +2878,8 @@ def answer_effects(
     names = files.answer_names(definition)
     says = files.answer_does(definition)
     effects: dict[str, str | None] = {name: says.get(name) for name in names}
-    if resolving.is_gate_key(gate_key):
-        said = resolving.answer_effects(definition)
+    if branch_merging.is_gate_key(gate_key):
+        said = branch_merging.answer_effects(definition)
         return [(name, said[name]) for name in names]
     if gate_key == TRACK_GATE_KEY:
         change = definition["track_change"]

@@ -6,8 +6,8 @@ an Agent resolved something no Gate has shown, the Run waits At a Gate that list
 and the Answer settles it: `go` takes the branch as it is, `no` puts it back and fails the step.
 Here too is what the Run page shows of that Gate, and where the branch is as the Gate is answered.
 
-This module may import `combine_branch` and `combine_resolutions`, and no other Combine module;
-`combine_steps` imports it. Free functions that take the `RunContext` (ADR-0054) where they carry
+This module may import `branch` and `resolutions`, and no other Combine module;
+`steps` imports it. Free functions that take the `RunContext` (ADR-0054) where they carry
 the Run on, and only the git Protocol where git is all they use.
 """
 
@@ -22,8 +22,8 @@ from cdeck.board.projects import get_project
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git, deleted_by_hand
-from cdeck.workflows import combine_branch, resolving
-from cdeck.workflows.combine_record import Combining, combining_of, set_combining
+from cdeck.workflows.branch_merging import branch, resolving
+from cdeck.workflows.branch_merging.record import Combining, combining_of, set_combining
 from cdeck.workflows.combining import entry_text
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import AgentSteps, RunContext
@@ -146,22 +146,22 @@ def _tip_to_keep(ctx: AgentSteps, db: Session, task: Task, at: Combining) -> str
             "A Session is open on this Task and may still change its files. End it, then "
             "answer go.",
         )
-    branch = at.branch
+    branch_name = at.branch
     if task.worktree_path is not None and not deleted_by_hand(task.worktree_path):
         unfinished = ctx.git.unfinished_work(task.worktree_path)
         if unfinished is not None:
             raise RuleViolation(
                 "worktree_dirty",
-                f"The Worktree of {branch}: {unfinished} go takes only what is committed on "
+                f"The Worktree of {branch_name}: {unfinished} go takes only what is committed on "
                 "the branch. Commit the changes or remove them, then answer go.",
             )
     directory = get_project(db, task.project_id).working_dir
     try:
-        tip = combine_branch.tip_of(ctx.git, directory, branch)
-    except combine_branch.BadCombine as error:
+        tip = branch.tip_of(ctx.git, directory, branch_name)
+    except branch.BadCombine as error:
         raise UpstreamFailure("git_unavailable", str(error)) from error
     if tip is None:
-        raise RuleViolation("branch_gone", f"There is no branch {branch} any more.")
+        raise RuleViolation("branch_gone", f"There is no branch {branch_name} any more.")
     missing = [
         f"{entry_text(entry)} ({entry['commit'][:8]})"
         for entry in at.combined
@@ -202,10 +202,8 @@ def _where_branch_is(git: Git, db: Session, run: Run, definition: dict[str, Any]
     """Where the branch of a Gate's Combine step is now, and whether that is elsewhere."""
     task = get_task(db, run.task_id)
     try:
-        tip = combine_branch.tip_of(
-            git, get_project(db, task.project_id).working_dir, definition["branch"]
-        )
-    except combine_branch.BadCombine:
+        tip = branch.tip_of(git, get_project(db, task.project_id).working_dir, definition["branch"])
+    except branch.BadCombine:
         return {"tip": None, "moved": None}
     return {"tip": tip, "moved": tip != definition["left_at"]}
 

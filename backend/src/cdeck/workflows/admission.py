@@ -17,6 +17,7 @@ from cdeck.board.task_lookup import get_task
 from cdeck.board.turns import TurnTaken, turn_to_open
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.workflows import (
+    branch_merging,
     local_steps,
     occupancy,
     plan_hold,
@@ -35,6 +36,17 @@ from cdeck.workflows.run_lookup import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def queue(db: Session, run: Run, step: Step, waiting: tuple[WaitingFor, str | None]) -> bool:
+    """Have the step wait for this. Whether that is new."""
+    if (run.state, step.waiting_for, step.waiting_reset) == ("queued", *waiting):
+        db.rollback()
+        return False
+    run.state = "queued"
+    step.waiting_for, step.waiting_reset = waiting
+    db.commit()
+    return True
 
 
 def try_to_start(ctx: AgentSteps, db: Session, run_id: int) -> None:
@@ -59,14 +71,8 @@ def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     """
 
     assert run.id is not None and step.id is not None
-    if step.type == "combine":  # its Attempt is started as it is carried out
-        from cdeck.workflows import combine_steps  # here: it imports this module
-
-        return combine_steps.carry_out_combine_step(ctx, db, run, step)
-    if step.type == "blockers":  # likewise, for the Conflicts of a Child Run's blockers
-        from cdeck.workflows import blockers_steps  # here: it imports this module
-
-        return blockers_steps.carry_out(ctx, db, run, step)
+    if branch_merging.is_merging(step):  # its Attempt is started as it is carried out
+        return branch_merging.carry_out(ctx, db, run, step)
     if step.type == "merge":  # likewise: its round's Attempt is started as it is carried out
         return ctx.carry_out_merge_step(db, run, step)
     run_id, step_id, task_id = run.id, step.id, run.task_id

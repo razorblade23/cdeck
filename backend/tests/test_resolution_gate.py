@@ -24,7 +24,7 @@ from test_gate_steps import answer
 from test_join_steps import settle
 from test_start import started
 
-from cdeck.workflows.resolving import MAX_DIFFERENCE_CHARACTERS
+from cdeck.workflows.branch_merging.resolving import MAX_DIFFERENCE_CHARACTERS
 from cdeck.workflows.runs import Runs
 
 

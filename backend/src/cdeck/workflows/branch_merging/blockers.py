@@ -5,35 +5,30 @@ step (`stacking.blocker_resolve`), and only once there was a Conflict.
 
 It is recorded in the Run only, as the Gate of a Combine step is, and put just before the first
 step that changes files. The merges, the Attempts that resolve them and the put-back of the branch
-are the Combine step's own (`combine_steps`, `combine_conflicts`): this module says what is
-merged, what the Agent is told, and what becomes of the Run after.
+are the Combine step's own (`steps`, `conflicts`): this module says what is
+merged, what the Agent is told, and what becomes of the Run after; `policy` gathers it as the
+Blockers `Policy`.
 """
 
 from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board.models import Task
-from cdeck.board.task_lookup import get_task
-from cdeck.workflows import (
-    admission,
-    checks,
-    combine_branch,
-    combine_conflicts,
-    combine_resolutions,
-    combine_steps,
-    resolving,
-    run_blockers,
-    stacking,
-    task_text,
+from cdeck.board.models import Project, Task
+from cdeck.workflows import checks, run_blockers, stacking, task_text
+from cdeck.workflows.branch_merging import resolving, steps
+from cdeck.workflows.branch_merging.record import (
+    BLOCKERS_TYPE,
+    combining_of,
+    resolution_of,
+    set_combining,
 )
-from cdeck.workflows.combine_record import combining_of, resolution_of, set_combining
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
 
 KEY = "cdeck:blockers"
 LABEL = "Merging blockers"
-TYPE = combine_resolutions.BLOCKERS_TYPE
+TYPE = BLOCKERS_TYPE
 
 
 def agent_definition(run: Run) -> dict[str, Any]:
@@ -116,58 +111,6 @@ def begin_again(db: Session, run: Run, steps: list[Step], limits: dict[str, Any]
     db.add(step)
 
 
-def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
-    """Carry the step on from wherever it has got to, as a Combine step with an Agent is: merge the
-    blockers one by one, start an Attempt where one conflicts once it is the step's turn, and once
-    all are merged set the Run's `base` after them and go on, with no Gate. Whether anything
-    changed.
-    """
-    found = combine_steps.look_at(ctx, db, run, step)
-    if found is None:
-        return False
-    project, waiting, failure = found
-    if waiting is not None:
-        if (run.state, step.waiting_for) == ("queued", waiting):
-            db.rollback()
-            return False
-        run.state, step.waiting_for, step.waiting_reset = "queued", waiting, None
-    elif failure is not None:
-        step.clear_waiting()
-        ctx.fail(run, step, *failure)
-    else:
-        return _carry_out(ctx, db, run, step, project)
-    ctx.commit(db)
-    return True
-
-
-def _carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step, project: Any) -> bool:
-    task = get_task(db, run.task_id)
-    agent = agent_definition(run)
-    look = ctx.begin_look(step)  # as the write lock is held: a Retry since makes it stale
-    try:
-        if (existing := combining_of(step)) is not None and existing.waits:
-            waiting = admission.waits_for(ctx, db, run, task, agent)
-            if waiting is not None:
-                return combine_branch.queue(db, run, step, waiting)
-        if not combine_steps.begin_merging(
-            ctx, db, run, step, look, task, {}, project, plan=lambda: _plan(ctx, db, run, task)
-        ):
-            return True
-        if not combine_steps.merge_children(
-            ctx, db, run, step, look, task, agent, project, _BLOCKERS
-        ):
-            return True
-        _finish(ctx, db, run, step, task)
-    except combine_branch.BadCombine as error:
-        step.clear_waiting()
-        ctx.fail(run, step, error.reason, str(error))
-    except stacking.StackingFailed as error:
-        step.clear_waiting()
-        ctx.fail(run, step, error.reason, error.message)
-    ctx.commit(db)
-    return True
-
-
 def _blockers(db: Session, run: Run) -> list[tuple[int, Run, str | None]]:
     """The Child Runs the Run builds on that Completed with a commit, in order, with the branch of
     each one's Task. Raises StackingFailed for one that has none.
@@ -184,27 +127,21 @@ def _blockers(db: Session, run: Run) -> list[tuple[int, Run, str | None]]:
     return found
 
 
-def _plan(ctx: AgentSteps, db: Session, run: Run, task: Task) -> combine_steps.Plan:
+def plan(ctx: AgentSteps, db: Session, run: Run, step: Step, project: Project) -> steps.Plan:
     """What the step merges, as a Combine step's `merges`, `combined` and `left_out`: every blocker
     that is not the Worktree's start, in order. The first holds its own commit already, which the
     merge skips; all are checked to be held.
     """
-    directory = _directory(db, task)
+    directory = project.working_dir
     merges, combined = [], []
     for index, blocker, branch in _blockers(db, run):
         commit = blocker.end_commit
         assert commit is not None
         stacking.check_held(ctx.git, directory, stacking.BlockerTip(branch, commit, _name(blocker)))
-        entry = combine_steps.combined_entry(index, blocker, commit)
+        entry = steps.combined_entry(index, blocker, commit)
         combined.append(entry)
         merges.append({"commit": commit, "child_branch": branch or commit, "entry": entry})
     return merges, combined, []
-
-
-def _directory(db: Session, task: Task) -> str:
-    from cdeck.board.projects import get_project
-
-    return get_project(db, task.project_id).working_dir
 
 
 def _name(blocker: Run) -> str:
@@ -213,12 +150,12 @@ def _name(blocker: Run) -> str:
     )
 
 
-def _merge_of(merge: dict[str, Any], branch: str) -> resolving.Merge:
+def merge_of(merge: dict[str, Any], branch: str) -> resolving.Merge:
     """A blocker's branch merged onto the Child Run's: no Gate follows, and the Agent can't ask."""
     return resolving.Merge(branch, merge["child_branch"], gate=False, asking=False)
 
 
-def _tasks(db: Session, run: Run) -> tuple[str, str]:
+def tasks(db: Session, run: Run) -> tuple[str, str]:
     """The heading and text of the Tasks the Agent is told of: the Parent Task's text, then the
     Child Task's under its own heading, as their Runs hold them. Where the Parent Run is gone, only
     the Child Task's.
@@ -230,20 +167,17 @@ def _tasks(db: Session, run: Run) -> tuple[str, str]:
     return "The Parent Task", f"{task_text.held(parent)}\n\n# The Child Task\n\n{child}"
 
 
-def _no_refusal(db: Session, step: Step) -> None:
+def no_refusal(db: Session, step: Step) -> None:
     """No Gate follows, so no Resolution of the step was ever turned down."""
     return None
 
 
-def _any_blocker(blocker: Run, run: Run) -> bool:
+def any_blocker(blocker: Run, run: Run) -> bool:
     """Every blocker the step merged is told of: none is a child of the Run."""
     return True
 
 
-_BLOCKERS = combine_conflicts.How("blockers_conflict", _merge_of, _tasks, _no_refusal, _any_blocker)
-
-
-def _finish(ctx: AgentSteps, db: Session, run: Run, step: Step, task: Task) -> None:
+def finish(ctx: AgentSteps, db: Session, run: Run, step: Step, task: Task) -> None:
     """The last merge is made: the Run's work begins after it, so that neither the merges nor what
     the Agent resolved count as the Run's. No Gate: the steps after this one, and the checks of the
     Merge step, are what verify it.

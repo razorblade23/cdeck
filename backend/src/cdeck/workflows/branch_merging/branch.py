@@ -22,9 +22,10 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task, as_utc, utcnow
 from cdeck.git import Git, GitError, deleted_by_hand
-from cdeck.workflows import occupancy, resolving
-from cdeck.workflows.combine_record import Combining, combining_of, set_combining
-from cdeck.workflows.models import Run, Step, WaitingFor
+from cdeck.workflows import occupancy
+from cdeck.workflows.branch_merging import resolving
+from cdeck.workflows.branch_merging.record import Combining, combining_of, set_combining
+from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import AgentSteps, RunContext, _Look
 
 
@@ -49,17 +50,6 @@ def joined(message: str | None, note: str) -> str | None:
 
 
 # --- saving progress ----------------------------------------------------------------------------
-
-
-def queue(db: Session, run: Run, step: Step, waiting: tuple[WaitingFor, str | None]) -> bool:
-    """Have the step wait for this. Whether that is new."""
-    if (run.state, step.waiting_for, step.waiting_reset) == ("queued", *waiting):
-        db.rollback()
-        return False
-    run.state = "queued"
-    step.waiting_for, step.waiting_reset = waiting
-    db.commit()
-    return True
 
 
 def save(ctx: RunContext, db: Session, run: Run, step: Step, look: _Look, **changes: Any) -> bool:

@@ -8,7 +8,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.workflows import files, local_steps, occupancy, rendering, resolving, task_text
+from cdeck.workflows import branch_merging, files, local_steps, occupancy, rendering, task_text
 from cdeck.workflows.models import Attempt, Run, Step
 
 # The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
@@ -21,7 +21,7 @@ TRACK_GO, TRACK_NO = "go", "no"
 
 def is_cdecks_gate(key: str) -> bool:
     """Whether cdeck wrote the Gate with this key itself."""
-    return key == TRACK_GATE_KEY or resolving.is_gate_key(key)
+    return key == TRACK_GATE_KEY or branch_merging.is_gate_key(key)
 
 
 def agent_of_step(run: Run, definition: dict[str, Any]) -> str:
@@ -47,16 +47,14 @@ def attempt_definition(run: Run, step: Step) -> dict[str, Any]:
     or for a Combine step the Agent step its `resolve` stands for (ADR-0038), and for a Merge step
     the one its `fix_checks` stands for (ADR-0048).
     """
-    if step.type == "blockers":  # the Agent that resolves the Conflicts of a Child Run's blockers
-        from cdeck.workflows import blockers_steps  # here: it imports this module
-
-        return blockers_steps.agent_definition(run)
+    if branch_merging.is_merging(step):  # the Agent that resolves the Conflicts of its merges
+        return branch_merging.agent_definition(run, step)
     definition = definition_of(run, step.key)
     if step.type == "merge":  # the Attempts of a round of fixing failed checks (ADR-0048)
         from cdeck.workflows import merge_fixes  # here: it imports this module
 
         return merge_fixes.agent_definition(definition)
-    return resolving.agent_definition(definition) if step.type == "combine" else definition
+    return definition
 
 
 def values_of(
