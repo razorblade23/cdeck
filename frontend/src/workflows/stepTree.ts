@@ -38,7 +38,14 @@ export type StepList = { path: Path; steps: TreeStep[] }
 export type Branch = StepList & { name: string; otherwise: boolean }
 
 export type StepContent =
-  | { kind: 'agent'; skill: string | null; changesFiles: boolean; grants: string[] }
+  | {
+      kind: 'agent'
+      skill: string | null
+      changesFiles: boolean
+      grants: string[]
+      /** There where the Step names Verify commands, which only the YAML view edits. */
+      verify?: true
+    }
   | { kind: 'model'; backend: string | null; model: string | null }
   | { kind: 'condition'; value: string | null; branches: Branch[] }
   | { kind: 'issue'; comment: string | null }
@@ -242,7 +249,13 @@ function readSteps(document: Document): StepList {
         if (typeof changes !== 'boolean') {
           throw new Unreadable(`\`${where}.changes_files\` is not true or false.`)
         }
-        return { kind, skill: one('skill'), changesFiles: changes, grants: many('grants') }
+        return {
+          kind,
+          skill: one('skill'),
+          changesFiles: changes,
+          grants: many('grants'),
+          ...(isMap(meant(field('verify'))) && { verify: true as const }),
+        }
       }
       case 'model':
         return { kind, backend: one('backend'), model: one('model') }

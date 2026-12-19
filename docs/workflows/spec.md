@@ -77,7 +77,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 A tree.
 Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine` or `merge`.
 
-- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; and `limits`.
+- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
   Codex takes `minutes` and `tokens` (by default 30 minutes and 2,000,000 tokens) and refuses `usd`, `turns` and a Grant with `unix_sockets` or `command_minutes`.
   A file may also name `agent:` at its top, for each Agent step that names none.
@@ -134,6 +134,106 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
 - **merge:** no field beyond `id`.
   cdeck, with no Agent, merges the Task's branch through its Pull request if the Project allows it (see [Merging](#merging-adr-0042)).
   The Project says how (its Merge method), and when it is read: as the step begins.
+
+### Verify commands
+
+`verify:` is an optional block of an Agent step that changes files, naming its Verify commands, which cdeck runs after the step's Agent has finished (ADR-0052).
+
+```yaml
+verify:
+  commands:
+    - run: ruff check .
+      dir: backend
+    - run: npm run lint
+      dir: frontend
+```
+
+| Field | What it is |
+| --- | --- |
+| `commands` | required, 1 to 10 items, each `run` and an optional `dir` |
+| `commands[].run` | required, not empty, a command for `sh -c`. It is literal text: a `{{ }}` in it is not filled in |
+| `commands[].dir` | a path relative to the Worktree's root, the root by default |
+| `rounds` | a whole number from 1 to 3, default 2: how many times at most the Agent is sent back to fix what failed |
+| `minutes` | a whole number from 1 to 30, default 10: the most all the commands of one go may take together |
+| `model` | a model the step's Agent offers (ADR-0033), the step's model by default |
+
+The Agent, Grants and limits are always the step's own, so saving a `verify:` block needs no confirmation of its own.
+
+The file is invalid when:
+
+- `verify:` is on an Agent step with `changes_files: false` (a read-only step) or on any other kind of Step;
+- the block is bare or empty, or `commands` is missing or has no item or more than 10;
+- it or a command has any other key, such as `agent`, `grants`, `limits`, `prompt` or a path filter;
+- `rounds` or `minutes` is out of range;
+- a `run` is empty, or a `dir` is absolute or leaves the Worktree through `..`;
+- `model` is one the step's Agent doesn't offer. For Claude Code that is anything but its own aliases. Codex's list changes, so for a Codex step only a Claude Code alias is refused (ADR-0033).
+
+**When they run.** When an Attempt ends and its result would otherwise let the Run go on.
+The output schema, `fails_on` and the checks after a step that changes files come first: a failure there wins, and nothing is verified.
+Output that matches `ask` asks as ever, unverified, and the Attempt your Answer starts is verified like any other.
+Verifying comes before `track:` and before the Run goes on.
+**Carry on without answering** and **Accept** are your own decisions and verify nothing.
+
+**What they do.** cdeck runs every command in order with `sh -c` in its `dir`, even after one fails.
+A `dir` that isn't there then fails that command as "directory not found".
+It then looks at the Worktree: a tracked file with uncommitted changes, or a file git neither tracks nor ignores, is a failure too, and they are listed to commit or remove.
+`minutes` bounds all the commands together: one still running then is stopped, and it and those not started count as failed, "timed out".
+Meanwhile the step keeps its place under the Agent step limit and its Task's Worktree. It takes no new Plan limit check, and it can't be Steered or given more time.
+The commands run apart from cdeck, as an Agent does: Cancel stops them, and after a restart cdeck reads the result if they had finished, else runs all of them again.
+
+**The sandbox** is the step's Agent's, with the step's own Grants: the Worktree writable, the shared `.git` as for the Agent, network and paths only as the Grants give. They never run without one.
+A Codex step's run in `codex sandbox`. A Claude Code step's run in [`srt`](../setup.md#requirements), Anthropic's sandbox runtime, which must be installed. It reads nothing under your home but the Worktree, the shared `.git`, what a `read` Grant names and the Task's files, so grant the toolchains your commands need.
+
+**How it ends.** If every command passes and nothing is uncommitted, the step succeeds with the Attempt's output.
+Otherwise cdeck starts a [Verify round](#verify-rounds), and once no more are to be had the step fails as `verify_failed`, naming each command that failed (and "uncommitted files").
+A sandbox that can't start fails it as `verify_unavailable`.
+Either is a failed step like any other: under Needs you, with a Notification, and Retry. **Accept** is offered for neither, and the API refuses it (`accept_not_offered`); see [Retry and Accept](#retry-and-accept).
+Branches, tags and Agent configuration are compared once more after the commands, so a change they made fails the step as after an Agent.
+The Attempt keeps each command's `run`, `dir`, exit code, whether it timed out and the end of its output (the last 200 lines of each, about 20 KB in all, in the commands' order), the uncommitted files, and whether it passed.
+
+#### Verify rounds
+
+A Verify round is a new Attempt of the same Agent step, in a new conversation, that cdeck starts to fix what failed (ADR-0053).
+It has the step's Agent, Grants and limits (with what a Retry raised them to), and the block's `model` where it names one, which then also wins over the model chosen at Dispatch.
+It runs no skill and not the step's `prompt`, `ask`, `fails_on` or `track:`.
+It is an Attempt like any other: it waits for a place under the Agent step limit and the Plan limits, can be Steered where the Agent allows it, has an Activity line and can be Resumed, and the checks after a step that changes files apply to it.
+
+cdeck writes its prompt, which holds:
+
+- the Task's text;
+- the last summary: the previous round's, or for the first round the work Attempt's (the `summary` of its output, else what its Agent said last);
+- each failed command's `run`, `dir`, exit code and the end of its output (the last 200 lines of each, about 20 KB in all, in the commands' order; a command past that is listed without output);
+- the uncommitted files;
+- the rules: fix only what failed, commit the fixes, never change the Verify commands' configuration (lint or format config, scripts, the commands themselves) to make them pass, don't ask questions.
+
+Its output is cdeck's own: `outcome`, `fixed` or `cannot_fix`, a `summary` and `questions`, which is to be left empty.
+The step's output stays that of the Attempt that did the work, so later Steps and Conditions read it unchanged.
+
+After a round:
+
+- `cannot_fix`, or a round that writes questions, fails the step as `verify_failed` at once;
+- else the commands run again, and if they pass the step succeeds;
+- if they fail and the round left the branch where it was, the step fails as `verify_failed` at once;
+- else the next round follows, until `rounds` of them are spent.
+
+A round that itself fails (an error, a limit, a check after the step) fails the step as any Attempt does.
+The Attempt your Answer starts does the step's work again and has all `rounds` afresh.
+Each Attempt records whether it is the step's work or a Verify round, with the round's number and `rounds`, and a go of verifying is kept on the Attempt before it.
+
+#### Retry and Accept
+
+**Retry of a `verify_failed` step** runs no Agent: cdeck runs the Verify commands again on the branch as it now stands, say after you fixed it in a Session.
+If they pass, the step succeeds with the output of the Attempt that did the work.
+If they fail, every round is available again and a Verify round begins, even where the branch has not moved since the last one; limits you raised at the Retry hold for the rounds.
+The go is kept on the step's last Attempt, in place of its earlier result, and the checks after a step that changes files compare with the branches, tags and Agent configuration as they are when it begins.
+Like an Attempt it waits for its Task's Session to end and for a place under the Agent step limit, but not for the Plan limits, as no Agent runs.
+A Run cancelled meanwhile does the step's work again at its next Retry.
+
+**Retry after any other failure reason**, `verify_unavailable` among them, is as for any Agent step: a new Attempt does the work, and it is verified with all `rounds`.
+
+**Accept** of a Verify round that failed only with `refs_changed` takes its commit as it is, as at a Merge step's `fix_checks:` round (ADR-0048): the round counts, and the commands run again.
+If they pass the step succeeds; if not, the rounds that are left follow as [after any round](#verify-rounds).
+Where it is the step's work Attempt that failed with `refs_changed`, Accept is your own decision and verifies nothing.
 
 ### Creating Child Tasks (ADR-0036)
 
@@ -716,7 +816,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   The first five are unfinished.
   An Asking Run waits as long as you leave it, survives a restart, and can be Cancelled.
   A failed Step fails the Run, with no "continue on error".
-  Retry carries on a Failed or Cancelled Run from the Step where it ended, whoever cancelled it: an Agent step gets a new Attempt, a Gate waits again and sends its Notification, and an Issue step is carried out again; a Cancelled Run that has begun Child Runs (other than a Parent Cancelled At its Join, which brings its Child Runs back: see Delegate), a Cancelled Child Run and a Run Cancelled at the Track change Gate can't be retried, and a Failed or Cancelled Run can be retried only while it is its Task's latest Run.
+  Retry carries on a Failed or Cancelled Run from the Step where it ended, whoever cancelled it: an Agent step gets a new Attempt (after `verify_failed` only its [Verify commands run again](#retry-and-accept)), a Gate waits again and sends its Notification, and an Issue step is carried out again; a Cancelled Run that has begun Child Runs (other than a Parent Cancelled At its Join, which brings its Child Runs back: see Delegate), a Cancelled Child Run and a Run Cancelled at the Track change Gate can't be retried, and a Failed or Cancelled Run can be retried only while it is its Task's latest Run.
   Accept is offered only where a Step failed solely because branches or tags changed.
   Both are by hand and count as Approval.
   Nothing is retried automatically (ADR-0013, ADR-0015, `GLOSSARY.md`).

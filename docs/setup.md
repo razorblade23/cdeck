@@ -2,7 +2,7 @@
 
 ## Requirements
 
-Python 3.12+, uv, Node 24+, tmux. [Parallel Sessions](worktrees.md#parallel-sessions) needs git 2.31 or newer, and the Run page's check for [conflicts between Tasks](workflows/using.md#evidence) needs 2.38 or newer. Sessions need [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](sessions.md#codex) (`codex`, logged in). Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
+Python 3.12+, uv, Node 24+, tmux. [Parallel Sessions](worktrees.md#parallel-sessions) needs git 2.31 or newer, and the Run page's check for [conflicts between Tasks](workflows/using.md#evidence) needs 2.38 or newer. Sessions need [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](sessions.md#codex) (`codex`, logged in). [Verify commands](workflows/spec.md) of a Claude Code step need [Anthropic's sandbox runtime](https://github.com/anthropic-experimental/sandbox-runtime) (`npm install -g @anthropic-ai/sandbox-runtime@0.0.84`, then `srt` on cdeck's `PATH`), with `bwrap`, `socat` and [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`). Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
 
 ## Running it for real
 

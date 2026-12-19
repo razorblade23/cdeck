@@ -280,10 +280,10 @@ The check never makes the request fail.
 It shows no CI checks and no acceptance criteria.
 The diff comes from `GET /api/runs/{id}/evidence` (its `conflicts` and `conflicts_unchecked` hold the above), which is empty for a Task with no Worktree branch, and answers a 502 if git cannot read the branch.
 
-An Agent step has a fold for each Attempt, with its time and its estimated spend against its limits (while it runs, the time so far, as on its row), and inside it:
+An Agent step has a fold for each Attempt, named "Attempt N", or "Verify round N of M" for a [Verify round](spec.md#verify-rounds), with its time and its estimated spend against its limits (while it runs, the time so far, as on its row), and inside it:
 
 - turns and tokens, and the [Plan limit](#plan-limits) readings where there are any;
-- why it ended, and for one Stopped by Plan limit the reset time if known;
+- why it ended (in a sentence for a failed or unavailable verifying), and for one Stopped by Plan limit the reset time if known;
 - for one that [asked](#asking), its questions and your Answer, if you gave one;
 - the log, read-only: what the Agent said, the tools it used and what it was denied, and any [Steering message](#steering-a-running-step) you sent and any [time you added](#extending-a-running-steps-time) ("You added 15 min · limit now 75 min"), in line with their time;
 - a composer, while the Attempt can be [steered](#steering-a-running-step);
@@ -291,6 +291,12 @@ An Agent step has a fold for each Attempt, with its time and its estimated spend
   After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox.
   The Session opens with the Attempt's own Agent, and the confirmation names it: a Codex Attempt resumes with `codex resume <id>`.
   An Attempt that has no conversation id (a Codex step that died before Codex gave one) offers no Resume.
+
+After the fold of an Attempt whose work was checked by [Verify commands](spec.md#verify-commands) comes what became of it, on wide and phone layouts alike.
+Where they passed, a line says "Verified: 2 commands passed".
+Where they failed, a fold, closed until you open it, names what failed ("Verify failed: npm test, uncommitted files") and holds each failing command with its exit code (or that it timed out), its folder where that isn't the Worktree's top, and the end of its output, then any uncommitted files.
+It stands before the Verify round that follows, and after the last Attempt where none does.
+While the commands run there is no line.
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Merge**](../worktrees.md#merging-a-task) where that applies.
 
@@ -618,6 +624,33 @@ What **Retry from** does depends on where the Run was:
 
 The branch, tag and configuration checks that follow a file-changing step are not run on a cancelled Attempt, and a Retry compares against the branches and tags as they are when it begins.
 
+## Verify commands
+
+An Agent step that changes files may carry a `verify:` block: commands, such as a repository's lint checks, that cdeck itself runs on the step's work once the Agent has finished, so the check doesn't rest on the Agent doing what its prompt asks.
+
+```yaml
+verify:
+  rounds: 2
+  commands:
+    - { run: uv run ruff check ., dir: backend }
+    - { run: uv run ruff format --check ., dir: backend }
+    - { run: npm run lint, dir: frontend }
+```
+
+- Each command has a `run` and an optional `dir`, relative to the Worktree's root.
+  All of them run, and the step also fails verification if it left uncommitted or untracked files.
+- If any fails, the Agent is sent back to fix it, at most `rounds` times (1 to 3, 2 if not said).
+  After that the step fails as `verify_failed`.
+- **Retry** of a `verify_failed` step runs the commands again before any Agent, so you can fix the branch in a Session first.
+  **Accept** is not offered for it.
+- The commands run in a sandbox with the step's own Grants, so grant what they read.
+  Without a network Grant nothing can be downloaded: dependencies such as `.venv` and `node_modules` must already be in the Worktree.
+
+The shipped Workflows use it for backend and frontend lint: the build step of [`implement.yaml`](implement.yaml), the implement and fix steps of [`small.yaml`](small.yaml), the implement step of [`trivial.yaml`](trivial.yaml) and the fix step of [`breakdown.yaml`](breakdown.yaml).
+Their commands and directories are those of cdeck's own repository, so change them in your copy to your Project's.
+
+Every field and rule is in the [file format](spec.md#verify-commands).
+
 ## The Workflows page
 
 **Workflows** opens it, at `/workflows`.
@@ -756,6 +789,7 @@ Choosing one writes the whole reference, such as `{{ triage.comment }}`.
   For a field of another type you write the values.
 - **Ask** names the questions field (a required text field) and ticks the values of a required choice field that mean the Step is asking.
 - A list or block that loses its last entry (`grants`, `limits`, `fails_on`, `ask`) is removed.
+- A Step with [`verify:`](spec.md#verify-commands) says so on its card and in its panel; the block is edited in the YAML view.
 
 #### A Step's track
 

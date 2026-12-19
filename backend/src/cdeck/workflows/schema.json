@@ -180,8 +180,34 @@
             }
           },
           "description": "When the output names a Track for the Task (ADR-0026). Not allowed in a Workflow that a Delegate step runs."
-        }
+        },
+        "verify": { "$ref": "#/$defs/verify" }
       }
+    },
+    "verify": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commands"],
+      "properties": {
+        "rounds": { "type": "integer", "minimum": 1, "maximum": 3, "default": 2, "description": "How many times at most the Agent is sent back to fix what failed." },
+        "minutes": { "type": "integer", "minimum": 1, "maximum": 30, "default": 10, "description": "The most all the commands of one go may take together." },
+        "model": { "type": "string", "minLength": 1, "description": "A model the step's Agent offers, for the Verify rounds. Left out, the step's." },
+        "commands": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["run"],
+            "properties": {
+              "run": { "type": "string", "minLength": 1, "description": "Run with `sh -c`, as written: nothing in it is filled in." },
+              "dir": { "type": "string", "minLength": 1, "default": ".", "description": "Where to run it: a path relative to the Worktree's root, which it may not leave." }
+            }
+          }
+        }
+      },
+      "description": "Verify commands, which cdeck is to run in the Task's Worktree after the step's Agent. Only for an Agent step that changes files; the Agent, Grants and limits are the step's own."
     },
     "model": {
       "type": "object",

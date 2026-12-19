@@ -23,7 +23,7 @@ from test_tasks import board, make_task
 from test_track_run import pick, set_track
 from test_triage_pipeline import REPO, a_project
 from test_web_push import register
-from workflow_helpers import listed
+from workflow_helpers import install_unverified, listed
 from worktree_helpers import updated
 
 WORKFLOWS = Path(__file__).parents[2] / "docs" / "workflows"
@@ -42,7 +42,7 @@ def installed(
     """Project `cdeck` with the shipped `files` installed, all picked for their Tracks, and a Task
     of Issue 1."""
     for name in files:
-        shutil.copy(WORKFLOWS / f"{name}.yaml", workflows / f"{name}.yaml")
+        install_unverified(WORKFLOWS / f"{name}.yaml", workflows)
     github.open_issue(REPO, 1, "It crashes", "Help.", labels=("needs-triage",))
     project = a_project(client, tmp_path, parallel=True)
     sync(client, project["id"])
@@ -140,6 +140,44 @@ def test_the_implement_spec_and_review_steps_offer_an_escalate_outcome(
 
     assert ends in found["output"]["properties"][field]["enum"]
     assert found["track"]["when"] == {field: [ends]}
+
+
+def agent_steps_with_verify(value: object) -> list[dict]:
+    """Every Step with `verify:` anywhere in a Workflow file's data."""
+    if isinstance(value, list):
+        return [s for item in value for s in agent_steps_with_verify(item)]
+    if not isinstance(value, dict):
+        return []
+    found = [value] if "verify" in value else []
+    return found + [s for item in value.values() for s in agent_steps_with_verify(item)]
+
+
+def test_the_shipped_workflows_verify_lint_where_an_agent_changes_the_work() -> None:
+    lint = {
+        "rounds": 2,
+        "commands": [
+            {"run": "uv run ruff check .", "dir": "backend"},
+            {"run": "uv run ruff format --check .", "dir": "backend"},
+            {"run": "npm run lint", "dir": "frontend"},
+        ],
+    }
+
+    found = {
+        (path.stem, step["id"]): step["verify"]
+        for path in WORKFLOWS.glob("*.yaml")
+        for step in agent_steps_with_verify(yaml.safe_load(path.read_text()))
+    }
+
+    assert found == {
+        key: lint
+        for key in [
+            ("implement", "build"),
+            ("small", "implement"),
+            ("small", "fix"),
+            ("trivial", "implement"),
+            ("breakdown", "fix"),
+        ]
+    }
 
 
 def test_the_implement_workflow_declares_no_track() -> None:

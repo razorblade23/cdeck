@@ -31,6 +31,7 @@ function essentials(step: TreeStep): StepCardView['facts'] {
         fact('Skill', step.skill || 'None'),
         fact('Changes files', step.changesFiles ? 'Yes' : 'No'),
         fact('Grants', listed(step.grants, 'None')),
+        ...(step.verify ? [fact('Verify commands', 'Edited in the YAML view')] : []),
       ]
     case 'model':
       return [

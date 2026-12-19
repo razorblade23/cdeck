@@ -3061,6 +3061,23 @@ button.run-track-reason[aria-expanded='true'] {
   line-height: 1.45;
 }
 
+/* A failed verifying: its commands, each with the end of its output, which scrolls when long. */
+.run-step-details details.run-verify > summary {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.run-verify > :not(summary) {
+  margin-top: 0.35rem;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.run-verify pre {
+  max-height: 20rem;
+  overflow: auto;
+}
+
 .run-unreached-toggle {
   display: flex;
   align-items: center;

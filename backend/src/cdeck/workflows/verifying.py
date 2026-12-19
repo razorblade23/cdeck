@@ -1,0 +1,216 @@
+"""Verify commands (ADR-0052): what runs after an Attempt of an Agent step with `verify:` whose
+result would let the Run go on. The Attempt stays Running meanwhile, so it keeps its place under
+the step limit and its Task's Worktree, and Cancel stops the commands as it stops an Agent.
+"""
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from sqlmodel import Session, col, select
+
+from cdeck.board.models import Task, utcnow
+from cdeck.board.task_lookup import get_task
+from cdeck.git import GitError
+from cdeck.workflows import files, records
+from cdeck.workflows.models import Attempt, Run, Step
+
+if TYPE_CHECKING:
+    from cdeck.workflows.runs import Runs
+
+REQUEST_FILE = "verify-request.json"
+OUTCOME_FILE = "verify-outcome.json"
+STOP_FILE = "verify-cancel"  # cdeck's own: end the commands, which are to start again
+MINUTE_SECONDS = 60.0
+OUTPUT_LIMIT = 20 * 1024  # of all the commands' output that an Attempt keeps, in bytes
+LISTED_FILES = 20  # how many uncommitted files the failure message names
+
+_START_AGAIN: dict[str, Any] = {"start_again": True}
+
+# What of an Attempt's verifying lasts from one go to the next on the same Attempt (ADR-0053):
+# `retried`, that a Retry began this go, so every round is to be had, and `began`, where the
+# Task's branch was as a round's Attempt began, which an Accept's fresh snapshot no longer says.
+_LASTING = ("retried", "began")
+
+
+def lasting(attempt: Attempt) -> dict[str, Any]:
+    return {k: v for k, v in (attempt.verification or {}).items() if k in _LASTING}
+
+
+def began_at(attempt: Attempt, task: Task) -> str | None:
+    """Where the Task's branch was as this Attempt's work began."""
+    began = (attempt.verification or {}).get("began")
+    return began or (attempt.refs_before or {}).get(f"refs/heads/{task.worktree_branch}")
+
+
+def is_verifying(attempt: Attempt) -> bool:
+    return attempt.state == "running" and attempt.verification is not None
+
+
+def start(runs: "Runs", run: Run, step: Step, attempt: Attempt, definition: dict[str, Any]) -> None:
+    """Have the supervisor run the Verify commands of the Attempt, from the first one."""
+    verify = files.verify_of(definition)
+    assert verify is not None
+    directory = Path(attempt.directory)
+    given = records.read_json(directory, "request.json") or {}
+    request = {
+        "directory": given.get("directory"),
+        "grants": given.get("grants"),
+        "task_files": given.get("task_files"),
+        "commands": [{"run": c.run, "dir": c.dir} for c in verify.commands],
+        "seconds": verify.minutes * MINUTE_SECONDS,
+    }
+    attempt.verification = {**lasting(attempt), "by": runs.instance}
+    attempt.activity_line = attempt.activity_at = None
+    try:
+        for name in (OUTCOME_FILE, STOP_FILE):
+            (directory / name).unlink(missing_ok=True)
+        records.write_json(directory, REQUEST_FILE, request)
+        adapter = runs._adapters[attempt.agent].module_path
+        attempt.supervisor_pid = records.start_supervisor(directory, adapter, verify=True)
+    except OSError as error:
+        _unavailable(runs, run, step, attempt, str(error))
+
+
+def look(runs: "Runs", attempt: Attempt) -> dict[str, Any] | None:
+    """What to apply of the Attempt's verifying, or None while there is nothing to do. Commands
+    that another cdeck started and that had not finished are stopped, then started again.
+    """
+    directory = Path(attempt.directory)
+    ours = (attempt.verification or {}).get("by") == runs.instance
+    outcome = records.read_json(directory, OUTCOME_FILE)
+    if outcome is None and records.supervisor_alive(attempt.supervisor_pid, directory):
+        if not ours:
+            (directory / STOP_FILE).touch()
+        return None
+    outcome = outcome or records.read_json(directory, OUTCOME_FILE)
+    if outcome is None:
+        records.remove_left_temporary_directory(directory)
+        if not ours:
+            return _START_AGAIN
+        return {"unavailable": "The commands were interrupted."}
+    return _START_AGAIN if outcome.get("stopped") else outcome
+
+
+def apply(runs: "Runs", db: Session, run: Run, attempt: Attempt, outcome: dict[str, Any]) -> None:
+    """Record what came of the Verify commands, and carry the Run on or fail the step."""
+    from cdeck.workflows.runs import _attempt_definition  # here: `runs` imports this module
+
+    step = db.get(Step, attempt.step_id)
+    assert step is not None
+    if outcome is _START_AGAIN:
+        start(runs, run, step, attempt, _attempt_definition(run, step))
+        return
+    if outcome.get("cancelled"):  # Cancel ends the Attempt itself, before this could be looked at
+        return
+    attempt.finished_at = utcnow()
+    if "commands" not in outcome:
+        _unavailable(runs, run, step, attempt, outcome.get("unavailable"))
+        return
+    request = records.read_json(Path(attempt.directory), REQUEST_FILE) or {}
+    try:
+        uncommitted = runs._git.uncommitted_files(request["directory"])
+    except GitError as error:
+        attempt.verification = None
+        attempt.state, attempt.reason = "failed", "checks_unavailable"
+        runs._fail_step(run, step, "checks_unavailable", str(error))
+        return
+    commands = capped(outcome["commands"])
+    failed = [c for c in commands if c["exit_code"] != 0]
+    passed = not failed and not uncommitted
+    attempt.verification = {
+        **lasting(attempt),
+        "passed": passed,
+        "commands": commands,
+        "uncommitted": uncommitted,
+    }
+    # The commands ran code the Agent may have changed: what was checked is checked again.
+    found = runs._findings(db, run, step, attempt)
+    code = found.reason() if found else None
+    if not passed:
+        if found is not None and code is not None:
+            step.ref_changes = list(found.refs) or None
+        attempt.state, attempt.reason = "failed", "verify_failed"
+        if code is None and _round_follows(runs, db, run, step, attempt):
+            return
+        note = found.note() if found else None
+        message = " ".join(part for part in (_problem(failed, uncommitted), note) if part)
+        runs._fail_step(run, step, "verify_failed", message)
+        return
+    if found is not None and code is not None:
+        step.ref_changes = list(found.refs) or None
+        attempt.state, attempt.reason = "failed", code
+        runs._fail_step(run, step, code, found.note())
+        return
+    attempt.state, attempt.reason = "succeeded", None
+    runs._note_head(db, run, step)
+    step.state, step.finished_at = "succeeded", utcnow()
+    runs._after_output(db, run, step, continuing=True)
+
+
+def _round_follows(runs: "Runs", db: Session, run: Run, step: Step, attempt: Attempt) -> bool:
+    """Start the next Verify round, or have it wait its turn, unless the rounds are spent or the
+    round that was just verified left the branch where it was (ADR-0053).
+    """
+    from cdeck.workflows import verify_rounds  # here: it imports this module
+    from cdeck.workflows.runs import _attempt_definition
+
+    definition = _attempt_definition(run, step)
+    verify = files.verify_of(definition)
+    assert verify is not None
+    if verify_rounds.spent(attempt) >= verify.rounds:
+        return False
+    task = get_task(db, run.task_id)
+    verification = attempt.verification or {}
+    if (
+        attempt.verify_round is not None
+        and not verification.get("retried")
+        and runs._branch_head(db, run) == began_at(attempt, task)
+    ):
+        return False
+    assert attempt.verification is not None
+    attempt.verification = {**attempt.verification, "next_round": True}
+    steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
+    number = attempt.number + 1
+    runs._launch(db, run, task, step, definition, steps, number, dict(attempt.limits or {}))
+    return True
+
+
+def problem_of(verification: dict[str, Any]) -> str:
+    """What failed, in words for the user, of an Attempt's recorded verifying."""
+    failed = [c for c in verification.get("commands", []) if c["exit_code"] != 0]
+    return _problem(failed, verification.get("uncommitted") or [])
+
+
+def _unavailable(runs: "Runs", run: Run, step: Step, attempt: Attempt, why: str | None) -> None:
+    attempt.verification = None
+    attempt.state, attempt.reason = "failed", "verify_unavailable"
+    attempt.finished_at = utcnow()
+    runs._fail_step(run, step, "verify_unavailable", why)
+
+
+def capped(commands: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The commands with the end of each one's output, as far as `OUTPUT_LIMIT` goes, filled in
+    the commands' order.
+    """
+    left, capped = OUTPUT_LIMIT, []
+    for command in commands:
+        output = command["output"].encode()
+        kept = output[-left:] if left else b""
+        left -= len(kept)
+        capped.append({**command, "output": kept.decode("utf-8", errors="ignore")})
+    return capped
+
+
+def _problem(failed: list[dict[str, Any]], uncommitted: list[str]) -> str:
+    said = []
+    if failed:
+        named = ", ".join(
+            f"`{c['run']}`" + (" (timed out)" if c["timed_out"] else "") for c in failed
+        )
+        said.append(f"Failed: {named}.")
+    if uncommitted:
+        listed = ", ".join(uncommitted[:LISTED_FILES])
+        more = len(uncommitted) - LISTED_FILES
+        listed += f" and {more} more" if more > 0 else ""
+        said.append(f"Failed: uncommitted files. Commit or remove these files: {listed}.")
+    return " ".join(said)

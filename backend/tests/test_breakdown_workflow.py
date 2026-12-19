@@ -3,7 +3,6 @@ Note, decompose, a plan Gate whose go creates the Child Tasks, runs them as a st
 reviews (docs/workflows/breakdown.md). Triage is a Workflow of its own; this one is picked for
 `large`."""
 
-import shutil
 import time
 from pathlib import Path
 
@@ -22,7 +21,7 @@ from test_run_cancelling import wait_for_supervisor_to_end
 from test_sync import REPO
 from test_tasks import make_task
 from test_web_push import register
-from workflow_helpers import listed
+from workflow_helpers import install_unverified, listed
 from worktree_helpers import updated
 
 from cdeck.workflows.models import Step
@@ -239,8 +238,8 @@ def installed(
 ) -> dict:
     """The shipped files and a Local Task `Big thing` in Project `cdeck`. With `github`, the
     Project has a repo there, and `allowed` turns on its switch to let Runs merge."""
-    shutil.copy(SHIPPED, workflows / "breakdown.yaml")
-    shutil.copy(IMPLEMENT, workflows / "implement.yaml")
+    install_unverified(SHIPPED, workflows)
+    install_unverified(IMPLEMENT, workflows)
     repository = tmp_path / "repository"
     client.app.state.git.make_repository(repository)
     if github is None:

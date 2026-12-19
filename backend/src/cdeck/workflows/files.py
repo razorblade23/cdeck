@@ -9,13 +9,14 @@ import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from functools import cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
+from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.data_dir import config_directory
 from cdeck.workflows import moved_issue_keys
 from cdeck.workflows.validation_context import ValidationContext
@@ -324,6 +325,8 @@ def _schema_problem(document: dict) -> _Problem | None:
             "it is empty, which says neither yes nor no. Write `fix_checks: {}` to let an Agent "
             "fix failed checks, or take it out."
         )
+    if error.instance is None and of_step and path[-1] == "verify":
+        message = "it is empty, which names no commands. Write them, or take `verify:` out."
     if error.validator == "anyOf" and all(e.validator == "required" for e in error.context):
         names = ", ".join(repr(e.message.split("'")[1]) for e in error.context)
         message = f"One of {names} is required."
@@ -414,6 +417,9 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
             )
     for path, step, settings in agent_settings:
         if problem := _agent_problem(document, step["id"], settings, path):
+            return problem
+    for path, step in steps:
+        if "verify" in step and (problem := _verify_problem(document, step, path)):
             return problem
     for path, step in steps:
         if "backend" in step and step["backend"] not in context.backend_names:
@@ -531,6 +537,71 @@ def _agent_problem(document: dict, step_id: str, settings: dict, path: _Path) ->
                     "has no counterpart of: limit the step with `limits: {minutes: ...}` instead.",
                     (*path, "grants", index),
                 )
+    return None
+
+
+@dataclass(frozen=True)
+class VerifyCommand:
+    run: str
+    dir: str  # relative to the Worktree's root
+
+
+@dataclass(frozen=True)
+class Verify:
+    """A `verify:` block with its defaults filled in."""
+
+    commands: tuple[VerifyCommand, ...]
+    rounds: int
+    minutes: int
+    model: str | None  # None for the step's model
+
+
+def verify_of(step: dict) -> Verify | None:
+    """The `verify:` of a Step of a valid Workflow, or None where it has none."""
+    if (block := step.get("verify")) is None:
+        return None
+    return Verify(
+        commands=tuple(VerifyCommand(c["run"], c.get("dir", ".")) for c in block["commands"]),
+        rounds=block.get("rounds", 2),
+        minutes=block.get("minutes", 10),
+        model=block.get("model"),
+    )
+
+
+def _verify_problem(document: dict, step: dict, path: _Path) -> _Problem | None:
+    """What is wrong with an Agent step's `verify:` that the schema can't say."""
+    at = (*path, "verify")
+    if not step.get("changes_files", True):
+        return _Problem(
+            f"Step {step['id']!r}: `verify` is only for an Agent step that changes files, and "
+            "this one has `changes_files: false`.",
+            at,
+        )
+    block = step["verify"]
+    for index, command in enumerate(block["commands"]):
+        directory = PurePosixPath(command.get("dir", "."))
+        depth = 0
+        for part in directory.parts:
+            depth += -1 if part == ".." else 1
+            if depth < 0:
+                break
+        if directory.is_absolute() or depth < 0:
+            return _Problem(
+                f"Step {step['id']!r}: `verify` has the `dir` {str(command['dir'])!r}, which must "
+                "be a path relative to the Worktree's root that doesn't leave it.",
+                (*at, "commands", index, "dir"),
+            )
+    if (model := block.get("model")) is not None:
+        agent = agent_of(document, step)
+        claude_models = {choice.id for choice in ClaudeCodeLauncher.models}
+        # Codex's list is asked of Codex and changes, so a file is not checked against it
+        # (ADR-0033): only a Claude model is certain not to be on it.
+        if (model not in claude_models) if agent == CLAUDE_CODE else (model in claude_models):
+            return _Problem(
+                f"Step {step['id']!r}: {_AGENT_NAMES[agent]} offers no model {model!r}, which "
+                "`verify.model` names.",
+                (*at, "model"),
+            )
     return None
 
 

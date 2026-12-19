@@ -17,7 +17,14 @@ from cdeck.board.task_lookup import get_task
 from cdeck.board.turns import TurnTaken, turn_to_open
 from cdeck.board.worktrees import needs_new_worktree
 from cdeck.db import lock_out_other_changes
-from cdeck.workflows import local_steps, occupancy, plan_hold, queue_wait, run_blockers
+from cdeck.workflows import (
+    local_steps,
+    occupancy,
+    plan_hold,
+    queue_wait,
+    run_blockers,
+    verify_rounds,
+)
 from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step, WaitingFor, in_start_order
 
 if TYPE_CHECKING:
@@ -273,7 +280,11 @@ def held_up_by(
             return "ceiling", None
     if runs._session_holds(task):
         return "session", None
-    if runs._plan_hold_percent is not None and not local:
+    if (
+        runs._plan_hold_percent is not None
+        and not local
+        and not verify_rounds.is_again_waiting(db, run)  # which starts no Agent
+    ):
         agent = _agent_of_step(run, definition)
         readings = plan_hold.current_readings(db, runs._session_host, agent)
         if (reading := plan_hold.holding(readings, runs._plan_hold_percent)) is not None:

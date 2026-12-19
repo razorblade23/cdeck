@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from test_projects import make_project
 from test_tasks import make_task
+from test_workflow_error_location import validate
 from workflow_helpers import listed, write_workflow
 
 from cdeck.workflows import files
@@ -267,3 +268,90 @@ def test_the_published_schema_describes_ask(client: TestClient) -> None:
 
 def test_the_published_schema_is_itself_a_valid_json_schema() -> None:
     Draft202012Validator.check_schema(files.schema())
+
+
+def verifying(verify: str, step: str = "type: agent", agent: str = "") -> str:
+    """A file whose one step has this `verify:`, written as flow YAML."""
+    top = f"agent: {agent}\n" if agent else ""
+    return HEAD + top + f"steps:\n  - {{id: a, {step}, verify: {verify}}}\n"
+
+
+LINT = "{run: ruff check}"
+COMMANDS = f"commands: [{LINT}]"
+ELEVEN = "commands: [" + ", ".join([LINT] * 11) + "]"
+TEN = "commands: [" + ", ".join([LINT] * 10) + "]"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        verifying(f"{{{COMMANDS}}}"),
+        verifying(f"{{{TEN}, rounds: 1, minutes: 1}}"),
+        verifying(f"{{{COMMANDS}, rounds: 3, minutes: 30, model: haiku}}"),
+        verifying("{commands: [{run: \"echo '{{ task }}'\", dir: frontend/src}]}"),
+        verifying("{commands: [{run: ls, dir: a/../b}]}"),
+        verifying(f"{{{COMMANDS}, model: a-codex-model}}", agent="codex"),
+        verifying(f"{{{COMMANDS}}}", "type: agent, changes_files: true"),
+    ],
+)
+def test_a_valid_verify_block_leaves_the_file_valid(
+    client: TestClient, workflows: Path, web_project: None, text: str
+) -> None:
+    text = text.replace("[mine]", "[web]")
+
+    assert validate(client, workflows, text)["error"] is None
+
+
+@pytest.mark.parametrize(
+    ("text", "complaint"),
+    [
+        (verifying(f"{{{COMMANDS}}}", "type: agent, changes_files: false"), "changes_files"),
+        (
+            verifying(f"{{{COMMANDS}}}", "type: model, output: {type: object}"),
+            "'verify' was unexpected",
+        ),
+        (verifying(f"{{{COMMANDS}}}", "type: notify, message: Hi"), "'verify' was unexpected"),
+        (verifying(""), "it is empty"),
+        (verifying("{}"), "'commands' is a required property"),
+        (verifying("{rounds: 1}"), "'commands' is a required property"),
+        (verifying("{commands: []}"), "commands"),
+        (verifying(f"{{{ELEVEN}}}"), "commands"),
+        (verifying(f"{{{COMMANDS}, rounds: 0}}"), "rounds"),
+        (verifying(f"{{{COMMANDS}, rounds: 4}}"), "rounds"),
+        (verifying(f"{{{COMMANDS}, minutes: 0}}"), "minutes"),
+        (verifying(f"{{{COMMANDS}, minutes: 31}}"), "minutes"),
+        (verifying("{commands: [{run: ls, dir: /etc}]}"), "Worktree"),
+        (verifying("{commands: [{run: ls, dir: ..}]}"), "Worktree"),
+        (verifying("{commands: [{run: ls, dir: a/../../b}]}"), "Worktree"),
+        (verifying("{commands: [{run: ''}]}"), "run"),
+        (verifying("{commands: [{dir: a}]}"), "'run' is a required property"),
+        (verifying("{commands: [ls]}"), "not of type 'object'"),
+        (verifying(f"{{{COMMANDS}, agent: codex}}"), "'agent' was unexpected"),
+        (verifying(f"{{{COMMANDS}, grants: []}}"), "'grants' was unexpected"),
+        (verifying(f"{{{COMMANDS}, limits: {{}}}}"), "'limits' was unexpected"),
+        (verifying(f"{{{COMMANDS}, prompt: Fix}}"), "'prompt' was unexpected"),
+        (verifying("{commands: [{run: ls, paths: [a]}]}"), "'paths' was unexpected"),
+        (verifying(f"{{{COMMANDS}, model: gpt-9}}"), "offers no model 'gpt-9'"),
+        (verifying(f"{{{COMMANDS}, model: opus}}", agent="codex"), "offers no model 'opus'"),
+        (
+            verifying(f"{{{COMMANDS}, model: opus}}", "type: agent, agent: codex"),
+            "offers no model 'opus'",
+        ),
+    ],
+)
+def test_a_wrong_verify_block_makes_the_file_invalid_and_says_what_is_wrong(
+    client: TestClient, workflows: Path, web_project: None, text: str, complaint: str
+) -> None:
+    text = text.replace("[mine]", "[web]")
+
+    assert complaint in validate(client, workflows, text)["error"]
+
+
+def test_a_verify_block_that_says_little_takes_the_defaults() -> None:
+    step = {"verify": {"commands": [{"run": "ruff check"}, {"run": "ls", "dir": "web"}]}}
+
+    verify = files.verify_of(step)
+
+    assert (verify.rounds, verify.minutes, verify.model) == (2, 10, None)
+    assert [(c.run, c.dir) for c in verify.commands] == [("ruff check", "."), ("ls", "web")]
+    assert files.verify_of({}) is None

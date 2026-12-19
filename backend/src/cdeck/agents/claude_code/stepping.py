@@ -38,6 +38,8 @@ PLACEHOLDERS = (
     ".mcp.json",
 )
 SUMMARY_LENGTH = 160
+# What commands may not read: the places other programs keep their files and sockets.
+DENIED_READS = ("/tmp", "/run", "/var", "/mnt", "/media", "/srv", "~/.claude/session-env")
 # Where Claude Code keeps its login and your conversations, which no Grant may read, and what
 # inside holds the skills and plugins a step may be granted.
 CREDENTIAL_PATHS = {
@@ -157,7 +159,6 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     if request.get("output_schema"):
         argv += ["--json-schema", json.dumps(request["output_schema"])]
 
-    git_locks = [os.path.join(common, name) for name in ("config.lock", "config.worktree.lock")]
     return {
         "argv": argv,
         "cwd": cwd,
@@ -167,11 +168,52 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         "gentle_signal": "SIGINT",  # which still has Claude Code report what it cost
         "gentle_seconds": GENTLE_SECONDS,
         "term_seconds": TERM_SECONDS,
-        "cleanup_empty_files": [
-            *(os.path.join(directory, name) for name in PLACEHOLDERS),
-            *(git_locks if common else []),
-        ],
+        "cleanup_empty_files": _left_behind(directory, common),
     }
+
+
+def sandbox(request: dict[str, Any], home: str, temporary: str) -> dict[str, Any]:
+    """What to put before a Verify command to run it under what the step's Agent's commands had
+    (ADR-0052): `srt`, the sandbox runtime that Claude Code's own sandbox is, with its settings
+    written in `home`.
+    """
+    srt = shutil.which("srt")
+    if srt is None:
+        raise AdapterError(
+            "srt is not installed or not on cdeck's PATH. Install it with "
+            "`npm install -g @anthropic-ai/sandbox-runtime`."
+        )
+    script = os.path.realpath(srt)
+    argv, package = [script], None
+    if script.endswith(".js"):  # `node` of cdeck's own: the cleaned PATH may have none
+        node = shutil.which("node")
+        if node is None:
+            raise AdapterError("node, which runs srt, is not on cdeck's PATH.")
+        # Its helper that blocks unix sockets runs inside the sandbox, from its package.
+        argv, package = [node, script], os.path.dirname(os.path.dirname(script))
+    directory = os.path.abspath(request["directory"])
+    grants = request.get("grants") or {}
+    common = _common_git_directory(directory)
+    settings = _verify_settings(
+        directory, grants, temporary, common, package, request.get("task_files")
+    )
+    settings_path = os.path.join(home, "srt-settings.json")
+    with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+        json.dump(settings, file, indent=1)
+    return {
+        "argv": [*argv, "--settings", settings_path, "--"],
+        "env": _environment(temporary, grants),
+        "cleanup_empty_files": _left_behind(directory, common),
+    }
+
+
+def _left_behind(directory: str, common: str) -> list[str]:
+    """The empty files that the sandbox leaves when it is killed hard."""
+    locks = ("config.lock", "config.worktree.lock") if common else ()
+    return [
+        *(os.path.join(directory, name) for name in PLACEHOLDERS),
+        *(os.path.join(common, name) for name in locks),
+    ]
 
 
 def message(text: str, message_id: str | None = None) -> str:
@@ -276,33 +318,13 @@ def _settings(
         "Edit(**/.agents/**)",
     ]
     read = [temporary, *(os.path.expanduser(path) for path in grants.get("read", []))]
-    network: dict[str, Any] = {
-        "allowedDomains": list(grants.get("domains", [])),
-        "strictAllowlist": True,
-    }
-    if grants.get("unix_sockets"):
-        network["allowAllUnixSockets"] = True  # which turns the seccomp filter off
+    network = _network(grants)
     filesystem: dict[str, Any] = {
-        # What commands may not read: the places other programs keep their files and sockets.
-        "denyRead": [
-            "/tmp",
-            "/run",
-            "/var",
-            "/mnt",
-            "/media",
-            "/srv",
-            "~/.claude/session-env",
-            os.path.join(temporary, "cc-socks"),
-        ],
+        "denyRead": [*DENIED_READS, os.path.join(temporary, "cc-socks")],
     }
     if changes_files:
         allow.append(f"Edit(/{directory}/**)")
-        filesystem["denyWrite"] = [
-            os.path.join(directory, ".claude"),
-            os.path.join(directory, ".mcp.json"),
-            os.path.join(directory, ".codex"),
-            os.path.join(directory, ".agents"),
-        ]
+        filesystem["denyWrite"] = _protected(directory)
     else:
         filesystem["denyWrite"] = [directory]
         if common:
@@ -337,6 +359,57 @@ def _settings(
             "filesystem": filesystem,
         },
     }
+
+
+def _network(grants: dict[str, Any]) -> dict[str, Any]:
+    network: dict[str, Any] = {
+        "allowedDomains": list(grants.get("domains", [])),
+        "strictAllowlist": True,
+    }
+    if grants.get("unix_sockets"):
+        network["allowAllUnixSockets"] = True  # which turns the seccomp filter off
+    return network
+
+
+def _protected(directory: str) -> list[str]:
+    """The Agent configuration in the working directory, which no command may write."""
+    return [os.path.join(directory, name) for name in (".claude", ".mcp.json", ".codex", ".agents")]
+
+
+def _verify_settings(
+    directory: str,
+    grants: dict[str, Any],
+    temporary: str,
+    common: str,
+    package: str | None,
+    task_files: str | None,
+) -> dict[str, Any]:
+    """The settings of `srt` for a step that changes files. It lets commands read whatever is not
+    denied, where Claude Code is told to block what is outside the working directories, so the
+    home directories are denied here, and what may be read in them is allowed again.
+    """
+    read = [os.path.abspath(os.path.expanduser(path)) for path in grants.get("read", [])]
+    written = [directory, temporary, *([common] if common else [])]
+    deny_write = _protected(directory)
+    if task_files:
+        read.append(task_files)
+        deny_write.append(task_files)
+    settings: dict[str, Any] = {
+        "network": {**_network(grants), "deniedDomains": []},
+        "filesystem": {
+            "denyRead": [
+                *DENIED_READS,
+                *(os.path.expanduser(path) for path in ("~", "/home", "/root", "/Users")),
+            ],
+            "allowRead": [*written, *read, *([package] if package else [])],
+            "allowWrite": written,
+            "denyWrite": deny_write,
+        },
+    }
+    ripgrep = shutil.which("rg")  # which `srt` needs, and may not find in the cleaned PATH
+    if ripgrep:
+        settings["ripgrep"] = {"command": ripgrep}
+    return settings
 
 
 def _common_git_directory(directory: str) -> str:

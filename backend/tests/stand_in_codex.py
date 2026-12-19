@@ -1,5 +1,12 @@
 """A stand-in for `codex exec` for the tests of Codex Agent steps, which never call the real one.
 
+Run as `codex sandbox ... -- COMMAND` it notes the call in `sandboxed.jsonl` and runs the command
+with no sandbox, or fails with the scenario's `sandbox_error`. A scenario's `commit` (files by
+name, written and committed in the step's directory) and `write` (written only) stand for the
+Agent's work, `remove` (files removed and committed)
+and `branches` (made where the step stands). A `sequence` of scenarios gives one to
+each call in turn.
+
 Run as `codex app-server` it answers the listing of skills with the `skills` of the scenario (by
 default just `tdd`), noting it in `listings.jsonl`, not `calls.jsonl`.
 
@@ -21,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 PROGRAM = """#!{python}
-import json, os, signal, sys, time
+import json, os, signal, subprocess, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[1:]
 if argv[:1] == ["app-server"]:  # the listing of skills, which is no call of a step
@@ -38,11 +45,23 @@ if argv[:1] == ["app-server"]:  # the listing of skills, which is no call of a s
             result = {{"data": [{{"cwd": os.getcwd(), "errors": [], "skills": skills}}]}}
             print(json.dumps({{"id": message["id"], "result": result}}), flush=True)
     sys.exit(0)
+if argv[:1] == ["sandbox"]:  # no sandbox here: the command after `--` is run as it is
+    scenario = json.load(open(os.path.join(here, "scenario.json")))
+    with open(os.path.join(here, "sandboxed.jsonl"), "a") as f:
+        f.write(json.dumps({{"argv": argv, "env": dict(os.environ)}}) + "\\n")
+    if scenario.get("sandbox_error"):
+        print(scenario["sandbox_error"], file=sys.stderr)
+        sys.exit(1)
+    command = argv[argv.index("--") + 1:]
+    os.execvp(command[0], command)
 stdin = sys.stdin.read()
 with open(os.path.join(here, "calls.jsonl"), "a") as f:
     f.write(json.dumps({{"argv": argv, "cwd": os.getcwd(), "env": dict(os.environ),
                          "stdin": stdin}}) + "\\n")
 scenario = json.load(open(os.path.join(here, "scenario.json")))
+if "sequence" in scenario:  # the n-th call plays the n-th part, and later ones the last
+    number = len(open(os.path.join(here, "calls.jsonl")).readlines())
+    scenario = scenario["sequence"][min(number, len(scenario["sequence"])) - 1]
 if scenario.get("ignore_sigint"):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 if scenario.get("record_signals"):
@@ -55,6 +74,21 @@ if scenario.get("record_signals"):
 for name, lines in scenario.get("rollouts", {{}}).items():
     os.makedirs(os.path.dirname(name), exist_ok=True)
     open(name, "w").write("".join(json.dumps(line) + "\\n" for line in lines))
+def git(*args):
+    identity = ["-c", "user.name=a", "-c", "user.email=a@b"]
+    subprocess.run(["git", *identity, *args], check=True, capture_output=True)
+for name, content in scenario.get("commit", {{}}).items():
+    open(name, "w").write(content)
+    git("add", name)
+    git("commit", "--allow-empty", "-m", name)
+for name in scenario.get("remove", []):
+    git("rm", "-f", name)
+    git("commit", "-m", "remove " + name)
+for name in scenario.get("branches", []):
+    git("branch", name)
+for name, content in scenario.get("write", {{}}).items():
+    os.makedirs(os.path.dirname(name) or ".", exist_ok=True)
+    open(name, "w").write(content)
 for line in scenario.get("lines", []):
     print(line if isinstance(line, str) else json.dumps(line), flush=True)
     time.sleep(scenario.get("pause", 0))
@@ -91,6 +125,12 @@ def script(directory: Path, **scenario: Any) -> None:
 
 def calls(directory: Path) -> list[dict[str, Any]]:
     path = directory / "calls.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def sandboxed(directory: Path) -> list[dict[str, Any]]:
+    """The calls of `codex sandbox`."""
+    path = directory / "sandboxed.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 

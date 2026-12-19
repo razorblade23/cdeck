@@ -310,6 +310,12 @@ class Git(Protocol):
         """
         ...
 
+    def uncommitted_files(self, worktree: str) -> list[str]:
+        """The files of the Worktree with uncommitted changes, and those git neither tracks nor
+        ignores.
+        """
+        ...
+
     def unfinished_work(self, worktree: str) -> str | None:
         """Why the Worktree, given its top directory, holds unfinished work, or None if it holds
         none: it has uncommitted changes or untracked files, files git ignores aside, or commits
@@ -756,6 +762,12 @@ class GitCli:
 
     def discard_worktree(self, worktree: NewWorktree) -> None:
         _remove(worktree, force=1, ref_timeout_seconds=self._ref_timeout_seconds)
+
+    def uncommitted_files(self, worktree: str) -> list[str]:
+        listed = _query(
+            worktree, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"
+        )
+        return [entry[3:] for entry in listed.split("\0") if entry]
 
     def unfinished_work(self, worktree: str) -> str | None:
         if deleted_by_hand(worktree):
