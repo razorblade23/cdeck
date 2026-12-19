@@ -21,8 +21,8 @@ from cdeck.board.models import Project, Task
 from cdeck.workflows import stacking
 from cdeck.workflows.branch_merging import blockers, resolving
 from cdeck.workflows.branch_merging import gate as combine_gate
-from cdeck.workflows.branch_merging import resolutions as combine_resolutions
 from cdeck.workflows.branch_merging import steps as combine_steps
+from cdeck.workflows.branch_merging.record import BLOCKERS_TYPE
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import AgentSteps
 from cdeck.workflows.run_lookup import definition_of
@@ -85,7 +85,7 @@ BLOCKERS = Policy(
     failures=(stacking.StackingFailed,),
 )
 
-_BY_TYPE = {"combine": COMBINE, combine_resolutions.BLOCKERS_TYPE: BLOCKERS}
+_BY_TYPE = {"combine": COMBINE, BLOCKERS_TYPE: BLOCKERS}
 
 
 def policy_of(step: Step) -> Policy:

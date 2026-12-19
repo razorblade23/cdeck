@@ -33,15 +33,7 @@ ALLOWED: dict[str, set[str]] = {
     "workflows/merge_fixes.py": {f"{FRONT}.branch"},
     "workflows/retry_plan.py": {f"{FRONT}.blockers"},
     "workflows/run_lookup.py": {f"{FRONT}.blockers", f"{FRONT}.resolving"},
-    "workflows/runs.py": {
-        f"{FRONT}.blockers",
-        f"{FRONT}.branch",
-        f"{FRONT}.conflicts",
-        f"{FRONT}.gate",
-        f"{FRONT}.resolutions",
-        f"{FRONT}.resolving",
-        f"{FRONT}.steps",
-    },
+    "workflows/runs.py": {f"{FRONT}.blockers", f"{FRONT}.resolving"},
     "routers/runs.py": {f"{FRONT}.blockers", f"{FRONT}.gate", f"{FRONT}.resolutions"},
 }
 

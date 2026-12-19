@@ -16,16 +16,20 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.models import Project, Task
 from cdeck.workflows import checks, run_blockers, stacking, task_text
-from cdeck.workflows.branch_merging import resolutions as combine_resolutions
 from cdeck.workflows.branch_merging import resolving
 from cdeck.workflows.branch_merging import steps as combine_steps
-from cdeck.workflows.branch_merging.record import combining_of, resolution_of, set_combining
+from cdeck.workflows.branch_merging.record import (
+    BLOCKERS_TYPE,
+    combining_of,
+    resolution_of,
+    set_combining,
+)
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
 
 KEY = "cdeck:blockers"
 LABEL = "Merging blockers"
-TYPE = combine_resolutions.BLOCKERS_TYPE
+TYPE = BLOCKERS_TYPE
 
 
 def agent_definition(run: Run) -> dict[str, Any]:

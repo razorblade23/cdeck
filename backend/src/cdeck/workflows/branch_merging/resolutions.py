@@ -29,6 +29,7 @@ from cdeck.git import Git, GitError, OpenConflict
 from cdeck.workflows.branch_merging import branch as combine_branch
 from cdeck.workflows.branch_merging import resolving
 from cdeck.workflows.branch_merging.record import (
+    MERGING_STEP_TYPES,
     CombineMerge,
     Combining,
     Kept,
@@ -43,11 +44,6 @@ from cdeck.workflows.run_context import AgentSteps, RunContext, _Look
 from cdeck.workflows.run_lookup import last_attempt
 
 logger = logging.getLogger(__name__)
-
-BLOCKERS_TYPE = "blockers"
-
-# The steps that merge: a Combine step and a Task's blockers step.
-MERGING_STEP_TYPES = ("combine", BLOCKERS_TYPE)
 
 
 def resolutions_held(
