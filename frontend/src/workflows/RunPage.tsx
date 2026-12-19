@@ -60,15 +60,6 @@ import {
   steeringProblem,
   STEERING_LIMIT,
   reviewNotice,
-  ANSWER_MAX_LENGTH,
-  answerReply,
-  answerToSend,
-  askingDock,
-  carryOnReply,
-  carryOnWarning,
-  recommendedReply,
-  recommendedBlocked,
-  refusedReply,
   combineView,
   mergeLine,
   stepLabel,
@@ -76,10 +67,7 @@ import {
   resolvedLines,
   checksWaitLine,
   pullRequestName,
-  failureDock,
-  gateDock,
   isUnfinished,
-  limitsToSend,
   planLimitLines,
   queuedReason,
   isWaitingRun,
@@ -91,8 +79,19 @@ import {
   runLinks,
   runStateLabel,
   totalCost,
-  type LimitFields,
 } from './runView'
+import { failureDock, limitsToSend, type LimitFields } from './failureDock'
+import { answerToSend, gateDock } from './gateDock'
+import {
+  ANSWER_MAX_LENGTH,
+  answerReply,
+  askingDock,
+  carryOnReply,
+  carryOnWarning,
+  recommendedBlocked,
+  recommendedReply,
+  refusedReply,
+} from './askingDock'
 
 /** The page of the Run the address names, if it names one. */
 export function RunPageHost() {

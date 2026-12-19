@@ -3,7 +3,7 @@ import { apiGet, apiPost } from '../api/client.ts'
 import type { DispatchModel } from '../tasks/modelChoices.ts'
 import type { ApprovedTaskText, AskingReply, Evidence, ParentRetry, Run } from './api'
 import type { RunChildrenPlan } from './runChildren.ts'
-import type { RaisedLimits } from './runView'
+import type { RaisedLimits } from './failureDock'
 
 // The Run requests the Workflow hooks make. Paths are relative to /api, which the client adds.
 

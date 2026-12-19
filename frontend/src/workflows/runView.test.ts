@@ -2,14 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   acceptOffer,
-  answerReply,
-  answerToSend,
-  askingDock,
-  carryOnReply,
-  carryOnWarning,
-  recommendedReply,
-  recommendedBlocked,
-  refusedReply,
   resumeConfirmation,
   attemptFigures,
   attemptTime,
@@ -41,10 +33,7 @@ import {
   cancelledNote,
   cancelledWithParent,
   isUnfinished,
-  failureDock,
   formatDuration,
-  gateDock,
-  limitsToSend,
   outlineRows,
   reviewNotice,
   reachedSteps,
@@ -60,9 +49,9 @@ import {
   queuedShort,
   runStateLabel,
   totalCost,
-  trackChangeView,
   type OutlineSource,
 } from './runView.ts'
+import { failureDock } from './failureDock.ts'
 
 const summary = (state: string, step_key: string | null = 'triage') => ({
   task_id: 1,
@@ -425,129 +414,17 @@ const failedRun = (
   ],
 })
 
-test('a Failed Run pins the reason, the Step to retry from and its limits', () => {
-  const dock = failureDock(failedRun())
-  assert.equal(dock?.stepKey, 'implement')
-  assert.equal(dock?.reason, 'The step reached its spend limit.')
-  assert.deepEqual(dock?.fields, { minutes: '30', usd: '5', turns: '', tokens: '' })
-  assert.deepEqual(dock?.names, ['minutes', 'usd', 'turns'])
-})
-
-test('a Failed Run whose Combine step conflicted pins the branches and files in its reason', () => {
-  const run = failedRun('combine')
-  const message =
-    'The Child Runs\' branches do not merge: nothing was changed. ' +
-    'Merging cdeck/2-a onto cdeck/1-parent conflicts in: a.txt, b/c.txt.'
-  Object.assign(run.steps[1], { failure_reason: 'combine_conflict', failure_message: message })
-  const dock = failureDock(run)
-  assert.equal(dock?.stepKey, 'implement')
-  assert.equal(dock?.reason, message)
-})
-
-test('a Run that did not fail has no dock, and a Step with no Attempt has no limits to raise', () => {
-  assert.equal(failureDock({ ...failedRun(), state: 'running' }), null)
-  const run = failedRun('issue')
-  run.steps[1].attempts = []
-  run.retry = { ...run.retry, base_limits: {}, limit_names: [] } as Retry
-  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
-})
-
 const cancelledRun = (by: string | null = 'user') => {
   const run = failedRun()
   run.steps[1] = { ...run.steps[1], state: 'cancelled', failure_reason: '', failure_message: '' }
   return { ...run, state: 'cancelled', cancelled_by: by }
 }
 
-test('a Cancelled Run pins who cancelled it, the Step to retry from and its limits', () => {
-  const dock = failureDock(cancelledRun())
-  assert.equal(dock?.outcome, 'Cancelled')
-  assert.equal(dock?.stepKey, 'implement')
-  assert.equal(dock?.reason, 'Cancelled by you.')
-  assert.deepEqual(dock?.fields, { minutes: '30', usd: '5', turns: '', tokens: '' })
-  assert.equal(dock?.planLimitReset, null)
-  assert.match(String(failureDock(cancelledRun('task_done'))?.reason), /Done/)
-  assert.equal(failureDock(failedRun())?.outcome, 'Failed')
-})
-
-test('a Run cancelled at a Gate has no limits to raise, and no Cancelled Run is offered Accept', () => {
-  const run = cancelledRun()
-  run.steps[1] = { ...run.steps[1], type: 'gate', attempts: [] }
-  run.retry = { ...run.retry, base_limits: {}, limit_names: [] } as Retry
-  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
+test('no Cancelled Run is offered Accept', () => {
   const changed = cancelledRun()
   const ref_changes = [{ ref: 'refs/tags/v1', old: null, new: 'abc' }]
   changed.steps[1] = { ...changed.steps[1], failure_reason: 'refs_changed', ref_changes } as never
   assert.equal(acceptOffer(changed), null)
-})
-
-test('the dock is null whenever the backend does not offer a Retry, whatever the Steps', () => {
-  const refused = REFUSED as Retry
-  const link = { run_id: 7, state: 'running' }
-  const atJoin = cancelledRun()
-  atJoin.steps = [{ key: 'wait', type: 'join', state: 'cancelled', failure_message: null, attempts: [] }]
-  const merge = cancelledRun()
-  merge.steps[1] = { ...merge.steps[1], type: 'merge', output: { merge_commit: 'a'.repeat(40) } } as never
-  const track = cancelledRun()
-  track.steps[1] = { ...track.steps[1], type: 'gate', key: 'cdeck:track', attempts: [] }
-  const runs = [
-    failedRun(),
-    cancelledRun(),
-    { ...failedRun(), parent: link },
-    atJoin,
-    merge,
-    track,
-    { ...cancelledRun('blocker_dropped'), steps: [] },
-  ]
-  for (const run of runs) {
-    assert.equal(failureDock({ ...run, retry: refused } as never), null)
-  }
-})
-
-test('the dock is formed from what the backend offers, and null for no Step that ended', () => {
-  assert.equal(failureDock(failedRun())?.outcome, 'Failed')
-  assert.equal(failureDock(cancelledRun())?.outcome, 'Cancelled')
-  assert.equal(failureDock({ ...failedRun(), steps: [] }), null)
-  // A Parent Cancelled At its Join whose Retry brings Child Runs back has a dock.
-  const atJoin = cancelledRun()
-  atJoin.steps = [{ key: 'wait', type: 'join', state: 'cancelled', failure_message: null, attempts: [] }]
-  atJoin.retry = { ...atJoin.retry, step_key: 'wait', base_limits: {}, limit_names: [], brings_children: true } as Retry
-  assert.equal(failureDock(atJoin)?.stepKey, 'wait')
-})
-
-test('a Combine step with resolve whose Agent never began offers the limits it takes', () => {
-  const run = failedRun('combine')
-  run.steps[1].attempts = []
-  run.retry = { ...run.retry, base_limits: {}, limit_names: ['minutes', 'usd', 'turns'] } as Retry
-  assert.deepEqual(failureDock(run)?.names, ['minutes', 'usd', 'turns'])
-})
-
-test('limits left as they were are not sent, and raised ones are', () => {
-  const current = { minutes: 30, usd: 5, turns: null }
-  assert.deepEqual(limitsToSend({ minutes: '30', usd: '5', turns: '', tokens: '' }, current), { limits: {} })
-  assert.deepEqual(limitsToSend({ minutes: '60', usd: '7.5', turns: '40', tokens: '' }, current), {
-    limits: { minutes: 60, usd: 7.5, turns: 40 },
-  })
-})
-
-test('a Failed Codex step offers minutes and tokens to raise, and sends tokens as a whole number', () => {
-  const run = failedRun()
-  Object.assign(run.steps[1], { failure_reason: 'token_limit' })
-  const limits = { minutes: 30, tokens: 2000000 }
-  run.steps[1].attempts = [{ number: 1, agent: 'codex', limits }]
-  run.retry = { ...run.retry, base_limits: limits, limit_names: ['minutes', 'tokens'] } as Retry
-  const dock = failureDock(run)
-  assert.deepEqual(dock?.names, ['minutes', 'tokens'])
-  assert.deepEqual(dock?.fields, { minutes: '30', usd: '', turns: '', tokens: '2000000' })
-  const edited = { ...dock!.fields, tokens: '5000000' }
-  assert.deepEqual(limitsToSend(edited, limits), { limits: { tokens: 5000000 } })
-  assert.match(String(limitsToSend({ ...edited, tokens: '1.5' }, limits).error), /tokens.*whole/)
-})
-
-test('a limit that is not a positive number, or turns that are not whole, are refused', () => {
-  const current = { minutes: 30, usd: 5, turns: null }
-  assert.match(String(limitsToSend({ minutes: '0', usd: '5', turns: '', tokens: '' }, current).error), /minutes/)
-  assert.match(String(limitsToSend({ minutes: '30', usd: 'lots', turns: '', tokens: '' }, current).error), /usd/i)
-  assert.match(String(limitsToSend({ minutes: '30', usd: '5', turns: '2.5', tokens: '' }, current).error), /turns/)
 })
 
 const reading = (five: number, seven: number, resets = '2027-01-15T08:00:00+00:00') => ({
@@ -580,118 +457,6 @@ test('a Plan limit reading with only an end, or one in percent, or none, is told
   assert.deepEqual(planLimitLines({ start: null, end: { status: 'rejected' } }), [])
 })
 
-test('a Run stopped by a Plan limit pins when the limit resets, and is retried like any other', () => {
-  const run = failedRun()
-  run.steps[1].failure_reason = 'stopped_by_plan_limit'
-  run.steps[1].failure_message = 'It resets at 2027-01-15T08:00:00+00:00.'
-  run.steps[1].attempts = [
-    { number: 1, limits: { minutes: 30 }, reset: '2027-01-15T08:00:00+00:00' } as never,
-  ]
-  const dock = failureDock(run)
-  assert.match(String(dock?.reason), /^Stopped by Plan limit\. The limit resets /)
-  assert.equal(dock?.planLimitReset, '2027-01-15T08:00:00+00:00')
-  assert.equal(dock?.stepKey, 'implement')
-  assert.equal(failureDock(failedRun())?.planLimitReset, null)
-})
-
-const gated = {
-  state: 'at_gate',
-  gate: { step_key: 'ask', message: 'Post it?', answers: ['go', 'no'] },
-}
-
-test('a Run At a Gate pins its message and answers, and no other Run pins a Gate', () => {
-  assert.deepEqual(gateDock(gated), {
-    stepKey: 'ask',
-    message: 'Post it?',
-    answers: ['go', 'no'],
-    effects: [],
-    about: null,
-    delegations: [],
-    trackChange: null,
-    resolutions: null,
-  })
-  assert.equal(gateDock({ state: 'running', gate: null }), null)
-  assert.equal(gateDock({ state: 'at_gate', gate: null }), null)
-  assert.equal(gateDock({ state: 'completed', gate: gated.gate }), null)
-})
-
-test('the Gate for a Track change shows the old and new Track, the reason and the Workflow', () => {
-  const dock = gateDock({
-    state: 'at_gate',
-    gate: {
-      step_key: 'cdeck:track',
-      message: 'Move the Task?',
-      answers: ['go', 'no'],
-      track_change: {
-        from_track: 'trivial',
-        to_track: 'large',
-        reason: '{{ issue }} <b>big</b>',
-        workflow_name: 'Breakdown',
-      },
-    },
-  })
-
-  assert.deepEqual(dock?.trackChange, {
-    change: 'trivial → large',
-    reason: '{{ issue }} <b>big</b>',
-    workflow: 'Breakdown',
-  })
-  assert.deepEqual(dock?.answers, ['go', 'no'])
-})
-
-test('a Track change from untriaged with no usable Workflow says so', () => {
-  const view = trackChangeView({
-    from_track: null,
-    to_track: 'small',
-    reason: 'x',
-    workflow_name: null,
-  })
-
-  assert.equal(view.change, 'untriaged → small')
-  assert.equal(view.workflow, 'none: no Workflow can run for it')
-})
-
-test('an Answer is one of the Gate answers, and its note is optional and trimmed', () => {
-  const answers = ['go', 'no']
-  assert.deepEqual(answerToSend('go', '  with care ', answers), { answer: 'go', note: 'with care' })
-  assert.deepEqual(answerToSend('no', '   ', answers), { answer: 'no', note: null })
-  assert.deepEqual(answerToSend('maybe', '', answers), { error: 'Pick one of the answers.' })
-  assert.deepEqual(answerToSend(null, '', answers), { error: 'Pick one of the answers.' })
-})
-
-const askingRun = {
-  state: 'asking',
-  asking: {
-    step_key: 'triage',
-    attempt_id: 4,
-    questions: 'What version?\nWhich system?',
-    carry_on_fails: false,
-  },
-}
-
-test('an Asking Run pins its questions with their line breaks, and no other Run does', () => {
-  assert.deepEqual(askingDock(askingRun), {
-    stepKey: 'triage',
-    attemptId: 4,
-    questions: 'What version?\nWhich system?',
-    carryOnFails: false,
-  })
-  assert.equal(askingDock({ state: 'running', asking: null }), null)
-  assert.equal(askingDock({ state: 'asking', asking: null }), null)
-  assert.equal(askingDock({ state: 'completed', asking: askingRun.asking }), null)
-})
-
-test('an Answer to questions names their round, and there is none to send while empty', () => {
-  const dock = askingDock(askingRun)!
-  assert.deepEqual(answerReply(dock, '  Version 2.\nLinux. '), {
-    attempt_id: 4,
-    choice: 'answer',
-    text: 'Version 2.\nLinux.',
-  })
-  assert.equal(answerReply(dock, ''), null)
-  assert.equal(answerReply(dock, '  \n '), null)
-})
-
 test('an Attempt that asked has its round, with the Answer once there is one', () => {
   assert.deepEqual(attemptRound({ questions: 'What version?', answer: 'Version 2.' }), {
     questions: 'What version?',
@@ -702,78 +467,6 @@ test('an Attempt that asked has its round, with the Answer once there is one', (
     answer: null,
   })
   assert.equal(attemptRound({ questions: null, answer: null }), null)
-})
-
-test('a Step whose Answer began no Attempt has no limit fields: Retry takes the file’s', () => {
-  const run = failedRun()
-  run.steps[1].attempts = [
-    { number: 1, limits: { minutes: 30, usd: 9 }, answer: 'Version 2.' } as never,
-  ]
-  run.retry = { ...run.retry, base_limits: {} } as Retry
-  assert.deepEqual(failureDock(run)?.fields, { minutes: '', usd: '', turns: '', tokens: '' })
-})
-
-test('Go with recommended names the round, with whatever was typed and no need for any', () => {
-  const dock = askingDock(askingRun)!
-  assert.deepEqual(recommendedReply(dock, ''), { attempt_id: 4, choice: 'recommended' })
-  assert.deepEqual(recommendedReply(dock, '  \n '), { attempt_id: 4, choice: 'recommended' })
-  assert.deepEqual(recommendedReply(dock, ' Not on Windows. '), {
-    attempt_id: 4,
-    choice: 'recommended',
-    text: 'Not on Windows.',
-  })
-})
-
-test('Go with recommended takes less text than an Answer, as the phrase counts too', () => {
-  const dock = askingDock(askingRun)!
-  const room = 10_000 - 'Go with recommended\n\n'.length
-  assert.notEqual(recommendedReply(dock, 'a'.repeat(room)), null)
-  assert.equal(recommendedReply(dock, 'a'.repeat(room + 1)), null)
-})
-
-test('a disabled Go with recommended says why, and only when it is the length', () => {
-  const room = 10_000 - 'Go with recommended\n\n'.length
-  assert.equal(recommendedBlocked(askingDock(askingRun)!, ''), null)
-  assert.equal(recommendedBlocked(askingDock(askingRun)!, 'a'.repeat(room)), null)
-  assert.equal(
-    recommendedBlocked(askingDock(askingRun)!, 'a'.repeat(room + 1)),
-    `To go with recommended, your text can be at most ${room.toLocaleString('en-US')} characters, as the phrase counts too.`,
-  )
-})
-
-const refusal = { message: 'These questions have been dealt with.' }
-
-test('there is no refusal to show while no reply was refused', () => {
-  assert.equal(refusedReply(askingDock(askingRun), { error: null }, {}), null)
-  assert.equal(refusedReply(null, { error: null, variables: { attempt_id: 4 } }, {}), null)
-})
-
-test('a refused reply whose round is still on screen leaves the text in its box', () => {
-  const reply = { error: refusal, variables: { attempt_id: 4 } }
-  assert.deepEqual(refusedReply(askingDock(askingRun), reply, { 4: 'Version 2.' }), {
-    message: refusal.message,
-    kept: null,
-  })
-})
-
-test('a refused reply keeps what was typed once its round is gone from the screen', () => {
-  const reply = { error: refusal, variables: { attempt_id: 3 } }
-  const kept = { message: refusal.message, kept: 'Version 2.' }
-  // The Run is no longer Asking, or is Asking new questions.
-  assert.deepEqual(refusedReply(null, reply, { 3: 'Version 2.' }), kept)
-  assert.deepEqual(refusedReply(askingDock(askingRun), reply, { 3: 'Version 2.' }), kept)
-  assert.deepEqual(refusedReply(null, reply, { 3: '  ' }), { message: refusal.message, kept: null })
-  assert.deepEqual(refusedReply(null, reply, {}), { message: refusal.message, kept: null })
-})
-
-test('carrying on without answering names the round and sends no text', () => {
-  assert.deepEqual(carryOnReply(askingDock(askingRun)!), { attempt_id: 4, choice: 'carry_on' })
-})
-
-test('the page says at the button that carrying on fails a Combine step, and only there', () => {
-  const combining = { ...askingRun, asking: { ...askingRun.asking, carry_on_fails: true } }
-  assert.match(carryOnWarning(askingDock(combining)!) ?? '', /fails this step.*branch goes back/)
-  assert.equal(carryOnWarning(askingDock(askingRun)!), null)
 })
 
 test('an Asking Run is unfinished, named so, and not told of as the last Run', () => {
@@ -889,37 +582,6 @@ test('the Run page says why a Queued Run waits, and when a Plan limit resets', (
 test('there is no reason for a Run that is not Queued or has none recorded', () => {
   assert.equal(queuedReason({ state: 'running', queued_for: 'cap' }), null)
   assert.equal(queuedReason({ state: 'queued', queued_for: null }), null)
-})
-
-test('a Gate that a Delegate step names shows the child Workflow and the list it begins on', () => {
-  const dock = gateDock({
-    state: 'at_gate',
-    gate: {
-      step_key: 'ok',
-      message: 'Go?',
-      answers: ['go'],
-      delegations: [
-        {
-          workflow_name: 'Implement',
-          items: [
-            { title: 'One', body: 'First.' },
-            { title: 'Two', body: '' },
-          ],
-          problem: null,
-        },
-      ],
-    },
-  })
-
-  assert.equal(dock?.delegations.length, 1)
-  assert.match(
-    dock?.delegations[0].heading ?? '',
-    /Child Run of Implement on each of the 2 Child Tasks/,
-  )
-  assert.deepEqual(dock?.delegations[0].items[0], {
-    title: 'One',
-    body: 'First.',
-  })
 })
 
 const link = (run_id: number, state = 'queued') => ({

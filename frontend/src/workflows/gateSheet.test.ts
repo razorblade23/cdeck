@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { gateDock } from './runView.ts'
+import { gateDock } from './gateDock.ts'
 import { gateSheet, resolutionsAfterGate, resolutionsView } from './gateSheet.ts'
 
 const gate = (extra: object = {}) => ({
