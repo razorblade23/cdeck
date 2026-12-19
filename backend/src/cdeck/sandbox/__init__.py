@@ -22,6 +22,11 @@ HOME_DIRECTORIES = ("~", "/home", "/root", "/Users")
 PROTECTED_NAMES = (".claude", ".mcp.json", ".codex", ".agents")
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 # Files that the backend leaves empty in a directory it ran in when it is killed hard.
+# `srt` sets `NO_PROXY` to the private ranges, so that a client skips its proxy for a container's
+# address and finds no route (its network is unshared). This runs inside it and narrows it to
+# loopback, so a granted `IP:port` goes through the proxy. Setting it in the environment doesn't
+# survive: `srt` overwrites it.
+NARROW_NO_PROXY = 'NO_PROXY=localhost,127.0.0.1,::1 no_proxy=localhost,127.0.0.1,::1 exec "$@"'
 PLACEHOLDERS = (
     ".bashrc",
     ".bash_profile",
@@ -93,7 +98,16 @@ def wrap(reach: Reach, home: str, temporary: str) -> dict[str, Any]:
     with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
         json.dump(settings, file, indent=1)
     return {
-        "argv": [*argv, "--settings", settings_path, "--"],
+        "argv": [
+            *argv,
+            "--settings",
+            settings_path,
+            "--",
+            "/bin/sh",
+            "-c",
+            NARROW_NO_PROXY,
+            "cdeck-sandbox",
+        ],
         "env": _environment(reach, temporary),
         "cleanup_empty_files": _left_behind(reach),
     }

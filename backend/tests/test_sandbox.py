@@ -2,9 +2,13 @@
 a program wrapped by a real `srt` can and can't reach.
 """
 
+import http.server
 import json
 import shutil
+import socket
 import subprocess
+import threading
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -99,3 +103,94 @@ def test_a_program_in_the_real_srt_sandbox_reaches_only_what_it_was_given(
         "wget -q -T 10 -O /dev/null http://example.com || curl -sf -m 10 http://example.com"
     )
     assert refused.returncode != 0
+
+
+def test_the_program_is_started_by_a_wrapper_that_narrows_no_proxy_to_loopback(
+    tmp_path: Path,
+) -> None:
+    """`srt` overwrites `NO_PROXY` with the private ranges, so cdeck sets it inside (ADR-0057)."""
+    if shutil.which("srt") is None:
+        pytest.skip("srt is not installed")
+    reach = sandbox.reach_of({"directory": str(tmp_path)})
+
+    argv = sandbox.wrap(reach, str(tmp_path), str(tmp_path / "t"))["argv"]
+
+    assert argv[-4:] == ["/bin/sh", "-c", sandbox.NARROW_NO_PROXY, "cdeck-sandbox"]
+    assert argv[-5] == "--"
+    assert "NO_PROXY=localhost,127.0.0.1,::1" in sandbox.NARROW_NO_PROXY
+
+
+@pytest.fixture
+def listeners() -> Iterator[tuple[str, int, int]]:
+    """Two local HTTP servers on this machine's non-loopback address, which serve 'granted' and
+    'ungranted'. Skips where there is no such address.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))  # no packet is sent
+            address = probe.getsockname()[0]
+        except OSError:
+            pytest.skip("This machine has no non-loopback address")
+    if address.startswith("127."):
+        pytest.skip("This machine has no non-loopback address")
+    servers = []
+    for body in (b"granted", b"ungranted"):
+        handler = type(
+            "Handler",
+            (http.server.BaseHTTPRequestHandler,),
+            {
+                "do_GET": lambda self, body=body: (
+                    self.send_response(200),
+                    self.end_headers(),
+                    self.wfile.write(body),
+                ),
+                "log_message": lambda *args: None,
+            },
+        )
+        servers.append(http.server.ThreadingHTTPServer((address, 0), handler))
+    for server in servers:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield address, servers[0].server_address[1], servers[1].server_address[1]
+    finally:
+        for server in servers:
+            server.shutdown()
+            server.server_close()
+
+
+@pytest.mark.heavy
+def test_a_program_in_the_real_srt_sandbox_reaches_a_granted_ip_and_port_and_no_other(
+    tmp_path: Path, listeners: tuple[str, int, int]
+) -> None:
+    """Heavy, and needs a real `srt` whose sandbox starts and `rg` on PATH."""
+    if shutil.which("srt") is None:
+        pytest.skip("srt is not installed")
+    address, granted, ungranted = listeners
+    tree, home, temporary = (tmp_path / n for n in ("tree", "home", "t"))
+    for directory in (tree, home, temporary):
+        directory.mkdir()
+    reach = sandbox.reach_of(
+        {"directory": str(tree), "grants": {"domains": [f"{address}:{granted}"]}}
+    )
+    spec = sandbox.wrap(reach, str(home), str(temporary))
+
+    def run(script: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*spec["argv"], "sh", "-c", script],
+            cwd=tree,
+            env=spec["env"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    probe = run(":")
+    if probe.returncode != 0:
+        pytest.skip(f"The sandbox can't start here: {probe.stderr.strip()[-200:]}")
+    # Whatever cdeck's environment says, `NO_PROXY` inside holds loopback only.
+    assert run("echo $NO_PROXY").stdout.strip() == "localhost,127.0.0.1,::1"
+    assert run("echo $no_proxy").stdout.strip() == "localhost,127.0.0.1,::1"
+    reached = run(f"curl -sf -m 10 http://{address}:{granted}/")
+    assert reached.returncode == 0 and reached.stdout == "granted"
+    refused = run(f"curl -sf -m 10 http://{address}:{ungranted}/")
+    assert refused.returncode != 0 and "ungranted" not in refused.stdout

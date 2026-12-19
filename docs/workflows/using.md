@@ -883,6 +883,9 @@ What you change there is written to the text as [a Step's fields](#editing-a-ste
   Enabling a Trigger removes `enabled: false`.
   Removing the last Grant removes `grants`.
 - A command timeout that isn't a number stays in its field and out of the file.
+- A Grant's domain may be an `IP:port`, such as `172.18.0.5:8080`, to reach a container your compose file runs.
+  Give the container a fixed address in the compose file (`ipv4_address` on a network with a `subnet`), for the grant names that address, not the container; one Docker picks at start changes between runs.
+  A domain with a colon that isn't an IPv4 address and a port makes the file invalid.
 - A Grant is renamed as you type its name.
   While what is in the box can't be the name, the file keeps the name the Grant had, and the box says so.
   A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
