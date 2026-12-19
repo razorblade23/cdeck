@@ -3,6 +3,9 @@ test app's SQLite database, git and GitHub, that records how a step settles and 
 next step. No HTTP, no observer thread.
 """
 
+from collections.abc import Callable
+from datetime import datetime
+
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
@@ -20,7 +23,7 @@ class StepContext(Runs):
     `outcomes` too, as a step that calls `succeed`, `fail` or `wait_at_gate` records it.
     """
 
-    def __init__(self, client: TestClient) -> None:
+    def __init__(self, client: TestClient, now: Callable[[], datetime] | None = None) -> None:
         state = client.app.state
         engine = state.engine
         registered = runs_module._runs_on.get(engine)
@@ -31,6 +34,7 @@ class StepContext(Runs):
             lambda: None,
             github=state.github,
             read_paths=state.read_paths,
+            **({} if now is None else {"now": now}),
         )
         if registered is not None:  # the app's own Runs stays the one that announces Cancels
             runs_module._runs_on[engine] = registered

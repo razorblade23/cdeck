@@ -65,9 +65,9 @@ class Clock:
 
 
 @pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+def clock(client: TestClient) -> Clock:
     moving = Clock()
-    monkeypatch.setattr("cdeck.workflows.runs.utcnow", moving)
+    client.app.state.runs._now = moving  # the clock `Runs(now=...)` takes
     return moving
 
 
@@ -410,6 +410,7 @@ def test_the_wait_survives_a_restart_with_its_original_start(
     clock.advance(minutes=2)
 
     with restarted(tmp_path, database_file, github, git, push_sender) as again:
+        again.app.state.runs._now = clock  # the same clock, in the Runs of the new app
         again.app.state.runs.look()
         after = step_of(get_run(again, scene.run["id"]), "merge")
         assert after["state"] == "running"

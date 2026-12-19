@@ -475,6 +475,7 @@ class Runs:
         skill_listers: Mapping[str, SkillLister] | None = None,
         launchers: Mapping[str, Launcher] | None = None,
         stopping: threading.Event | None = None,
+        now: Callable[[], datetime] = utcnow,
     ) -> None:
         self.instance = uuid4().hex  # tells the Verify commands this cdeck started
         """`github` is what an Issue step writes through, and `sync(project_id)` is how a Sync of
@@ -492,9 +493,11 @@ class Runs:
         `adapter` runs the steps of Claude Code, and `agent_adapters` those of the other Agents by
         key (ADR-0030). `skill_listers` lists the skills of the Agents whose adapters check a step's
         skill before launch. `launchers` tells which models each Agent offers: without one, an
-        Agent's Default model is taken as stored.
+        Agent's Default model is taken as stored. `now` is the clock a Merge step asks the time of
+        (a test moves it).
         """
         self._engine = engine
+        self._now = now
         self._launchers = dict(launchers or {})
         self._adapters: dict[str, StepAdapter] = {
             files.CLAUDE_CODE: adapter,
@@ -611,7 +614,7 @@ class Runs:
         self._fail_step(run, step, reason, message)
 
     def now(self) -> datetime:
-        return utcnow()
+        return self._now()
 
     def sync_project(self, project_id: int) -> None:
         if self._sync is not None:
