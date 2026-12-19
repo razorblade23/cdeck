@@ -36,6 +36,7 @@ from cdeck.workflows.combine_record import (
     set_merge,
 )
 from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.run_lookup import agent_of_step, last_attempt
 
 if TYPE_CHECKING:
     from cdeck.workflows.runs import Runs
@@ -78,7 +79,6 @@ def start_resolving(
     how: "How",
 ) -> None:
     """Start the Attempt that resolves the Conflict just left open, or fail the step."""
-    from cdeck.workflows.runs import agent_of_step, last_attempt  # here: `runs` imports this
 
     assert step.id is not None
     held = combining_of(step)

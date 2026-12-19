@@ -113,15 +113,23 @@ from cdeck.workflows.models import (
 )
 from cdeck.workflows.notifications import RunEvent, RunNotification, RunNotifier
 from cdeck.workflows.read_paths import ReadPathPolicy
-from cdeck.workflows.step_facts import (
+from cdeck.workflows.run_lookup import (
     TRACK_GATE_KEY,
+    TRACK_GO,
+    TRACK_NO,
     agent_of_step,
     attempt_definition,
+    changes_files_of,
     definition_of,
+    is_cdecks_gate,
     last_attempt,
-    merged_record,
-    resolves,
+    limit_of,
+    matching_field,
+    next_definition,
+    task_named,
+    values_of,
 )
+from cdeck.workflows.step_facts import merged_record, resolves
 from cdeck.workflows.validation_context import ValidationContext
 
 logger = logging.getLogger(__name__)
@@ -313,19 +321,6 @@ def schema_problem(schema: dict[str, Any] | None, output: Any) -> str | None:
     return f"{where}: {error.message}" if where else error.message
 
 
-def matching_field(named: dict[str, list[str]] | None, output: Any) -> str | None:
-    """The field of the output that has one of the values `named` gives for it, or None. It is how
-    a step's `fails_on` and its `ask.when` are matched: values as text, as a Condition matches its
-    cases.
-    """
-    if not named or not isinstance(output, dict):
-        return None
-    for field, values in named.items():
-        if field in output and rendering.as_text(output[field]) in values:
-            return field
-    return None
-
-
 def fails_on_problem(fails_on: dict[str, list[str]] | None, output: Any) -> str | None:
     """Which field of the output has a value the step's `fails_on` names, in words, or None."""
     if (field := matching_field(fails_on, output)) is None:
@@ -338,30 +333,6 @@ def questions_of(ask: dict[str, Any] | None, output: Any) -> str | None:
     if not ask or matching_field(ask["when"], output) is None:
         return None
     return rendering.as_text(output[ask["questions"]])
-
-
-# The Answers of the Track Gate: `go` changes the Track, `no` leaves it.
-TRACK_GO, TRACK_NO = "go", "no"
-
-
-def _is_cdecks_gate(key: str) -> bool:
-    """Whether cdeck wrote the Gate with this key itself."""
-    return key == TRACK_GATE_KEY or resolving.is_gate_key(key)
-
-
-def values_of(
-    run: Run, steps: list[Step], context: Callable[[str], str] | None = None
-) -> rendering.Values:
-    """What `{{ ... }}` may name: the Task's text (as `task` and `issue`), the Task's title,
-    what earlier Steps gave, which for a Gate is its `answer` and `note`, and, where there is a
-    `context`, the local context names it works out when a text first names one.
-    """
-    values: dict[str, Any] = {"task.title": run.task_title}
-    values["task"] = values["issue"] = task_text.held(run)
-    for step in steps:
-        for name, value in (step.output or {}).items():
-            values[f"{step.key}.{name}"] = value
-    return rendering.Values(values, context)
 
 
 def reached_file_changing_step(db: Session, run: Run, steps: list[Step]) -> bool:
@@ -471,7 +442,7 @@ def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | No
     if step is None:
         return None
     definition = step_definition(run, step)
-    if _is_cdecks_gate(step.key):  # cdeck wrote it, with an Agent's reason in it: no references
+    if is_cdecks_gate(step.key):  # cdeck wrote it, with an Agent's reason in it: no references
         return step, definition, definition["message"]
     try:
         message = gate_message(run, steps, definition)
@@ -1417,7 +1388,7 @@ class Runs:
                 stacking.BlockerTip(
                     task.worktree_branch if task else None,
                     blocker.end_commit if blocker else None,
-                    _named(blocker) if blocker else f"Run {blocker_id}",
+                    task_named(blocker) if blocker else f"Run {blocker_id}",
                 )
             )
         return tips
@@ -1497,7 +1468,7 @@ class Runs:
             # Queued with no Step, until its Task's blockers are all in Done and merged (ADR-0039)
             return
         while True:
-            definition = _next_definition(run.workflow["steps"], steps)
+            definition = next_definition(run.workflow["steps"], steps)
             if definition is None:
                 if run.parent_run_id is None or self._committed_something(db, run, task, steps):
                     run.state = "completed"
@@ -1585,7 +1556,7 @@ class Runs:
         assert run.id is not None and step.id is not None
         definition = local_steps.carried_out_by(definition, step)
         project = get_project(db, task.project_id)
-        changes_files = _changes_files(definition)
+        changes_files = changes_files_of(definition)
         if changes_files and not project.parallel_sessions:
             # It was refused at Dispatch where they were off; the switch went off since.
             self._fail_step(run, step, "parallel_sessions_off", None)
@@ -1632,7 +1603,7 @@ class Runs:
         """
         assert run.id is not None and step.id is not None
         agent = agent_of_step(run, definition)
-        changes_files = _changes_files(definition)
+        changes_files = changes_files_of(definition)
         again = verify_rounds.again_due(db, step) if _verifies(definition) else None
         before_round = verify_rounds.due(db, step) if _verifies(definition) else None
         verify_round = None
@@ -1740,7 +1711,7 @@ class Runs:
                     done = {**done, "backend": True}  # it ran on a local Backend
                 else:
                     done = {k: v for k, v in done.items() if k != "backend"}  # or fell back
-                return _limit_of(done) == _limit_of(definition)
+                return limit_of(done) == limit_of(definition)
         return False
 
     def _after_output(self, db: Session, run: Run, step: Step, *, continuing: bool = False) -> None:
@@ -1763,7 +1734,7 @@ class Runs:
         (and, if it asks, before the user answers), which a later Merge step compares the branch
         with: commits made since, in a Session, count as the branch having moved.
         """
-        if _changes_files(definition_of(run, step.key)):
+        if changes_files_of(definition_of(run, step.key)):
             step.end_commit = self._branch_head(db, run)
 
     def _branch_head(self, db: Session, run: Run) -> str | None:
@@ -1934,7 +1905,7 @@ class Runs:
             # Where a Session of the Task would run: its Worktree, which a step that changes
             # files always has (see `_launch`).
             "directory": session_directory(self._git, project, task, None),
-            "changes_files": _changes_files(step),
+            "changes_files": changes_files_of(step),
             "grants": merged_grants(
                 step.get("grants_document") or run.workflow, step.get("grants", [])
             ),
@@ -2233,7 +2204,7 @@ class Runs:
         """What changed since the Attempt began, or None if it was not one that is checked: a step
         that may not change files, or an Attempt made before the checks were.
         """
-        if not _changes_files(attempt_definition(run, step)):
+        if not changes_files_of(attempt_definition(run, step)):
             return None
         if attempt.refs_before is None or attempt.configuration_before is None:
             return None
@@ -2886,56 +2857,11 @@ def _verifies(definition: dict[str, Any]) -> bool:
     return definition["type"] == "agent" and "verify" in definition
 
 
-def _changes_files(definition: dict[str, Any]) -> bool:
-    """Whether the Step may change files: an Agent step does unless it says not, and a Model step,
-    which has no tools, never does.
-    """
-    return occupancy.changes_files(definition)
-
-
-def _limit_of(definition: dict[str, Any]) -> str:
-    """The limit a step counts under, `local` (the cap on local Attempts), `changing` (the Agent
-    step limit) or `read_only` (the Read-only step limit). `definition` is as the step is carried
-    out, so that a Model step falling back to Claude counts there.
-    """
-    if local_steps.names_backend(definition):
-        return "local"
-    return "changing" if _changes_files(definition) else "read_only"
-
-
-def _named(run: Run) -> str:
-    """How a message names the Task of a Child Run: `T-<id>`, or `Issue #<number>`."""
-    return f"T-{run.task_id}" if run.issue_number is None else f"Issue #{run.issue_number}"
-
-
 def step_definition(run: Run, step: Step) -> dict[str, Any]:
     """The Step's definition as recorded on its row, or, for a Step with none recorded, the one in
     the Run's copy of the Workflow.
     """
     return step.definition if step.definition is not None else definition_of(run, step.key)
-
-
-def _next_definition(
-    definitions: list[dict[str, Any]], recorded: list[Step]
-) -> dict[str, Any] | None:
-    """The first Step not yet recorded, going into the branch each Condition took, so that a Run
-    carries on with what follows the Condition once the branch is done.
-    """
-    by_key = {step.key: step for step in recorded}
-    for definition in definitions:
-        step = by_key.get(definition["id"])
-        if step is None:
-            return definition
-        if definition["type"] == "condition" and step.state == "succeeded":
-            if step.took_otherwise:
-                branch = definition["otherwise"]
-            else:
-                branch = next(
-                    b for c, b in definition["cases"].items() if rendering.as_text(c) == step.branch
-                )
-            if (found := _next_definition(branch, recorded)) is not None:
-                return found
-    return None
 
 
 _INTERRUPTED = {

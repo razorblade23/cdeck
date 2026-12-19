@@ -38,6 +38,7 @@ from cdeck.workflows.combine_record import (
     set_merge,
 )
 from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.run_lookup import last_attempt
 
 if TYPE_CHECKING:
     from cdeck.workflows.runs import Runs
@@ -272,7 +273,6 @@ def _lost_rebuild(db: Session, step: Step, why: str) -> combine_branch.BadCombin
 
 
 def last_attempt_of(db: Session, step: Step) -> Attempt | None:
-    from cdeck.workflows.runs import last_attempt  # here: `runs` imports this module
 
     assert step.id is not None
     return last_attempt(db, step.id)

@@ -26,6 +26,7 @@ from cdeck.workflows import admission, combine_branch
 from cdeck.workflows.combine_record import fix_merging
 from cdeck.workflows.merge_steps import failed_checks_message
 from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.run_lookup import agent_of_step, definition_of, last_attempt
 
 if TYPE_CHECKING:
     from cdeck.workflows.runs import Runs
@@ -222,7 +223,6 @@ def carry_on(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     waits for the cap and the Plan limits like any Agent Attempt. Nothing is done while its
     Attempt runs: that is looked at, and `take_fix` is what it comes to. Whether anything changed.
     """
-    from cdeck.workflows.runs import agent_of_step, definition_of, last_attempt
 
     fixing = fixing_of(step)
     assert fixing is not None and step.id is not None and run.id is not None

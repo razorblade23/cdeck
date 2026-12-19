@@ -36,12 +36,10 @@ from cdeck.workflows.models import (
     Run,
     Step,
 )
+from cdeck.workflows.run_lookup import agent_of_step, attempt_definition, last_attempt
 from cdeck.workflows.step_facts import (
-    agent_of_step,
-    attempt_definition,
     is_superseded,
     is_track_gate,
-    last_attempt,
     merge_made,
     merged_record,
     resolves,

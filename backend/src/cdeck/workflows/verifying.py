@@ -13,6 +13,7 @@ from cdeck.board.task_lookup import get_task
 from cdeck.git import GitError
 from cdeck.workflows import files, records
 from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.run_lookup import attempt_definition
 
 if TYPE_CHECKING:
     from cdeck.workflows.runs import Runs
@@ -93,7 +94,6 @@ def look(runs: "Runs", attempt: Attempt) -> dict[str, Any] | None:
 
 def apply(runs: "Runs", db: Session, run: Run, attempt: Attempt, outcome: dict[str, Any]) -> None:
     """Record what came of the Verify commands, and carry the Run on or fail the step."""
-    from cdeck.workflows.runs import attempt_definition  # here: `runs` imports this module
 
     step = db.get(Step, attempt.step_id)
     assert step is not None
@@ -152,7 +152,6 @@ def _round_follows(runs: "Runs", db: Session, run: Run, step: Step, attempt: Att
     round that was just verified left the branch where it was (ADR-0053).
     """
     from cdeck.workflows import verify_rounds  # here: it imports this module
-    from cdeck.workflows.runs import attempt_definition
 
     definition = attempt_definition(run, step)
     verify = files.verify_of(definition)

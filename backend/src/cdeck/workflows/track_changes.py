@@ -14,6 +14,13 @@ from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.workflows import files, rendering
 from cdeck.workflows.models import Run, Step
+from cdeck.workflows.run_lookup import (
+    TRACK_GATE_KEY,
+    TRACK_GO,
+    TRACK_NO,
+    last_attempt,
+    matching_field,
+)
 
 if TYPE_CHECKING:
     from cdeck.workflows.runs import Runs
@@ -21,7 +28,6 @@ if TYPE_CHECKING:
 
 def track_change(track: dict[str, Any] | None, output: Any) -> tuple[Track, str] | None:
     """The Track and reason an output gives by the step's `track`, or None if it gives none."""
-    from cdeck.workflows.runs import matching_field  # here: `runs` imports this module
 
     if not track or matching_field(track["when"], output) is None:
         return None
@@ -70,7 +76,6 @@ def change_track(
     Track is set but the Approval does not pass on and no Run begins (ADR-0028); a move up
     still waits At the Gate, whose `go` is your own Approval.
     """
-    from cdeck.workflows.runs import last_attempt  # here: `runs` imports this module
 
     track, reason = change
     task = get_task(db, run.task_id)
@@ -141,7 +146,6 @@ def _wait_for_go(
     The Run's copy of the file is not edited.
     """
     # here, and not at the top: `runs` imports this module
-    from cdeck.workflows.runs import TRACK_GATE_KEY, TRACK_GO, TRACK_NO
 
     assert run.id is not None
     project = get_project(db, task.project_id)
@@ -179,7 +183,6 @@ def settle_track_gate(runs: "Runs", db: Session, run: Run, step: Step) -> None:
     """Carry the Run on after the Answer to its Track Gate: `go` changes the Track and begins
     the follow-on Run approved by it, `no` leaves the Track; the Run is Completed either way.
     """
-    from cdeck.workflows.runs import TRACK_GO  # here: `runs` imports this module
 
     task = get_task(db, run.task_id)
     _end_run_at_step(runs, db, run)

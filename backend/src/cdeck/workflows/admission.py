@@ -26,6 +26,13 @@ from cdeck.workflows import (
     verify_rounds,
 )
 from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step, WaitingFor, in_start_order
+from cdeck.workflows.run_lookup import (
+    agent_of_step,
+    attempt_definition,
+    changes_files_of,
+    limit_of,
+    next_definition,
+)
 
 if TYPE_CHECKING:
     from cdeck.workflows.runs import Runs
@@ -53,10 +60,6 @@ def start_waiting(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     it has none.
     Whether anything changed.
     """
-    from cdeck.workflows.runs import (  # here: `runs` imports this module
-        _changes_files,
-        attempt_definition,
-    )
 
     assert run.id is not None and step.id is not None
     if step.type == "combine":  # its Attempt is started as it is carried out
@@ -75,7 +78,7 @@ def start_waiting(runs: "Runs", db: Session, run: Run, step: Step) -> bool:
     task = get_task(db, task_id)
     project = get_project(db, task.project_id)
     if (
-        _changes_files(definition)
+        changes_files_of(definition)
         and project.parallel_sessions
         and needs_new_worktree(project, task)
         and waits_for(runs, db, run, task, definition) is None
@@ -137,7 +140,6 @@ def waits_for(
     could use is that Run's, so this one waits for the limit of its own kind too, unless it is
     `continuing` straight on from its last step.
     """
-    from cdeck.workflows.runs import _limit_of  # here: `runs` imports this module
 
     waiting = held_up_by(runs, db, run, task, definition)
     if (
@@ -145,7 +147,7 @@ def waits_for(
         and not continuing
         and _older_run_could_start(runs, db, run, task, definition)
     ):
-        return ("read_only_cap" if _limit_of(definition) == "read_only" else "cap"), None
+        return ("read_only_cap" if limit_of(definition) == "read_only" else "cap"), None
     return waiting
 
 
@@ -167,12 +169,11 @@ def _compete(runs: "Runs", db: Session, older: Run, task: Task, definition: dict
     """Whether the older Queued Run, were it to start, would leave a step of `task` with
     `definition` no place.
     """
-    from cdeck.workflows.runs import _limit_of  # here: `runs` imports this module
 
     older_task = get_task(db, older.task_id)
     older_definition = _coming_definition(runs, db, older)
-    limit = _limit_of(definition)
-    older_limit = _limit_of(older_definition) if older_definition else None
+    limit = limit_of(definition)
+    older_limit = limit_of(older_definition) if older_definition else None
     if limit == "local" or older_limit == "local":
         return limit == older_limit  # the local cap is one for all Projects, and its own
     if older_limit is None:
@@ -206,7 +207,6 @@ def _coming_definition(runs: "Runs", db: Session, run: Run) -> dict[str, Any] | 
     place it could use.
     """
     # here, and not at the top: `runs` imports this module
-    from cdeck.workflows.runs import _next_definition, attempt_definition
 
     step = runs._waiting_step(db, run)
     if step is not None:
@@ -215,13 +215,12 @@ def _coming_definition(runs: "Runs", db: Session, run: Run) -> dict[str, Any] | 
         return None
     if not queue_wait.reached_no_step(db, run) or queue_wait.waits_for_task(db, run):
         return None
-    first = _next_definition(run.workflow["steps"], [])
+    first = next_definition(run.workflow["steps"], [])
     return first if first is not None and first["type"] in ATTEMPT_STEP_TYPES else None
 
 
 def _could_start(runs: "Runs", db: Session, run: Run) -> bool:
     """Whether nothing of its own keeps the Queued Run's step from starting."""
-    from cdeck.workflows.runs import _changes_files  # here: `runs` imports this module
 
     definition = _coming_definition(runs, db, run)
     if definition is None:
@@ -229,7 +228,7 @@ def _could_start(runs: "Runs", db: Session, run: Run) -> bool:
     task = get_task(db, run.task_id)
     if held_up_by(runs, db, run, task, definition) is not None:
         return False
-    if not _changes_files(definition):
+    if not changes_files_of(definition):
         return True
     project = get_project(db, task.project_id)
     if not project.parallel_sessions:
@@ -254,9 +253,8 @@ def held_up_by(
     place and holds up no other. A Model step on a local Backend is held by the cap on local
     Attempts, not the Agent step limit or ceiling, and never by the Plan limits (ADR-0028).
     """
-    from cdeck.workflows.runs import _limit_of, agent_of_step  # here: `runs` imports this module
 
-    limit = _limit_of(definition)
+    limit = limit_of(definition)
     local = limit == "local"
     if run_blockers.is_held_back(db, run):
         return "blocker", None

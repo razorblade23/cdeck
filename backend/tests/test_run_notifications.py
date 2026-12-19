@@ -273,7 +273,7 @@ def test_which_gates_offer_their_answers_as_buttons() -> None:
     from cdeck.workflows import resolving
     from cdeck.workflows.delegating import notification_answers
     from cdeck.workflows.models import Run, Step
-    from cdeck.workflows.runs import TRACK_GATE_KEY
+    from cdeck.workflows.run_lookup import TRACK_GATE_KEY
 
     def run_with(*steps: dict) -> Run:
         return Run(task_id=1, workflow={"steps": list(steps)})  # type: ignore[call-arg]

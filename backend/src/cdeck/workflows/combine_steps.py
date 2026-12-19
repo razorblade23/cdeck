@@ -36,6 +36,7 @@ from cdeck.workflows import (
 )
 from cdeck.workflows.combine_record import Combining, combining_of, set_combining
 from cdeck.workflows.models import Run, Step, WaitingFor
+from cdeck.workflows.run_lookup import definition_of, task_named
 
 if TYPE_CHECKING:
     from cdeck.workflows.runs import Runs
@@ -59,7 +60,6 @@ def carry_out_combine_step(runs: "Runs", db: Session, run: Run, step: Step) -> b
     Conflict (see `_carry_out_resolving`). The merge is made while the write lock is held, so
     that a Cancel waits for it and never meets half of it.
     """
-    from cdeck.workflows.runs import definition_of  # here: `runs` imports this module
 
     definition = definition_of(run, step.key)
     found = look_at(runs, db, run, step)
@@ -184,7 +184,6 @@ def _children_to_combine(
     """The Child Runs of the Delegate step the Join names, as a Combine step takes them. Raises
     `BadCombine` where a child's branch no longer holds the commit its Run Completed with.
     """
-    from cdeck.workflows.runs import _named, definition_of  # here: `runs` imports this module
 
     join = definition_of(run, definition["join"])
     listed = delegating.listed_children(runs, db, run, join["delegate"])
@@ -212,7 +211,7 @@ def _children_to_combine(
         if not held or branch is None or tip is None:
             raise combine_branch.BadCombine(
                 "base_unavailable",
-                f"The branch {branch or '(none)'} of {_named(child)} no longer holds the "
+                f"The branch {branch or '(none)'} of {task_named(child)} no longer holds the "
                 "commit its Run Completed with.",
             )
         found.append(_ChildTip(index, child, branch, tip))
@@ -300,7 +299,6 @@ def _carry_out_resolving(runs: "Runs", db: Session, run: Run, step: Step, projec
     Called with the write lock held, which is let go for a moment after each merge, as where it
     left the branch is saved then. A Cancel in between puts the branch back.
     """
-    from cdeck.workflows.runs import definition_of  # here: `runs` imports this module
 
     definition = definition_of(run, step.key)
     task = get_task(db, run.task_id)
