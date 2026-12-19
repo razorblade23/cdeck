@@ -16,7 +16,15 @@ from run_helpers import get_run, retry_run
 from test_combine_steps import ended, step_of
 from test_join_steps import settle
 from test_merge_steps import BUILD_GATE_MERGE, Scene, kinds, run_of, task_of
-from test_merge_waiting import Clock, clock, look, number_of, the_step, waits  # noqa: F401
+from test_merge_waiting import (  # noqa: F401
+    Clock,
+    app_clock,
+    clock,
+    look,
+    number_of,
+    the_step,
+    waits,
+)
 from test_post_step_checks import accept
 from test_sync import REPO
 from worktree_helpers import updated

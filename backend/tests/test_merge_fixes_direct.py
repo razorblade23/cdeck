@@ -15,7 +15,7 @@ from step_context import StepContext
 from test_combine_steps import step_of
 from test_merge_fixing import fail_the_checks, one_round, scene  # noqa: F401
 from test_merge_steps import Scene
-from test_merge_waiting import Clock, clock, look, waits  # noqa: F401
+from test_merge_waiting import Clock, app_clock, clock, look, waits  # noqa: F401
 
 from cdeck.board.models import utcnow
 from cdeck.workflows import merge_step
