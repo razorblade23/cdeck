@@ -50,11 +50,15 @@ class RunContext(Protocol):
         """The time, as the Runs read it."""
         ...
 
-    def settle(self, db: Session, run: Run, step: Step, progress: Progress) -> None:
+    def settle(
+        self, db: Session, run: Run, step: Step, progress: Progress, *, continuing: bool = False
+    ) -> None:
         """Apply what a Step kind answered with (ADR-0056): `Done` succeeds the Step (as
-        `succeed`), `Failed` fails it and the Run (as `fail`), `AtGate`, `Asking` and `AtJoin` put
-        the Run where it waits, `CarryOutAtLook` and `Running` leave the Step running (the first
-        with the limits of the Attempts it may start), and `LaunchAttempt` begins an Attempt.
+        `succeed`) and goes on, `Failed` fails it and the Run (as `fail`), `AtGate`, `Asking` and
+        `AtJoin` put the Run where it waits, `CarryOutAtLook` and `Running` leave the Step running
+        (the first with the limits of the Attempts it may start), and `LaunchAttempt` begins an
+        Attempt. `continuing` says that the Run goes straight on from a Step that just succeeded,
+        so that the next Step it reaches may take the free place ahead of older Queued Runs.
         """
         ...
 
@@ -62,7 +66,7 @@ class RunContext(Protocol):
         """Fail the Step and the Run, and call for a Notification: `settle` with `Failed`."""
         ...
 
-    def begin_next(self, db: Session, run: Run, task: Task) -> None:
+    def begin_next(self, db: Session, run: Run, task: Task, *, continuing: bool = False) -> None:
         """Reach the Run's next Step, or complete the Run if there is none."""
         ...
 
@@ -230,35 +234,18 @@ class AgentSteps(RunContext, Protocol):
 
     def waiting_step(self, db: Session, run: Run) -> Step | None: ...
 
-    def launch(
-        self,
-        db: Session,
-        run: Run,
-        task: Task,
-        step: Step,
-        definition: dict[str, Any],
-        steps: list[Step],
-        number: int,
-        limits: dict[str, Any],
-        *,
-        continuing: bool = False,
-    ) -> None: ...
+    def launch(self, attempt: "AttemptToStart", *, continuing: bool = False) -> None:
+        """Begin the Attempt of an Agent step or Model step, or have it wait its turn."""
+        ...
 
     def start_attempt(
         self,
-        db: Session,
-        run: Run,
-        task: Task,
-        step: Step,
-        definition: dict[str, Any],
-        steps: list[Step],
-        number: int,
-        limits: dict[str, Any],
+        attempt: "AttemptToStart",
         *,
         merging: CombineMerge | dict[str, Any] | None = None,
         prompt: str | None = None,
     ) -> None:
-        """Start Attempt `number` of the step now, or fail the step."""
+        """Start the Attempt now, as nothing holds it up, or fail the step."""
         ...
 
     def wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
@@ -273,10 +260,6 @@ class AgentSteps(RunContext, Protocol):
 
     def read_workflow(self, db: Session, task: Task, workflow_id: str) -> WorkflowFile: ...
 
-    def after_output(
-        self, db: Session, run: Run, step: Step, *, continuing: bool = False
-    ) -> None: ...
-
     def note_head(self, db: Session, run: Run, step: Step) -> None: ...
 
     def branch_head(self, db: Session, run: Run) -> str | None: ...
@@ -286,6 +269,23 @@ class AgentSteps(RunContext, Protocol):
     def snapshot(self, directory: str) -> tuple[dict[str, str], dict[str, str], dict[str, Any]]: ...
 
     def busy_tasks(self, db: Session, task: Task) -> list[int]: ...
+
+
+@dataclass(frozen=True)
+class AttemptToStart:
+    """Attempt `number` of `step` that is to be begun, with what beginning it needs: the Task, the
+    Run's Steps and the step as it is carried out (`definition`), under `limits` raised or set
+    over those the Workflow gives.
+    """
+
+    db: Session
+    run: Run
+    task: Task
+    step: Step
+    definition: dict[str, Any]
+    steps: list[Step]
+    number: int
+    limits: dict[str, Any]
 
 
 @dataclass(frozen=True)

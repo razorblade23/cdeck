@@ -31,7 +31,7 @@ from cdeck.workflows.branch_merging.record import (
     set_merge,
 )
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.run_context import AgentSteps, RunContext
+from cdeck.workflows.run_context import AgentSteps, AttemptToStart, RunContext
 from cdeck.workflows.run_lookup import agent_of_step, last_attempt
 
 if TYPE_CHECKING:
@@ -73,14 +73,16 @@ def start_resolving(
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     last = last_attempt(db, step.id)
     ctx.start_attempt(
-        db,
-        run,
-        task,
-        step,
-        agent,
-        steps,
-        (last.number if last else 0) + 1,
-        step.waiting_limits or {},  # those a Retry raised, for each Attempt of it
+        AttemptToStart(
+            db,
+            run,
+            task,
+            step,
+            agent,
+            steps,
+            (last.number if last else 0) + 1,
+            step.waiting_limits or {},  # those a Retry raised, for each Attempt of it
+        ),
         merging=CombineMerge(
             branch=at.branch,
             child_branch=merge["child_branch"],

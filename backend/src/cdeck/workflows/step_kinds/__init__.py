@@ -17,7 +17,11 @@ from cdeck.workflows.step_kinds.progress import (
 )
 from cdeck.workflows.step_kinds.registry import (
     UNPORTED,
+    agent_types,
+    attempt_types,
     carried_out_types,
+    holds_at_gate_types,
+    kind_for,
     kind_of,
     kinds,
     merging_types,
@@ -38,7 +42,11 @@ __all__ = [
     "Running",
     "Skipped",
     "StepKind",
+    "agent_types",
+    "attempt_types",
     "carried_out_types",
+    "holds_at_gate_types",
+    "kind_for",
     "kind_of",
     "kinds",
     "merging_types",

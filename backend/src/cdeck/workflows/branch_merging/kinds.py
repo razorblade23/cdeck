@@ -31,6 +31,8 @@ class MergingKind(LookedAtKind):
     can be made again from what the Attempt resolved (ADR-0038).
     """
 
+    works_with_agent = True
+
     def look(self, ctx: "AgentSteps", db: "Session", run: "Run", step: "Step") -> bool:
         # Here: the parts build on `run_context`, which imports this package.
         from cdeck.workflows.branch_merging import policy

@@ -80,12 +80,16 @@ def test_every_kind_of_the_schema_and_the_blockers_step_is_ported_or_named_as_un
     assert registered & step_kinds.UNPORTED == set()
 
 
-def test_a_registered_kind_is_found_by_its_type_and_an_unported_one_is_not() -> None:
+def test_a_registered_kind_is_found_by_its_type_and_an_unknown_one_is_not() -> None:
     assert step_kinds.kind_of("merge") is merge_kind.MERGE
-    assert step_kinds.kind_of("agent") is None
+    assert step_kinds.kind_of("agent") is not None
+    assert step_kinds.kind_of("nonsense") is None
+    assert frozenset() == step_kinds.UNPORTED
 
 
 def test_the_facts_of_the_registered_kinds_are_asked_of_them() -> None:
+    assert step_kinds.attempt_types() == ("agent", "model")
+    assert step_kinds.holds_at_gate_types() == ("gate",)
     assert step_kinds.carried_out_types() == (
         "issue",
         "task",
@@ -239,8 +243,16 @@ def test_settle_launch_attempt_begins_that_attempt_under_those_limits(
 ) -> None:
     launched: list[tuple] = []
 
-    def launch(db, run, task, step, definition, steps, number, limits, **_) -> None:
-        launched.append((step.key, definition["type"], [s.key for s in steps], number, limits))
+    def launch(to_start, **_) -> None:
+        launched.append(
+            (
+                to_start.step.key,
+                to_start.definition["type"],
+                [s.key for s in to_start.steps],
+                to_start.number,
+                to_start.limits,
+            )
+        )
 
     monkeypatch.setattr(ctx, "launch", launch)
     with Session(client.app.state.engine) as db:
@@ -249,6 +261,37 @@ def test_settle_launch_attempt_begins_that_attempt_under_those_limits(
         ctx.settle(db, run, step, LaunchAttempt(2, {"usd": 1.0}))
 
     assert launched == [("ask", "gate", ["build", "ask"], 2, {"usd": 1.0})]
+
+
+def test_settle_done_with_continuing_has_the_run_go_straight_on(
+    merge_scene: Scene, ctx: StepContext, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    begun: list[bool] = []
+    monkeypatch.setattr(
+        ctx, "begin_next", lambda db, run, task, *, continuing=False: begun.append(continuing)
+    )
+    with Session(client.app.state.engine) as db:
+        run, step = a_step(db, merge_scene)
+
+        ctx.settle(db, run, step, Done())
+        ctx.settle(db, run, step, Done(), continuing=True)
+
+    assert begun == [False, True]
+
+
+def test_settle_launch_attempt_passes_continuing_on_to_the_launch(
+    merge_scene: Scene, ctx: StepContext, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    launched: list[bool] = []
+    monkeypatch.setattr(
+        ctx, "launch", lambda to_start, *, continuing=False: launched.append(continuing)
+    )
+    with Session(client.app.state.engine) as db:
+        run, step = a_step(db, merge_scene)
+
+        ctx.settle(db, run, step, LaunchAttempt(1, {}), continuing=True)
+
+    assert launched == [True]
 
 
 def test_settle_running_writes_nothing(

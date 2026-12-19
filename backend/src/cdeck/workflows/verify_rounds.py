@@ -22,6 +22,7 @@ from cdeck.git import GitError
 from cdeck.workflows import files, records, task_text, verifying
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
+from cdeck.workflows.step_kinds.progress import Failed, Progress, Running
 
 FIXED, CANNOT_FIX = "fixed", "cannot_fix"
 LISTED_FILES = 200  # how many uncommitted files a round is told of
@@ -241,10 +242,10 @@ def take(
     output: dict[str, Any],
     found: Any,
     definition: dict[str, Any],
-) -> None:
-    """The round's Attempt ended with this `output`, which is not the step's: verify again, or
-    fail the step where the Agent could not fix it. `found` is what the checks after the step
-    found, if they were made.
+) -> Progress:
+    """The round's Attempt ended with this `output`, which is not the step's: verify again (the
+    step goes on `Running`), or fail it where the Agent could not fix it. `found` is what the
+    checks after the step found, if they were made.
     """
     assert attempt.verify_round is not None
     summary = output["summary"].strip()
@@ -253,8 +254,7 @@ def take(
     code = found.reason() if found is not None else None
     if code is not None and code != "refs_changed":
         attempt.state, attempt.reason = "failed", code
-        ctx.fail(run, step, code, note or None)
-        return
+        return Failed(code, note or None)
     questions = output["questions"].strip()
     if output["outcome"] != FIXED or questions:
         attempt.state, attempt.reason = "failed", "verify_failed"
@@ -266,12 +266,11 @@ def take(
             message += f"\n\nThe Agent asked, though it may not: {questions}"
         elif summary:
             message += f"\n\nThe Agent could not fix it: {summary}"
-        ctx.fail(run, step, "verify_failed", " ".join(p for p in (message, note) if p))
-        return
+        return Failed("verify_failed", " ".join(p for p in (message, note) if p))
     if code is not None:
         # Failed only because other branches or tags changed: Accept takes the round's commit as
         # it is and verifies again (ADR-0048).
         attempt.state, attempt.reason = "failed", code
-        ctx.fail(run, step, code, note or None)
-        return
-    verifying.start(ctx, run, step, attempt, definition)  # still Running
+        return Failed(code, note or None)
+    verifying.start(ctx, run, step, attempt, definition)
+    return Running()

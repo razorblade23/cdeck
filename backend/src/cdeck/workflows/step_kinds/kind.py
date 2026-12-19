@@ -34,8 +34,28 @@ class StepKind(Protocol):
     merges_branch: bool
     """Whether the Step merges the Task's branch, which a Sync must then leave alone."""
 
+    works_with_agent: bool
+    """Whether an Agent with tools works on the Attempts of the Step, which can then be Steered
+    and have an Activity line.
+    """
+
+    has_tools: bool
+    """Whether the Agent of an Attempt of the Step has tools and the Task's files (a Model step's
+    has neither).
+    """
+
+    warns_near_limit: bool
+    """Whether the Run's Notification tells that an Attempt of the Step came near its time limit."""
+
+    waits_at_gate: bool
+    """Whether the Step, while it waits, holds the Run At a Gate for the user's Answer."""
+
     def changes_files(self, definition: dict[str, Any]) -> bool:
         """Whether a Step of this definition may change files (what `occupancy` counts)."""
+        ...
+
+    def nested(self, definition: dict[str, Any]) -> list[dict[str, Any]]:
+        """The Steps the definition holds within it, those of every branch of a Condition."""
         ...
 
     def begin(
@@ -147,9 +167,16 @@ class KindBase:
     runs_attempts = False
     carried_out_at_look = False
     merges_branch = False
+    works_with_agent = False
+    has_tools = False
+    warns_near_limit = False
+    waits_at_gate = False
 
     def changes_files(self, definition: dict[str, Any]) -> bool:
         return False
+
+    def nested(self, definition: dict[str, Any]) -> list[dict[str, Any]]:
+        return []
 
     def waits_to_start(self, step: Step) -> bool:
         return False

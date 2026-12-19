@@ -37,7 +37,9 @@ class StepContext(Runs):
         self.outcomes: list[tuple] = []
         self.settled: list[tuple[str, Progress]] = []
 
-    def settle(self, db: Session, run: Run, step: Step, progress: Progress) -> None:
+    def settle(
+        self, db: Session, run: Run, step: Step, progress: Progress, *, continuing: bool = False
+    ) -> None:
         self.settled.append((step.key, progress))
         match progress:
             case Done(output):
@@ -46,7 +48,7 @@ class StepContext(Runs):
                 self.outcomes.append(("fail", step.key, reason))
             case AtGate():
                 self.outcomes.append(("wait_at_gate", step.key))
-        super().settle(db, run, step, progress)
+        super().settle(db, run, step, progress, continuing=continuing)
 
     def fail(self, run: Run, step: Step, reason: str, message: str | None) -> None:
         self.outcomes.append(("fail", step.key, reason))
@@ -56,5 +58,5 @@ class StepContext(Runs):
         self.outcomes.append(("wait_at_gate", step.key))
         super().wait_at_gate(db, run, step)
 
-    def begin_next(self, db: Session, run: Run, task: Task) -> None:
+    def begin_next(self, db: Session, run: Run, task: Task, *, continuing: bool = False) -> None:
         """The next step is never begun: a test looks at where this one ended."""

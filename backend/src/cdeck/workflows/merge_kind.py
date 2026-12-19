@@ -149,6 +149,7 @@ class MergeKind(KindBase):
     type = "merge"
     carried_out_at_look = True
     merges_branch = True
+    works_with_agent = True  # of a round of fixing failed checks
 
     def changes_files(self, definition: dict[str, Any]) -> bool:
         """Only a Merge step with `fix_checks` has an Agent that changes files (ADR-0048)."""

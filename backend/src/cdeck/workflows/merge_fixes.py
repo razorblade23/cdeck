@@ -32,7 +32,7 @@ from cdeck.workflows.merge_steps import (
     failed_checks_message,
 )
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.run_context import AgentSteps
+from cdeck.workflows.run_context import AgentSteps, AttemptToStart
 from cdeck.workflows.run_lookup import agent_of_step, definition_of, last_attempt
 from cdeck.workflows.step_kinds.progress import Failed, Progress, Running
 
@@ -228,14 +228,7 @@ def carry_on(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     checks = _checks_of(fixing)
     step.output = {**(step.output or {}), "fixing": {**fixing, "waits": False, "attempt": number}}
     ctx.start_attempt(
-        db,
-        run,
-        task,
-        step,
-        agent,
-        steps,
-        number,
-        step.waiting_limits or {},
+        AttemptToStart(db, run, task, step, agent, steps, number, step.waiting_limits or {}),
         merging=fix_merging(len(_fixes(step)) + 1, _without_job(fixing["checks"])),
         prompt=prompt(task.worktree_path, task.worktree_branch, checks, excerpts),
     )

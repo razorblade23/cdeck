@@ -2,8 +2,8 @@
 (ADR-0056): a static check that none compares a Step's kind to a literal where a kind answers.
 
 A site is a comparison of a Step's type (`step.type`, `definition["type"]`, `Step.type`) with the
-name of a kind, or a tuple of kind names. `ALLOWED` lists the sites of the kinds not yet ported;
-each slice of T-764 that ports a kind removes its sites, and it is empty after the last.
+name of a kind, or a tuple of kind names. `ALLOWED` lists the sites that may stay,
+and every kind is ported, so it is empty.
 """
 
 import ast
@@ -16,24 +16,8 @@ PACKAGE = Path(cdeck.__file__).parent
 FILES = ("workflows/runs.py", "workflows/occupancy.py", "routers/runs.py")
 KIND_NAMES = set(step_kinds.kinds()) | step_kinds.UNPORTED
 
-# (file, function, the kinds the site names): what is still compared by hand.
-ALLOWED: set[tuple[str, str, tuple[str, ...]]] = {
-    ("routers/runs.py", "_gate_count", ("gate",)),
-    ("workflows/occupancy.py", "_walk", ("condition",)),
-    ("workflows/occupancy.py", "changes_files", ("agent",)),
-    ("workflows/runs.py", "_begin_next", ("condition",)),
-    ("workflows/runs.py", "_begin_next", ("gate",)),
-    ("workflows/runs.py", "_begin_next", ("notify",)),
-    ("workflows/runs.py", "_notify_near_limit", ("agent",)),
-    ("workflows/runs.py", "_request", ("model",)),
-    ("workflows/runs.py", "_resume", ("condition",)),
-    ("workflows/runs.py", "_resume", ("gate",)),
-    ("workflows/runs.py", "_resume", ("notify",)),
-    ("workflows/runs.py", "_verifies", ("agent",)),
-    ("workflows/runs.py", "accept", ("agent",)),
-    ("workflows/runs.py", "reached_file_changing_step", ("agent",)),
-    ("workflows/runs.py", "waiting_gate", ("gate",)),
-}
+# (file, function, the kinds the site names): what is still compared by hand. Nothing is.
+ALLOWED: set[tuple[str, str, tuple[str, ...]]] = set()
 
 
 def names_of(node: ast.AST) -> tuple[str, ...]:

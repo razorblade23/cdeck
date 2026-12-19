@@ -25,7 +25,7 @@ from cdeck.workflows import (
     verify_rounds,
 )
 from cdeck.workflows.models import ATTEMPT_STEP_TYPES, Run, Step, WaitingFor, in_start_order
-from cdeck.workflows.run_context import AgentSteps
+from cdeck.workflows.run_context import AgentSteps, AttemptToStart
 from cdeck.workflows.run_lookup import (
     agent_of_step,
     attempt_definition,
@@ -114,14 +114,16 @@ def start_waiting(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             db.exec(select(Step).where(Step.run_id == run_id).order_by(col(Step.position)))
         )
         ctx.launch(
-            db,
-            run,
-            get_task(db, task_id),
-            step,
-            definition,
-            steps,
-            len(attempts) + 1,
-            step.waiting_limits or {},
+            AttemptToStart(
+                db,
+                run,
+                get_task(db, task_id),
+                step,
+                definition,
+                steps,
+                len(attempts) + 1,
+                step.waiting_limits or {},
+            )
         )
     if run.state == "queued":  # still held up
         if db.is_modified(step) or db.is_modified(run):  # for something else now

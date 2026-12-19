@@ -13,8 +13,9 @@ from cdeck.board.task_lookup import get_task
 from cdeck.git import GitError
 from cdeck.workflows import files, records
 from cdeck.workflows.models import Attempt, Run, Step
-from cdeck.workflows.run_context import AgentSteps, RunContext
+from cdeck.workflows.run_context import AgentSteps, AttemptToStart, RunContext
 from cdeck.workflows.run_lookup import attempt_definition
+from cdeck.workflows.step_kinds.progress import Done
 
 REQUEST_FILE = "verify-request.json"
 OUTCOME_FILE = "verify-outcome.json"
@@ -145,8 +146,7 @@ def apply(
         return
     attempt.state, attempt.reason = "succeeded", None
     ctx.note_head(db, run, step)
-    step.state, step.finished_at = "succeeded", utcnow()
-    ctx.after_output(db, run, step, continuing=True)
+    ctx.settle(db, run, step, Done(), continuing=True)
 
 
 def _round_follows(ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt) -> bool:
@@ -172,7 +172,9 @@ def _round_follows(ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: 
     attempt.verification = {**attempt.verification, "next_round": True}
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     number = attempt.number + 1
-    ctx.launch(db, run, task, step, definition, steps, number, dict(attempt.limits or {}))
+    ctx.launch(
+        AttemptToStart(db, run, task, step, definition, steps, number, dict(attempt.limits or {}))
+    )
     return True
 
 

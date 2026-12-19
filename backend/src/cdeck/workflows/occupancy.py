@@ -18,7 +18,7 @@ from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Task
 from cdeck.workflows import records
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Attempt, Run, Step, StoppingAgent
-from cdeck.workflows.step_kinds import kind_of, merging_types
+from cdeck.workflows.step_kinds import kind_for, merging_types
 
 
 def unfinished_task_ids(db: Session) -> set[int]:
@@ -59,9 +59,7 @@ def changes_files(definition: dict[str, Any]) -> bool:
     which has no tools, never does. So does the Agent of a Combine step that has one (ADR-0038),
     which is asked only of a step with an Attempt: without one it takes no place.
     """
-    if (kind := kind_of(definition["type"])) is not None:
-        return kind.changes_files(definition)
-    return definition["type"] == "agent" and definition.get("changes_files", True)
+    return kind_for(definition["type"]).changes_files(definition)
 
 
 def step_changes_files(step: Step, run: Run) -> bool:
@@ -76,9 +74,7 @@ def step_changes_files(step: Step, run: Run) -> bool:
 def _walk(steps: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
     for step in steps:
         yield step
-        if step["type"] == "condition":
-            for branch in (*step["cases"].values(), step["otherwise"]):
-                yield from _walk(branch)
+        yield from _walk(kind_for(step["type"]).nested(step))
 
 
 def running_step_count(
