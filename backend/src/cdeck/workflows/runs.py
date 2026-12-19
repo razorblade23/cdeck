@@ -562,6 +562,8 @@ class Runs:
             due = self._due.due = _Due()
         return due
 
+    what_is_due = _what_is_due  # public, for step code (ADR-0054)
+
     def _do_what_is_due(self) -> None:
         """After the commit: send the Notifications called for, then ask git about the blockers of
         the Tasks of Follow-on Runs begun in it, which may free them before the observer's look.
@@ -662,6 +664,10 @@ class Runs:
         db.commit()
         self._do_what_is_due()
 
+    def adapter_module_path(self, agent: str) -> str:
+        """The module the supervisor of an Attempt of the Agent runs."""
+        return self._adapters[agent].module_path
+
     # --- Dispatch ------------------------------------------------------------------------
 
     def dispatch(
@@ -760,6 +766,8 @@ class Runs:
         """
         return validation_context(db, self._read_paths)
 
+    validation_context = _validation_context  # public, for step code (ADR-0054)
+
     def _read_workflow(self, db: Session, task: Task, workflow_id: str) -> files.WorkflowFile:
         project = get_project(db, task.project_id)
         workflow = files.read(workflow_id, self._validation_context(db))
@@ -769,6 +777,8 @@ class Runs:
         if reason is not None:
             raise RuleViolation("workflow_unusable", reason)
         return workflow
+
+    read_workflow = _read_workflow  # public, for step code (ADR-0054)
 
     def _check_task(self, db: Session, task: Task, *, may_be_done: bool = False) -> None:
         if task.column == "done" and not may_be_done:
@@ -1662,6 +1672,8 @@ class Runs:
             return
         self._start_attempt(db, run, task, step, definition, steps, number, limits)
 
+    launch = _launch  # public, for step code (ADR-0054)
+
     def _start_attempt(
         self,
         db: Session,
@@ -1807,6 +1819,8 @@ class Runs:
         else:
             self._begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
+    after_output = _after_output  # public, for step code (ADR-0054)
+
     def _note_head(self, db: Session, run: Run, step: Step) -> None:
         """A Step that changes files notes where the Task's branch stands as its work is applied
         (and, if it asks, before the user answers), which a later Merge step compares the branch
@@ -1814,6 +1828,8 @@ class Runs:
         """
         if changes_files_of(definition_of(run, step.key)):
             step.end_commit = self._branch_head(db, run)
+
+    note_head = _note_head  # public, for step code (ADR-0054)
 
     def _branch_head(self, db: Session, run: Run) -> str | None:
         """Where the Run's Task's branch is now, or None if it has none or git can't say."""
@@ -1825,6 +1841,8 @@ class Runs:
             return self._git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
         except GitError:
             return None
+
+    branch_head = _branch_head  # public, for step code (ADR-0054)
 
     def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
         """Put the Run At a Gate, where it waits for the user's Answer however long it takes. For
@@ -2214,6 +2232,8 @@ class Runs:
             rules,
         )
 
+    snapshot = _snapshot  # public, for step code (ADR-0054)
+
     def _busy_tasks(self, db: Session, task: Task) -> list[int]:
         """The ids of the other Tasks of the Task's Project with a live Session or a cancelled
         step still stopping now. A Session host that can't be read tells of none, which never
@@ -2230,6 +2250,8 @@ class Runs:
             Task.project_id == task.project_id, Task.id != task.id, col(Task.id).in_(busy)
         )
         return sorted(id_ for id_ in db.exec(query) if id_ is not None)
+
+    busy_tasks = _busy_tasks  # public, for step code (ADR-0054)
 
     def _busy_during(self, db: Session, task: Task, attempt: Attempt) -> set[int]:
         """The ids of the other Tasks of the Project that were busy while the Attempt ran
@@ -2342,6 +2364,8 @@ class Runs:
             checks.ref_changes(attempt.refs_before, refs, task.worktree_branch, tolerates),
             checks.configuration_changes(configuration_before, configuration),
         )
+
+    findings = _findings  # public, for step code (ADR-0054)
 
     # --- Accept ---------------------------------------------------------------------------
 

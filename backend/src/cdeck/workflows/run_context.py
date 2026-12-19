@@ -24,8 +24,11 @@ from sqlmodel import Session
 from cdeck.board.models import Task
 from cdeck.git import Git
 from cdeck.github import GitHub
-from cdeck.workflows.models import Run, Step
+from cdeck.workflows.checks import Findings
+from cdeck.workflows.files import WorkflowFile
+from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.notifications import RunEvent, RunNotification
+from cdeck.workflows.validation_context import ValidationContext
 
 
 class RunContext(Protocol):
@@ -92,6 +95,55 @@ class RunContext(Protocol):
         for Notifications commits.
         """
         ...
+
+
+class AgentSteps(RunContext, Protocol):
+    """The long tail of `Runs` that step code needs for starting Agents, Attempts, Sessions and
+    Worktrees, and for validation and limits. A module that needs none of it takes `RunContext`.
+    """
+
+    instance: str
+    """Tells the Verify commands which cdeck started them."""
+
+    def adapter_module_path(self, agent: str) -> str: ...
+
+    def begin_approved(self, db: Session, run: Run, task: Task) -> int: ...
+
+    def validation_context(self, db: Session) -> ValidationContext:
+        """What a Workflow file is checked against, read now."""
+        ...
+
+    def read_workflow(self, db: Session, task: Task, workflow_id: str) -> WorkflowFile: ...
+
+    def what_is_due(self) -> "_Due": ...
+
+    def after_output(
+        self, db: Session, run: Run, step: Step, *, continuing: bool = False
+    ) -> None: ...
+
+    def note_head(self, db: Session, run: Run, step: Step) -> None: ...
+
+    def branch_head(self, db: Session, run: Run) -> str | None: ...
+
+    def findings(self, db: Session, run: Run, step: Step, attempt: Attempt) -> Findings | None: ...
+
+    def snapshot(self, directory: str) -> tuple[dict[str, str], dict[str, str], dict[str, Any]]: ...
+
+    def busy_tasks(self, db: Session, task: Task) -> list[int]: ...
+
+    def launch(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        definition: dict[str, Any],
+        steps: list[Step],
+        number: int,
+        limits: dict[str, Any],
+        *,
+        continuing: bool = False,
+    ) -> None: ...
 
 
 @dataclass(frozen=True)
