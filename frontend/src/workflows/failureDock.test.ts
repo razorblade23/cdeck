@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Run, RunStep } from './api.ts'
+import { reasonWords } from './attemptLines.ts'
 import { failureDock, limitsToSend } from './failureDock.ts'
 import { aRun, anAttempt, aStep } from './fixtures/run.ts'
 
@@ -142,6 +143,19 @@ test('a Combine step with resolve whose Agent never began offers the limits it t
     limit_names: ['minutes', 'usd', 'turns'],
   })
   assert.deepEqual(failureDock(run)?.names, ['minutes', 'usd', 'turns'])
+})
+
+test('a Combine step offers the limits of its Agent to raise', () => {
+  const run = failedRun('combine')
+  assert.deepEqual(failureDock(run)?.names, ['minutes', 'usd', 'turns'])
+  assert.deepEqual(failureDock(run)?.fields, { minutes: '30', usd: '5', turns: '', tokens: '' })
+})
+
+test('a Step that failed verifying pins the words of its reason', () => {
+  for (const reason of ['verify_failed', 'verify_unavailable']) {
+    const run = withStep(failedRun(), { failure_reason: reason, failure_message: null })
+    assert.equal(failureDock(run)?.reason, reasonWords(reason))
+  }
 })
 
 test('a Step whose Answer began no Attempt has no limit fields: Retry takes the file’s', () => {

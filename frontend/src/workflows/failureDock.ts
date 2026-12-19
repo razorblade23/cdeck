@@ -1,6 +1,7 @@
 /** What the pinned dock of a Failed or Cancelled Run shows, and what its Retry sends. */
 import type { components } from '../api/schema'
-import { cancelledNote, reasonWords } from './runView.ts'
+import { reasonWords } from './attemptLines.ts'
+import { cancelledNote } from './runSummary.ts'
 
 type DockStep = {
   key: string

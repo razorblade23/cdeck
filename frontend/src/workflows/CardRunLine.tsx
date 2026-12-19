@@ -2,7 +2,7 @@ import { noDrag } from '../tasks/cardDrag'
 import { Icon } from '../icons'
 import { useRunSummaries } from './api'
 import { openRun } from '../navigation'
-import { cardRunLine, cardRunLinks } from './runView'
+import { cardRunLine, cardRunLinks } from './runSummary'
 
 /**
  * What a Card says of its Task's latest Run, as one quiet row under the title: an icon, the state

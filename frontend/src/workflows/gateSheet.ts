@@ -4,7 +4,7 @@
  */
 import type { components } from '../api/schema'
 import type { RunStep } from './api'
-import { combineLine } from './runView.ts'
+import { combineLine } from './stepLines.ts'
 import type { GateDock } from './gateDock.ts'
 
 type ResolutionsRead = components['schemas']['ResolutionsRead']

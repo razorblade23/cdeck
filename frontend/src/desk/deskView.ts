@@ -1,10 +1,6 @@
 import type { components } from '../api/schema'
-import {
-  activityLine,
-  queuedShort,
-  runningTime,
-  type ActivityLine,
-} from '../workflows/runView.ts'
+import { activityLine, type ActivityLine } from '../workflows/attemptLines.ts'
+import { queuedShort, runningTime } from '../workflows/runSummary.ts'
 import { runListLabel } from '../workflows/runStates.ts'
 import { taskNumber } from '../tasks/taskNumber.ts'
 

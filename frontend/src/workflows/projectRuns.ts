@@ -1,7 +1,7 @@
 /** What the Runs tab shows of a Project's Runs, as pure functions. */
 
 import { duration } from '../duration.ts'
-import { queuedReason, type HeldTask } from './runView.ts'
+import { queuedReason, type HeldTask } from './runSummary.ts'
 import { runListLabel } from './runStates.ts'
 
 /** A Run as the server lists a Project's Runs. */

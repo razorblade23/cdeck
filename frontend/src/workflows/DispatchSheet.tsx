@@ -10,7 +10,8 @@ import {
   useDispatchSheetTarget,
   type SheetTarget,
 } from "./overlays";
-import { heldNote, mergeApprovalLine, outlineRows } from "./runView";
+import { heldNote, mergeApprovalLine } from "./runSummary";
+import { outlineRows } from "./stepLines";
 
 /** The sheet that picking a Workflow opens, if one is open. */
 export function DispatchSheetHost() {

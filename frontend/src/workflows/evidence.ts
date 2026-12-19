@@ -1,5 +1,5 @@
 import type { Evidence, Run, RunAttempt, RunStep } from './api'
-import { planLimitLines } from './runView.ts'
+import { planLimitLines } from './attemptLines.ts'
 import { askingDock } from './askingDock.ts'
 import { stepFailure } from './failureDock.ts'
 import { gateDock, type TrackChangeView } from './gateDock.ts'
