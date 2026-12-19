@@ -2,9 +2,7 @@
 import, in the style of `test_agent_imports.py` (ADR-0009).
 
 No module outside `cdeck.workflows.branch_merging` imports anything under the package except the
-package itself. Until the last slice of the move, ALLOWED names the private parts that are still
-imported from outside. It may only shrink: a new import past the front fails, and so does an entry
-that nothing imports any more.
+package itself. There is no allow-list: the front names what outside code needs.
 """
 
 from pathlib import Path
@@ -26,15 +24,6 @@ PARTS = {
     "resolutions",
     "resolving",
     "steps",
-}
-
-# The private parts, by file, that code outside the package still imports (T-763, slices 2 to 4).
-ALLOWED: dict[str, set[str]] = {
-    "workflows/merge_fixes.py": {f"{FRONT}.branch"},
-    "workflows/retry_plan.py": {f"{FRONT}.blockers"},
-    "workflows/run_lookup.py": {f"{FRONT}.blockers", f"{FRONT}.resolving"},
-    "workflows/runs.py": {f"{FRONT}.blockers", f"{FRONT}.resolving"},
-    "routers/runs.py": {f"{FRONT}.blockers", f"{FRONT}.gate", f"{FRONT}.resolutions"},
 }
 
 
@@ -66,20 +55,8 @@ def test_the_parts_are_the_files_of_the_package() -> None:
     assert {p.stem for p in INSIDE.glob("*.py")} - {"__init__"} == PARTS
 
 
-def test_no_module_outside_the_package_imports_past_the_front_but_for_the_allow_list() -> None:
-    found = private_imports(PACKAGE)
-
-    assert {file: parts - ALLOWED.get(file, set()) for file, parts in found.items()} == {
-        file: set() for file in found
-    }
-
-
-def test_the_allow_list_names_only_what_is_still_imported() -> None:
-    found = private_imports(PACKAGE)
-
-    assert {file: parts - found.get(file, set()) for file, parts in ALLOWED.items()} == {
-        file: set() for file in ALLOWED
-    }
+def test_no_module_outside_the_package_imports_past_the_front() -> None:
+    assert private_imports(PACKAGE) == {}
 
 
 @pytest.mark.parametrize(

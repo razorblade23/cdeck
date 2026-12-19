@@ -23,7 +23,6 @@ from cdeck.board.task_lookup import get_task
 from cdeck.git import GitError
 from cdeck.github import FailedCheck, GitHub, GitHubError
 from cdeck.workflows import admission
-from cdeck.workflows.branch_merging import branch as combine_branch
 from cdeck.workflows.branch_merging import fix_merging
 from cdeck.workflows.merge_steps import failed_checks_message
 from cdeck.workflows.models import Attempt, Run, Step
@@ -245,7 +244,7 @@ def carry_on(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     agent = agent_definition(definition_of(run, step.key))
     waiting = admission.waits_for(ctx, db, run, task, agent)
     if waiting is not None:
-        return combine_branch.queue(db, run, step, waiting)
+        return admission.queue(db, run, step, waiting)
     if not ctx.has_adapter(agent_of_step(run, agent)):
         ctx.fail(
             run,

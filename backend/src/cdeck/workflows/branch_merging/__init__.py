@@ -21,6 +21,7 @@ from cdeck.workflows.branch_merging.record import (
     MERGING_STEP_TYPES,
     CombineMerge,
     Combining,
+    Kept,
     combining_of,
     fix_merging,
     merge_of,
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
 
     from cdeck.board.models import Task
     from cdeck.git import Git
+    from cdeck.workflows import stacking
     from cdeck.workflows.models import Attempt, Run
     from cdeck.workflows.run_context import AgentSteps, RunContext
 
@@ -88,6 +90,110 @@ def has_kept(attempt: "Attempt | None") -> bool:
     from cdeck.workflows.branch_merging import resolutions
 
     return resolutions.has_kept(attempt)
+
+
+def agent_definition(run: "Run", step: "Step") -> dict[str, Any]:
+    """The Agent step the Attempts of a merging step stand for: for a Combine step the Agent step
+    its `resolve` stands for (ADR-0038), for the step that merges a Child Run's blockers the
+    `resolve` the Run holds, with the Grants it names (ADR-0049).
+    """
+    # Here: the parts build on `run_lookup`, which imports this package.
+    from cdeck.workflows import run_lookup
+    from cdeck.workflows.branch_merging import blockers, resolving
+
+    if step.type == BLOCKERS_TYPE:
+        return blockers.agent_definition(run)
+    return resolving.agent_definition(run_lookup.definition_of(run, step.key))
+
+
+# --- the Gate's keys and words -------------------------------------------------------------------
+
+
+def is_gate_key(key: str) -> bool:
+    """Whether a Step with this key is the Gate cdeck wrote for a Combine step."""
+    from cdeck.workflows.branch_merging import resolving
+
+    return resolving.is_gate_key(key)
+
+
+def answer_effects(gate: dict[str, Any]) -> dict[str, str]:
+    """What each Answer of the Gate cdeck wrote for a Combine step will do, by its name."""
+    from cdeck.workflows.branch_merging import resolving
+
+    return resolving.answer_effects(gate)
+
+
+def merge_named(attempt: "Attempt") -> str | None:
+    """The merge an Attempt is for, in words, or None for one that is for none (an Attempt of a
+    Merge step has none).
+    """
+    from cdeck.workflows.branch_merging import resolving
+
+    return resolving.merge_named(merge_of(attempt))
+
+
+# --- what the Run page shows ---------------------------------------------------------------------
+
+
+def resolutions_shown(
+    ctx: "RunContext", db: "Session", run: "Run", step: "Step"
+) -> dict[str, Any] | None:
+    """What the Run page shows of the Conflicts an Agent resolved, on the Gate of a Combine step
+    and on the step that merges a Child Run's blockers: `resolutions`, `left_at`, the commit cdeck
+    left the branch at, `tip`, where the branch is now or was when the Gate was answered (None if
+    it is gone, and for blockers), and `moved`, whether that is elsewhere (None where that can't
+    be told). None for any other Step, or one with no Resolution.
+    """
+    from cdeck.workflows.branch_merging import blockers, gate
+
+    return gate.resolutions_at(ctx, db, run, step) or blockers.resolutions_of(db, step)
+
+
+def accept_note(step: "Step", last: "Attempt | None") -> str | None:
+    """What Accepting the failed merging step does, for the Run page to show with the offer; None
+    for any other Step or where Accept is not offered.
+    """
+    from cdeck.workflows.branch_merging import resolutions
+
+    return resolutions.accept_note(step, last)
+
+
+# --- the step that merges a Child Run's blockers -------------------------------------------------
+
+
+def blockers_added(
+    ctx: "AgentSteps",
+    db: "Session",
+    run: "Run",
+    task: "Task",
+    step: "Step",
+    error: "stacking.StackingFailed",
+) -> bool:
+    """Where merging the blockers met a Conflict before the Run's first step that changes files: if
+    an Agent may resolve it, put the step that merges them in the place of `step`, which has not
+    begun, and return True. Otherwise fail `step`, and return False.
+    """
+    from cdeck.workflows.branch_merging import blockers
+
+    return blockers.take_over(ctx, db, run, task, step, error)
+
+
+def begin_again(db: "Session", run: "Run", steps: "list[Step]", limits: dict[str, Any]) -> None:
+    """A Retry of a Child Run that ended at a step that merges its blockers: they are merged anew,
+    in a step of its own, with `limits` for each Attempt. The step that ended stays as it ended.
+    """
+    from cdeck.workflows.branch_merging import blockers
+
+    blockers.begin_again(db, run, steps, limits)
+
+
+def is_retried(step: "Step", steps: "list[Step]") -> bool:
+    """Whether the step is a blockers step of an earlier try, which stays as it ended: a step
+    follows it. The step a Run has ended at is the last.
+    """
+    from cdeck.workflows.branch_merging import blockers
+
+    return blockers.is_retried(step, steps)
 
 
 # --- an Attempt ends -----------------------------------------------------------------------------
@@ -262,8 +368,14 @@ __all__ = [
     "MERGING_STEP_TYPES",
     "CombineMerge",
     "Combining",
+    "Kept",
+    "accept_note",
+    "agent_definition",
+    "answer_effects",
     "attempt_ended",
     "begin_accept",
+    "begin_again",
+    "blockers_added",
     "cancelled",
     "cancelling",
     "carried_on_unanswered",
@@ -275,11 +387,15 @@ __all__ = [
     "gate_answered",
     "has_kept",
     "holds_branch",
+    "is_gate_key",
     "is_merging",
+    "is_retried",
+    "merge_named",
     "merge_of",
     "merges_blockers",
     "note_moves",
     "put_back_awaiting",
+    "resolutions_shown",
     "set_combining",
     "set_merge",
     "stored_merging",

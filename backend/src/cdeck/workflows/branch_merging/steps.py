@@ -293,7 +293,7 @@ def _carry_out_resolving(
             # Asked before git is, which has nothing to do while the step waits.
             waiting = admission.waits_for(ctx, db, run, task, agent)
             if waiting is not None:
-                return combine_branch.queue(db, run, step, waiting)
+                return admission.queue(db, run, step, waiting)
         if not _begin(ctx, db, run, step, look, task, project, policy):
             return True
         if not _merge_children(ctx, db, run, step, look, task, agent, project, policy):
@@ -425,7 +425,7 @@ def _merge_children(
                 waiting = admission.waits_for(ctx, db, run, task, agent)
                 if waiting is not None:
                     set_combining(step, replace(_held(step), waits=True))
-                    combine_branch.queue(db, run, step, waiting)
+                    admission.queue(db, run, step, waiting)
                     return False
                 conflict = ctx.git.leave_conflict_open(worktree, merge["commit"])
         except BranchNotRestored as error:

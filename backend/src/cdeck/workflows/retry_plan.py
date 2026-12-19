@@ -22,7 +22,6 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task
 from cdeck.workflows import branch_merging, cancelling, files, occupancy, run_blockers, task_text
-from cdeck.workflows.branch_merging import blockers as blockers_steps
 from cdeck.workflows.models import (
     ATTEMPT_STEP_TYPES,
     UNFINISHED_RUN_STATES,
@@ -175,7 +174,7 @@ def ended_step(run: Run, steps: list[Step]) -> Step | None:
     its Step failed, has none that ended with it.
     """
     return next(
-        (s for s in steps if s.state == run.state and not blockers_steps.is_retried(s, steps)),
+        (s for s in steps if s.state == run.state and not branch_merging.is_retried(s, steps)),
         None,
     )
 

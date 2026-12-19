@@ -89,11 +89,8 @@ from cdeck.workflows import (
 from cdeck.workflows.activity import ActivityLines
 from cdeck.workflows.branch_merging import (
     CombineMerge,
-    merge_of,
-    resolving,
     stored_merging,
 )
-from cdeck.workflows.branch_merging import blockers as blockers_steps
 from cdeck.workflows.models import (
     AGENT_STEP_TYPES,
     ATTEMPT_STEP_TYPES,
@@ -1044,7 +1041,7 @@ class Runs:
             # of its own, which there is only if one conflicts (ADR-0049).
             run.state, run.finished_at, run.cancelled_by = "running", None, None
             self._flush_run(db)
-            blockers_steps.begin_again(db, run, steps, {**base, **limits})
+            branch_merging.begin_again(db, run, steps, {**base, **limits})
             return
         step.state, step.finished_at = "running", None
         step.failure_reason = step.failure_message = step.ref_changes = None
@@ -1177,7 +1174,7 @@ class Runs:
         self._notify("settled", run, "")  # the Gate is answered
         if step.key == TRACK_GATE_KEY:
             track_changes.settle_track_gate(self, db, run, step)
-        elif resolving.is_gate_key(step.key):
+        elif branch_merging.is_gate_key(step.key):
             branch_merging.gate_answered(self, db, run, step, definition["combine"])
         else:
             self._begin_next(db, run, get_task(db, run.task_id))
@@ -1566,7 +1563,7 @@ class Runs:
             )
         except stacking.StackingFailed as error:
             # Where an Agent may resolve it, a step of its own takes this one's place (ADR-0049).
-            blockers_steps.take_over(self, db, run, task, step, error)
+            branch_merging.blockers_added(self, db, run, task, step, error)
             return False
         if base is not None:
             run.base = base
@@ -2010,7 +2007,7 @@ class Runs:
             .order_by(col(Attempt.number))
         )
         return [
-            rendering.Round(a.questions or "", a.answer or "", resolving.merge_named(merge_of(a)))
+            rendering.Round(a.questions or "", a.answer or "", branch_merging.merge_named(a))
             for a in db.exec(query)
         ]
 
@@ -2022,7 +2019,7 @@ class Runs:
         query = select(Attempt).where(Attempt.step_id == step_id).order_by(col(Attempt.number))
         messages: list[records.CarriedMessage] = []
         for a in db.exec(query):
-            about = resolving.merge_named(merge_of(a))
+            about = branch_merging.merge_named(a)
             messages += [
                 message._replace(about=about)
                 for message in records.steering_messages(Path(a.directory))
@@ -2881,8 +2878,8 @@ def answer_effects(
     names = files.answer_names(definition)
     says = files.answer_does(definition)
     effects: dict[str, str | None] = {name: says.get(name) for name in names}
-    if resolving.is_gate_key(gate_key):
-        said = resolving.answer_effects(definition)
+    if branch_merging.is_gate_key(gate_key):
+        said = branch_merging.answer_effects(definition)
         return [(name, said[name]) for name in names]
     if gate_key == TRACK_GATE_KEY:
         change = definition["track_change"]

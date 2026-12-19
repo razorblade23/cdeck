@@ -38,6 +38,17 @@ from cdeck.workflows.run_lookup import (
 logger = logging.getLogger(__name__)
 
 
+def queue(db: Session, run: Run, step: Step, waiting: tuple[WaitingFor, str | None]) -> bool:
+    """Have the step wait for this. Whether that is new."""
+    if (run.state, step.waiting_for, step.waiting_reset) == ("queued", *waiting):
+        db.rollback()
+        return False
+    run.state = "queued"
+    step.waiting_for, step.waiting_reset = waiting
+    db.commit()
+    return True
+
+
 def try_to_start(ctx: AgentSteps, db: Session, run_id: int) -> None:
     """Start the Run's waiting step if it can be, as when it waited only for a Worktree."""
     try:
