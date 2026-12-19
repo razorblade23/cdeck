@@ -71,6 +71,12 @@ class RunContext(Protocol):
         """Call for a Notification, to be sent when the transaction in hand commits."""
         ...
 
+    def check_merges_after_commit(self, task_id: int) -> None:
+        """Ask git, once the transaction in hand commits, whether the Task's blockers in Done
+        have merged, which may free it before the observer's look.
+        """
+        ...
+
     def begin_look(self, step: Step) -> "_Look":
         """Begin a look at the Step, to be carried out with no write lock held."""
         ...
@@ -114,8 +120,6 @@ class AgentSteps(RunContext, Protocol):
         ...
 
     def read_workflow(self, db: Session, task: Task, workflow_id: str) -> WorkflowFile: ...
-
-    def what_is_due(self) -> "_Due": ...
 
     def after_output(
         self, db: Session, run: Run, step: Step, *, continuing: bool = False

@@ -262,4 +262,4 @@ def _set_track(
     run.follow_on_run_id = follow.id
     ctx.begin_next(db, follow, task)
     if follow.state == "queued":  # git is asked once this is committed
-        ctx.what_is_due().git_checks.append(task.id)
+        ctx.check_merges_after_commit(task.id)

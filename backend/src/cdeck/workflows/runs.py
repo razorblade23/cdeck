@@ -562,7 +562,8 @@ class Runs:
             due = self._due.due = _Due()
         return due
 
-    what_is_due = _what_is_due  # public, for step code (ADR-0054)
+    def check_merges_after_commit(self, task_id: int) -> None:
+        self._what_is_due().git_checks.append(task_id)
 
     def _do_what_is_due(self) -> None:
         """After the commit: send the Notifications called for, then ask git about the blockers of
