@@ -1,4 +1,4 @@
-"""The verifying that followed an Attempt (ADR-0055).
+"""The verifying that followed an Attempt (ADR-0052).
 
 Revision ID: 0073
 Revises: 0072

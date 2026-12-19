@@ -2127,6 +2127,7 @@ export interface components {
             activity_line?: string | null;
             /** Activity At */
             activity_at?: string | null;
+            verification?: components["schemas"]["VerificationRead"] | null;
         };
         /**
          * Author
@@ -4258,6 +4259,31 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /**
+         * VerificationRead
+         * @description The Verify commands run after an Attempt (ADR-0052).
+         */
+        VerificationRead: {
+            /** Passed */
+            passed: boolean;
+            /** Commands */
+            commands: components["schemas"]["VerifyCommandRead"][];
+            /** Uncommitted */
+            uncommitted: string[];
+        };
+        /** VerifyCommandRead */
+        VerifyCommandRead: {
+            /** Run */
+            run: string;
+            /** Dir */
+            dir: string;
+            /** Exit Code */
+            exit_code: number | null;
+            /** Timed Out */
+            timed_out: boolean;
+            /** Output */
+            output: string;
         };
         /** WipStatus */
         WipStatus: {

@@ -137,8 +137,7 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
 
 ### Verify commands
 
-`verify:` is an optional block of an Agent step that changes files, naming its Verify commands.
-It is part of the file format only: cdeck checks it as the file loads and does not yet run the commands.
+`verify:` is an optional block of an Agent step that changes files, naming its Verify commands, which cdeck runs after the step's Agent has finished (ADR-0052).
 
 ```yaml
 verify:
@@ -168,6 +167,29 @@ The file is invalid when:
 - `rounds` or `minutes` is out of range;
 - a `run` is empty, or a `dir` is absolute or leaves the Worktree through `..`;
 - `model` is one the step's Agent doesn't offer. For Claude Code that is anything but its own aliases. Codex's list changes, so for a Codex step only a Claude Code alias is refused (ADR-0033).
+
+**When they run.** When an Attempt ends and its result would otherwise let the Run go on.
+The output schema, `fails_on` and the checks after a step that changes files come first: a failure there wins, and nothing is verified.
+Output that matches `ask` asks as ever, unverified, and the Attempt your Answer starts is verified like any other.
+Verifying comes before `track:` and before the Run goes on.
+**Carry on without answering** and **Accept** are your own decisions and verify nothing.
+
+**What they do.** cdeck runs every command in order with `sh -c` in its `dir`, even after one fails.
+A `dir` that isn't there then fails that command as "directory not found".
+It then looks at the Worktree: a tracked file with uncommitted changes, or a file git neither tracks nor ignores, is a failure too, and they are listed to commit or remove.
+`minutes` bounds all the commands together: one still running then is stopped, and it and those not started count as failed, "timed out".
+Meanwhile the step keeps its place under the Agent step limit and its Task's Worktree. It takes no new Plan limit check, and it can't be Steered or given more time.
+The commands run apart from cdeck, as an Agent does: Cancel stops them, and after a restart cdeck reads the result if they had finished, else runs all of them again.
+
+**The sandbox** is the step's Agent's, with the step's own Grants: the Worktree writable, the shared `.git` as for the Agent, network and paths only as the Grants give. They never run without one.
+cdeck can do this for a Codex step; a Claude Code step with `verify:` fails as `verify_unavailable` before its Agent starts.
+
+**How it ends.** If every command passes and nothing is uncommitted, the step succeeds with the Attempt's output.
+Otherwise it fails as `verify_failed`, naming each command that failed (and "uncommitted files").
+A sandbox that can't start fails it as `verify_unavailable`.
+Either is a failed step like any other: under Needs you, with a Notification, and Retry. **Accept** is offered for neither.
+Branches, tags and Agent configuration are compared once more after the commands, so a change they made fails the step as after an Agent.
+The Attempt keeps each command's `run`, `dir`, exit code, whether it timed out and the end of its output (the last 200 lines of each, about 20 KB in all, in the commands' order), the uncommitted files, and whether it passed.
 
 ### Creating Child Tasks (ADR-0036)
 

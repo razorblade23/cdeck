@@ -321,7 +321,7 @@ class Attempt(SQLModel, table=True):
     activity_line: str | None = None
     activity_at: datetime | None = None
 
-    # The verifying that followed it (ADR-0055): `passed`, `commands` (each `run`, `dir`,
+    # The verifying that followed it (ADR-0052): `passed`, `commands` (each `run`, `dir`,
     # `exit_code`, `timed_out`, `output`) and `uncommitted`. While the commands run, only `by`,
     # the cdeck that started them. None where none were run.
     verification: dict[str, Any] | None = Field(

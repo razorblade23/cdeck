@@ -156,7 +156,7 @@ class VerifyCommandRead(BaseModel):
 
 
 class VerificationRead(BaseModel):
-    """The Verify commands run after an Attempt (ADR-0055)."""
+    """The Verify commands run after an Attempt (ADR-0052)."""
 
     passed: bool
     commands: list[VerifyCommandRead]

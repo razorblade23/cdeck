@@ -1,4 +1,4 @@
-"""Verify commands (ADR-0055): what an Agent step with `verify:` runs after its Attempt, and how
+"""Verify commands (ADR-0052): what an Agent step with `verify:` runs after its Attempt, and how
 their result ends the step. The stand-in `codex` commits the file `bad` and runs what it is told to
 sandbox with no sandbox; the real one is tried in the last test.
 """

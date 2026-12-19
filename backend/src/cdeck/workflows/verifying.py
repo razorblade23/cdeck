@@ -1,4 +1,4 @@
-"""Verify commands (ADR-0055): what runs after an Attempt of an Agent step with `verify:` whose
+"""Verify commands (ADR-0052): what runs after an Attempt of an Agent step with `verify:` whose
 result would let the Run go on. The Attempt stays Running meanwhile, so it keeps its place under
 the step limit and its Task's Worktree, and Cancel stops the commands as it stops an Agent.
 """

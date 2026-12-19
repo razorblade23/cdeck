@@ -29,7 +29,7 @@ to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`,
   and `minutes_added`. A limit no later than the one it has is ignored.
 
 Called as `supervisor.py --verify ATTEMPT_DIRECTORY ADAPTER_PATH`, it instead runs the step's
-Verify commands (ADR-0055), each in the sandbox the adapter's `sandbox(request, home,
+Verify commands (ADR-0052), each in the sandbox the adapter's `sandbox(request, home,
 temporary)` gives: `argv` to put before the command, `env` and `cleanup_empty_files`. It reads
 `verify-request.json`: `directory`, `grants`, `task_files`, `commands` of `{run, dir}` and
 `seconds`, the most they may take together. It writes `verify-status.json` and, last,

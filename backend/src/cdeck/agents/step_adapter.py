@@ -45,7 +45,7 @@ class StepAdapter(Protocol):
     # the `model:` it names, passed to the Agent as that Agent calls it.
     offers_models: bool
     # Whether the adapter's file has `sandbox`, which the supervisor runs a step's Verify commands
-    # in (ADR-0055). A step with `verify:` on an Agent without it fails: never unsandboxed.
+    # in (ADR-0052). A step with `verify:` on an Agent without it fails: never unsandboxed.
     runs_verify_commands: bool
 
     @property
