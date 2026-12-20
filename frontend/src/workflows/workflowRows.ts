@@ -27,6 +27,8 @@ export type WorkflowRowView = {
   canEdit: boolean
   /** The Draft can be opened in the editor: for a file that is not there, to save as a new one. */
   canOpenDraft: boolean
+  /** The Draft can be discarded: any row with a Draft, whether or not its file is there. */
+  canDiscard: boolean
   /** A Draft or a file is never Dispatched from here. */
   canDispatch: false
 }
@@ -67,6 +69,7 @@ export function workflowRow(
     draftOnly: false,
     canEdit: true,
     canOpenDraft: draft !== null,
+    canDiscard: draft !== null,
     canDispatch: false,
   }
 }
@@ -92,6 +95,7 @@ function draftRow(draft: WorkflowDraft): WorkflowRowView {
     draftOnly: true,
     canEdit: false,
     canOpenDraft: true,
+    canDiscard: true,
     canDispatch: false,
   }
 }
@@ -110,4 +114,10 @@ export function workflowRows(
     ...entries.map((e) => workflowRow(e, byId.get(e.id) ?? null)),
     ...drafts.filter((d) => !ids.has(d.file_id)).map(draftRow),
   ]
+}
+
+/** What asking before a Draft is discarded says: what goes, and that the file is untouched. */
+export function discardQuestion(row: Pick<WorkflowRowView, 'fileName' | 'draft'>): string {
+  const kept = row.draft?.isNew ? 'No file is created.' : `${row.fileName} stays as it is on disk.`
+  return `Discard the Draft of ${row.fileName}? The Draft is dropped and cannot be brought back. ${kept}`
 }

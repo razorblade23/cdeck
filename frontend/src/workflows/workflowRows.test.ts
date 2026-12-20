@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { workflowRow, workflowRows } from './workflowRows.ts'
+import { discardQuestion, workflowRow, workflowRows } from './workflowRows.ts'
 
 const entry = (more: Record<string, unknown> = {}) => ({
   id: 'triage',
@@ -126,4 +126,25 @@ test('Open draft is offered on a file that has a Draft and on a Draft for a file
   assert.equal(rows[0].canOpenDraft, true)
   assert.equal(rows[1].canOpenDraft, true)
   assert.equal(workflowRows([entry()], [])[0].canOpenDraft, false)
+})
+
+test('Discard is offered on every row with a Draft, including a Draft for a file that is not there', () => {
+  const rows = workflowRows(
+    [entry(), entry({ id: 'plain' })],
+    [draft(), draft({ file_id: 'fresh', is_new: true })],
+  )
+  assert.deepEqual(
+    rows.map((r) => r.canDiscard),
+    [true, false, true],
+  )
+})
+
+test('asking before Discard names the file, says what is lost and that the file stays', () => {
+  const [changed] = workflowRows([entry()], [draft()])
+  const text = discardQuestion(changed)
+  assert.match(text, new RegExp(changed.fileName))
+  assert.match(text, /cannot be brought back/)
+  assert.match(text, /stays as it is on disk/)
+  const [fresh] = workflowRows([], [draft({ file_id: 'fresh', is_new: true })])
+  assert.match(discardQuestion(fresh), /No file is created/)
 })

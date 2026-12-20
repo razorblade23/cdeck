@@ -16,6 +16,12 @@ export function DraftSummary({ draft }: { draft: WorkflowDraft }) {
         {draft.task_id !== null && `Task ${draft.task_id} · `}
         {draft.reason}
       </p>
+      {summary?.stale && (
+        <p className="warning" role="status">
+          The file has changed since this Draft was written. The summary compares it with the file as
+          it is now.
+        </p>
+      )}
       {read.error && (
         <p className="warning" role="alert">
           Couldn't summarise the Draft: {read.error.message}

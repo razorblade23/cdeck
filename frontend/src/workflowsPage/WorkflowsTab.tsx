@@ -1,7 +1,14 @@
 import { useState } from 'react'
 import { ProblemText } from '../workflows/ProblemText'
-import { useAllWorkflows, useWorkflowDrafts, type WorkflowDraft } from '../workflows/api'
-import { workflowRows } from '../workflows/workflowRows'
+import {
+  readWorkflowDraftSummary,
+  useAllWorkflows,
+  useDiscardWorkflowDraft,
+  useWorkflowDrafts,
+  type WorkflowDraft,
+} from '../workflows/api'
+import { staleDraftQuestion } from '../workflows/draftSummary'
+import { discardQuestion, workflowRows } from '../workflows/workflowRows'
 import { NewWorkflowDialog } from './FileDialogs'
 import { WorkflowEditor } from './WorkflowEditor'
 
@@ -51,6 +58,16 @@ function WorkflowList({
 }) {
   const workflows = useAllWorkflows()
   const drafts = useWorkflowDrafts()
+  const [reading, setReading] = useState<string | null>(null)
+  // A stale Draft asks before it opens; if the summary can't be read, it opens and says so there.
+  const openDraft = async (id: string, name: string, draft: WorkflowDraft) => {
+    setReading(id)
+    const read = await readWorkflowDraftSummary(id).catch(() => null)
+    setReading(null)
+    if (read?.stale && !window.confirm(staleDraftQuestion(name))) return
+    onOpenDraft(id, draft)
+  }
+  const discard = useDiscardWorkflowDraft()
   if (workflows.isPending) return <p className="workflows-status">Reading…</p>
   if (workflows.error) {
     return (
@@ -111,10 +128,29 @@ function WorkflowList({
             {row.canOpenDraft && (
               <button
                 aria-label={`Open draft of ${row.name}`}
-                onClick={() => onOpenDraft(row.id, drafts.data!.find((d) => d.file_id === row.id)!)}
+                disabled={reading !== null}
+                onClick={() =>
+                  void openDraft(row.id, row.name, drafts.data!.find((d) => d.file_id === row.id)!)
+                }
               >
                 Open draft
               </button>
+            )}
+            {row.canDiscard && (
+              <button
+                aria-label={`Discard draft of ${row.name}`}
+                disabled={discard.isPending}
+                onClick={() => {
+                  if (window.confirm(discardQuestion(row))) discard.mutate(row.id)
+                }}
+              >
+                Discard
+              </button>
+            )}
+            {discard.error && discard.variables === row.id && (
+              <small role="alert" className="workflow-problem">
+                {discard.error.message}
+              </small>
             )}
             {row.canEdit && (
               <button aria-label={`Edit ${row.name}`} onClick={() => onOpen(row.id)}>
