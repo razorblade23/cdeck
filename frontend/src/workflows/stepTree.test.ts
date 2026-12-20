@@ -25,7 +25,7 @@ const named = (list: StepList, id: string) => all(list).find((step) => step.id =
 
 /** What was read of a Step, without where it stands. */
 const essentials = (step: TreeStep) => {
-  const { path: _path, range: _range, ...rest } = step
+  const { path: _path, range: _range, fields: _fields, ...rest } = step
   // Where a Gate's answer names are written is tested of its own.
   if ('answerPaths' in rest) delete (rest as { answerPaths?: unknown }).answerPaths
   return rest

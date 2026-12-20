@@ -22,8 +22,8 @@ test('a card says its kind and the essentials of it', () => {
   - { id: g, type: gate, message: Go?, answers: [go, no] }
 `),
     [
-      ['Agent step', 'Skill: implement', 'Changes files: Yes', 'Grants: node, tests'],
-      ['Condition step', 'Reads: a.outcome'],
+      ['Agent step', 'Skill: implement', 'Changes files: Yes'],
+      ['Condition step', 'Value: a.outcome'],
       ['Issue step', 'Comments: Done'],
       ['Notify step', 'Message: Look'],
       ['Gate', 'Message: Go?', 'Answers: go, no'],
@@ -40,8 +40,8 @@ test('a card says what is not set yet, and leaves out what an Issue step does no
   - { id: g, type: gate }
 `),
     [
-      ['Agent step', 'Skill: None', 'Changes files: No', 'Grants: None'],
-      ['Condition step', 'Reads: Not set'],
+      ['Agent step', 'Skill: None', 'Changes files: No'],
+      ['Condition step', 'Value: Not set'],
       ['Issue step'],
       ['Gate', 'Message: Not set', 'Answers: Not set'],
     ],
@@ -55,7 +55,7 @@ test('a Model step card says where it runs', () => {
   - { id: b, type: model }
 `),
     [
-      ['Model step', 'Backend: laptop', 'Model: qwen3'],
+      ['Model step', 'Backend: laptop'],
       ['Model step', 'Backend: Claude'],
     ],
   )
@@ -154,10 +154,9 @@ test('a card of an Agent step says it has Verify commands, which only the YAML v
         'Agent step',
         'Skill: None',
         'Changes files: Yes',
-        'Grants: None',
         'Verify commands: Edited in the YAML view',
       ],
-      ['Agent step', 'Skill: None', 'Changes files: Yes', 'Grants: None'],
+      ['Agent step', 'Skill: None', 'Changes files: Yes'],
     ],
   )
 })

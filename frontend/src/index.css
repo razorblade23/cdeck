@@ -4000,6 +4000,22 @@ button.run-track-reason[aria-expanded='true'] {
   white-space: pre-wrap;
 }
 
+/* The fields a card folds away, inside it below the rest. */
+.step-more {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.step-more > summary {
+  width: fit-content;
+  min-height: 2rem;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
 /* The Steps a card reads, each a name that opens that Step. */
 .step-reads {
   font-size: 0.8125rem;
@@ -7278,4 +7294,26 @@ input.switch:disabled {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* Move to...: the places a Step may go, each with what the move would break before it is made. */
+.move-places {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.move-place {
+  display: grid;
+  justify-items: start;
+  gap: 0.125rem;
+  min-height: 2.75rem;
+  width: 100%;
+  text-align: left;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.move-place > .workflow-problem {
+  white-space: normal;
 }

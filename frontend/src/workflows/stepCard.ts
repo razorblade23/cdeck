@@ -1,3 +1,4 @@
+import { moreFields } from './stepFields.ts'
 import type { UsedBy } from './usedBy'
 import type { StepKind, TreeStep } from './stepTree'
 
@@ -15,7 +16,10 @@ export type StepCardView = {
   sentence: string
   /** The ids of the Steps whose output it reads; none when it reads nothing. */
   reads: string[]
-  facts: { label: string; value: string }[] }
+  facts: { label: string; value: string }[]
+  /** The other fields the Step sets, which the card folds under More. */
+  more: { label: string; value: string }[]
+}
 
 export const KIND_LABELS:Record<StepKind, string> = {
   agent: 'Agent step',
@@ -45,6 +49,7 @@ export function stepCard(
     sentence: sentences[step.id] || kind,
     reads: reads[step.id] ?? [],
     facts: essentials(step),
+    more: moreFields(step).map((field) => ({ label: field.key, value: field.value })),
   }
 }
 
@@ -85,16 +90,14 @@ function essentials(step: TreeStep): StepCardView['facts'] {
       return [
         fact('Skill', step.skill || 'None'),
         fact('Changes files', step.changesFiles ? 'Yes' : 'No'),
-        fact('Grants', listed(step.grants, 'None')),
         ...(step.verify ? [fact('Verify commands', 'Edited in the YAML view')] : []),
       ]
     case 'model':
       return [
         fact('Backend', step.backend || 'Claude'),
-        ...(step.model ? [fact('Model', step.model)] : []),
       ]
     case 'condition':
-      return [fact('Reads', step.value || 'Not set')]
+      return [fact('Value', step.value || 'Not set')]
     case 'issue':
       return [fact('Comments', step.comment ?? '')].filter((f) => f.value)
     case 'task':

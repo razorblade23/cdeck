@@ -704,7 +704,8 @@ A Run keeps the copy of the file it began with, so saving changes nothing about 
 The tree shows the Steps of the text as you have it, from top to bottom, the same at every width.
 Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and [edit](#editing-a-step) each kind of Step, as well as [the Workflow's settings and Grants](#editing-settings-and-grants); change anything else in the YAML view.
 
-- Each card has the Step's id and kind, then a plain sentence about the Step from the latest check of the text ("Runs the implement skill."), and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; an Issue step's comment; the labels a Task step adds and removes and its Note; a Notify step's message; a Gate's message and answers.
+- Each card has the Step's id and kind, then a plain sentence about the Step from the latest check of the text ("Runs the implement skill."), and its essentials: an Agent step's skill, whether it changes files; the value a Condition reads; an Issue step's comment; the labels a Task step adds and removes and its Note; a Notify step's message; a Gate's message and answers.
+- Every other field a Step sets (its model, Grants, limits, `ask`, `fails_on`, `track`, prompt and the like) is folded under **More** just below its card, which stays open or closed as you left it while you edit. Which fields a kind shows openly is kept in one list (`stepFields.ts`); everything else goes under **More**, and long values are cut short there. The YAML view shows them whole.
 - The sentence is the kind's name until the first check answers, and stays as it was while a check runs or fails, or when the text does not parse; each answer after an edit updates it, one that finds a problem included.
 - A card whose Step reads the output of other Steps ends in a **Reads** line naming them, from the latest check, which updates and is kept as the sentence is.
   Tapping a name opens that Step, in the panel on a desktop and in the sheet on a phone; a Step that reads nothing has no such line.
@@ -868,7 +869,10 @@ While it is on, the panel has the same settings as a Combine step's Conflicts, f
 - A new Step has an id of its own, such as `gate-1`, and empty fields, so the file may be invalid until you fill them in.
   Ids are changed in the YAML view.
 - **Move up** and **Move down** in the panel change places with the next Step of the same list.
-  To put a Step in another branch, use the YAML view.
+  **Move to…** lists every place the Step may go, in any list or branch, empty ones included, each named by its list and the Steps either side.
+  It warns, under the place and before you choose it, when the move would break a reference (a value made in a branch read after the Condition, or a Step read before it runs); the move is still allowed.
+  Between lists the Step is written anew, so one with a comment on it, in it or above it, or written on one line in `{ }`, is not moved: the panel says to use the YAML view.
+  In the phone sheet it works the same.
   There is no dragging.
 - A Step's comments move with it: those within it, those directly above it and those indented under it.
   A comment above it that a blank line sets apart stays where it is.
