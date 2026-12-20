@@ -4,6 +4,7 @@ import type { AddableKind } from '../workflows/stepOps'
 import type { Branch, StepList, TreeStep } from '../workflows/stepTree'
 import { AddStep } from './AddStep'
 import { StepCard } from './StepCard'
+import type { Connection } from '../workflows/connections'
 
 /** Which Step is open to be edited, the way to open one, and the way to add one to a list. */
 export type Opening = {
@@ -24,12 +25,15 @@ export function StepTree({
   opening,
   sentences,
   reads,
+  connections,
 }: {
   list: StepList
   placed: PlacedError | null
   opening?: Opening
   sentences?: Sentences
   reads?: Reads
+  /** The open Step's connections, by the id of the Step on the other end. */
+  connections?: Readonly<Record<string, Connection[]>>
 }) {
   return (
     <>
@@ -45,6 +49,7 @@ export function StepTree({
                 step={step}
                 sentences={sentences}
                 reads={reads}
+                connections={connections?.[step.id]}
                 error={placed?.step === step ? placed.message : null}
                 open={opening?.open === step}
                 onOpen={opening && (() => opening.onOpen(step))}
@@ -66,6 +71,7 @@ export function StepTree({
                     opening={opening}
                     sentences={sentences}
                     reads={reads}
+                    connections={connections}
                   />
                 ))}
             </li>
@@ -90,12 +96,15 @@ function StepBranch({
   opening,
   sentences,
   reads,
+  connections,
 }: {
   branch: Branch
   placed: PlacedError | null
   opening?: Opening
   sentences?: Sentences
   reads?: Reads
+  /** The open Step's connections, by the id of the Step on the other end. */
+  connections?: Readonly<Record<string, Connection[]>>
 }) {
   const holdsError = placed?.step != null && branchHolds(branch, placed.step)
   return (
@@ -110,6 +119,7 @@ function StepBranch({
         opening={opening}
         sentences={sentences}
         reads={reads}
+        connections={connections}
       />
     </details>
   )

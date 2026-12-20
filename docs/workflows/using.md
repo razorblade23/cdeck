@@ -712,6 +712,7 @@ Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and
 - The open Step's panel (a sheet on a phone) ends with **Used by**: the Steps that read this one, by a `{{ step.field }}` in their text, a Condition's `value`, a Join's `delegate` or a Combine's `join`, from the latest check.
   Each is a button that opens that Step; where none reads it, the panel says so.
   Like the sentences, it stays as it was while a check runs or fails.
+- While a Step is open, the cards at the other end of its connections are marked, from the same check, at every width: a card whose output the open Step reads says **→ Read by the open Step** and has a solid bar on its left, and a card that reads the open Step says **← Reads the open Step** and has a dashed bar. A Step on both ends shows both. Closing the Step clears the marks.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
 - Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
 - A file the tree can show opens in it, valid or not.
@@ -868,7 +869,10 @@ While it is on, the panel has the same settings as a Combine step's Conflicts, f
 - A new Step has an id of its own, such as `gate-1`, and empty fields, so the file may be invalid until you fill them in.
   Ids are changed in the YAML view.
 - **Move up** and **Move down** in the panel change places with the next Step of the same list.
-  To put a Step in another branch, use the YAML view.
+  **Move to…** lists every place the Step may go, in any list or branch, empty ones included, each named by its list and the Steps either side.
+  It warns, under the place and before you choose it, when the move would break a reference (a value made in a branch read after the Condition, or a Step read before it runs); the move is still allowed.
+  Between lists the Step is written anew, so one with a comment on it, in it or above it, or written on one line in `{ }`, is not moved: the panel says to use the YAML view.
+  In the phone sheet it works the same.
   There is no dragging.
 - A Step's comments move with it: those within it, those directly above it and those indented under it.
   A comment above it that a blank line sets apart stays where it is.
