@@ -14,6 +14,7 @@ SESSION_HEADER = "X-Cdeck-Session"
 SANDBOX_RULES = (
     'prefix_rule(pattern = ["cdeck", "task"], decision = "allow")',
     'prefix_rule(pattern = ["cdeck", "run"], decision = "allow")',
+    'prefix_rule(pattern = ["cdeck", "workflow"], decision = "allow")',
 )
 TIMEOUT_SECONDS = 30
 
@@ -133,7 +134,8 @@ class Api:
                     f"The sandbox blocks this command from reaching cdeck at {self._base_url}; "
                     "cdeck is probably running. Allow it outside the sandbox. For Codex, put "
                     f"these rules in `.codex/rules/cdeck.rules` of the project: {rules}. "
-                    "For Claude Code, allow `Bash(cdeck task *)` and `Bash(cdeck run *)`."
+                    "For Claude Code, allow `Bash(cdeck task *)`, `Bash(cdeck run *)` and "
+                    "`Bash(cdeck workflow *)`."
                 ) from error
             raise CliError(
                 f"cdeck is not answering at {self._base_url}. Start it with `cdeck`, "

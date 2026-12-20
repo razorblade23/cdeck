@@ -64,13 +64,13 @@ def list_all_workflows(
     caller_session: CallerSession,
 ):
     """Every Workflow file, whatever Project it names, read now. An invalid file is listed with
-    its error. For an Agent, only the files that name the Project it works in.
+    its error. For an Agent in a Session, only the files that name its Project.
     """
     context = workflow_listing.validation_context(session, read_paths)
     found = files.read_all(context)
     if author is Author.AGENT:
         project_name = workflow_listing.agent_project_name(session, caller_session)
-        found = [w for w in found if workflow_listing.names_project(w, project_name)]
+        found = [w for w in found if workflow_listing.visible_to_agent(w, project_name)]
     trigger_states = triggers.states_across_projects(found, context.project_names)
     return [
         WorkflowOverviewRead(

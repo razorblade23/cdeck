@@ -118,13 +118,14 @@ def read_workflow_file(
     caller_session: CallerSession,
 ):
     """The raw text of a Workflow file and a version of its content, read now. For an Agent, a
-    file that does not name the Project it works in is not found, as an unknown id is not.
+    file that does not name the Project of its Session is not found, as an unknown id is not;
+    outside a Session, or with its Task gone, it reads any.
     """
     context = workflow_listing.validation_context(session, read_paths)
     if author is Author.AGENT:
         path = files.listed_paths().get(file_id)
         project_name = workflow_listing.agent_project_name(session, caller_session)
-        if path is None or not workflow_listing.names_project(
+        if path is None or not workflow_listing.visible_to_agent(
             files.read_path(path, context), project_name
         ):
             raise editing.no_such_file(file_id)

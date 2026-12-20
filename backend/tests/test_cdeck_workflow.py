@@ -1,0 +1,78 @@
+"""`cdeck workflow list` and `show`: reading Workflow files in a Session and outside one."""
+
+from pathlib import Path
+
+import pytest
+from cdeck_cli_runner import DEFAULT_ENV, CdeckCli
+from fastapi.testclient import TestClient
+from test_projects import make_project
+from workflow_helpers import write_workflow
+
+STEPS = """version: 1
+name: {name}
+projects: [{projects}]
+steps:
+  - {{id: tell, type: notify, message: Hi}}
+"""
+
+
+@pytest.fixture
+def files(client: TestClient, tmp_path: Path, workflows: Path) -> dict:
+    web, docs = tmp_path / "web", tmp_path / "docs"
+    web.mkdir()
+    docs.mkdir()
+    web_project = make_project(client, web, "web")
+    make_project(client, docs, "docs")
+    write_workflow(workflows, "mine", STEPS, name="Mine", projects="web")
+    write_workflow(workflows, "theirs", STEPS, name="Theirs", projects="docs")
+    task = client.post(f"/api/projects/{web_project['id']}/tasks", json={"title": "T"}).json()
+    return {"agent_env": {**DEFAULT_ENV, "CDECK_SESSION_TASK": str(task["id"])}}
+
+
+def test_an_agent_lists_only_files_naming_its_project(cdeck_cli: CdeckCli, files: dict) -> None:
+    text = cdeck_cli.group("workflow", "list", env=files["agent_env"])
+    as_json = cdeck_cli.group("workflow", "list", "--json", env=files["agent_env"])
+
+    assert text.code == 0
+    assert text.out.splitlines() == ["mine  Mine  Projects: web"]
+    assert [w["id"] for w in as_json.json()] == ["mine"]
+
+
+def test_outside_a_session_the_list_is_every_file(cdeck_cli: CdeckCli, files: dict) -> None:
+    text = cdeck_cli.group("workflow", "list")
+    as_json = cdeck_cli.group("workflow", "list", "--json")
+
+    assert [line.split("  ")[0] for line in text.out.splitlines()] == ["mine", "theirs"]
+    assert sorted(w["id"] for w in as_json.json()) == ["mine", "theirs"]
+
+
+def test_show_gives_the_text_and_each_steps_sentence(cdeck_cli: CdeckCli, files: dict) -> None:
+    text = cdeck_cli.group("workflow", "show", "mine", env=files["agent_env"])
+    as_json = cdeck_cli.group("workflow", "show", "mine", "--json", env=files["agent_env"])
+
+    assert text.code == 0
+    assert "id: tell, type: notify" in text.out
+    assert "  tell  Notifies you: Hi" in text.out
+    assert as_json.json()["steps"] == {"tell": "Notifies you: Hi"}
+    assert "id: tell" in as_json.json()["text"]
+
+
+def test_outside_a_session_show_reads_a_file_of_another_project(
+    cdeck_cli: CdeckCli, files: dict
+) -> None:
+    shown = cdeck_cli.group("workflow", "show", "theirs")
+
+    assert shown.code == 0
+    assert "Theirs" in shown.out
+
+
+def test_an_agent_asking_for_a_hidden_file_gets_the_unknown_id_failure(
+    cdeck_cli: CdeckCli, files: dict
+) -> None:
+    hidden = cdeck_cli.group("workflow", "show", "theirs", env=files["agent_env"])
+    unknown = cdeck_cli.group("workflow", "show", "absent", env=files["agent_env"])
+
+    assert hidden.code == unknown.code == 1
+    assert hidden.out == unknown.out == ""
+    assert hidden.err.replace("theirs", "absent") == unknown.err
+    assert len(unknown.err.splitlines()) == 1
