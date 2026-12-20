@@ -43,8 +43,8 @@ export type StepContent =
       skill: string | null
       changesFiles: boolean
       grants: string[]
-      /** There where the Step names Verify commands, which only the YAML view edits. */
-      verify?: true
+      /** The `run` of each of the Step's Verify commands, where it has a `verify:` block. */
+      verify?: string[]
     }
   | { kind: 'model'; backend: string | null; model: string | null }
   | { kind: 'condition'; value: string | null; branches: Branch[] }
@@ -221,6 +221,17 @@ function readSteps(document: Document): StepList {
   const texts = (node: unknown, where: string): string[] =>
     items(node, where).map((item, index) => text(item, `${where}[${index}]`) ?? '')
 
+  /** The `run` of each command of a `verify:` block, empty where one has none. */
+  const verifyRuns = (node: unknown, where: string): string[] =>
+    items((meant(node) as YAMLMap).get('commands', true), `${where}.verify.commands`).map(
+      (command, index) => {
+        const found = meant(command)
+        return isMap(found)
+          ? (text(found.get('run', true), `${where}.verify.commands[${index}].run`) ?? '')
+          : ''
+      },
+    )
+
   /** The names of a Gate's answers, each a text or the `answer` of an object, and where each is. */
   const answerNames = (node: unknown, path: Path, where: string) => {
     const names: string[] = []
@@ -303,7 +314,7 @@ function readSteps(document: Document): StepList {
           skill: one('skill'),
           changesFiles: changes,
           grants: many('grants'),
-          ...(isMap(meant(field('verify'))) && { verify: true as const }),
+          ...(isMap(meant(field('verify'))) && { verify: verifyRuns(field('verify'), where) }),
         }
       }
       case 'model':

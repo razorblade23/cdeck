@@ -3,15 +3,20 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { addItem, removeItem, setText, chooseItem } from './fieldEdits.ts'
 import {
+  addEnv,
   addGrant,
+  addMcpServer,
   addTrigger,
   flagEdit,
   grantNameProblem,
   minutesEdit,
   readSettings,
+  mcpServerNameProblem,
   removeGrant,
+  removeMcpServer,
   removeTrigger,
   renameGrant,
+  renameMcpServer,
   setFileAgent,
 } from './settings.ts'
 import { type Edit, editYaml, whyNotEditable } from './yamlEdit.ts'
@@ -270,6 +275,100 @@ test('what an anchor or alias has a part in is left to the YAML view', () => {
     assert.match(editYaml(text, edit).reason!, /anchor/)
   }
   assert.match(whyNotEditable(text, ['grants', 'two', 'domains'])!, /anchor/)
+})
+
+const SERVERS = `grants:
+  net: {}
+mcp_servers:
+  # the Kodi one
+  kodi:
+    command: [sh, -c, 'exec kodi-mcp']
+    env: {KODI_URL: "http://172.30.0.21:8080", N: 3}
+    grants: [net]
+    tools: [status, rpc]
+  bare: { command: [x] }
+steps: []
+`
+
+test("the file's MCP servers are read", () => {
+  const { value } = readSettings(SERVERS).mcpServers
+  assert.deepEqual(value, [
+    {
+      name: 'kodi',
+      command: ['sh', '-c', 'exec kodi-mcp'],
+      env: [
+        { key: 'KODI_URL', value: 'http://172.30.0.21:8080' },
+        { key: 'N', value: '3' },
+      ],
+      grants: ['net'],
+      tools: ['status', 'rpc'],
+    },
+    { name: 'bare', command: ['x'], env: [], grants: [], tools: [] },
+  ])
+  assert.deepEqual(readSettings(triage).mcpServers.value, [])
+  assert.match(
+    readSettings('mcp_servers: [a]\n').mcpServers.reason!,
+    /`mcp_servers` is not a mapping, so edit it in the YAML view/,
+  )
+})
+
+test('an MCP server is defined after the Grants and before the Steps', () => {
+  assert.equal(
+    edited('version: 1\ngrants:\n  g: {}\nsteps: []\n', addMcpServer('k')),
+    'version: 1\ngrants:\n  g: {}\nmcp_servers:\n  k:\n    command: [""]\nsteps: []\n',
+  )
+  const added = edited(SERVERS, addMcpServer('new'))
+  assert.match(added, /  bare: \{ command: \[x\] \}\n  new:\n    command: \[""\]\nsteps/)
+  assert.match(mcpServerNameProblem('a b', [])!, /begins with a letter/)
+  assert.match(mcpServerNameProblem('kodi', ['kodi'])!, /already an MCP server/)
+  assert.equal(mcpServerNameProblem('kodi-2', ['kodi']), null)
+})
+
+test('an MCP server is renamed or removed, its comment and the Steps naming it left', () => {
+  assert.equal(edited(SERVERS, renameMcpServer('kodi', 'tv')), SERVERS.replace('  kodi:', '  tv:'))
+  assert.equal(editYaml(SERVERS, renameMcpServer('kodi', 'bare')).text, null)
+  assert.equal(
+    edited(SERVERS, removeMcpServer('bare', 2)),
+    SERVERS.replace('  bare: { command: [x] }\n', ''),
+  )
+  assert.equal(
+    edited('a: 1\nmcp_servers:\n  # keep\n  k: {}\nsteps: []\n', removeMcpServer('k', 1)),
+    'a: 1\n# keep\nsteps: []\n',
+  )
+})
+
+test("an MCP server's command, env, Grants and tools are edited, comments kept", () => {
+  const kodi = ['mcp_servers', 'kodi']
+  assert.equal(
+    edited(SERVERS, setText([...kodi, 'command', 2], 'exec other', false)),
+    SERVERS.replace('exec kodi-mcp', 'exec other'),
+  )
+  assert.equal(
+    edited(SERVERS, ...chooseItem([...kodi, 'grants'], ['net'], 'other', true)),
+    SERVERS.replace('grants: [net]\n    tools', 'grants: [net, other]\n    tools'),
+  )
+  assert.equal(edited(SERVERS, addEnv('kodi', 'A')), SERVERS.replace('N: 3}', 'N: 3, A: ""}'))
+  assert.equal(
+    edited(SERVERS, addEnv('bare', 'A')),
+    SERVERS.replace('{ command: [x] }', '{ command: [x], env: { A: "" } }'),
+  )
+  assert.equal(
+    edited(SERVERS, removeItem([...kodi, 'env'], 'N', 2, true)),
+    SERVERS.replace(', N: 3', ''),
+  )
+  assert.equal(
+    edited(SERVERS, { op: 'rename', path: [...kodi, 'env', 'N'], to: 'M' }),
+    SERVERS.replace('N: 3', 'M: 3'),
+  )
+})
+
+test('an MCP server that an anchor has a part in is left to the YAML view', () => {
+  const text = 'mcp_servers:\n  one: &s\n    command: [a]\n  two: *s\nsteps: []\n'
+  assert.equal(readSettings(text).mcpServers.value![1].command[0], 'a')
+  for (const edit of [removeMcpServer('one', 2), addItem(['mcp_servers', 'two', 'tools'])]) {
+    assert.match(editYaml(text, edit).reason!, /anchor/)
+  }
+  assert.match(whyNotEditable(text, ['mcp_servers', 'two', 'command'])!, /anchor/)
 })
 
 test('the file-level agent is read, and absent is not an error', () => {
