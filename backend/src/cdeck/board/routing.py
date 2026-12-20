@@ -131,7 +131,7 @@ def validate_tracks(
             "removed, moved or changed.",
         )
     last = tracks[-1]
-    if last.name != CATCH_ALL_NAME or not last.is_catch_all or not _workflow(last):
+    if last.name != CATCH_ALL_NAME or not last.is_catch_all:
         raise InvalidInput(
             "tracks_catch_all",
             f"The last Track is the catch-all, called {CATCH_ALL_NAME}, with no Kind, Effort "
@@ -174,10 +174,6 @@ def _part_contains(above: frozenset[str] | None, part: frozenset[str] | None) ->
     return above is None or (part is not None and part <= above)
 
 
-def _workflow(rule: TrackRule) -> bool:
-    return bool(rule.workflow.strip())
-
-
 def _check_name(name: str, seen: set[str]) -> None:
     if not NAME.fullmatch(name) or len(name) > MAX_NAME or name in RESERVED_NAMES:
         reserved = " or ".join(sorted(RESERVED_NAMES))
@@ -192,8 +188,6 @@ def _check_name(name: str, seen: set[str]) -> None:
 
 
 def _check_rule(rule: TrackRule, kinds: set[str], areas: set[str]) -> None:
-    if not _workflow(rule):
-        raise InvalidInput("track_workflow_missing", f"Pick a Workflow for the {rule.name} Track.")
     if rule.is_catch_all:
         raise InvalidInput(
             "track_no_condition",

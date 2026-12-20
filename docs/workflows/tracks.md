@@ -96,9 +96,8 @@ ran under, the place of the matching rule and the Assessment then.
 The Project API reads the list as `tracks` and saves it whole with `PATCH /api/projects/{id}`
 (`tracks`), after a check that refuses a list that can't be a Project's Tracks, with the reason:
 the fixed first rule (`tracks_first_rule`), the catch-all last and conditionless
-(`tracks_catch_all`), names (`track_name_invalid`, `track_name_taken`), a rule with no Workflow
-(`track_workflow_missing`), no condition (`track_no_condition`), an empty part
-(`track_part_empty`), and a Kind, Effort or Area that doesn't exist (`track_value_unknown`). A
+(`tracks_catch_all`), names (`track_name_invalid`, `track_name_taken`), no condition (`track_no_condition`), an empty
+part (`track_part_empty`), and a Kind, Effort or Area that doesn't exist (`track_value_unknown`). A
 rule that can never match, because a rule above it catches all it would, is saved with a warning
 (`tracks_never_match`: its place and the place of the rule above), not refused. The Triage
 Workflow is a pick of its own (`triage_workflow`), for Tasks that have no Assessment yet. Only you

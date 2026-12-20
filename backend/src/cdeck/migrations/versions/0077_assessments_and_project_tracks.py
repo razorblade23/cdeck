@@ -3,7 +3,8 @@ instead of a Track, and each Project's Track list replaces its picks.
 
 Moving over, so that every Task routes as before:
 
-- the Kinds setting is seeded with `technical` and `human`, then each Track added in Settings,
+- the Kinds setting is seeded with `technical` and `human` (which keeps a description you gave
+  the `human` Track), then each Track added in Settings,
   with its name and description (a Kind of the same name);
 - a Task on `trivial`, `small` or `large` gets that Effort and the Kind `technical`, one on
   `human` the Kind `human` and the Effort `small`, one on an added Track the Kind of that name and
@@ -59,6 +60,16 @@ def _added_tracks(conn: sa.Connection) -> list[dict[str, Any]]:
     ]
 
 
+def _human_description(conn: sa.Connection) -> str | None:
+    """The description given to the built-in `human` Track, if it isn't the shipped one."""
+    value = conn.execute(sa.text("select value from appsetting where key = 'tracks'")).scalar()
+    for item in json.loads(value) if value else []:
+        description = item.get("description")
+        if item["name"] == HUMAN and description and description != OLD_DESCRIPTIONS[HUMAN]:
+            return description
+    return None
+
+
 def _assessment(track: str | None) -> tuple[str, str] | None:
     """The Kind and Effort a Task on the Track gets."""
     if track is None:
@@ -70,11 +81,17 @@ def _assessment(track: str | None) -> tuple[str, str] | None:
     return track, "small"
 
 
-def _seed_kinds(conn: sa.Connection, added: list[dict[str, Any]]) -> None:
+def _seed_kinds(
+    conn: sa.Connection, added: list[dict[str, Any]], human_description: str | None
+) -> None:
     value = conn.execute(sa.text("select value from appsetting where key = 'kinds'")).scalar()
     found = json.loads(value) if value else []
     names = {item["name"] for item in found}
-    items = [{"name": n, "description": None} for n in ("technical", HUMAN) if n not in names]
+    items = [
+        {"name": n, "description": human_description if n == HUMAN else None}
+        for n in ("technical", HUMAN)
+        if n not in names
+    ]
     items += [
         {"name": track["name"], "description": track["description"]}
         for track in added
@@ -115,7 +132,7 @@ def _tracks_of(
 def upgrade() -> None:
     conn = op.get_bind()
     added = _added_tracks(conn)
-    _seed_kinds(conn, added)
+    _seed_kinds(conn, added, _human_description(conn))
 
     # Projects
     op.add_column("project", sa.Column("tracks", sa.JSON(), nullable=False, server_default="[]"))

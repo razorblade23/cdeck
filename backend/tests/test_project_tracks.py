@@ -98,7 +98,6 @@ def test_saving_other_settings_leaves_the_tracks(
         ([HUMAN_RULE, rule("g", "careful", areas=["finance"]), CATCH_ALL], "track_value_unknown"),
         ([HUMAN_RULE, rule("g", "careful", areas=[]), CATCH_ALL], "track_part_empty"),
         ([HUMAN_RULE, rule("g", "careful"), CATCH_ALL], "track_no_condition"),
-        ([HUMAN_RULE, rule("g", "", areas=["ui"]), CATCH_ALL], "track_workflow_missing"),
         (
             [
                 HUMAN_RULE,
@@ -122,6 +121,23 @@ def test_a_list_that_cannot_be_a_projects_tracks_is_refused_with_the_reason_and_
     assert (refused.status_code, refused.json()["reason"]) == (422, reason)
     assert refused.json()["message"]
     assert tracks_of(client, project["id"]) == [HUMAN_RULE, CATCH_ALL]
+
+
+def test_a_list_with_a_rule_that_has_no_workflow_is_saved_and_a_later_change_saves_too(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    empty = [HUMAN_RULE, rule("large", "", efforts=["large"]), rule("small", "", efforts=["small"])]
+    first = [*empty, {**CATCH_ALL, "workflow": ""}]
+
+    assert save(client, project["id"], first).status_code == 200
+    assert tracks_of(client, project["id"]) == first
+
+    picked = [*empty[:2], rule("small", "quick", efforts=["small"]), first[-1]]
+    saved = save(client, project["id"], picked)
+
+    assert saved.status_code == 200, saved.text
+    assert tracks_of(client, project["id"]) == picked
 
 
 def test_a_track_whose_workflow_is_not_a_workflow_naming_the_project_is_refused(

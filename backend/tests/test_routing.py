@@ -167,7 +167,6 @@ def test_a_list_must_begin_with_the_fixed_rule(tracks) -> None:
         rule(CATCH_ALL_NAME, "human", efforts={"small"}),
         rule(CATCH_ALL_NAME, "human", areas={"auth"}),
         rule("other", "human"),  # renamed
-        rule(CATCH_ALL_NAME, " "),  # no Workflow
     ],
 )
 def test_a_list_must_end_in_the_catch_all(last) -> None:
@@ -186,10 +185,8 @@ def test_a_catch_all_in_the_middle_is_refused() -> None:
     assert refused(tracks).reason == "track_no_condition"
 
 
-def test_a_middle_rule_must_have_a_workflow() -> None:
-    assert (
-        refused(listed(rule("quick", "", efforts={"trivial"}))).reason == "track_workflow_missing"
-    )
+def test_a_rule_with_no_workflow_is_a_valid_list() -> None:
+    validate_tracks(listed(rule("quick", "", efforts={"trivial"})), KINDS, AREAS)
 
 
 def test_a_duplicate_track_name_is_refused() -> None:

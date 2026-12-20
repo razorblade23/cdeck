@@ -462,9 +462,7 @@ function TrackPickers(props: {
                 disabled={loading}
                 onChange={(e) => props.onChange({ ...props.picks, [rule.name]: e.target.value })}
               >
-                {(props.picks[rule.name] ?? '') === '' && (
-                  <option value="">(none: blocks Runs on this Track)</option>
-                )}
+                <option value="">(none: blocks Runs on this Track)</option>
                 <option value="human">human (no Workflow)</option>
                 {pickerChoices(
                   all.data ?? [],

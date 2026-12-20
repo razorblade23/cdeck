@@ -1100,7 +1100,7 @@ def test_the_assessments_migration_moves_tracks_and_picks_over_so_that_every_tas
         {"name": "small", "description": None, "in_order": True},
         {"name": "large", "description": None, "in_order": True},
         {"name": "design", "description": added[1]["description"], "in_order": False},
-        {"name": "human", "description": None, "in_order": False},
+        {"name": "human", "description": "Mine to do.", "in_order": False},
     ]
     on_track = {  # a Task on each Track, by title, and one untriaged
         "t-trivial": "trivial",
@@ -1195,6 +1195,7 @@ def test_the_assessments_migration_moves_tracks_and_picks_over_so_that_every_tas
         kinds = {k["name"]: k["description"] for k in client.get("/api/kinds").json()}
         assert list(kinds) == ["technical", "human", "research", "design"]
         assert kinds["design"] == "Interface design."
+        assert kinds["human"] == "Mine to do."
 
         [project] = client.get("/api/projects").json()
         assert [
