@@ -16,12 +16,17 @@ export function StepPanel({
   source,
   last,
   reshape,
+  usedBy,
+  onOpenStep,
   onClose,
 }: {
   step: TreeStep
   source: Source
   last: boolean
   reshape: Reshape
+  /** The Steps that read this one, from the latest check. */
+  usedBy: TreeStep[]
+  onOpenStep: (step: TreeStep) => void
   onClose: () => void
 }) {
   const Fields = STEP_EDITORS[step.kind] as ComponentType<{ source: Source; step: TreeStep }>
@@ -37,6 +42,22 @@ export function StepPanel({
           </small>
         )}
         <Fields source={source} step={step} />
+        <section className="step-used-by" aria-label="Used by">
+          <strong>Used by</strong>
+          {usedBy.length === 0 ? (
+            <small className="muted">No other Step reads this one.</small>
+          ) : (
+            <ul className="step-used-by-list">
+              {usedBy.map((reader) => (
+                <li key={reader.id}>
+                  <button type="button" onClick={() => onOpenStep(reader)}>
+                    {reader.id}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
       {/* By the Step's id, so that its buttons keep the focus as it moves. */}
       <StepActions key={step.id} step={step} source={source} last={last} reshape={reshape} />
