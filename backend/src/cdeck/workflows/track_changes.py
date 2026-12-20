@@ -281,6 +281,7 @@ def _wait_for_go(
                 "to_track": found.track.name,
                 "reason": reason,
                 "workflow_name": picked.workflow_name,
+                "workflow_id": picked.workflow_id,
                 "assessment_before": before,
                 "assessment_after": after,
                 "from_place": move.was.place,
@@ -292,11 +293,18 @@ def _wait_for_go(
     ctx.wait_at_gate(db, run, step)
 
 
+_UNRECORDED: Any = object()  # a Gate made before it recorded the Workflow file id it showed
+
+
 def settle_track_gate(ctx: AgentSteps, db: Session, run: Run, step: Step) -> None:
     """Carry the Run on after the Answer to its Track Gate: `go` saves the new Assessment and
     begins the Workflow of its Track as a new Run, approved by the Answer; `no` keeps the old
     Assessment. The Run is Completed either way. A Gate that an earlier cdeck added has no
     Assessment to move the Task to, so its Answer changes nothing.
+
+    The Answer is the Approval of what the Gate showed. Where the Project's rules were edited
+    while it waited and now give another Track or Workflow, no Run begins: the Task awaits your
+    Dispatch.
     """
     change = (step.definition or {}).get("track_change") or {}
     _end_run_at_step(ctx, db, run)
@@ -309,6 +317,7 @@ def settle_track_gate(ctx: AgentSteps, db: Session, run: Run, step: Step) -> Non
             f"You answered no, so the Assessment stays as it was and the Task stays on the "
             f"{change['from_track']} Track."
         )
+        run.track_to = run.track_to_reason = None  # it never moved
         return
     project = get_project(db, task.project_id)
     stored = change["assessment_after"]
@@ -323,7 +332,22 @@ def settle_track_gate(ctx: AgentSteps, db: Session, run: Run, step: Step) -> Non
         routing.TrackRule(name=change["from_track"], workflow=""), change["from_place"] or 0
     )
     run.track_to = found.track.name
-    _begin_follow_on(ctx, db, run, task, project, found, gate=step, moved=_Move(was, before, after))
+    shown_workflow = change.get("workflow_id", _UNRECORDED)
+    changed = found.track.name != change["to_track"]
+    if shown_workflow is not _UNRECORDED and not changed:
+        shown = track_workflow.resolve(task, project, ctx.validation_context(db), rule=found.track)
+        changed = shown.workflow_id != shown_workflow
+    _begin_follow_on(
+        ctx,
+        db,
+        run,
+        task,
+        project,
+        found,
+        gate=step,
+        moved=_Move(was, before, after),
+        rules_changed=changed,
+    )
 
 
 def _begin_follow_on(
@@ -336,13 +360,15 @@ def _begin_follow_on(
     local: bool = False,
     gate: Step | None = None,
     moved: _Move | None = None,
+    rules_changed: bool = False,
 ) -> None:
     """The Task's new Assessment is saved: write the Carry-over Note, then begin the Workflow of
     its Track as a new Run, approved by the ending Run's Approval, or by the Answer at `gate`
     where an Escalate's move was answered `go`. A Track whose Workflow is
     `human` begins nothing: the Task gets the `ready-for-human` Label and you are told. Where
     `local` (a local Backend had an Attempt of the Step), no Run begins: the Task waits for your
-    Dispatch (ADR-0028).
+    Dispatch (ADR-0028). So it does where `rules_changed`: the Answer at `gate` approved a Track
+    or Workflow other than the one now given.
     """
     track = found.track.name
     reason = run.track_to_reason or ""
@@ -371,6 +397,13 @@ def _begin_follow_on(
         run.track_note = (
             f"The {track} Track came from a local Backend, so its Approval did not pass on. "
             "It is waiting for you to Dispatch the Track's Workflow (▷ Run)."
+        )
+        return
+    if rules_changed:
+        task.track_awaits_dispatch = True
+        run.track_note = (
+            f"The Project's rules changed while the Gate waited, so your Answer did not approve "
+            f"what they now give. The Task is now on the {track} Track: Dispatch it to run."
         )
         return
     db.flush()  # the ending Run is Completed before the next begins

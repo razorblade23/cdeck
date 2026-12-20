@@ -15,7 +15,7 @@ from test_track_handover import TRIAGE, returns, runs_of, task_of, triaging
 from test_track_run import track_run
 from test_web_push import register
 from track_helpers import pick, project_of, set_track
-from workflow_helpers import write_workflow
+from workflow_helpers import minimal, write_workflow
 
 # A step that revises only what its output gives: any of kind, effort and areas.
 WORK = """\
@@ -146,6 +146,7 @@ def test_no_keeps_the_old_assessment_and_begins_nothing(
     assert ended["state"] == "completed"
     assert ended["follow_on"] is None
     assert "stays" in ended["track_note"]
+    assert (ended["track_to"], ended["track_to_reason"]) == (None, None)
     now = task_of(client, task)
     assert (now["effort"], now["assessment_source"], now["track"]) == ("trivial", "you", "trivial")
     assert [r["id"] for r in runs_of(client, task)] == [run["id"]]
@@ -436,3 +437,89 @@ def test_a_run_begun_by_a_carried_over_approval_that_moves_to_another_track_need
     assert answer(client, run["id"], "go").status_code == 200
     follow = get_run(client, get_run(client, run["id"])["follow_on"]["run_id"])
     assert (follow["workflow_id"], follow["approval"]["answer"]) == ("trivial", "go")
+
+
+def edit_rules(client: TestClient, project: dict, edit) -> None:
+    rules = {r["name"]: r for r in project_of(client, project["id"])["tracks"]}
+    edit(rules)
+    tracks = list(rules.values())
+    assert client.patch(f"/api/projects/{project['id']}", json={"tracks": tracks}).is_success
+
+
+def test_go_after_the_rules_changed_the_track_begins_nothing_and_awaits_dispatch(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+    # Effort large now goes to the trivial Track, which comes first.
+    edit_rules(client, project, lambda r: r["trivial"].update(efforts=["trivial", "large"]))
+
+    assert answer(client, run["id"], "go").status_code == 200
+
+    ended = get_run(client, run["id"])
+    assert ended["state"] == "completed"
+    assert ended["follow_on"] is None
+    assert "rules changed" in ended["track_note"]
+    assert "trivial Track" in ended["track_note"]
+    assert "Dispatch" in ended["track_note"]
+    now = task_of(client, task)
+    assert (now["effort"], now["assessment_source"], now["track"]) == (
+        "large",
+        "escalation",
+        "trivial",
+    )
+    assert now["track_awaits_dispatch"] is True
+    assert [r["id"] for r in runs_of(client, task)] == [run["id"]]
+
+
+def test_go_after_the_rules_changed_the_workflow_begins_nothing_and_awaits_dispatch(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+    minimal(workflows, "other", "mine")
+    pick(client, project["id"], large="other")
+
+    assert answer(client, run["id"], "go").status_code == 200
+
+    ended = get_run(client, run["id"])
+    assert ended["follow_on"] is None
+    assert "rules changed" in ended["track_note"]
+    now = task_of(client, task)
+    assert (now["track"], now["track_awaits_dispatch"]) == ("large", True)
+    assert [r["id"] for r in runs_of(client, task)] == [run["id"]]
+
+
+def test_go_after_the_rules_changed_to_the_human_track_labels_and_notifies(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
+) -> None:
+    register(client)
+    project, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+    edit_rules(client, project, lambda r: r["large"].update(workflow="human"))
+    sent_before = len(sent(push_sender))
+
+    assert answer(client, run["id"], "go").status_code == 200
+
+    ended = get_run(client, run["id"])
+    assert ended["follow_on"] is None
+    now = task_of(client, task)
+    assert [label["name"] for label in now["labels"]] == ["ready-for-human"]
+    assert len(sent(push_sender)) == sent_before + 1
+    assert not ended["track_note"]
+    assert [r["id"] for r in runs_of(client, task)] == [run["id"]]
+
+
+def test_go_with_the_same_rules_begins_the_run_it_showed(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+    # An edit that changes neither the Track nor the Workflow.
+    edit_rules(client, project, lambda r: r["small"].update(efforts=["small"], areas=None))
+
+    assert answer(client, run["id"], "go").status_code == 200
+
+    ended = get_run(client, run["id"])
+    assert get_run(client, ended["follow_on"]["run_id"])["workflow_id"] == "large"
+    assert task_of(client, task)["track_awaits_dispatch"] is False

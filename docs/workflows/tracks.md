@@ -164,7 +164,13 @@ cdeck then works out the Track again with the Project's rules as they are now.
     `assessment_after`, `from_track`, `to_track`, `from_place`, `to_place`, `reason`,
     `workflow_name`). `go` saves the new Assessment (source `escalation`) and begins the next Run,
     of the new Track's Workflow, with that Answer as its Approval. `no` keeps the old Assessment and
-    begins nothing. A Run cancelled at this Gate is not retried.
+    begins nothing, and the Run records no move (`track_to` is clear). A Run cancelled at this
+    Gate is not retried.
+  - The Answer approves only what the Gate showed. On `go` the Assessment is routed again against
+    the Project's rules as they are now. If the Track or the Workflow differs from the Gate's (you
+    edited the rules while it waited), no Run begins: the Task awaits your Dispatch and the Run's
+    note says so. A Track that is now `human` sets `ready-for-human` and notifies you. A Gate made
+    before the Gate recorded its Workflow file id compares the Track name only.
   - A Step that had an Attempt on a local Backend still needs the Gate: a local Backend only
     changes where the first Assessment's Approval waits for your Dispatch.
 
