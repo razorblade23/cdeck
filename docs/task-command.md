@@ -21,10 +21,12 @@ cdeck run show RUN [--output STEP_KEY]
 cdeck run log RUN [--step KEY] [--attempt N] [--all]
 cdeck workflow list
 cdeck workflow show ID
+cdeck workflow patterns
 cdeck workflow validate PATH
 cdeck workflow draft PATH [--workflow ID] --reason TEXT
 cdeck workflow kinds
 cdeck workflow kind NAME
+cdeck workflow templates [NAME]
 ```
 
 Every subcommand but `guide` takes `--project NAME` and `--json`.
@@ -80,6 +82,9 @@ A third group, read-only, through the HTTP API only (ADR-0060). It takes no `--p
 - `cdeck workflow draft PATH [--workflow ID] --reason TEXT`: submits the text of the file at PATH as a [Draft](adr/0060-agents-may-submit-workflow-drafts-that-only-you-save.md) through `POST /api/workflow-drafts`. Without `--workflow` it is a new file, named by the file's name without `.yaml`; with it, a change to that Workflow file, sending the version read when the command runs (a file that has changed since is then for the person to see as stale). It says that nothing runs until the person saves it, and that they will find it in the Workflows tab. A later Draft of the same file replaces the earlier. A text that is not valid, a new file whose name is taken, and (for an Agent) a file that does not name its Project are refused with a one-line failure on standard error giving the reason. `--json` prints the Draft as the API answers it.
 - `cdeck workflow kinds`: every Step kind under its group, in the editor's order of groups, one line each with its name and the first sentence of its description. `--json` prints the kinds in that order, each with `name`, `group`, `description`, `use_when`, `examples`, `required` and `fields`.
 - `cdeck workflow kind NAME`: the kind's group and description, its use-it-when line, an example and its fields (name, type, whether required, description). An unknown name is refused in one line that lists the valid names. `--json` prints the one kind as `kinds` does. Both read the published Workflow schema (`GET /api/workflow-schema`), so they show what the editor shows.
+- `cdeck workflow templates [NAME]`: with no name, one line for each Starting point cdeck ships: id, description and what it needs (skills, Grants, parallel Sessions). With a name, that Starting point's file text. An unknown name is refused in one line that lists the valid names. `--json` prints the API's list, or with a name the entry plus its `text`.
+
+- `cdeck workflow patterns`: each Pattern (`GET /api/workflow-patterns`) as its id and name, its sentence, its Steps (id and type) and the fields left to fill in, as `step.field`. `--json` prints the API's list unchanged.
 
 These commands always count as an Agent's (ADR-0036). Inside a Session (`CDECK_SESSION_TASK` set) they are filtered as below. Run by hand with no Session, there is no Project to filter by and they see every file. An id that is not found, and a file hidden from an Agent, give the same one-line failure.
 

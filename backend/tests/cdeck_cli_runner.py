@@ -47,7 +47,7 @@ class AppTransport:
             body = response.json()
         except ValueError:
             body = None
-        return Reply(response.status_code, body)
+        return Reply(response.status_code, body, response.text)
 
 
 class CdeckCli:
