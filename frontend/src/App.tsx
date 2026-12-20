@@ -26,6 +26,7 @@ import { projectColourStyle } from './projects/colour'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm } from './projects/ProjectForm'
 import { ProjectSwitcher } from './projects/ProjectSwitcher'
+import { afterSave } from './projects/tracksEditor'
 import { Board, type BoardHandle } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
 import { LabelFilter } from './tasks/LabelFilter'
@@ -356,6 +357,8 @@ function CreateProject(props: {
 
 function EditProject({ project, onDone }: { project: Project; onDone: () => void }) {
   const update = useUpdateProject(project.id)
+  // Set when a save went through but left a Track that can never match: the page stays open.
+  const [keptOpen, setKeptOpen] = useState(false)
   return (
     <Page>
       <PageHead
@@ -374,7 +377,17 @@ function EditProject({ project, onDone }: { project: Project; onDone: () => void
         submitLabel="Save"
         pending={update.isPending}
         error={update.error?.message ?? null}
-        onSubmit={(values) => update.mutate(values, { onSuccess: onDone })}
+        notice={
+          keptOpen && !update.isPending && !update.error
+            ? 'Saved, but some Tracks can never match. See the warning under Tracks.'
+            : null
+        }
+        onSubmit={(values) => {
+          setKeptOpen(false)
+          update.mutate(values, {
+            onSuccess: (saved) => (afterSave(saved) === 'close' ? onDone() : setKeptOpen(true)),
+          })
+        }}
         onCancel={onDone}
       />
     </Page>

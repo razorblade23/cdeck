@@ -21,6 +21,7 @@ import {
   type Skill,
 } from './api'
 import { Backends } from './Backends'
+import { Kinds } from './Kinds'
 import { CLAUDE_CODE_KEY, switchedOn } from './starterSkills'
 
 /**
@@ -40,6 +41,7 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
           <DefaultModel />
         </div>
         <Backends />
+        <Kinds />
         <StarterSkills projects={projects} />
       </div>
     </Page>
