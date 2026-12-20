@@ -180,7 +180,8 @@ function comments(text: string): { offset: number; source: string }[] {
   return found.sort((a, b) => a.offset - b.offset)
 }
 
-const commentsIn = (text: string, from: number, to: number) =>
+/** The comments written between two offsets of the text. */
+export const commentsIn = (text: string, from: number, to: number) =>
   comments(text)
     .filter((c) => c.offset >= from && c.offset < to)
     .map((c) => c.source)

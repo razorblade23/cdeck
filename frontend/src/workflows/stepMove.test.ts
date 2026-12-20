@@ -144,17 +144,45 @@ test('a Step moved out of a branch to before the Condition keeps its place right
   assert.deepEqual(after.open, ['steps', 2])
 })
 
-test('a Step moved to an earlier list than a Condition it is in keeps the Condition whole', () => {
-  const moved = moveStepTo(triage, ['steps', 0], ['steps', 1, 'cases', 'needs_info'], 1)
+test('a Step moved out of a Condition in the file keeps the Condition whole', () => {
+  const moved = moveStepTo(triage, ['steps', 1, 'otherwise', 0], ['steps'], 0)
   assert.equal(moved.reason, null)
   const tree = readStepTree(moved.text!).tree!
-  assert.equal(stepAt(tree, moved.open!)?.id, 'triage')
-  assert.equal(ids(moved.text!).filter((id) => id === 'triage').length, 1)
-  assert.equal(ids(moved.text!)[0], 'route')
+  assert.equal(stepAt(tree, moved.open!)?.id, 'tell-other')
+  assert.deepEqual(moved.open, ['steps', 0])
+  assert.equal(ids(moved.text!).filter((id) => id === 'tell-other').length, 1)
+  assert.equal(ids(moved.text!).length, ids(triage).length)
 })
 
 test('a place not offered is refused, and the text stays', () => {
   const own = moveStepTo(triage, ['steps', 1], ['steps', 1, 'otherwise'], 0)
   assert.equal(own.text, null)
   assert.equal(moveStepTo(small, ['steps', 1], ['steps'], 1).text, null)
+})
+
+test('a Step with a comment on it or above it is not moved between lists, but within one', () => {
+  const above = small.replace('  - id: m\n', '  # makes the thing\n  - id: m\n')
+  const refused = moveStepTo(above, ['steps', 2], ['steps', 1, 'cases', 'x'], 0)
+  assert.equal(refused.text, null)
+  assert.match(refused.reason!, /comment.*YAML view/)
+  const inside = small.replace('    type: agent\n  - id: n', '    type: agent # inner\n  - id: n')
+  assert.equal(moveStepTo(inside, ['steps', 2], ['steps', 1, 'cases', 'x'], 0).text, null)
+  // Within a list the comment travels with it.
+  const moved = moveStepTo(above, ['steps', 2], ['steps'], 0)
+  assert.equal(moved.reason, null)
+  assert.ok(moved.text!.startsWith('steps:\n  # makes the thing\n  - id: m\n'))
+})
+
+test('a Step written on one line is not moved between lists', () => {
+  const flow = small.replace('  - id: m\n    type: agent\n', '  - { id: m, type: agent }\n')
+  const refused = moveStepTo(flow, ['steps', 2], ['steps', 1, 'cases', 'x'], 0)
+  assert.equal(refused.text, null)
+  assert.match(refused.reason!, /YAML view/)
+})
+
+test('a comment elsewhere in the file stays where it was in a move between lists', () => {
+  const text = small.replace('  - id: a\n', '  # first\n  - id: a\n')
+  const moved = moveStepTo(text, ['steps', 2], ['steps', 1, 'cases', 'x'], 0)
+  assert.equal(moved.reason, null)
+  assert.ok(moved.text!.includes('  # first\n  - id: a\n'))
 })

@@ -8,7 +8,7 @@
 import { parseDocument } from 'yaml'
 import { type Reshaped } from './stepOps.ts'
 import { type Path, readStepTree, samePath, stepAt, type StepList, type TreeStep } from './stepTree.ts'
-import { type Edit, editYaml, whyNotEditable } from './yamlEdit.ts'
+import { commentsIn, type Edit, editYaml, whyNotEditable } from './yamlEdit.ts'
 
 /** Which Steps read which, as the workflow check gives them, by Step id. */
 export type StepReads = { reads: Record<string, string[]> }
@@ -131,6 +131,31 @@ function afterRemove(path: Path, gone: Path): Path {
   return path
 }
 
+const YAML_VIEW = 'edit it in the YAML view.'
+
+/**
+ * Why a Step can't be carried to another list as it is written, or null. Moving between lists
+ * writes the Step anew, so what that would lose is refused: comments on it or above it, and a Step
+ * written in flow style `{ ... }`.
+ */
+function whyNotCarried(text: string, step: TreeStep): string | null {
+  const [start, end] = step.range
+  if (text[start] === '{') {
+    return `${step.id} is written on one line, which a move between lists would change, so ${YAML_VIEW}`
+  }
+  let from = text.lastIndexOf('\n', start - 1) + 1
+  // Comment lines right above the Step are about it.
+  while (from > 0) {
+    const above = text.lastIndexOf('\n', from - 2) + 1
+    if (!text.slice(above, from - 1).trim().startsWith('#')) break
+    from = above
+  }
+  const to = text.indexOf('\n', end) < 0 ? text.length : text.indexOf('\n', end)
+  return commentsIn(text, from, to).length > 0
+    ? `${step.id} has a comment that a move between lists would lose, so ${YAML_VIEW}`
+    : null
+}
+
 /**
  * The Step at `path` put into the list at `list`, at `index` (counted before the Step leaves its
  * place). Within one list it is moved as Move up and Move down move it. Where the text can't be
@@ -161,7 +186,7 @@ export function moveStepTo(text: string, path: Path, list: Path, index: number):
     }))
     open = [...here, to]
   } else {
-    const refused = whyNotEditable(text, path)
+    const refused = whyNotEditable(text, path) ?? whyNotCarried(text, step)
     if (refused) return { text: null, open: null, reason: refused }
     const document = parseDocument(text, { schema: 'core' })
     const node = document.getIn(path, true) as { toJS(doc: unknown): unknown }
