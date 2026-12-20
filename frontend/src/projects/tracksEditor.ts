@@ -169,3 +169,11 @@ export function neverMatchLines(
     ]
   })
 }
+
+/**
+ * What Edit project does once a save has succeeded: close, or stay open so the warnings of the
+ * saved Tracks show at once, when the order was just made wrong.
+ */
+export function afterSave(saved: { tracks_never_match: unknown[] }): 'close' | 'stay' {
+  return saved.tracks_never_match.length > 0 ? 'stay' : 'close'
+}

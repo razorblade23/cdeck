@@ -120,7 +120,8 @@ has a name, ticks for Kinds, Efforts and Areas (nothing ticked matches anything)
 **Add a Track** adds one just above the catch-all. The Areas offered are those in the form as it is
 now. The list is saved whole with the form. A rule that can never match shows a warning, "As saved:
 …", that the screen takes from the API's `tracks_never_match` for the saved list and never works
-out itself; it is seen when Edit project is opened, after a save.
+out itself. A save that leaves such a rule keeps Edit project open, so the warning shows at once,
+with "Saved, but some Tracks can never match." beside Save; any other save closes the page.
 
 Where each Task goes is on the Task: `GET /api/tasks/{id}` gives the Assessment (`kind`, `effort`,
 `areas`, `assessment_source`, `assessment_run_id`, `assessment_reason`), the `track` the rules give

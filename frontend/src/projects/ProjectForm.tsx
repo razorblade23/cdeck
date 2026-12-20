@@ -44,11 +44,13 @@ type Props = {
   submitLabel: string
   pending: boolean
   error: string | null
+  /** A line near Save about what the last save did, if it needs saying. */
+  notice?: string | null
   onSubmit: (values: ProjectFormValues) => void
   onCancel?: () => void
 }
 
-export function ProjectForm({ project, submitLabel, pending, error, onSubmit, onCancel }: Props) {
+export function ProjectForm({ project, submitLabel, pending, error, notice, onSubmit, onCancel }: Props) {
   const [name, setName] = useState(project?.name ?? '')
   const [workingDir, setWorkingDir] = useState(project?.working_dir ?? '')
   const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
@@ -165,6 +167,11 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
       {error && (
         <Callout tone="danger" role="alert">
           {error}
+        </Callout>
+      )}
+      {notice && (
+        <Callout tone="warning" role="status">
+          {notice}
         </Callout>
       )}
       <div className="form-actions">
