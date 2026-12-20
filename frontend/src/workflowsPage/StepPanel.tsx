@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import { ProblemText } from '../workflows/ProblemText'
 import { panelSlot } from '../workflows/errorPlace'
 import { stepCard } from '../workflows/stepCard'
+import type { StepReads } from '../workflows/stepMove'
 import type { TreeStep } from '../workflows/stepTree'
 import type { Source } from './Fields'
 import { SidePanel } from './SidePanel'
@@ -15,6 +16,7 @@ export function StepPanel({
   last,
   reshape,
   usedBy,
+  reading,
   onOpenStep,
   onClose,
 }: {
@@ -24,6 +26,8 @@ export function StepPanel({
   reshape: Reshape
   /** The Steps that read this one, from the latest check. */
   usedBy: TreeStep[]
+  /** Which Steps read which, from the latest check, for the warnings of Move to… */
+  reading: StepReads
   onOpenStep: (step: TreeStep) => void
   onClose: () => void
 }) {
@@ -56,7 +60,7 @@ export function StepPanel({
         </section>
       </div>
       {/* By the Step's id, so that its buttons keep the focus as it moves. */}
-      <StepActions key={step.id} step={step} source={source} last={last} reshape={reshape} />
+      <StepActions key={step.id} step={step} source={source} last={last} reshape={reshape} reading={reading} />
     </SidePanel>
   )
 }
