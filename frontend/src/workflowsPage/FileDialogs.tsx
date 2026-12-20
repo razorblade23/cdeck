@@ -6,6 +6,8 @@ import { useBackToClose } from '../navigation'
 import { useProjects } from '../projects/api'
 import { createWorkflowFile, type WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal } from '../workflows/saveRefusal'
+import { startChoices, type StartChoice } from '../workflows/startingPoints'
+import { useNeedWarnings, useStartingPoints } from '../workflows/startingPointsApi'
 import { FileRefusal, WideningList } from './Refusals'
 
 /** A small form over the page that makes, renames or copies a Workflow file. */
@@ -83,14 +85,8 @@ function NameField({
   )
 }
 
-/** What a new file can start from; `null` is the minimal file. */
-const STARTS = [
-  { template: null, label: 'Minimal file' },
-  { template: 'triage', label: 'Reference triage Workflow' },
-] as const
-
 /**
- * A new file for the Projects chosen, with a minimal valid Workflow or one from a template. One
+ * A new file for the Projects chosen, with a minimal valid Workflow or a copy of a Starting point. One
  * with a Grant or a Trigger is made only once you have confirmed what it lists.
  */
 export function NewWorkflowDialog({
@@ -103,7 +99,14 @@ export function NewWorkflowDialog({
   const projects = useProjects()
   const [name, setName] = useState('')
   const [chosen, setChosen] = useState<string[]>([])
-  const [template, setTemplate] = useState<(typeof STARTS)[number]['template']>(null)
+  const [template, setTemplate] = useState<StartChoice['template']>(null)
+  const points = useStartingPoints()
+  const starts = startChoices(points.data ?? [])
+  const chosenProjects = projects.data?.filter((p) => chosen.includes(p.name)) ?? []
+  const warnings = useNeedWarnings(
+    points.data?.find((point) => point.id === template),
+    chosenProjects,
+  )
   const create = useMutation({
     mutationFn: createWorkflowFile,
     onSuccess: (written) => onCreated(written.id),
@@ -122,7 +125,12 @@ export function NewWorkflowDialog({
       ready={name !== '' && chosen.length > 0}
       pending={create.isPending}
       onSubmit={() =>
-        create.mutate({ id: name, projects: chosen, template, confirm_widening: !!widening })
+        create.mutate({
+          id: name,
+          projects: chosen,
+          template,
+          confirm_widening: !!widening,
+        })
       }
       onCancel={onCancel}
     >
@@ -136,8 +144,8 @@ export function NewWorkflowDialog({
       />
       <fieldset className="run-stack">
         <legend>Start from</legend>
-        {STARTS.map((start) => (
-          <label key={start.label} className="file-choice">
+        {starts.map((start) => (
+          <label key={start.label} className="file-choice start-choice">
             <input
               type="radio"
               name="start"
@@ -147,9 +155,18 @@ export function NewWorkflowDialog({
                 edited()
               }}
             />
-            {start.label}
+            <span className="start-choice-text">
+              <strong>{start.label}</strong>
+              <span className="muted">{start.description}</span>
+              {start.needs.length > 0 && (
+                <span className="muted">Needs: {start.needs.join(', ')}</span>
+              )}
+            </span>
           </label>
         ))}
+        {points.isError && (
+          <span className="workflow-problem">The Starting points did not load.</span>
+        )}
       </fieldset>
       <fieldset className="run-stack">
         <legend>Projects</legend>
@@ -170,6 +187,14 @@ export function NewWorkflowDialog({
           </label>
         ))}
       </fieldset>
+      {warnings.length > 0 && (
+        <ul className="start-warnings" aria-label="Needs not met">
+          {warnings.map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+          <li className="muted">The file is created anyway; set these up afterwards.</li>
+        </ul>
+      )}
       {refusal && (
         <div className="run-stack" role="alert">
           <span className="workflow-problem">
@@ -214,7 +239,10 @@ export function FileNameDialog({
   onCancel: () => void
 }) {
   const [name, setName] = useState(initial)
-  const send = useMutation({ mutationFn: run, onSuccess: (written) => onDone(written.id) })
+  const send = useMutation({
+    mutationFn: run,
+    onSuccess: (written) => onDone(written.id),
+  })
 
   return (
     <FileDialog

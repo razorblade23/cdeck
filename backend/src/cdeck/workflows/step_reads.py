@@ -59,10 +59,15 @@ def _named(step: dict) -> set[str]:
     kind = step.get("type")
     if kind == "condition":
         named.add(_step_of(step.get("value")))
+    elif kind == "delegate":
+        named.update(_step_of(step.get(key)) for key in ("tasks", "approved_by"))
     elif kind == "join":
         named.add(_step_of(step.get("delegate")))
     elif kind == "combine":
         named.add(_step_of(step.get("join")))
+    create = step.get("create")
+    if isinstance(create, dict):
+        named.add(_step_of(create.get("from")))
     return named
 
 
