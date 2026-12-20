@@ -46,6 +46,8 @@ def test_for_a_new_file_every_step_is_added(client: TestClient, workflows: Path)
         "steps_changed": [],
         "projects_added": ["web"],
         "projects_removed": [],
+        "widens": [],
+        "stale": False,
     }
 
 
@@ -74,6 +76,8 @@ def test_a_draft_that_changes_nothing_has_an_empty_summary(client: TestClient, w
         "steps_changed": [],
         "projects_added": [],
         "projects_removed": [],
+        "widens": [],
+        "stale": False,
     }
 
 
@@ -114,3 +118,73 @@ def test_a_draft_that_is_not_there_is_refused(client: TestClient, workflows: Pat
 
     assert response.status_code == 404
     assert response.json()["reason"] == "no_workflow_draft"
+
+
+AGENT = "  - {id: build, type: agent}\n"
+
+
+def widening_text(extra: str = "") -> str:
+    return "version: 1\nprojects: [web]\n" + extra + "steps:\n" + AGENT
+
+
+def version_of(client: TestClient, file_id: str) -> str:
+    return client.get(f"/api/workflow-files/{file_id}").json()["version"]
+
+
+def test_widens_lists_what_the_save_would_ask_to_confirm(client: TestClient, workflows: Path):
+    write_workflow(workflows, "mine", widening_text())
+    after = widening_text("trigger: {label: ready}\ngrants: {net: {domains: [a.example]}}\n")
+    draft(client, "mine", after, version_of(client, "mine"))
+
+    body = summary(client, "mine").json()
+
+    assert body["widens"] == [
+        "Grant 'net' is added: domain 'a.example'.",
+        "A Trigger is added for the label 'ready'.",
+    ]
+
+
+def test_a_new_file_widens_with_everything_it_has(client: TestClient, workflows: Path):
+    draft(client, "fresh", widening_text("trigger: {label: ready}\n"))
+
+    assert summary(client, "fresh").json()["widens"] == [
+        "A Trigger is added for the label 'ready'."
+    ]
+
+
+def test_a_draft_that_narrows_widens_nothing(client: TestClient, workflows: Path):
+    write_workflow(workflows, "mine", widening_text("trigger: {label: ready}\n"))
+    draft(client, "mine", widening_text(), version_of(client, "mine"))
+
+    assert summary(client, "mine").json()["widens"] == []
+
+
+def test_a_draft_is_not_stale_while_the_version_matches(client: TestClient, workflows: Path):
+    write_workflow(workflows, "mine", widening_text())
+    draft(client, "mine", widening_text(), version_of(client, "mine"))
+
+    assert summary(client, "mine").json()["stale"] is False
+
+
+def test_a_draft_is_stale_once_the_file_has_changed(client: TestClient, workflows: Path):
+    write_workflow(workflows, "mine", widening_text())
+    draft(client, "mine", widening_text(), version_of(client, "mine"))
+    write_workflow(workflows, "mine", widening_text("trigger: {label: ready}\n"))
+
+    assert summary(client, "mine").json()["stale"] is True
+
+
+def test_a_draft_of_a_file_since_deleted_is_stale(client: TestClient, workflows: Path):
+    write_workflow(workflows, "mine", widening_text())
+    draft(client, "mine", widening_text(), version_of(client, "mine"))
+    (workflows / "mine.yaml").unlink()
+
+    assert summary(client, "mine").json()["stale"] is True
+
+
+def test_a_new_file_draft_is_stale_once_its_id_is_taken(client: TestClient, workflows: Path):
+    draft(client, "fresh", widening_text())
+    assert summary(client, "fresh").json()["stale"] is False
+    write_workflow(workflows, "fresh", widening_text())
+
+    assert summary(client, "fresh").json()["stale"] is True
