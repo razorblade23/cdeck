@@ -850,6 +850,8 @@ While it is on, the panel has the same settings as a Combine step's Conflicts, f
 #### Adding, moving and deleting Steps
 
 - **Add Step**, at the end of every list, branches and empty ones included, asks for the kind.
+  The kinds are listed in groups (Work, Decide, Record, Child Tasks, Ship), each with what it does and when to use it.
+  The groups, order and texts come from the schema cdeck serves (`/api/workflow-schema`: `x-groups`, and each kind's `description` and `x-use-when`), not from the editor.
   **Add Step above**, in an open Step's panel, puts the new one before it.
   The new Step opens.
 - A new Step has an id of its own, such as `gate-1`, and empty fields, so the file may be invalid until you fill them in.

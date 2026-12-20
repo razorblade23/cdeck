@@ -117,9 +117,11 @@ def workflows_directory() -> Path:
 @cache
 def schema() -> dict[str, Any]:
     """The JSON Schema every Workflow file is checked against, as cdeck publishes it."""
+    from cdeck.workflows.step_kinds.kind import GROUPS
     from cdeck.workflows.step_kinds.registry import kinds  # here: the kinds import this module
 
     found = json.loads((Path(__file__).parent / "schema.json").read_text())
+    found["x-groups"] = list(GROUPS)  # the order the editor lists the kinds' groups in
     for kind_type, kind in kinds().items():
         if kind_type in found["$defs"]:  # the Blockers step is cdeck's own, not in the schema
             found["$defs"][kind_type]["x-group"] = kind.group
