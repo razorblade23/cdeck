@@ -5,15 +5,14 @@ import { STAY, useBackToClose } from '../navigation'
 import { placeError } from '../workflows/errorPlace'
 import {
   useSaveWorkflowFile,
-  useSentences,
-  useUsedBy,
+  useStepFacts,
   useWorkflowCheck,
   useWorkflowFile,
 } from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
 import { addStep } from '../workflows/stepOps'
-import { isLast, type Path, readStepTree, stepAt } from '../workflows/stepTree'
+import { isLast, type Path, readStepTree, stepAt, stepById } from '../workflows/stepTree'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
 import { FileActions } from './FileActions'
 import { WideningList } from './Refusals'
@@ -111,8 +110,7 @@ function Draft({
   useLeaveGuard(dirty)
   const check = useWorkflowCheck(file.id, text, editable)
   const save = useSaveWorkflowFile(file.id)
-  const sentences = useSentences(check.data)
-  const usedBy = useUsedBy(check.data)
+  const { sentences, reads, usedBy } = useStepFacts(check.data)
   const error = check.data ? check.data.error : file.error
   // In the tree, an error about a Step is shown on its card; any other stays at the top.
   const placed =
@@ -235,10 +233,12 @@ function Draft({
               list={reading.tree}
               placed={placed}
               sentences={sentences}
+              reads={reads}
               opening={
                 editable
                   ? {
                       open: openStep,
+                      find: (id) => stepById(reading.tree, id),
                       onOpen: (step) => {
                         setSettingsOpen(false)
                         setOpenPath(step.path)

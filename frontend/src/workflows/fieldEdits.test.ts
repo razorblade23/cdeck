@@ -13,6 +13,7 @@ import {
 } from './fieldEdits.ts'
 import { nameOutputField } from './agentStep.ts'
 import { grantNameProblem, renameGrant } from './settings.ts'
+import { renameStepId } from './stepRename.ts'
 import { readStepTree, stepAt } from './stepTree.ts'
 import { type Edit, editYaml, type Path } from './yamlEdit.ts'
 
@@ -200,4 +201,42 @@ test('an output field half typed as the name of another takes nothing from it', 
     made.text,
     source.replace('[first, x]', '[xy, x]').replace('first: {', 'xy: {'),
   )
+})
+
+test('a Step is renamed in the text as its id is typed, and what names it follows', () => {
+  const source = `steps:
+  - id: a
+    type: agent
+    prompt: Do it
+  - id: b
+    type: notify
+    message: "{{ a.result }} done"
+`
+  const rename = renameStepId
+  const half = named(source, 'a', ['', 'x', 'xy'], rename)
+  assert.deepEqual(half.after, ['a', 'x', 'xy'])
+  assert.equal(half.text, source.replace('id: a', 'id: xy').replace('{{ a.', '{{ xy.'))
+  // Typed back to what it was, the file is as it was.
+  assert.equal(named(source, 'a', ['x', 'a'], rename).text, source)
+  // A refusal is shown at the field and the file keeps the id it had.
+  const taken = named(source, 'a', ['b'], rename)
+  assert.equal(taken.text, source)
+  assert.match(taken.reason!, /already has the id b/)
+  const bad = named(source, 'a', ['1'], rename)
+  assert.equal(bad.text, source)
+  assert.match(bad.reason!, /begins with a letter/)
+})
+
+test('an id named inside an anchor is refused with a pointer to the YAML view', () => {
+  const source = `steps:
+  - id: a
+    type: agent
+    prompt: &p "{{ a.x }}"
+  - id: b
+    type: agent
+    prompt: *p
+`
+  const made = named(source, 'a', ['z'], renameStepId)
+  assert.equal(made.text, source)
+  assert.match(made.reason!, /YAML view/)
 })

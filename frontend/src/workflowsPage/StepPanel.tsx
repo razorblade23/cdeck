@@ -1,13 +1,15 @@
-import type { ComponentType } from 'react'
+import { type ComponentType, useId } from 'react'
 import { ProblemText } from '../workflows/ProblemText'
 import { panelSlot } from '../workflows/errorPlace'
+import { renameStepId } from '../workflows/stepRename'
 import { stepCard } from '../workflows/stepCard'
 import type { StepReads } from '../workflows/stepMove'
 import type { TreeStep } from '../workflows/stepTree'
-import type { Source } from './Fields'
+import { FieldProblem, type Source } from './Fields'
 import { SidePanel } from './SidePanel'
 import { type Reshape, StepActions } from './StepActions'
 import { STEP_EDITORS } from './stepEditors'
+import { useNameField } from './useFieldEdits'
 
 /** One Step of the tree, opened to be edited. */
 export function StepPanel({
@@ -34,6 +36,8 @@ export function StepPanel({
   const Fields = STEP_EDITORS[step.kind] as ComponentType<{ source: Source; step: TreeStep }>
   return (
     <SidePanel title={`${stepCard(step).kind} ${step.id}`} onClose={onClose}>
+      {/* By where the Step stands, not its id, so that the field keeps the focus as it is renamed. */}
+      <StepId key={JSON.stringify(step.path)} source={source} id={step.id} />
       {/* Fields of its own for each Step, so that none carries over what another was told. */}
       <div key={JSON.stringify([step.path, step.id])} className="run-stack">
         {source.error && !panelSlot(source.error) && (
@@ -62,5 +66,29 @@ export function StepPanel({
       {/* By the Step's id, so that its buttons keep the focus as it moves. */}
       <StepActions key={step.id} step={step} source={source} last={last} reshape={reshape} reading={reading} />
     </SidePanel>
+  )
+}
+
+/** A Step's id, written as you type it, with every reference to it following. */
+function StepId({ source, id }: { source: Source; id: string }) {
+  const inputId = useId()
+  const field = useNameField(source, id, renameStepId)
+  return (
+    <div className="run-stack">
+      <label htmlFor={inputId}>Id</label>
+      <input
+        id={inputId}
+        type="text"
+        autoCapitalize="off"
+        autoComplete="off"
+        autoCorrect="off"
+        value={field.value}
+        readOnly={source.readOnly}
+        onChange={(e) => field.type(e.target.value)}
+        onBlur={field.done}
+      />
+      <small className="muted">Fields that name this Step follow the new id.</small>
+      <FieldProblem reason={field.reason} />
+    </div>
   )
 }
