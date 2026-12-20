@@ -1,6 +1,13 @@
 import type { StepKind, TreeStep } from './stepTree'
 
-export type StepCardView = { kind: string; facts: { label: string; value: string }[] }
+/** Step id -> the plain sentence the workflow check gave for it. */
+export type Sentences = Readonly<Record<string, string>>
+
+export type StepCardView = {
+  kind: string
+  /** What the card leads with: the check's sentence for the Step, or the kind's name before one. */
+  sentence: string
+  facts: { label: string; value: string }[] }
 
 export const KIND_LABELS:Record<StepKind, string> = {
   agent: 'Agent step',
@@ -19,8 +26,20 @@ export const KIND_LABELS:Record<StepKind, string> = {
 const listed = (values: string[], empty: string) => values.join(', ') || empty
 
 /** What a Step's card says besides its id: its kind and the essentials of that kind. */
-export function stepCard(step: TreeStep): StepCardView {
-  return { kind: KIND_LABELS[step.kind], facts: essentials(step) }
+export function stepCard(step: TreeStep, sentences: Sentences = {}): StepCardView {
+  const kind = KIND_LABELS[step.kind]
+  return { kind, sentence: sentences[step.id] || kind, facts: essentials(step) }
+}
+
+/**
+ * The sentences to show after a check answered. A check that found the text valid replaces them;
+ * one that found a problem, or did not answer, leaves the last ones standing.
+ */
+export function lastSentences(
+  previous: Sentences,
+  answer: { error: string | null; sentences: Sentences } | undefined,
+): Sentences {
+  return answer && answer.error === null ? answer.sentences : previous
 }
 
 function essentials(step: TreeStep): StepCardView['facts'] {
