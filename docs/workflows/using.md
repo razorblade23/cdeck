@@ -707,6 +707,11 @@ Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and
 - Each card has the Step's id and kind, then a plain sentence about the Step from the latest check of the text ("Runs the implement skill."), and its essentials: an Agent step's skill, whether it changes files; the value a Condition reads; an Issue step's comment; the labels a Task step adds and removes and its Note; a Notify step's message; a Gate's message and answers.
 - Every other field a Step sets (its model, Grants, limits, `ask`, `fails_on`, `track`, prompt and the like) is folded under **More** just below its card, which stays open or closed as you left it while you edit. Which fields a kind shows openly is kept in one list (`stepFields.ts`); everything else goes under **More**, and long values are cut short there. The YAML view shows them whole.
 - The sentence is the kind's name until the first check answers, and stays as it was while a check runs or fails, or when the text does not parse; each answer after an edit updates it, one that finds a problem included.
+- A card whose Step reads the output of other Steps ends in a **Reads** line naming them, from the latest check, which updates and is kept as the sentence is.
+  Tapping a name opens that Step, in the panel on a desktop and in the sheet on a phone; a Step that reads nothing has no such line.
+- The open Step's panel (a sheet on a phone) ends with **Used by**: the Steps that read this one, by a `{{ step.field }}` in their text, a Condition's `value`, a Join's `delegate` or a Combine's `join`, from the latest check.
+  Each is a button that opens that Step; where none reads it, the panel says so.
+  Like the sentences, it stays as it was while a check runs or fails.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
 - Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
 - A file the tree can show opens in it, valid or not.
@@ -743,6 +748,10 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 - A new Combine step starts with no Join.
   Its picker lists only the Join steps before it in its list, or in a list that holds the Condition it is in; a Join inside a branch is not offered to a step after the Condition.
   With none to offer it says "No Join before this step".
+- Every Step's panel starts with its **Id**, which you can rename.
+  The id is written as you type it, and every field that names the Step follows: `{{ }}` references in prompts, messages and comments, a Condition's value, a Join's Delegate, a Combine's **Join** and a Task step's `create.from`.
+  An id that is empty, is not allowed or is another Step's is refused under the field, and the file keeps the id it had.
+  Where a reference sits in an anchor or alias the rename is refused too, with a pointer to the YAML view.
 - What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
 - Only what you change is written anew.
   Comments, key order, block scalars and `[]` and `{}` lists stay as they were.

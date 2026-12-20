@@ -120,6 +120,18 @@ export function stepAt(list: StepList, path: Path): TreeStep | null {
   return null
 }
 
+/** The first Step of the tree with this id, or null. */
+export function stepById(list: StepList, id: string): TreeStep | null {
+  for (const step of list.steps) {
+    if (step.id === id) return step
+    for (const branch of step.kind === 'condition' ? step.branches : []) {
+      const found = stepById(branch, id)
+      if (found) return found
+    }
+  }
+  return null
+}
+
 /** Whether no Step follows the one at `path` in its list. */
 export const isLast = (tree: StepList, path: Path): boolean =>
   stepAt(tree, [...path.slice(0, -1), (path.at(-1) as number) + 1]) === null

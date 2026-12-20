@@ -4000,11 +4000,10 @@ button.run-track-reason[aria-expanded='true'] {
   white-space: pre-wrap;
 }
 
-/* The fields a card folds away, just below it. */
+/* The fields a card folds away, inside it below the rest. */
 .step-more {
   display: grid;
   gap: 0.2rem;
-  margin: 0.25rem 0.75rem 0;
 }
 
 .step-more > summary {
@@ -4017,32 +4016,60 @@ button.run-track-reason[aria-expanded='true'] {
   cursor: pointer;
 }
 
-/* A card that opens its Step: laid out as the card it is, hovered as the Desk's items are, and
-   tinted in the accent while it is open. After the base button styles. */
-button.step-card {
+/* The Steps a card reads, each a name that opens that Step. */
+.step-reads {
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.step-reads-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
   font: inherit;
-  width: 100%;
-  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* A card that opens its Step: its content is one button, with the Reads line below it, as the
+   card hovers as the Desk's items do and is tinted in the accent while it is open. After the base
+   button styles. */
+.step-card[data-openable] {
   transition:
     border-color 120ms ease-out,
     background-color 120ms ease-out;
 }
 
+.step-card-main {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+  margin: -0.55rem -0.75rem;
+  padding: 0.55rem 0.75rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.step-card[data-openable]:has(.step-reads) .step-card-main {
+  margin-bottom: 0;
+}
+
 @media (hover: hover) {
-  button.step-card:hover:not(:disabled) {
+  .step-card[data-openable]:hover {
     background-color: color-mix(in srgb, var(--accent) 8%, var(--raised-bg));
     border-color: var(--raised-hover-border);
   }
 }
 
-button.step-card[aria-expanded='true'],
-button.step-card[aria-expanded='true']:hover {
+.step-card[data-open],
+.step-card[data-open]:hover {
   background-color: var(--selected-bg);
   border-color: var(--accent);
-}
-
-button.step-card[data-invalid]:not([aria-expanded='true']) {
-  border-color: var(--danger);
 }
 
 /* The editor's panel, down the right side; in the phone layout a sheet up from the bottom, which
@@ -7223,4 +7250,20 @@ input.switch:disabled {
     select
   ) {
   font-size: 1rem;
+}
+
+/* The Steps that read the open Step, listed in its panel. */
+.step-used-by {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.step-used-by-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
