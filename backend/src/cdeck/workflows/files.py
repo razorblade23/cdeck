@@ -397,6 +397,8 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
                 )
     if (refused := context.read_paths.refused_grant(grants, grants)) is not None:
         return _Problem(refused.message, ("grants", refused.grant, "read", refused.index))
+    if problem := _mcp_server_problem(document, steps):
+        return problem
     for path, step in steps:
         for key in ("add", "remove"):
             for index, label in enumerate(step.get(key, [])):
@@ -462,6 +464,36 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
             return problem
         if step["type"] == "merge" and (problem := _merge_problem(document["steps"], step, path)):
             return problem
+    return None
+
+
+def _mcp_server_problem(document: dict, steps: list[tuple[_Path, dict]]) -> _Problem | None:
+    """What is wrong with the `mcp_servers` of the file and of its Agent steps (ADR-0058)."""
+    grants = document.get("grants", {})
+    servers = document.get("mcp_servers", {})
+    for server, block in servers.items():
+        for index, name in enumerate(block.get("grants", [])):
+            where = ("mcp_servers", server, "grants", index)
+            if name not in grants:
+                return _Problem(
+                    f"MCP server {server!r} uses grants {name!r}, which the file doesn't define.",
+                    where,
+                )
+            for key in ("web_tools", "command_minutes"):
+                if grants[name].get(key) is not None and grants[name].get(key) is not False:
+                    return _Problem(
+                        f"MCP server {server!r}: Grant {name!r} gives `{key}`, which means "
+                        "nothing for a server: only `domains`, `read` and `unix_sockets` do.",
+                        where,
+                    )
+    for path, step in steps:
+        for index, name in enumerate(step.get("mcp_servers", [])):
+            if name not in servers:
+                return _Problem(
+                    f"Step {step['id']!r} uses the MCP server {name!r}, which the file "
+                    "doesn't define.",
+                    (*path, "mcp_servers", index),
+                )
     return None
 
 

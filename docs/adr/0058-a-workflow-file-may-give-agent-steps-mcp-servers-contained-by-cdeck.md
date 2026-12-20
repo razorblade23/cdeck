@@ -1,6 +1,6 @@
 # A Workflow file may give Agent steps MCP servers, contained by cdeck
 
-Status: accepted. Not built (T-816). Amends ADR-0013, which said a file can't add MCP servers.
+Status: accepted. Partly built (T-816): the `mcp_servers:` block, a step's `mcp_servers:` and their widening validate and are recorded; nothing is wrapped or started yet. Amends ADR-0013, which said a file can't add MCP servers.
 
 VortexTeamMonorepo's Runs drive a headless Kodi through its own MCP server, `tools/kodi-mcp`. So a Workflow file may declare **MCP servers** in a named `mcp_servers:` block, beside `grants:`, and an Agent step names the ones it gets. The repository's `.mcp.json` and your own Claude Code or Codex configuration stay ignored. cdeck treats every server as untrusted code, whatever it is, and runs it in its Sandbox (ADR-0057). It is a general feature, not one tied to Kodi.
 

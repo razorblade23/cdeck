@@ -62,7 +62,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
   - Runs already begun keep their copy, and are not touched by any of these.
   - `PUT /api/workflow-files/{id}` saves a file that is there; it makes none.
     It is refused with `file_changed` where the file no longer has the version given, unless it says `overwrite`, and with `invalid_workflow` and the `error` where the text is not valid, unless it says `save_anyway`.
-    It is then refused with `unconfirmed_widening`, listing the `changes`, where the text widens a Grant or a Trigger of the file on disk, unless it says `confirm_widening` ([which saves widen](using.md#confirming-a-save-that-widens); everything counts as added where the file on disk is not valid).
+    It is then refused with `unconfirmed_widening`, listing the `changes`, where the text widens a Grant, an MCP server or a Trigger of the file on disk, unless it says `confirm_widening` ([which saves widen](using.md#confirming-a-save-that-widens); everything counts as added where the file on disk is not valid).
     The confirmation is no defence against a request to the API, which can confirm itself.
     The write is atomic, goes through a symlink to its target, keeps the extension and permissions, and writes CRLF where the file uses it.
 - How the editor behaves is in [Editing a Workflow file](using.md#editing-a-workflow-file).
@@ -77,7 +77,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 A tree.
 Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine` or `merge`.
 
-- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
+- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
   Codex takes `minutes` and `tokens` (by default 30 minutes and 2,000,000 tokens) and refuses `usd`, `turns` and a Grant with `unix_sockets` or `command_minutes`.
   A file may also name `agent:` at its top, for each Agent step that names none.
@@ -752,7 +752,7 @@ See [Tracks](tracks.md) for using them, and [Example Workflows](README.md) for t
 - Everything that widens what an Agent step may reach sits in a named `grants:` block in the same file: domains, read paths, web tools, Unix sockets and the command timeout, machine-specific paths included.
   Its limits are set on the Step.
   A Step's grants add up.
-  Nothing can turn the sandbox off, add MCP servers, hand over credentials or remove the time or spend limit (ADR-0013).
+  Nothing can turn the sandbox off, hand over credentials or remove the time or spend limit (ADR-0013).
   Which read paths are refused is below.
 - A `domains` entry is a domain name (`*.example.com` too) or an `IP:port`, such as `172.18.0.5:8080`, which grants that one port of that one IPv4 address.
   A program in the Sandbox reaches it through the Sandbox's proxy: cdeck narrows its `NO_PROXY` (and `no_proxy`) to `localhost,127.0.0.1,::1`, because `srt` sets it to the private ranges, whose traffic would skip the proxy and find no route.
@@ -787,6 +787,27 @@ See [Tracks](tracks.md) for using them, and [Example Workflows](README.md) for t
   A Note is text an Agent may have written, so it is set out and stripped of HTML comments exactly as a Comment is.
   A Run holds all of it as approved: Notes added later are not in it.
   The four context names are described under [Context for Model steps](#context-for-model-steps).
+
+### MCP servers (ADR-0058)
+
+A file may hold a top-level `mcp_servers:` block, beside `grants:`, and an Agent step names the servers it gets with `mcp_servers: [names]`.
+Each server is `{command, env, grants, tools}` and no other key:
+
+- `command` is an argv list of strings, required and not empty; there is no shell string.
+- `env` is a mapping of string to string, optional: literal values, not secrets.
+- `grants` is a list of names of the file's own Grants, optional, apart from the step's.
+  A server's Grant that holds `web_tools` or `command_minutes` is refused, naming the server and the Grant; only `domains`, `read` and `unix_sockets` mean anything for a server.
+  Its read paths are refused as any Grant's are (above).
+  A name that is not a Grant of the file is an error.
+- `tools` is a list of strings, optional.
+
+A step that names a server the block doesn't hold is an error, naming the step and the server.
+Only Agent steps take `mcp_servers:`.
+
+Adding a server, changing any field of its block (`command`, `env`, `grants` or `tools`) and a step naming a server it did not name before each [ask for confirmation](using.md#confirming-a-save-that-widens), as a new Grant does.
+Removing a server or a name does not.
+
+Nothing is wrapped or started yet: a step that names servers runs as it did, with no server (T-816, in progress).
 
 ### Triggers (ADR-0036, ADR-0018)
 
