@@ -64,8 +64,9 @@ def main(
     stderr: TextIO | None = None,
     transport: Transport | None = None,
 ) -> int:
-    """Runs the command and returns its exit code: 0, 1 for what went wrong, 2 for a command
-    line that is not understood. The rest is for a test to replace.
+    """Runs the command and returns its exit code: 0, 1 for what went wrong or what a command
+    returns (an invalid file), 2 for a command line that is not
+    understood. The rest is for a test to replace.
     """
     env = os.environ if env is None else env
     stderr = stderr or sys.stderr
@@ -73,8 +74,8 @@ def main(
     try:
         api = Api(cdeck_url(env), transport or RequestsTransport(), env.get("CDECK_SESSION_TASK"))
         ctx = Context(api, cwd or os.getcwd(), env, stdin or sys.stdin, stdout or sys.stdout)
-        args.run(ctx, args)
+        code = args.run(ctx, args)
     except CliError as error:
         print(f"cdeck: {error.message}", file=stderr)
         return error.exit_code
-    return 0
+    return code or 0
