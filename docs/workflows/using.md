@@ -871,6 +871,9 @@ While it is on, the panel has the same settings as a Combine step's Conflicts, f
   The groups, order and texts come from the schema cdeck serves (`/api/workflow-schema`: `x-groups`, and each kind's `description` and `x-use-when`), not from the editor.
   **Add Step above**, in an open Step's panel, puts the new one before it.
   The new Step opens.
+  Below the kinds, **Patterns** are listed, each with its sentence (from `/api/workflow-patterns`).
+  Choosing one adds all its Steps at once, with ids that clash with none of the file's; the fields that name each other point at those ids.
+  The other required fields are left empty, so the check shows errors at them, and the Pattern's first Step opens.
 - A new Step has an id of its own, such as `gate-1`, and empty fields, so the file may be invalid until you fill them in.
   Ids are changed in the YAML view.
 - **Move up** and **Move down** in the panel change places with the next Step of the same list.

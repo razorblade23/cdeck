@@ -40,4 +40,9 @@ export const saveWorkflowFile = (
 ) => apiPut<WorkflowFile>(filePath(id), vars)
 
 /** The Workflow schema cdeck serves, as far as Add Step reads it. */
+export type WorkflowPattern = components['schemas']['Pattern']
+
+/** The Patterns cdeck serves: Steps that go together, to be added at once. */
+export const getWorkflowPatterns = () => apiGet<WorkflowPattern[]>('/workflow-patterns')
+
 export const getWorkflowSchema = () => apiGet<KindSchema>('/workflow-schema')

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { addStep, deleteStep, deletionWarning, moveStep, type Reshaped } from '../workflows/stepOps'
+import { addStep, insertPattern, deleteStep, deletionWarning, moveStep, type Reshaped } from '../workflows/stepOps'
 import type { TreeStep } from '../workflows/stepTree'
 import type { StepReads } from '../workflows/stepMove'
 import { AddStep } from './AddStep'
@@ -66,6 +66,9 @@ export function StepActions({
         label="Add Step above"
         disabled={source.readOnly}
         onAdd={(kind) => reshape(addStep(source.text, step.path.slice(0, -1), index, kind))}
+        onAddPattern={(pattern) =>
+          reshape(insertPattern(source.text, step.path.slice(0, -1), index, pattern))
+        }
       />
       <FieldProblem reason={reason} />
     </div>
