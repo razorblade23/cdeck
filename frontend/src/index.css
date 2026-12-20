@@ -4000,6 +4000,22 @@ button.run-track-reason[aria-expanded='true'] {
   white-space: pre-wrap;
 }
 
+/* The fields a card folds away, inside it below the rest. */
+.step-more {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.step-more > summary {
+  width: fit-content;
+  min-height: 2rem;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
 /* The Steps a card reads, each a name that opens that Step. */
 .step-reads {
   font-size: 0.8125rem;
