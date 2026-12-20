@@ -850,6 +850,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow-patterns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Workflow Patterns
+         * @description The Patterns: Steps that go together, with what they wire and what they leave empty.
+         */
+        get: operations["workflow_patterns_api_workflow_patterns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/starting-points": {
         parameters: {
             query?: never;
@@ -2461,6 +2481,16 @@ export interface components {
             lines_left_out: number;
         };
         /**
+         * EmptyField
+         * @description A required field the Pattern leaves out. A dotted `field` is a path into the Step.
+         */
+        EmptyField: {
+            /** Step */
+            step: string;
+            /** Field */
+            field: string;
+        };
+        /**
          * ErrorLocationRead
          * @description What of the file an error is about.
          */
@@ -3255,6 +3285,23 @@ export interface components {
         ParentSet: {
             /** Parent Id */
             parent_id: number | null;
+        };
+        /** Pattern */
+        Pattern: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Sentence */
+            sentence: string;
+            /** Steps */
+            steps: {
+                [key: string]: unknown;
+            }[];
+            /** Wired */
+            wired: components["schemas"]["Wire"][];
+            /** Empty */
+            empty: components["schemas"]["EmptyField"][];
         };
         /**
          * PlannedChildRead
@@ -4439,6 +4486,24 @@ export interface components {
             cap: number;
             /** Over Target */
             over_target: boolean;
+        };
+        /**
+         * Wire
+         * @description A field of a Step that names another Step of the Pattern: `to` is that Step's id, and the
+         *     field holds `to` followed by `suffix` (a Condition's value is `<gate>.answer`).
+         */
+        Wire: {
+            /** Step */
+            step: string;
+            /** Field */
+            field: string;
+            /** To */
+            to: string;
+            /**
+             * Suffix
+             * @default
+             */
+            suffix: string;
         };
         /** WorkflowCheckRead */
         WorkflowCheckRead: {
@@ -6326,6 +6391,26 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    workflow_patterns_api_workflow_patterns_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pattern"][];
                 };
             };
         };
