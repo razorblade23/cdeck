@@ -1,6 +1,6 @@
 # Agents may submit Workflow Drafts, which only you save
 
-Status: accepted (T-718). Amends [ADR-0022](0022-the-web-may-write-workflow-files.md). Not built yet.
+Status: accepted (T-718). Amends [ADR-0022](0022-the-web-may-write-workflow-files.md). Built (T-718); the slice that saves an opened Draft, T-880, completed it.
 
 cdeck is agent first: an Agent that works in a Project knows best what Workflow suits it, and you adjust it later. Until now an Agent could not touch Workflow files at all, because a file can widen its own Grants, MCP servers and Trigger, and ADR-0022 records that the widening confirmation is no defence against a request to the API.
 

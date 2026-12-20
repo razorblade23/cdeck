@@ -142,15 +142,22 @@ def create(
     template: str | None,
     confirm_widening: bool,
     context: ValidationContext,
+    text: str | None = None,
+    save_anyway: bool = False,
 ) -> FileContent:
     """Make a new file with a Workflow for these Projects: the minimal valid one, or that of the
-    `template` named. Refused where it has a Grant or a Trigger, unless told to
-    `confirm_widening`.
+    `template` named, or the `text` given, which is invalid only where told to `save_anyway`.
+    Refused where it has a Grant or a Trigger, unless told to `confirm_widening`.
     """
     with _writing:
         path = _new_path(file_id, files.EXTENSIONS[0])
-        text = _minimal(projects) if template is None else _from_template(template, projects)
-        if (error := validate(file_id, text, context).error) is not None:
+        given = text is not None
+        if text is not None:
+            text = _with_plain_newlines(text)
+        else:
+            text = _minimal(projects) if template is None else _from_template(template, projects)
+        error = validate(file_id, text, context).error
+        if error is not None and not (save_anyway and given):
             raise InvalidInput("invalid_workflow", error, error=error)
         if not confirm_widening:
             _refuse_widening(None, text, "The new file has a Grant or a Trigger.")

@@ -121,10 +121,10 @@ test('a new-file Draft whose id has since a file shows on that file row', () => 
   assert.equal(rows[0].draft?.isNew, true)
 })
 
-test('Open draft is offered on a file that has a Draft, not on a Draft for a file that is not there', () => {
+test('Open draft is offered on a file that has a Draft and on a Draft for a file that is not there', () => {
   const rows = workflowRows([entry()], [draft(), draft({ file_id: 'fresh', is_new: true })])
   assert.equal(rows[0].canOpenDraft, true)
-  assert.equal(rows[1].canOpenDraft, false)
+  assert.equal(rows[1].canOpenDraft, true)
   assert.equal(workflowRows([entry()], [])[0].canOpenDraft, false)
 })
 

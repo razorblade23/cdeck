@@ -328,3 +328,71 @@ def test_a_draft_is_in_no_tasks_card_or_task_endpoint(client: TestClient, workfl
         assert "fresh-draft-marker" not in client.get(url).text
     project = next(p for p in client.get("/api/projects").json() if p["name"] == "web")
     assert "fresh-draft-marker" not in client.get(f"/api/projects/{project['id']}/tasks").text
+
+
+def test_saving_a_changed_files_draft_and_then_discarding_it(client: TestClient, workflows: Path):
+    write_workflow(workflows, "triage", text_of())
+    changed = text_of().replace("Mine", "Changed")
+    submit(client, "triage", changed, version=version_of(client, "triage"))
+
+    saved = client.put(
+        "/api/workflow-files/triage",
+        json={"text": changed, "version": version_of(client, "triage")},
+    )
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["text"] == changed
+    assert len(stored(client)) == 1  # the save itself keeps it, for the editor to discard
+    assert client.delete("/api/workflow-drafts/triage").status_code == 204
+    assert stored(client) == []
+
+
+def test_a_refused_save_leaves_the_draft(client: TestClient, workflows: Path):
+    write_workflow(workflows, "triage", text_of())
+    submit(
+        client, "triage", text_of().replace("Mine", "Changed"), version=version_of(client, "triage")
+    )
+
+    refused = client.put(
+        "/api/workflow-files/triage", json={"text": "version: 1\nsteps: [", "version": "stale"}
+    )
+
+    assert refused.status_code >= 400
+    assert len(stored(client)) == 1
+
+
+def test_saving_a_new_files_draft_as_a_new_file_and_then_discarding_it(
+    client: TestClient, workflows: Path
+):
+    submit(client, "fresh", text_of())
+
+    saved = client.post("/api/workflow-files", json={"id": "fresh", "text": text_of()})
+
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["text"] == text_of()
+    assert (workflows / "fresh.yaml").read_text() == text_of()
+    assert len(stored(client)) == 1
+    assert client.delete("/api/workflow-drafts/fresh").status_code == 204
+    assert stored(client) == []
+
+
+def test_a_new_file_from_text_is_refused_where_invalid_or_widening(
+    client: TestClient, workflows: Path
+):
+    invalid = client.post("/api/workflow-files", json={"id": "bad", "text": "version: 1\nsteps: ["})
+    assert invalid.status_code == 422
+    assert invalid.json()["reason"] == "invalid_workflow"
+    assert not (workflows / "bad.yaml").exists()
+
+    widening = (
+        "version: 1\nprojects: [web]\ntrigger: {label: ready}\n"
+        "steps:\n  - {id: build, type: agent}\n"
+    )
+    refused = client.post("/api/workflow-files", json={"id": "wide", "text": widening})
+    assert refused.status_code == 409
+    assert refused.json()["reason"] == "unconfirmed_widening"
+    assert not (workflows / "wide.yaml").exists()
+    confirmed = client.post(
+        "/api/workflow-files", json={"id": "wide", "text": widening, "confirm_widening": True}
+    )
+    assert confirmed.status_code == 201, confirmed.text

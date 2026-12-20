@@ -1018,10 +1018,11 @@ export interface paths {
         put?: never;
         /**
          * Create Workflow File
-         * @description Make a `.yaml` file with a minimal valid Workflow, or from the `template` named. Refused
-         *     with `unusable_name`, `name_taken` (by either extension), where the Projects won't do with
-         *     `invalid_workflow`, and with `unconfirmed_widening`, listing the `changes`, where the file
-         *     has a Grant or a Trigger, unless it says to `confirm_widening`.
+         * @description Make a `.yaml` file with a minimal valid Workflow, or from the `template` named, or with
+         *     the `text` given. Refused with `unusable_name`, `name_taken` (by either extension), where the
+         *     Projects won't do with `invalid_workflow` (which `save_anyway` overrides for a given `text`),
+         *     and with `unconfirmed_widening`, listing the `changes`, where the file has a Grant or a
+         *     Trigger, unless it says to `confirm_widening`.
          */
         post: operations["create_workflow_file_api_workflow_files_post"];
         delete?: never;
@@ -4632,8 +4633,13 @@ export interface components {
         WorkflowCreate: {
             /** Id */
             id: string;
-            /** Projects */
+            /**
+             * Projects
+             * @default []
+             */
             projects: string[];
+            /** Text */
+            text?: string | null;
             /** Template */
             template?: ("triage" | "triage-local" | "trivial" | "small" | "implement" | "breakdown") | null;
             /**
@@ -4641,6 +4647,11 @@ export interface components {
              * @default false
              */
             confirm_widening: boolean;
+            /**
+             * Save Anyway
+             * @default false
+             */
+            save_anyway: boolean;
         };
         /** WorkflowDelete */
         WorkflowDelete: {
