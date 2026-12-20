@@ -11,7 +11,7 @@ import {
 } from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
-import { addStep } from '../workflows/stepOps'
+import { addStep, insertPattern } from '../workflows/stepOps'
 import { isLast, type Path, readStepTree, stepAt, stepById } from '../workflows/stepTree'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
 import { FileActions } from './FileActions'
@@ -247,6 +247,8 @@ function Draft({
                       },
                       onAdd: (list, kind) =>
                         reshape(addStep(text, list.path, list.steps.length, kind)),
+                      onAddPattern: (list, pattern) =>
+                        reshape(insertPattern(text, list.path, list.steps.length, pattern)),
                       readOnly: save.isPending,
                     }
                   : undefined
