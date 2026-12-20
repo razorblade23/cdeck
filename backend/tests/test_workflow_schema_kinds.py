@@ -85,3 +85,23 @@ def test_each_kinds_example_is_valid_in_a_minimal_file(client: TestClient, workf
         text = yaml.safe_dump({"version": 1, "projects": ["web"], "steps": steps})
         result = validate(client, workflows, text)
         assert result["error"] is None, f"{kind}: {result['error']}\n{json.dumps(steps)}"
+
+
+GROUPS = {
+    "agent": "Work",
+    "model": "Work",
+    "condition": "Decide",
+    "gate": "Decide",
+    "task": "Record",
+    "issue": "Record",
+    "notify": "Record",
+    "delegate": "Child Tasks",
+    "join": "Child Tasks",
+    "combine": "Child Tasks",
+    "merge": "Ship",
+}
+
+
+def test_every_step_kind_is_served_with_exactly_one_group(client: TestClient) -> None:
+    served = {kind: d.get("x-group") for kind, d in kind_definitions(client).items()}
+    assert served == GROUPS

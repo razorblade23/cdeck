@@ -10,6 +10,7 @@ from cdeck.workflows.step_kinds.attempts import AttemptKind
 
 class AgentKind(AttemptKind):
     type = "agent"
+    group = "Work"
     works_with_agent = True
     has_tools = True
     warns_near_limit = True

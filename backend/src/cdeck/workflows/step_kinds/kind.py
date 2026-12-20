@@ -21,9 +21,18 @@ if TYPE_CHECKING:  # only for the signatures: `occupancy`, which the board impor
     from cdeck.workflows.step_kinds.progress import Progress
 
 
+GROUPS = ("Work", "Decide", "Record", "Child Tasks", "Ship")
+"""The groups of Step kinds, in the order the editor shows them."""
+
+
 class StepKind(Protocol):
     type: str
     """The `Step.type` of the kind, as the Workflow file's `type:` spells it."""
+
+    group: str
+    """The group the editor lists the kind under, one of `GROUPS`. Every kind says it: `KindBase`
+    has no default.
+    """
 
     runs_attempts: bool
     """Whether the Step is carried out by Attempts the core launches (an Agent or Model step)."""

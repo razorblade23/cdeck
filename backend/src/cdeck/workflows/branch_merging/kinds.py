@@ -100,6 +100,7 @@ class MergingKind(LookedAtKind):
 
 class CombineKind(MergingKind):
     type = COMBINE_TYPE
+    group = "Child Tasks"
 
     def changes_files(self, definition: dict[str, Any]) -> bool:
         """The Agent of a Combine step that has one changes files (ADR-0038), asked only of a step
@@ -129,6 +130,7 @@ class CombineKind(MergingKind):
 
 class BlockersKind(MergingKind):
     type = BLOCKERS_TYPE
+    group = "Child Tasks"  # not in the schema: cdeck adds it, so no editor shows it
 
     def changes_files(self, definition: dict[str, Any]) -> bool:
         """The Agent of a Child Run that resolves its blockers' Conflicts."""

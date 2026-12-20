@@ -16,6 +16,7 @@ from cdeck.workflows.step_kinds.progress import AtGate, Progress
 
 class GateKind(KindBase):
     type = "gate"
+    group = "Decide"
     waits_at_gate = True
 
     def begin(
