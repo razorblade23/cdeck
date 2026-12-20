@@ -8,12 +8,15 @@ from pathlib import Path
 
 import stand_in_claude
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished
+from run_helpers import dispatched, finished, get_run
 from sqlmodel import Session, select
 from test_asking import reply
 from test_follow_on_notes import held_notes
+from test_track_gate import answer as answer_gate
+from test_track_gate import held
 from test_track_handover import described, returns, triaging
 from track_helpers import set_track
+from workflow_helpers import write_workflow
 
 from cdeck.board.models import Note
 from cdeck.workflows import carry_over_note, records
@@ -112,6 +115,112 @@ def test_a_round_carried_on_without_an_answer_is_left_out(
         found = carry_over_note.entries(db, db.get(Run, ended["id"]))
 
     assert found == ["Asked (step triage): Which version?\nAnswered: Version 2."]
+
+
+def test_an_escalate_writes_a_note_with_the_reason_and_the_assessment_before_and_after(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+
+    assert answer_gate(client, run["id"], "go").status_code == 200
+
+    follow_id = get_run(client, run["id"])["follow_on"]["run_id"]
+    [text] = carry_over(client, follow_id)
+    assert text == (
+        "Answered before this Task moved from trivial to large. Treat these as settled: don't "
+        "ask them again. Ask only about what's new, or name the Answer you're revisiting and "
+        "why.\n\nReason for the change: Bigger than it looked.\n\n"
+        "Assessment before: Kind technical, Effort trivial, Areas none\n"
+        "Assessment after: Kind technical, Effort large, Areas none"
+    )
+
+
+def test_the_note_at_the_go_gate_is_included(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+
+    response = client.post(
+        f"/api/runs/{run['id']}/answer", json={"answer": "go", "note": "Mind the API."}
+    )
+    assert response.status_code == 200
+
+    [text] = carry_over(client, get_run(client, run["id"])["follow_on"]["run_id"])
+    assert text.endswith("Note at Gate cdeck:track (go): Mind the API.")
+
+
+def test_no_at_the_escalate_gate_writes_no_note(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+
+    response = client.post(
+        f"/api/runs/{run['id']}/answer", json={"answer": "no", "note": "Keep it small."}
+    )
+    assert response.status_code == 200
+
+    assert get_run(client, run["id"])["follow_on"] is None
+    with Session(client.app.state.engine) as db:
+        assert list(db.exec(select(Note).where(Note.author == "cdeck"))) == []
+
+
+def test_each_run_of_a_chain_adds_its_own_note(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "small", (workflows / "triage.yaml").read_text())
+    outputs(
+        claude,
+        {"outcome": "needs_info", **described("small"), "why": "Which version?"},
+        {"outcome": "routed", **described("small"), "why": "One file."},
+        {"outcome": "escalate", **described("large"), "why": "Bigger than it looked."},
+    )
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+    assert reply(client, run, "answer", "Version 2.").status_code == 200
+    first = finished(client, run["id"])
+    second = finished(client, first["follow_on"]["run_id"])
+    assert answer_gate(client, second["id"], "go").status_code == 200
+
+    third_id = get_run(client, second["id"])["follow_on"]["run_id"]
+
+    [triaged, moved] = carry_over(client, third_id)
+    assert triaged.startswith("Answered while this Task was triaged as small")
+    assert moved.startswith("Answered before this Task moved from small to large")
+    assert "Which version?" in triaged
+    assert "Which version?" not in moved
+
+
+def test_a_move_down_writes_a_note_with_the_moved_opening(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    set_track(client, task["id"], "large")
+    returns(claude, "small", "Smaller than it looked.", outcome="escalate")
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+    assert answer_gate(client, run["id"], "go").status_code == 200
+
+    [text] = carry_over(client, get_run(client, run["id"])["follow_on"]["run_id"])
+
+    assert text.startswith("Answered before this Task moved from large to small.")
+    assert "Reason for the change: Smaller than it looked." in text
+
+
+def test_a_move_to_human_by_an_escalate_writes_a_note_and_begins_no_follow_on_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    set_track(client, task["id"], "small")
+    returns(claude, "human", "Needs a call.", outcome="escalate")
+
+    ended = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert ended["follow_on"] is None
+    [text] = cdeck_notes(client, task["id"])
+    assert text.startswith("Answered before this Task moved from small to human.")
+    assert "Reason for the change: Needs a call." in text
 
 
 def steer_attempts(client: TestClient, run_id: int, *messages: tuple[int, str, bool]) -> None:

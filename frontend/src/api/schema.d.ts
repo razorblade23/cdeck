@@ -2198,6 +2198,25 @@ export interface components {
             /** Text */
             text?: string | null;
         };
+        /**
+         * AssessmentChangeRead
+         * @description An Escalate that kept the Track: the Assessment before and after, and why.
+         */
+        AssessmentChangeRead: {
+            before: components["schemas"]["RunAssessmentRead"];
+            after: components["schemas"]["RunAssessmentRead"];
+            /** Reason */
+            reason: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "triage" | "escalation" | "you";
+            /** Track */
+            track: string;
+            /** Place */
+            place: number;
+        };
         /** AssessmentSet */
         AssessmentSet: {
             /** Kind */
@@ -3950,6 +3969,8 @@ export interface components {
             assessment_source: ("triage" | "escalation" | "you") | null;
             /** Assessment Reason */
             assessment_reason: string | null;
+            /** Assessment Changes */
+            assessment_changes?: components["schemas"]["AssessmentChangeRead"][] | null;
             /** Track To */
             track_to: string | null;
             /** Track To Reason */
@@ -4513,6 +4534,12 @@ export interface components {
             reason: string;
             /** Workflow Name */
             workflow_name: string | null;
+            assessment_before?: components["schemas"]["RunAssessmentRead"] | null;
+            assessment_after?: components["schemas"]["RunAssessmentRead"] | null;
+            /** From Place */
+            from_place?: number | null;
+            /** To Place */
+            to_place?: number | null;
         };
         /**
          * TrackPickRead

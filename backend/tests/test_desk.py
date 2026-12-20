@@ -14,6 +14,8 @@ from test_asking import asking_run
 from test_gate_steps import GATE
 from test_projects import make_project
 from test_tasks import make_task
+from test_track_gate import held
+from test_track_handover import triaging
 from workflow_helpers import write_workflow
 
 from cdeck.board.models import Project, Task
@@ -495,6 +497,18 @@ def test_a_run_item_without_child_runs_has_none(client: TestClient, tmp_path: Pa
 
     assert item["children"] == []
     assert (item["track_from"], item["track_to"]) == (None, None)
+
+
+def test_an_escalate_item_carries_the_old_and_new_track(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+
+    [item] = needing(client)
+
+    assert item["run_id"] == run["id"]
+    assert (item["track_from"], item["track_to"]) == ("trivial", "large")
 
 
 def test_a_queued_run_with_no_step_yet_says_what_it_waits_for(

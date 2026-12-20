@@ -127,6 +127,38 @@ def test_dispatching_the_tracks_workflow_by_hand_works_and_ends_the_waiting(
     assert task_of(client, task)["track_awaits_dispatch"] is False
 
 
+def test_a_move_by_a_local_escalate_still_needs_the_gate_cdeck_adds(
+    client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama
+) -> None:
+    task = triaging(client, tmp_path, workflows, ollama, local=True)
+    set_track(client, task["id"], "trivial")
+
+    held = triage_on_local(client, task, ollama, track="large", outcome="escalate")
+
+    assert held["state"] == "at_gate"
+    assert held["gate"]["track_change"]["to_track"] == "large"
+    now = task_of(client, task)
+    assert (now["track"], now["effort"]) == ("trivial", "trivial")
+    answered = client.post(f"/api/runs/{held['id']}/answer", json={"answer": "go"})
+    assert answered.status_code == 200
+    follow = get_run(client, get_run(client, held["id"])["follow_on"]["run_id"])
+    assert (follow["workflow_id"], follow["approval"]["answer"]) == ("large", "go")
+
+
+def test_a_local_escalate_that_keeps_the_track_carries_on(
+    client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama
+) -> None:
+    task = triaging(client, tmp_path, workflows, ollama, local=True)
+    set_track(client, task["id"], "small")
+
+    ended = triage_on_local(client, task, ollama, track="small", outcome="escalate")
+
+    assert ended["state"] == "completed"
+    assert ended["follow_on"] is None
+    assert len(ended["assessment_changes"]) == 1
+    assert task_of(client, task)["assessment_source"] == "escalation"
+
+
 def test_a_track_a_claude_attempt_chose_passes_approval_on_as_usual(
     client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama, claude: Path
 ) -> None:

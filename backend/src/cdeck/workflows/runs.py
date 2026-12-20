@@ -1877,7 +1877,8 @@ class Runs:
             # fell back after it does not pass Approval on either.
             assert step.id is not None
             local = local_steps.any_ran_locally(self._attempts_of(db, step.id))
-            track_changes.change_assessment(self, db, run, step, change, local=local)
+            if track_changes.change_assessment(self, db, run, step, change, local=local):
+                self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
         else:
             self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
@@ -2470,8 +2471,10 @@ def answer_effects(
             if picked
             else ", though no Workflow is picked for it, so no Run begins"
         )
-        effects[TRACK_GO] = f"Changes the Track from {old} to {new}{then}."
-        effects[TRACK_NO] = f"Leaves the Track at {old} and ends the Run."
+        new_assessment = "assessment_after" in change
+        saves = "Saves the new Assessment and changes" if new_assessment else "Changes"
+        effects[TRACK_GO] = f"{saves} the Track from {old} to {new}{then}."
+        effects[TRACK_NO] = f"Keeps the Assessment and leaves the Track at {old}, and ends the Run."
         return list(effects.items())
     for delegate_step in delegating.delegate_steps_at(run, gate_key):
         limited = delegating.delegating_answers(run, gate_key, delegate_step["id"])

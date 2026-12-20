@@ -745,7 +745,13 @@ It describes the Task, and the Project's Tracks decide where it goes.
   When `overlaps` names a list that is not empty, the stored reason becomes `<reason> Overlaps open #12, #34.`, with the numbers in the model's order and without repeats.
   It is advisory: it never changes the Assessment or the outcome.
   (A failing output schema, `fails_on`, a ref check or `ask` wins over `assess:`.)
-- A Task that is already triaged can't be assessed by a Step yet: Escalate is not built, so the Step fails with the reason "Escalate is not built yet" (`escalate_not_built`) and the Assessment stays.
+- On a Task that is already triaged the same output is an **Escalate**: it gives only the parts it revises, `kind`, `effort` and `areas` each optional (a field left out or empty keeps that part; the `areas` it gives replace the list, an empty list clears it), and routing works out the Track again.
+  The same Track: the Assessment is saved with the source `escalation`, the change (`before`, `after`, `reason`, `source`) is recorded on the Run (`assessment_changes`), and the Run carries on to its next Step.
+  Another Track: the Run ends there as Completed with later Steps Skipped and the old Assessment is kept.
+  A move to a Track whose Workflow is `human` sets the new Assessment, sets `ready-for-human`, notifies and begins nothing, with no Gate.
+  Any other move waits At a Gate cdeck adds, in no file: it shows the Assessment before and after, the old and new Track, the matching rule, the reason and the Workflow that would run.
+  `go` saves the new Assessment and begins the Track's Workflow as a new Run whose Approval is that Answer (with its own Carry-over Note); `no` keeps the old Assessment and begins nothing ([Tracks](tracks.md#an-escalate), ADR-0061).
+  A Kind or Area removed while the Step worked fails the Step, as for Triage.
 - The Track's Workflow begins as one Run, approved by the ending Run's Approval, passed on once.
   Where the Track's Workflow is `human`, the Task gets the `ready-for-human` Label, you are notified (the Notification names the Task, not the Agent's reason), and nothing begins.
   A Task's Assessment records its source as `triage` (a Run set it), `escalation` (a Run revised it) or `you`, the same words a Run records.
@@ -1115,7 +1121,7 @@ These values are sent only to the Backend or to Claude.
   Each Attempt can be Resumed in a Session once the Run has ended.
 - **Pinned at the bottom** is what needs you: a Gate (a sheet, evidence first: what the Run wants, then what each Answer will do, then the evidence, folded by default, then the Answers and the optional note, which stay at the bottom; a warning that is not blocking if the Issue changed).
   What each Answer will do is `gate.effects` of `GET /runs/{id}`, one entry for each answer, in order, each with the answer's name and its effect, which is cdeck's own words where it knows, else the file's `does`, else none.
-  cdeck derives it at a Delegate step's `approved_by` Gate (how many Child Tasks it creates, the child Workflow, that the Child Runs go one at a time or up to N at a time, N being the Agent step limit or the ceiling if lower, and how many build on an earlier one as a stack; for the answers of a Condition on the Gate that lead to the Delegate step, or every answer where none does) at the Gate cdeck adds for a Track change (`go`: the old and new Track and the Workflow picked for the new one; `no`: the Track stays) and at the Gate it adds after an Agent resolved Conflicts (`go` keeps the merges, `no` puts the branch back).
+  cdeck derives it at a Delegate step's `approved_by` Gate (how many Child Tasks it creates, the child Workflow, that the Child Runs go one at a time or up to N at a time, N being the Agent step limit or the ceiling if lower, and how many build on an earlier one as a stack; for the answers of a Condition on the Gate that lead to the Delegate step, or every answer where none does) at the Gate cdeck adds for a Track change (`go`: saves the new Assessment, changes the Track from the old to the new and begins the Workflow picked for it; `no`: the Assessment and the Track stay) and at the Gate it adds after an Agent resolved Conflicts (`go` keeps the merges, `no` puts the branch back).
   The Gate also carries the Task's Track, the Workflow's name and its number of Gates, shown in the evidence.
   Or it is an Asking Run (the questions as plain text, a box for your Answer, **Answer**, **Go with recommended** and **Carry on without answering**, and the same Issue warning), or Failed or Cancelled (the reason, **Retry from** with limits to raise, and, for a Failed Run, **Accept** with each ref's old and new value).
   The reason a Cancelled Run gives is who cancelled it.

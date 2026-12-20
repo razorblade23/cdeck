@@ -130,9 +130,8 @@ noticed until a Run would begin: its pick stays, and the Card shows the reason.
   Run. On a Triage step `kind` and `effort` must be given (`areas` may be empty), or the Step fails
   (`assessment_incomplete`). A Kind or Area removed while the Step ran fails it too
   (`assessment_value_removed`), and it can be retried.
-- **An Escalate**, a Step that revises an Assessment already set, is not built yet. Until it is, an
-  `assess:` that fires on a Task that is already triaged fails the Step with the reason
-  "Escalate is not built yet" (`escalate_not_built`), and changes nothing.
+- **An Escalate**, an `assess:` that fires on a Task that is already triaged, revises the
+  Assessment from inside a Run ([below](#an-escalate)).
 - **You** change it on the Card, or over the API, while the Task has no Unfinished Run
   (`PUT /api/tasks/{id}/assessment` with `kind`, `effort`, `areas` and an optional `reason`; refused
   with 409 `run_unfinished` otherwise), and clear it back to untriaged with
@@ -142,6 +141,36 @@ noticed until a Run would begin: its pick stays, and the Card shows the reason.
 
 Where the rules send a Task to a Track whose Workflow is `human`, it gets the `ready-for-human`
 Label, you are notified, and nothing begins.
+
+### An Escalate
+
+An Escalate gives only the parts of the Assessment it revises (a Kind, an Effort, Areas), and the
+parts it leaves out are kept. The `areas` it gives replace the list, so an empty list clears it.
+cdeck then works out the Track again with the Project's rules as they are now.
+
+- **The same Track.** The new Assessment is saved with the source `escalation`, the change is
+  recorded on the Run (`assessment_changes` of `GET /api/runs/{id}`: the Assessment before and
+  after, the reason, the source, the Track and the place of its rule), and the Run carries on to
+  its next Step.
+- **Another Track.** The Run ends there as Completed, with the Steps it has not reached Skipped,
+  and the Task keeps its old Assessment until you answer.
+  - A move to a Track whose Workflow is `human` needs no Gate: the new Assessment is set, the Task
+    gets `ready-for-human`, you are notified, nothing begins, and the Carry-over Note is written
+    for your record.
+  - Any other move, up or down (Tracks have no order, and an Assessment revised downwards can be
+    the one that escapes review), waits At a **Gate** that cdeck adds, in no file. It shows the
+    Assessment before and after, the old and the new Track, the rule that matched, the reason and
+    the Workflow that would run (`gate.track_change` of the Run: `assessment_before`,
+    `assessment_after`, `from_track`, `to_track`, `from_place`, `to_place`, `reason`,
+    `workflow_name`). `go` saves the new Assessment (source `escalation`) and begins the next Run,
+    of the new Track's Workflow, with that Answer as its Approval. `no` keeps the old Assessment and
+    begins nothing. A Run cancelled at this Gate is not retried.
+  - A Step that had an Attempt on a local Backend still needs the Gate: a local Backend only
+    changes where the first Assessment's Approval waits for your Dispatch.
+
+A Run begun by a carried-over Approval has no Approval of its own, and under these rules every
+move but to `human` goes through the Gate anyway, so a move to `human` from such a Run still only
+notifies. The Desk lists a Run At this Gate with the old and new Track (`track_from`, `track_to`).
 
 ### The Carry-over Note
 
@@ -158,7 +187,12 @@ Answer are left out.
 
 It is written even where no Follow-on Run begins (an Assessment chosen on a local Backend, or a
 Task sent to `human`): it is your record, and a Dispatch later reads the Task and holds it. None is
-written when the Run had no Answer, Gate note or Steering message (a Triage that asked nothing).
+written when the Run had no Answer, Gate note or Steering message (a Triage that asked nothing). An
+Escalate that moves the Track writes one even then, since the change itself is worth carrying: it
+opens "Answered before this Task moved from <old> to <new>" and holds the reason and the
+**Assessment before and after** (`Assessment before: Kind technical, Effort trivial, Areas none`),
+and the Note at the `go` Gate. It is written once, when the move is made: an Escalate that keeps the
+Track, and a Gate answered `no`, write none, and each Run of a chain adds its own.
 
 The Assessment is kept only in cdeck. Nothing writes it to GitHub, and labels on the Issue don't
 change it.
@@ -233,5 +267,5 @@ pick for a Project's Tracks:
 - `implement.yaml`: the Child Runs' Workflow. It declares no `assess:`.
 
 The `implement`, `grill` (in breakdown) and `review` steps of those Workflows have an `escalate`
-outcome, wired to `assess:` to revise the Effort or Kind. Escalate is not built yet, so such a Step
-fails until it is (see above).
+outcome, wired to `assess:` to revise the Effort or Kind. Such a Step is an Escalate (see above):
+it gives only the Effort or Kind it needs, and the rest of the Assessment is kept.

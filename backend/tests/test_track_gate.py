@@ -1,0 +1,438 @@
+"""An Escalate revises the Assessment of a Task that is triaged (ADR-0061). The same Track: the
+Run records the change and carries on. Another Track: the Run ends, and the move waits At a Gate
+cdeck records itself, unless the new Track is `human`.
+"""
+
+from pathlib import Path
+
+import stand_in_claude
+from fake_push_sender import FakePushSender
+from fastapi.testclient import TestClient
+from run_helpers import dispatched, finished, get_run, models_given, retry_run
+from test_assessment_offering import add_kind
+from test_run_notifications import sent
+from test_track_handover import TRIAGE, returns, runs_of, task_of, triaging
+from test_track_run import track_run
+from test_web_push import register
+from track_helpers import pick, project_of, set_track
+from workflow_helpers import write_workflow
+
+# A step that revises only what its output gives: any of kind, effort and areas.
+WORK = """\
+version: 1
+projects: [mine]
+steps:
+  - id: work
+    type: agent
+    changes_files: false
+    prompt: Work on it.
+    assess:
+      when: { outcome: [escalate] }
+      kind: kind
+      effort: effort
+      areas: areas
+      reason: why
+    output:
+      type: object
+      required: [outcome, why]
+      properties:
+        outcome: {type: string, enum: [done, escalate]}
+        kind: {type: string}
+        effort: {type: string, enum: [trivial, small, large]}
+        areas: {type: array, items: {type: string}}
+        why: {type: string}
+  - id: tell
+    type: notify
+    message: later
+"""
+
+
+def answer(client: TestClient, run_id: int, text: str, note: str = ""):
+    return client.post(f"/api/runs/{run_id}/answer", json={"answer": text, "note": note})
+
+
+def says(claude: Path, **output: object) -> None:
+    """The Agent escalates, giving only `output`'s parts."""
+    given = {"outcome": "escalate", "why": "Bigger than it looked.", **output}
+    stand_in_claude.script(claude, lines=[stand_in_claude.init(), stand_in_claude.result(given)])
+
+
+def working(client: TestClient, tmp_path: Path, workflows: Path, track: str = "small"):
+    """A Project, and a Task on `track`, with the `work` Workflow."""
+    project, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "work", WORK)
+    set_track(client, task["id"], track)
+    return project, task
+
+
+def held(client: TestClient, task: dict, claude: Path, why: str = "Bigger than it looked.") -> dict:
+    """A Run of Triage on a `trivial` Task that revises it to Effort `large`, now At a Gate."""
+    set_track(client, task["id"], "trivial")
+    returns(claude, "large", why, outcome="escalate")
+    return finished(client, dispatched(client, task["id"], "triage")["id"])
+
+
+def test_an_escalate_that_changes_the_track_holds_the_run_at_a_gate_cdeck_adds(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+
+    run = held(client, task, claude)
+
+    assert run["state"] == "at_gate"
+    assert run["gate"]["answers"] == ["go", "no"]
+    assert run["gate"]["step_key"] == run["steps"][-1]["key"]
+    assert run["gate"]["track_change"] == {
+        "from_track": "trivial",
+        "to_track": "large",
+        "reason": "Bigger than it looked.",
+        "workflow_name": "large",
+        "assessment_before": {"kind": "technical", "effort": "trivial", "areas": []},
+        "assessment_after": {"kind": "technical", "effort": "large", "areas": []},
+        "from_place": 1,
+        "to_place": 3,
+    }
+    for text in ("trivial", "large", "Bigger than it looked.", "Effort large", "Effort trivial"):
+        assert text in run["gate"]["message"]
+    now = task_of(client, task)
+    assert (now["effort"], now["assessment_source"], now["track"]) == ("trivial", "you", "trivial")
+    assert [r["id"] for r in runs_of(client, task)] == [run["id"]]
+    assert [o["key"] for o in run["outline"]] == ["triage", "tell"]  # the file's copy
+
+
+def test_go_saves_the_assessment_and_begins_the_next_run_approved_by_the_answer(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+
+    assert answer(client, run["id"], "go").status_code == 200
+
+    ended = get_run(client, run["id"])
+    assert ended["state"] == "completed"
+    assert [(s["key"], s["state"]) for s in ended["steps"]][-2:] == [
+        (run["gate"]["step_key"], "succeeded"),
+        ("tell", "skipped"),
+    ]
+    now = task_of(client, task)
+    assert (now["effort"], now["assessment_source"], now["assessment_reason"]) == (
+        "large",
+        "escalation",
+        "Bigger than it looked.",
+    )
+    assert (now["track"], now["assessment_run_id"]) == ("large", run["id"])
+    follow = get_run(client, ended["follow_on"]["run_id"])
+    assert (follow["workflow_id"], follow["track"], follow["assessment_source"]) == (
+        "large",
+        "large",
+        "escalation",
+    )
+    assert follow["assessment"]["effort"] == "large"
+    assert follow["approval"]["gate"] == run["gate"]["step_key"]
+    assert follow["approval"]["answer"] == "go"
+    assert follow["approval"]["at"] is not None
+    assert follow["carried_from"]["run_id"] == run["id"]
+
+
+def test_no_keeps_the_old_assessment_and_begins_nothing(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+
+    assert answer(client, run["id"], "no").status_code == 200
+
+    ended = get_run(client, run["id"])
+    assert ended["state"] == "completed"
+    assert ended["follow_on"] is None
+    assert "stays" in ended["track_note"]
+    now = task_of(client, task)
+    assert (now["effort"], now["assessment_source"], now["track"]) == ("trivial", "you", "trivial")
+    assert [r["id"] for r in runs_of(client, task)] == [run["id"]]
+
+
+def test_the_follow_on_run_begun_by_go_inherits_the_runs_model(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    set_track(client, task["id"], "trivial")
+    returns(claude, "large", "Bigger than it looked.", outcome="escalate")
+    run = finished(client, dispatched(client, task["id"], "triage", model="sonnet")["id"])
+    assert run["state"] == "at_gate"
+
+    assert answer(client, run["id"], "go").status_code == 200
+
+    follow = get_run(client, get_run(client, run["id"])["follow_on"]["run_id"])
+    assert follow["model"] == "sonnet"
+
+
+def test_the_model_chosen_at_dispatch_carries_through_a_chain_of_follow_on_runs(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "small", TRIAGE)  # a Workflow of the Track that itself escalates
+    stand_in_claude.script(
+        claude,
+        sequence=[
+            {"lines": [stand_in_claude.init(), stand_in_claude.result(output)]}
+            for output in (
+                {
+                    "outcome": "routed",
+                    "kind": "technical",
+                    "effort": "small",
+                    "areas": [],
+                    "why": "One file.",
+                },
+                {
+                    "outcome": "escalate",
+                    "kind": "technical",
+                    "effort": "large",
+                    "areas": [],
+                    "why": "Bigger than it looked.",
+                },
+            )
+        ],
+    )
+
+    first = finished(client, dispatched(client, task["id"], "triage", model="sonnet")["id"])
+    second = finished(client, get_run(client, first["id"])["follow_on"]["run_id"])
+
+    assert (second["workflow_id"], second["state"]) == ("small", "at_gate")
+    assert second["model"] == "sonnet"
+    assert answer(client, second["id"], "go").status_code == 200
+    third = get_run(client, get_run(client, second["id"])["follow_on"]["run_id"])
+    assert (third["workflow_id"], third["carried_from"]["run_id"]) == ("large", second["id"])
+    assert [first["model"], second["model"], third["model"]] == ["sonnet"] * 3
+    assert {r["model_agent"] for r in (first, second, third)} == {"claude-code"}
+    assert models_given(claude) == ["sonnet", "sonnet"]  # the Follow-on Run's Agent step too
+
+
+def test_the_gate_offers_only_go_and_no(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+
+    response = answer(client, run["id"], "maybe")
+
+    assert (response.status_code, response.json()["reason"]) == (422, "answer_not_offered")
+    assert get_run(client, run["id"])["state"] == "at_gate"
+
+
+def test_the_gate_notifies_and_is_listed_among_runs_at_a_gate(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
+) -> None:
+    register(client)
+    project, task = triaging(client, tmp_path, workflows)
+
+    run = held(client, task, claude)
+
+    assert "Gate for your Answer" in sent(push_sender)[-1]["text"]
+    listed = client.get(f"/api/projects/{project['id']}/runs").json()
+    assert [(r["run_id"], r["state"]) for r in listed] == [(run["id"], "at_gate")]
+
+
+def test_a_reason_that_looks_like_a_reference_is_shown_as_it_is(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+
+    run = held(client, task, claude, why="See {{ issue }} and {{ nothing.here }}.")
+
+    assert "See {{ issue }} and {{ nothing.here }}." in run["gate"]["message"]
+    assert run["gate"]["track_change"]["reason"] == "See {{ issue }} and {{ nothing.here }}."
+
+
+def test_a_run_cancelled_at_the_track_gate_is_not_retried(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    run = held(client, task, claude)
+    cancelled = client.post(f"/api/runs/{run['id']}/cancel")
+    assert cancelled.json()["state"] == "cancelled"
+
+    response = retry_run(client, run["id"])
+
+    assert (response.status_code, response.json()["reason"]) == (409, "run_not_retryable")
+
+
+def test_a_move_down_needs_the_gate_too_as_tracks_have_no_order(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = working(client, tmp_path, workflows, "large")
+    says(claude, effort="trivial", why="Just a typo.")
+
+    run = finished(client, dispatched(client, task["id"], "work")["id"])
+
+    assert run["state"] == "at_gate"
+    assert run["gate"]["track_change"]["to_track"] == "trivial"
+    assert task_of(client, task)["effort"] == "large"
+    assert answer(client, run["id"], "go").status_code == 200
+    assert task_of(client, task)["effort"] == "trivial"
+    assert get_run(client, get_run(client, run["id"])["follow_on"]["run_id"])["workflow_id"] == (
+        "trivial"
+    )
+
+
+def test_an_escalate_that_keeps_the_track_is_recorded_and_the_run_carries_on(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = working(client, tmp_path, workflows)
+    says(claude, areas=["ui"], why="It touches the pages.")
+
+    run = finished(client, dispatched(client, task["id"], "work")["id"])
+
+    assert run["state"] == "completed"
+    assert [(s["key"], s["state"]) for s in run["steps"]] == [
+        ("work", "succeeded"),
+        ("tell", "succeeded"),
+    ]
+    assert run["follow_on"] is None
+    assert run["track_to"] is None
+    now = task_of(client, task)
+    assert (now["kind"], now["effort"], now["areas"]) == ("technical", "small", ["ui"])
+    assert (now["assessment_source"], now["assessment_reason"]) == (
+        "escalation",
+        "It touches the pages.",
+    )
+    assert (now["assessment_run_id"], now["track"]) == (run["id"], "small")
+    assert run["assessment_changes"] == [
+        {
+            "before": {"kind": "technical", "effort": "small", "areas": []},
+            "after": {"kind": "technical", "effort": "small", "areas": ["ui"]},
+            "reason": "It touches the pages.",
+            "source": "escalation",
+            "track": "small",
+            "place": 2,
+        }
+    ]
+    assert run["assessment"] == {"kind": "technical", "effort": "small", "areas": []}
+    assert [r["id"] for r in runs_of(client, task)] == [run["id"]]
+
+
+def test_an_escalate_gives_only_the_parts_it_revises_and_the_rest_are_kept(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = working(client, tmp_path, workflows)
+    assert client.put(
+        f"/api/tasks/{task['id']}/assessment",
+        json={"kind": "technical", "effort": "small", "areas": ["auth", "ui"], "reason": None},
+    ).is_success
+    # Both efforts go to one Track, so that this only changes the Assessment.
+    rules = {r["name"]: r for r in project_of(client, project["id"])["tracks"]}
+    rules["small"]["efforts"] = ["trivial", "small"]
+    del rules["trivial"]
+    tracks = [rules[n] for n in ("human", "small", "large", "default")]
+    assert client.patch(f"/api/projects/{project['id']}", json={"tracks": tracks}).is_success
+    says(claude, effort="trivial", why="A typo.")
+
+    run = finished(client, dispatched(client, task["id"], "work")["id"])
+
+    assert run["state"] == "completed"
+    now = task_of(client, task)
+    assert (now["kind"], now["effort"], now["areas"]) == ("technical", "trivial", ["auth", "ui"])
+
+
+def test_the_areas_an_escalate_gives_replace_the_list(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = working(client, tmp_path, workflows)
+    assert client.put(
+        f"/api/tasks/{task['id']}/assessment",
+        json={"kind": "technical", "effort": "small", "areas": ["auth", "ui"], "reason": None},
+    ).is_success
+    says(claude, areas=["ui"])
+
+    finished(client, dispatched(client, task["id"], "work")["id"])
+
+    assert task_of(client, task)["areas"] == ["ui"]
+
+    says(claude, areas=[])
+    finished(client, dispatched(client, task["id"], "work")["id"])
+
+    assert task_of(client, task)["areas"] == []
+
+
+def test_a_kind_removed_while_an_escalate_worked_fails_the_step(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    add_kind(client, "design", "How the interface looks.")
+    _, task = working(client, tmp_path, workflows)
+    says(claude, kind="design")
+    run = dispatched(client, task["id"], "work")
+    with client.app.state.engine.connect() as connection:
+        connection.exec_driver_sql("UPDATE appsetting SET value = NULL WHERE key = 'kinds'")
+        connection.commit()
+
+    ended = finished(client, run["id"])
+
+    assert ended["state"] == "failed"
+    [step] = [s for s in ended["steps"] if s["state"] == "failed"]
+    assert step["failure_reason"] == "assessment_value_removed"
+    assert task_of(client, task)["assessment_source"] == "you"
+
+
+def test_a_move_to_human_sets_the_assessment_and_the_label_and_needs_no_gate(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
+) -> None:
+    register(client)
+    _, task = working(client, tmp_path, workflows)
+    says(claude, kind="human", why="Needs a call.")
+
+    ended = finished(client, dispatched(client, task["id"], "work")["id"])
+
+    assert ended["state"] == "completed"
+    assert ended["follow_on"] is None
+    assert [(s["key"], s["state"]) for s in ended["steps"]] == [
+        ("work", "succeeded"),
+        ("tell", "skipped"),
+    ]
+    now = task_of(client, task)
+    assert (now["kind"], now["effort"], now["track"]) == ("human", "small", "human")
+    assert (now["assessment_source"], now["assessment_reason"]) == ("escalation", "Needs a call.")
+    assert [(label["name"], label["origin"]) for label in now["labels"]] == [
+        ("ready-for-human", "cdeck")
+    ]
+    text = sent(push_sender)[-1]["text"]
+    assert "human" in text
+    assert "Needs a call." not in text  # an Agent's words stay out of the Notification
+    assert [r["id"] for r in runs_of(client, task)] == [ended["id"]]
+
+
+def test_a_run_begun_by_a_carried_over_approval_that_moves_to_human_only_notifies(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "small", WORK)
+    pick(client, project["id"], small="small")
+    returns(claude, "small")
+    first = finished(client, track_run(client, task["id"]).json()["id"])
+    second = get_run(client, first["follow_on"]["run_id"])
+    assert second["carried_from"]["run_id"] == first["id"]
+    says(claude, kind="human", why="Needs a call.")
+
+    ended = finished(client, second["id"])
+
+    assert ended["state"] == "completed"
+    assert ended["follow_on"] is None
+    assert task_of(client, task)["track"] == "human"
+    assert "ready-for-human" in [label["name"] for label in task_of(client, task)["labels"]]
+
+
+def test_a_run_begun_by_a_carried_over_approval_that_moves_to_another_track_needs_the_gate(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "small", WORK)
+    pick(client, project["id"], small="small")
+    returns(claude, "small")
+    first = finished(client, track_run(client, task["id"]).json()["id"])
+    says(claude, effort="trivial", why="Smaller.")
+
+    run = finished(client, first["follow_on"]["run_id"])
+
+    assert run["state"] == "at_gate"
+    assert task_of(client, task)["effort"] == "small"
+    assert answer(client, run["id"], "go").status_code == 200
+    follow = get_run(client, get_run(client, run["id"])["follow_on"]["run_id"])
+    assert (follow["workflow_id"], follow["approval"]["answer"]) == ("trivial", "go")

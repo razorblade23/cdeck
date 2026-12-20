@@ -54,7 +54,7 @@ changed like a stranger's pull request.
 
 Each Track Workflow's `implement`, `review` and (in breakdown) `grill` step has an `escalate` outcome, wired to
 [`assess:`](spec.md#assessments-adr-0061). Its output names the Effort or Kind it needs and a reason.
-Escalate is not built yet, so a Step that returns `escalate` fails with that reason until it is.
+It gives only the parts it revises, and cdeck works out the Track again ([Tracks](tracks.md#setting-and-changing-an-assessment)).
 The `reason` field is required by the declaration, so the prompts say that and the parts it revises
 only matter when escalating.
 

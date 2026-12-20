@@ -12,6 +12,8 @@ from test_delegate_steps import children_commit, delegating  # noqa: F401
 from test_projects import make_project
 from test_run_notifications import sent
 from test_tasks import make_task
+from test_track_gate import answer, held
+from test_track_handover import triaging
 from test_web_push import register
 from test_workflow_files import validate
 from workflow_helpers import write_workflow
@@ -187,3 +189,21 @@ def test_a_delegates_gate_without_a_condition_gives_every_answer_the_effect(
         "None build on an earlier one."
     )
     assert effects(run) == {"go": expected, "no": expected}
+
+
+def test_the_track_gate_derives_the_old_and_new_track_and_the_workflow(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+
+    run = held(client, task, claude)
+
+    assert effects(run) == {
+        "go": (
+            "Saves the new Assessment and changes the Track from trivial to large and begins a "
+            "Run of the Workflow large."
+        ),
+        "no": "Keeps the Assessment and leaves the Track at trivial, and ends the Run.",
+    }
+    assert run["gate"]["track"] == "trivial"
+    assert answer(client, run["id"], "no").status_code == 200
