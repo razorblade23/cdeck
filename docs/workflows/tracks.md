@@ -166,7 +166,9 @@ Label, you are notified, and nothing begins.
 
 An Escalate gives only the parts of the Assessment it revises (a Kind, an Effort, Areas), and the
 parts it leaves out are kept. The `areas` it gives replace the list, so an empty list clears it.
-cdeck then works out the Track again with the Project's rules as they are now.
+cdeck then works out the new Track with the Project's rules as they are now, and compares it with
+the Track the Run recorded as it began (not with what today's rules would give the old
+Assessment), by its name alone: a Run Dispatched by hand with another Workflow carries on.
 
 - **The same Track.** The new Assessment is saved with the source `escalation`, the change is
   recorded on the Run (`assessment_changes` of `GET /api/runs/{id}`: the Assessment before and

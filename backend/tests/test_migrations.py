@@ -1243,3 +1243,85 @@ def test_the_assessments_migration_moves_tracks_and_picks_over_so_that_every_tas
     )
     assert {"kind", "effort", "assessment_source"}.isdisjoint(_columns(engine, "task"))
     engine.dispose()
+
+
+def test_an_added_track_named_like_a_built_in_kind_or_the_catch_all_keeps_its_own_kind_and_rule(
+    tmp_path: Path,
+) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    engine = make_engine(url)
+    _migrate(engine, "0076")
+    tracks_setting = [
+        {"name": "trivial", "description": None, "in_order": True},
+        {"name": "small", "description": None, "in_order": True},
+        {"name": "large", "description": None, "in_order": True},
+        {"name": "technical", "description": "Deep tech.", "in_order": False},
+        {"name": "default", "description": "A default of mine.", "in_order": False},
+        {"name": "human", "description": None, "in_order": False},
+    ]
+    on_track = ["trivial", "small", "large", "human", "technical", "default"]
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into appsetting (key, value) values ('tracks', :v)"),
+            {"v": json.dumps(tracks_setting)},
+        )
+        _insert(
+            conn,
+            "project",
+            id=1,
+            name="p",
+            working_dir="/x",
+            trivial_workflow="trivial",
+            small_workflow="small",
+            large_workflow="large",
+            added_track_workflows=json.dumps({"technical": "tech-flow"}),
+        )
+        for track in on_track:
+            _insert(conn, "task", project_id=1, title=track, track=track)
+        for task_id, track in ((5, "technical"), (6, "default")):
+            _insert(
+                conn,
+                "run",
+                task_id=task_id,
+                workflow_id="w",
+                workflow_name="w",
+                workflow='{"steps": []}',
+                state="completed",
+                track=track,
+            )
+    _migrate(engine, "0077")
+    engine.dispose()
+
+    with TestClient(
+        create_app(Settings(database_url=url), github=FakeGitHub(), session_host=FakeSessionHost())
+    ) as client:
+        by_title = {t["title"]: t for t in client.get("/api/projects/1/tasks").json()}
+        for track in on_track:  # every Task routes to the Track it had, or its renamed form
+            expected = f"{track}-track" if track in ("technical", "default") else track
+            assert by_title[track]["track"] == expected, track
+        assert by_title["small"]["effort"] == "small"  # still by Effort, not by the Kind pick
+        assert (by_title["technical"]["kind"], by_title["technical"]["effort"]) == (
+            "technical-track",
+            "small",
+        )
+
+        kinds = {k["name"]: k["description"] for k in client.get("/api/kinds").json()}
+        assert list(kinds) == ["technical", "human", "technical-track", "default-track"]
+        assert kinds["technical-track"] == "Deep tech."
+        assert kinds["default-track"] == "A default of mine."
+        assert kinds["technical"] != "Deep tech."
+
+        [project] = client.get("/api/projects").json()
+        assert [(r["name"], r["workflow"], r["kinds"]) for r in project["tracks"]] == [
+            ("human", "human", ["human"]),
+            ("technical-track", "tech-flow", ["technical-track"]),
+            ("default-track", "", ["default-track"]),
+            ("trivial", "trivial", None),
+            ("small", "small", None),
+            ("large", "large", None),
+            ("default", "human", None),
+        ]
+        runs = {task_id: client.get(f"/api/tasks/{task_id}/runs").json()[0] for task_id in (5, 6)}
+        assert runs[5]["track_place"] == 1  # looked up under the renamed Track
+        assert runs[6]["track_place"] == 2
+    engine.dispose()

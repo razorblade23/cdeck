@@ -5,7 +5,9 @@ Moving over, so that every Task routes as before:
 
 - the Kinds setting is seeded with `technical` and `human` (which keeps a description you gave
   the `human` Track), then each Track added in Settings,
-  with its name and description (a Kind of the same name);
+  with its name and description (a Kind of the same name; an added Track named like a built-in
+  Kind or the catch-all rule, `technical` or `default`, becomes the Kind and rule `<name>-track`
+  instead, so that it can't take the place of the Effort rules or the catch-all);
 - a Task on `trivial`, `small` or `large` gets that Effort and the Kind `technical`, one on
   `human` the Kind `human` and the Effort `small`, one on an added Track the Kind of that name and
   the Effort `small`, and an untriaged Task stays untriaged;
@@ -33,6 +35,8 @@ depends_on = None
 SIZED = ("trivial", "small", "large")
 HUMAN = "human"
 CATCH_ALL = "default"
+# What an added Track's Kind and rule can't be named: a built-in Kind, or a fixed rule name.
+TAKEN_NAMES = ("technical", HUMAN, CATCH_ALL, *SIZED)
 BUILT_IN_TRACKS = (*SIZED, HUMAN)
 # What each built-in Track and Kind is described as until it is changed.
 OLD_DESCRIPTIONS = {
@@ -49,15 +53,25 @@ def _rule(name: str, workflow: str, kinds=None, efforts=None) -> dict[str, Any]:
 
 
 def _added_tracks(conn: sa.Connection) -> list[dict[str, Any]]:
-    """The Tracks added in Settings, in the order shown, as {name, description}."""
+    """The Tracks added in Settings, in the order shown, as {name, kind, description}: `kind` is
+    the name of its Kind and of its rule, which is `<name>-track` when the name is taken."""
     value = conn.execute(sa.text("select value from appsetting where key = 'tracks'")).scalar()
     if not value:
         return []
-    return [
-        {"name": item["name"], "description": item.get("description") or ""}
-        for item in json.loads(value)
-        if item["name"] not in BUILT_IN_TRACKS
-    ]
+    items = [item for item in json.loads(value) if item["name"] not in BUILT_IN_TRACKS]
+    used = {item["name"] for item in items} | set(TAKEN_NAMES)
+    added = []
+    for item in items:
+        kind = item["name"]
+        if kind in TAKEN_NAMES:
+            kind = f"{kind}-track"
+            while kind in used:
+                kind += "-track"
+            used.add(kind)
+        added.append(
+            {"name": item["name"], "kind": kind, "description": item.get("description") or ""}
+        )
+    return added
 
 
 def _human_description(conn: sa.Connection) -> str | None:
@@ -70,15 +84,13 @@ def _human_description(conn: sa.Connection) -> str | None:
     return None
 
 
-def _assessment(track: str | None) -> tuple[str, str] | None:
-    """The Kind and Effort a Task on the Track gets."""
-    if track is None:
-        return None
+def _assessment(track: str, kinds: dict[str, str]) -> tuple[str, str]:
+    """The Kind and Effort a Task on the Track gets; `kinds` maps an added Track to its Kind."""
     if track in SIZED:
         return "technical", track
     if track == HUMAN:
         return HUMAN, "small"
-    return track, "small"
+    return kinds.get(track, track), "small"
 
 
 def _seed_kinds(
@@ -93,9 +105,9 @@ def _seed_kinds(
         if n not in names
     ]
     items += [
-        {"name": track["name"], "description": track["description"]}
+        {"name": track["kind"], "description": track["description"]}
         for track in added
-        if track["name"] not in names
+        if track["kind"] not in names
     ]
     if not items and value:
         return
@@ -118,11 +130,9 @@ def _tracks_of(
 ) -> list[dict[str, Any]]:
     rules = [_rule(HUMAN, HUMAN, kinds=[HUMAN])]
     for track in added:
-        name = track["name"]
-        pick = added_picks.get(name)
-        if pick or name in with_tasks:
-            rule_name = f"{name}-track" if name == CATCH_ALL else name
-            rules.append(_rule(rule_name, pick or "", kinds=[name]))
+        pick = added_picks.get(track["name"])
+        if pick or track["name"] in with_tasks:
+            rules.append(_rule(track["kind"], pick or "", kinds=[track["kind"]]))
     for size in SIZED:
         rules.append(_rule(size, getattr(pick_row, f"{size}_workflow") or "", efforts=[size]))
     rules.append(_rule(CATCH_ALL, HUMAN))
@@ -133,6 +143,7 @@ def upgrade() -> None:
     conn = op.get_bind()
     added = _added_tracks(conn)
     _seed_kinds(conn, added, _human_description(conn))
+    kinds = {track["name"]: track["kind"] for track in added}
 
     # Projects
     op.add_column("project", sa.Column("tracks", sa.JSON(), nullable=False, server_default="[]"))
@@ -166,7 +177,7 @@ def upgrade() -> None:
     for task_id, track in conn.execute(
         sa.text("select id, track from task where track is not null")
     ).fetchall():
-        kind, effort = _assessment(track)
+        kind, effort = _assessment(track, kinds)
         conn.execute(
             sa.text("update task set kind = :k, effort = :e where id = :id"),
             {"k": kind, "e": effort, "id": task_id},
@@ -196,8 +207,9 @@ def upgrade() -> None:
         )
     ).fetchall()
     for run_id, track, project_id in runs:
-        kind, effort = _assessment(track)
-        place = places.get(project_id, {}).get(track)
+        kind, effort = _assessment(track, kinds)
+        # The rule of an added Track is named for its Kind.
+        place = places.get(project_id, {}).get(kinds.get(track, track))
         conn.execute(
             sa.text("update run set assessment = :a, track_place = :p where id = :id"),
             {
