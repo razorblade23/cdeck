@@ -74,6 +74,9 @@ class ErrorLocationRead(BaseModel):
 class WorkflowCheckRead(BaseModel):
     error: str | None  # what the listing would say of a file holding the text
     location: ErrorLocationRead | None  # what the error is about, where that can be told
+    # A plain sentence for each Step, nested ones too, by Step id; the kind's general one where
+    # the Step is half written. Made from the text even when it has an error.
+    sentences: dict[str, str]
 
 
 @router.post(
@@ -196,4 +199,6 @@ def validate_workflow_file(
     context = workflow_listing.validation_context(session, read_paths)
     checked = editing.validate(file_id, body.text, context)
     location = None if checked.location is None else asdict(checked.location)
-    return WorkflowCheckRead(error=checked.error, location=location)
+    return WorkflowCheckRead(
+        error=checked.error, location=location, sentences=editing.describe(body.text)
+    )

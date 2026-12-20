@@ -45,6 +45,7 @@ from cdeck.routers import (
     runs,
     sessions,
     skills,
+    starting_points,
     task_blockers,
     task_claims,
     task_files,
@@ -85,6 +86,7 @@ api.include_router(skills.router)
 api.include_router(terminal.uploads)
 api.include_router(web_push.router)
 api.include_router(workflows.router)
+api.include_router(starting_points.router)
 api.include_router(workflow_files.router)
 api.include_router(runs.router)
 api.include_router(run_children.router)

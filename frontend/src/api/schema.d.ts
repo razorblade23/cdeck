@@ -819,7 +819,7 @@ export interface paths {
         /**
          * List All Workflows
          * @description Every Workflow file, whatever Project it names, read now. An invalid file is listed with
-         *     its error.
+         *     its error. For an Agent, only the files that name the Project it works in.
          */
         get: operations["list_all_workflows_api_workflows_get"];
         put?: never;
@@ -842,6 +842,26 @@ export interface paths {
          * @description The JSON Schema that Workflow files are checked against.
          */
         get: operations["workflow_schema_api_workflow_schema_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/starting-points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Starting Points
+         * @description Every Starting point cdeck ships, with its description and what it needs.
+         */
+        get: operations["list_starting_points_api_starting_points_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -882,7 +902,8 @@ export interface paths {
         };
         /**
          * Read Workflow File
-         * @description The raw text of a Workflow file and a version of its content, read now.
+         * @description The raw text of a Workflow file and a version of its content, read now. For an Agent, a
+         *     file that does not name the Project it works in is not found, as an unknown id is not.
          */
         get: operations["read_workflow_file_api_workflow_files__file_id__get"];
         /**
@@ -3839,6 +3860,23 @@ export interface components {
              */
             agent: string;
         };
+        /** StartingPointNeedsRead */
+        StartingPointNeedsRead: {
+            /** Skills */
+            skills: string[];
+            /** Grants */
+            grants: string[];
+            /** Parallel Sessions */
+            parallel_sessions: boolean;
+        };
+        /** StartingPointRead */
+        StartingPointRead: {
+            /** Id */
+            id: string;
+            /** Description */
+            description: string;
+            needs: components["schemas"]["StartingPointNeedsRead"];
+        };
         /** SteeringMessage */
         SteeringMessage: {
             /** Attempt Id */
@@ -4387,6 +4425,10 @@ export interface components {
             /** Error */
             error: string | null;
             location: components["schemas"]["ErrorLocationRead"] | null;
+            /** Sentences */
+            sentences: {
+                [key: string]: string;
+            };
         };
         /** WorkflowCreate */
         WorkflowCreate: {
@@ -6217,7 +6259,10 @@ export interface operations {
     list_all_workflows_api_workflows_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -6230,6 +6275,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowOverviewRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6252,6 +6306,26 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    list_starting_points_api_starting_points_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartingPointRead"][];
                 };
             };
         };
@@ -6294,7 +6368,10 @@ export interface operations {
     read_workflow_file_api_workflow_files__file_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
             path: {
                 file_id: string;
             };
