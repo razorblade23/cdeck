@@ -9,6 +9,9 @@ import {
   filterByProject,
   filterDesk,
   inProgressRows,
+  queuedRows,
+  rowsContainOpenRun,
+  selectionAfterSectionFold,
   activityKind,
   opensRun,
   type ChildRunItem,
@@ -124,7 +127,7 @@ test('a Parent Run that needs you nests its Child Runs', () => {
 })
 
 test('a Queued row with no Step yet still says what it waits for', () => {
-  const [row] = inProgressRows([progress(1, { state: 'queued', step_key: null, queued_for: 'blocker' })])
+  const [row] = queuedRows([progress(1, { state: 'queued', step_key: null, queued_for: 'blocker' })])
   assert.equal(row.waiting, 'waiting for the Child Run it builds on')
 })
 
@@ -273,9 +276,9 @@ test('an In progress row names its Task, Project, state, Track and Step and open
 })
 
 test('a Queued row says what it waits for on a line of its own, and a Running one says nothing of waiting', () => {
-  const [queued] = inProgressRows([progress(1, { state: 'queued', queued_for: 'cap' })])
+  const [queued] = queuedRows([progress(1, { state: 'queued', queued_for: 'cap' })])
   assert.equal(queued.waiting, 'waiting for a free place')
-  const [readOnly] = inProgressRows([progress(3, { state: 'queued', queued_for: 'read_only_cap' })])
+  const [readOnly] = queuedRows([progress(3, { state: 'queued', queued_for: 'read_only_cap' })])
   assert.equal(readOnly.waiting, 'waiting for a free place for read-only steps')
   assert.ok(!queued.details.some((d) => d.startsWith('waiting')))
   const [running] = inProgressRows([progress(2, { queued_for: 'cap' })])
@@ -335,7 +338,7 @@ test('a row is toned by its state: what needs you apart from what works or waits
   assert.equal(deskRows([run(1, { state: 'cancelled' })])[0].tone, 'failed')
   assert.equal(deskRows([run(1, { state: 'asking', has_questions: true })])[0].tone, 'gate')
   assert.equal(deskRows([session(1)])[0].tone, 'gate')
-  assert.equal(inProgressRows([progress(1, { state: 'queued' })])[0].tone, 'quiet')
+  assert.equal(queuedRows([progress(1, { state: 'queued' })])[0].tone, 'quiet')
   assert.equal(toReviewRows([review(1)])[0].tone, 'done')
 })
 
@@ -393,7 +396,7 @@ test('a row names the Parent Task of its Task, for a Run and for a Session', () 
 })
 
 test('a Queued Run waiting for its Task says which blockers it waits for', () => {
-  const [row] = inProgressRows([
+  const [row] = queuedRows([
     progress(1, {
       state: 'queued',
       step_key: null,
@@ -495,4 +498,54 @@ test('an In progress Run whose Agent step runs shows its time, and the time left
   // A Parent Run, whose Child Runs run, has none of its own.
   const [parent] = inProgressRows([progress(1, { state: 'at_join' })], now)
   assert.equal(parent.time, undefined)
+})
+
+test('the Queued items go to Queued and the rest stay In progress, each in order', () => {
+  const items = [
+    progress(1, { state: 'queued' }),
+    progress(2),
+    progress(3, { state: 'at_join', children: [{ run_id: 9, task_id: 90, task_title: 'Sub', state: 'queued', step_key: null, queued_for: 'cap' }] }),
+    progress(4, { state: 'queued' }),
+    progress(5),
+  ]
+  assert.deepEqual(inProgressRows(items).map((r) => r.key), [
+    'in-progress-run-2',
+    'in-progress-run-3',
+    'in-progress-run-5',
+  ])
+  assert.deepEqual(queuedRows(items).map((r) => r.key), ['queued-run-1', 'queued-run-4'])
+})
+
+const stubRow = (key: string, runId: number, childIds: number[] = []) => ({
+  ...inProgressRows([progress(runId, { children: childIds.map((id) => ({ run_id: id, task_id: id, task_title: 'C', state: 'running' as const, step_key: null, queued_for: null })) })])[0],
+  key,
+})
+
+test('selectableRows leaves out the stops of folded sections, Child Runs included', () => {
+  const a = [stubRow('a', 1)]
+  const b = [stubRow('b', 2, [3])]
+  const c = [stubRow('c', 4)]
+  const expanded = new Set([2])
+  assert.equal(selectableRows([a, b, c], expanded).length, 5)
+  assert.deepEqual(selectableRows([a, b, c], expanded, [false, true, false]).map((s) => s.key), ['a', 'c'])
+})
+
+test('after a section folds, the selection moves to the first stop after it, or to none', () => {
+  const a = [stubRow('a', 1)]
+  const b = [stubRow('b', 2)]
+  const c = [stubRow('c', 3)]
+  const none = new Set<number>()
+  assert.equal(selectionAfterSectionFold([a, b, c], [false, false, false], 1, 'b', none), 'c')
+  assert.equal(selectionAfterSectionFold([a, b, c], [false, false, true], 1, 'b', none), null)
+  assert.equal(selectionAfterSectionFold([a, b, c], [false, false, false], 2, 'c', none), null)
+  assert.equal(selectionAfterSectionFold([a, b, c], [false, false, false], 1, 'a', none), 'a')
+  assert.equal(selectionAfterSectionFold([a, b, c], [false, false, false], 1, null, none), null)
+})
+
+test('rows contain the open Run as a row or as a Child Run', () => {
+  const rows = [stubRow('a', 1), stubRow('b', 2, [3])]
+  assert.equal(rowsContainOpenRun(rows, 1), true)
+  assert.equal(rowsContainOpenRun(rows, 3), true)
+  assert.equal(rowsContainOpenRun(rows, 4), false)
+  assert.equal(rowsContainOpenRun(rows, null), false)
 })

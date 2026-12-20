@@ -449,8 +449,11 @@ Said of a Desk item that waits on you: a Session that is Waiting on you, or a Ta
 _Avoid_: Waiting on you (which is about a Session alone), attention, blocked
 
 **In progress**:
-Said of a Desk item whose Run is Queued, Running or At a Join. A Run of a Task whose Effort is `trivial` is never listed so.
+Said of a Desk item whose Run is Running or At a Join. A Run of a Task whose Effort is `trivial` is never listed so.
 _Avoid_: Working (a Session state), active, running
+
+**Queued** (Desk section):
+Said of a Desk item whose Run is Queued. It is listed under its own section, which starts folded, not under In progress.
 
 **To review**:
 Said of a Desk item whose Task's latest Run Completed after reaching a Step that changes files, until the Task reaches Done or a newer Run begins. A Child Run is never listed so: its Parent Run is.

@@ -5090,6 +5090,50 @@ button.run-track-reason[aria-expanded='true'] {
   font-weight: 600;
 }
 
+.desk-section h2 {
+  display: block;
+}
+
+/* A section's heading, pressed to fold it: bare until hovered, the count kept when folded. */
+.desk-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.25rem 0.5rem 0.25rem 0;
+  text-align: left;
+  background: none;
+  border-color: transparent;
+  border-radius: 10px;
+  font: inherit;
+  transition:
+    border-color 120ms ease-out,
+    background-color 120ms ease-out;
+}
+
+@media (hover: hover) {
+  .desk-section-toggle:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+    border-color: transparent;
+  }
+}
+
+/* It hides the Run that is open: marked as that Run's row would be, hovered or not. */
+.desk-section-toggle[data-contains-open],
+.desk-section-toggle[data-contains-open]:hover:not(:disabled) {
+  background-color: var(--selected-bg);
+  border-color: var(--accent);
+}
+
+.desk-section-chevron {
+  color: var(--muted);
+  transition: transform 220ms var(--ease-out);
+}
+
+.desk-section-toggle[aria-expanded='true'] .desk-section-chevron {
+  transform: rotate(90deg);
+}
+
 /* The number of a section's items. */
 .desk-count,
 .column-count {
@@ -6974,6 +7018,7 @@ input.switch:disabled {
   input.switch::before,
   .disclosure-chevron,
   .desk-children-chevron,
+  .desk-section-chevron,
   .details-chevron,
   .task-title-actions .icon-button .icon {
     transition: none;

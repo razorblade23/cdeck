@@ -10,19 +10,26 @@ import { openTaskInCdeck } from '../tasks/taskOpening'
 import { useDesk } from './api'
 import { useNow } from '../useNow'
 import { toggleChildren, useOpenChildren } from './openChildren'
+import { toggleSection, useFoldedSections, type SectionId } from './openSections'
 import {
   deskRows,
   filterDesk,
   inProgressRows,
   opensRun,
+  queuedRows,
+  rowsContainOpenRun,
   selectableRows,
   selectionAfterCollapse,
+  selectionAfterSectionFold,
   toReviewRows,
   type ActivityKind,
   type ChildRow,
   type ChildrenToggle,
   type DeskRow,
 } from './deskView'
+
+/** The sections in the order shown, which is the order of `sections`. */
+const SECTION_IDS: SectionId[] = ['needs-you', 'in-progress', 'queued', 'to-review']
 
 /** The icon of each kind of work an Activity line describes; each moves in its own way. */
 const KIND_ICONS: Record<ActivityKind, IconName> = {
@@ -32,7 +39,7 @@ const KIND_ICONS: Record<ActivityKind, IconName> = {
   work: 'pulse',
 }
 
-/** The Desk, home of the app: its Needs you, In progress and To review sections, which may be filtered to a Project. */
+/** The Desk, home of the app: its Needs you, In progress, Queued and To review sections, which fold from their headings, and which may be filtered to a Project. */
 export function Desk({ projects }: { projects: Project[] }) {
   const desk = useDesk()
   const openId = useRunPageId()
@@ -43,10 +50,17 @@ export function Desk({ projects }: { projects: Project[] }) {
   // Read again every 15 s, for the time of the steps that run.
   const now = useNow(15_000)
   const sections = shown
-    ? [deskRows(shown.needs_you), inProgressRows(shown.in_progress, now), toReviewRows(shown.to_review)]
+    ? [
+        deskRows(shown.needs_you),
+        inProgressRows(shown.in_progress, now),
+        queuedRows(shown.in_progress, now),
+        toReviewRows(shown.to_review),
+      ]
     : []
   const expanded = useOpenChildren()
-  const keyed = selectableRows(sections, expanded)
+  const foldedSet = useFoldedSections()
+  const folded = SECTION_IDS.map((id) => foldedSet.has(id))
+  const keyed = selectableRows(sections, expanded, folded)
   const [selected, setSelected] = useState<string | null>(null)
   const toggle = (runId: number) => {
     if (expanded.has(runId)) {
@@ -55,6 +69,15 @@ export function Desk({ projects }: { projects: Project[] }) {
       if (key !== selected) focusRow(key)
     }
     toggleChildren(runId)
+  }
+  const toggleFold = (id: SectionId) => {
+    const index = SECTION_IDS.indexOf(id)
+    if (!foldedSet.has(id) && sections.length > 0) {
+      const key = selectionAfterSectionFold(sections, folded, index, selected, expanded)
+      setSelected(key)
+      if (key !== selected) focusRow(key)
+    }
+    toggleSection(id)
   }
   useDeskKeys((action) => {
     if (action.type === 'move') {
@@ -69,7 +92,8 @@ export function Desk({ projects }: { projects: Project[] }) {
       else toggle(row.togglesChildrenOf)
     }
   })
-  const list = { openId, selected, expanded, onToggle: toggle }
+  const list = { openId, selected, expanded, onToggle: toggle, onFold: toggleFold }
+  const fold = (id: SectionId) => ({ id, folded: foldedSet.has(id) })
 
   return (
     <div className="desk">
@@ -91,12 +115,13 @@ export function Desk({ projects }: { projects: Project[] }) {
           </select>
         </label>
       </div>
-      <DeskSection title="Needs you" rows={sections[0]} empty="Nothing needs you." urgent {...list}>
+      <DeskSection {...fold('needs-you')} title="Needs you" rows={sections[0]} empty="Nothing needs you." urgent {...list}>
         {desk.isPending && <p className="desk-empty">Loading…</p>}
         {desk.isError && !desk.data && <p role="alert">{desk.error.message}</p>}
       </DeskSection>
-      <DeskSection title="In progress" rows={sections[1]} empty="Nothing in progress." {...list} />
-      <DeskSection title="To review" rows={sections[2]} empty="Nothing to review." {...list} />
+      <DeskSection {...fold('in-progress')} title="In progress" rows={sections[1]} empty="Nothing in progress." {...list} />
+      <DeskSection {...fold('queued')} title="Queued" rows={sections[2]} empty="Nothing queued." {...list} />
+      <DeskSection {...fold('to-review')} title="To review" rows={sections[3]} empty="Nothing to review." {...list} />
     </div>
   )
 }
@@ -114,6 +139,9 @@ function open(opens: DeskRow['opens']) {
 
 /** One section of the Desk: its heading with the number of its items, then the items or a line saying there are none. */
 function DeskSection({
+  id,
+  folded,
+  onFold,
   title,
   rows,
   empty,
@@ -124,6 +152,10 @@ function DeskSection({
   onToggle,
   children,
 }: {
+  id: SectionId
+  /** Its rows are hidden; its heading and count stay. */
+  folded: boolean
+  onFold: (id: SectionId) => void
   title: string
   /** Undefined until the Desk is read. */
   rows: DeskRow[] | undefined
@@ -137,20 +169,33 @@ function DeskSection({
   onToggle: (runId: number) => void
   children?: ReactNode
 }) {
+  const listId = useId()
+  const containsOpen = folded && rows !== undefined && rowsContainOpenRun(rows, openId)
   return (
     <section className="desk-section" aria-label={title}>
       <h2>
-        {title}
-        {rows && rows.length > 0 && (
-          <span className="desk-count" data-urgent={urgent ? 'true' : undefined}>
-            {rows.length}
-          </span>
-        )}
+        <button
+          type="button"
+          className="desk-section-toggle"
+          aria-expanded={!folded}
+          aria-controls={!folded && rows && rows.length > 0 ? listId : undefined}
+          data-contains-open={containsOpen ? 'true' : undefined}
+          onClick={() => onFold(id)}
+        >
+          <Icon name="chevronRight" className="desk-section-chevron" />
+          {title}
+          {rows && rows.length > 0 && (
+            <span className="desk-count" data-urgent={urgent ? 'true' : undefined}>
+              {rows.length}
+            </span>
+          )}
+          {containsOpen && <span className="sr-only">, contains the open Run</span>}
+        </button>
       </h2>
       {children}
-      {rows?.length === 0 && <p className="desk-empty">{empty}</p>}
-      {rows && rows.length > 0 && (
-        <ul className="desk-rows">
+      {!folded && rows?.length === 0 && <p className="desk-empty">{empty}</p>}
+      {!folded && rows && rows.length > 0 && (
+        <ul id={listId} className="desk-rows">
           {rows.map((row) => (
             <DeskItem key={row.key} row={row} {...{ openId, selected, expanded, onToggle }} />
           ))}
