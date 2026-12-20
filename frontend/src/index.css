@@ -4017,6 +4017,34 @@ button.run-track-reason[aria-expanded='true'] {
   cursor: pointer;
 }
 
+/* The open Step's connections, on the cards at the other end: a word and an arrow on the card,
+   and a border told apart by its line (solid for what the open Step reads, dashed for what reads
+   it), so colour is not the only sign. Visible at every width. */
+.step-connections {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.6rem;
+}
+
+.step-connection {
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35rem;
+  color: var(--accent);
+}
+
+.step-card[data-connected~='feeds'] {
+  border-left: 4px solid var(--accent);
+}
+
+.step-card[data-connected~='reads'] {
+  border-left: 4px dashed var(--accent);
+}
+
+.step-card[data-connected~='feeds'][data-connected~='reads'] {
+  border-left-style: double;
+}
+
 /* A card that opens its Step: its content is one button, with the Reads line below it, as the
    card hovers as the Desk's items do and is tinted in the accent while it is open. After the base
    button styles. */

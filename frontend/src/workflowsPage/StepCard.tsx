@@ -1,6 +1,7 @@
 import { stepCard, type Reads, type Sentences } from '../workflows/stepCard'
 import { ProblemText } from '../workflows/ProblemText'
 import type { TreeStep } from '../workflows/stepTree'
+import { CONNECTION_LABELS, type Connection } from '../workflows/connections'
 
 /**
  * One Step of the tree: its id, its kind, the essentials and the error if it is about it. With
@@ -15,6 +16,7 @@ export function StepCard({
   onOpen,
   onOpenRead,
   canOpenRead,
+  connections,
 }: {
   step: TreeStep
   error: string | null
@@ -27,6 +29,8 @@ export function StepCard({
   /** Open the Step a Reads line names, where it can be found. */
   onOpenRead?: (id: string) => void
   canOpenRead?: (id: string) => boolean
+  /** How this card relates to the open Step, if it does. */
+  connections?: Connection[]
 }) {
   const card = stepCard(step, sentences, reads)
   const content = (
@@ -66,17 +70,36 @@ export function StepCard({
       ))}
     </small>
   )
+  const marks = connections?.length ? (
+    <span className="step-connections">
+      {connections.map((connection) => (
+        <small key={connection} className="step-connection" data-connection={connection}>
+          <span aria-hidden="true">{connection === 'feeds' ? '\u2192' : '\u2190'}</span>{' '}
+          {CONNECTION_LABELS[connection]}
+        </small>
+      ))}
+    </span>
+  ) : null
+  const tied = connections?.length ? connections.join(' ') : undefined
   const invalid = error !== null || undefined
   if (!onOpen) {
     return (
-      <div className="step-card" data-invalid={invalid}>
+      <div className="step-card" data-invalid={invalid} data-connected={tied}>
+        {marks}
         {content}
         {readsLine}
       </div>
     )
   }
   return (
-    <div className="step-card" data-openable data-open={open || undefined} data-invalid={invalid}>
+    <div
+      className="step-card"
+      data-openable
+      data-open={open || undefined}
+      data-invalid={invalid}
+      data-connected={tied}
+    >
+      {marks}
       <button type="button" className="step-card-main" aria-expanded={open} onClick={onOpen}>
         {content}
       </button>
