@@ -78,7 +78,8 @@ class WorkflowCheckRead(BaseModel):
     # the Step is half written. Made from the text even when it has an error.
     sentences: dict[str, str]
     # For each Step, nested ones too, by Step id: the ids of the Steps whose output it takes (a
-    # `{{ }}` reference, a Condition's `value`, a Join's `delegate`, a Combine's `join`), and of
+    # `{{ }}` reference, a Condition's `value`, a Delegate's `tasks` and `approved_by`, a
+    # Task step's `create.from`, a Join's `delegate`, a Combine's `join`), and of
     # those that take its own. A name that is no Step of the file is left out.
     reads: dict[str, list[str]]
     used_by: dict[str, list[str]]
