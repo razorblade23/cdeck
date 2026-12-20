@@ -41,6 +41,16 @@ Track the Project may get: the four built-in ones and each added one it has a pi
 works, but never chooses a Track it leaves out, and Edit project warns of it. To change such a file,
 the one edit is: remove the `enum:` line of its Track field, and put `{{ tracks }}` in its prompt.
 
+### Kinds (ADR-0061, being built)
+
+Beside the Tracks there is one list of **Kinds** for all Projects, at `/api/kinds`, which will
+replace the Tracks list when Triage sets a Task's Assessment. It starts as `technical` and `human`,
+each with a default description; their names stay and they can't be removed, but their
+descriptions can change. You may add more, each with a name and a description under the same rules
+as a Track's name and description. An Agent's request to add, edit or remove one is refused
+(`agent_forbidden`). Removing a Kind that is in use is refused, naming up to three users of it.
+Nothing uses a Kind yet.
+
 ## The Project's picks
 
 A Project's settings have one picker each for Triage, `trivial`, `small` and `large`, each listing
