@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { workflowRow } from './workflowRows.ts'
+import { workflowRow, workflowRows } from './workflowRows.ts'
 
 const entry = (more: Record<string, unknown> = {}) => ({
   id: 'triage',
@@ -59,4 +59,64 @@ test('a clashing Trigger says that neither file fires', () => {
   )
   assert.equal(trigger?.state, 'clashing')
   assert.match(triggerNote ?? '', /neither/i)
+})
+
+const draft = (more: Record<string, unknown> = {}) => ({
+  file_id: 'triage',
+  is_new: false,
+  text: 'name: x',
+  version: 'v1',
+  task_id: 7,
+  reason: 'Add a check.',
+  created_at: '2026-12-20T10:00:00Z',
+  ...more,
+})
+
+test('a file with a Draft is marked on its own row and still offers Edit', () => {
+  const [row, ...rest] = workflowRows([entry()], [draft()])
+  assert.equal(rest.length, 0)
+  assert.equal(row.id, 'triage')
+  assert.equal(row.name, 'Triage')
+  assert.deepEqual(row.draft, { reason: 'Add a check.', taskId: 7, isNew: false })
+  assert.equal(row.draftOnly, false)
+  assert.equal(row.canEdit, true)
+})
+
+test('a file without a Draft is not marked', () => {
+  const [row] = workflowRows([entry()], [draft({ file_id: 'other' })])
+  assert.equal(row.draft, null)
+})
+
+test('a Draft for a new file is a row of its own, marked as a Draft', () => {
+  const rows = workflowRows([entry()], [draft({ file_id: 'fresh', is_new: true, version: null })])
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    ['triage', 'fresh'],
+  )
+  const row = rows[1]
+  assert.equal(row.draftOnly, true)
+  assert.equal(row.name, 'fresh')
+  assert.equal(row.draft?.isNew, true)
+  assert.equal(row.statusLabel, 'Draft')
+  assert.equal(row.usable, false)
+  assert.equal(row.problem, null)
+})
+
+test('a Draft row has no Trigger, no Edit and nothing to Dispatch', () => {
+  const [row] = workflowRows([], [draft({ file_id: 'fresh', is_new: true })])
+  assert.equal(row.trigger, null)
+  assert.equal(row.canEdit, false)
+  assert.equal(row.canDispatch, false)
+})
+
+test('a file row never offers Dispatch either', () => {
+  assert.equal(workflowRows([entry()], [draft()])[0].canDispatch, false)
+  assert.equal(workflowRows([entry()], [])[0].canDispatch, false)
+})
+
+test('a new-file Draft whose id has since a file shows on that file row', () => {
+  const rows = workflowRows([entry()], [draft({ is_new: true })])
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].draftOnly, false)
+  assert.equal(rows[0].draft?.isNew, true)
 })
