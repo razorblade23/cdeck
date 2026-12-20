@@ -3,7 +3,7 @@ import { ProblemText } from '../workflows/ProblemText'
 import type { TreeStep } from '../workflows/stepTree'
 
 /**
- * One Step of the tree: its id, its kind, the essentials and the error if it is about it. With
+ * One Step of the tree: its id, its kind, the essentials, the rest of its fields under More, and the error if it is about it. With
  * `onOpen` the card is a button that opens the Step to be edited.
  */
 export function StepCard({
@@ -41,22 +41,40 @@ export function StepCard({
     </>
   )
   const invalid = error !== null || undefined
+  // More sits beside the card, not in it: a button holds no other control. It stays as you left
+  // it because the card is kept by the Step's id while the text changes.
+  const more = card.more.length > 0 && (
+    <details className="step-more">
+      <summary>More</summary>
+      {card.more.map((field) => (
+        <small key={field.label} className="step-fact">
+          <span className="muted">{field.label}:</span> {field.value}
+        </small>
+      ))}
+    </details>
+  )
   if (!onOpen) {
     return (
-      <div className="step-card" data-invalid={invalid}>
-        {content}
-      </div>
+      <>
+        <div className="step-card" data-invalid={invalid}>
+          {content}
+        </div>
+        {more}
+      </>
     )
   }
   return (
-    <button
-      type="button"
-      className="step-card"
-      data-invalid={invalid}
-      aria-expanded={open}
-      onClick={onOpen}
-    >
-      {content}
-    </button>
+    <>
+      <button
+        type="button"
+        className="step-card"
+        data-invalid={invalid}
+        aria-expanded={open}
+        onClick={onOpen}
+      >
+        {content}
+      </button>
+      {more}
+    </>
   )
 }

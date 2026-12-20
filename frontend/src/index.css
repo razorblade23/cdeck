@@ -3984,6 +3984,23 @@ button.run-track-reason[aria-expanded='true'] {
   white-space: pre-wrap;
 }
 
+/* The fields a card folds away, just below it. */
+.step-more {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0.25rem 0.75rem 0;
+}
+
+.step-more > summary {
+  width: fit-content;
+  min-height: 2rem;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
 /* A card that opens its Step: laid out as the card it is, hovered as the Desk's items are, and
    tinted in the accent while it is open. After the base button styles. */
 button.step-card {

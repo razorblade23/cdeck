@@ -22,7 +22,7 @@ test('a card says its kind and the essentials of it', () => {
   - { id: g, type: gate, message: Go?, answers: [go, no] }
 `),
     [
-      ['Agent step', 'Skill: implement', 'Changes files: Yes', 'Grants: node, tests'],
+      ['Agent step', 'Skill: implement', 'Changes files: Yes'],
       ['Condition step', 'Reads: a.outcome'],
       ['Issue step', 'Comments: Done'],
       ['Notify step', 'Message: Look'],
@@ -40,7 +40,7 @@ test('a card says what is not set yet, and leaves out what an Issue step does no
   - { id: g, type: gate }
 `),
     [
-      ['Agent step', 'Skill: None', 'Changes files: No', 'Grants: None'],
+      ['Agent step', 'Skill: None', 'Changes files: No'],
       ['Condition step', 'Reads: Not set'],
       ['Issue step'],
       ['Gate', 'Message: Not set', 'Answers: Not set'],
@@ -55,7 +55,7 @@ test('a Model step card says where it runs', () => {
   - { id: b, type: model }
 `),
     [
-      ['Model step', 'Backend: laptop', 'Model: qwen3'],
+      ['Model step', 'Backend: laptop'],
       ['Model step', 'Backend: Claude'],
     ],
   )

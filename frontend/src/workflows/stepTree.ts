@@ -18,305 +18,399 @@ import {
   visit,
   type YAMLMap,
   type YAMLSeq,
-} from 'yaml'
+} from "yaml";
 
 /** A mapping's key as the document holds it, or a place in a list. */
-export type PathKey = string | number | boolean | null
+export type PathKey = string | number | boolean | null;
 
 /**
  * Where something stands, as `Document.getIn` takes it. Where an alias is on the way, the path
  * goes through what it repeats, which `getIn` does not follow.
  */
-export type Path = PathKey[]
+export type Path = PathKey[];
 
 /** Offsets into the text read: `[start, end]`. */
-export type SourceRange = [number, number]
+export type SourceRange = [number, number];
 
-export type StepList = { path: Path; steps: TreeStep[] }
+export type StepList = { path: Path; steps: TreeStep[] };
 
 /** One case of a Condition, or its `otherwise`. */
-export type Branch = StepList & { name: string; otherwise: boolean }
+export type Branch = StepList & { name: string; otherwise: boolean };
 
 export type StepContent =
   | {
-      kind: 'agent'
-      skill: string | null
-      changesFiles: boolean
-      grants: string[]
+      kind: "agent";
+      skill: string | null;
+      changesFiles: boolean;
+      grants: string[];
       /** There where the Step names Verify commands, which only the YAML view edits. */
-      verify?: true
+      verify?: true;
     }
-  | { kind: 'model'; backend: string | null; model: string | null }
-  | { kind: 'condition'; value: string | null; branches: Branch[] }
-  | { kind: 'issue'; comment: string | null }
-  | { kind: 'task'; add: string[]; remove: string[]; note: string | null }
-  | { kind: 'notify'; message: string | null }
+  | { kind: "model"; backend: string | null; model: string | null }
+  | { kind: "condition"; value: string | null; branches: Branch[] }
+  | { kind: "issue"; comment: string | null }
+  | { kind: "task"; add: string[]; remove: string[]; note: string | null }
+  | { kind: "notify"; message: string | null }
   | {
-      kind: 'gate'
-      message: string | null
+      kind: "gate";
+      message: string | null;
       /** The names of the answers, whether the file writes each as a name or as `{answer, does}`. */
-      answers: string[]
+      answers: string[];
       /** Where each name is written, which is inside the item where it is an object. */
-      answerPaths: Path[]
+      answerPaths: Path[];
     }
   | {
-      kind: 'delegate'
-      tasks: string | null
-      workflow: string | null
-      approvedBy: string | null
+      kind: "delegate";
+      tasks: string | null;
+      workflow: string | null;
+      approvedBy: string | null;
       /** There where an Agent may resolve the Conflicts a Child Run meets, with no Gate after. */
-      resolve?: true
+      resolve?: true;
     }
-  | { kind: 'join'; delegate: string | null }
+  | { kind: "join"; delegate: string | null }
   | {
-      kind: 'combine'
-      join: string | null
+      kind: "combine";
+      join: string | null;
       /** There where an Agent may resolve the Conflicts the step meets (ADR-0038). */
-      resolve?: true
+      resolve?: true;
     }
-  | { kind: 'merge' }
+  | { kind: "merge" };
 
-export type TreeStep = StepContent & { id: string; path: Path; range: SourceRange }
+/** One key a Step sets, with its value as text (a list or mapping as compact JSON). */
+export type WrittenField = { key: string; value: string };
 
-export type StepKind = StepContent['kind']
+export type TreeStep = StepContent & {
+  id: string;
+  path: Path;
+  range: SourceRange;
+  /** Every key the Step sets besides `id`, `type` and a Condition's branches, in file order. */
+  fields: WrittenField[];
+};
+
+export type StepKind = StepContent["kind"];
 
 const KINDS: StepKind[] = [
-  'agent',
-  'model',
-  'condition',
-  'issue',
-  'task',
-  'notify',
-  'gate',
-  'delegate',
-  'join',
-  'combine',
-  'merge',
-]
+  "agent",
+  "model",
+  "condition",
+  "issue",
+  "task",
+  "notify",
+  "gate",
+  "delegate",
+  "join",
+  "combine",
+  "merge",
+];
 
-export type TreeReading = { tree: StepList; reason: null } | { tree: null; reason: string }
+export type TreeReading =
+  { tree: StepList; reason: null } | { tree: null; reason: string };
 
-export const samePath = (a: Path, b: Path) => a.length === b.length && a.every((part, i) => part === b[i])
+export const samePath = (a: Path, b: Path) =>
+  a.length === b.length && a.every((part, i) => part === b[i]);
 
 /** The Step of the tree that stands at `path`, or null. */
 export function stepAt(list: StepList, path: Path): TreeStep | null {
   for (const step of list.steps) {
-    if (samePath(step.path, path)) return step
-    for (const branch of step.kind === 'condition' ? step.branches : []) {
-      const found = stepAt(branch, path)
-      if (found) return found
+    if (samePath(step.path, path)) return step;
+    for (const branch of step.kind === "condition" ? step.branches : []) {
+      const found = stepAt(branch, path);
+      if (found) return found;
     }
   }
-  return null
+  return null;
 }
 
 /** Whether no Step follows the one at `path` in its list. */
 export const isLast = (tree: StepList, path: Path): boolean =>
-  stepAt(tree, [...path.slice(0, -1), (path.at(-1) as number) + 1]) === null
+  stepAt(tree, [...path.slice(0, -1), (path.at(-1) as number) + 1]) === null;
 
 /** Why there is no tree; the message is for you. */
 class Unreadable extends Error {}
 
 export function readStepTree(text: string): TreeReading {
   try {
-    return { tree: readSteps(parse(text)), reason: null }
+    return { tree: readSteps(parse(text)), reason: null };
   } catch (error) {
-    if (error instanceof Unreadable) return { tree: null, reason: error.message }
+    if (error instanceof Unreadable)
+      return { tree: null, reason: error.message };
     // The parser, and the reading of what it parsed, recurse as deep as the file nests.
     if (error instanceof RangeError) {
-      return { tree: null, reason: 'The file is nested too deeply to read.' }
+      return { tree: null, reason: "The file is nested too deeply to read." };
     }
-    throw error
+    throw error;
   }
 }
 
 function parse(text: string): Document {
-  const lines = new LineCounter()
-  const lineAt = (offset: number) => lines.linePos(offset).line
+  const lines = new LineCounter();
+  const lineAt = (offset: number) => lines.linePos(offset).line;
   // The `core` schema even under a `%YAML 1.1` directive: only `true` and `false` are booleans.
-  const document = parseDocument(text, { schema: 'core', lineCounter: lines, prettyErrors: false })
+  const document = parseDocument(text, {
+    schema: "core",
+    lineCounter: lines,
+    prettyErrors: false,
+  });
   // cdeck accepts a key written twice, so say that only where nothing else is wrong.
-  const broken = document.errors.find((error) => error.code !== 'DUPLICATE_KEY')
+  const broken = document.errors.find(
+    (error) => error.code !== "DUPLICATE_KEY",
+  );
   if (broken) {
     throw new Unreadable(
       `The file can't be read as YAML (line ${lineAt(broken.pos[0])}): ${broken.message}`,
-    )
+    );
   }
   if (document.errors.length > 0) {
     throw new Unreadable(
       `A key is written twice in one mapping (line ${lineAt(document.errors[0].pos[0])}), ` +
-        'which only the YAML view can edit.',
-    )
+        "which only the YAML view can edit.",
+    );
   }
   visit(document, {
     Alias(_, alias) {
       if (!alias.resolve(document)) {
-        throw new Unreadable(`The file can't be read as YAML: there is no anchor ${alias.source}.`)
+        throw new Unreadable(
+          `The file can't be read as YAML: there is no anchor ${alias.source}.`,
+        );
       }
     },
     Pair(_, pair) {
-      const key = pair.key
-      if (isScalar(key) && key.value === '<<' && key.type === Scalar.PLAIN) {
+      const key = pair.key;
+      if (isScalar(key) && key.value === "<<" && key.type === Scalar.PLAIN) {
         throw new Unreadable(
           `The file uses a \`<<\` merge key (line ${lineAt(key.range![0])}), ` +
-            'which only the YAML view can edit.',
-        )
+            "which only the YAML view can edit.",
+        );
       }
     },
-  })
-  return document
+  });
+  return document;
 }
 
 function readSteps(document: Document): StepList {
   /** The node meant, following an alias; null where nothing, or an empty value, is written. */
   const meant = (node: unknown): Node | null => {
-    const found = isAlias(node) ? node.resolve(document) : (node as Node | null | undefined)
-    return !found || (isScalar(found) && found.value === null) ? null : found
-  }
+    const found = isAlias(node)
+      ? node.resolve(document)
+      : (node as Node | null | undefined);
+    return !found || (isScalar(found) && found.value === null) ? null : found;
+  };
 
   /** A single value as text: a string as it is, anything else as it is written. */
   const textOf = (node: Scalar): string =>
-    typeof node.value === 'string' ? node.value : (node.source ?? String(node.value))
+    typeof node.value === "string"
+      ? node.value
+      : (node.source ?? String(node.value));
 
   const text = (node: unknown, where: string): string | null => {
-    const found = meant(node)
-    if (!found) return null
-    if (!isScalar(found)) throw new Unreadable(`\`${where}\` is not a single value.`)
-    return textOf(found)
-  }
+    const found = meant(node);
+    if (!found) return null;
+    if (!isScalar(found))
+      throw new Unreadable(`\`${where}\` is not a single value.`);
+    return textOf(found);
+  };
 
   const items = (node: unknown, where: string): unknown[] => {
-    const found = meant(node)
-    if (!found) return []
-    if (!isSeq(found)) throw new Unreadable(`\`${where}\` is not a list.`)
-    return (found as YAMLSeq).items
-  }
+    const found = meant(node);
+    if (!found) return [];
+    if (!isSeq(found)) throw new Unreadable(`\`${where}\` is not a list.`);
+    return (found as YAMLSeq).items;
+  };
 
   const texts = (node: unknown, where: string): string[] =>
-    items(node, where).map((item, index) => text(item, `${where}[${index}]`) ?? '')
+    items(node, where).map(
+      (item, index) => text(item, `${where}[${index}]`) ?? "",
+    );
 
   /** The names of a Gate's answers, each a text or the `answer` of an object, and where each is. */
   const answerNames = (node: unknown, path: Path, where: string) => {
-    const names: string[] = []
-    const paths: Path[] = []
+    const names: string[] = [];
+    const paths: Path[] = [];
     items(node, where).forEach((item, index) => {
-      const at = `${where}[${index}]`
-      const found = meant(item)
+      const at = `${where}[${index}]`;
+      const found = meant(item);
       if (isMap(found)) {
-        names.push(text(found.get('answer', true), `${at}.answer`) ?? '')
-        paths.push([...path, index, 'answer'])
+        names.push(text(found.get("answer", true), `${at}.answer`) ?? "");
+        paths.push([...path, index, "answer"]);
       } else {
-        names.push(text(item, at) ?? '')
-        paths.push([...path, index])
+        names.push(text(item, at) ?? "");
+        paths.push([...path, index]);
       }
-    })
-    return { names, paths }
-  }
+    });
+    return { names, paths };
+  };
 
   /** The lists of Steps being read, to refuse one that an alias puts inside itself. */
-  const within = new Set<Node>()
+  const within = new Set<Node>();
 
   const stepList = (node: unknown, path: Path, where: string): StepList => {
-    const list = meant(node)
-    if (list && within.has(list)) throw new Unreadable(`\`${where}\` contains itself.`)
-    const written = items(node, where)
-    if (list) within.add(list)
-    const steps = written.map((item, index) => step(item, [...path, index], `${where}[${index}]`))
-    if (list) within.delete(list)
-    return { path, steps }
-  }
+    const list = meant(node);
+    if (list && within.has(list))
+      throw new Unreadable(`\`${where}\` contains itself.`);
+    const written = items(node, where);
+    if (list) within.add(list);
+    const steps = written.map((item, index) =>
+      step(item, [...path, index], `${where}[${index}]`),
+    );
+    if (list) within.delete(list);
+    return { path, steps };
+  };
 
   const step = (node: unknown, path: Path, where: string): TreeStep => {
-    const map = meant(node)
-    if (!isMap(map)) throw new Unreadable(`\`${where}\` is not a mapping.`)
-    const id = text(map.get('id', true), `${where}.id`)
-    if (id === null) throw new Unreadable(`\`${where}.id\` is missing.`)
-    const type = text(map.get('type', true), `${where}.type`)
-    const kind = KINDS.find((known) => known === type)
-    if (!kind) throw new Unreadable(`\`${where}.type\` is not a kind of Step.`)
-    const [start, end] = (node as Node).range!
-    return { id, path, range: [start, end], ...content(kind, map, path, where) }
-  }
+    const map = meant(node);
+    if (!isMap(map)) throw new Unreadable(`\`${where}\` is not a mapping.`);
+    const id = text(map.get("id", true), `${where}.id`);
+    if (id === null) throw new Unreadable(`\`${where}.id\` is missing.`);
+    const type = text(map.get("type", true), `${where}.type`);
+    const kind = KINDS.find((known) => known === type);
+    if (!kind) throw new Unreadable(`\`${where}.type\` is not a kind of Step.`);
+    const [start, end] = (node as Node).range!;
+    return {
+      id,
+      path,
+      range: [start, end],
+      fields: written(kind, map),
+      ...content(kind, map, path, where),
+    };
+  };
 
-  const content = (kind: StepKind, map: YAMLMap, path: Path, where: string): StepContent => {
-    const field = (key: string) => map.get(key, true)
-    const one = (key: string) => text(field(key), `${where}.${key}`)
-    const many = (key: string) => texts(field(key), `${where}.${key}`)
+  /** A key's value as text: a single value as it is, a list or mapping as compact JSON. */
+  const valueText = (node: unknown): string => {
+    const found = meant(node);
+    if (!found) return "";
+    if (isScalar(found)) return textOf(found);
+    return JSON.stringify(found.toJSON(document));
+  };
+
+  const written = (kind: StepKind, map: YAMLMap): WrittenField[] =>
+    map.items.flatMap(({ key, value }) => {
+      if (!isScalar(key)) return [];
+      const name = textOf(key);
+      const branch =
+        kind === "condition" && (name === "cases" || name === "otherwise");
+      if (name === "id" || name === "type" || branch) return [];
+      return [{ key: name, value: valueText(value) }];
+    });
+
+  const content = (
+    kind: StepKind,
+    map: YAMLMap,
+    path: Path,
+    where: string,
+  ): StepContent => {
+    const field = (key: string) => map.get(key, true);
+    const one = (key: string) => text(field(key), `${where}.${key}`);
+    const many = (key: string) => texts(field(key), `${where}.${key}`);
     switch (kind) {
-      case 'agent': {
-        const written = meant(field('changes_files'))
-        const changes = written === null ? true : isScalar(written) ? written.value : written
-        if (typeof changes !== 'boolean') {
-          throw new Unreadable(`\`${where}.changes_files\` is not true or false.`)
+      case "agent": {
+        const written = meant(field("changes_files"));
+        const changes =
+          written === null ? true : isScalar(written) ? written.value : written;
+        if (typeof changes !== "boolean") {
+          throw new Unreadable(
+            `\`${where}.changes_files\` is not true or false.`,
+          );
         }
         return {
           kind,
-          skill: one('skill'),
+          skill: one("skill"),
           changesFiles: changes,
-          grants: many('grants'),
-          ...(isMap(meant(field('verify'))) && { verify: true as const }),
-        }
+          grants: many("grants"),
+          ...(isMap(meant(field("verify"))) && { verify: true as const }),
+        };
       }
-      case 'model':
-        return { kind, backend: one('backend'), model: one('model') }
-      case 'condition':
-        return { kind, value: one('value'), branches: branches(map, path, where) }
-      case 'issue':
-        return { kind, comment: one('comment') }
-      case 'task':
-        return { kind, add: many('add'), remove: many('remove'), note: one('note') }
-      case 'notify':
-        return { kind, message: one('message') }
-      case 'gate': {
-        const answers = answerNames(field('answers'), [...path, 'answers'], `${where}.answers`)
-        return { kind, message: one('message'), answers: answers.names, answerPaths: answers.paths }
-      }
-      case 'delegate':
+      case "model":
+        return { kind, backend: one("backend"), model: one("model") };
+      case "condition":
         return {
           kind,
-          tasks: one('tasks'),
-          workflow: one('workflow'),
-          approvedBy: one('approved_by'),
-          ...(isMap(meant(field('resolve'))) && { resolve: true as const }),
-        }
-      case 'join':
-        return { kind, delegate: one('delegate') }
-      case 'combine':
+          value: one("value"),
+          branches: branches(map, path, where),
+        };
+      case "issue":
+        return { kind, comment: one("comment") };
+      case "task":
         return {
           kind,
-          join: one('join'),
-          ...(isMap(meant(field('resolve'))) && { resolve: true as const }),
-        }
-      case 'merge':
-        return { kind }
+          add: many("add"),
+          remove: many("remove"),
+          note: one("note"),
+        };
+      case "notify":
+        return { kind, message: one("message") };
+      case "gate": {
+        const answers = answerNames(
+          field("answers"),
+          [...path, "answers"],
+          `${where}.answers`,
+        );
+        return {
+          kind,
+          message: one("message"),
+          answers: answers.names,
+          answerPaths: answers.paths,
+        };
+      }
+      case "delegate":
+        return {
+          kind,
+          tasks: one("tasks"),
+          workflow: one("workflow"),
+          approvedBy: one("approved_by"),
+          ...(isMap(meant(field("resolve"))) && { resolve: true as const }),
+        };
+      case "join":
+        return { kind, delegate: one("delegate") };
+      case "combine":
+        return {
+          kind,
+          join: one("join"),
+          ...(isMap(meant(field("resolve"))) && { resolve: true as const }),
+        };
+      case "merge":
+        return { kind };
     }
-  }
+  };
 
   const branches = (map: YAMLMap, path: Path, where: string): Branch[] => {
-    const cases = meant(map.get('cases', true))
-    if (cases && !isMap(cases)) throw new Unreadable(`\`${where}.cases\` is not a mapping.`)
-    const found = ((cases as YAMLMap | null)?.items ?? []).map(({ key, value }): Branch => {
-      if (!isScalar(key)) throw new Unreadable(`A key of \`${where}.cases\` is not a single value.`)
-      const name = textOf(key)
-      return {
-        name,
-        otherwise: false,
-        ...stepList(value, [...path, 'cases', key.value as PathKey], `${where}.cases.${name}`),
-      }
-    })
-    if (map.has('otherwise')) {
+    const cases = meant(map.get("cases", true));
+    if (cases && !isMap(cases))
+      throw new Unreadable(`\`${where}.cases\` is not a mapping.`);
+    const found = ((cases as YAMLMap | null)?.items ?? []).map(
+      ({ key, value }): Branch => {
+        if (!isScalar(key))
+          throw new Unreadable(
+            `A key of \`${where}.cases\` is not a single value.`,
+          );
+        const name = textOf(key);
+        return {
+          name,
+          otherwise: false,
+          ...stepList(
+            value,
+            [...path, "cases", key.value as PathKey],
+            `${where}.cases.${name}`,
+          ),
+        };
+      },
+    );
+    if (map.has("otherwise")) {
       found.push({
-        name: 'otherwise',
+        name: "otherwise",
         otherwise: true,
-        ...stepList(map.get('otherwise', true), [...path, 'otherwise'], `${where}.otherwise`),
-      })
+        ...stepList(
+          map.get("otherwise", true),
+          [...path, "otherwise"],
+          `${where}.otherwise`,
+        ),
+      });
     }
-    return found
-  }
+    return found;
+  };
 
-  const root = meant(document.contents)
-  if (!isMap(root)) throw new Unreadable('The file is not a mapping.')
-  const steps = root.get('steps', true)
-  if (!isSeq(meant(steps))) throw new Unreadable('`steps` is not a list.')
-  return stepList(steps, ['steps'], 'steps')
+  const root = meant(document.contents);
+  if (!isMap(root)) throw new Unreadable("The file is not a mapping.");
+  const steps = root.get("steps", true);
+  if (!isSeq(meant(steps))) throw new Unreadable("`steps` is not a list.");
+  return stepList(steps, ["steps"], "steps");
 }
