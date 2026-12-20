@@ -69,6 +69,26 @@ falling back to another Workflow.
   clear it back to untriaged, which skips or repeats triage. An override begins nothing and is
   recorded with the source `override` (shown as set by you), with an optional reason.
 
+### The Carry-over Note
+
+When a Run ends by setting or changing the Track (Triage's first Track, a move up after `go`, a
+move down, or a move to `human`), cdeck writes a Note on the Task, by
+`cdeck`, which the Follow-on Run holds ([ADR-0059](../adr/0059-a-follow-on-run-holds-the-notes-its-chain-wrote-and-no-others.md)).
+It opens with a fixed line telling Agents to treat what follows as settled and not ask it again,
+only about what is new or naming the Answer they revisit and why (worded for Triage as "Answered
+while this Task was triaged as <track>"). Then come the reason the Track changed, and, oldest
+first by time (an Attempt by when it ended, a Gate by when it settled, ties by Step position), each Steering message of the Run, Delivered or not, as `Steering (step <key>): ...`, each
+Asking round of the Run that has an Answer as `Asked (step <key>): ...` and
+`Answered: ...` ("Go with recommended" as given), and each Gate note as
+`Note at Gate <key> (<answer>): ...`, including the Gate cdeck adds on a move up. Rounds carried
+on without an Answer are left out. A Steering message comes just before the round its Attempt
+ended in.
+
+It is written even where no Follow-on Run begins (a Track chosen on a local Backend, or a move to
+`human`): it is your record, and a Dispatch later reads the Task and holds it. None is written when the Run had no Answer, Gate note or Steering message and did not Escalate (a
+Triage that asked nothing), or after `no` at the Escalate Gate, where no Follow-on Run begins. Over a chain
+each Run adds its own Note.
+
 The Track is kept only in cdeck. Nothing writes it to GitHub, and labels on the Issue don't change
 it.
 
@@ -76,7 +96,9 @@ it.
 
 The Run page of a Run that ended with a Track change shows "from → to" and the reason, and links
 the ending Run and the follow-on Run to each other. A follow-on Run holds the Issue text of the Run
-before it, and records its Track, what set it (`triage` for an untriaged Task, otherwise `escalation`)
+before it, plus the Notes that Run wrote (its Task steps' Notes, after the Notes it already held), and
+no other Note added since: not yours, a Session's or an outside Agent's. Over a chain the Notes add
+up (ADR-0059). It records its Track, what set it (`triage` for an untriaged Task, otherwise `escalation`)
 and which Run's Approval it carries over. If the Task became Blocked during the Run before it, the follow-on Run waits in the Queue for the blockers, as a Dispatch does (see [Queued Runs](using.md#queued-runs)). If the Project's pick for the new Track is empty or
 unusable, the Track still changes, no Run begins, and the Card shows why. A Trigger on the Triage
 Workflow carries its Approval over like a Dispatch does. The model chosen at `▷ Run` or Dispatch,

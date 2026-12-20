@@ -347,8 +347,12 @@ _Avoid_: Dispatch (which begins a Run of a Workflow on one Task), run all
 A Run that began Child Runs. It stays about its own Task, and waits for them only at a Join step.
 
 **Follow-on Run**:
-The Run cdeck begins of the Workflow a Project picks for a Task's new Track, when a Run ends by setting or changing that Track. It holds the Task's text as the Run before it did, and runs with the model chosen at Dispatch, carried over from the Run before it, if one was chosen.
+The Run cdeck begins of the Workflow a Project picks for a Task's new Track, when a Run ends by setting or changing that Track. It holds the Task's text as the Run before it did, with the Notes that Run wrote, its Carry-over Note among them, but no other Note added since. It runs with the model chosen at Dispatch, carried over from the Run before it, if one was chosen.
 _Avoid_: Next Run, continuation
+
+**Carry-over Note**:
+The Note cdeck writes when a Run ends by setting or changing a Task's Track, for the Follow-on Run or, on `human`, for you: your Answers with the questions they answered, your notes at its Gates and your Steering messages from that Run, and why the Track changed. It tells the Follow-on Run to treat them as already said and not to ask them again, except to revisit one by name. A Run that asked you nothing and did not Escalate writes none.
+_Avoid_: Handoff note (which a Session writes), answer log
 
 **Completed**:
 How a Run ends when it gets through its Workflow.
