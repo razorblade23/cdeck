@@ -1106,6 +1106,7 @@ An invalid file's Trigger doesn't fire, and fixing the file doesn't fire it for 
 A [Draft](../../GLOSSARY.md) an Agent submitted shows on its file's row, marked **Draft** with the Task and the reason.
 A Draft for a new file is a row of its own, marked as a Draft, with no Edit.
 **Open draft**, on the row of a file that has a Draft, opens the file in the editor with the Draft's text as unsaved changes: the file on disk and its version are untouched, and nothing is written until you save, so you can look it over and adjust it with the usual tools. Above the tree, a summary of the Draft says the Steps it adds, removes and changes, the Projects it adds and removes, and, set apart as a warning, what it widens: the Grants, MCP servers and Triggers it adds. It is of the Draft as submitted, and does not follow your edits. **Reload** brings the file as it is, without the Draft's text and summary. On a phone it is the same, in the same editor. A Draft for a new file has no **Open draft** yet.
+A Draft is **stale** when the file has changed since it was written. **Open draft** then asks first, naming the file: saving the Draft would replace the changes made to the file since. If you open it anyway, the summary compares the Draft with the file as it is now, and says the file has changed. A fresh Draft opens without the question.
 A Draft never shows on the Board or a Task's Card, and is never listed to run, Trigger or Dispatch.
 
 ## Plan limits

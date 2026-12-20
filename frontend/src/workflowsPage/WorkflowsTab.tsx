@@ -1,6 +1,12 @@
 import { useState } from 'react'
 import { ProblemText } from '../workflows/ProblemText'
-import { useAllWorkflows, useWorkflowDrafts, type WorkflowDraft } from '../workflows/api'
+import {
+  readWorkflowDraftSummary,
+  useAllWorkflows,
+  useWorkflowDrafts,
+  type WorkflowDraft,
+} from '../workflows/api'
+import { staleDraftQuestion } from '../workflows/draftSummary'
 import { workflowRows } from '../workflows/workflowRows'
 import { NewWorkflowDialog } from './FileDialogs'
 import { WorkflowEditor } from './WorkflowEditor'
@@ -51,6 +57,15 @@ function WorkflowList({
 }) {
   const workflows = useAllWorkflows()
   const drafts = useWorkflowDrafts()
+  const [reading, setReading] = useState<string | null>(null)
+  // A stale Draft asks before it opens; if the summary can't be read, it opens and says so there.
+  const openDraft = async (id: string, name: string, draft: WorkflowDraft) => {
+    setReading(id)
+    const read = await readWorkflowDraftSummary(id).catch(() => null)
+    setReading(null)
+    if (read?.stale && !window.confirm(staleDraftQuestion(name))) return
+    onOpenDraft(id, draft)
+  }
   if (workflows.isPending) return <p className="workflows-status">Reading…</p>
   if (workflows.error) {
     return (
@@ -111,7 +126,10 @@ function WorkflowList({
             {row.canOpenDraft && (
               <button
                 aria-label={`Open draft of ${row.name}`}
-                onClick={() => onOpenDraft(row.id, drafts.data!.find((d) => d.file_id === row.id)!)}
+                disabled={reading !== null}
+                onClick={() =>
+                  void openDraft(row.id, row.name, drafts.data!.find((d) => d.file_id === row.id)!)
+                }
               >
                 Open draft
               </button>
