@@ -819,7 +819,7 @@ export interface paths {
         /**
          * List All Workflows
          * @description Every Workflow file, whatever Project it names, read now. An invalid file is listed with
-         *     its error.
+         *     its error. For an Agent, only the files that name the Project it works in.
          */
         get: operations["list_all_workflows_api_workflows_get"];
         put?: never;
@@ -902,7 +902,8 @@ export interface paths {
         };
         /**
          * Read Workflow File
-         * @description The raw text of a Workflow file and a version of its content, read now.
+         * @description The raw text of a Workflow file and a version of its content, read now. For an Agent, a
+         *     file that does not name the Project it works in is not found, as an unknown id is not.
          */
         get: operations["read_workflow_file_api_workflow_files__file_id__get"];
         /**
@@ -4424,6 +4425,10 @@ export interface components {
             /** Error */
             error: string | null;
             location: components["schemas"]["ErrorLocationRead"] | null;
+            /** Sentences */
+            sentences: {
+                [key: string]: string;
+            };
         };
         /** WorkflowCreate */
         WorkflowCreate: {
@@ -6254,7 +6259,10 @@ export interface operations {
     list_all_workflows_api_workflows_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -6267,6 +6275,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowOverviewRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6351,7 +6368,10 @@ export interface operations {
     read_workflow_file_api_workflow_files__file_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
             path: {
                 file_id: string;
             };
