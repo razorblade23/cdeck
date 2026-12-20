@@ -86,7 +86,10 @@ def test_the_task_files_are_read_only_and_the_grants_are_the_reach(
     assert str(files) in filesystem["allowRead"] and str(files) in filesystem["denyWrite"]
     assert str(tools) in filesystem["allowRead"] and str(tools) not in filesystem["allowWrite"]
     assert str(tree) in filesystem["allowWrite"]
-    assert f"{tree}/.claude" in filesystem["denyWrite"]
+    denied = filesystem["denyWrite"]
+    assert f"{tree}/.claude" in denied
+    for name in ("commands", "agents"):
+        assert denied.index(f"{tree}/.claude/{name}") < denied.index(f"{tree}/.claude")
 
 
 def test_an_agents_needs_are_added_to_its_process_alone_and_a_read_only_step_reads_the_directory(
@@ -170,6 +173,45 @@ def test_a_program_in_the_real_srt_sandbox_reaches_only_what_it_was_given(
         "wget -q -T 10 -O /dev/null http://example.com || curl -sf -m 10 http://example.com"
     )
     assert refused.returncode != 0
+
+
+@pytest.mark.heavy
+def test_a_tree_with_a_claude_directory_and_no_commands_or_agents_starts_in_the_real_srt_sandbox(
+    tmp_path: Path,
+) -> None:
+    """`srt` denies `.claude/commands` and `.claude/agents` itself; with `.claude` read-only
+    already it could not place them, and bwrap failed with a read-only file system.
+    """
+    if shutil.which("srt") is None:
+        pytest.skip("srt is not installed")
+    tree, home, temporary = (tmp_path / n for n in ("tree", "home", "t"))
+    for directory in (tree, home, temporary):
+        directory.mkdir()
+    spec = sandbox.wrap(
+        sandbox.reach_of({"directory": str(tree), "grants": {}}), str(home), str(temporary)
+    )
+
+    def run(script: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*spec["argv"], "sh", "-c", script],
+            cwd=tree,
+            env=spec["env"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    # Probed in a tree without `.claude`, so that the failure under test is not a reason to skip.
+    probe = run(":")
+    if probe.returncode != 0:
+        pytest.skip(f"The sandbox can't start here: {probe.stderr.strip()[-200:]}")
+    (tree / ".claude" / "skills").mkdir(parents=True)
+    started = run(":")
+    assert started.returncode == 0, started.stderr
+    assert run("echo x > .claude/x").returncode != 0
+    assert run("echo x > .claude/commands/x").returncode != 0
+    assert run("echo x > .claude/agents").returncode != 0
+    assert sorted(entry.name for entry in (tree / ".claude").iterdir()) == ["skills"]
 
 
 @pytest.mark.heavy

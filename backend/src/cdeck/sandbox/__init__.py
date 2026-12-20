@@ -21,6 +21,9 @@ DENIED_READS = ("/tmp", "/run", "/var", "/mnt", "/media", "/srv", "~/.claude/ses
 HOME_DIRECTORIES = ("~", "/home", "/root", "/Users")
 # What Agent configuration in the directory no program may write.
 PROTECTED_NAMES = (".claude", ".mcp.json", ".codex", ".agents")
+# What `srt` itself denies under a protected name. They go before it in `denyWrite`: `srt` places
+# a placeholder for each absent path in order, and under a read-only `.claude` it can't.
+SRT_DENIES_UNDER_PROTECTED = (".claude/commands", ".claude/agents")
 # Copied in each adapter: ADR-0019 has the Sandbox and the adapters load by path, so none imports.
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 # `srt` sets `NO_PROXY` to the private ranges, so that a client skips its proxy for a container's
@@ -286,7 +289,10 @@ def _settings(
     directories are denied here, and what may be read in them is allowed again.
     """
     allowed = _allowed(reach, temporary, needs)
-    deny_write = [os.path.join(reach.directory, name) for name in PROTECTED_NAMES]
+    deny_write = [
+        os.path.join(reach.directory, name)
+        for name in (*SRT_DENIES_UNDER_PROTECTED, *PROTECTED_NAMES)
+    ]
     if reach.task_files:
         deny_write.append(reach.task_files)
     network: dict[str, Any] = {
