@@ -35,5 +35,7 @@ A kind reaches `Runs` only through `RunContext` and `AgentSteps` (`run_context.p
 ## What each kind says about itself
 
 Every kind's definition in `workflows/schema.json` (served at `/api/workflow-schema`) carries three keys: `description` (what it does), `x-use-when` (the "use it when..." line) and `examples` (one valid Step of the kind).
+Each definition also carries `x-group`, the group the editor lists the kind under: Work (Agent, Model), Decide (Condition, Gate), Record (Task, Issue, Notify), Child Tasks (Delegate, Join, Combine) or Ship (Merge).
+A kind says its group as `group` in its class (`GROUPS` in `step_kinds/kind.py`); `KindBase` has no default, so a kind without one fails, and a test checks every kind in the schema is served with its group.
 The text lives only there; read the schema rather than a copy of it here.
 A new kind needs all three: `backend/tests/test_workflow_schema_kinds.py` fails without them, and checks that each example is valid in a minimal file (a kind whose example names earlier Steps gets them from `BEFORE` in that test).

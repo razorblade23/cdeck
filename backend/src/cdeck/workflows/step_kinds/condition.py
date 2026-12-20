@@ -53,6 +53,7 @@ def take_branch(
 
 class ConditionKind(KindBase):
     type = "condition"
+    group = "Decide"
 
     def nested(self, definition: dict[str, Any]) -> list[dict[str, Any]]:
         """The Steps of every branch, those of the cases and of the `otherwise`."""

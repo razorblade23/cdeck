@@ -66,6 +66,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
 
 class TaskKind(LookedAtKind):
     type = "task"
+    group = "Record"
 
     def look(self, ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
         return carry_out(ctx, db, run, step)
