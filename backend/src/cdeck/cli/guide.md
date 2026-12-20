@@ -50,6 +50,27 @@ cdeck run show T-42 --output triage
 cdeck run log T-42
 ```
 
+## Building a Workflow
+
+You may read the Workflow files and submit a Draft, never save one: a Draft is a proposal that only the user saves, and nothing runs until they do. Use these in this order. Start from a Pattern or a Starting point rather than a blank file.
+
+```sh
+cdeck workflow list
+cdeck workflow show triage
+cdeck workflow kinds
+cdeck workflow kind agent
+cdeck workflow patterns
+cdeck workflow templates
+cdeck workflow validate draft.yaml
+cdeck workflow draft draft.yaml --workflow triage --reason "Add a review Step after triage"
+```
+
+- `list` and `show ID` read the existing files (only those naming your Project); `show` prints each Step as a sentence.
+- `kinds` lists the Step kinds by group, and `kind NAME` gives one in full: when to use it, an example and its fields.
+- `patterns` lists the Steps that go together, with the fields you fill in. `templates` lists the Starting points and `templates NAME` prints one's text.
+- `validate PATH` checks a file anywhere, with the same check the editor uses; it exits 1 for an invalid file and says where. Fix it until it is valid.
+- `draft PATH --reason TEXT` submits the file. Without `--workflow ID` it is a new file named by the file's name; with it, a change to that file. A later Draft of the same file replaces the earlier. Tell the user it is in the Workflows tab.
+
 ## Conventions
 
 - **Create an issue**: makes a Local Task in Later and prints its number. `--body -` reads the text from standard input; `--label` repeats.

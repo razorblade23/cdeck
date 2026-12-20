@@ -86,6 +86,15 @@ export function readWorkflowDraftSummary(fileId: string) {
   return apiGet<WorkflowDraftSummary>(`/workflow-drafts/${encodeURIComponent(fileId)}/summary`)
 }
 
+/** Discard a Draft: drop it, leaving its file as it is. */
+export function useDiscardWorkflowDraft() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (fileId: string) => apiDelete(`/workflow-drafts/${encodeURIComponent(fileId)}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['workflow-drafts'] }),
+  })
+}
+
 /** What a Draft changes against its file, read once as the Draft is opened. */
 export function useWorkflowDraftSummary(fileId: string) {
   return useQuery({

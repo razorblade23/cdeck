@@ -3,11 +3,12 @@ import { ProblemText } from '../workflows/ProblemText'
 import {
   readWorkflowDraftSummary,
   useAllWorkflows,
+  useDiscardWorkflowDraft,
   useWorkflowDrafts,
   type WorkflowDraft,
 } from '../workflows/api'
 import { staleDraftQuestion } from '../workflows/draftSummary'
-import { workflowRows } from '../workflows/workflowRows'
+import { discardQuestion, workflowRows } from '../workflows/workflowRows'
 import { NewWorkflowDialog } from './FileDialogs'
 import { WorkflowEditor } from './WorkflowEditor'
 
@@ -66,6 +67,7 @@ function WorkflowList({
     if (read?.stale && !window.confirm(staleDraftQuestion(name))) return
     onOpenDraft(id, draft)
   }
+  const discard = useDiscardWorkflowDraft()
   if (workflows.isPending) return <p className="workflows-status">Reading…</p>
   if (workflows.error) {
     return (
@@ -133,6 +135,22 @@ function WorkflowList({
               >
                 Open draft
               </button>
+            )}
+            {row.canDiscard && (
+              <button
+                aria-label={`Discard draft of ${row.name}`}
+                disabled={discard.isPending}
+                onClick={() => {
+                  if (window.confirm(discardQuestion(row))) discard.mutate(row.id)
+                }}
+              >
+                Discard
+              </button>
+            )}
+            {discard.error && discard.variables === row.id && (
+              <small role="alert" className="workflow-problem">
+                {discard.error.message}
+              </small>
             )}
             {row.canEdit && (
               <button aria-label={`Edit ${row.name}`} onClick={() => onOpen(row.id)}>
