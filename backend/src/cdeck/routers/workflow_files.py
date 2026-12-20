@@ -30,8 +30,10 @@ class WorkflowFileRead(BaseModel):
 class WorkflowCreate(BaseModel):
     id: str  # the file name without `.yaml`
     projects: list[str]  # by name
-    # Start from the reference triage Workflow, not from the minimal file.
-    template: Literal["triage"] | None = None
+    # Start from a Starting point (the ids of `GET /api/starting-points`), not the minimal file.
+    template: (
+        Literal["triage", "triage-local", "trivial", "small", "implement", "breakdown"] | None
+    ) = None
     confirm_widening: bool = False  # create though the file has a Grant or a Trigger
 
 
