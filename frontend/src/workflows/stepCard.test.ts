@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lastSentences, stepCard } from './stepCard.ts'
-import { readStepTree } from './stepTree.ts'
+import { lastReads, lastSentences, stepCard } from './stepCard.ts'
+import { readStepTree, stepById } from './stepTree.ts'
 
 const cards = (steps: string) =>
   readStepTree(`steps:\n${steps}`).tree!.steps.map((step) => stepCard(step))
@@ -178,4 +178,31 @@ test('an answer replaces the sentences, a problem with it included; none or an u
   assert.deepEqual(lastSentences(last, { error: 'bad', sentences: { a: 'Half.' } }), { a: 'Half.' })
   assert.deepEqual(lastSentences(last, { error: 'bad', sentences: {} }), last)
   assert.deepEqual(lastSentences(last, undefined), last)
+})
+
+test('a card lists the Steps it reads from the latest check, and none when it reads nothing', () => {
+  const step = '  - { id: a, type: agent, skill: implement }\n'
+  const card = (reads: Record<string, string[]>) =>
+    stepCard(readStepTree(`steps:\n${step}`).tree!.steps[0], {}, reads)
+  assert.deepEqual(card({ a: ['x', 'y'] }).reads, ['x', 'y'])
+  assert.deepEqual(card({ a: [] }).reads, [])
+  assert.deepEqual(card({ other: ['x'] }).reads, [])
+  assert.deepEqual(stepCard(readStepTree(`steps:\n${step}`).tree!.steps[0]).reads, [])
+})
+
+test('reads follow the same answers as the sentences', () => {
+  const last = { a: ['x'] }
+  assert.deepEqual(lastReads(last, { error: null, sentences: { a: 'S' }, reads: { a: ['y'] } }), { a: ['y'] })
+  assert.deepEqual(lastReads(last, { error: 'bad', sentences: { a: 'S' }, reads: { a: [] } }), { a: [] })
+  assert.deepEqual(lastReads(last, { error: 'bad', sentences: {}, reads: {} }), last)
+  assert.deepEqual(lastReads(last, undefined), last)
+})
+
+test('a Step is found by its id, in a branch too', () => {
+  const tree = readStepTree(`steps:
+  - { id: c, type: condition, value: a.outcome, cases: { 'true': [{ id: b, type: notify, message: Hi }] } }
+`).tree!
+  assert.equal(stepById(tree, 'b')?.id, 'b')
+  assert.equal(stepById(tree, 'c')?.id, 'c')
+  assert.equal(stepById(tree, 'zz'), null)
 })

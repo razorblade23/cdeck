@@ -706,6 +706,8 @@ Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and
 
 - Each card has the Step's id and kind, then a plain sentence about the Step from the latest check of the text ("Runs the implement skill."), and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; an Issue step's comment; the labels a Task step adds and removes and its Note; a Notify step's message; a Gate's message and answers.
 - The sentence is the kind's name until the first check answers, and stays as it was while a check runs or fails, or when the text does not parse; each answer after an edit updates it, one that finds a problem included.
+- A card whose Step reads the output of other Steps ends in a **Reads** line naming them, from the latest check, which updates and is kept as the sentence is.
+  Tapping a name opens that Step, in the panel on a desktop and in the sheet on a phone; a Step that reads nothing has no such line.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
 - Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
 - A file the tree can show opens in it, valid or not.
