@@ -7,7 +7,7 @@ from cdeck.board import task_lookup, workflow_listing
 from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.caller_session import CallerSession
 from cdeck.routers.deps import ReadPathsDep, SessionDep
-from cdeck.workflows import files, triggers
+from cdeck.workflows import files, patterns, triggers
 
 router = APIRouter(tags=["workflows"])
 
@@ -92,3 +92,9 @@ def list_all_workflows(
 def workflow_schema() -> dict[str, Any]:
     """The JSON Schema that Workflow files are checked against."""
     return files.schema()
+
+
+@router.get("/workflow-patterns", response_model=list[patterns.Pattern])
+def workflow_patterns() -> list[patterns.Pattern]:
+    """The Patterns: Steps that go together, with what they wire and what they leave empty."""
+    return patterns.patterns()
