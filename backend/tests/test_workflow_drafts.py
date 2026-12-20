@@ -1,0 +1,263 @@
+"""Submitting a Workflow Draft over the web API (ADR-0060)."""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
+from workflow_helpers import MINIMAL, write_workflow
+
+from cdeck.workflows import files
+from cdeck.workflows.drafts import WorkflowDraft
+
+pytestmark = pytest.mark.usefixtures("web_project")
+
+AGENT = {"X-Cdeck-Author": "agent"}
+
+
+def text_of(projects: str = "web") -> str:
+    return MINIMAL.format(name="Mine", projects=projects)
+
+
+def agent_for(client: TestClient) -> tuple[dict[str, str], int]:
+    """The headers of an Agent working on a new Task of `web`, and the Task's number."""
+    project = next(p for p in client.get("/api/projects").json() if p["name"] == "web")
+    task = client.post(f"/api/projects/{project['id']}/tasks", json={"title": "T"}).json()
+    return {**AGENT, "X-Cdeck-Session": str(task["id"])}, task["id"]
+
+
+def submit(client: TestClient, file_id: str, text: str, headers=None, **body):
+    return client.post(
+        "/api/workflow-drafts",
+        json={"id": file_id, "text": text, "reason": "Because.", **body},
+        headers=headers or {},
+    )
+
+
+def stored(client: TestClient) -> list[WorkflowDraft]:
+    with Session(client.app.state.engine) as db:
+        return list(db.exec(select(WorkflowDraft)))
+
+
+def version_of(client: TestClient, file_id: str) -> str:
+    return client.get(f"/api/workflow-files/{file_id}").json()["version"]
+
+
+def test_a_draft_of_a_new_file_is_stored_with_all_it_records(client: TestClient, workflows: Path):
+    headers, task_id = agent_for(client)
+
+    response = submit(client, "fresh", text_of(), headers)
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert (body["file_id"], body["is_new"], body["text"], body["version"]) == (
+        "fresh",
+        True,
+        text_of(),
+        None,
+    )
+    assert (body["task_id"], body["reason"]) == (task_id, "Because.")
+    [draft] = stored(client)
+    assert (draft.file_id, draft.is_new, draft.text, draft.version) == (
+        "fresh",
+        True,
+        text_of(),
+        None,
+    )
+    assert (draft.task_id, draft.reason, draft.created_at is not None) == (
+        task_id,
+        "Because.",
+        True,
+    )
+
+
+def test_a_draft_of_a_changed_file_keeps_the_version_it_was_written_against(
+    client: TestClient, workflows: Path
+):
+    headers, _ = agent_for(client)
+    write_workflow(workflows, "mine", text_of())
+    version = version_of(client, "mine")
+
+    response = submit(client, "mine", text_of().replace("Go?", "Ready?"), headers, version=version)
+
+    assert response.status_code == 201, response.text
+    assert response.json()["is_new"] is False
+    [draft] = stored(client)
+    assert (draft.is_new, draft.version) == (False, version)
+
+
+def test_a_draft_is_never_a_file_or_a_workflow(client: TestClient, workflows: Path):
+    headers, _ = agent_for(client)
+
+    submit(client, "fresh", text_of(), headers)
+
+    assert list(workflows.iterdir()) == []
+    assert files.listed_paths() == {}
+    assert client.get("/api/workflows").json() == []
+    assert client.get("/api/workflow-files/fresh").status_code == 404
+
+
+def test_a_text_that_fails_the_check_is_refused_with_the_error(client: TestClient, workflows: Path):
+    headers, _ = agent_for(client)
+
+    response = submit(client, "fresh", "version: 1\nprojects: [web]\nsteps: nope\n", headers)
+
+    assert response.status_code == 422
+    assert response.json()["reason"] == "invalid_workflow"
+    assert response.json()["error"]
+    assert stored(client) == []
+
+
+def test_a_name_that_is_not_allowed_is_refused(client: TestClient, workflows: Path):
+    response = submit(client, "Not Allowed", text_of())
+
+    assert response.status_code == 422
+    assert stored(client) == []
+
+
+def test_a_new_draft_replaces_the_old_one_of_the_file(client: TestClient, workflows: Path):
+    headers, _ = agent_for(client)
+    submit(client, "fresh", text_of(), headers)
+    submit(client, "other", text_of(), headers)
+
+    again = submit(client, "fresh", text_of().replace("Go?", "Ready?"), headers, reason="Better.")
+
+    assert again.status_code == 201
+    by_file = {d.file_id: d for d in stored(client)}
+    assert sorted(by_file) == ["fresh", "other"]
+    assert "Ready?" in by_file["fresh"].text
+    assert by_file["fresh"].reason == "Better."
+
+
+def test_an_agent_may_change_a_file_that_names_its_project(client: TestClient, workflows: Path):
+    headers, _ = agent_for(client)
+    write_workflow(workflows, "both", text_of("web, other"))
+    # `other` is no Project, so the file has an error, but it still names `web`.
+    version = version_of(client, "both")
+
+    response = submit(client, "both", text_of(), headers, version=version)
+
+    assert response.status_code == 201, response.text
+
+
+def test_an_agent_may_not_change_a_file_that_does_not_name_its_project(
+    client: TestClient, workflows: Path, tmp_path: Path
+):
+    from test_projects import make_project
+
+    other = tmp_path / "other"
+    other.mkdir()
+    make_project(client, other, "docs")
+    headers, _ = agent_for(client)
+    write_workflow(workflows, "theirs", text_of("docs"))
+    version = version_of(client, "theirs")
+
+    response = submit(client, "theirs", text_of("docs"), headers, version=version)
+
+    assert response.status_code == 403
+    assert response.json()["reason"] == "agent_forbidden"
+    assert "web" in response.json()["message"] and "new file" in response.json()["message"]
+    assert stored(client) == []
+
+    # Nor may it take over the id of such a file by drafting it as new.
+    assert submit(client, "theirs", text_of(), headers).status_code == 403
+    # A person may draft a change to any file.
+    assert submit(client, "theirs", text_of("docs"), version=version).status_code == 201
+
+
+def test_a_new_file_may_name_other_projects_than_the_agents(
+    client: TestClient, workflows: Path, tmp_path: Path
+):
+    from test_projects import make_project
+
+    other = tmp_path / "other"
+    other.mkdir()
+    make_project(client, other, "docs")
+    headers, _ = agent_for(client)
+
+    assert submit(client, "fresh", text_of("docs"), headers).status_code == 201
+
+
+def test_an_agent_outside_a_session_is_refused(client: TestClient, workflows: Path):
+    response = submit(client, "fresh", text_of(), AGENT)
+
+    assert response.status_code == 403
+    assert stored(client) == []
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("projects: []\n", "projects: [web]\n"),
+        ("projects:\n", "projects: [web]\n"),
+        ("projects: [ ]  # none yet\n", "projects: [web]  # none yet\n"),
+        ("", None),
+    ],
+)
+def test_a_new_file_with_empty_projects_gets_the_agents_project(
+    client: TestClient, workflows: Path, written: str, expected: str | None
+):
+    headers, _ = agent_for(client)
+    rest = "steps:\n  - id: done\n    type: notify\n    message: Hi\n"
+
+    response = submit(client, "fresh", f"version: 1\n{written}{rest}", headers)
+
+    assert response.status_code == 201, response.text
+    saved = response.json()["text"]
+    if expected is None:  # no `projects:` at all: one is put at the top
+        assert saved == f"projects: [web]\nversion: 1\n{rest}"
+    else:
+        assert saved == f"version: 1\n{expected}{rest}"
+
+
+def test_a_draft_that_names_no_project_for_a_change_is_refused_as_invalid(
+    client: TestClient, workflows: Path
+):
+    headers, _ = agent_for(client)
+    write_workflow(workflows, "mine", text_of())
+    version = version_of(client, "mine")
+    text = "version: 1\nprojects: []\nsteps:\n  - id: x\n    type: notify\n    message: Hi\n"
+
+    response = submit(client, "mine", text, headers, version=version)
+
+    assert response.status_code == 422
+    assert response.json()["reason"] == "invalid_workflow"
+
+
+def test_a_new_file_whose_id_has_a_file_is_refused(client: TestClient, workflows: Path):
+    headers, _ = agent_for(client)
+    write_workflow(workflows, "mine", text_of())
+
+    response = submit(client, "mine", text_of(), headers)
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "name_taken"
+
+
+def test_a_changed_file_that_is_not_there_is_not_found(client: TestClient, workflows: Path):
+    headers, _ = agent_for(client)
+
+    response = submit(client, "absent", text_of(), headers, version="abc")
+
+    assert response.status_code == 404
+    assert response.json()["reason"] == "no_workflow_file"
+
+
+def test_a_draft_is_not_offered_for_dispatch(client: TestClient, workflows: Path):
+    headers, task_id = agent_for(client)
+    submit(client, "fresh", text_of(), headers)
+
+    assert client.get(f"/api/tasks/{task_id}/workflows").json() == []
+
+
+def test_deleting_a_task_deletes_its_drafts_and_no_others(client: TestClient, workflows: Path):
+    mine, task_id = agent_for(client)
+    theirs, other_id = agent_for(client)
+    submit(client, "mine", text_of(), mine)
+    submit(client, "theirs", text_of(), theirs)
+    submit(client, "yours", text_of())  # by a person, so no Task's
+
+    assert client.delete(f"/api/tasks/{task_id}").status_code == 204
+
+    assert sorted(d.file_id for d in stored(client)) == ["theirs", "yours"]
+    assert other_id != task_id

@@ -39,7 +39,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import Issue
 from cdeck.session_host import SessionHost
-from cdeck.workflows import cancelling, created_tasks, queued_runs
+from cdeck.workflows import cancelling, created_tasks, drafts, queued_runs
 from cdeck.workflows.models import TriggerNote
 from cdeck.workflows.occupancy import unfinished_task_ids
 
@@ -509,6 +509,7 @@ def _delete_rows(session: Session, task: Task) -> None:
     blockers.delete_for(session, task.id)
     claims.delete_for(session, task.id)
     created_tasks.forget(session, task.id)
+    drafts.forget_task(session, task.id)
     session.exec(delete(TriggerNote).where(col(TriggerNote.task_id) == task.id))  # type: ignore[call-overload]
     session.delete(task)
 
