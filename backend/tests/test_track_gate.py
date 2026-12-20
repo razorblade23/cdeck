@@ -61,6 +61,7 @@ def working(client: TestClient, tmp_path: Path, workflows: Path, track: str = "s
     """A Project, and a Task on `track`, with the `work` Workflow."""
     project, task = triaging(client, tmp_path, workflows)
     write_workflow(workflows, "work", WORK)
+    pick(client, project["id"], **{track: "work"})  # the Track's Workflow is the one dispatched
     set_track(client, task["id"], track)
     return project, task
 
@@ -523,3 +524,77 @@ def test_go_with_the_same_rules_begins_the_run_it_showed(
     ended = get_run(client, run["id"])
     assert get_run(client, ended["follow_on"]["run_id"])["workflow_id"] == "large"
     assert task_of(client, task)["track_awaits_dispatch"] is False
+
+
+def escalating_while_rules_change(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, edit, **output: object
+) -> dict:
+    """A Run of `work` on a `small` Task (the Track's pick is `work`) whose Agent escalates with
+    `output`, the Project's rules edited by `edit` while it works. The Run once it has ended.
+    """
+    project, task = triaging(client, tmp_path, workflows)
+    write_workflow(workflows, "work", WORK)
+    pick(client, project["id"], small="work")
+    set_track(client, task["id"], "small")
+    leave = tmp_path / "leave"
+    given = {"outcome": "escalate", "why": "Bigger than it looked.", **output}
+    stand_in_claude.script(
+        claude,
+        lines=[stand_in_claude.init(), stand_in_claude.result(given)],
+        linger_until=str(leave),
+    )
+    run = dispatched(client, task["id"], "work")
+    assert (run["track"], run["track_place"]) == ("small", 2)
+    edit_rules(client, project, edit)
+    leave.write_text("")
+    return finished(client, run["id"])
+
+
+def test_an_escalate_compares_with_the_track_the_run_began_on_not_the_current_rules(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    def edit(rules: dict) -> None:
+        # The old Assessment (Effort small) now goes to the trivial Track, and Effort large to the
+        # small Track the Run is on.
+        rules["trivial"].update(efforts=["trivial", "small"])
+        rules["small"].update(efforts=["large"])
+
+    run = escalating_while_rules_change(client, tmp_path, workflows, claude, edit, effort="large")
+
+    assert run["state"] == "completed"
+    assert run["gate"] is None
+    assert run["follow_on"] is None
+    assert [s["state"] for s in run["steps"]] == ["succeeded", "succeeded"]
+    assert [c["after"]["effort"] for c in run["assessment_changes"]] == ["large"]
+
+
+def test_an_escalate_whose_new_track_is_not_the_one_the_run_began_on_gates_from_that_track(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    def edit(rules: dict) -> None:
+        # Today's rules would give the old Assessment the trivial Track.
+        rules["trivial"].update(efforts=["trivial", "small"])
+
+    run = escalating_while_rules_change(client, tmp_path, workflows, claude, edit, effort="large")
+
+    assert run["state"] == "at_gate"
+    change = run["gate"]["track_change"]
+    assert (change["from_track"], change["from_place"]) == ("small", 2)
+    assert (change["to_track"], change["workflow_name"]) == ("large", "large")
+    assert "from the small Track to large" in run["gate"]["message"]
+
+
+def test_an_escalate_to_the_same_track_whose_workflow_is_another_than_the_runs_gates(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    minimal(workflows, "other", "mine")
+
+    def edit(rules: dict) -> None:
+        rules["small"].update(workflow="other")
+
+    run = escalating_while_rules_change(client, tmp_path, workflows, claude, edit, areas=["ui"])
+
+    assert run["state"] == "at_gate"
+    change = run["gate"]["track_change"]
+    assert (change["from_track"], change["to_track"]) == ("small", "small")
+    assert change["workflow_name"] == "other"

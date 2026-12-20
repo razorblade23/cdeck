@@ -149,6 +149,7 @@ def test_a_local_escalate_that_keeps_the_track_carries_on(
     client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama
 ) -> None:
     task = triaging(client, tmp_path, workflows, ollama, local=True)
+    pick(client, task["project_id"], small="triage")  # the Run is on its Track's Workflow
     set_track(client, task["id"], "small")
 
     ended = triage_on_local(client, task, ollama, track="small", outcome="escalate")

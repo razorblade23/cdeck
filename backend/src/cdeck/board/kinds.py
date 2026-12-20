@@ -11,9 +11,10 @@ from dataclasses import asdict, dataclass
 
 from sqlmodel import Session, col, select
 
+from cdeck.board import tracks
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import AppSetting, Project, Task
-from cdeck.board.tracks import MAX_DESCRIPTION, MAX_NAME, MAX_NAMED, NAME, RESERVED_NAMES
+from cdeck.board.tracks import MAX_DESCRIPTION
 from cdeck.db import lock_out_other_changes
 
 KINDS_KEY = "kinds"  # its key among the AppSettings
@@ -79,7 +80,7 @@ def users_of(session: Session, name: str) -> list[str]:
 def add_kind(session: Session, kind: KindEntry) -> KindEntry:
     """Add a Kind. Raises InvalidInput for a name or description that can't be accepted."""
     name = kind.name.strip().lower()
-    _check_name(name)
+    tracks.check_name(name, "Kind", "kind")
     kind = KindEntry(name, _checked_description(kind.description))
     lock_out_other_changes(session)
     found = list_kinds(session)
@@ -111,45 +112,21 @@ def remove_kind(session: Session, name: str) -> None:
         raise RuleViolation("kind_built_in", f"The {name} Kind is built in, so it stays.")
     users = users_of(session, name)
     if users:
-        raise RuleViolation("kind_in_use", _in_use_message(users))
+        raise RuleViolation(
+            "kind_in_use",
+            tracks.in_use_message(users, "this Kind", "Can't remove it", "Change {them} first."),
+        )
     _save(session, [k for k in found if k.name != name])
     session.commit()
 
 
-def _in_use_message(users: list[str]) -> str:
-    shown = users[:MAX_NAMED]
-    more = len(users) - len(shown)
-    listed = (
-        f"{', '.join(shown)} and {more} more"
-        if more
-        else (shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}")
-    )
-    verb = "uses" if len(users) == 1 else "use"
-    them = "it" if len(users) == 1 else "them"
-    return f"Can't remove it: {listed} {verb} this Kind. Change {them} first."
-
-
-def _check_name(name: str) -> None:
-    if not NAME.fullmatch(name) or len(name) > MAX_NAME:
-        raise InvalidInput(
-            "kind_name_invalid",
-            f"A Kind's name has lowercase letters, digits and hyphens, starts with a letter and "
-            f"has at most {MAX_NAME} characters.",
-        )
-    if name in RESERVED_NAMES:
-        raise InvalidInput("kind_name_invalid", f"{name} can't be a Kind's name.")
-
-
 def _checked_description(description: str) -> str:
-    description = " ".join(description.split())  # `{{ kinds }}` gives each Kind one line
-    if not description:
-        raise InvalidInput("kind_description_empty", "Say what the Kind is for.")
-    if len(description) > MAX_DESCRIPTION:
-        raise InvalidInput(
-            "kind_description_too_long",
-            f"What a Kind is for has at most {MAX_DESCRIPTION} characters.",
-        )
-    return description
+    return tracks.check_description(
+        description,
+        "Say what the Kind is for.",
+        f"What a Kind is for has at most {MAX_DESCRIPTION} characters.",
+        "kind",
+    )
 
 
 def _find(found: list[KindEntry], name: str) -> KindEntry:

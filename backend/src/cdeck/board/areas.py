@@ -8,9 +8,10 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
+from cdeck.board import tracks
 from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.models import Project, Task
-from cdeck.board.tracks import MAX_DESCRIPTION, MAX_NAME, MAX_NAMED, NAME, RESERVED_NAMES
+from cdeck.board.tracks import MAX_DESCRIPTION
 
 
 def checked(areas: list[dict[str, Any]]) -> list[dict[str, str]]:
@@ -20,24 +21,15 @@ def checked(areas: list[dict[str, Any]]) -> list[dict[str, str]]:
     kept: list[dict[str, str]] = []
     for area in areas:
         name = str(area.get("name", "")).strip().lower()
-        if not NAME.fullmatch(name) or len(name) > MAX_NAME:
-            raise InvalidInput(
-                "area_name_invalid",
-                f"An Area's name has lowercase letters, digits and hyphens, starts with a "
-                f"letter and has at most {MAX_NAME} characters ({name!r} does not).",
-            )
-        if name in RESERVED_NAMES:
-            raise InvalidInput("area_name_invalid", f"{name} can't be an Area's name.")
+        tracks.check_name(name, "Area", "area", f" ({name!r} does not)")
         if any(a["name"] == name for a in kept):
             raise InvalidInput("area_name_taken", f"There is an Area called {name} already.")
-        description = " ".join(str(area.get("description", "")).split())
-        if not description:
-            raise InvalidInput("area_description_empty", f"Say what the {name} Area covers.")
-        if len(description) > MAX_DESCRIPTION:
-            raise InvalidInput(
-                "area_description_too_long",
-                f"What the {name} Area covers has at most {MAX_DESCRIPTION} characters.",
-            )
+        description = tracks.check_description(
+            str(area.get("description", "")),
+            f"Say what the {name} Area covers.",
+            f"What the {name} Area covers has at most {MAX_DESCRIPTION} characters.",
+            "area",
+        )
         kept.append({"name": name, "description": description})
     return kept
 
@@ -76,12 +68,13 @@ def save(session: Session, project: Project, areas: list[dict[str, Any]]) -> Non
             continue
         users = users_of(session, project, old["name"])
         if users:
-            shown = ", ".join(users[:MAX_NAMED])
-            more = len(users) - MAX_NAMED
-            listed = f"{shown} and {more} more" if more > 0 else shown
             raise RuleViolation(
                 "area_in_use",
-                f"Can't remove the {old['name']} Area: {listed} use it. "
-                "Change them to another Area first.",
+                tracks.in_use_message(
+                    users,
+                    "it",
+                    f"Can't remove the {old['name']} Area",
+                    "Change {them} to another Area first.",
+                ),
             )
     project.areas = kept

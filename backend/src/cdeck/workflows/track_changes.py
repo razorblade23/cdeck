@@ -165,10 +165,23 @@ def change_assessment(
         _save_assessment(task, after, areas, "triage", run, change.reason)
         run.track_to, run.track_to_reason = found.track.name, change.reason
         _end_run_at_step(ctx, db, run)
-        _begin_follow_on(ctx, db, run, task, project, found, local=local)
+        # A carried Approval is not passed on twice. (Normally unreachable: a Run begun by a
+        # carried Approval is on a triaged Task, and an Assessment is not cleared while a Run is
+        # unfinished.)
+        carried = run.carried_from_run_id is not None and run.approved_by_gate is None
+        _begin_follow_on(ctx, db, run, task, project, found, local=local, carried=carried)
         return False
-    was = routing.route(before, project.track_rules)
-    if found.track.name == was.track.name:
+    # The Track the Run is on is the one it recorded as it began, not what today's rules give
+    # the old Assessment.
+    if run.track is not None:
+        was = routing.Routed(routing.TrackRule(name=run.track, workflow=""), run.track_place or 0)
+    else:
+        was = routing.route(before, project.track_rules)
+    same = found.track.name == was.track.name
+    if same and found.track.workflow != routing.HUMAN:
+        picked = track_workflow.resolve(task, project, ctx.validation_context(db), rule=found.track)
+        same = picked.workflow_id == run.workflow_id
+    if same:
         _save_assessment(task, after, areas, "escalation", run, change.reason)
         record = {
             "before": track_workflow.assessment_json(before),
@@ -361,6 +374,7 @@ def _begin_follow_on(
     gate: Step | None = None,
     moved: _Move | None = None,
     rules_changed: bool = False,
+    carried: bool = False,
 ) -> None:
     """The Task's new Assessment is saved: write the Carry-over Note, then begin the Workflow of
     its Track as a new Run, approved by the ending Run's Approval, or by the Answer at `gate`
@@ -368,7 +382,8 @@ def _begin_follow_on(
     `human` begins nothing: the Task gets the `ready-for-human` Label and you are told. Where
     `local` (a local Backend had an Attempt of the Step), no Run begins: the Task waits for your
     Dispatch (ADR-0028). So it does where `rules_changed`: the Answer at `gate` approved a Track
-    or Workflow other than the one now given.
+    or Workflow other than the one now given. So it does where `carried`: the ending Run's own
+    Approval was carried over, and a carried Approval is not passed on a second time.
     """
     track = found.track.name
     reason = run.track_to_reason or ""
@@ -397,6 +412,13 @@ def _begin_follow_on(
         run.track_note = (
             f"The {track} Track came from a local Backend, so its Approval did not pass on. "
             "It is waiting for you to Dispatch the Track's Workflow (▷ Run)."
+        )
+        return
+    if carried:
+        task.track_awaits_dispatch = True
+        run.track_note = (
+            f"This Run began by an Approval carried over from the Run before it, which is not "
+            f"passed on again. The Task is on the {track} Track: Dispatch it to run."
         )
         return
     if rules_changed:
