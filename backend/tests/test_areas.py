@@ -103,13 +103,24 @@ def test_an_agent_may_not_save_areas(client: TestClient, tmp_path: Path) -> None
     assert client.get("/api/projects").json()[0]["areas"] == []
 
 
+def test_a_refusal_about_one_area_says_its_place_in_the_list(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path)
+
+    refused = save(client, project["id"], [area("finance"), area("auth", " ")])
+
+    body = refused.json()
+    assert (body["reason"], body["field"], body["place"]) == ("area_description_empty", "areas", 1)
+
+
 def test_dropping_an_area_in_use_is_refused_naming_three_users(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = make_project(client, tmp_path)
     save(client, project["id"], [area("finance"), area("auth")])
     users = {"finance": ["T-1", "T-2", "T-3", "T-4"], "auth": []}
-    monkeypatch.setattr(areas, "users_of", lambda session, project, name: users[name])
+    monkeypatch.setattr(areas, "users_of", lambda session, part, name, project: users[name])
 
     refused = save(client, project["id"], [area("auth")])
     reordered = save(client, project["id"], [area("auth"), area("finance")])

@@ -1,6 +1,7 @@
 import { IconButton } from '../IconButton'
 import { Icon } from '../icons'
 import { Panel } from '../page'
+import { RowRefusal } from './RowRefusal'
 import { addArea, canMoveArea, editArea, moveArea, removeArea, type AreaDraft } from './areas'
 
 /**
@@ -9,7 +10,12 @@ import { addArea, canMoveArea, editArea, moveArea, removeArea, type AreaDraft } 
  * them. The list is saved whole with the form; the backend refuses a name it can't take, or an
  * Area that a Task or a Track uses, with the reason.
  */
-export function AreasEditor(props: { areas: AreaDraft[]; onChange: (areas: AreaDraft[]) => void }) {
+export function AreasEditor(props: {
+  areas: AreaDraft[]
+  onChange: (areas: AreaDraft[]) => void
+  /** A refusal about the Area of this key, shown under it. */
+  refused?: { key: number; message: string } | null
+}) {
   const { areas, onChange } = props
   return (
     <Panel
@@ -78,6 +84,7 @@ export function AreasEditor(props: { areas: AreaDraft[]; onChange: (areas: AreaD
                   onClick={() => onChange(removeArea(areas, area.key))}
                 />
               </div>
+              {props.refused?.key === area.key && <RowRefusal message={props.refused.message} />}
             </li>
           ))}
         </ul>

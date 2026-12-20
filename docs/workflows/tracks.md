@@ -55,8 +55,9 @@ When one request saves both the Areas and the Tracks, the Tracks are checked aga
 Project will have.
 
 In **Edit project**, the **Areas** section lists them in order, each a name and a description, with
-**Add an Area**, Move up, Move down and Remove. It is saved whole with the form, and a refusal
-(such as an Area in use) shows under the form's Save.
+**Add an Area**, Move up, Move down and Remove. It is saved whole with the form. A refusal about
+one Area (a bad or taken name, a missing or long description) shows under that Area, scrolled into
+view; one about the whole list, such as an Area in use, shows under the form's Save.
 
 ## The Project's Tracks
 
@@ -112,6 +113,12 @@ rule that can never match, because a rule above it catches all it would, is save
 Workflow is a pick of its own (`triage_workflow`), for Tasks that have no Assessment yet. Only you
 may save any of it; an Agent is refused with `agent_forbidden`.
 
+A refusal of the Tracks list or the Areas list that is about one item carries the item's place in
+the error body, beside `reason` and `message`: `field` (`tracks` or `areas`) and `place` (its index
+in the list as sent, the fixed first rule being 0). A bad name, a name taken, an empty part, an
+unknown value, no condition and a missing description carry one; an Area in use does not, as the
+Area may be gone from the list.
+
 In **Edit project**, the **Tracks** section is the Triage Workflow pick, then the rules in order.
 The fixed `human` rule and the catch-all `default` are marked **Fixed**: they have no Move or
 Remove, the first has no fields, and the catch-all has only its Workflow. Each of your own rules
@@ -121,7 +128,9 @@ has a name, ticks for Kinds, Efforts and Areas (nothing ticked matches anything)
 now. The list is saved whole with the form. A rule that can never match shows a warning, "As saved:
 …", that the screen takes from the API's `tracks_never_match` for the saved list and never works
 out itself. A save that leaves such a rule keeps Edit project open, so the warning shows at once,
-with "Saved, but some Tracks can never match." beside Save; any other save closes the page.
+with "Saved, but some Tracks can never match." beside Save; any other save closes the page. A
+refusal about one rule shows under that rule, scrolled into view (the form finds the rule by the
+place in the body, so it is still found if the rule was moved since); any other shows under Save.
 
 Where each Task goes is on the Task: `GET /api/tasks/{id}` gives the Assessment (`kind`, `effort`,
 `areas`, `assessment_source`, `assessment_run_id`, `assessment_reason`), the `track` the rules give
