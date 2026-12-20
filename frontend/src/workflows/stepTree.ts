@@ -76,7 +76,16 @@ export type StepContent =
     }
   | { kind: 'merge' }
 
-export type TreeStep = StepContent & { id: string; path: Path; range: SourceRange }
+/** One key a Step sets, with its value as text (a list or mapping as compact JSON). */
+export type WrittenField = { key: string; value: string }
+
+export type TreeStep = StepContent & {
+  id: string
+  path: Path
+  range: SourceRange
+  /** Every key the Step sets besides `id`, `type` and a Condition's branches, in file order. */
+  fields: WrittenField[]
+}
 
 export type StepKind = StepContent['kind']
 
@@ -96,7 +105,8 @@ const KINDS: StepKind[] = [
 
 export type TreeReading = { tree: StepList; reason: null } | { tree: null; reason: string }
 
-export const samePath = (a: Path, b: Path) => a.length === b.length && a.every((part, i) => part === b[i])
+export const samePath = (a: Path, b: Path) =>
+  a.length === b.length && a.every((part, i) => part === b[i])
 
 /** The Step of the tree that stands at `path`, or null. */
 export function stepAt(list: StepList, path: Path): TreeStep | null {
@@ -104,6 +114,18 @@ export function stepAt(list: StepList, path: Path): TreeStep | null {
     if (samePath(step.path, path)) return step
     for (const branch of step.kind === 'condition' ? step.branches : []) {
       const found = stepAt(branch, path)
+      if (found) return found
+    }
+  }
+  return null
+}
+
+/** The first Step of the tree with this id, or null. */
+export function stepById(list: StepList, id: string): TreeStep | null {
+  for (const step of list.steps) {
+    if (step.id === id) return step
+    for (const branch of step.kind === 'condition' ? step.branches : []) {
+      const found = stepById(branch, id)
       if (found) return found
     }
   }
@@ -134,7 +156,11 @@ function parse(text: string): Document {
   const lines = new LineCounter()
   const lineAt = (offset: number) => lines.linePos(offset).line
   // The `core` schema even under a `%YAML 1.1` directive: only `true` and `false` are booleans.
-  const document = parseDocument(text, { schema: 'core', lineCounter: lines, prettyErrors: false })
+  const document = parseDocument(text, {
+    schema: 'core',
+    lineCounter: lines,
+    prettyErrors: false,
+  })
   // cdeck accepts a key written twice, so say that only where nothing else is wrong.
   const broken = document.errors.find((error) => error.code !== 'DUPLICATE_KEY')
   if (broken) {
@@ -235,8 +261,31 @@ function readSteps(document: Document): StepList {
     const kind = KINDS.find((known) => known === type)
     if (!kind) throw new Unreadable(`\`${where}.type\` is not a kind of Step.`)
     const [start, end] = (node as Node).range!
-    return { id, path, range: [start, end], ...content(kind, map, path, where) }
+    return {
+      id,
+      path,
+      range: [start, end],
+      fields: written(kind, map),
+      ...content(kind, map, path, where),
+    }
   }
+
+  /** A key's value as text: a single value as it is, a list or mapping as compact JSON. */
+  const valueText = (node: unknown): string => {
+    const found = meant(node)
+    if (!found) return ''
+    if (isScalar(found)) return textOf(found)
+    return JSON.stringify(found.toJSON(document))
+  }
+
+  const written = (kind: StepKind, map: YAMLMap): WrittenField[] =>
+    map.items.flatMap(({ key, value }) => {
+      if (!isScalar(key)) return []
+      const name = textOf(key)
+      const branch = kind === 'condition' && (name === 'cases' || name === 'otherwise')
+      if (name === 'id' || name === 'type' || branch) return []
+      return [{ key: name, value: valueText(value) }]
+    })
 
   const content = (kind: StepKind, map: YAMLMap, path: Path, where: string): StepContent => {
     const field = (key: string) => map.get(key, true)
@@ -260,16 +309,30 @@ function readSteps(document: Document): StepList {
       case 'model':
         return { kind, backend: one('backend'), model: one('model') }
       case 'condition':
-        return { kind, value: one('value'), branches: branches(map, path, where) }
+        return {
+          kind,
+          value: one('value'),
+          branches: branches(map, path, where),
+        }
       case 'issue':
         return { kind, comment: one('comment') }
       case 'task':
-        return { kind, add: many('add'), remove: many('remove'), note: one('note') }
+        return {
+          kind,
+          add: many('add'),
+          remove: many('remove'),
+          note: one('note'),
+        }
       case 'notify':
         return { kind, message: one('message') }
       case 'gate': {
         const answers = answerNames(field('answers'), [...path, 'answers'], `${where}.answers`)
-        return { kind, message: one('message'), answers: answers.names, answerPaths: answers.paths }
+        return {
+          kind,
+          message: one('message'),
+          answers: answers.names,
+          answerPaths: answers.paths,
+        }
       }
       case 'delegate':
         return {

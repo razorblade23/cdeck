@@ -12,6 +12,7 @@ import {
   removeGrant,
   removeTrigger,
   renameGrant,
+  setFileAgent,
 } from './settings.ts'
 import { type Edit, editYaml, whyNotEditable } from './yamlEdit.ts'
 
@@ -269,4 +270,36 @@ test('what an anchor or alias has a part in is left to the YAML view', () => {
     assert.match(editYaml(text, edit).reason!, /anchor/)
   }
   assert.match(whyNotEditable(text, ['grants', 'two', 'domains'])!, /anchor/)
+})
+
+test('the file-level agent is read, and absent is not an error', () => {
+  assert.equal(readSettings('agent: codex\nsteps: []\n').agent.value, 'codex')
+  assert.equal(readSettings('steps: []\n').agent.value, null)
+  assert.match(readSettings('agent: [a]\nsteps: []\n').agent.reason!, /agent/)
+})
+
+test('choosing the file agent writes `agent:` after the description, comments kept', () => {
+  const bare = 'version: 1\n# Who it is for.\nname: N # shown\nprojects: [a]\nsteps: []\n'
+  const codex = edited(bare, setFileAgent('codex'))
+  assert.equal(
+    codex,
+    'version: 1\n# Who it is for.\nname: N # shown\nagent: codex\nprojects: [a]\nsteps: []\n',
+  )
+  const changed = edited(codex, setFileAgent('claude-code'))
+  assert.equal(changed, codex.replace('codex', 'claude-code'))
+  assert.equal(edited(changed, setFileAgent('')), bare)
+})
+
+test('the file agent is written in a triage file without touching its comments', () => {
+  const written = edited(triage, setFileAgent('codex'))
+  assert.equal(readSettings(written).agent.value, 'codex')
+  assert.equal(edited(written, setFileAgent('')), triage)
+})
+
+test('an anchored file agent is refused with a pointer to the YAML view', () => {
+  const text = 'agent: &a codex\nsteps: []\n'
+  assert.match(whyNotEditable(text, ['agent'])!, /YAML view/)
+  const result = editYaml(text, setFileAgent('claude-code'))
+  assert.equal(result.text, null)
+  assert.match(result.reason!, /YAML view/)
 })

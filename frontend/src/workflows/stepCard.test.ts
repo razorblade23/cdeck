@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lastSentences, stepCard } from './stepCard.ts'
-import { readStepTree } from './stepTree.ts'
+import { lastReads, lastSentences, lastUsedBy, stepCard } from './stepCard.ts'
+import { readStepTree, stepById } from './stepTree.ts'
 
 const cards = (steps: string) =>
   readStepTree(`steps:\n${steps}`).tree!.steps.map((step) => stepCard(step))
@@ -22,8 +22,8 @@ test('a card says its kind and the essentials of it', () => {
   - { id: g, type: gate, message: Go?, answers: [go, no] }
 `),
     [
-      ['Agent step', 'Skill: implement', 'Changes files: Yes', 'Grants: node, tests'],
-      ['Condition step', 'Reads: a.outcome'],
+      ['Agent step', 'Skill: implement', 'Changes files: Yes'],
+      ['Condition step', 'Value: a.outcome'],
       ['Issue step', 'Comments: Done'],
       ['Notify step', 'Message: Look'],
       ['Gate', 'Message: Go?', 'Answers: go, no'],
@@ -40,8 +40,8 @@ test('a card says what is not set yet, and leaves out what an Issue step does no
   - { id: g, type: gate }
 `),
     [
-      ['Agent step', 'Skill: None', 'Changes files: No', 'Grants: None'],
-      ['Condition step', 'Reads: Not set'],
+      ['Agent step', 'Skill: None', 'Changes files: No'],
+      ['Condition step', 'Value: Not set'],
       ['Issue step'],
       ['Gate', 'Message: Not set', 'Answers: Not set'],
     ],
@@ -55,7 +55,7 @@ test('a Model step card says where it runs', () => {
   - { id: b, type: model }
 `),
     [
-      ['Model step', 'Backend: laptop', 'Model: qwen3'],
+      ['Model step', 'Backend: laptop'],
       ['Model step', 'Backend: Claude'],
     ],
   )
@@ -154,10 +154,9 @@ test('a card of an Agent step says it has Verify commands, which only the YAML v
         'Agent step',
         'Skill: None',
         'Changes files: Yes',
-        'Grants: None',
         'Verify commands: Edited in the YAML view',
       ],
-      ['Agent step', 'Skill: None', 'Changes files: Yes', 'Grants: None'],
+      ['Agent step', 'Skill: None', 'Changes files: Yes'],
     ],
   )
 })
@@ -178,4 +177,44 @@ test('an answer replaces the sentences, a problem with it included; none or an u
   assert.deepEqual(lastSentences(last, { error: 'bad', sentences: { a: 'Half.' } }), { a: 'Half.' })
   assert.deepEqual(lastSentences(last, { error: 'bad', sentences: {} }), last)
   assert.deepEqual(lastSentences(last, undefined), last)
+})
+
+test('a card lists the Steps it reads from the latest check, and none when it reads nothing', () => {
+  const step = '  - { id: a, type: agent, skill: implement }\n'
+  const card = (reads: Record<string, string[]>) =>
+    stepCard(readStepTree(`steps:\n${step}`).tree!.steps[0], {}, reads)
+  assert.deepEqual(card({ a: ['x', 'y'] }).reads, ['x', 'y'])
+  assert.deepEqual(card({ a: [] }).reads, [])
+  assert.deepEqual(card({ other: ['x'] }).reads, [])
+  assert.deepEqual(stepCard(readStepTree(`steps:\n${step}`).tree!.steps[0]).reads, [])
+})
+
+test('reads follow the same answers as the sentences', () => {
+  const last = { a: ['x'] }
+  assert.deepEqual(lastReads(last, { error: null, sentences: { a: 'S' }, reads: { a: ['y'] } }), { a: ['y'] })
+  assert.deepEqual(lastReads(last, { error: 'bad', sentences: { a: 'S' }, reads: { a: [] } }), { a: [] })
+  assert.deepEqual(lastReads(last, { error: 'bad', sentences: {}, reads: {} }), last)
+  assert.deepEqual(lastReads(last, undefined), last)
+})
+
+test('a Step is found by its id, in a branch too', () => {
+  const tree = readStepTree(`steps:
+  - { id: c, type: condition, value: a.outcome, cases: { 'true': [{ id: b, type: notify, message: Hi }] } }
+`).tree!
+  assert.equal(stepById(tree, 'b')?.id, 'b')
+  assert.equal(stepById(tree, 'c')?.id, 'c')
+  assert.equal(stepById(tree, 'zz'), null)
+})
+
+test('who reads a Step follows the same answers as the sentences', () => {
+  const before = { plan: ['tell'] }
+  const answer = (error: string | null, sentences: Record<string, string>, used_by: Record<string, string[]>) => ({
+    error,
+    sentences,
+    used_by,
+  })
+  assert.deepEqual(lastUsedBy(before, undefined), before)
+  assert.deepEqual(lastUsedBy(before, answer('bad', {}, {})), before)
+  assert.deepEqual(lastUsedBy(before, answer(null, { a: 'S' }, { plan: [] })), { plan: [] })
+  assert.deepEqual(lastUsedBy(before, answer('bad', { a: 'S' }, { plan: ['pick'] })), { plan: ['pick'] })
 })
