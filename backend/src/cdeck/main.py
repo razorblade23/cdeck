@@ -37,6 +37,7 @@ from cdeck.routers import (
     dispatch_sheet,
     events,
     ideas,
+    kinds,
     models,
     project_runs,
     projects,
@@ -108,6 +109,7 @@ api.include_router(trigger_notes.router)
 api.include_router(agents.router)
 api.include_router(models.router)
 api.include_router(backends.router)
+api.include_router(kinds.router)
 api.include_router(tracks.router)
 api.include_router(backups.router)
 
