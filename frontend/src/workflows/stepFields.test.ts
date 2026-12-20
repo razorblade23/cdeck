@@ -1,115 +1,98 @@
-import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { test } from "node:test";
-import { parse } from "yaml";
-import { stepCard } from "./stepCard.ts";
-import { OPEN_FIELDS, shortValue } from "./stepFields.ts";
-import { readStepTree, type StepList, type TreeStep } from "./stepTree.ts";
+import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { parse } from 'yaml'
+import { stepCard } from './stepCard.ts'
+import { OPEN_FIELDS, shortValue } from './stepFields.ts'
+import { readStepTree, type StepList, type TreeStep } from './stepTree.ts'
 
 const all = (list: StepList): TreeStep[] =>
   list.steps.flatMap((step) =>
-    step.kind === "condition" ? [step, ...step.branches.flatMap(all)] : [step],
-  );
+    step.kind === 'condition' ? [step, ...step.branches.flatMap(all)] : [step],
+  )
 
-const cardOf = (step: string) =>
-  stepCard(readStepTree(`steps:\n  - ${step}\n`).tree!.steps[0]);
+const cardOf = (step: string) => stepCard(readStepTree(`steps:\n  - ${step}\n`).tree!.steps[0])
 
-const more = (step: string) =>
-  cardOf(step).more.map((f) => `${f.label}: ${f.value}`);
+const more = (step: string) => cardOf(step).more.map((f) => `${f.label}: ${f.value}`)
 
-test("the fields that are not open go under More, in file order", () => {
+test('the fields that are not open go under More, in file order', () => {
   assert.deepEqual(
     more(
-      "{ id: a, type: agent, skill: s, model: opus, grants: [node], limits: { minutes: 5 }, ask: { questions: q } }",
+      '{ id: a, type: agent, skill: s, model: opus, grants: [node], limits: { minutes: 5 }, ask: { questions: q } }',
     ),
-    [
-      "model: opus",
-      'grants: ["node"]',
-      'limits: {"minutes":5}',
-      'ask: {"questions":"q"}',
-    ],
-  );
-});
+    ['model: opus', 'grants: ["node"]', 'limits: {"minutes":5}', 'ask: {"questions":"q"}'],
+  )
+})
 
-test("a card with only open fields has nothing under More", () => {
-  assert.deepEqual(more("{ id: n, type: notify, message: Hi }"), []);
-});
+test('a card with only open fields has nothing under More', () => {
+  assert.deepEqual(more('{ id: n, type: notify, message: Hi }'), [])
+})
 
-test("a Model step shows its backend openly and its model under More", () => {
-  const card = cardOf(
-    "{ id: m, type: model, backend: laptop, model: qwen3, fails_on: [x] }",
-  );
-  assert.deepEqual(card.facts, [{ label: "Backend", value: "laptop" }]);
+test('a Model step shows its backend openly and its model under More', () => {
+  const card = cardOf('{ id: m, type: model, backend: laptop, model: qwen3, fails_on: [x] }')
+  assert.deepEqual(card.facts, [{ label: 'Backend', value: 'laptop' }])
   assert.deepEqual(
     card.more.map((f) => f.label),
-    ["model", "fails_on"],
-  );
-});
+    ['model', 'fails_on'],
+  )
+})
 
-test("a Condition keeps its cases as branches, not under More", () => {
+test('a Condition keeps its cases as branches, not under More', () => {
   assert.deepEqual(
-    more(
-      "{ id: c, type: condition, value: a.x, cases: { y: [] }, otherwise: [] }",
-    ),
+    more('{ id: c, type: condition, value: a.x, cases: { y: [] }, otherwise: [] }'),
     [],
-  );
-});
+  )
+})
 
-test("a long or many-lined value is cut short under More", () => {
-  assert.equal(shortValue("one\ntwo"), "one…");
-  assert.equal(shortValue("x".repeat(200)), `${"x".repeat(120)}…`);
-  assert.equal(shortValue("short"), "short");
-});
+test('a long or many-lined value is cut short under More', () => {
+  assert.equal(shortValue('one\ntwo'), 'one…')
+  assert.equal(shortValue('x'.repeat(200)), `${'x'.repeat(120)}…`)
+  assert.equal(shortValue('short'), 'short')
+})
 
-const references = readdirSync(
-  new URL("../../../docs/workflows/", import.meta.url),
-)
-  .filter((name) => name.endsWith(".yaml"))
-  .map((name) => new URL(`../../../docs/workflows/${name}`, import.meta.url));
-references.push(new URL("./fixtures/pipeline.yaml", import.meta.url));
+const references = readdirSync(new URL('../../../docs/workflows/', import.meta.url))
+  .filter((name) => name.endsWith('.yaml'))
+  .map((name) => new URL(`../../../docs/workflows/${name}`, import.meta.url))
+references.push(new URL('./fixtures/pipeline.yaml', import.meta.url))
 
-test("every field each shipped reference file sets is on its card or under More", () => {
-  let seen = 0;
+test('every field each shipped reference file sets is on its card or under More', () => {
+  let seen = 0
   for (const url of references) {
-    const text = readFileSync(url, "utf8");
-    const reading = readStepTree(text);
-    assert.equal(reading.reason, null, url.pathname);
+    const text = readFileSync(url, 'utf8')
+    const reading = readStepTree(text)
+    assert.equal(reading.reason, null, url.pathname)
     const written = (list: unknown[]): Record<string, unknown>[] =>
       list.flatMap((item) => {
-        const step = item as Record<string, unknown>;
-        const cases = Object.values((step.cases as object | undefined) ?? {});
+        const step = item as Record<string, unknown>
+        const cases = Object.values((step.cases as object | undefined) ?? {})
         return [
           step,
           ...cases.flatMap((c) => written(c as unknown[])),
           ...written((step.otherwise as unknown[]) ?? []),
-        ];
-      });
-    const steps = written((parse(text) as { steps: unknown[] }).steps);
-    const trees = all(reading.tree!);
-    assert.equal(trees.length, steps.length);
+        ]
+      })
+    const steps = written((parse(text) as { steps: unknown[] }).steps)
+    const trees = all(reading.tree!)
+    assert.equal(trees.length, steps.length)
     steps.forEach((raw, index) => {
-      const step = trees[index];
-      const card = stepCard(step);
+      const step = trees[index]
+      const card = stepCard(step)
       const shown = new Set([
         ...OPEN_FIELDS[step.kind],
         ...card.more.map((f) => f.label),
-        "id",
-        "type",
-        ...(step.kind === "condition" ? ["cases", "otherwise"] : []),
-      ]);
+        'id',
+        'type',
+        ...(step.kind === 'condition' ? ['cases', 'otherwise'] : []),
+      ])
       for (const key of Object.keys(raw)) {
-        assert.ok(
-          shown.has(key),
-          `${url.pathname} step ${step.id}: ${key} is not on its card`,
-        );
-        seen++;
+        assert.ok(shown.has(key), `${url.pathname} step ${step.id}: ${key} is not on its card`)
+        seen++
       }
       // What is not open is under More, and nothing is under More twice.
-      const labels = card.more.map((f) => f.label);
-      assert.equal(new Set(labels).size, labels.length);
-      for (const key of labels)
-        assert.ok(!OPEN_FIELDS[step.kind].includes(key));
-    });
+      const labels = card.more.map((f) => f.label)
+      assert.equal(new Set(labels).size, labels.length)
+      for (const key of labels) assert.ok(!OPEN_FIELDS[step.kind].includes(key))
+    })
   }
-  assert.ok(seen > 20);
-});
+  assert.ok(seen > 20)
+})

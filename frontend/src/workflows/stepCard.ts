@@ -1,4 +1,4 @@
-import { moreFields } from './stepFields'
+import { moreFields } from './stepFields.ts'
 import type { StepKind, TreeStep } from './stepTree'
 
 /** Step id -> the plain sentence the workflow check gave for it. */
