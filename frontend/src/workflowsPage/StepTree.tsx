@@ -1,6 +1,6 @@
 import { branchHolds, type PlacedError } from '../workflows/errorPlace'
 import type { Reads, Sentences } from '../workflows/stepCard'
-import type { AddableKind } from '../workflows/stepOps'
+import type { AddableKind, PatternShape } from '../workflows/stepOps'
 import type { Branch, StepList, TreeStep } from '../workflows/stepTree'
 import { AddStep } from './AddStep'
 import { StepCard } from './StepCard'
@@ -14,6 +14,8 @@ export type Opening = {
   find: (id: string) => TreeStep | null
   /** Add a Step at the end of a list, or give why not. */
   onAdd: (list: StepList, kind: AddableKind) => string | null
+  /** Add a Pattern's Steps at the end of a list, or give why not. */
+  onAddPattern: (list: StepList, pattern: PatternShape) => string | null
   /** Whether the file is being saved, when nothing is changed. */
   readOnly: boolean
 }
@@ -83,6 +85,7 @@ export function StepTree({
           label="Add Step"
           disabled={opening.readOnly}
           onAdd={(kind) => opening.onAdd(list, kind)}
+          onAddPattern={(pattern) => opening.onAddPattern(list, pattern)}
         />
       )}
     </>
