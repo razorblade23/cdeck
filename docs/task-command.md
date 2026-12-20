@@ -24,6 +24,7 @@ cdeck workflow show ID
 cdeck workflow validate PATH
 cdeck workflow kinds
 cdeck workflow kind NAME
+cdeck workflow templates [NAME]
 ```
 
 Every subcommand but `guide` takes `--project NAME` and `--json`.
@@ -78,6 +79,7 @@ A third group, read-only, through the HTTP API only (ADR-0060). It takes no `--p
 - `cdeck workflow validate PATH`: checks the file at PATH with cdeck's own check, through `POST /api/workflow-check` (the id is the file name without `.yaml`), so the file need not be in the Workflows directory. It prints `Valid` or `Invalid`, for an invalid file the error with its place (`steps[0] > message`: the Step by its place in `steps`, each branch (`case N` or `otherwise`) with the index in it, then the field), then a line for each Step with its sentence and, under it, the Steps it reads. Exits 0 for a valid file and 1 for an invalid one, with the result on standard output; a file that cannot be read is the usual one-line failure on standard error. `--json` prints the check's answer unchanged (`error`, `location`, `sentences`, `reads`, `used_by`) and exits the same way.
 - `cdeck workflow kinds`: every Step kind under its group, in the editor's order of groups, one line each with its name and the first sentence of its description. `--json` prints the kinds in that order, each with `name`, `group`, `description`, `use_when`, `examples`, `required` and `fields`.
 - `cdeck workflow kind NAME`: the kind's group and description, its use-it-when line, an example and its fields (name, type, whether required, description). An unknown name is refused in one line that lists the valid names. `--json` prints the one kind as `kinds` does. Both read the published Workflow schema (`GET /api/workflow-schema`), so they show what the editor shows.
+- `cdeck workflow templates [NAME]`: with no name, one line for each Starting point cdeck ships: id, description and what it needs (skills, Grants, parallel Sessions). With a name, that Starting point's file text. An unknown name is refused in one line that lists the valid names. `--json` prints the API's list, or with a name the entry plus its `text`.
 
 These commands always count as an Agent's (ADR-0036). Inside a Session (`CDECK_SESSION_TASK` set) they are filtered as below. Run by hand with no Session, there is no Project to filter by and they see every file. An id that is not found, and a file hidden from an Agent, give the same one-line failure.
 
