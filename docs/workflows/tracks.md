@@ -77,13 +77,15 @@ a move up after `go`, a move down, or a move to `human`), cdeck writes a Note on
 It opens with a fixed line telling Agents to treat what follows as settled and not ask it again,
 only about what is new or naming the Answer they revisit and why (worded for Triage as "Answered
 while this Task was triaged as <track>"). Then come the reason the Track changed, and, oldest
-first, each Asking round of the Run that has an Answer as `Asked (step <key>): ...` and
+first, each Steering message of the Run, Delivered or not, as `Steering (step <key>): ...`, each
+Asking round of the Run that has an Answer as `Asked (step <key>): ...` and
 `Answered: ...` ("Go with recommended" as given), and each Gate note as
 `Note at Gate <key> (<answer>): ...`, including the Gate cdeck adds on a move up. Rounds carried
-on without an Answer are left out.
+on without an Answer are left out. A Steering message comes just before the round its Attempt
+ended in.
 
-None is written when the Run had no Answer and no Gate note and did not Escalate (a Triage that
-asked nothing), or after `no` at the Escalate Gate, where no Follow-on Run begins. Over a chain
+None is written when the Run had no Answer, Gate note or Steering message and did not Escalate (a
+Triage that asked nothing), or after `no` at the Escalate Gate, where no Follow-on Run begins. Over a chain
 each Run adds its own Note.
 
 The Track is kept only in cdeck. Nothing writes it to GitHub, and labels on the Issue don't change

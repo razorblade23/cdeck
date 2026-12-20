@@ -1,6 +1,6 @@
 # A Follow-on Run holds the Notes its chain wrote, and no others
 
-Status: accepted (T-772). Built by T-835 for the Task steps' Notes and T-836 for the Carry-over Note; T-837 follows (Steering messages).
+Status: accepted (T-772). Built by T-835 for the Task steps' Notes and T-836 for the Carry-over Note and T-837 for the Steering messages in it. All three slices are built.
 
 A Run held the Task's text as it was at its Approval, and a Follow-on Run copied that held text. So a Note written during the Run never reached the Follow-on Run. In the small Workflow that is the brief, posted just before `implement` may Escalate. Your Answers were lost as well, because they live only on the Attempts of the Step that asked. As a result, the large Run asked you everything again.
 

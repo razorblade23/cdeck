@@ -2,14 +2,16 @@
 (ADR-0059): what you already said in that Run, so the Follow-on Run does not ask it again.
 
 It is a cdeck Note with the ending Run's id, so `follow_on_notes.held_by_follow_on` holds it.
-`entries` is the one place that gathers what it says; later kinds of entry (Steering messages)
-are added there.
+`entries` is the one place that gathers what it says.
 """
+
+from pathlib import Path
 
 from sqlmodel import Session, col, select
 
 from cdeck.board import notes
 from cdeck.board.models import Note, Track, TrackSource
+from cdeck.workflows import records
 from cdeck.workflows.models import Attempt, Run, Step
 
 OPENING = (
@@ -23,8 +25,8 @@ TRIAGE_OPENING = (
 
 
 def entries(db: Session, run: Run) -> list[str]:
-    """What the Run was told or asked, oldest first: each Asking round that has an Answer, and
-    each Gate whose Answer came with a note.
+    """What the Run was told or asked, oldest first: each Steering message (Delivered or
+    not), each Asking round that has an Answer, and each Gate whose Answer came with a note.
     """
     assert run.id is not None
     result: list[str] = []
@@ -38,15 +40,17 @@ def entries(db: Session, run: Run) -> list[str]:
             continue
         assert step.id is not None
         attempts = db.exec(
-            select(Attempt)
-            .where(Attempt.step_id == step.id, col(Attempt.answer).is_not(None))
-            .order_by(col(Attempt.number))
+            select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number))
         )
         for attempt in attempts:
-            result.append(
-                f"Asked (step {step.key}): {(attempt.questions or '').strip()}\n"
-                f"Answered: {(attempt.answer or '').strip()}"
-            )
+            # Steering was sent while the Attempt ran, so before the round it ended in.
+            for message in records.steering_messages(Path(attempt.directory)):
+                result.append(f"Steering (step {step.key}): {message.text.strip()}")
+            if attempt.answer is not None:
+                result.append(
+                    f"Asked (step {step.key}): {(attempt.questions or '').strip()}\n"
+                    f"Answered: {attempt.answer.strip()}"
+                )
     return result
 
 
@@ -59,7 +63,7 @@ def write(
     source: TrackSource,
 ) -> Note | None:
     """Write the Carry-over Note for the Run's Track change, or None where there is nothing to
-    carry: no Answer and no Gate note, and the change is not an Escalate.
+    carry: no Answer, Gate note or Steering message, and the change is not an Escalate.
     """
     found = entries(db, run)
     if not found and source != "escalation":

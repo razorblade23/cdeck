@@ -2,6 +2,7 @@
 (ADR-0059).
 """
 
+import json
 from pathlib import Path
 
 import stand_in_claude
@@ -17,8 +18,8 @@ from test_track_run import set_track
 from workflow_helpers import write_workflow
 
 from cdeck.board.models import Note
-from cdeck.workflows import carry_over_note
-from cdeck.workflows.models import Run
+from cdeck.workflows import carry_over_note, records
+from cdeck.workflows.models import Attempt, Run, Step
 
 
 def outputs(claude: Path, *results: dict) -> None:
@@ -187,3 +188,66 @@ def test_each_run_of_a_chain_adds_its_own_note(
     assert moved.startswith("Answered before this Task moved from small to large")
     assert "Which version?" in triaged
     assert "Which version?" not in moved
+
+
+def steer_attempts(client: TestClient, run_id: int, *messages: tuple[int, str, bool]) -> None:
+    """Leave Steering messages in the directory of the Run's Attempt of each number, as
+    (number, text, delivered)."""
+    with Session(client.app.state.engine) as db:
+        attempts = {a.number: a for a in db.exec(select(Attempt)).all() if a.step_id}
+        run_steps = {s.id for s in db.exec(select(Step).where(Step.run_id == run_id))}
+        by_number = {n: a for n, a in attempts.items() if a.step_id in run_steps}
+        for number, text, delivered in messages:
+            directory = Path(by_number[number].directory)
+            message_id = f"m{number}{len(text)}"
+            records.write_steering(directory, message_id, text)
+            if delivered:
+                with (directory / "events.jsonl").open("a", encoding="utf-8") as f:
+                    f.write(json.dumps({"kind": records.STEERING_DELIVERED, "id": message_id}))
+                    f.write("\n")
+
+
+def test_steering_messages_are_carried_in_order_with_the_rounds_delivered_or_not(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    outputs(
+        claude,
+        {"outcome": "needs_info", "size": "small", "why": "Which version?"},
+        {"outcome": "routed", "size": "small", "why": "Done."},
+    )
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+    assert reply(client, run, "answer", "Version 2.").status_code == 200
+    ended = finished(client, run["id"])
+    steer_attempts(
+        client,
+        ended["id"],
+        (1, "Mind the tests.", True),
+        (2, "Keep it small.", False),
+    )
+
+    with Session(client.app.state.engine) as db:
+        found = carry_over_note.entries(db, db.get(Run, ended["id"]))
+
+    assert found == [
+        "Steering (step triage): Mind the tests.",
+        "Asked (step triage): Which version?\nAnswered: Version 2.",
+        "Steering (step triage): Keep it small.",
+    ]
+
+
+def test_a_run_whose_only_input_was_steering_still_writes_a_note(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    returns(claude, "small")
+    ended = finished(client, dispatched(client, task["id"], "triage")["id"])
+    steer_attempts(client, ended["id"], (1, "Use the v2 API.", False))
+
+    with Session(client.app.state.engine) as db:
+        note = carry_over_note.write(
+            db, db.get(Run, ended["id"]), None, "small", "Clear.", "triage"
+        )
+
+    assert note is not None
+    assert note.text.endswith("Steering (step triage): Use the v2 API.")
