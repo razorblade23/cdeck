@@ -10,7 +10,7 @@ from cdeck.board import projects, workflow_listing
 from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import ReadPathsDep, SessionDep
-from cdeck.workflows import editing, starting_points
+from cdeck.workflows import editing
 
 router = APIRouter(prefix="/workflow-files", tags=["workflow files"])
 
@@ -36,18 +36,6 @@ class WorkflowCreate(BaseModel):
 class WorkflowRename(BaseModel):
     new_id: str  # the new file name without its extension, which the file keeps
     version: str  # the version of the file that was read
-
-
-class StartingPointNeedsRead(BaseModel):
-    skills: list[str]  # the skills its Steps name
-    grants: list[str]  # the Grants the file defines
-    parallel_sessions: bool  # a Step changes files or delegates
-
-
-class StartingPointRead(BaseModel):
-    id: str  # the name of the reference file, without `.yaml`
-    description: str  # the file's own `description:`
-    needs: StartingPointNeedsRead
 
 
 class WorkflowDuplicate(BaseModel):
@@ -105,12 +93,6 @@ def create_workflow_file(body: WorkflowCreate, session: SessionDep, read_paths: 
         confirm_widening=body.confirm_widening,
         context=workflow_listing.validation_context(session, read_paths),
     )
-
-
-@router.get("/starting-points", response_model=list[StartingPointRead])
-def list_starting_points():
-    """Every Starting point cdeck ships, with its description and what it needs."""
-    return [asdict(point) for point in starting_points.listed()]
 
 
 @router.get("/{file_id}", response_model=WorkflowFileRead)

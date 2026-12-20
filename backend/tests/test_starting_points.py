@@ -15,7 +15,7 @@ pytestmark = pytest.mark.usefixtures("web_project")
 
 
 def listed(client: TestClient) -> dict[str, dict]:
-    response = client.get("/api/workflow-files/starting-points")
+    response = client.get("/api/starting-points")
     assert response.status_code == 200, response.text
     return {point["id"]: point for point in response.json()}
 

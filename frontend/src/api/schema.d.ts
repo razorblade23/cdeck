@@ -850,6 +850,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/starting-points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Starting Points
+         * @description Every Starting point cdeck ships, with its description and what it needs.
+         */
+        get: operations["list_starting_points_api_starting_points_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflow-files": {
         parameters: {
             query?: never;
@@ -867,26 +887,6 @@ export interface paths {
          *     has a Grant or a Trigger, unless it says to `confirm_widening`.
          */
         post: operations["create_workflow_file_api_workflow_files_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/workflow-files/starting-points": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Starting Points
-         * @description Every Starting point cdeck ships, with its description and what it needs.
-         */
-        get: operations["list_starting_points_api_workflow_files_starting_points_get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6293,6 +6293,26 @@ export interface operations {
             };
         };
     };
+    list_starting_points_api_starting_points_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartingPointRead"][];
+                };
+            };
+        };
+    };
     create_workflow_file_api_workflow_files_post: {
         parameters: {
             query?: never;
@@ -6324,26 +6344,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_starting_points_api_workflow_files_starting_points_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StartingPointRead"][];
                 };
             };
         };

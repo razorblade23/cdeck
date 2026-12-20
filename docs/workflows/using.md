@@ -978,7 +978,7 @@ What you can start from:
 ### Starting points
 
 cdeck ships six Starting points, the [example files](README.md): `triage`, `triage-local`, `trivial`, `small`, `implement` and `breakdown`.
-`GET /api/workflow-files/starting-points` lists them, each with its `id`, its `description` and its `needs`.
+`GET /api/starting-points` lists them, each with its `id`, its `description` and its `needs`.
 The description is the file's own `description:`, with its lines joined.
 The needs are worked out from the file, not written down a second time:
 
