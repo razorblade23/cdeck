@@ -812,9 +812,9 @@ The Agent starts each server it is given already wrapped by the Sandbox, inside 
 Its reach is the server's Grants alone (`domains`, `read`, `unix_sockets`), not the step's: the step's directory is read only to it even in a step that changes files, and it runs there.
 It gets a private temporary directory and home of its own, in the step's, and `env` set after `srt`, which would override any other; nothing else of cdeck's or the Agent's environment is added.
 The Agent's own Sandbox also lets it read the server's `node`, the `srt` package and the real `rg`, as the nested `srt` needs them.
-The step's settings allow `mcp__<server>__*`, and `--mcp-config` lists only the step's servers, with `--strict-mcp-config` so that `.mcp.json` and your own configuration stay out.
+The step's settings allow `mcp__<server>__*`, or, where the server has `tools:`, only `mcp__<server>__<tool>` for each tool listed: `tools:` narrows what the step may call, it does not stop the server from offering the others, and `--mcp-config` lists only the step's servers, with `--strict-mcp-config` so that `.mcp.json` and your own configuration stay out.
 The wrapped command and `env` are in the Attempt's `mcp.json`, readable by you alone; `env` is not printed on the Run page or in logs beyond what the file shows.
-A step ends as `mcp_unavailable`, naming the server, if the Sandbox can't wrap it (before the Agent starts) or if Claude Code's `init` message doesn't report it as `connected` (the message gives the status it reported, and the Agent is stopped); the step never runs without the server or with it uncontained, and nothing is checked at Dispatch. `tools:` doesn't narrow anything yet (T-828), and a Codex step ignores the servers it names (T-830).
+A step ends as `mcp_unavailable`, naming the server, if the Sandbox can't wrap it (before the Agent starts) or if Claude Code's `init` message doesn't report it as `connected` (the message gives the status it reported, and the Agent is stopped); the step never runs without the server or with it uncontained, and nothing is checked at Dispatch. A Codex step ignores the servers it names (T-830).
 
 ### Triggers (ADR-0036, ADR-0018)
 

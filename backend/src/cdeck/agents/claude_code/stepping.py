@@ -114,9 +114,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
 
     task_files = request.get("task_files")
     servers = _servers(request)
-    settings = _settings(
-        directory, changes_files, _enabled_plugins(), task_files, [s["name"] for s in servers]
-    )
+    settings = _settings(directory, changes_files, _enabled_plugins(), task_files, servers)
     settings_path = os.path.join(attempt_directory, "settings.json")
     with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
         json.dump(settings, file, indent=1)
@@ -322,7 +320,7 @@ def _settings(
     changes_files: bool,
     plugins: dict[str, Any],
     task_files: str | None = None,
-    servers: list[str] | None = None,
+    servers: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The settings of the step: which tools may do what, and Claude Code's own sandbox, fixed. It
     names no Grant. What the commands reach is cdeck's Sandbox's to decide, from the Grants, so
@@ -334,7 +332,11 @@ def _settings(
         "Edit(**/.codex/**)",
         "Edit(**/.agents/**)",
     ]
-    allow = ["Bash", *(f"mcp__{name}__*" for name in servers or [])]
+    allow = ["Bash"]
+    for server in servers or []:
+        # A `tools:` list narrows the step to those tools; without it, every tool of the server.
+        for tool in server.get("tools") or ["*"]:
+            allow.append(f"mcp__{server['name']}__{tool}")
     if changes_files:
         allow.append(f"Edit(/{directory}/**)")
     permissions: dict[str, Any] = {
