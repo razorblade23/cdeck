@@ -14,8 +14,8 @@ import {
   type WorkflowCheck,
   type WorkflowFile,
 } from './fileRequests'
-import { lastSentences, type Sentences } from './stepCard'
-import { lastUsedBy, type UsedBy } from './usedBy'
+import { lastReads, lastSentences, lastUsedBy, type Reads, type Sentences } from './stepCard'
+import type { UsedBy } from './usedBy'
 import type { SaveConsent } from './saveRefusal'
 
 // How long the text is left alone before it is checked.
@@ -71,28 +71,27 @@ export function useWorkflowCheck(id: string, text: string, enabled: boolean) {
   }
 }
 
-/** The sentences of the latest check that found the text valid, kept while another runs or fails. */
-export function useSentences(answer: WorkflowCheck | undefined): Sentences {
-  const [shown, setShown] = useState<{ answer: WorkflowCheck | undefined; sentences: Sentences }>({
-    answer: undefined,
-    sentences: {},
-  })
+/** What the latest check that found the text valid said of each Step, kept while another runs or fails. */
+export function useStepFacts(answer: WorkflowCheck | undefined): {
+  sentences: Sentences
+  reads: Reads
+  usedBy: UsedBy
+} {
+  const [shown, setShown] = useState<{
+    answer: WorkflowCheck | undefined
+    sentences: Sentences
+    reads: Reads
+    usedBy: UsedBy
+  }>({ answer: undefined, sentences: {}, reads: {}, usedBy: {} })
   if (answer !== shown.answer) {
-    setShown({ answer, sentences: lastSentences(shown.sentences, answer) })
+    setShown({
+      answer,
+      sentences: lastSentences(shown.sentences, answer),
+      reads: lastReads(shown.reads, answer),
+      usedBy: lastUsedBy(shown.usedBy, answer),
+    })
   }
-  return shown.sentences
-}
-
-/** Which Steps read each Step, from the latest check, kept while another runs or fails. */
-export function useUsedBy(answer: WorkflowCheck | undefined): UsedBy {
-  const [shown, setShown] = useState<{ answer: WorkflowCheck | undefined; usedBy: UsedBy }>({
-    answer: undefined,
-    usedBy: {},
-  })
-  if (answer !== shown.answer) {
-    setShown({ answer, usedBy: lastUsedBy(shown.usedBy, answer) })
-  }
-  return shown.usedBy
+  return shown
 }
 
 /** Save a Workflow file, giving it as it is then. */

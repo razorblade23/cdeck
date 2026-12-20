@@ -1,4 +1,4 @@
-import { stepCard, type Sentences } from '../workflows/stepCard'
+import { stepCard, type Reads, type Sentences } from '../workflows/stepCard'
 import { ProblemText } from '../workflows/ProblemText'
 import type { TreeStep } from '../workflows/stepTree'
 
@@ -10,17 +10,25 @@ export function StepCard({
   step,
   error,
   sentences,
+  reads,
   open,
   onOpen,
+  onOpenRead,
+  canOpenRead,
 }: {
   step: TreeStep
   error: string | null
   /** What the latest check said of each Step, by id. */
   sentences?: Sentences
+  /** The Steps each Step reads, by id, from the latest check. */
+  reads?: Reads
   open?: boolean
   onOpen?: () => void
+  /** Open the Step a Reads line names, where it can be found. */
+  onOpenRead?: (id: string) => void
+  canOpenRead?: (id: string) => boolean
 }) {
-  const card = stepCard(step, sentences)
+  const card = stepCard(step, sentences, reads)
   const content = (
     <>
       <span className="step-card-head">
@@ -40,23 +48,39 @@ export function StepCard({
       )}
     </>
   )
+  // A name in the Reads line opens its Step, so it cannot sit inside the card's own button.
+  const readsLine = card.reads.length > 0 && (
+    <small className="step-reads">
+      <span className="muted">Reads:</span>{' '}
+      {card.reads.map((id, index) => (
+        <span key={id}>
+          {index > 0 && ', '}
+          {onOpenRead && canOpenRead?.(id) ? (
+            <button type="button" className="step-reads-link" onClick={() => onOpenRead(id)}>
+              {id}
+            </button>
+          ) : (
+            id
+          )}
+        </span>
+      ))}
+    </small>
+  )
   const invalid = error !== null || undefined
   if (!onOpen) {
     return (
       <div className="step-card" data-invalid={invalid}>
         {content}
+        {readsLine}
       </div>
     )
   }
   return (
-    <button
-      type="button"
-      className="step-card"
-      data-invalid={invalid}
-      aria-expanded={open}
-      onClick={onOpen}
-    >
-      {content}
-    </button>
+    <div className="step-card" data-openable data-open={open || undefined} data-invalid={invalid}>
+      <button type="button" className="step-card-main" aria-expanded={open} onClick={onOpen}>
+        {content}
+      </button>
+      {readsLine}
+    </div>
   )
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lastUsedBy, stepsUsing } from './usedBy.ts'
+import { stepsUsing } from './usedBy.ts'
 import { readStepTree } from './stepTree.ts'
 
 const tree = readStepTree(`steps:
@@ -32,14 +32,4 @@ test('an id the tree no longer has is left out', () => {
     stepsUsing(tree, { plan: ['gone', 'tell'] }, 'plan').map((step) => step.id),
     ['tell'],
   )
-})
-
-test('a check that answered replaces what is shown; one that did not, or could not read the text, leaves it', () => {
-  const before = { plan: ['tell'] }
-  assert.deepEqual(lastUsedBy(before, undefined), before)
-  assert.deepEqual(lastUsedBy(before, { error: 'bad', used_by: {} }), before)
-  assert.deepEqual(lastUsedBy(before, { error: null, used_by: { plan: [] } }), { plan: [] })
-  assert.deepEqual(lastUsedBy(before, { error: 'bad', used_by: { plan: ['pick'] } }), {
-    plan: ['pick'],
-  })
 })
