@@ -1,22 +1,19 @@
-import { useState } from "react";
-import { ProblemText } from "../workflows/ProblemText";
+import { useState } from 'react'
+import { ProblemText } from '../workflows/ProblemText'
 import {
   useAllWorkflows,
   useDiscardWorkflowDraft,
   useWorkflowDrafts,
   type WorkflowDraft,
-} from "../workflows/api";
-import { discardQuestion, workflowRows } from "../workflows/workflowRows";
-import { NewWorkflowDialog } from "./FileDialogs";
-import { WorkflowEditor } from "./WorkflowEditor";
+} from '../workflows/api'
+import { discardQuestion, workflowRows } from '../workflows/workflowRows'
+import { NewWorkflowDialog } from './FileDialogs'
+import { WorkflowEditor } from './WorkflowEditor'
 
 /** Every Workflow file, whatever the Project, or the one of them opened to be edited. */
 export function WorkflowsTab() {
-  const [open, setOpen] = useState<{
-    id: string;
-    draft: WorkflowDraft | null;
-  } | null>(null);
-  const openFile = (id: string) => setOpen({ id, draft: null });
+  const [open, setOpen] = useState<{ id: string; draft: WorkflowDraft | null } | null>(null)
+  const openFile = (id: string) => setOpen({ id, draft: null })
   if (open !== null) {
     return (
       <WorkflowEditor
@@ -26,32 +23,24 @@ export function WorkflowsTab() {
         onOpen={openFile}
         onClose={() => setOpen(null)}
       />
-    );
+    )
   }
   return (
     <div className="workflow-list">
       <NewWorkflow onCreated={openFile} />
-      <WorkflowList
-        onOpen={openFile}
-        onOpenDraft={(id, draft) => setOpen({ id, draft })}
-      />
+      <WorkflowList onOpen={openFile} onOpenDraft={(id, draft) => setOpen({ id, draft })} />
     </div>
-  );
+  )
 }
 
 function NewWorkflow({ onCreated }: { onCreated: (id: string) => void }) {
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState(false)
   return (
     <>
       <button onClick={() => setAsking(true)}>New Workflow</button>
-      {asking && (
-        <NewWorkflowDialog
-          onCreated={onCreated}
-          onCancel={() => setAsking(false)}
-        />
-      )}
+      {asking && <NewWorkflowDialog onCreated={onCreated} onCancel={() => setAsking(false)} />}
     </>
-  );
+  )
 }
 
 /**
@@ -62,23 +51,23 @@ function WorkflowList({
   onOpen,
   onOpenDraft,
 }: {
-  onOpen: (id: string) => void;
-  onOpenDraft: (id: string, draft: WorkflowDraft) => void;
+  onOpen: (id: string) => void
+  onOpenDraft: (id: string, draft: WorkflowDraft) => void
 }) {
-  const workflows = useAllWorkflows();
-  const drafts = useWorkflowDrafts();
-  const discard = useDiscardWorkflowDraft();
-  if (workflows.isPending) return <p className="workflows-status">Reading…</p>;
+  const workflows = useAllWorkflows()
+  const drafts = useWorkflowDrafts()
+  const discard = useDiscardWorkflowDraft()
+  if (workflows.isPending) return <p className="workflows-status">Reading…</p>
   if (workflows.error) {
     return (
       <p className="workflows-status" role="alert">
         {workflows.error.message}
       </p>
-    );
+    )
   }
-  const rows = workflowRows(workflows.data, drafts.data ?? []);
+  const rows = workflowRows(workflows.data, drafts.data ?? [])
   if (rows.length === 0) {
-    return <p className="workflows-status">There are no Workflow files.</p>;
+    return <p className="workflows-status">There are no Workflow files.</p>
   }
 
   return (
@@ -92,26 +81,21 @@ function WorkflowList({
           >
             <span className="workflow-card-head">
               <strong className="workflow-card-name">{row.name}</strong>
-              <span
-                className="workflow-status"
-                data-usable={row.usable || row.draftOnly}
-              >
+              <span className="workflow-status" data-usable={row.usable || row.draftOnly}>
                 {row.statusLabel}
               </span>
             </span>
             <small className="workflow-file-name">{row.fileName}</small>
             {row.description && (
-              <small className="workflow-card-description">
-                {row.description}
-              </small>
+              <small className="workflow-card-description">{row.description}</small>
             )}
             <small className="workflow-card-meta">
               <span className="muted">Projects:</span> {row.projects}
             </small>
             {row.draft && (
               <small className="workflow-card-meta workflow-draft">
-                <span className="workflow-draft-mark">Draft</span>{" "}
-                {row.draft.isNew ? "A new file" : "A change to this file"}
+                <span className="workflow-draft-mark">Draft</span>{' '}
+                {row.draft.isNew ? 'A new file' : 'A change to this file'}
                 {row.draft.taskId !== null && ` · Task ${row.draft.taskId}`}
                 {row.draft.reason && ` · ${row.draft.reason}`}
               </small>
@@ -123,12 +107,8 @@ function WorkflowList({
             )}
             {row.trigger && (
               <small className="workflow-card-meta">
-                <span className="muted">Trigger</span>{" "}
-                <code>{row.trigger.label}</code>{" "}
-                <span
-                  className="workflow-trigger"
-                  data-state={row.trigger.state}
-                >
+                <span className="muted">Trigger</span> <code>{row.trigger.label}</code>{' '}
+                <span className="workflow-trigger" data-state={row.trigger.state}>
                   {row.trigger.stateLabel}
                 </span>
                 {row.triggerNote && ` · ${row.triggerNote}`}
@@ -137,12 +117,7 @@ function WorkflowList({
             {row.canOpenDraft && (
               <button
                 aria-label={`Open draft of ${row.name}`}
-                onClick={() =>
-                  onOpenDraft(
-                    row.id,
-                    drafts.data!.find((d) => d.file_id === row.id)!,
-                  )
-                }
+                onClick={() => onOpenDraft(row.id, drafts.data!.find((d) => d.file_id === row.id)!)}
               >
                 Open draft
               </button>
@@ -152,8 +127,7 @@ function WorkflowList({
                 aria-label={`Discard draft of ${row.name}`}
                 disabled={discard.isPending}
                 onClick={() => {
-                  if (window.confirm(discardQuestion(row)))
-                    discard.mutate(row.id);
+                  if (window.confirm(discardQuestion(row))) discard.mutate(row.id)
                 }}
               >
                 Discard
@@ -165,16 +139,13 @@ function WorkflowList({
               </small>
             )}
             {row.canEdit && (
-              <button
-                aria-label={`Edit ${row.name}`}
-                onClick={() => onOpen(row.id)}
-              >
+              <button aria-label={`Edit ${row.name}`} onClick={() => onOpen(row.id)}>
                 Edit
               </button>
             )}
           </li>
-        );
+        )
       })}
     </ul>
-  );
+  )
 }
