@@ -78,6 +78,79 @@ def test_an_agent_asking_for_a_hidden_file_gets_the_unknown_id_failure(
     assert len(unknown.err.splitlines()) == 1
 
 
+GOOD = """version: 1
+name: Draft
+projects: [web]
+steps:
+  - id: look
+    type: agent
+    skill: triage
+    output: {type: object, required: [outcome], properties: {outcome: {type: string}}}
+  - {id: say, type: notify, message: "{{ look.outcome }}"}
+"""
+BAD = """version: 1
+name: Bad
+projects: [web]
+steps:
+  - {id: first, type: notify}
+"""
+
+
+def test_validate_prints_each_steps_sentence_and_reads_of_a_file_outside_the_directory(
+    cdeck_cli: CdeckCli, files: dict, tmp_path: Path
+) -> None:
+    (tmp_path / "draft.yaml").write_text(GOOD)
+
+    text = cdeck_cli.group("workflow", "validate", "draft.yaml", cwd=tmp_path)
+    as_json = cdeck_cli.group("workflow", "validate", str(tmp_path / "draft.yaml"), "--json")
+
+    assert text.code == 0
+    assert "Valid: draft.yaml" in text.out
+    assert "  say  Notifies you: " in text.out
+    assert "    Reads: look" in text.out
+    assert as_json.code == 0
+    assert as_json.json()["error"] is None
+    assert as_json.json()["reads"]["say"] == ["look"]
+
+
+def test_validate_names_the_place_of_an_error_and_exits_non_zero(
+    cdeck_cli: CdeckCli, files: dict, tmp_path: Path
+) -> None:
+    (tmp_path / "bad.yaml").write_text(BAD)
+
+    text = cdeck_cli.group("workflow", "validate", "bad.yaml", cwd=tmp_path)
+    as_json = cdeck_cli.group("workflow", "validate", "bad.yaml", "--json", cwd=tmp_path)
+
+    assert text.code == 1
+    assert "Invalid: bad.yaml" in text.out
+    assert "Error at steps[0] > message:" in text.out
+    assert as_json.code == 1
+    assert as_json.json()["error"]
+    assert as_json.json()["location"]["step"] == [0]
+
+
+def test_validate_works_for_an_agent_too(cdeck_cli: CdeckCli, files: dict, tmp_path: Path) -> None:
+    (tmp_path / "draft.yaml").write_text(GOOD)
+
+    checked = cdeck_cli.group(
+        "workflow", "validate", "draft.yaml", cwd=tmp_path, env=files["agent_env"]
+    )
+
+    assert checked.code == 0
+    assert "  say  " in checked.out
+
+
+def test_validate_of_a_missing_file_is_one_line_telling_what_to_do(
+    cdeck_cli: CdeckCli, tmp_path: Path
+) -> None:
+    missing = cdeck_cli.group("workflow", "validate", "nope.yaml", cwd=tmp_path)
+
+    assert missing.code == 1
+    assert missing.out == ""
+    assert len(missing.err.splitlines()) == 1
+    assert "give the path" in missing.err
+
+
 def test_kinds_lists_every_kind_grouped(cdeck_cli: CdeckCli) -> None:
     text = cdeck_cli.group("workflow", "kinds")
     as_json = cdeck_cli.group("workflow", "kinds", "--json")

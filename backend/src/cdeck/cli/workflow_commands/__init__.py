@@ -5,6 +5,6 @@ They need no Project: the Workflow files are cdeck's, and an Agent sees only tho
 Project of its Session.
 """
 
-from cdeck.cli.workflow_commands import kind, kinds, list_files, patterns, show
+from cdeck.cli.workflow_commands import kind, kinds, list_files, patterns, show, validate
 
-WORKFLOW_COMMANDS = (list_files, show, kinds, kind, patterns)
+WORKFLOW_COMMANDS = (list_files, show, kinds, kind, validate, patterns)

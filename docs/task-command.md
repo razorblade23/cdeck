@@ -22,6 +22,7 @@ cdeck run log RUN [--step KEY] [--attempt N] [--all]
 cdeck workflow list
 cdeck workflow show ID
 cdeck workflow patterns
+cdeck workflow validate PATH
 cdeck workflow kinds
 cdeck workflow kind NAME
 ```
@@ -75,6 +76,7 @@ A third group, read-only, through the HTTP API only (ADR-0060). It takes no `--p
 
 - `cdeck workflow list`: one line for each file: id, name (if it differs from the id), its Projects and, for a file that cannot be used, why. `--json` prints the API's list unchanged.
 - `cdeck workflow show ID`: the file's name and error, if any, its text, and a line for each Step, nested ones too, with its plain sentence (the check's `sentences`). `--json` prints the file as the API gives it plus `steps`, the sentences by Step id. A file that is not text has no Steps.
+- `cdeck workflow validate PATH`: checks the file at PATH with cdeck's own check, through `POST /api/workflow-check` (the id is the file name without `.yaml`), so the file need not be in the Workflows directory. It prints `Valid` or `Invalid`, for an invalid file the error with its place (`steps[0] > message`: the Step by its place in `steps`, each branch (`case N` or `otherwise`) with the index in it, then the field), then a line for each Step with its sentence and, under it, the Steps it reads. Exits 0 for a valid file and 1 for an invalid one, with the result on standard output; a file that cannot be read is the usual one-line failure on standard error. `--json` prints the check's answer unchanged (`error`, `location`, `sentences`, `reads`, `used_by`) and exits the same way.
 - `cdeck workflow kinds`: every Step kind under its group, in the editor's order of groups, one line each with its name and the first sentence of its description. `--json` prints the kinds in that order, each with `name`, `group`, `description`, `use_when`, `examples`, `required` and `fields`.
 - `cdeck workflow kind NAME`: the kind's group and description, its use-it-when line, an example and its fields (name, type, whether required, description). An unknown name is refused in one line that lists the valid names. `--json` prints the one kind as `kinds` does. Both read the published Workflow schema (`GET /api/workflow-schema`), so they show what the editor shows.
 
