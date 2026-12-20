@@ -56,7 +56,7 @@ test('a Failed Run offered a Retry shows its header, the cost and the failure do
       workflow: 'Pipeline · 2 Gates',
       state: 'failed',
       stateLabel: 'Failed',
-      track: { track: 'untriaged', why: null },
+      track: { track: 'untriaged', rule: null, assessment: null, why: null },
       cancellable: false,
       cancelQuestion:
         'Cancel the Run of Pipeline on “Fix it”? Its Agent step is stopped, and what it had done stays as it is.',
@@ -101,7 +101,7 @@ test('a Cancelled Run with its Parent says so and points to the Parent, with no 
       workflow: 'Pipeline · no Gates',
       state: 'cancelled',
       stateLabel: 'Cancelled',
-      track: { track: 'untriaged', why: null },
+      track: { track: 'untriaged', rule: null, assessment: null, why: null },
       cancellable: false,
       cancelQuestion:
         'Cancel the Run of Pipeline on “A Task”? Its Agent step is stopped, and what it had done stays as it is.',
@@ -146,7 +146,7 @@ test('a Run At a Gate pins its Gate and can be cancelled', () => {
       workflow: 'Pipeline · no Gates',
       state: 'at_gate',
       stateLabel: 'At a Gate',
-      track: { track: 'untriaged', why: null },
+      track: { track: 'untriaged', rule: null, assessment: null, why: null },
       cancellable: true,
       cancelQuestion:
         'Cancel the Run of Pipeline on “A Task”? Its Agent step is stopped, and what it had done stays as it is.',
@@ -177,7 +177,7 @@ test('an Asking Run pins its questions', () => {
       workflow: 'Pipeline · no Gates',
       state: 'asking',
       stateLabel: 'Asking',
-      track: { track: 'untriaged', why: null },
+      track: { track: 'untriaged', rule: null, assessment: null, why: null },
       cancellable: true,
       cancelQuestion:
         'Cancel the Run of Pipeline on “A Task”? Its Agent step is stopped, and what it had done stays as it is.',

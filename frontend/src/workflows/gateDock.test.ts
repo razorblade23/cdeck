@@ -23,7 +23,7 @@ test('a Run At a Gate pins its message and answers, and no other Run pins a Gate
   assert.equal(gateDock({ state: 'completed', gate: gated.gate }), null)
 })
 
-test('the Gate for a Track change shows the old and new Track, the reason and the Workflow', () => {
+test('the Gate for a Track change shows the Assessment before and after, the Tracks, the rule, the reason and the Workflow', () => {
   const dock = gateDock({
     state: 'at_gate',
     gate: {
@@ -35,12 +35,18 @@ test('the Gate for a Track change shows the old and new Track, the reason and th
         to_track: 'large',
         reason: '{{ issue }} <b>big</b>',
         workflow_name: 'Breakdown',
+        assessment_before: { kind: 'technical', effort: 'trivial', areas: [] },
+        assessment_after: { kind: 'technical', effort: 'large', areas: ['auth'] },
+        to_place: 3,
       },
     },
   })
 
   assert.deepEqual(dock?.trackChange, {
     change: 'trivial → large',
+    before: 'technical · trivial',
+    after: 'technical · large · auth',
+    rule: 'rule 4, large',
     reason: '{{ issue }} <b>big</b>',
     workflow: 'Breakdown',
   })

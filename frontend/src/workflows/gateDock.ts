@@ -1,5 +1,6 @@
 /** What the pinned dock of a Run At a Gate shows, and what its Answer sends. */
 import type { components } from '../api/schema'
+import { assessmentText, matchedRuleText } from '../tasks/track.ts'
 
 /** What cdeck itself shows at a Gate that a Delegate step names, besides the Gate's message. */
 type DelegationSource = {
@@ -37,10 +38,20 @@ type TrackChangeSource = {
   to_track: string
   reason: string
   workflow_name: string | null
+  assessment_before?: { kind: string; effort: string; areas: string[] } | null
+  assessment_after?: { kind: string; effort: string; areas: string[] } | null
+  to_place?: number | null
 }
 
 export type TrackChangeView = {
+  /** The old Track and the new. */
   change: string
+  /** The Assessment before the change; `untriaged` where there was none. */
+  before: string
+  /** The Assessment that `go` would save. */
+  after: string
+  /** The rule that matched the new Assessment, by its place and name. */
+  rule: string
   /** The Agent's reason: untrusted text, shown as such. */
   reason: string
   workflow: string
@@ -49,6 +60,9 @@ export type TrackChangeView = {
 function trackChangeView(source: TrackChangeSource): TrackChangeView {
   return {
     change: `${source.from_track ?? 'untriaged'} → ${source.to_track}`,
+    before: assessmentText(source.assessment_before ?? null) ?? 'untriaged',
+    after: assessmentText(source.assessment_after ?? null) ?? 'not recorded',
+    rule: matchedRuleText(source.to_track, source.to_place) ?? source.to_track,
     reason: source.reason,
     workflow: source.workflow_name ?? 'none: no Workflow can run for it',
   }

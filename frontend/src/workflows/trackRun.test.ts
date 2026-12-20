@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  assessmentChangeLines,
   pickerChoices,
   runTrackParts,
   runSheetWhy,
@@ -67,31 +68,72 @@ test('the sheet says which Track a Run is under and why', () => {
   )
 })
 
-test('the Run header shows the Track and why: triage reason, override, or untriaged', () => {
+const none = { track_place: null, assessment: null }
+const small = { kind: 'technical', effort: 'small', areas: [] }
+
+test('the Run header shows the Track, its rule, the Assessment and why: Triage, Escalate or you', () => {
   assert.deepEqual(
-    runTrackParts({ track: 'small', assessment_source: 'triage', assessment_reason: 'one file' }),
-    { track: 'small', why: 'triage: one file' },
+    runTrackParts({
+      track: 'small',
+      track_place: 2,
+      assessment: { kind: 'technical', effort: 'small', areas: ['ui', 'auth'] },
+      assessment_source: 'triage',
+      assessment_reason: 'one file',
+    }),
+    {
+      track: 'small',
+      rule: 'rule 3',
+      assessment: 'technical · small · ui, auth',
+      why: 'Triage: one file',
+    },
+  )
+  assert.equal(
+    runTrackParts({ ...none, track: 'small', assessment_source: 'escalation', assessment_reason: 'bigger' }).why,
+    'Escalate: bigger',
+  )
+  assert.equal(
+    runTrackParts({ ...none, track: 'large', assessment_source: 'you', assessment_reason: null }).why,
+    'You changed the Assessment',
+  )
+  assert.equal(
+    runTrackParts({ ...none, track: 'large', assessment_source: 'you', assessment_reason: 'my call' }).why,
+    'You changed the Assessment: my call',
+  )
+})
+
+test('a Run with a Track and no recorded source says nothing of why, and an untriaged one says so', () => {
+  assert.deepEqual(
+    runTrackParts({ ...none, track: 'small', assessment_source: null, assessment_reason: null }),
+    { track: 'small', rule: null, assessment: null, why: null },
   )
   assert.deepEqual(
-    runTrackParts({ track: 'small', assessment_source: 'escalation', assessment_reason: 'bigger' }),
-    { track: 'small', why: 'escalation: bigger' },
+    runTrackParts({ ...none, track: null, assessment_source: null, assessment_reason: null }),
+    { track: 'untriaged', rule: null, assessment: null, why: null },
   )
-  assert.deepEqual(
-    runTrackParts({ track: 'large', assessment_source: 'you', assessment_reason: null }),
-    { track: 'large', why: 'you' },
-  )
-  assert.deepEqual(
-    runTrackParts({ track: 'large', assessment_source: 'you', assessment_reason: 'my call' }),
-    { track: 'large', why: 'you: my call' },
-  )
-  assert.deepEqual(runTrackParts({ track: 'small', assessment_source: null, assessment_reason: null }), {
-    track: 'small',
-    why: null,
+})
+
+test('an Escalate that kept the Track is listed with the Assessment before and after', () => {
+  const lines = assessmentChangeLines({
+    assessment_changes: [
+      {
+        before: small,
+        after: { kind: 'technical', effort: 'small', areas: ['ui'] },
+        reason: 'It touches the UI',
+        source: 'escalation',
+        track: 'small',
+        place: 2,
+      },
+    ],
   })
-  assert.deepEqual(runTrackParts({ track: null, assessment_source: null, assessment_reason: null }), {
-    track: 'untriaged',
-    why: null,
-  })
+
+  assert.deepEqual(lines, [
+    'Escalate: technical · small → technical · small · ui. Track small kept (rule 3, small): It touches the UI',
+  ])
+})
+
+test('a Run with no kept Escalates lists none', () => {
+  assert.deepEqual(assessmentChangeLines({}), [])
+  assert.deepEqual(assessmentChangeLines({ assessment_changes: [] }), [])
 })
 
 test('a picker lists only the Workflows that name the Project and are valid', () => {

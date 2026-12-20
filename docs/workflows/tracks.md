@@ -225,7 +225,7 @@ change it.
 
 ## What approves the next Run
 
-The Run page of a Run that ended with an Assessment shows its Track and the reason, and links the
+The Run page of a Run that ended with an Assessment shows its Track, the rule that matched and the reason, and links the
 ending Run and the follow-on Run to each other. A follow-on Run holds the Issue text of the Run
 before it, plus the Notes that Run wrote, and no other Note added since: not yours, a Session's or
 an outside Agent's. Over a chain the Notes add up (ADR-0059). It records its Track, the Assessment,
@@ -266,7 +266,7 @@ chosen model is used by the Agent steps of its Agent in that Run, and carries ov
 Run. A Run begun by a Trigger has no chosen model.
 
 Every Run records the Track it runs under, the place of the matching rule, the Assessment and what
-set it (triage, escalation or you), and the Run page's header shows "Track · why", or *untriaged*.
+set it (triage, escalation or you), and the Run page's header shows the Track, its rule, the Assessment and why (Triage's reason, the Escalate's, or "You changed the Assessment"), or *untriaged*. An Escalate that kept the Track is listed on the page from `assessment_changes`.
 A Run dispatched by hand records the Task's Track too. The reason is text from an Agent or from
 you, and is shown as text only.
 
