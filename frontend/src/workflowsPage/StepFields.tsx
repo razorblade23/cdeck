@@ -1,9 +1,11 @@
 /**
  * The fields of each kind of Step in the editor's panel.
  */
+import { useAllWorkflows } from '../workflows/api'
 import type { StepKind, TreeStep } from '../workflows/stepTree'
 import { FixChecksFields } from './FixChecksFields'
 import { ListField, type Source, TextField } from './Fields'
+import { ChoicePicker, StepPicker } from './Pickers'
 import { ResolveFields } from './ResolveFields'
 
 export type Props<K extends StepKind> = { source: Source; step: Extract<TreeStep, { kind: K }> }
@@ -86,16 +88,41 @@ export function IssueFields({ source, step }: Props<'issue'>) {
 }
 
 /**
- * A Delegate step is shown as it is written, and whether an Agent resolves the Conflicts its Child
- * Runs meet is set here; the rest is edited in the YAML view.
+ * A Delegate step's fields: the Task step whose Child Tasks it runs, the Workflow they carry out,
+ * the Gate that approves them, and whether an Agent resolves the Conflicts its Child Runs meet.
  */
 export function DelegateFields({ source, step }: Props<'delegate'>) {
+  const workflows = useAllWorkflows()
+  const ids = [...new Set((workflows.data ?? []).map((workflow) => workflow.id))].sort()
   return (
     <>
-      <small className="muted">
-        Child Tasks from {step.tasks || 'Not set'}, run on {step.workflow || 'Not set'}, approved by{' '}
-        {step.approvedBy || 'Not set'}. Edit it in the YAML view.
-      </small>
+      <StepPicker
+        source={source}
+        step={step}
+        field="tasks"
+        label="Child Tasks from"
+        value={step.tasks}
+        kind="task"
+        none="No Task step before this step."
+      />
+      <ChoicePicker
+        source={source}
+        path={[...step.path, 'workflow']}
+        label="Workflow of the Child Runs"
+        value={step.workflow}
+        choices={ids}
+        none="No Workflow to choose."
+        wait={workflows.isPending}
+      />
+      <StepPicker
+        source={source}
+        step={step}
+        field="approved_by"
+        label="Approved by"
+        value={step.approvedBy}
+        kind="gate"
+        none="No Gate before this step."
+      />
       <ResolveFields
         source={source}
         path={step.path}
