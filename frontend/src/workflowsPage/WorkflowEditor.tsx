@@ -3,7 +3,12 @@ import { ProblemText } from '../workflows/ProblemText'
 import { mayLeave } from '../leaveGuard'
 import { STAY, useBackToClose } from '../navigation'
 import { placeError } from '../workflows/errorPlace'
-import { useSaveWorkflowFile, useWorkflowCheck, useWorkflowFile } from '../workflows/fileApi'
+import {
+  useSaveWorkflowFile,
+  useSentences,
+  useWorkflowCheck,
+  useWorkflowFile,
+} from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
 import { addStep } from '../workflows/stepOps'
@@ -104,6 +109,7 @@ function Draft({
   useLeaveGuard(dirty)
   const check = useWorkflowCheck(file.id, text, editable)
   const save = useSaveWorkflowFile(file.id)
+  const sentences = useSentences(check.data)
   const error = check.data ? check.data.error : file.error
   // In the tree, an error about a Step is shown on its card; any other stays at the top.
   const placed =
@@ -225,6 +231,7 @@ function Draft({
             <StepTree
               list={reading.tree}
               placed={placed}
+              sentences={sentences}
               opening={
                 editable
                   ? {

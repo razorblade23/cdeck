@@ -3973,6 +3973,11 @@ button.run-track-reason[aria-expanded='true'] {
   white-space: nowrap;
 }
 
+.step-sentence {
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
 .step-fact {
   font-size: 0.8125rem;
   line-height: 1.45;

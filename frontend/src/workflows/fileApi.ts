@@ -10,8 +10,10 @@ import {
   getWorkflowFile,
   saveWorkflowFile,
   validateWorkflowText,
+  type WorkflowCheck,
   type WorkflowFile,
 } from './fileRequests'
+import { lastSentences, type Sentences } from './stepCard'
 import type { SaveConsent } from './saveRefusal'
 
 // How long the text is left alone before it is checked.
@@ -55,6 +57,18 @@ export function useWorkflowCheck(id: string, text: string, enabled: boolean) {
     error: check.error,
     checking: enabled && (settled !== text || check.isFetching),
   }
+}
+
+/** The sentences of the latest check that found the text valid, kept while another runs or fails. */
+export function useSentences(answer: WorkflowCheck | undefined): Sentences {
+  const [shown, setShown] = useState<{ answer: WorkflowCheck | undefined; sentences: Sentences }>({
+    answer: undefined,
+    sentences: {},
+  })
+  if (answer !== shown.answer) {
+    setShown({ answer, sentences: lastSentences(shown.sentences, answer) })
+  }
+  return shown.sentences
 }
 
 /** Save a Workflow file, giving it as it is then. */
