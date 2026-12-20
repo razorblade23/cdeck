@@ -3718,6 +3718,21 @@ button.run-track-reason[aria-expanded='true'] {
   color: var(--danger);
 }
 
+/* A Draft an Agent wrote, on its file's card: an accent chip and the reason, never a state. */
+.workflow-draft {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.workflow-draft-mark {
+  padding: 0 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--warning) 55%, transparent);
+  border-radius: 999px;
+  color: var(--warning);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
 .workflow-problem {
   color: var(--danger);
 }
