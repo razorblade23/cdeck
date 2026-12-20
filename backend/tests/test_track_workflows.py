@@ -445,33 +445,39 @@ def test_trivial_runs_no_full_suite_on_work_that_is_not_done(
     assert (took(done)["suite"], took(done)["report"]) == ("skipped", "succeeded")
 
 
-@pytest.mark.parametrize(
-    "more",
-    [
-        {"effort": "small", "reason": "Touches two modules."},
-        {"kind": "human", "reason": "Needs a decision."},
-    ],
-)
-def test_an_escalate_of_trivial_fails_until_escalate_is_built_and_changes_nothing(
-    more: dict,
-    client: TestClient,
-    github: FakeGitHub,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
+def test_trivial_escalating_to_human_ends_the_run_and_sets_the_assessment(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    _, task = installed(client, github, tmp_path, workflows, "trivial", "small")
+    _, task = installed(client, github, tmp_path, workflows, "trivial")
     set_track(client, task["id"], "trivial")
-    script(claude, implemented("escalate", **more))
+    script(claude, implemented("escalate", kind="human", reason="Needs a decision."))
     run = dispatched(client, task["id"], "trivial", approved_text("It crashes", "Help."))
 
     done = finished(client, run["id"])
 
-    assert done["state"] == "failed"
-    [failed] = [s for s in done["steps"] if s["state"] == "failed"]
-    assert failed["failure_reason"] == "escalate_not_built"
+    assert done["state"] == "completed"
+    assert took(done)["report"] == "skipped"
+    stored = client.get(f"/api/tasks/{task['id']}").json()
+    assert (stored["track"], stored["assessment_reason"]) == ("human", "Needs a decision.")
+    assert (stored["kind"], stored["effort"]) == ("human", "trivial")
+
+
+def test_trivial_escalating_up_is_held_at_a_gate_cdeck_adds(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = installed(client, github, tmp_path, workflows, "trivial", "small")
+    set_track(client, task["id"], "trivial")
+    script(claude, implemented("escalate", effort="small", reason="Touches two modules."))
+    run = dispatched(client, task["id"], "trivial", approved_text("It crashes", "Help."))
+
+    gated = at_a_gate(client, run["id"])
+
+    assert gated["gate"]["track_change"]["to_track"] == "small"
     now = client.get(f"/api/tasks/{task['id']}").json()
-    assert (now["kind"], now["effort"], now["track"]) == ("technical", "trivial", "trivial")
+    assert (now["effort"], now["track"]) == ("trivial", "trivial")
+    answer(client, run["id"], "go")
+    follow = get_run(client, get_run(client, run["id"])["follow_on"]["run_id"])
+    assert (follow["workflow_id"], follow["approval"]["answer"]) == ("small", "go")
 
 
 def test_small_waits_at_a_gate_having_written_nothing(
@@ -556,6 +562,29 @@ def test_a_brief_that_asks_questions_asks_you_first(
     assert asking["state"] == "asking"
     assert asking["asking"]["step_key"] == "brief"
     assert github.writes == []
+
+
+def test_small_escalating_up_to_large_is_held_at_a_gate_cdeck_adds(
+    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = installed(client, github, tmp_path, workflows, "small", "breakdown", "implement")
+    set_track(client, task["id"], "small")
+    script(claude, brief(), implemented("escalate", effort="large", reason="Many parts."))
+    run = dispatched(client, task["id"], "small", approved_text("It crashes", "Help."))
+    at_a_gate(client, run["id"])
+    answer(client, run["id"], "go")
+
+    deadline = time.monotonic() + 20
+    while get_run(client, run["id"])["gate"] is None or (
+        get_run(client, run["id"])["gate"]["step_key"] == "approve"
+    ):
+        client.app.state.runs.look()
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+    gated = get_run(client, run["id"])
+    assert gated["state"] == "at_gate"
+    assert gated["gate"]["track_change"]["to_track"] == "large"
 
 
 def test_the_implement_workflow_has_no_merge_step() -> None:

@@ -192,24 +192,6 @@ def test_the_projects_rules_route_an_area_to_its_own_workflow_whatever_the_effor
     assert get_run(client, ended["follow_on"]["run_id"])["workflow_id"] == "gated"
 
 
-def test_a_step_that_assesses_a_task_that_is_already_triaged_fails_until_escalate_is_built(
-    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
-) -> None:
-    _, task = triaging(client, tmp_path, workflows)
-    set_track(client, task["id"], "large")
-    returns(claude, "trivial", "Just a typo.", outcome="escalate")
-
-    ended = finished(client, dispatched(client, task["id"], "triage")["id"])
-
-    assert ended["state"] == "failed"
-    [step] = [s for s in ended["steps"] if s["state"] == "failed"]
-    assert step["failure_reason"] == "escalate_not_built"
-    assert "Escalate is not built yet" in step["failure_message"]
-    now = task_of(client, task)
-    assert (now["effort"], now["assessment_source"], now["track"]) == ("large", "you", "large")
-    assert [r["id"] for r in runs_of(client, task)] == [ended["id"]]
-
-
 def test_a_trigger_begun_triage_run_carries_its_approval_over_too(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:

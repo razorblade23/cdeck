@@ -132,6 +132,12 @@ class Run(SQLModel, table=True):
     )
     assessment_source: AssessmentSource | None = Field(default=None, sa_type=AutoString)
     assessment_reason: str | None = None
+    # The Assessment changes an Escalate made in this Run that left the Task's Track as it was
+    # (the Run carried on), oldest first, each {before, after, reason, source, track, place}.
+    # None where there were none.
+    assessment_changes: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
     # Of a Run that ended at a Step whose Assessment moved the Task to another Track (ADR-0061):
     # the Track it moved to and the reason, and where it changed nothing, a note saying why. The
     # Track it moved from is `track`. None for any other Run.

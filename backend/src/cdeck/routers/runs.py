@@ -333,6 +333,12 @@ class DelegationRead(BaseModel):
     problem: str | None  # why the list can't be made into Tasks, where it can't
 
 
+class RunAssessmentRead(BaseModel):
+    kind: str
+    effort: str
+    areas: list[str]
+
+
 class TrackChangeRead(BaseModel):
     """What a Gate that cdeck added asks about a Track change. The reason is text from an Agent."""
 
@@ -340,6 +346,12 @@ class TrackChangeRead(BaseModel):
     to_track: Track
     reason: str
     workflow_name: str | None
+    # The Assessment before and after, and the places of the rules that matched (ADR-0061); None
+    # on a Gate that was added before Assessments.
+    assessment_before: RunAssessmentRead | None = None
+    assessment_after: RunAssessmentRead | None = None
+    from_place: int | None = None
+    to_place: int | None = None
 
 
 def _track_now(db: Session, run: Run) -> Track | None:
@@ -506,10 +518,15 @@ def _read_retry(db: Session, run: Run) -> RetryOffered | RetryRefused:
     )
 
 
-class RunAssessmentRead(BaseModel):
-    kind: str
-    effort: str
-    areas: list[str]
+class AssessmentChangeRead(BaseModel):
+    """An Escalate that kept the Track: the Assessment before and after, and why."""
+
+    before: RunAssessmentRead
+    after: RunAssessmentRead
+    reason: str
+    source: AssessmentSource
+    track: Track
+    place: int
 
 
 class RunRead(BaseModel):
@@ -536,6 +553,8 @@ class RunRead(BaseModel):
     assessment: RunAssessmentRead | None
     assessment_source: AssessmentSource | None
     assessment_reason: str | None
+    # Escalates in this Run that left the Track as it was, each as the Run carried on.
+    assessment_changes: list[AssessmentChangeRead] | None = None
     # Of a Run that ended at a Step naming a Track: the Track it named and the reason (it moved
     # from `track`), and a note where it changed nothing. None for any other Run.
     track_to: Track | None

@@ -7,6 +7,7 @@ It is a cdeck Note with the ending Run's id, so `follow_on_notes.held_by_follow_
 
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from sqlmodel import Session, col, select
 
@@ -66,15 +67,23 @@ def entries(db: Session, run: Run) -> list[str]:
     return [entry[4] for entry in found]
 
 
+def describe(assessment: dict[str, Any]) -> str:
+    """An Assessment ({kind, effort, areas}) as one line."""
+    areas = ", ".join(assessment["areas"]) or "none"
+    return f"Kind {assessment['kind']}, Effort {assessment['effort']}, Areas {areas}"
+
+
 def write(
     db: Session,
     run: Run,
     before: Track | None,
     track: Track,
     reason: str,
+    assessments: tuple[dict[str, Any], dict[str, Any]] | None = None,
 ) -> Note | None:
     """Write the Carry-over Note for the Run's Track change, or None where there is nothing to
-    carry: no Answer, Gate note or Steering message, and the change is not an Escalate.
+    carry: no Answer, Gate note or Steering message, and the change is not an Escalate. For an
+    Escalate `assessments` are the Assessment before and after, which the note gives.
     """
     found = entries(db, run)
     if not found and before is None:  # a Triage that was not asked or steered
@@ -84,7 +93,13 @@ def write(
         if before is None
         else OPENING.format(old=before, new=track)
     )
-    parts = [opening, f"Reason for the change: {reason.strip()}", *found]
+    parts = [opening, f"Reason for the change: {reason.strip()}"]
+    if assessments is not None:
+        parts.append(
+            f"Assessment before: {describe(assessments[0])}\n"
+            f"Assessment after: {describe(assessments[1])}"
+        )
+    parts.extend(found)
     note = Note(task_id=run.task_id, author=notes.CDECK, text="\n\n".join(parts), run_id=run.id)
     db.add(note)
     db.flush()
