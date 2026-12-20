@@ -21,6 +21,7 @@ cdeck run show RUN [--output STEP_KEY]
 cdeck run log RUN [--step KEY] [--attempt N] [--all]
 cdeck workflow list
 cdeck workflow show ID
+cdeck workflow patterns
 cdeck workflow kinds
 cdeck workflow kind NAME
 ```
@@ -76,6 +77,8 @@ A third group, read-only, through the HTTP API only (ADR-0060). It takes no `--p
 - `cdeck workflow show ID`: the file's name and error, if any, its text, and a line for each Step, nested ones too, with its plain sentence (the check's `sentences`). `--json` prints the file as the API gives it plus `steps`, the sentences by Step id. A file that is not text has no Steps.
 - `cdeck workflow kinds`: every Step kind under its group, in the editor's order of groups, one line each with its name and the first sentence of its description. `--json` prints the kinds in that order, each with `name`, `group`, `description`, `use_when`, `examples`, `required` and `fields`.
 - `cdeck workflow kind NAME`: the kind's group and description, its use-it-when line, an example and its fields (name, type, whether required, description). An unknown name is refused in one line that lists the valid names. `--json` prints the one kind as `kinds` does. Both read the published Workflow schema (`GET /api/workflow-schema`), so they show what the editor shows.
+
+- `cdeck workflow patterns`: each Pattern (`GET /api/workflow-patterns`) as its id and name, its sentence, its Steps (id and type) and the fields left to fill in, as `step.field`. `--json` prints the API's list unchanged.
 
 These commands always count as an Agent's (ADR-0036). Inside a Session (`CDECK_SESSION_TASK` set) they are filtered as below. Run by hand with no Session, there is no Project to filter by and they see every file. An id that is not found, and a file hidden from an Agent, give the same one-line failure.
 
