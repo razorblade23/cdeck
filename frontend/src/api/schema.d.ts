@@ -870,6 +870,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/starting-points/{starting_point_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Starting Point
+         * @description One Starting point's file text, the bytes of the single reference file.
+         */
+        get: operations["read_starting_point_api_starting_points__starting_point_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflow-files": {
         parameters: {
             query?: never;
@@ -6326,6 +6346,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StartingPointRead"][];
+                };
+            };
+        };
+    };
+    read_starting_point_api_starting_points__starting_point_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                starting_point_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/yaml": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
