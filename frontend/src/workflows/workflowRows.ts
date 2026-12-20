@@ -25,6 +25,8 @@ export type WorkflowRowView = {
   /** A Draft for a file that is not there: the row is the Draft and nothing else. */
   draftOnly: boolean
   canEdit: boolean
+  /** The Draft can be opened in the editor: it is for a file that is there. */
+  canOpenDraft: boolean
   /** A Draft or a file is never Dispatched from here. */
   canDispatch: false
 }
@@ -64,6 +66,7 @@ export function workflowRow(
     draft: draft && draftView(draft),
     draftOnly: false,
     canEdit: true,
+    canOpenDraft: draft !== null,
     canDispatch: false,
   }
 }
@@ -88,6 +91,7 @@ function draftRow(draft: WorkflowDraft): WorkflowRowView {
     draft: draftView(draft),
     draftOnly: true,
     canEdit: false,
+    canOpenDraft: false,
     canDispatch: false,
   }
 }

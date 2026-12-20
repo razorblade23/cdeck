@@ -14,6 +14,8 @@ import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/sa
 import { addStep, insertPattern } from '../workflows/stepOps'
 import { isLast, type Path, readStepTree, stepAt, stepById } from '../workflows/stepTree'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
+import type { WorkflowDraft } from '../workflows/api'
+import { DraftSummary } from './DraftSummary'
 import { FileActions } from './FileActions'
 import { WideningList } from './Refusals'
 import { SettingsPanel } from './SettingsPanel'
@@ -26,10 +28,13 @@ import { StepTree } from './StepTree'
 /** One Workflow file opened from the Workflows tab, to edit and save. */
 export function WorkflowEditor({
   id,
+  draft = null,
   onOpen,
   onClose,
 }: {
   id: string
+  /** A Draft of the file to open as unsaved changes, with its summary above the tree. */
+  draft?: WorkflowDraft | null
   /** Show another file instead, as after a rename. */
   onOpen: (id: string) => void
   onClose: () => void
@@ -57,6 +62,8 @@ export function WorkflowEditor({
         <Draft
           key={reading}
           file={file.data}
+          // Only as first read: a reload brings the file as it is, to start from.
+          draft={reading === 0 ? draft : null}
           onOpen={onOpen}
           onClose={onClose}
           onReload={async () => {
@@ -85,17 +92,20 @@ const VIEWS: { key: View; label: string }[] = [
 /** The text as you have it, against the file as it was last read or saved. */
 function Draft({
   file,
+  draft,
   onOpen,
   onClose,
   onReload,
 }: {
   file: WorkflowFile
+  draft: WorkflowDraft | null
   onOpen: (id: string) => void
   onClose: () => void
   onReload: () => Promise<void>
 }) {
   const [saved, setSaved] = useState({ text: file.text ?? '', version: file.version })
-  const [text, setText] = useState(saved.text)
+  // An opened Draft's text is unsaved changes to the file as it is: Save is what writes it.
+  const [text, setText] = useState(draft?.text ?? saved.text)
   const [refusal, setRefusal] = useState<SaveRefusal | null>(null)
   const editable = file.unsaveable_reason === null
   const reading = useMemo(() => readStepTree(text), [text])
@@ -194,6 +204,7 @@ function Draft({
       )}
       {file.text !== null && (
         <>
+          {draft && <DraftSummary draft={draft} />}
           <div className="workflow-toolbar">
             <div role="tablist" aria-label="View" className="tab-bar segmented workflow-views">
               {VIEWS.map((v) => (

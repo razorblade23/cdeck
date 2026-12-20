@@ -29,6 +29,7 @@ import type { components } from '../api/schema'
 export type WorkflowEntry = components['schemas']['WorkflowRead']
 export type WorkflowOverview = components['schemas']['WorkflowOverviewRead']
 export type WorkflowDraft = components['schemas']['WorkflowDraftRead']
+export type WorkflowDraftSummary = components['schemas']['WorkflowDraftSummaryRead']
 export type WorkflowSheet = components['schemas']['SheetRead']
 export type ApprovedTaskText = components['schemas']['ApprovedText']
 export type ParentRetry = components['schemas']['ParentRetryRead']
@@ -77,6 +78,19 @@ export function useWorkflowDrafts() {
     queryFn: () => apiGet<WorkflowDraft[]>('/workflow-drafts'),
     staleTime: 0,
     gcTime: 0,
+  })
+}
+
+/** What a Draft changes against its file, read once as the Draft is opened. */
+export function useWorkflowDraftSummary(fileId: string) {
+  return useQuery({
+    queryKey: ['workflow-drafts', fileId, 'summary'],
+    queryFn: () =>
+      apiGet<WorkflowDraftSummary>(`/workflow-drafts/${encodeURIComponent(fileId)}/summary`),
+    staleTime: 'static',
+    refetchInterval: false,
+    gcTime: 0,
+    retry: false,
   })
 }
 
