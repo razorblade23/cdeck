@@ -8,10 +8,14 @@ import { useEffect, useState } from 'react'
 import {
   FILE_KEY,
   getWorkflowFile,
+  getWorkflowSchema,
   saveWorkflowFile,
   validateWorkflowText,
+  type WorkflowCheck,
   type WorkflowFile,
 } from './fileRequests'
+import { lastReads, lastSentences, lastUsedBy, type Reads, type Sentences } from './stepCard'
+import type { UsedBy } from './usedBy'
 import type { SaveConsent } from './saveRefusal'
 
 // How long the text is left alone before it is checked.
@@ -27,6 +31,16 @@ export function useWorkflowFile(id: string) {
     refetchInterval: false,
     gcTime: 0,
     retry: false,
+  })
+}
+
+/** The Workflow schema, which says what each kind of Step is for; it changes with cdeck only. */
+export function useWorkflowSchema() {
+  return useQuery({
+    queryKey: [FILE_KEY, 'schema'],
+    queryFn: getWorkflowSchema,
+    staleTime: 'static',
+    refetchInterval: false,
   })
 }
 
@@ -55,6 +69,29 @@ export function useWorkflowCheck(id: string, text: string, enabled: boolean) {
     error: check.error,
     checking: enabled && (settled !== text || check.isFetching),
   }
+}
+
+/** What the latest check that found the text valid said of each Step, kept while another runs or fails. */
+export function useStepFacts(answer: WorkflowCheck | undefined): {
+  sentences: Sentences
+  reads: Reads
+  usedBy: UsedBy
+} {
+  const [shown, setShown] = useState<{
+    answer: WorkflowCheck | undefined
+    sentences: Sentences
+    reads: Reads
+    usedBy: UsedBy
+  }>({ answer: undefined, sentences: {}, reads: {}, usedBy: {} })
+  if (answer !== shown.answer) {
+    setShown({
+      answer,
+      sentences: lastSentences(shown.sentences, answer),
+      reads: lastReads(shown.reads, answer),
+      usedBy: lastUsedBy(shown.usedBy, answer),
+    })
+  }
+  return shown
 }
 
 /** Save a Workflow file, giving it as it is then. */

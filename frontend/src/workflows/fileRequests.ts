@@ -1,6 +1,7 @@
 // The `.ts` extension lets node's test runner load this file.
 import { apiDelete, apiGet, apiPost, apiPut } from '../api/client.ts'
 import type { components } from '../api/schema'
+import type { KindSchema } from './kindChoices.ts'
 import type { SaveConsent } from './saveRefusal'
 
 export type WorkflowFile = components['schemas']['WorkflowFileRead']
@@ -37,3 +38,6 @@ export const saveWorkflowFile = (
   id: string,
   vars: { text: string; version: string } & SaveConsent,
 ) => apiPut<WorkflowFile>(filePath(id), vars)
+
+/** The Workflow schema cdeck serves, as far as Add Step reads it. */
+export const getWorkflowSchema = () => apiGet<KindSchema>('/workflow-schema')

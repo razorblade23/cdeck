@@ -40,6 +40,10 @@ export type AgentStep = {
   grants: string[]
   /** The names of the Grants the file defines. */
   definedGrants: string[]
+  /** The names of the MCP servers the Step takes. */
+  mcpServers: string[]
+  /** The names of the MCP servers the file defines. */
+  definedMcpServers: string[]
   limits: Record<Limit, string | null>
   output: OutputField[]
   /** Output fields and the values that fail the step. */
@@ -107,6 +111,8 @@ export function readAgent(text: string, path: Path): AgentStep {
     changesFiles: step.changes_files !== false,
     grants: texts(step.grants),
     definedGrants: Object.keys(mapping(file.grants)),
+    mcpServers: texts(step.mcp_servers),
+    definedMcpServers: Object.keys(mapping(file.mcp_servers)),
     limits: {
       minutes: textOr(limits.minutes),
       usd: textOr(limits.usd),
@@ -150,6 +156,12 @@ export const setChangesFiles = (path: Path, changes: boolean): Edit =>
 export function chooseGrant(text: string, path: Path, name: string, chosen: boolean): Edit[] {
   const { step } = read(text, path)
   return choose(step, path, ['grants'], name, chosen)
+}
+
+/** Tick or untick one of the file's MCP servers on the Step. */
+export function chooseMcpServer(text: string, path: Path, name: string, chosen: boolean): Edit[] {
+  const { step } = read(text, path)
+  return choose(step, path, ['mcp_servers'], name, chosen)
 }
 
 /** Put a value in the list at the keys, or take it from there. */

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { addStep, deleteStep, deletionWarning, moveStep, type Reshaped } from './stepOps.ts'
+import { addStep, deleteStep, deletionWarning, insertPattern, moveStep, type Reshaped } from './stepOps.ts'
 import { readStepTree, stepAt, type StepList } from './stepTree.ts'
 
 const triage = readFileSync(
@@ -283,4 +283,148 @@ test('a Merge step is added with an id and no fields, after the Step that change
     tree.steps.map((step) => [step.id, step.kind]),
     [['build', 'agent'], ['merge-1', 'merge'], ['tell', 'notify']],
   )
+})
+
+// A Pattern as the backend serves it.
+const PATTERNS = {
+  ask: {
+    steps: [
+      { id: 'ask', type: 'gate' },
+      { id: 'by_answer', type: 'condition', value: 'ask.answer' },
+    ],
+    wired: [{ step: 'by_answer', field: 'value', to: 'ask', suffix: '.answer' }],
+    empty: [
+      { step: 'ask', field: 'message' },
+      { step: 'ask', field: 'answers' },
+      { step: 'by_answer', field: 'cases' },
+      { step: 'by_answer', field: 'otherwise' },
+    ],
+  },
+  review: {
+    steps: [
+      { id: 'work', type: 'agent' },
+      { id: 'review', type: 'gate' },
+    ],
+    wired: [],
+    empty: [
+      { step: 'work', field: 'prompt' },
+      { step: 'review', field: 'message' },
+      { step: 'review', field: 'answers' },
+    ],
+  },
+  split: {
+    steps: [
+      { id: 'create_tasks', type: 'task', create: {} },
+      { id: 'fan_out', type: 'delegate' },
+      { id: 'wait', type: 'join', delegate: 'fan_out' },
+      { id: 'combine_all', type: 'combine', join: 'wait' },
+    ],
+    wired: [
+      { step: 'wait', field: 'delegate', to: 'fan_out' },
+      { step: 'combine_all', field: 'join', to: 'wait' },
+    ],
+    empty: [
+      { step: 'create_tasks', field: 'create.from' },
+      { step: 'fan_out', field: 'tasks' },
+      { step: 'fan_out', field: 'workflow' },
+      { step: 'fan_out', field: 'approved_by' },
+    ],
+  },
+  merge: {
+    steps: [
+      {
+        id: 'if_clean',
+        type: 'condition',
+        cases: { clean: [{ id: 'merge_it', type: 'merge' }] },
+        otherwise: [],
+      },
+    ],
+    wired: [],
+    empty: [{ step: 'if_clean', field: 'value' }],
+  },
+}
+
+const stepsOfFile = (text: string) => {
+  const tree = readStepTree(text).tree as StepList
+  const ids: string[] = []
+  const walk = (list: StepList) =>
+    list.steps.forEach((step) => {
+      ids.push(step.id)
+      if (step.kind === 'condition') step.branches.forEach(walk)
+    })
+  walk(tree)
+  return ids
+}
+
+const FILE = 'name: demo\n# keep me\nsteps:\n  - id: first\n    type: agent # and me\n    prompt: hi\n'
+
+test('Ask me first is inserted with its Condition reading the Gate`s Answer and the rest empty', () => {
+  const added = done(insertPattern(FILE, ['steps'], 1, PATTERNS.ask))
+  assert.equal(
+    added.text,
+    `${FILE}  - id: ask\n    type: gate\n    message: ""\n    answers: []\n` +
+      '  - id: by_answer\n    type: condition\n    value: ask.answer\n    cases: {}\n    otherwise: []\n',
+  )
+  assert.deepEqual(added.open, ['steps', 1])
+})
+
+test('Agent then my review is inserted with its fields empty', () => {
+  const added = done(insertPattern(FILE, ['steps'], 0, PATTERNS.review))
+  assert.deepEqual(stepsOfFile(added.text), ['work', 'review', 'first'])
+  assert.match(added.text, /id: work\n {4}type: agent\n {4}prompt: ""\n/)
+  assert.match(added.text, /id: review\n {4}type: gate\n {4}message: ""\n {4}answers: \[\]\n/)
+})
+
+test('Split into Child Tasks is inserted with Join and Combine wired and the rest empty', () => {
+  const added = done(insertPattern(FILE, ['steps'], 1, PATTERNS.split))
+  assert.deepEqual(stepsOfFile(added.text), ['first', 'create_tasks', 'fan_out', 'wait', 'combine_all'])
+  assert.match(added.text, /id: create_tasks\n {4}type: task\n {4}create:\n {6}from: ""\n/)
+  assert.match(added.text, /id: fan_out\n {4}type: delegate\n {4}tasks: ""\n {4}workflow: ""\n {4}approved_by: ""\n/)
+  assert.match(added.text, /type: join\n {4}delegate: fan_out\n/)
+  assert.match(added.text, /type: combine\n {4}join: wait\n/)
+})
+
+test('Merge when clean is inserted with its Merge in the clean case and the value empty', () => {
+  const added = done(insertPattern(FILE, ['steps'], 1, PATTERNS.merge))
+  assert.deepEqual(stepsOfFile(added.text), ['first', 'if_clean', 'merge_it'])
+  assert.match(added.text, /value: ""/)
+  assert.match(added.text, /clean:\n {8}- id: merge_it\n {10}type: merge\n/)
+})
+
+test('ids that clash with the file get new ones and the wired fields follow them', () => {
+  const once = done(insertPattern(FILE, ['steps'], 1, PATTERNS.split)).text
+  const twice = done(insertPattern(once, ['steps'], 5, PATTERNS.split))
+  const ids = stepsOfFile(twice.text)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.deepEqual(ids.slice(5), ['create_tasks_2', 'fan_out_2', 'wait_2', 'combine_all_2'])
+  assert.match(twice.text, /id: wait_2\n {4}type: join\n {4}delegate: fan_out_2\n/)
+  assert.match(twice.text, /id: combine_all_2\n {4}type: combine\n {4}join: wait_2\n/)
+  const gate = done(insertPattern(twice.text, ['steps'], 0, PATTERNS.ask))
+  const again = done(insertPattern(gate.text, ['steps'], 0, PATTERNS.ask))
+  assert.match(again.text, /id: by_answer_2\n {4}type: condition\n {4}value: ask_2.answer\n/)
+})
+
+test('a nested Step id that clashes is made new too', () => {
+  const once = done(insertPattern(FILE, ['steps'], 1, PATTERNS.merge)).text
+  const twice = done(insertPattern(once, ['steps'], 0, PATTERNS.merge))
+  assert.deepEqual(stepsOfFile(twice.text), ['if_clean_2', 'merge_it_2', 'first', 'if_clean', 'merge_it'])
+})
+
+test('comments of the file are kept', () => {
+  const added = done(insertPattern(FILE, ['steps'], 0, PATTERNS.review)).text
+  assert.match(added, /# keep me\n/)
+  assert.match(added, /type: agent # and me\n/)
+})
+
+test('a Pattern goes into a branch', () => {
+  const at = [...ROUTE, 'otherwise']
+  const added = done(insertPattern(triage, at, 1, PATTERNS.review))
+  assert.deepEqual(added.open, [...at, 1])
+  assert.ok(stepsOfFile(added.text).includes('review'))
+})
+
+test('a file that is not readable is left as it is, with the reason', () => {
+  const result = insertPattern('steps: [', ['steps'], 0, PATTERNS.review)
+  assert.equal(result.text, null)
+  assert.ok(result.reason)
 })

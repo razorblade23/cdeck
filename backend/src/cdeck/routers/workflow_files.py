@@ -13,6 +13,7 @@ from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import ReadPathsDep, SessionDep
 from cdeck.workflows import editing, files
+from cdeck.workflows.validation_context import ValidationContext
 
 router = APIRouter(prefix="/workflow-files", tags=["workflow files"])
 
@@ -30,8 +31,10 @@ class WorkflowFileRead(BaseModel):
 class WorkflowCreate(BaseModel):
     id: str  # the file name without `.yaml`
     projects: list[str]  # by name
-    # Start from the reference triage Workflow, not from the minimal file.
-    template: Literal["triage"] | None = None
+    # Start from a Starting point (the ids of `GET /api/starting-points`), not the minimal file.
+    template: (
+        Literal["triage", "triage-local", "trivial", "small", "implement", "breakdown"] | None
+    ) = None
     confirm_widening: bool = False  # create though the file has a Grant or a Trigger
 
 
@@ -77,6 +80,12 @@ class WorkflowCheckRead(BaseModel):
     # A plain sentence for each Step, nested ones too, by Step id; the kind's general one where
     # the Step is half written. Made from the text even when it has an error.
     sentences: dict[str, str]
+    # For each Step, nested ones too, by Step id: the ids of the Steps whose output it takes (a
+    # `{{ }}` reference, a Condition's `value`, a Delegate's `tasks` and `approved_by`, a
+    # Task step's `create.from`, a Join's `delegate`, a Combine's `join`), and of
+    # those that take its own. A name that is no Step of the file is left out.
+    reads: dict[str, list[str]]
+    used_by: dict[str, list[str]]
 
 
 @router.post(
@@ -196,9 +205,18 @@ def validate_workflow_file(
     file_id: str, body: WorkflowText, session: SessionDep, read_paths: ReadPathsDep
 ):
     """Check unsaved text as the file with this id would be checked. Nothing is written."""
-    context = workflow_listing.validation_context(session, read_paths)
-    checked = editing.validate(file_id, body.text, context)
+    return check_text(file_id, body.text, workflow_listing.validation_context(session, read_paths))
+
+
+def check_text(file_id: str, text: str, context: ValidationContext) -> WorkflowCheckRead:
+    """The check of text as the file with this id, with the description of its Steps."""
+    checked = editing.validate(file_id, text, context)
     location = None if checked.location is None else asdict(checked.location)
+    described = editing.describe(text)
     return WorkflowCheckRead(
-        error=checked.error, location=location, sentences=editing.describe(body.text)
+        error=checked.error,
+        location=location,
+        sentences=described.sentences,
+        reads=described.reads,
+        used_by=described.used_by,
     )

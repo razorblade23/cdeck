@@ -180,7 +180,8 @@ function comments(text: string): { offset: number; source: string }[] {
   return found.sort((a, b) => a.offset - b.offset)
 }
 
-const commentsIn = (text: string, from: number, to: number) =>
+/** The comments written between two offsets of the text. */
+export const commentsIn = (text: string, from: number, to: number) =>
   comments(text)
     .filter((c) => c.offset >= from && c.offset < to)
     .map((c) => c.source)
@@ -454,7 +455,17 @@ function overwrite(
 }
 
 /** The keys of a Workflow file, in the order the format has them. */
-const FILE_KEYS = ['version', 'name', 'description', 'projects', 'trigger', 'grants', 'steps']
+const FILE_KEYS = [
+  'version',
+  'name',
+  'description',
+  'agent',
+  'projects',
+  'trigger',
+  'grants',
+  'mcp_servers',
+  'steps',
+]
 
 /**
  * Where among the file's own keys a new one goes: after the last that comes before it in the
