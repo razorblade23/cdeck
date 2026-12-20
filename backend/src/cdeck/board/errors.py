@@ -12,6 +12,13 @@ class DomainError(Exception):
         self.message = message or reason
         self.data = data
 
+    def at(self, field: str, place: int) -> "DomainError":
+        """Say which item of a list the refusal is about: `field` is the list (`tracks`) and
+        `place` the item's index in it. Both go in the error body, beside `reason` and `message`.
+        """
+        self.data.update(field=field, place=place)
+        return self
+
 
 class RuleViolation(DomainError):
     """A board rule refused the operation (WIP limit reached, Project archived, ...)."""

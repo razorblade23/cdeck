@@ -7,7 +7,7 @@ list and finds the rules that can never match. It reads no database and no files
 passes in the Kinds and Areas that exist.
 """
 
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,6 +27,35 @@ class Assessment:
 
 
 @dataclass(frozen=True)
+class RulePart:
+    """One dimension a rule can name values of: its field on TrackRule and in the JSON, its label
+    in a message, the Assessment's field it is matched against, how it matches, how its values
+    sort, and the values that exist if they are fixed. `shared` is a part matching a Task that has
+    any one of the values (an Assessment holds several); otherwise the Assessment holds one, and
+    it must be among them.
+    """
+
+    name: str
+    label: str
+    assessed: str
+    shared: bool = False
+    sort_key: Callable[[str], Any] | None = None
+    fixed: tuple[str, ...] | None = None
+
+    def lets_through(self, values: frozenset[str], assessment: "Assessment") -> bool:
+        held = getattr(assessment, self.assessed)
+        return not values.isdisjoint(held) if self.shared else held in values
+
+
+# The parts of a rule, in the order they are shown and checked.
+PARTS = (
+    RulePart("kinds", "Kind", "kind"),
+    RulePart("efforts", "Effort", "effort", sort_key=EFFORTS.index, fixed=EFFORTS),
+    RulePart("areas", "Area", "areas", shared=True),
+)
+
+
+@dataclass(frozen=True)
 class TrackRule:
     """One Track of a Project. A part left as None matches anything; `areas` matches a Task that
     has any one of them. `workflow` is a Workflow file id, or `human`.
@@ -40,13 +69,12 @@ class TrackRule:
 
     @property
     def is_catch_all(self) -> bool:
-        return self.kinds is None and self.efforts is None and self.areas is None
+        return all(getattr(self, part.name) is None for part in PARTS)
 
     def matches(self, assessment: Assessment) -> bool:
-        return (
-            (self.kinds is None or assessment.kind in self.kinds)
-            and (self.efforts is None or assessment.effort in self.efforts)
-            and (self.areas is None or not self.areas.isdisjoint(assessment.areas))
+        return all(
+            (values := getattr(self, part.name)) is None or part.lets_through(values, assessment)
+            for part in PARTS
         )
 
 
@@ -79,12 +107,12 @@ def new_project_tracks() -> list[TrackRule]:
 def rules_to_json(tracks: list[TrackRule]) -> list[dict[str, Any]]:
     """The list as a Project keeps it: a part left out is null."""
     return [
-        {
-            "name": rule.name,
-            "workflow": rule.workflow,
-            "kinds": None if rule.kinds is None else sorted(rule.kinds),
-            "efforts": None if rule.efforts is None else sorted(rule.efforts, key=EFFORTS.index),
-            "areas": None if rule.areas is None else sorted(rule.areas),
+        {"name": rule.name, "workflow": rule.workflow}
+        | {
+            part.name: None
+            if getattr(rule, part.name) is None
+            else sorted(getattr(rule, part.name), key=part.sort_key)
+            for part in PARTS
         }
         for rule in tracks
     ]
@@ -92,17 +120,14 @@ def rules_to_json(tracks: list[TrackRule]) -> list[dict[str, Any]]:
 
 def rules_from_json(items: list[dict[str, Any]]) -> list[TrackRule]:
     """The list a Project keeps, as rules."""
-
-    def part(value: Any) -> frozenset[str] | None:
-        return None if value is None else frozenset(value)
-
     return [
         TrackRule(
             name=item["name"],
             workflow=item.get("workflow") or "",
-            kinds=part(item.get("kinds")),
-            efforts=part(item.get("efforts")),
-            areas=part(item.get("areas")),
+            **{
+                part.name: None if item.get(part.name) is None else frozenset(item[part.name])
+                for part in PARTS
+            },
         )
         for item in items
     ]
@@ -129,7 +154,7 @@ def validate_tracks(
             "tracks_first_rule",
             "The first Track is fixed: Kind is human, then the human Track. It can't be "
             "removed, moved or changed.",
-        )
+        ).at("tracks", 0)
     last = tracks[-1]
     if last.name != CATCH_ALL_NAME or not last.is_catch_all:
         raise InvalidInput(
@@ -137,11 +162,15 @@ def validate_tracks(
             f"The last Track is the catch-all, called {CATCH_ALL_NAME}, with no Kind, Effort "
             "or Area. It can't be removed, moved or given a condition, and only its Workflow "
             "can change.",
-        )
+        ).at("tracks", len(tracks) - 1)
     seen: set[str] = set()
-    for rule in tracks[1:-1]:
-        _check_name(rule.name, seen)
-        _check_rule(rule, set(kinds), set(areas))
+    known = {"kinds": set(kinds), "areas": set(areas)}
+    for place, rule in enumerate(tracks[1:-1], start=1):
+        try:
+            _check_name(rule.name, seen)
+            _check_rule(rule, known)
+        except InvalidInput as refusal:
+            raise refusal.at("tracks", place) from None
 
 
 def never_matches(tracks: list[TrackRule]) -> list[NeverMatches]:
@@ -160,12 +189,7 @@ def never_matches(tracks: list[TrackRule]) -> list[NeverMatches]:
 
 def _contains(above: TrackRule, rule: TrackRule) -> bool:
     return all(
-        _part_contains(a, b)
-        for a, b in (
-            (above.kinds, rule.kinds),
-            (above.efforts, rule.efforts),
-            (above.areas, rule.areas),
-        )
+        _part_contains(getattr(above, part.name), getattr(rule, part.name)) for part in PARTS
     )
 
 
@@ -187,29 +211,28 @@ def _check_name(name: str, seen: set[str]) -> None:
     seen.add(name)
 
 
-def _check_rule(rule: TrackRule, kinds: set[str], areas: set[str]) -> None:
+def _check_rule(rule: TrackRule, known: dict[str, set[str]]) -> None:
+    """`known` is the values that exist, by part, for the parts whose values are not fixed."""
     if rule.is_catch_all:
         raise InvalidInput(
             "track_no_condition",
             f"The {rule.name} Track has no Kind, Effort or Area, so it would catch every Task "
             "and the Tracks below it never run. Only the last Track is the catch-all.",
         )
-    for label, part, known in (
-        ("Kind", rule.kinds, kinds),
-        ("Effort", rule.efforts, set(EFFORTS)),
-        ("Area", rule.areas, areas),
-    ):
-        if part is None:
+    for part in PARTS:
+        values = getattr(rule, part.name)
+        if values is None:
             continue
-        if not part:
+        if not values:
             raise InvalidInput(
-                "track_part_empty", f"The {rule.name} Track names no {label}: leave it out."
+                "track_part_empty", f"The {rule.name} Track names no {part.label}: leave it out."
             )
-        unknown = sorted(_unknown(part, known))
+        unknown = sorted(_unknown(values, set(part.fixed or known[part.name])))
         if unknown:
             raise InvalidInput(
                 "track_value_unknown",
-                f"The {rule.name} Track names a {label} that doesn't exist: {', '.join(unknown)}.",
+                f"The {rule.name} Track names a {part.label} that doesn't exist: "
+                f"{', '.join(unknown)}.",
             )
 
 

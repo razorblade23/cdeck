@@ -123,6 +123,21 @@ def test_a_list_that_cannot_be_a_projects_tracks_is_refused_with_the_reason_and_
     assert tracks_of(client, project["id"]) == [HUMAN_RULE, CATCH_ALL]
 
 
+def test_a_refusal_about_one_rule_says_its_place_in_the_list(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    good = rule("good", "careful", efforts=["small"])
+    bad = rule("Not Valid", "careful", efforts=["large"])
+
+    refused = save(client, project["id"], [HUMAN_RULE, good, bad, CATCH_ALL])
+    first_rule = save(client, project["id"], [CATCH_ALL])
+
+    body = refused.json()
+    assert (body["reason"], body["field"], body["place"]) == ("track_name_invalid", "tracks", 2)
+    assert first_rule.json()["place"] == 0
+
+
 def test_a_list_with_a_rule_that_has_no_workflow_is_saved_and_a_later_change_saves_too(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:

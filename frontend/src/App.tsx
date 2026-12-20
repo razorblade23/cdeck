@@ -22,6 +22,7 @@ import {
   navigate,
   useCurrentPath,
 } from './navigation'
+import { ApiError } from './api/client'
 import { projectColourStyle } from './projects/colour'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm } from './projects/ProjectForm'
@@ -377,6 +378,7 @@ function EditProject({ project, onDone }: { project: Project; onDone: () => void
         submitLabel="Save"
         pending={update.isPending}
         error={update.error?.message ?? null}
+        errorData={update.error instanceof ApiError ? update.error.data : undefined}
         notice={
           keptOpen && !update.isPending && !update.error
             ? 'Saved, but some Tracks can never match. See the warning under Tracks.'

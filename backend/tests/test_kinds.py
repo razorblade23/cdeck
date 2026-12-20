@@ -118,7 +118,7 @@ def test_removal_is_refused_while_something_uses_the_kind_and_names_up_to_three(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     add(client, "design")
-    monkeypatch.setattr(kinds, "users_of", lambda session, name: ["T-1", "T-2", "T-3", "T-4"])
+    monkeypatch.setattr(kinds, "users_of", lambda session, part, name: ["T-1", "T-2", "T-3", "T-4"])
 
     response = client.delete("/api/kinds/design")
 

@@ -13,6 +13,7 @@ import { areasBody, areasChanged, draftsFromAreas, type AreaDraft } from './area
 import { ColourField } from './ColourField'
 import { projectColour } from './colour'
 import { methodChoice } from './merging'
+import { refusalPlace, refusedKey } from './refusalPlace'
 import { TracksEditor } from './TracksEditor'
 import { draftsFromTracks, tracksBody, tracksChanged, type RuleDraft } from './tracksEditor'
 
@@ -44,13 +45,15 @@ type Props = {
   submitLabel: string
   pending: boolean
   error: string | null
+  /** The body of the error, which may say which rule or Area it is about. */
+  errorData?: Record<string, unknown>
   /** A line near Save about what the last save did, if it needs saying. */
   notice?: string | null
   onSubmit: (values: ProjectFormValues) => void
   onCancel?: () => void
 }
 
-export function ProjectForm({ project, submitLabel, pending, error, notice, onSubmit, onCancel }: Props) {
+export function ProjectForm({ project, submitLabel, pending, error, errorData, notice, onSubmit, onCancel }: Props) {
   const [name, setName] = useState(project?.name ?? '')
   const [workingDir, setWorkingDir] = useState(project?.working_dir ?? '')
   const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
@@ -71,8 +74,21 @@ export function ProjectForm({ project, submitLabel, pending, error, notice, onSu
   const droppedRepo =
     oldRepo && oldRepo.toLowerCase() !== githubRepo.trim().toLowerCase() ? oldRepo : null
 
+  // The keys of the two lists as they were sent, so that a refusal's place still finds its item.
+  const [sent, setSent] = useState({ tracks: [] as number[], areas: [] as number[] })
+  const refusal = refusalPlace(errorData)
+  const keysNow = { tracks: rules.map((r) => r.key), areas: areas.map((a) => a.key) }
+  const refusedAt = (field: 'tracks' | 'areas') => {
+    const key = refusedKey(refusal, field, sent[field], keysNow[field])
+    return key !== null && error ? { key, message: error } : null
+  }
+  const refusedAreaRow = refusedAt('areas')
+  const refusedTrackRow = refusedAt('tracks')
+  const placed = refusedAreaRow !== null || refusedTrackRow !== null
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    setSent({ tracks: keysNow.tracks, areas: keysNow.areas })
     onSubmit({
       name,
       working_dir: workingDir,
@@ -142,7 +158,7 @@ export function ProjectForm({ project, submitLabel, pending, error, notice, onSu
           onChange={setParallelSessions}
         />
       )}
-      {project && <AreasEditor areas={areas} onChange={setAreas} />}
+      {project && <AreasEditor areas={areas} onChange={setAreas} refused={refusedAreaRow} />}
       {project && (
         <TracksEditor
           project={project}
@@ -150,6 +166,7 @@ export function ProjectForm({ project, submitLabel, pending, error, notice, onSu
           onTriage={setTriagePick}
           rules={rules}
           onChange={setRules}
+          refused={refusedTrackRow}
           areaNames={areas.map((area) => area.name.trim()).filter((name) => name !== '')}
         />
       )}
@@ -164,7 +181,7 @@ export function ProjectForm({ project, submitLabel, pending, error, notice, onSu
           onWaitForChecksChange={setWaitForChecks}
         />
       )}
-      {error && (
+      {error && !placed && (
         <Callout tone="danger" role="alert">
           {error}
         </Callout>

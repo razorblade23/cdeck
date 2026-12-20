@@ -5,6 +5,7 @@ import { useAllWorkflows } from '../workflows/api'
 import { pickerChoices } from '../workflows/trackRun'
 import { useKinds } from '../settings/api'
 import type { Project } from './api'
+import { RowRefusal } from './RowRefusal'
 import {
   addRule,
   canMoveRule,
@@ -35,6 +36,8 @@ export function TracksEditor(props: {
   onChange: (rules: RuleDraft[]) => void
   /** The names of the Areas the form now has, which a rule may name. */
   areaNames: string[]
+  /** A refusal about the rule of this key, shown under it. */
+  refused?: { key: number; message: string } | null
 }) {
   const { project, rules, onChange } = props
   const all = useAllWorkflows()
@@ -237,6 +240,7 @@ export function TracksEditor(props: {
                   )}
                 </label>
               )}
+              {props.refused?.key === rule.key && <RowRefusal message={props.refused.message} />}
             </li>
           )
         })}
