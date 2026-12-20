@@ -287,12 +287,25 @@ export function useSetHandoffNote(
   })
 }
 
-/** Set, change or clear (with `track: null`) a Task's Track, as your own act. */
-export function useSetTrack(taskId: number) {
+/** Set or change a Task's Assessment, as your own act. The Track follows from the Project's rules. */
+export function useSetAssessment(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: { track: Task['track']; reason?: string | null }) =>
-      apiPut<Task>(`/tasks/${taskId}/track`, body),
+    mutationFn: (body: {
+      kind: string
+      effort: string
+      areas: string[]
+      reason?: string | null
+    }) => apiPut<Task>(`/tasks/${taskId}/assessment`, body),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+  })
+}
+
+/** Clear a Task's Assessment, which leaves it untriaged. */
+export function useClearAssessment(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiDelete(`/tasks/${taskId}/assessment`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }

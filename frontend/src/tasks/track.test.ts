@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { offersTrackOverride, trackChoices, trackLabel, trackSourceText } from './track.ts'
+import { assessmentText, offersTrackOverride, trackLabel, trackSourceText } from './track.ts'
 
 test('a Task without a Track is shown as untriaged', () => {
   assert.equal(trackLabel({ track: null }), 'untriaged')
@@ -10,20 +10,22 @@ test('a Task with a Track shows its name', () => {
   assert.equal(trackLabel({ track: 'small' }), 'small')
 })
 
-test('the choices are the Tracks as listed, and the Task’s own until they are read', () => {
-  const listed = [{ name: 'trivial' }, { name: 'design' }, { name: 'human' }]
-  assert.deepEqual(trackChoices(listed, 'trivial'), ['trivial', 'design', 'human'])
-  assert.deepEqual(trackChoices(undefined, 'small'), ['small'])
-  assert.deepEqual(trackChoices(listed, 'gone'), ['gone', 'trivial', 'design', 'human'])
+test('a Task’s Assessment is shown as Kind · Effort · Areas, and nothing while untriaged', () => {
+  assert.equal(assessmentText({ kind: null, effort: null, areas: [] }), null)
+  assert.equal(assessmentText({ kind: 'technical', effort: 'small', areas: [] }), 'technical · small')
+  assert.equal(
+    assessmentText({ kind: 'design', effort: 'trivial', areas: ['ui', 'auth'] }),
+    'design · trivial · ui, auth',
+  )
 })
 
 test('nothing is said of where an untriaged Task came from', () => {
   assert.equal(
     trackSourceText({
       track: null,
-      track_source: null,
-      track_reason: null,
-      track_run_id: null,
+      assessment_source: null,
+      assessment_reason: null,
+      assessment_run_id: null,
       track_awaits_dispatch: false,
     }),
     null,
@@ -33,25 +35,25 @@ test('nothing is said of where an untriaged Task came from', () => {
 test('a Track you set says so, with your reason when there is one', () => {
   const base = {
     track: 'large',
-    track_source: 'override',
-    track_run_id: null,
+    assessment_source: 'you',
+    assessment_run_id: null,
     track_awaits_dispatch: false,
   } as const
   assert.equal(
-    trackSourceText({ ...base, track_reason: 'Touches the schema' }),
+    trackSourceText({ ...base, assessment_reason: 'Touches the schema' }),
     'Set by you: Touches the schema',
   )
-  assert.equal(trackSourceText({ ...base, track_reason: null }), 'Set by you')
+  assert.equal(trackSourceText({ ...base, assessment_reason: null }), 'Set by you')
 })
 
 test('a Track a Run set names the source, the Run and its reason', () => {
-  const base = { track: 'small', track_run_id: 7, track_awaits_dispatch: false } as const
+  const base = { track: 'small', assessment_run_id: 7, track_awaits_dispatch: false } as const
   assert.equal(
-    trackSourceText({ ...base, track_source: 'triage', track_reason: 'One file' }),
+    trackSourceText({ ...base, assessment_source: 'triage', assessment_reason: 'One file' }),
     'Set by triage in Run #7: One file',
   )
   assert.equal(
-    trackSourceText({ ...base, track_source: 'escalation', track_reason: null }),
+    trackSourceText({ ...base, assessment_source: 'escalation', assessment_reason: null }),
     'Set by escalation in Run #7',
   )
 })
@@ -65,9 +67,9 @@ test('a Track a local Backend chose says it waits for your Dispatch', () => {
   assert.equal(
     trackSourceText({
       track: 'small',
-      track_source: 'triage',
-      track_reason: 'One file',
-      track_run_id: 7,
+      assessment_source: 'triage',
+      assessment_reason: 'One file',
+      assessment_run_id: 7,
       track_awaits_dispatch: true,
     }),
     'Set by triage in Run #7: One file. Chosen by a local Backend, so it is waiting for your Dispatch (▷ Run)',

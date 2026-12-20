@@ -30,9 +30,9 @@ Docs are written one sentence to a line, so that two edits to one paragraph seld
 ## Workflows
 
 - [Using Workflows](workflows/using.md): Dispatch, the Run page, Gates, Asking, the Workflows page, Triggers and Plan limits.
-- [Example Workflows](workflows/README.md): one per Track, and a local Triage.
+- [Example Workflows](workflows/README.md): one per way of working a Task, and a local Triage.
 - [Workflow spec](workflows/spec.md): the file format, Runs and Agent steps.
-- [Tracks](workflows/tracks.md): how much process a Task gets, and which Workflow each Project runs for it.
+- [Assessments and Tracks](workflows/tracks.md): what Triage says a Task is, and which Workflow each Project's rules run for it.
 - [Run children](workflows/run-children.md): carry out a Parent Task's `ready-for-agent` Child Tasks in blocker order after one confirmation.
 - [Breaking down big Tasks](workflows/breakdown.md): from a Task to one combined branch, through a spec, Child Tasks and Child Runs.
 
@@ -53,4 +53,4 @@ Docs are written one sentence to a line, so that two edits to one paragraph seld
 
 ## Research
 
-- [Local models for triage](research/local-triage.md): whether a model in Ollama on the dev server can set a Track (#384).
+- [Local models for triage](research/local-triage.md): whether a model in Ollama on the dev server can triage a Task (#384).

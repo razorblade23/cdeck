@@ -1,6 +1,6 @@
 # Breaking down big Tasks
 
-How a Breakdown takes one big Task, a Linked Task or a Local one, to one reviewed, combined branch, with you answering rounds of questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow picked for the `large` [Track](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. The Child Tasks are made by a Task step with `create` ([ADR-0036](../adr/0036-cdeck-owns-the-work-and-github-is-an-intake.md), which took over from the Issue step that made Sub-issues on GitHub, [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md)), and the Child Runs are in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
+How a Breakdown takes one big Task, a Linked Task or a Local one, to one reviewed, combined branch, with you answering rounds of questions and approving at two Gates, and Agents doing the rest. [`breakdown.yaml`](breakdown.yaml), the Workflow you pick for the Track of large work (Effort `large`, say) in [Tracks](tracks.md), is the parent and [`implement.yaml`](implement.yaml) is what each Child Run carries out. The Child Tasks are made by a Task step with `create` ([ADR-0036](../adr/0036-cdeck-owns-the-work-and-github-is-an-intake.md), which took over from the Issue step that made Sub-issues on GitHub, [ADR-0023](../adr/0023-an-issue-step-may-create-sub-issues-from-a-list-you-approved.md)), and the Child Runs are in [ADR-0024](../adr/0024-a-run-may-begin-child-runs-that-a-gate-approved.md).
 
 The plan is left in cdeck, not in the repository's Issues: each item becomes a Local Task under the Task the Run is on, with the blockers the plan gave it, and so has no Card of its own on the board while it is in Later. The spec is added as a Note on the Task, which stays in cdeck. Nothing is written to GitHub.
 
@@ -38,7 +38,7 @@ Everything else, including labelling, noting the spec, creating Child Tasks, run
 | Merge the Pull request, where nothing was left out, the last review was clean and the suite passed, if the Project lets Runs merge | Merge | Yes |
 | Tell you it's ready | Notify | Yes |
 
-Triage is its own Workflow, `triage.yaml`. Triage routes a small Task to the `small` Track's Workflow and only a Task it routes to `large` begins this one.
+Triage is its own Workflow, `triage.yaml`. Triage only describes a Task: a small one gets its `small` Track's Workflow, as your Project's rules say, and only a Task the rules send here begins this one.
 
 ## The files
 
@@ -59,11 +59,11 @@ steps:
       Grill the Task until its design is settled. Nobody can answer you while you work:
       return needs_info with the round of questions, a recommended answer with each, and you
       are run again with the answers. `decisions` holds every decision settled so far.
-      If the Task is not large after all, return escalate with the Track it needs.
+      If the Task is not large after all, return escalate with the Effort it needs.
       {{ task }}
-    output: { ... outcome: [done, needs_info, escalate], required: [outcome, decisions, questions, track, reason] ... }
+    output: { ... outcome: [done, needs_info, escalate], required: [outcome, decisions, questions, reason] ... }
     ask: { when: { outcome: [needs_info] }, questions: questions }
-    track: { when: { outcome: [escalate] }, value: track, reason: reason }
+    assess: { when: { outcome: [escalate] }, effort: effort, kind: kind, reason: reason }
 
   - id: spec
     type: agent
@@ -144,9 +144,9 @@ steps:
                   Look closely at those files: the work of every Child Task that changed them must
                   still be there, and work together.
                   {{ combine.resolved }}
-                output: &review-output { ... verdict: [clean, fix, needs_info, escalate], required: [verdict, brief, judgement, standards, spec, questions, track, reason] ... }
+                output: &review-output { ... verdict: [clean, fix, needs_info, escalate], required: [verdict, brief, judgement, standards, spec, questions, reason] ... }
                 ask: { when: { verdict: [needs_info] }, questions: questions }
-                track: { when: { verdict: [escalate] }, value: track, reason: reason }
+                assess: { when: { verdict: [escalate] }, kind: kind, reason: reason }
               - id: told
                 type: condition
                 value: wait.outcome
@@ -199,7 +199,7 @@ steps:
                             {{ fix.summary }}
                           output: *review-output
                           ask: { when: { verdict: [needs_info] }, questions: questions }
-                          track: { when: { verdict: [escalate] }, value: track, reason: reason }
+                          assess: { when: { verdict: [escalate] }, kind: kind, reason: reason }
                         - { id: suite-fixed, type: agent, prompt: *suite-prompt }
                         - id: rechecked
                           type: condition

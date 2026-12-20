@@ -4,18 +4,12 @@ import { useNarrowScreen } from '../layout'
 import { Callout, Panel } from '../page'
 import { useAllWorkflows } from '../workflows/api'
 import { pickerChoices } from '../workflows/trackRun'
-import { useTracks, type Track } from '../settings/api'
-import { pickedTracks } from '../settings/tracks'
 import {
   useMergeMethods,
   useParallelSessionsAvailability,
-  useTracksLeftOut,
   type Project,
 } from './api'
 
-/** Names in a sentence: "a", "a and b", "a, b and c". */
-const andList = (names: string[]) =>
-  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 import { ColourField } from './ColourField'
 import { projectColour } from './colour'
 import { methodChoice } from './merging'
@@ -28,8 +22,10 @@ export type ProjectFormValues = {
   parallel_sessions?: boolean
   /** Only when editing, and only if it was changed: the colour chosen, as `#rrggbb`. */
   colour?: string
-  /** Only when editing: the Workflow picked for Triage and each Track, null for none. */
-  track_workflows?: Picks
+  /** Only when editing, and only if it was changed: the Workflow picked for Triage, null for none. */
+  triage_workflow?: string | null
+  /** Only when editing, and only if a Workflow was changed: the Project's Tracks, whole. */
+  tracks?: Project['tracks']
   /** Only when editing, and only if it was changed: merge, squash or rebase. */
   merge_method?: string
   /** Only when editing, and only if it was changed: Let Runs merge without you. */
@@ -38,25 +34,20 @@ export type ProjectFormValues = {
   wait_for_checks?: boolean
 }
 
-type Picks = Project['track_workflows']
+/** The Workflow of each Track by its name, as the form holds them; `human` is no Workflow. */
+type Picks = Record<string, string>
 
-/**
- * Only the picks that changed, so that a stale one left alone never blocks another edit, and only
- * for Triage and the Tracks there are now: one removed while the form was open is left out.
- */
-function changedPicks(saved: Picks, picks: Picks, keys: string[]): Picks | undefined {
-  const changed = keys.filter((key) => (saved[key] ?? null) !== (picks[key] ?? null))
-  return changed.length === 0
-    ? undefined
-    : Object.fromEntries(changed.map((key) => [key, picks[key] ?? null]))
-}
+const picksOf = (project: Project | undefined): Picks =>
+  Object.fromEntries((project?.tracks ?? []).map((rule) => [rule.name, rule.workflow]))
 
-/** The pickers: Triage, then each Track but `human`, as listed; the built-in ones until read. */
-function pickers(tracks: Track[] | undefined): { key: string; label: string; added: boolean }[] {
-  const listed = tracks
-    ? pickedTracks(tracks).map((t) => ({ key: t.name, label: t.name, added: !t.built_in }))
-    : ['trivial', 'small', 'large'].map((key) => ({ key, label: key, added: false }))
-  return [{ key: 'triage', label: 'Triage', added: false }, ...listed]
+/** What a Track's rule says, in a few words: Kind, Effort and Areas it matches, if any. */
+function ruleText(rule: Project['tracks'][number]): string {
+  const parts = [
+    rule.kinds && `Kind ${rule.kinds.join(' or ')}`,
+    rule.efforts && `Effort ${rule.efforts.join(' or ')}`,
+    rule.areas && `Area ${rule.areas.join(' or ')}`,
+  ].filter(Boolean)
+  return parts.length === 0 ? 'everything else' : parts.join(', ')
 }
 
 type Props = {
@@ -77,8 +68,8 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [mergeMethod, setMergeMethod] = useState(project?.merge_method ?? 'merge')
   const [mergeWithoutYou, setMergeWithoutYou] = useState(project?.merge_without_you ?? false)
   const [waitForChecks, setWaitForChecks] = useState(project?.wait_for_checks ?? true)
-  const [picks, setPicks] = useState<Picks>(project?.track_workflows ?? {})
-  const tracks = useTracks()
+  const [triagePick, setTriagePick] = useState(project?.triage_workflow ?? '')
+  const [picks, setPicks] = useState<Picks>(picksOf(project))
   // The colour the form opened with; one never chosen stays automatic unless it is changed here.
   const openedColour = project ? projectColour(project) : ''
   const [colour, setColour] = useState(openedColour)
@@ -102,13 +93,12 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
         project && mergeWithoutYou !== project.merge_without_you ? mergeWithoutYou : undefined,
       wait_for_checks:
         project && waitForChecks !== project.wait_for_checks ? waitForChecks : undefined,
-      track_workflows: project
-        ? changedPicks(
-            project.track_workflows,
-            picks,
-            pickers(tracks.data).map((p) => p.key),
-          )
-        : undefined,
+      triage_workflow:
+        project && triagePick !== (project.triage_workflow ?? '') ? triagePick || null : undefined,
+      tracks:
+        project && project.tracks.some((rule) => picks[rule.name] !== rule.workflow)
+          ? project.tracks.map((rule) => ({ ...rule, workflow: picks[rule.name] ?? rule.workflow }))
+          : undefined,
     })
   }
 
@@ -166,7 +156,8 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
       {project && (
         <TrackPickers
           project={project}
-          tracks={tracks}
+          triage={triagePick}
+          onTriage={setTriagePick}
           picks={picks}
           onChange={setPicks}
         />
@@ -395,18 +386,30 @@ function MergeMethodField(props: {
 }
 
 /**
- * The Workflow each of Triage and the Tracks runs, picked together: one picker each, listing only
- * the valid Workflows that name the Project. `human` has none, as it runs no Workflow.
+ * The Workflow that Triage and each of the Project's Tracks runs, picked together: one picker
+ * each, listing only the valid Workflows that name the Project. The first Track (`human`) is
+ * fixed; a Track whose Workflow is `human` runs none. Which Tracks there are, and the rule of
+ * each, is the Project's list (ADR-0061).
  */
 function TrackPickers(props: {
   project: Project
-  tracks: ReturnType<typeof useTracks>
+  triage: string
+  onTriage: (workflow: string) => void
   picks: Picks
   onChange: (picks: Picks) => void
 }) {
   const all = useAllWorkflows()
-  const leftOut = useTracksLeftOut(props.project.id).data?.tracks ?? []
-  const loading = all.data === undefined || props.tracks.data === undefined
+  const loading = all.data === undefined
+  const choose = (current: string, onPick: (workflow: string) => void, none: string) => (
+    <select value={current} disabled={loading} onChange={(e) => onPick(e.target.value)}>
+      {current === '' && <option value="">{none}</option>}
+      {pickerChoices(all.data ?? [], props.project.name, current || null).map((w) => (
+        <option key={w.id} value={w.id}>
+          {w.name}
+        </option>
+      ))}
+    </select>
+  )
   return (
     <Panel
       id="project-tracks"
@@ -418,8 +421,8 @@ function TrackPickers(props: {
             <Icon name="play" />
             Run
           </strong>{' '}
-          on a Card begins the Workflow picked for its Track, or for Triage while it is untriaged. A
-          Task on the human Track runs none.
+          on a Card begins the Workflow of the Track its Assessment gives, or Triage while it has
+          none. A Track whose Workflow is human runs none.
         </>
       }
     >
@@ -435,41 +438,47 @@ function TrackPickers(props: {
           {all.error.message}
         </Callout>
       )}
-      {props.tracks.error && (
-        <Callout tone="danger" role="alert">
-          Could not load the Tracks: {props.tracks.error.message}
+      {props.project.tracks_never_match.map((found) => (
+        <Callout key={found.place} tone="warning" role="status">
+          The {props.project.tracks[found.place].name} Track can never match: the{' '}
+          {props.project.tracks[found.caught_by].name} Track above it matches all it would.
         </Callout>
-      )}
-      {leftOut.length > 0 && (
-        <Callout tone="warning" role="status">
-          The Triage Workflow lists its Tracks by hand and leaves out {andList(leftOut)}, so
-          Triage never chooses {leftOut.length === 1 ? 'it' : 'them'}. Remove the{' '}
-          <code>enum</code> of its Track field and put <code>{'{{ tracks }}'}</code> in its
-          prompt.
-        </Callout>
-      )}
+      ))}
       <div className="track-picks">
-        {pickers(props.tracks.data).map(({ key, label, added }) => (
-          <label key={key} className="track-pick">
-            <span className="track-name">{label}</span>
-            <select
-              value={props.picks[key] ?? ''}
-              disabled={loading}
-              onChange={(e) => props.onChange({ ...props.picks, [key]: e.target.value || null })}
-            >
-              <option value="">
-                {added
-                  ? "(none: Triage doesn't offer it)"
-                  : '(none: blocks Runs on this Track)'}
-              </option>
-              {pickerChoices(all.data ?? [], props.project.name, props.picks[key] ?? null).map(
-                (w) => (
+        <label className="track-pick">
+          <span className="track-name">Triage</span>
+          {choose(props.triage, props.onTriage, '(none: blocks Runs on a Task with no Track)')}
+        </label>
+        {props.project.tracks.map((rule, place) => (
+          <label key={rule.name} className="track-pick">
+            <span className="track-name">
+              {rule.name} <small className="muted">{ruleText(rule)}</small>
+            </span>
+            {place === 0 ? (
+              <span className="muted">human</span>
+            ) : (
+              <select
+                value={props.picks[rule.name] ?? ''}
+                disabled={loading}
+                onChange={(e) => props.onChange({ ...props.picks, [rule.name]: e.target.value })}
+              >
+                {(props.picks[rule.name] ?? '') === '' && (
+                  <option value="">(none: blocks Runs on this Track)</option>
+                )}
+                <option value="human">human (no Workflow)</option>
+                {pickerChoices(
+                  all.data ?? [],
+                  props.project.name,
+                  ['', 'human'].includes(props.picks[rule.name] ?? '')
+                    ? null
+                    : props.picks[rule.name],
+                ).map((w) => (
                   <option key={w.id} value={w.id}>
                     {w.name}
                   </option>
-                ),
-              )}
-            </select>
+                ))}
+              </select>
+            )}
           </label>
         ))}
       </div>

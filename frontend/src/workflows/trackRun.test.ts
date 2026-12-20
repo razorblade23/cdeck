@@ -54,41 +54,41 @@ test('Run waits, disabled, until the resolution has been read', () => {
 
 test('the sheet says which Track a Run is under and why', () => {
   assert.equal(
-    runSheetWhy({ track: 'small', track_source: 'triage', track_reason: 'one file' }),
+    runSheetWhy({ track: 'small', assessment_source: 'triage', assessment_reason: 'one file' }),
     'small, set by triage: one file',
   )
   assert.equal(
-    runSheetWhy({ track: 'large', track_source: 'override', track_reason: null }),
+    runSheetWhy({ track: 'large', assessment_source: 'you', assessment_reason: null }),
     'large, set by you',
   )
   assert.equal(
-    runSheetWhy({ track: null, track_source: null, track_reason: null }),
+    runSheetWhy({ track: null, assessment_source: null, assessment_reason: null }),
     'untriaged, so Triage runs first',
   )
 })
 
 test('the Run header shows the Track and why: triage reason, override, or untriaged', () => {
   assert.deepEqual(
-    runTrackParts({ track: 'small', track_source: 'triage', track_reason: 'one file' }),
+    runTrackParts({ track: 'small', assessment_source: 'triage', assessment_reason: 'one file' }),
     { track: 'small', why: 'triage: one file' },
   )
   assert.deepEqual(
-    runTrackParts({ track: 'small', track_source: 'escalation', track_reason: 'bigger' }),
+    runTrackParts({ track: 'small', assessment_source: 'escalation', assessment_reason: 'bigger' }),
     { track: 'small', why: 'escalation: bigger' },
   )
   assert.deepEqual(
-    runTrackParts({ track: 'large', track_source: 'override', track_reason: null }),
-    { track: 'large', why: 'override' },
+    runTrackParts({ track: 'large', assessment_source: 'you', assessment_reason: null }),
+    { track: 'large', why: 'you' },
   )
   assert.deepEqual(
-    runTrackParts({ track: 'large', track_source: 'override', track_reason: 'my call' }),
-    { track: 'large', why: 'override: my call' },
+    runTrackParts({ track: 'large', assessment_source: 'you', assessment_reason: 'my call' }),
+    { track: 'large', why: 'you: my call' },
   )
-  assert.deepEqual(runTrackParts({ track: 'small', track_source: null, track_reason: null }), {
+  assert.deepEqual(runTrackParts({ track: 'small', assessment_source: null, assessment_reason: null }), {
     track: 'small',
     why: null,
   })
-  assert.deepEqual(runTrackParts({ track: null, track_source: null, track_reason: null }), {
+  assert.deepEqual(runTrackParts({ track: null, assessment_source: null, assessment_reason: null }), {
     track: 'untriaged',
     why: null,
   })
