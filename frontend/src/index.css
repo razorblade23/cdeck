@@ -7267,3 +7267,25 @@ input.switch:disabled {
   padding: 0;
   list-style: none;
 }
+
+/* Move to...: the places a Step may go, each with what the move would break before it is made. */
+.move-places {
+  display: grid;
+  gap: 0.25rem;
+  width: 100%;
+}
+
+.move-place {
+  display: grid;
+  justify-items: start;
+  gap: 0.125rem;
+  min-height: 2.75rem;
+  width: 100%;
+  text-align: left;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.move-place > .workflow-problem {
+  white-space: normal;
+}

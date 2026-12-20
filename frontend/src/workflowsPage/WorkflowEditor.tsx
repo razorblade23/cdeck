@@ -275,6 +275,7 @@ function Draft({
               last={isLast(reading.tree!, openStep.path)}
               reshape={reshape}
               usedBy={stepsUsing(reading.tree!, usedBy, openStep.id)}
+              reading={{ reads: check.data?.reads ?? {} }}
               onOpenStep={(step) => setOpenPath(step.path)}
               onClose={() => setOpenPath(null)}
             />

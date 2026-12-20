@@ -868,7 +868,10 @@ While it is on, the panel has the same settings as a Combine step's Conflicts, f
 - A new Step has an id of its own, such as `gate-1`, and empty fields, so the file may be invalid until you fill them in.
   Ids are changed in the YAML view.
 - **Move up** and **Move down** in the panel change places with the next Step of the same list.
-  To put a Step in another branch, use the YAML view.
+  **Move to…** lists every place the Step may go, in any list or branch, empty ones included, each named by its list and the Steps either side.
+  It warns, under the place and before you choose it, when the move would break a reference (a value made in a branch read after the Condition, or a Step read before it runs); the move is still allowed.
+  Between lists the Step is written anew, so one with a comment on it, in it or above it, or written on one line in `{ }`, is not moved: the panel says to use the YAML view.
+  In the phone sheet it works the same.
   There is no dragging.
 - A Step's comments move with it: those within it, those directly above it and those indented under it.
   A comment above it that a blank line sets apart stays where it is.
