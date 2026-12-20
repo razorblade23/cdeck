@@ -90,7 +90,7 @@ function essentials(step: TreeStep): StepCardView['facts'] {
       return [
         fact('Skill', step.skill || 'None'),
         fact('Changes files', step.changesFiles ? 'Yes' : 'No'),
-        ...(step.verify ? [fact('Verify commands', 'Edited in the YAML view')] : []),
+        ...(step.verify ? [fact('Verify commands', step.verify.join('; ') || 'Not set')] : []),
       ]
     case 'model':
       return [

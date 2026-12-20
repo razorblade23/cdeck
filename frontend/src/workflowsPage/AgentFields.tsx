@@ -30,6 +30,14 @@ import {
   type ValueList,
   valuesPath,
 } from '../workflows/agentStep'
+import {
+  addVerifyCommand,
+  MOST_COMMANDS,
+  readVerify,
+  removeVerifyCommand,
+  setVerifyDir,
+  setVerifyRun,
+} from '../workflows/verifyStep'
 import type { Path } from '../workflows/yamlEdit'
 import { ChoicesField } from './ChoiceFields'
 import { ErrorAt, FieldProblem, ListField, NumberField, type Source, TextField } from './Fields'
@@ -94,9 +102,7 @@ export function AgentFields({ source, step }: Props<'agent'>) {
       <FailsOn {...part} />
       <Ask {...part} />
       <TrackFields {...part} />
-      {step.verify && (
-        <small className="muted">This Step names Verify commands. Edit them in the YAML view.</small>
-      )}
+      <VerifyCommands {...part} />
     </>
   )
 }
@@ -523,5 +529,66 @@ function TrackPicker({
       <ErrorAt source={source} path={[...path, 'track', field]} />
       <FieldProblem reason={problem} />
     </div>
+  )
+}
+
+/**
+ * The Step's Verify commands, which cdeck runs once the Agent has finished. Each is the command
+ * and the folder it runs in; taking out the last takes `verify:` out, with its other keys.
+ */
+export function VerifyCommands({ source, path }: Part) {
+  const commands = readVerify(source.text, path)
+  const { edits, disabled, problem } = useControl(source, [...path, 'verify'])
+  const full = commands.length >= MOST_COMMANDS
+  return (
+    <fieldset className="side-panel-list">
+      <legend>Verify commands</legend>
+      <small className="muted">
+        Run in the Worktree after the Agent finishes. A failure sends the Agent back to fix it.
+      </small>
+      {commands.map((command, index) => (
+        // By place, so that editing a command keeps what you are about to press.
+        <div key={index} className="run-stack side-panel-group">
+          <input
+            type="text"
+            aria-label={`Command ${index + 1}`}
+            autoCapitalize="off"
+            autoComplete="off"
+            value={command.run}
+            readOnly={disabled}
+            onChange={(e) => edits.type(setVerifyRun(path, index, e.target.value))}
+            onBlur={edits.done}
+          />
+          <input
+            type="text"
+            aria-label={`Folder of command ${index + 1}`}
+            placeholder="Folder (the Worktree's root)"
+            autoCapitalize="off"
+            autoComplete="off"
+            value={command.dir}
+            readOnly={disabled}
+            onChange={(e) => edits.type(setVerifyDir(path, index, e.target.value))}
+            onBlur={edits.done}
+          />
+          <button
+            type="button"
+            aria-label={`Remove command ${index + 1}`}
+            disabled={disabled}
+            onClick={() => edits.make(removeVerifyCommand(source.text, path, index))}
+          >
+            Remove command
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        disabled={disabled || full}
+        onClick={() => edits.make(addVerifyCommand(source.text, path))}
+      >
+        Add command
+      </button>
+      <ErrorAt source={source} path={[...path, 'verify']} />
+      <FieldProblem reason={problem} />
+    </fieldset>
   )
 }
