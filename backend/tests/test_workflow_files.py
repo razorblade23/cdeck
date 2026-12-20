@@ -464,7 +464,9 @@ def test_the_check_gives_reads_and_used_by_for_each_kind_of_reference(client: Te
         "  - id: pick\n    type: condition\n    value: look.outcome\n"
         "    cases:\n      ok:\n        - {id: inner, type: notify, message: '{{ tell.x }}'}\n"
         "    otherwise: []\n"
-        "  - {id: fan, type: delegate, tasks: look, workflow: w, approved_by: look}\n"
+        "  - {id: mk, type: task, create: {from: look.items}}\n"
+        "  - {id: ok, type: gate, message: Fine, answers: [yes, no]}\n"
+        "  - {id: fan, type: delegate, tasks: mk, workflow: w, approved_by: ok}\n"
         "  - {id: wait, type: join, delegate: fan}\n"
         "  - {id: all, type: combine, join: wait}\n"
     )
@@ -476,15 +478,19 @@ def test_the_check_gives_reads_and_used_by_for_each_kind_of_reference(client: Te
         "tell": ["look"],
         "pick": ["look"],
         "inner": ["tell"],
-        "fan": [],
+        "mk": ["look"],
+        "ok": [],
+        "fan": ["mk", "ok"],
         "wait": ["fan"],
         "all": ["wait"],
     }
     assert answer["used_by"] == {
-        "look": ["tell", "pick"],
+        "look": ["tell", "pick", "mk"],
         "tell": ["inner"],
         "pick": [],
         "inner": [],
+        "mk": ["fan"],
+        "ok": ["fan"],
         "fan": ["wait"],
         "wait": ["all"],
         "all": [],

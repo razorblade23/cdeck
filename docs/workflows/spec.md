@@ -40,7 +40,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
   - `POST /api/workflow-files/{id}/validate` gives the error the listing would for unsaved text, and its `location` where that can be told, found by the check that makes the error and never read from its message.
     It also gives `sentences`: a plain sentence for each Step, nested ones too, by Step id, made from the text even when it has an error; a half-written Step gets the general sentence of its kind.
     It also gives `reads` and `used_by`, each by Step id, nested Steps too: the ids of the Steps whose output a Step takes, and of those that take its own.
-    Reads covers a `{{ step.field }}` in `prompt`, `message`, `comment` or `note`, a Condition's `value`, a Join's `delegate` and a Combine's `join`; `fails_on` and `track` name the Step's own `output`, so they add no other Step.
+    Reads covers a `{{ step.field }}` in `prompt`, `message`, `comment` or `note`, a Condition's `value`, a Delegate's `tasks` and `approved_by`, a Task step's `create.from`, a Join's `delegate` and a Combine's `join`; `fails_on` and `track` name the Step's own `output`, so they add no other Step.
     A name that is no Step of the file is left out and the error stays; the lists follow the order of the file, with each id once.
   - `POST /api/workflow-check` takes `{text, id}` and answers exactly as the check above does, for text that has no file yet, such as a Draft; the id is checked as a name too, so one that isn't allowed comes back as the `error`. Nothing is written, and an id already taken is not an error here.
     It writes nothing.

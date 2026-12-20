@@ -4558,7 +4558,7 @@ export interface components {
             /** Projects */
             projects: string[];
             /** Template */
-            template?: "triage" | null;
+            template?: ("triage" | "triage-local" | "trivial" | "small" | "implement" | "breakdown") | null;
             /**
              * Confirm Widening
              * @default false

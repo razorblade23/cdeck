@@ -6,6 +6,7 @@ import { placeError } from '../workflows/errorPlace'
 import {
   useSaveWorkflowFile,
   useSentences,
+  useUsedBy,
   useWorkflowCheck,
   useWorkflowFile,
 } from '../workflows/fileApi'
@@ -18,6 +19,7 @@ import { FileActions } from './FileActions'
 import { WideningList } from './Refusals'
 import { SettingsPanel } from './SettingsPanel'
 import type { Reshape } from './StepActions'
+import { stepsUsing } from '../workflows/usedBy'
 import { StepPanel } from './StepPanel'
 import { StepTree } from './StepTree'
 
@@ -110,6 +112,7 @@ function Draft({
   const check = useWorkflowCheck(file.id, text, editable)
   const save = useSaveWorkflowFile(file.id)
   const sentences = useSentences(check.data)
+  const usedBy = useUsedBy(check.data)
   const error = check.data ? check.data.error : file.error
   // In the tree, an error about a Step is shown on its card; any other stays at the top.
   const placed =
@@ -271,6 +274,8 @@ function Draft({
               }}
               last={isLast(reading.tree!, openStep.path)}
               reshape={reshape}
+              usedBy={stepsUsing(reading.tree!, usedBy, openStep.id)}
+              onOpenStep={(step) => setOpenPath(step.path)}
               onClose={() => setOpenPath(null)}
             />
           )}

@@ -706,6 +706,9 @@ Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and
 
 - Each card has the Step's id and kind, then a plain sentence about the Step from the latest check of the text ("Runs the implement skill."), and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; an Issue step's comment; the labels a Task step adds and removes and its Note; a Notify step's message; a Gate's message and answers.
 - The sentence is the kind's name until the first check answers, and stays as it was while a check runs or fails, or when the text does not parse; each answer after an edit updates it, one that finds a problem included.
+- The open Step's panel (a sheet on a phone) ends with **Used by**: the Steps that read this one, by a `{{ step.field }}` in their text, a Condition's `value`, a Join's `delegate` or a Combine's `join`, from the latest check.
+  Each is a button that opens that Step; where none reads it, the panel says so.
+  Like the sentences, it stays as it was while a check runs or fails.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
 - Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
 - A file the tree can show opens in it, valid or not.
@@ -956,10 +959,14 @@ It writes the file and opens it.
 What you can start from:
 
 - **Minimal file**: a valid file of one Notify step.
-- **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own.
-  Its Grants are listed and nothing is written until you press **Confirm and create**.
-  All else is the example's, comments included, so change what you want to differ for your Project.
-  The example only triages: it changes no files, and routes a Task to the Workflow the Project picked for its Track.
+- **A Starting point**: one of the reference files cdeck ships (`triage`, `triage-local`, `trivial`, `small`, `implement`, `breakdown`) as written, with your Projects in place of its own.
+  Each shows its one-line description and what it needs: the skills it names, Parallel Sessions where a Step changes files or delegates, and the Grants it defines.
+  A need that a Project you ticked lacks is warned about under the list (Parallel Sessions off, a skill the Agent does not list for it).
+  The file is still created: set it up afterwards.
+  A Starting point with Grants or a Trigger is written only once you press **Confirm and create**, the Grants being listed.
+  Its comments are kept, so change what you want to differ for your Project.
+  `triage-local` is invalid until the Backend `local` is set in Settings, so it is refused until then, with that error.
+  The [example `triage.yaml`](README.md#triageyaml) only triages: it changes no files, and routes a Task to the Workflow the Project picked for its Track.
 
 - **Rename** changes the file name, which is the Workflow's id.
   The extension and permissions stay.

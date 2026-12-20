@@ -3785,6 +3785,22 @@ button.run-track-reason[aria-expanded='true'] {
   align-items: center;
 }
 
+/* A Starting point: its name over its description and needs, the radio at the top. */
+.start-choice {
+  align-items: flex-start;
+}
+
+.start-choice-text {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.start-warnings {
+  margin: 0;
+  padding-left: 1.2rem;
+  color: var(--warning);
+}
+
 /* One Workflow file being edited: nothing in it is wider than the page. Its names and buttons
    share the top row, where there is room. */
 .workflow-editor {
@@ -7190,4 +7206,20 @@ input.switch:disabled {
     select
   ) {
   font-size: 1rem;
+}
+
+/* The Steps that read the open Step, listed in its panel. */
+.step-used-by {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.step-used-by-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
