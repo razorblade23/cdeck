@@ -3900,6 +3900,46 @@ button.run-track-reason[aria-expanded='true'] {
   padding-left: 1.2rem;
 }
 
+/* What an opened Draft changes, above the tree: lines of what it adds and takes away. */
+.workflow-draft-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.workflow-draft-summary p {
+  margin: 0;
+}
+
+.workflow-draft-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+}
+
+.workflow-draft-lines > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.5rem;
+}
+
+.workflow-draft-lines dt {
+  color: var(--muted);
+}
+
+.workflow-draft-lines dd {
+  margin: 0;
+}
+
+.workflow-draft-widens {
+  color: var(--warning);
+}
+
 /* The YAML as plain text, whose long lines wrap. */
 .workflow-source {
   width: 100%;
