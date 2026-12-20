@@ -15,11 +15,16 @@ from pathlib import Path
 import pytest
 import stand_in_claude  # noqa: F401  (keeps the import order of the sibling heavy tests)
 from test_sandbox import listeners  # noqa: F401  (a fixture)
-from test_whole_agent_sandbox import scratch_home, with_ripgrep  # noqa: F401
+from test_whole_agent_sandbox import (  # noqa: F401
+    scratch_codex_home,
+    scratch_home,
+    with_ripgrep,
+)
 
 from cdeck import sandbox
 from cdeck.agents import supervisor
 from cdeck.agents.claude_code import stepping
+from cdeck.agents.codex import stepping as codex_stepping
 
 PYTHON = "/usr/bin/python3"
 
@@ -195,6 +200,70 @@ def test_claude_code_whole_in_the_sandbox_calls_a_tool_of_its_nested_server_that
     assert '\\"granted\\":\\"granted\\"' in raw.replace(" ", ""), raw[-1500:]
     assert '\\"wrote\\":false' in raw.replace(" ", "")
     assert not (tree / "written-by-the-server").exists()
+    assert "ungranted" not in raw.replace("PROBE_OTHER", "")
+
+
+@pytest.mark.heavy
+def test_codex_whole_in_the_sandbox_calls_a_tool_of_its_nested_server_that_fetches(
+    scratch_codex_home: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    listeners: tuple[str, int, int],  # noqa: F811
+) -> None:
+    """The same, for Codex (T-831): the server is `required`, and its one tool is approved by
+    `tools:`, as Codex runs with `approval_policy="never"` and would refuse it otherwise.
+    """
+    codex, srt = shutil.which("codex"), shutil.which("srt")
+    if codex is None or srt is None:
+        pytest.skip("codex or srt is not installed")
+    require_srt(tmp_path, monkeypatch)
+    address, granted, ungranted = listeners
+    tree, attempt = tmp_path / "tree", tmp_path / "attempt"
+    tree.mkdir()
+    attempt.mkdir()
+    (tree / "server.py").write_text(SERVER)
+    request = {
+        "format": 1,
+        "conversation_id": "5e1b2f3c-0000-4000-8000-00000000abcf",
+        "prompt": "Call the tool probe of the MCP server probe once, then say done.",
+        "skill": None,
+        "directory": str(tree),
+        "changes_files": True,
+        "grants": {},
+        "task_files": None,
+        "output_schema": None,
+        "limits": {"minutes": 4, "usd": None, "turns": None, "tokens": 200_000},
+        "model": None,
+        "mcp_servers": [
+            {
+                "name": "probe",
+                "command": [PYTHON, "server.py"],
+                "env": {
+                    "PROBE_URL": f"http://{address}:{granted}/",
+                    "PROBE_OTHER_URL": f"http://{address}:{ungranted}/",
+                },
+                "grants": {"domains": [f"{address}:{granted}"], "read": [], "unix_sockets": False},
+                "tools": ["probe"],
+            }
+        ],
+    }
+    (attempt / "request.json").write_text(json.dumps(request))
+
+    supervisor.run(str(attempt), codex_stepping.__file__)
+
+    outcome = json.loads((attempt / "outcome.json").read_text())
+    raw = (attempt / "raw.jsonl").read_text()
+    stderr = (attempt / "stderr.txt").read_text(errors="replace")
+    if outcome["reason"] == "sandbox_unavailable":
+        pytest.skip(f"the Sandbox can't start here: {outcome['message']}")
+    assert outcome["reason"] != "mcp_unavailable", (outcome, stderr[-500:])
+    assert outcome["result"] == "succeeded", (outcome, stderr[-500:])
+    squeezed = raw.replace(" ", "")
+    assert '"type":"mcp_tool_call"' in squeezed  # the Agent called the tool of the nested server
+    assert '\\"granted\\":\\"granted\\"' in squeezed, raw[-1500:]
+    assert '\\"wrote\\":false' in squeezed
+    assert not (tree / "written-by-the-server").exists()
+    assert '\\"other\\":\\"failed:' in squeezed  # the ungranted address was refused
     assert "ungranted" not in raw.replace("PROBE_OTHER", "")
 
 

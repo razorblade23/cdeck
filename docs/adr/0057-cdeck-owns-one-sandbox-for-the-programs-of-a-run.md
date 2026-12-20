@@ -1,6 +1,6 @@
 # cdeck owns one Sandbox for the programs of a Run
 
-Status: accepted. Built: Verify commands for both Agents (T-819, T-822), `IP:port` Grants (T-823) and a Claude Code and a Codex step run whole (T-821, T-824). MCP servers are built for Claude Code steps (T-816), not yet for Codex. Amends ADR-0013, ADR-0019 and ADR-0052.
+Status: accepted. Built: Verify commands for both Agents (T-819, T-822), `IP:port` Grants (T-823) and a Claude Code and a Codex step run whole (T-821, T-824). MCP servers are built for Claude Code steps (T-816) and Codex steps (T-831). Amends ADR-0013, ADR-0019 and ADR-0052.
 
 A Run starts programs that cdeck treats as untrusted: the Agent of each Agent step, its Verify commands, and the MCP servers of T-816. Until now each was contained by a boundary cdeck doesn't own, with a translation of the Grants of its own: Claude Code's sandbox for its shell commands only, Codex's own sandbox around the whole Codex process, `srt` for a Claude Code step's Verify commands and `codex sandbox` for a Codex step's (ADR-0052). Neither Agent contains the stdio MCP servers it starts. Every new Agent would bring another sandbox adapter and another translation.
 
@@ -115,7 +115,7 @@ The outer layer also needs the `srt` package, `node`, and `rg` readable and find
 
 - Codex step commands' network through the inner profile (2); to settle in T-821.
 - The least domain list of each Agent; wildcards were used.
-- A Codex step's MCP server, and an MCP server bridged from outside (5).
+- An MCP server bridged from outside (5). (A Codex step's MCP server was tried in T-831, ADR-0058.)
 - Running a whole Workflow step through cdeck's supervisor with this wrapping; the prototype called the Agents by hand.
 - A hostile command trying to write a protected path with the flag on (3).
 

@@ -34,8 +34,25 @@ SUMMARY_LENGTH = 160
 PROFILE = "cdeck"
 LAST_MESSAGE = "last-message.txt"
 OUTPUT_SCHEMA = "output-schema.json"
-# A step that names an MCP server fails as `mcp_unavailable` with this (ADR-0058).
-MCP_UNSUPPORTED = "Codex is not supported yet"
+# The step may name MCP servers (ADR-0058): the supervisor wraps each in the Sandbox first.
+TAKES_MCP_SERVERS = True
+# How long Codex waits for a server to start, as long as Claude Code's MCP_TIMEOUT.
+MCP_STARTUP_SECONDS = 120
+# Codex starts a server with a trimmed environment: these are kept, so the server's own `srt` finds
+# the proxy of the step's Sandbox.
+MCP_ENV_VARS = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+    "NO_PROXY",
+    "no_proxy",
+)
+# What Codex prints, before the turn, when a server it was told is `required` fails to start.
+# What follows is `<name>: <reason>` for each, joined by `; `.
+MCP_FAILED = re.compile(r"required MCP servers failed to initialize: (?P<failures>.+)")
 # Where Codex keeps its login and your conversations, which no Grant may read but for what inside
 # it holds skills and plugins, as with Claude Code's own.
 READABLE_IN_CODEX_HOME = ("skills", "plugins/cache")
@@ -149,6 +166,8 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         "-o",
         last_message,
     ]
+    for server in _servers(request):
+        argv += ["-c", f"mcp_servers.{server['name']}={_server_table(server)}"]
     if request.get("output_schema"):
         schema = os.path.join(attempt_directory, OUTPUT_SCHEMA)
         with open(os.open(schema, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
@@ -177,7 +196,8 @@ def needs(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     alone (ADR-0057): its package and the directory its launcher is found in (a script, which
     needs Node beside it), the login and state it writes, its API and its private temporary
     directory, which the Sandbox would otherwise point at its own. Its own sandbox makes no
-    socket. Never None, as Codex has no Model step.
+    socket, but a step with MCP servers has their nested `srt` make bridge sockets. Never None,
+    as Codex has no Model step.
     """
     codex = shutil.which("codex")
     if codex is None:
@@ -197,9 +217,43 @@ def needs(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         # And the one file of the Attempt it writes its last message to, which the supervisor reads.
         "write": [home, os.path.join(attempt_directory, LAST_MESSAGE)],
         "domains": list(API_DOMAINS),
-        "unix_sockets": False,
+        "unix_sockets": bool(request.get("mcp_servers")),
         "env": {"TMPDIR": temporary},
     }
+
+
+def _servers(request: dict[str, Any]) -> list[dict[str, Any]]:
+    """The MCP servers the step names, each with its command wrapped by the supervisor."""
+    servers = request.get("mcp_servers") or []
+    if any("wrapped" not in server for server in servers):
+        raise AdapterError("An MCP server was not wrapped by the Sandbox.")
+    return servers
+
+
+def _server_table(server: dict[str, Any]) -> str:
+    """One server as an inline TOML table for `-c mcp_servers.<name>=`: the wrapped argv and the
+    `env` of its `srt` (the server's own `env` is set inside its Sandbox, by the argv), started
+    `required` so a server that fails ends the step before the turn. With `tools:`, only those are
+    offered, each approved, as `approval_policy="never"` refuses any other that is not read-only.
+    Tool names go inside the table, quoted, as they may hold dots.
+    """
+    wrapped = server["wrapped"]
+    command, *args = wrapped["argv"]
+    entries = {
+        "command": _string(command),
+        "args": _array(args),
+        "env": _table(wrapped["env"]),
+        "env_vars": _array(MCP_ENV_VARS),
+        "required": "true",
+        "startup_timeout_sec": str(MCP_STARTUP_SECONDS),
+    }
+    tools = server.get("tools") or []
+    if tools:
+        entries["enabled_tools"] = _array(tools)
+        entries["tools"] = (
+            "{" + ", ".join(f'{_string(tool)}={{approval_mode="approve"}}' for tool in tools) + "}"
+        )
+    return "{" + ", ".join(f"{k}={v}" for k, v in entries.items()) + "}"
 
 
 def _git_locks(common: str) -> list[str]:
@@ -224,7 +278,19 @@ def _profile(filesystem: dict[str, str]) -> list[str]:
 
 def _table(entries: dict[str, str]) -> str:
     """An inline TOML table of strings. A JSON string is a TOML basic string."""
-    return "{" + ", ".join(f"{json.dumps(k)}={json.dumps(v)}" for k, v in entries.items()) + "}"
+    return "{" + ", ".join(f"{_string(k)}={_string(v)}" for k, v in entries.items()) + "}"
+
+
+def _array(items: Any) -> str:
+    """An inline TOML array of strings."""
+    return "[" + ", ".join(_string(item) for item in items) + "]"
+
+
+def _string(text: str) -> str:
+    """A TOML basic string: a JSON string with characters beyond ASCII left as they are, as TOML
+    has no surrogate pairs, and DEL escaped, which JSON leaves bare and TOML refuses.
+    """
+    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def _filesystem(
@@ -661,6 +727,10 @@ def judge(
         return outcome("failed", "token_limit", message=f"{detail}, limit {limit:,}.")
     last = next((e for e in reversed(events) if _ends_turn(e)), None)
     if last is None or last.get("type") != "turn.completed":
+        failed = MCP_FAILED.search(stderr)
+        if failed:
+            message = _mcp_message(failed["failures"], request)
+            return outcome("failed", "mcp_unavailable", message=message)
         problem = _error_text(events) or _tail(stderr)
         stopped, reset = _plan_limit_stop(str(thread_id or ""), _error_text(events))
         if stopped:
@@ -673,6 +743,26 @@ def judge(
     if request.get("output_schema") and not isinstance(structured, dict):
         return outcome("failed", "no_structured_output")
     return outcome("succeeded")
+
+
+def _mcp_message(failures: str, request: dict[str, Any]) -> str:
+    """The message for Codex's list of `<name>: <reason>`, joined by `; ` when several failed.
+    Only the step's own servers are named, so a reason that holds `; word: ` names no other.
+    """
+    failures = failures.strip()
+    names = [
+        s["name"]
+        for s in request.get("mcp_servers") or []
+        if re.search(rf"(?:^|; ){re.escape(s['name'])}: ", failures)
+    ]
+    if len(names) == 1 and failures.startswith(f"{names[0]}: "):
+        return f"The MCP server {names[0]!r} failed to start: {failures[len(names[0]) + 2 :]}."
+    if names:
+        listed = ", ".join(repr(name) for name in names)
+        return (
+            f"The MCP server{'s' if len(names) > 1 else ''} {listed} failed to start: {failures}."
+        )
+    return f"An MCP server failed to start: {failures}."
 
 
 def _plan_limit_stop(thread_id: str, error: str | None) -> tuple[bool, str | None]:
