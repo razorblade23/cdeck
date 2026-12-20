@@ -67,6 +67,49 @@ def test_the_task_files_are_read_only_and_the_grants_are_the_reach(
     assert f"{tree}/.claude" in filesystem["denyWrite"]
 
 
+def test_an_agents_needs_are_added_to_its_process_alone_and_a_read_only_step_reads_the_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_directory = tmp_path / "bin"
+    bin_directory.mkdir()
+    (bin_directory / "srt").write_text("")
+    (bin_directory / "srt").chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_directory))
+    tree = tmp_path / "tree"
+    (tree / ".git").mkdir(parents=True)
+    request = {"directory": str(tree), "changes_files": False, "grants": {"domains": ["a.test"]}}
+    needs = sandbox.needs_of(
+        {
+            "read": ["/opt/agent"],
+            "write": ["/home/me/.agent"],
+            "domains": ["api.agent.test"],
+            "unix_sockets": True,
+            "env": {"TMPDIR": "/t"},
+        }
+    )
+
+    plain = sandbox.wrap(sandbox.reach_of(request), str(tmp_path), str(tmp_path / "t"))
+    plain_settings = json.loads((tmp_path / "srt-settings.json").read_text())
+    whole = sandbox.wrap(sandbox.reach_of(request), str(tmp_path), str(tmp_path / "t"), needs)
+    settings = json.loads((tmp_path / "srt-settings.json").read_text())
+
+    assert settings["allowNestedUserNamespaces"] is True
+    assert settings["network"]["allowedDomains"] == ["a.test", "api.agent.test"]
+    assert settings["network"]["allowAllUnixSockets"] is True
+    filesystem = settings["filesystem"]
+    assert {"/opt/agent", "/home/me/.agent"} <= set(filesystem["allowRead"])
+    assert "/home/me/.agent" in filesystem["allowWrite"]
+    assert whole["argv"][-3:] == ["cdeck-sandbox", "env", "TMPDIR=/t"]
+    # Not given to a program that is no Agent, or to a read-only step to write in.
+    assert "allowNestedUserNamespaces" not in plain_settings
+    assert plain_settings["network"]["allowedDomains"] == ["a.test"]
+    assert "allowAllUnixSockets" not in plain_settings["network"]
+    assert plain["argv"][-1] == "cdeck-sandbox"
+    assert str(tree) not in filesystem["allowWrite"] and str(tree) in filesystem["allowRead"]
+    assert str(tree / ".git") not in filesystem["allowWrite"]
+    assert str(tree / ".git") in filesystem["allowRead"]
+
+
 @pytest.mark.heavy
 def test_a_program_in_the_real_srt_sandbox_reaches_only_what_it_was_given(
     tmp_path: Path,

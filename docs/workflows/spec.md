@@ -911,6 +911,25 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
     An Attempt from before cdeck recorded the path names none, so a directory left by one is yours to remove, or goes at a reboot.
   - It is never removed while its supervisor lives, and cdeck removes only a directory that an Attempt record of its own names, never one found by looking in `/tmp`, which other programs, even another cdeck, share.
 
+#### The Sandbox around the whole Agent process (ADR-0057)
+
+- A Claude Code step runs whole in cdeck's Sandbox: the supervisor puts `srt` before the Agent's command, so the Agent's own file tools, as well as its shell commands, reach only what the step's Grants give.
+  A Codex step still runs as [below](#codex-agent-steps-adr-0030) until it follows.
+  A Model step runs no program of the Run and stays outside.
+- The Sandbox gets the step's reach, as a Verify command does (the Worktree writable only if the step changes files, the shared `.git`, the Task's files read only, `read` paths, `domains`, `unix_sockets`), plus what the Agent's own process needs, which no Grant can name and Verify commands and MCP servers never get.
+  For Claude Code that is its program's directory, its settings file read only, `~/.claude` and `~/.claude.json` writable (its login and state), `api.anthropic.com` and `*.anthropic.com`, its own sandbox's Unix socket and a private temporary directory (`TMPDIR` and `CLAUDE_CODE_TMPDIR`, set after `srt`, which overwrites them).
+  The adapter declares them in its `needs` function (see the supervisor's contract in [ADR-0019](../adr/0019-agent-steps-run-through-a-supervisor-and-an-adapter.md)); its builder turns no Grant into a setting.
+- Claude Code's own sandbox stays on inside, with one fixed profile that names no Grant: it hides `~/.claude`, `~/.claude.json` and `~/.codex` from the step's shell commands, so a command can't read the login, and it lets all network through to the Sandbox, whose allowlist alone decides.
+  That needs the outer Sandbox to allow nested user namespaces, and for Claude Code all Unix sockets, which turns off `srt`'s namespace filter (and its Unix-socket filter for the Claude Code process itself).
+  The user accepted this weaker outer layer (ADR-0057, Consequences); the protected configuration paths hold against the Agent's tools and against commands that don't try to evade them, not against a hostile one.
+- **A command of an Agent step reaches a granted container `IP:port` only if it narrows `NO_PROXY` itself** (`NO_PROXY=localhost,127.0.0.1 curl http://172.18.0.5:8080`).
+  Claude Code's own sandbox sets the full `NO_PROXY`, private ranges included, for its commands, and cdeck can't override it.
+  Verify commands and MCP servers don't have to: cdeck narrows it for them.
+- `web_tools` stays the Agent's tool, and the Sandbox's network is still the Grants' `domains`: WebFetch reaches a domain only if the step grants it.
+- A Sandbox that can't start fails the step as `sandbox_unavailable`, naming what is missing (`srt` not on cdeck's `PATH`, a `bwrap` that can't make a namespace, a missing `rg`); the Agent is never run without it.
+  Nothing is checked at Dispatch.
+  `srt` exits 0 for a child ended by SIGINT or SIGTERM, so the outcome is judged from the Agent's record, not its exit code.
+
 #### The Task's files
 
 - An Agent step may read the files kept for its Run's own Task, however they were [sent](../terminal.md#other-files), and no other Task's (ADR-0041).

@@ -1,6 +1,6 @@
 # cdeck owns one Sandbox for the programs of a Run
 
-Status: accepted, not built. Amends ADR-0013, ADR-0019 and ADR-0052.
+Status: accepted. Built: Verify commands for both Agents (T-819, T-822), `IP:port` Grants (T-823) and a Claude Code step run whole (T-821). Not built: a Codex step run whole (T-824) and MCP servers (T-816). Amends ADR-0013, ADR-0019 and ADR-0052.
 
 A Run starts programs that cdeck treats as untrusted: the Agent of each Agent step, its Verify commands, and the MCP servers of T-816. Until now each was contained by a boundary cdeck doesn't own, with a translation of the Grants of its own: Claude Code's sandbox for its shell commands only, Codex's own sandbox around the whole Codex process, `srt` for a Claude Code step's Verify commands and `codex sandbox` for a Codex step's (ADR-0052). Neither Agent contains the stdio MCP servers it starts. Every new Agent would bring another sandbox adapter and another translation.
 
@@ -37,6 +37,7 @@ Model steps (ADR-0028) run no program of the Run, and Sessions run with your own
 
 ## Consequences
 
+- **The outer layer of an Agent step is weaker than a full-strength `srt`.** It allows nested user namespaces, which turns off `srt`'s namespace filter, and for Claude Code also all Unix sockets, which turns off its Unix-socket filter for the Claude Code process itself (its commands keep the Agent's own sandbox's filter). The Agent's own sandbox stays on inside, so a step's commands keep the protection they had; only the outer layer is weaker. The prototype could not break a write deny, which is not proof that none can be broken. The user accepted this and asked for whole-process wrapping to be built (T-817 Note 152).
 - `srt`, before version 1, becomes needed for every Run with a Verify command or an MCP server, and later for every Agent step. Its version is pinned in `docs/setup.md` and nothing checks it at run time; a broken one shows as the failures above.
 - Allowing nested user namespaces weakens `srt`'s write denies by an amount the prototype has to measure. If nesting doesn't work, or weakens too much, Agent steps stay behind their own sandbox until a container backend, and the rule that commands can't read the login stands.
 - The step's commands can reach the Agent's API domains, without a token.

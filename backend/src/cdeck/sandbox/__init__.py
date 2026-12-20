@@ -57,15 +57,40 @@ class Reach(NamedTuple):
     command_minutes: float | None  # not reach; kept for the environment as before
 
 
+class Needs(NamedTuple):
+    """What an Agent's own process needs to run, which no Grant can name. It is given to the
+    Agent process only, never to a Verify command or an MCP server (ADR-0057).
+    """
+
+    read: tuple[str, ...]  # the Agent's program and what it reads
+    write: tuple[str, ...]  # its login and state, which it must write
+    domains: tuple[str, ...]  # its API
+    unix_sockets: bool  # whether its own sandbox needs to make a socket
+    # Set on the program after `srt`, which overwrites `TMPDIR` and would any other it was given.
+    env: tuple[tuple[str, str], ...]
+
+
+def needs_of(declared: dict[str, Any]) -> Needs:
+    """The needs an adapter declares: `read`, `write`, `domains`, `unix_sockets` and `env`."""
+    return Needs(
+        read=tuple(declared.get("read", [])),
+        write=tuple(declared.get("write", [])),
+        domains=tuple(declared.get("domains", [])),
+        unix_sockets=bool(declared.get("unix_sockets")),
+        env=tuple((str(k), str(v)) for k, v in (declared.get("env") or {}).items()),
+    )
+
+
 def reach_of(request: dict[str, Any]) -> Reach:
-    """The reach that a request, as of a Verify command, asks for: its directory, its step's
-    Grants and its Task's files.
+    """The reach that a request, as of an Agent step or a Verify command, asks for: its
+    directory, whether the step may change it (a Verify command's request says nothing: it may),
+    its step's Grants and its Task's files.
     """
     directory = os.path.abspath(request["directory"])
     grants = request.get("grants") or {}
     return Reach(
         directory=directory,
-        writable=True,
+        writable=bool(request.get("changes_files", True)),
         git_directory=_common_git_directory(directory),
         task_files=request.get("task_files"),
         read=tuple(os.path.abspath(os.path.expanduser(p)) for p in grants.get("read", [])),
@@ -75,9 +100,10 @@ def reach_of(request: dict[str, Any]) -> Reach:
     )
 
 
-def wrap(reach: Reach, home: str, temporary: str) -> dict[str, Any]:
+def wrap(reach: Reach, home: str, temporary: str, needs: Needs | None = None) -> dict[str, Any]:
     """What to run a program with: `argv` to put before it, `env` and `cleanup_empty_files`.
-    The backend's settings are written in `home`. Raises `SandboxError` if it can't be started.
+    The backend's settings are written in `home`. `needs` is the Agent's, for its process alone.
+    Raises `SandboxError` if it can't be started.
     """
     srt = shutil.which("srt")
     if srt is None:
@@ -94,7 +120,7 @@ def wrap(reach: Reach, home: str, temporary: str) -> dict[str, Any]:
         # Its helper that blocks unix sockets runs inside the sandbox, from its package.
         argv, package = [node, script], os.path.dirname(os.path.dirname(script))
     settings_path = os.path.join(home, "srt-settings.json")
-    settings = _settings(reach, temporary, package)
+    settings = _settings(reach, temporary, package, needs)
     with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
         json.dump(settings, file, indent=1)
     return {
@@ -107,31 +133,39 @@ def wrap(reach: Reach, home: str, temporary: str) -> dict[str, Any]:
             "-c",
             NARROW_NO_PROXY,
             "cdeck-sandbox",
+            *(["env", *(f"{name}={value}" for name, value in needs.env)] if needs else []),
         ],
         "env": _environment(reach, temporary),
         "cleanup_empty_files": _left_behind(reach),
     }
 
 
-def _settings(reach: Reach, temporary: str, package: str | None) -> dict[str, Any]:
+def _settings(
+    reach: Reach, temporary: str, package: str | None, needs: Needs | None
+) -> dict[str, Any]:
     """The settings of `srt`. It lets programs read whatever is not denied, so the home
     directories are denied here, and what may be read in them is allowed again.
     """
     directory = reach.directory
     written = [temporary, *([directory] if reach.writable else [])]
-    if reach.git_directory:
+    if reach.git_directory and reach.writable:
         written.append(reach.git_directory)
     read = [*written, *reach.read, *([directory] if not reach.writable else [])]
+    if reach.git_directory and not reach.writable:
+        read.append(reach.git_directory)
+    if needs:
+        written += needs.write
+        read += [*needs.read, *needs.write]
     deny_write = [os.path.join(directory, name) for name in PROTECTED_NAMES]
     if reach.task_files:
         read.append(reach.task_files)
         deny_write.append(reach.task_files)
     network: dict[str, Any] = {
-        "allowedDomains": list(reach.domains),
+        "allowedDomains": [*reach.domains, *(needs.domains if needs else ())],
         "strictAllowlist": True,
         "deniedDomains": [],
     }
-    if reach.unix_sockets:
+    if reach.unix_sockets or (needs and needs.unix_sockets):
         network["allowAllUnixSockets"] = True  # which turns the seccomp filter off
     settings: dict[str, Any] = {
         "network": network,
@@ -145,6 +179,9 @@ def _settings(reach: Reach, temporary: str, package: str | None) -> dict[str, An
             "denyWrite": deny_write,
         },
     }
+    if needs:
+        # So that the Agent's own sandbox can run inside, which turns `srt`'s namespace filter off.
+        settings["allowNestedUserNamespaces"] = True
     ripgrep = shutil.which("rg")  # which `srt` needs, and may not find in the cleaned PATH
     if ripgrep:
         settings["ripgrep"] = {"command": ripgrep}

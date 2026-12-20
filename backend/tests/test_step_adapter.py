@@ -106,46 +106,40 @@ def test_the_prompt_is_one_stream_json_user_message_with_an_id_and_stdin_stays_o
     assert spec["close_stdin_on"] == "turn_result"
 
 
-def test_the_sandbox_is_on_with_no_way_out_and_no_network_by_default(built) -> None:
+def test_claudes_own_sandbox_is_on_with_one_fixed_profile_that_hides_the_login(built) -> None:
     _, settings = built()
 
     sandbox = settings["sandbox"]
     assert sandbox["enabled"] is True
     assert sandbox["failIfUnavailable"] is True
     assert sandbox["allowUnsandboxedCommands"] is False
-    assert sandbox["network"] == {"allowedDomains": [], "strictAllowlist": True}
-    assert "allowAllUnixSockets" not in sandbox["network"]
+    # In the `~/` form, which Claude Code reads against the home: an absolute path did not hide it.
+    assert sandbox["filesystem"] == {"denyRead": ["~/.claude", "~/.claude.json", "~/.codex"]}
+    # cdeck's Sandbox alone decides the network, so this one lets everything through to it.
+    assert sandbox["network"] == {"allowedDomains": ["*"], "strictAllowlist": True}
     assert settings["permissions"]["blockReadsOutsideWorkingDirectories"] is True
     assert settings["permissions"]["blockWritesOutsideWorkingDirectories"] is True
     assert settings["permissions"]["allow"] == ["Bash"]
     assert "mcpServers" not in settings
 
 
-def test_a_step_that_may_not_change_files_starts_elsewhere_and_cannot_write_the_directory(
+def test_a_step_that_may_not_change_files_starts_elsewhere_and_may_not_edit(
     built, repository: Path
 ) -> None:
     spec, settings = built(changes_files=False)
 
     assert spec["cwd"] != str(repository)
     assert Path(spec["cwd"]).is_dir() and not any(Path(spec["cwd"]).iterdir())
-    assert settings["sandbox"]["filesystem"]["denyWrite"] == [str(repository)]
     assert not any(rule.startswith("Edit(") for rule in settings["permissions"]["allow"])
-    assert str(repository / ".git") in settings["sandbox"]["filesystem"]["allowRead"]
 
 
-def test_a_step_that_may_change_files_runs_in_the_directory_and_cannot_write_its_configuration(
+def test_a_step_that_may_change_files_runs_in_the_directory_and_may_not_edit_its_configuration(
     built, repository: Path
 ) -> None:
     spec, settings = built(changes_files=True)
 
     assert spec["cwd"] == str(repository)
     assert f"Edit(/{repository}/**)" in settings["permissions"]["allow"]
-    assert settings["sandbox"]["filesystem"]["denyWrite"] == [
-        str(repository / ".claude"),
-        str(repository / ".mcp.json"),
-        str(repository / ".codex"),
-        str(repository / ".agents"),
-    ]
     assert "Edit(**/.claude/**)" in settings["permissions"]["deny"]
     assert "Edit(**/.mcp.json)" in settings["permissions"]["deny"]
     assert "Edit(**/.codex/**)" in settings["permissions"]["deny"]
@@ -158,7 +152,7 @@ def test_the_environment_is_cleaned_and_temporary_space_is_private(
     for name in ("TMUX", "TMUX_PANE", "ANTHROPIC_API_KEY", "GH_TOKEN", "GITHUB_TOKEN"):
         monkeypatch.setenv(name, "secret")
 
-    spec, settings = built()
+    spec, _ = built()
 
     environment = spec["env"]
     assert set(environment) == {
@@ -174,8 +168,6 @@ def test_the_environment_is_cleaned_and_temporary_space_is_private(
     temporary = environment["TMPDIR"]
     assert environment["CLAUDE_CODE_TMPDIR"] == temporary
     assert environment["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
-    assert temporary in settings["sandbox"]["filesystem"]["allowRead"]
-    assert "/tmp" in settings["sandbox"]["filesystem"]["denyRead"]
     assert temporary == str(built.temporary)
 
 
@@ -314,7 +306,9 @@ def test_the_skills_the_user_enabled_are_kept_and_nothing_else_of_their_settings
     assert settings["disableBundledSkills"] is True
 
 
-def test_grants_widen_what_they_name_and_nothing_else(built, tmp_path: Path) -> None:
+def test_grants_turn_into_no_setting_of_the_builder_and_the_sandbox_alone_gives_the_reach(
+    built, tmp_path: Path
+) -> None:
     grants = {
         "domains": ["pypi.org"],
         "read": [str(tmp_path / "toolchain")],
@@ -322,59 +316,21 @@ def test_grants_widen_what_they_name_and_nothing_else(built, tmp_path: Path) -> 
         "unix_sockets": True,
         "command_minutes": 15,
     }
+    plain_spec, plain = built()
 
     spec, settings = built(grants=grants)
 
-    sandbox = settings["sandbox"]
-    assert sandbox["network"]["allowedDomains"] == ["pypi.org"]
-    assert sandbox["network"]["allowAllUnixSockets"] is True
-    assert str(tmp_path / "toolchain") in sandbox["filesystem"]["allowRead"]
+    assert settings == plain  # Grants of a step change nothing of its settings
+    assert "pypi.org" not in json.dumps(settings)
+    # What stays the Agent's: its tools, and its commands' time limit and PATH.
     assert option(spec["argv"], "--tools").endswith(",WebFetch,WebSearch")
+    assert option(plain_spec["argv"], "--tools") == "Bash,Read,Edit,Write,Skill,Agent"
     assert spec["env"]["BASH_DEFAULT_TIMEOUT_MS"] == "900000"
     assert spec["env"]["BASH_MAX_TIMEOUT_MS"] == "900000"
     assert str(tmp_path / "toolchain" / "bin") in spec["env"]["PATH"].split(":")
-    # What no grant can do.
-    assert sandbox["enabled"] is True and sandbox["failIfUnavailable"] is True
-    assert sandbox["allowUnsandboxedCommands"] is False
-    assert "--max-budget-usd" in spec["argv"]
-
-
-def test_without_grants_the_profile_is_the_narrowest(built) -> None:
-    spec, settings = built()
-
-    sandbox = settings["sandbox"]
-    assert sandbox["network"]["allowedDomains"] == []
-    assert "allowAllUnixSockets" not in sandbox["network"]
-    assert option(spec["argv"], "--tools") == "Bash,Read,Edit,Write,Skill,Agent"
-    assert "BASH_DEFAULT_TIMEOUT_MS" not in spec["env"]
+    assert "BASH_DEFAULT_TIMEOUT_MS" not in plain_spec["env"]
     assert "WebFetch" not in settings["permissions"]["allow"]
-
-
-@pytest.mark.parametrize(
-    "grant",
-    [
-        {"domains": ["pypi.org"]},
-        {"read": ["/opt/toolchain"]},
-        {"web_tools": True},
-        {"unix_sockets": True},
-        {"command_minutes": 7},
-    ],
-)
-def test_each_kind_of_grant_widens_only_what_it_names(built, grant: dict) -> None:
-    plain_spec, plain = built()
-    spec, settings = built(grants=grant)
-
-    changed = {
-        "domains": settings["sandbox"]["network"]["allowedDomains"]
-        != plain["sandbox"]["network"]["allowedDomains"],
-        "read": settings["sandbox"]["filesystem"]["allowRead"][1:]
-        != plain["sandbox"]["filesystem"]["allowRead"][1:],  # [0] is the private temporary
-        "web_tools": option(spec["argv"], "--tools") != option(plain_spec["argv"], "--tools"),
-        "unix_sockets": "allowAllUnixSockets" in settings["sandbox"]["network"],
-        "command_minutes": "BASH_MAX_TIMEOUT_MS" in spec["env"],
-    }
-    assert [kind for kind, widened in changed.items() if widened] == list(grant)
-    assert settings["sandbox"]["enabled"] is True
+    assert "--max-budget-usd" in spec["argv"]
 
 
 @pytest.mark.parametrize("changes_files", [True, False])
@@ -387,8 +343,6 @@ def test_the_tasks_files_can_be_read_by_every_tool_and_written_by_none(
 
     assert settings["permissions"]["additionalDirectories"] == [files]
     assert f"Edit(/{files}/**)" in settings["permissions"]["deny"]
-    assert files in settings["sandbox"]["filesystem"]["allowRead"]
-    assert files in settings["sandbox"]["filesystem"]["denyWrite"]
     # Not as `--add-dir` gives one, which would load a CLAUDE.md in it as instructions.
     assert files not in spec["argv"]
 
@@ -396,7 +350,6 @@ def test_the_tasks_files_can_be_read_by_every_tool_and_written_by_none(
 def test_without_files_of_the_task_no_directory_is_added(built) -> None:
     _, settings = built(task_files=None)
 
-    assert settings == built()[1] | {"sandbox": settings["sandbox"]}
     assert "additionalDirectories" not in settings["permissions"]
 
 
@@ -419,19 +372,41 @@ def test_a_grant_cannot_smuggle_in_what_no_grant_may_do(built) -> None:
     assert "GITHUB_TOKEN" not in spec["env"]
     assert settings["sandbox"]["enabled"] is True
     assert settings["sandbox"]["allowUnsandboxedCommands"] is False
+    assert settings["sandbox"]["network"]["allowedDomains"] == ["*"]
     assert "--strict-mcp-config" in spec["argv"]
     assert option(spec["argv"], "--max-budget-usd") == "5.0"  # the Step's limit, not a grant's
 
 
-def test_a_killed_step_leaves_to_be_cleaned_the_lock_and_empty_files_it_made(
-    built, repository: Path
+def test_the_process_declares_what_it_needs_and_a_model_step_declares_none(
+    claude: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    spec, _ = built(changes_files=True)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    temporary = str(tmp_path / "temporary")
 
-    cleanup = spec["cleanup_empty_files"]
-    assert str(repository / ".git" / "config.lock") in cleanup
-    assert str(repository / ".gitconfig") in cleanup
-    assert str(repository / ".bashrc") in cleanup
+    declared = stepping.needs(request(tmp_path / "repository"), str(tmp_path), temporary)
+
+    assert declared is not None
+    assert declared["read"] == [
+        str(claude),
+        str(tmp_path / "settings.json"),
+    ]  # the stand-in's directory is the install
+    assert declared["write"] == [
+        str(tmp_path / "home" / ".claude"),
+        str(tmp_path / "home" / ".claude.json"),
+    ]
+    assert "api.anthropic.com" in declared["domains"]
+    assert declared["unix_sockets"] is True
+    assert declared["env"] == {"TMPDIR": temporary, "CLAUDE_CODE_TMPDIR": temporary}
+    # No Grant, whatever the step's, can name any of it.
+    granted = {"domains": ["evil.example"], "read": ["/etc"], "unix_sockets": True}
+    assert (
+        stepping.needs(request(tmp_path / "repository", grants=granted), str(tmp_path), temporary)
+        == declared
+    )
+    assert (
+        stepping.needs(request(tmp_path / "repository", no_tools=True), str(tmp_path), temporary)
+        is None
+    )
 
 
 def test_without_claude_the_step_cannot_be_set_up(
@@ -441,6 +416,8 @@ def test_without_claude_the_step_cannot_be_set_up(
 
     with pytest.raises(stepping.AdapterError, match="claude is not installed"):
         stepping.build(request(tmp_path), str(tmp_path), str(tmp_path))
+    with pytest.raises(stepping.AdapterError, match="claude is not installed"):
+        stepping.needs(request(tmp_path), str(tmp_path), str(tmp_path))
 
 
 def test_the_adapter_loads_by_path_and_imports_only_the_standard_library() -> None:

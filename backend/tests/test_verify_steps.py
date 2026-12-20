@@ -24,11 +24,13 @@ from test_web_push import register
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
+from cdeck import sandbox
 from cdeck.git import GitCli
 from cdeck.workflows import verifying
 from cdeck.workflows.models import Attempt
 
 NOT_BAD = "! test -f bad"
+API = ("api.anthropic.com", "*.anthropic.com")
 
 
 @pytest.fixture
@@ -427,8 +429,10 @@ def test_a_claude_code_steps_commands_run_in_a_sandbox_with_the_steps_grants(
     checked = only_attempt(run)["verification"]
     assert checked["passed"] is True
     assert [c["output"] for c in checked["commands"]] == ["", "fine"]
-    [probe, *calls] = stand_in_claude.sandboxed(claude)
+    [whole, probe, *calls] = stand_in_claude.sandboxed(claude)  # the Agent itself runs in one too
     assert len(calls) == 2
+    assert "allowNestedUserNamespaces" not in probe["settings"]  # the Agent's needs are not theirs
+    assert whole["settings"]["network"]["allowedDomains"] == ["example.com", *API]
     [agent] = stand_in_claude.calls(claude)
     worktree = agent["argv"][agent["argv"].index("--add-dir") + 1]
     settings = probe["settings"]
@@ -485,10 +489,11 @@ def test_a_claude_code_steps_commands_that_fail_every_round_fail_the_step(
     assert len(stand_in_claude.calls(claude)) == 3
 
 
-def test_a_claude_code_sandbox_that_cannot_start_runs_nothing(
+def test_a_claude_code_verify_sandbox_that_cannot_start_runs_nothing(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    claude_acts(claude, sandbox_error="bwrap: no namespaces")
+    # The Agent's own Sandbox, the first call, starts; the one for the commands does not.
+    claude_acts(claude, sandbox_error="bwrap: no namespaces", sandbox_error_from_call=2)
 
     run = run_flow(client, tmp_path, workflows, claude_flow(f"touch {tmp_path}/ran"))
 
@@ -497,6 +502,76 @@ def test_a_claude_code_sandbox_that_cannot_start_runs_nothing(
     assert "bwrap: no namespaces" in step["failure_message"]
     assert not (tmp_path / "ran").exists()
     assert client.post(f"/api/runs/{run['id']}/accept", json={}).status_code == 409
+
+
+def test_a_claude_code_steps_whole_command_runs_in_the_sandbox_with_its_needs_and_theirs_do_not(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    claude_acts(claude)
+    text = claude_flow("echo fine", more="    grants: [web]\n").replace(
+        "steps:\n", "grants:\n  web:\n    domains: [example.com]\n    read: [/opt/tool]\nsteps:\n"
+    )
+
+    run = run_flow(client, tmp_path, workflows, text)
+
+    assert run["state"] == "completed", run
+    [whole, _probe, command] = stand_in_claude.sandboxed(claude)
+    [agent] = stand_in_claude.calls(claude)
+    # The Agent is run by the Sandbox: its command follows the Sandbox's, with its own `TMPDIR`.
+    tail = whole["argv"][whole["argv"].index("--") + 1 :]
+    assert tail[:3] == ["/bin/sh", "-c", sandbox.NARROW_NO_PROXY]
+    assert tail[4] == "env" and tail[5].startswith("TMPDIR=") and "-p" in tail
+    assert agent["env"]["TMPDIR"] == agent["env"]["CLAUDE_CODE_TMPDIR"]
+    # With the step's Grants as its reach and the Agent's needs on top.
+    settings = whole["settings"]
+    assert settings["allowNestedUserNamespaces"] is True
+    assert settings["network"]["allowAllUnixSockets"] is True
+    assert settings["network"]["allowedDomains"] == ["example.com", *API]
+    assert "/opt/tool" in settings["filesystem"]["allowRead"]
+    assert str(tmp_path / "home" / ".claude") in settings["filesystem"]["allowWrite"]
+    assert str(tmp_path / "home" / ".claude.json") in settings["filesystem"]["allowWrite"]
+    # A Verify command gets the same Grants and none of that.
+    for key in ("allowNestedUserNamespaces",):
+        assert key not in command["settings"]
+    assert command["settings"]["network"] == {
+        "allowedDomains": ["example.com"],
+        "deniedDomains": [],
+        "strictAllowlist": True,
+    }
+    assert str(tmp_path / "home" / ".claude") not in command["settings"]["filesystem"]["allowWrite"]
+    assert "env" not in command["argv"]
+
+
+def test_a_claude_code_step_whose_sandbox_cannot_start_never_runs_the_agent(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    claude_acts(claude, sandbox_error="bwrap: no namespaces")
+
+    run = run_flow(client, tmp_path, workflows, claude_flow(f"touch {tmp_path}/ran"))
+
+    step = run["steps"][0]
+    assert step["failure_reason"] == "sandbox_unavailable", run
+    assert "bwrap: no namespaces" in step["failure_message"]
+    assert stand_in_claude.calls(claude) == [] and not (tmp_path / "ran").exists()
+
+
+def test_a_claude_code_step_without_srt_fails_naming_it(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    claude_acts(claude)
+    (claude / "srt").unlink()
+    monkeypatch.setenv("PATH", f"{claude}:/usr/bin:/bin")  # where a real `srt` isn't
+
+    run = run_flow(client, tmp_path, workflows, claude_flow("echo fine"))
+
+    step = run["steps"][0]
+    assert step["failure_reason"] == "sandbox_unavailable", run
+    assert "srt is not installed" in step["failure_message"]
+    assert stand_in_claude.calls(claude) == []
 
 
 def verified_for_real(supervisor, stepping, tmp_path: Path) -> dict:

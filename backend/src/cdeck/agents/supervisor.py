@@ -52,6 +52,15 @@ The adapter has three functions, and a fourth if the Agent takes messages while 
   `gentle_seconds` and `term_seconds` (how long each of the first two stages of ending the step
   waits), `cleanup_empty_files` (paths of empty files the Agent may leave behind, to be removed
   if they are still empty).
+- `needs(request, attempt_directory, temporary) -> dict | None`, optional: what the Agent's own
+  process needs, which no Grant can name, for an adapter whose Agent runs whole in cdeck's
+  Sandbox (ADR-0057). Its keys, all optional: `read` (paths: the Agent's program and what it
+  reads), `write` (paths: its login and state), `domains` (its API), `unix_sockets` (true if its
+  own sandbox listens on a socket) and `env` (set on the program after the Sandbox, which
+  overwrites `TMPDIR`). The supervisor puts the Sandbox, with the step's reach and these needs,
+  before `build`'s argv. They go to this process alone, never a Verify command. None, or an
+  adapter without it, runs the spec as it is (a Model step, ADR-0028). A Sandbox that can't start
+  fails the step as `sandbox_unavailable`.
 - `parse(line, request) -> events`: a list of dicts, each with a `kind`. One with `stop` set ends
   the step at once, as `stopped` unless it names another reason in `ended_by`, which `judge` is
   then given.
@@ -111,11 +120,43 @@ def _load(path: str, name: str = "cdeck_step_adapter") -> ModuleType:
     return module
 
 
-def _sandbox(request: dict[str, Any], home: str, temporary: str) -> dict[str, Any]:
-    """What to put before a Verify command: the Sandbox's."""
+def _sandbox(
+    request: dict[str, Any], home: str, temporary: str, needs: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """What to put before a program: the Sandbox's. A Verify command's has no `needs`; an Agent's
+    process has its Agent's, which the adapter declared.
+    """
     path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sandbox", "__init__.py")
     sandbox = _load(path, "cdeck_sandbox")
-    return sandbox.wrap(sandbox.reach_of(request), home, temporary)
+    declared = None if needs is None else sandbox.needs_of(needs)
+    return sandbox.wrap(sandbox.reach_of(request), home, temporary, declared)
+
+
+def _wrapped(
+    adapter: ModuleType,
+    request: dict[str, Any],
+    spec: dict[str, Any],
+    directory: str,
+    temporary: str,
+) -> dict[str, Any]:
+    """The adapter's spec with its command run in the Sandbox, if the adapter declares its Agent's
+    `needs`, as a spec's own would not. Whatever goes wrong, nothing is run outside it.
+    """
+    needs = getattr(adapter, "needs", None)
+    declared = needs(request, directory, temporary) if callable(needs) else None
+    if declared is None:
+        return spec
+    home = os.path.join(directory, "sandbox-home")
+    os.makedirs(home, mode=0o700, exist_ok=True)
+    wrapping = _sandbox(request, home, temporary, declared)
+    return {
+        **spec,
+        "argv": [*wrapping["argv"], *spec["argv"]],
+        "cleanup_empty_files": [
+            *spec.get("cleanup_empty_files", []),
+            *wrapping["cleanup_empty_files"],
+        ],
+    }
 
 
 def _signal_group(process: subprocess.Popen, number: int) -> None:
@@ -159,11 +200,11 @@ def _read_lines(path: str) -> list[str]:
         return []
 
 
-def _failed(message: str) -> dict[str, Any]:
+def _failed(message: str, reason: str = "error_result") -> dict[str, Any]:
     return {
         "format": FORMAT,
         "result": "failed",
-        "reason": "error_result",
+        "reason": reason,
         "reset": None,
         "message": message,
         "facts": {},
@@ -195,6 +236,12 @@ def run(directory: str, adapter_path: str) -> None:
             request = json.load(file)
         adapter = _load(adapter_path)
         spec = adapter.build(request, directory, temporary)
+        try:
+            spec = _wrapped(adapter, request, spec, directory, temporary)
+        except Exception as error:  # the Agent never runs uncontained (ADR-0057)
+            shutil.rmtree(temporary, ignore_errors=True)
+            _write_json(path("outcome.json"), _failed(str(error), "sandbox_unavailable"))
+            return
         # Said once the adapter is known, so that cdeck knows whether a message could go in.
         status["steering"] = callable(getattr(adapter, "message", None))
         status["extending"] = True
