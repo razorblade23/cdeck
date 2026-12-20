@@ -980,6 +980,7 @@ What you can start from:
 
 cdeck ships six Starting points, the [example files](README.md): `triage`, `triage-local`, `trivial`, `small`, `implement` and `breakdown`.
 `GET /api/starting-points` lists them, each with its `id`, its `description` and its `needs`.
+`GET /api/starting-points/{id}` serves one file's text, the same bytes as the reference file; an unknown id answers 404.
 The description is the file's own `description:`, with its lines joined.
 The needs are worked out from the file, not written down a second time:
 
