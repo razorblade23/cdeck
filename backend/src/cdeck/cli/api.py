@@ -14,6 +14,7 @@ SESSION_HEADER = "X-Cdeck-Session"
 SANDBOX_RULES = (
     'prefix_rule(pattern = ["cdeck", "task"], decision = "allow")',
     'prefix_rule(pattern = ["cdeck", "run"], decision = "allow")',
+    'prefix_rule(pattern = ["cdeck", "workflow"], decision = "allow")',
 )
 TIMEOUT_SECONDS = 30
 
@@ -95,13 +96,23 @@ class Api:
         self._base_url = base_url
         self._transport = transport
         # The Task whose Session runs the command, if one does.
-        self._headers = {
-            **AUTHOR_HEADER,
-            **({SESSION_HEADER: session_task} if session_task else {}),
-        }
+        self._session = {SESSION_HEADER: session_task} if session_task else {}
+        self._headers = {**AUTHOR_HEADER, **self._session}
 
     def get(self, path: str, **params: Any) -> Any:
         return self._call("GET", path, params=params)
+
+    def get_as_session_or_person(self, path: str) -> Any:
+        """A GET that is an Agent's where a Session runs the command, and yours otherwise: the
+        Workflow files an Agent may read depend on its Session's Project, and a person at a
+        terminal reads them all.
+        """
+        headers = self._headers if self._session else {}
+        return self._call("GET", path, headers=headers)
+
+    def post_as_session_or_person(self, path: str, json: Any = None) -> Any:
+        headers = self._headers if self._session else {}
+        return self._call("POST", path, json=json, headers=headers)
 
     def post(self, path: str, json: Any = None) -> Any:
         return self._call("POST", path, json=json)
@@ -116,7 +127,13 @@ class Api:
         return self._call("DELETE", path, params=params)
 
     def _call(
-        self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Any = None,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
     ) -> Any:
         try:
             reply = self._transport.send(
@@ -124,7 +141,7 @@ class Api:
                 f"{self._base_url}/api{path}",
                 json=json,
                 params=params or None,
-                headers=self._headers,
+                headers=self._headers if headers is None else headers,
             )
         except Unreachable as error:
             if error.blocked:
@@ -133,7 +150,8 @@ class Api:
                     f"The sandbox blocks this command from reaching cdeck at {self._base_url}; "
                     "cdeck is probably running. Allow it outside the sandbox. For Codex, put "
                     f"these rules in `.codex/rules/cdeck.rules` of the project: {rules}. "
-                    "For Claude Code, allow `Bash(cdeck task *)` and `Bash(cdeck run *)`."
+                    "For Claude Code, allow `Bash(cdeck task *)`, `Bash(cdeck run *)` and "
+                    "`Bash(cdeck workflow *)`."
                 ) from error
             raise CliError(
                 f"cdeck is not answering at {self._base_url}. Start it with `cdeck`, "
