@@ -26,11 +26,12 @@ const EMPTY_FIELDS = {
   notify: { message: '' },
   gate: { message: '', answers: [] },
   delegate: { tasks: '', workflow: '', approved_by: '' },
+  join: { delegate: '' },
   combine: { join: '' },
   merge: {},
 } satisfies Partial<Record<StepKind, Record<string, Value>>>
 
-/** The kinds of Step the editor adds. A Join step is only read and shown. */
+/** The kinds of Step the editor adds. */
 export type AddableKind = keyof typeof EMPTY_FIELDS
 
 function stepIds(list: StepList): string[] {

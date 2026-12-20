@@ -4,7 +4,7 @@ import { kindChoices } from '../workflows/kindChoices'
 import type { AddableKind } from '../workflows/stepOps'
 import { FieldProblem } from './Fields'
 
-const ADDABLE: AddableKind[] = ['agent', 'model', 'condition', 'issue', 'task', 'notify', 'gate', 'delegate', 'combine', 'merge']
+const ADDABLE: AddableKind[] = ['agent', 'model', 'condition', 'issue', 'task', 'notify', 'gate', 'delegate', 'join', 'combine', 'merge']
 
 /** A button that asks which kind of Step to add, there where it stands. */
 export function AddStep({
