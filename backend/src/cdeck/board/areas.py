@@ -6,10 +6,10 @@ An Area's name follows the rules of a Track's name; its description has at most 
 
 from typing import Any
 
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, RuleViolation
-from cdeck.board.models import Project
+from cdeck.board.models import Project, Task
 from cdeck.board.tracks import MAX_DESCRIPTION, MAX_NAME, MAX_NAMED, NAME, RESERVED_NAMES
 
 
@@ -42,11 +42,27 @@ def checked(areas: list[dict[str, Any]]) -> list[dict[str, str]]:
     return kept
 
 
+def offered_text(areas: list[dict[str, str]]) -> str:
+    """What `{{ areas }}` stands for: one `name: description` line per Area."""
+    if not areas:
+        return "(this Project has no Areas: give none)"
+    return "\n".join(f"{area['name']}: {area['description']}" for area in areas)
+
+
 def users_of(session: Session, project: Project, name: str) -> list[str]:
-    """What uses the Area, as names to show (`T-12`). Nothing does yet: the Assessments of Tasks,
-    Done and in archived Projects too, and the Project's Track rules join here.
+    """What uses the Area, as names to show: a Task of the Project whose Assessment has it,
+    `T-12` (Done too), and a Track of the Project's rules that names it.
     """
-    return []
+    rows = session.exec(
+        select(Task.id, Task.areas).where(Task.project_id == project.id).order_by(col(Task.id))
+    )
+    users = [f"T-{task_id}" for task_id, held in rows if name in held]
+    users += [
+        f"the {rule.name} Track"
+        for rule in project.track_rules
+        if rule.areas is not None and name in rule.areas
+    ]
+    return users
 
 
 def save(session: Session, project: Project, areas: list[dict[str, Any]]) -> None:

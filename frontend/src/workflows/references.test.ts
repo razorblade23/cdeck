@@ -19,7 +19,7 @@ const triage = readFileSync(
 )
 
 const READY = ['steps', 1, 'cases', 'ready_for_agent']
-const ALWAYS = ['task', 'issue', 'task.title', 'open_issues', 'files', 'commits', 'glossary', 'tracks']
+const ALWAYS = ['task', 'issue', 'task.title', 'open_issues', 'files', 'commits', 'glossary', 'kinds', 'areas']
 const TRIAGE = ['triage.outcome', 'triage.category', 'triage.comment']
 const APPROVE = ['approve.answer', 'approve.note']
 

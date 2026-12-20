@@ -25,20 +25,20 @@ export function trackRunButton(
   }
 }
 
-type TaskTrack = Pick<Task, 'track' | 'track_source' | 'track_reason'>
+type TaskTrack = Pick<Task, 'track' | 'assessment_source' | 'assessment_reason'>
 
 /** What the Dispatch sheet says before you confirm a `▷ Run`: the Track and its source. */
 export function runSheetWhy(task: TaskTrack): string {
   if (task.track === null) return 'untriaged, so Triage runs first'
-  const by = task.track_source === 'override' ? 'you' : task.track_source
+  const by = task.assessment_source === 'you' ? 'you' : task.assessment_source
   const base = `${task.track}, set by ${by}`
-  return task.track_reason ? `${base}: ${task.track_reason}` : base
+  return task.assessment_reason ? `${base}: ${task.assessment_reason}` : base
 }
 
 type RunTrack = {
   track: string | null
-  track_source: string | null
-  track_reason: string | null
+  assessment_source: string | null
+  assessment_reason: string | null
 }
 
 /**
@@ -47,8 +47,8 @@ type RunTrack = {
  */
 export function runTrackParts(run: RunTrack): { track: string; why: string | null } {
   if (run.track === null) return { track: 'untriaged', why: null }
-  if (run.track_source === null) return { track: run.track, why: null }
-  const why = run.track_reason ? `${run.track_source}: ${run.track_reason}` : run.track_source
+  if (run.assessment_source === null) return { track: run.track, why: null }
+  const why = run.assessment_reason ? `${run.assessment_source}: ${run.assessment_reason}` : run.assessment_source
   return { track: run.track, why }
 }
 

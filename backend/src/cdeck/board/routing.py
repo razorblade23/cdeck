@@ -9,6 +9,7 @@ passes in the Kinds and Areas that exist.
 
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
+from typing import Any
 
 from cdeck.board.errors import InvalidInput
 from cdeck.board.tracks import MAX_NAME, NAME, RESERVED_NAMES
@@ -75,6 +76,38 @@ def new_project_tracks() -> list[TrackRule]:
     return [FIXED_FIRST, TrackRule(name=CATCH_ALL_NAME, workflow=HUMAN)]
 
 
+def rules_to_json(tracks: list[TrackRule]) -> list[dict[str, Any]]:
+    """The list as a Project keeps it: a part left out is null."""
+    return [
+        {
+            "name": rule.name,
+            "workflow": rule.workflow,
+            "kinds": None if rule.kinds is None else sorted(rule.kinds),
+            "efforts": None if rule.efforts is None else sorted(rule.efforts, key=EFFORTS.index),
+            "areas": None if rule.areas is None else sorted(rule.areas),
+        }
+        for rule in tracks
+    ]
+
+
+def rules_from_json(items: list[dict[str, Any]]) -> list[TrackRule]:
+    """The list a Project keeps, as rules."""
+
+    def part(value: Any) -> frozenset[str] | None:
+        return None if value is None else frozenset(value)
+
+    return [
+        TrackRule(
+            name=item["name"],
+            workflow=item.get("workflow") or "",
+            kinds=part(item.get("kinds")),
+            efforts=part(item.get("efforts")),
+            areas=part(item.get("areas")),
+        )
+        for item in items
+    ]
+
+
 def route(assessment: Assessment, tracks: list[TrackRule]) -> Routed:
     """The first Track in list order that matches. A valid list ends in a catch-all, so one does.
     Raises ValueError for a list with none that matches.
@@ -98,7 +131,7 @@ def validate_tracks(
             "removed, moved or changed.",
         )
     last = tracks[-1]
-    if last.name != CATCH_ALL_NAME or not last.is_catch_all or not _workflow(last):
+    if last.name != CATCH_ALL_NAME or not last.is_catch_all:
         raise InvalidInput(
             "tracks_catch_all",
             f"The last Track is the catch-all, called {CATCH_ALL_NAME}, with no Kind, Effort "
@@ -141,10 +174,6 @@ def _part_contains(above: frozenset[str] | None, part: frozenset[str] | None) ->
     return above is None or (part is not None and part <= above)
 
 
-def _workflow(rule: TrackRule) -> bool:
-    return bool(rule.workflow.strip())
-
-
 def _check_name(name: str, seen: set[str]) -> None:
     if not NAME.fullmatch(name) or len(name) > MAX_NAME or name in RESERVED_NAMES:
         reserved = " or ".join(sorted(RESERVED_NAMES))
@@ -159,8 +188,6 @@ def _check_name(name: str, seen: set[str]) -> None:
 
 
 def _check_rule(rule: TrackRule, kinds: set[str], areas: set[str]) -> None:
-    if not _workflow(rule):
-        raise InvalidInput("track_workflow_missing", f"Pick a Workflow for the {rule.name} Track.")
     if rule.is_catch_all:
         raise InvalidInput(
             "track_no_condition",

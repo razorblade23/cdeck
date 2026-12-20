@@ -1,0 +1,287 @@
+"""A Project's Tracks (ADR-0061): an ordered list of rules, saved whole through the Project API
+and checked by routing's validation; and what stops a Kind or an Area being removed while a Task's
+Assessment or a rule has it.
+"""
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from helpers import moved
+from test_projects import make_project
+from test_tasks import make_task
+from track_helpers import assess, rule
+from workflow_helpers import minimal
+
+AGENT = {"X-Cdeck-Author": "agent"}
+HUMAN_RULE = rule("human", "human", kinds=["human"])
+CATCH_ALL = rule("default", "human")
+
+
+def save(client: TestClient, project_id: int, tracks: list[dict], **more):
+    return client.patch(f"/api/projects/{project_id}", json={"tracks": tracks, **more})
+
+
+def tracks_of(client: TestClient, project_id: int) -> list[dict]:
+    [found] = [p for p in client.get("/api/projects").json() if p["id"] == project_id]
+    return found["tracks"]
+
+
+def a_project(client: TestClient, tmp_path: Path, workflows: Path) -> dict:
+    project = make_project(client, tmp_path, "mine")
+    for file_id in ("careful", "quick"):
+        minimal(workflows, file_id, "mine")
+    areas = [{"name": "auth", "description": "Sign-in."}, {"name": "ui", "description": "Pages."}]
+    assert client.patch(f"/api/projects/{project['id']}", json={"areas": areas}).is_success
+    return project
+
+
+def test_a_new_project_has_the_fixed_first_rule_and_a_catch_all_that_sends_to_human(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path)
+
+    assert project["tracks"] == [HUMAN_RULE, CATCH_ALL]
+    assert project["tracks_never_match"] == []
+
+
+def test_tracks_are_saved_whole_in_the_given_order_and_read_back(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    first = [
+        HUMAN_RULE,
+        rule("gated", "careful", areas=["auth"]),
+        rule("ui-trivial", "quick", efforts=["trivial"], areas=["ui"]),
+        rule("technical-small", "quick", kinds=["technical"], efforts=["trivial", "small"]),
+        {**CATCH_ALL, "workflow": "quick"},
+    ]
+
+    saved = save(client, project["id"], first)
+
+    assert saved.status_code == 200, saved.text
+    expected = first
+    assert saved.json()["tracks"] == expected
+    assert tracks_of(client, project["id"]) == expected
+    reordered = [first[0], first[2], first[1], first[3], first[4]]
+    assert [r["name"] for r in save(client, project["id"], reordered).json()["tracks"]] == [
+        "human",
+        "ui-trivial",
+        "gated",
+        "technical-small",
+        "default",
+    ]
+
+
+def test_saving_other_settings_leaves_the_tracks(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    save(client, project["id"], [HUMAN_RULE, rule("gated", "careful", areas=["auth"]), CATCH_ALL])
+
+    renamed = client.patch(f"/api/projects/{project['id']}", json={"name": "beta"}).json()
+
+    assert [r["name"] for r in renamed["tracks"]] == ["human", "gated", "default"]
+
+
+@pytest.mark.parametrize(
+    ("tracks", "reason"),
+    [
+        ([CATCH_ALL], "tracks_first_rule"),
+        ([rule("human", "careful", kinds=["human"]), CATCH_ALL], "tracks_first_rule"),
+        ([HUMAN_RULE], "tracks_first_rule"),
+        ([HUMAN_RULE, rule("default", "human", kinds=["technical"])], "tracks_catch_all"),
+        ([HUMAN_RULE, rule("gated", "careful", areas=["auth"])], "tracks_catch_all"),
+        ([HUMAN_RULE, CATCH_ALL, rule("late", "quick", areas=["ui"])], "tracks_catch_all"),
+        ([HUMAN_RULE, rule("g", "careful", kinds=["poetry"]), CATCH_ALL], "track_value_unknown"),
+        ([HUMAN_RULE, rule("g", "careful", efforts=["huge"]), CATCH_ALL], "track_value_unknown"),
+        ([HUMAN_RULE, rule("g", "careful", areas=["finance"]), CATCH_ALL], "track_value_unknown"),
+        ([HUMAN_RULE, rule("g", "careful", areas=[]), CATCH_ALL], "track_part_empty"),
+        ([HUMAN_RULE, rule("g", "careful"), CATCH_ALL], "track_no_condition"),
+        (
+            [
+                HUMAN_RULE,
+                rule("g", "careful", areas=["ui"]),
+                rule("g", "quick", areas=["auth"]),
+                CATCH_ALL,
+            ],
+            "track_name_taken",
+        ),
+        ([HUMAN_RULE, rule("Not Valid", "careful", areas=["ui"]), CATCH_ALL], "track_name_invalid"),
+        ([HUMAN_RULE, rule("triage", "careful", areas=["ui"]), CATCH_ALL], "track_name_invalid"),
+    ],
+)
+def test_a_list_that_cannot_be_a_projects_tracks_is_refused_with_the_reason_and_changes_nothing(
+    client: TestClient, tmp_path: Path, workflows: Path, tracks: list[dict], reason: str
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+
+    refused = save(client, project["id"], tracks)
+
+    assert (refused.status_code, refused.json()["reason"]) == (422, reason)
+    assert refused.json()["message"]
+    assert tracks_of(client, project["id"]) == [HUMAN_RULE, CATCH_ALL]
+
+
+def test_a_list_with_a_rule_that_has_no_workflow_is_saved_and_a_later_change_saves_too(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    empty = [HUMAN_RULE, rule("large", "", efforts=["large"]), rule("small", "", efforts=["small"])]
+    first = [*empty, {**CATCH_ALL, "workflow": ""}]
+
+    assert save(client, project["id"], first).status_code == 200
+    assert tracks_of(client, project["id"]) == first
+
+    picked = [*empty[:2], rule("small", "quick", efforts=["small"]), first[-1]]
+    saved = save(client, project["id"], picked)
+
+    assert saved.status_code == 200, saved.text
+    assert tracks_of(client, project["id"]) == picked
+
+
+def test_a_track_whose_workflow_is_not_a_workflow_naming_the_project_is_refused(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    other_dir = tmp_path / "x"
+    other_dir.mkdir()
+    make_project(client, other_dir, "other")
+    minimal(workflows, "elsewhere", "other")
+
+    for file_id in ("elsewhere", "nothing"):
+        tracks = [HUMAN_RULE, rule("g", file_id, areas=["ui"]), CATCH_ALL]
+        refused = save(client, project["id"], tracks)
+        assert (refused.status_code, refused.json()["reason"]) == (422, "track_pick_invalid")
+
+
+def test_a_rule_that_can_never_match_is_saved_with_a_warning_naming_the_rule_above(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    tracks = [
+        HUMAN_RULE,
+        rule("every-technical", "quick", kinds=["technical"]),
+        rule("small-technical", "careful", kinds=["technical"], efforts=["small"]),
+        rule("gated", "careful", areas=["auth"]),
+        CATCH_ALL,
+    ]
+
+    saved = save(client, project["id"], tracks)
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["tracks_never_match"] == [{"place": 2, "caught_by": 1}]
+    assert client.get("/api/projects").json()[0]["tracks_never_match"] == [
+        {"place": 2, "caught_by": 1}
+    ]
+    fixed = save(client, project["id"], [tracks[0], tracks[2], tracks[1], tracks[3], tracks[4]])
+    assert fixed.json()["tracks_never_match"] == []
+
+
+def test_the_areas_and_the_tracks_that_use_them_can_be_saved_in_one_request(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    areas = [{"name": "finance", "description": "Money."}]
+
+    added = save(
+        client,
+        project["id"],
+        [HUMAN_RULE, rule("money", "careful", areas=["finance"]), CATCH_ALL],
+        areas=areas,
+    )
+    dropped = save(client, project["id"], [HUMAN_RULE, CATCH_ALL], areas=[])
+
+    assert added.status_code == 200, added.text
+    assert added.json()["areas"] == areas
+    assert dropped.status_code == 200, dropped.text
+    assert dropped.json()["areas"] == []
+
+
+def test_an_area_a_rule_names_cannot_be_dropped_and_the_refusal_names_the_rule(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    save(client, project["id"], [HUMAN_RULE, rule("gated", "careful", areas=["auth"]), CATCH_ALL])
+
+    refused = client.patch(
+        f"/api/projects/{project['id']}",
+        json={"areas": [{"name": "ui", "description": "Pages."}]},
+    )
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "area_in_use")
+    assert "the gated Track" in refused.json()["message"]
+
+
+def test_an_area_a_tasks_assessment_has_cannot_be_dropped_not_even_in_done(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    task = make_task(client, project["id"])
+    assert assess(client, task["id"], areas=["auth"]).is_success
+    moved(client, task["id"], "done")
+
+    refused = client.patch(
+        f"/api/projects/{project['id']}", json={"areas": [{"name": "ui", "description": "Pages."}]}
+    )
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "area_in_use")
+    assert f"T-{task['id']}" in refused.json()["message"]
+    assert client.patch(
+        f"/api/projects/{project['id']}",
+        json={"areas": [{"name": "auth", "description": "Sign-in."}]},
+    ).is_success
+
+
+def test_a_kind_a_tasks_assessment_has_cannot_be_removed_and_one_a_rule_names_either(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    for name in ("design", "research"):
+        assert client.post("/api/kinds", json={"name": name, "description": f"{name}."}).is_success
+    task = make_task(client, project["id"])
+    assert assess(client, task["id"], "design", "small").is_success
+    save(client, project["id"], [HUMAN_RULE, rule("r", "quick", kinds=["research"]), CATCH_ALL])
+
+    by_task = client.delete("/api/kinds/design")
+    by_rule = client.delete("/api/kinds/research")
+
+    assert (by_task.status_code, by_task.json()["reason"]) == (409, "kind_in_use")
+    assert f"T-{task['id']}" in by_task.json()["message"]
+    assert (by_rule.status_code, by_rule.json()["reason"]) == (409, "kind_in_use")
+    assert "the r Track of mine" in by_rule.json()["message"]
+    client.delete(f"/api/tasks/{task['id']}/assessment")
+    save(client, project["id"], [HUMAN_RULE, CATCH_ALL])
+    assert client.delete("/api/kinds/design").status_code == 204
+    assert client.delete("/api/kinds/research").status_code == 204
+
+
+def test_an_agent_may_not_change_a_projects_tracks_or_a_tasks_assessment(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = a_project(client, tmp_path, workflows)
+    task = make_task(client, project["id"])
+
+    for response in (
+        client.patch(
+            f"/api/projects/{project['id']}",
+            json={"tracks": [HUMAN_RULE, CATCH_ALL]},
+            headers=AGENT,
+        ),
+        client.put(
+            f"/api/tasks/{task['id']}/assessment",
+            json={"kind": "human", "effort": "small"},
+            headers=AGENT,
+        ),
+    ):
+        assert (response.status_code, response.json()["reason"]) == (403, "agent_forbidden")
+
+
+def test_the_settings_tracks_endpoints_and_the_tracks_left_out_warning_are_gone(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path)
+
+    assert client.get("/api/tracks").status_code == 404
+    assert client.post("/api/tracks", json={}).status_code in (404, 405)
+    assert client.get(f"/api/projects/{project['id']}/tracks-left-out").status_code == 404

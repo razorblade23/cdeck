@@ -11,8 +11,6 @@ from test_projects import make_project
 from test_run_notifications import sent
 from test_sync import REPO, make_synced_project, sync
 from test_tasks import board, make_task
-from test_track_gate import held
-from test_track_handover import triaging
 from test_web_push import register
 from workflow_helpers import write_workflow
 
@@ -245,28 +243,6 @@ def test_a_local_task_has_changed_when_its_text_or_notes_differ_from_the_runs_co
     client.post(f"/api/tasks/{task['id']}/notes", json={"text": "later"})
 
     assert client.get(f"/api/runs/{run['id']}/text-change").json() == {"changed": True}
-
-
-def test_a_gate_step_with_its_own_definition_is_shown_and_answered_without_a_file_step(
-    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
-) -> None:
-    """A Gate that cdeck writes itself (the Track Gate on a move up) is in no file's copy."""
-    _, task = triaging(client, tmp_path, workflows)
-    run = held(client, task, claude)
-
-    gate = get_run(client, run["id"])["gate"]
-    assert gate["step_key"] not in {o["key"] for o in run["outline"]}
-    assert gate["answers"] == ["go", "no"]
-    assert gate["delegations"] == []
-    assert gate["track_change"]["to_track"] == "large"
-    assert answer(client, run["id"], "approve").status_code == 422  # not one of its answers
-
-    assert answer(client, run["id"], "go", "ok").status_code == 200
-    gate_step = next(s for s in get_run(client, run["id"])["steps"] if s["key"] == gate["step_key"])
-    assert (gate_step["state"], gate_step["output"]) == (
-        "succeeded",
-        {"answer": "go", "note": "ok"},
-    )
 
 
 def test_a_gate_step_records_its_definition_from_the_runs_file_copy(

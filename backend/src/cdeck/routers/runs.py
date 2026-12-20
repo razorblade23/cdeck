@@ -19,7 +19,7 @@ from cdeck.board import (
     track_workflow,
 )
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
-from cdeck.board.models import Task, Track, TrackSource
+from cdeck.board.models import AssessmentSource, Task, Track
 from cdeck.board.projects import get_project
 from cdeck.board.sessions import resume_refusal
 from cdeck.board.task_lookup import get_task
@@ -342,6 +342,13 @@ class TrackChangeRead(BaseModel):
     workflow_name: str | None
 
 
+def _track_now(db: Session, run: Run) -> Track | None:
+    """The Track the Task's Assessment gives under its Project's rules now."""
+    task = get_task(db, run.task_id)
+    routed = track_workflow.routed(task, get_project(db, task.project_id))
+    return routed.track.name if routed else None
+
+
 class AnswerEffectRead(BaseModel):
     """What an Answer will do: cdeck's words where it knows, else the file's `does`, else None."""
 
@@ -499,6 +506,12 @@ def _read_retry(db: Session, run: Run) -> RetryOffered | RetryRefused:
     )
 
 
+class RunAssessmentRead(BaseModel):
+    kind: str
+    effort: str
+    areas: list[str]
+
+
 class RunRead(BaseModel):
     id: int
     task_id: int
@@ -515,11 +528,14 @@ class RunRead(BaseModel):
     # Set where a Trigger began the Run: its label, and when Sync saw the label gained.
     trigger_label: str | None
     trigger_detected_at: datetime | None
-    # The Track the Run runs under, what set it (triage, escalation or override) and its reason;
+    # What the Run recorded as it began (ADR-0061): the Track it runs under, the place of the rule
+    # that matched, the Assessment then, what set it (triage, escalation or you) and its reason;
     # all None for a Run on an untriaged Task.
     track: Track | None
-    track_source: TrackSource | None
-    track_reason: str | None
+    track_place: int | None
+    assessment: RunAssessmentRead | None
+    assessment_source: AssessmentSource | None
+    assessment_reason: str | None
     # Of a Run that ended at a Step naming a Track: the Track it named and the reason (it moved
     # from `track`), and a note where it changed nothing. None for any other Run.
     track_to: Track | None
@@ -645,7 +661,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
                     run, steps, step.key, definition, runs.at_a_time()
                 )
             ],
-            track=get_task(db, run.task_id).track,
+            track=_track_now(db, run),
             workflow_name=run.workflow_name,
             workflow_gate_count=_gate_count(run),
             track_change=definition.get("track_change"),

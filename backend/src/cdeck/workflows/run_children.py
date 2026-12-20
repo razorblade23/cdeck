@@ -323,7 +323,9 @@ def _offered(
         if workflow.error is not None or not workflow.names_project(project.name):
             continue
         assert workflow.document is not None
-        if files.has_delegate_step(workflow.document) or files.declares_track(workflow.document):
+        if files.has_delegate_step(workflow.document) or files.declares_assessment(
+            workflow.document
+        ):
             continue
         if any(unusable_reason(workflow, task, project) for task in tasks):
             continue
@@ -501,7 +503,7 @@ def begin(
         workflow_name=WORKFLOW_NAME,
         workflow=definition(workflow_id, chosen.document, found.children, merge, resolve),
         **task_text.held_text(text),
-        **track_workflow.run_fields(parent),
+        **track_workflow.run_fields(parent, project),
     )
     project.run_children_workflow = workflow_id
     db.add(project)

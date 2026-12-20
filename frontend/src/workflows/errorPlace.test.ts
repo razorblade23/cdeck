@@ -135,12 +135,12 @@ test('an error is shown at the deepest field the panel has for it, and only ther
   assert.deepEqual(shown('ask', 'when'), [['ask'], 'when'])
   assert.deepEqual(shown('ask', 'when', 'outcome'), [['ask', 'when', 'outcome'], null])
   assert.deepEqual(shown('ask', 'questions'), [['ask', 'questions'], null])
-  assert.deepEqual(shown('track'), [['track'], null])
-  assert.deepEqual(shown('track', 'when'), [['track'], 'when'])
-  assert.deepEqual(shown('track', 'when', 'outcome'), [['track', 'when', 'outcome'], null])
-  assert.deepEqual(shown('track', 'value'), [['track', 'value'], null])
-  assert.deepEqual(shown('track', 'reason'), [['track', 'reason'], null])
-  assert.deepEqual(shown('track', 'overlaps'), [['track', 'overlaps'], null])
+  assert.deepEqual(shown('assess'), [['assess'], null])
+  assert.deepEqual(shown('assess', 'when'), [['assess'], 'when'])
+  assert.deepEqual(shown('assess', 'when', 'outcome'), [['assess', 'when', 'outcome'], null])
+  assert.deepEqual(shown('assess', 'kind'), [['assess', 'kind'], null])
+  assert.deepEqual(shown('assess', 'reason'), [['assess', 'reason'], null])
+  assert.deepEqual(shown('assess', 'overlaps'), [['assess', 'overlaps'], null])
 })
 
 test('an error about no field of the panel is for the panel as a whole', () => {
@@ -173,7 +173,7 @@ test('an error about a Model step is shown at the field of its panel', () => {
   assert.deepEqual(slot('limits', 'minutes'), ['limits', 'minutes'])
   assert.deepEqual(slot('model'), ['model'])
   assert.deepEqual(slot('ask', 'questions'), ['ask', 'questions'])
-  assert.deepEqual(slot('track', 'value'), ['track', 'value'])
+  assert.deepEqual(slot('assess', 'kind'), ['assess', 'kind'])
   // A Model step has no skill, changes_files or Grants.
   assert.equal(slot('skill'), null)
 })

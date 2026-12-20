@@ -1,6 +1,6 @@
 /**
  * Renaming a Step's id as one change to the file's text: the id itself and every field that names
- * the Step. `fails_on` and `track` name fields of the Step's own `output`, never another Step, so
+ * the Step. `fails_on` and `assess` name fields of the Step's own `output`, never another Step, so
  * they hold nothing to rewrite. What can't be rewritten safely, such as a reference inside an
  * anchor, is refused with a pointer to the YAML view.
  */

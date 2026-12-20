@@ -2,7 +2,7 @@
 
 Read from what a Step's own fields name: the fields the schema marks `x-names-step` (a Condition's
 `value`, a Delegate's `tasks` and `approved_by`, a Join's `delegate`, a Combine's `join`, a Task's
-`create.from`) and a `{{ step.field }}` in its text fields. `fails_on` and `track` name fields of
+`create.from`) and a `{{ step.field }}` in its text fields. `fails_on` and `assess` name fields of
 the Step's own output, so they add no edge. A name that is no Step of the file is left out; judging
 it is `files`' work. Nothing here fails on a half-written file.
 """

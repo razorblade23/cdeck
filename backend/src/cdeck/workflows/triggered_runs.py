@@ -143,7 +143,7 @@ def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
             **held,
             trigger_label=firing.label,
             trigger_detected_at=firing.detected_at,
-            **track_workflow.run_fields(task),
+            **track_workflow.run_fields(task, get_project(db, task.project_id)),
         )
         db.add(run)
         if task.track_awaits_dispatch:  # a Trigger you began is your Approval
