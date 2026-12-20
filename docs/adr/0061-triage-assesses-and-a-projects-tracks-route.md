@@ -1,6 +1,6 @@
 # Triage assesses a Task, and a Project's Tracks route it
 
-Status: accepted, not yet built. Supersedes ADR-0043. Amends ADR-0026 and ADR-0036.
+Status: accepted, all built. Supersedes ADR-0043. Amends ADR-0026 and ADR-0036.
 
 A Track used to be both what the model said about a Task and the path it took, from one global list. That cannot express "anything touching `finance` needs you, a typo in `docs` can run alone", which differs per Project and cuts across size. So the model now only describes, and each Project decides.
 
