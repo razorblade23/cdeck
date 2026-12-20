@@ -7235,3 +7235,19 @@ input.switch:disabled {
   ) {
   font-size: 1rem;
 }
+
+/* The Steps that read the open Step, listed in its panel. */
+.step-used-by {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.step-used-by-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

@@ -708,6 +708,9 @@ Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and
 - The sentence is the kind's name until the first check answers, and stays as it was while a check runs or fails, or when the text does not parse; each answer after an edit updates it, one that finds a problem included.
 - A card whose Step reads the output of other Steps ends in a **Reads** line naming them, from the latest check, which updates and is kept as the sentence is.
   Tapping a name opens that Step, in the panel on a desktop and in the sheet on a phone; a Step that reads nothing has no such line.
+- The open Step's panel (a sheet on a phone) ends with **Used by**: the Steps that read this one, by a `{{ step.field }}` in their text, a Condition's `value`, a Join's `delegate` or a Combine's `join`, from the latest check.
+  Each is a button that opens that Step; where none reads it, the panel says so.
+  Like the sentences, it stays as it was while a check runs or fails.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
 - Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
 - A file the tree can show opens in it, valid or not.

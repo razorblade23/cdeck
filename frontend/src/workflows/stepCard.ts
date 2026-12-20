@@ -1,3 +1,4 @@
+import type { UsedBy } from './usedBy'
 import type { StepKind, TreeStep } from './stepTree'
 
 /** Step id -> the plain sentence the workflow check gave for it. */
@@ -59,6 +60,14 @@ function stands(answer: Answer | undefined): answer is Answer {
 /** The sentences to show after a check answered. */
 export function lastSentences(previous: Sentences, answer: Answer | undefined): Sentences {
   return stands(answer) ? answer.sentences : previous
+}
+
+/** The Steps that read each Step, under the same rule as the sentences. */
+export function lastUsedBy(
+  previous: UsedBy,
+  answer: (Answer & { used_by: UsedBy }) | undefined,
+): UsedBy {
+  return stands(answer) ? answer.used_by : previous
 }
 
 /** The reads to show after a check answered, under the same rule as the sentences. */

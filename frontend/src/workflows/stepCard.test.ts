@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lastReads, lastSentences, stepCard } from './stepCard.ts'
+import { lastReads, lastSentences, lastUsedBy, stepCard } from './stepCard.ts'
 import { readStepTree, stepById } from './stepTree.ts'
 
 const cards = (steps: string) =>
@@ -205,4 +205,17 @@ test('a Step is found by its id, in a branch too', () => {
   assert.equal(stepById(tree, 'b')?.id, 'b')
   assert.equal(stepById(tree, 'c')?.id, 'c')
   assert.equal(stepById(tree, 'zz'), null)
+})
+
+test('who reads a Step follows the same answers as the sentences', () => {
+  const before = { plan: ['tell'] }
+  const answer = (error: string | null, sentences: Record<string, string>, used_by: Record<string, string[]>) => ({
+    error,
+    sentences,
+    used_by,
+  })
+  assert.deepEqual(lastUsedBy(before, undefined), before)
+  assert.deepEqual(lastUsedBy(before, answer('bad', {}, {})), before)
+  assert.deepEqual(lastUsedBy(before, answer(null, { a: 'S' }, { plan: [] })), { plan: [] })
+  assert.deepEqual(lastUsedBy(before, answer('bad', { a: 'S' }, { plan: ['pick'] })), { plan: ['pick'] })
 })

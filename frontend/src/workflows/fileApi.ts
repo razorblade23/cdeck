@@ -14,7 +14,8 @@ import {
   type WorkflowCheck,
   type WorkflowFile,
 } from './fileRequests'
-import { lastReads, lastSentences, type Reads, type Sentences } from './stepCard'
+import { lastReads, lastSentences, lastUsedBy, type Reads, type Sentences } from './stepCard'
+import type { UsedBy } from './usedBy'
 import type { SaveConsent } from './saveRefusal'
 
 // How long the text is left alone before it is checked.
@@ -74,17 +75,20 @@ export function useWorkflowCheck(id: string, text: string, enabled: boolean) {
 export function useStepFacts(answer: WorkflowCheck | undefined): {
   sentences: Sentences
   reads: Reads
+  usedBy: UsedBy
 } {
   const [shown, setShown] = useState<{
     answer: WorkflowCheck | undefined
     sentences: Sentences
     reads: Reads
-  }>({ answer: undefined, sentences: {}, reads: {} })
+    usedBy: UsedBy
+  }>({ answer: undefined, sentences: {}, reads: {}, usedBy: {} })
   if (answer !== shown.answer) {
     setShown({
       answer,
       sentences: lastSentences(shown.sentences, answer),
       reads: lastReads(shown.reads, answer),
+      usedBy: lastUsedBy(shown.usedBy, answer),
     })
   }
   return shown
