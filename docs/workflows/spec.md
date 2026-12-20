@@ -26,6 +26,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 - `projects:` lists Projects by name.
   It is required, there is no "all", and an unknown name is an error.
 - Plain data, described by one JSON Schema that cdeck publishes at `/api/workflow-schema`.
+  Each Step kind in it has a `description`, an `x-use-when` line and an `examples` entry ([Step kinds](../step-kinds.md#what-each-kind-says-about-itself)).
   Unknown keys are errors.
   `description:` holds anything worth keeping.
 - An invalid file is listed with its error and can't be Dispatched, with no fallback to an older version.

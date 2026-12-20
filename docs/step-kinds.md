@@ -29,3 +29,9 @@ A kind reaches `Runs` only through `RunContext` and `AgentSteps` (`run_context.p
    `models.py` cannot import the registry; a test checks the tuples against the kinds' facts.
 6. Tests: the kind through `StepContext` ([Testing](testing.md#testing-a-step-directly)), and a Run through it over HTTP.
 7. [Workflow spec](workflows/spec.md) for what the user writes.
+
+## What each kind says about itself
+
+Every kind's definition in `workflows/schema.json` (served at `/api/workflow-schema`) carries three keys: `description` (what it does), `x-use-when` (the "use it when..." line) and `examples` (one valid Step of the kind).
+The text lives only there; read the schema rather than a copy of it here.
+A new kind needs all three: `backend/tests/test_workflow_schema_kinds.py` fails without them, and checks that each example is valid in a minimal file (a kind whose example names earlier Steps gets them from `BEFORE` in that test).

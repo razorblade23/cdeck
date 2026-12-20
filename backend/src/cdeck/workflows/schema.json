@@ -120,6 +120,9 @@
     "agent": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Runs an Agent (Claude Code or Codex) with tools in the Task's Worktree. It reads and changes files, and may answer with a structured `output` that later steps read.",
+      "x-use-when": "You want the work done in the code: planning, implementing, reviewing or fixing.",
+      "examples": [{"id": "implement", "type": "agent", "prompt": "Implement the Task. Run the tests before you finish."}],
       "properties": {
         "id": true,
         "type": true,
@@ -247,6 +250,8 @@
     "model": {
       "type": "object",
       "additionalProperties": false,
+      "x-use-when": "You want one answer or decision from a prompt with no tools, such as sorting a Task by size, and a Condition to read it.",
+      "examples": [{"id": "size", "type": "model", "prompt": "Is this Task small or large?", "output": {"type": "object", "required": ["size"], "properties": {"size": {"type": "string", "enum": ["small", "large"]}}}}],
       "required": ["output"],
       "description": "One prompt to Claude with no tools, answered with one structured `output` (ADR-0028). Its only limit is time.",
       "properties": {
@@ -269,6 +274,9 @@
     "condition": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Chooses which steps come next from a value an earlier step wrote. It runs the steps of the case that matches the value, or `otherwise`.",
+      "x-use-when": "The Workflow must go one way or another, for instance on the size or the outcome an earlier step answered.",
+      "examples": [{"id": "by_size", "type": "condition", "value": "size.size", "cases": {"small": [{"id": "say_small", "type": "notify", "message": "A small Task."}]}, "otherwise": [{"id": "say_large", "type": "notify", "message": "A large Task."}]}],
       "required": ["value", "cases", "otherwise"],
       "properties": {
         "id": true,
@@ -281,6 +289,8 @@
     "issue": {
       "type": "object",
       "additionalProperties": false,
+      "x-use-when": "A reporter must be asked for something, or told something, on the Issue the Task came from.",
+      "examples": [{"id": "ask_reporter", "type": "issue", "comment": "Could you say which version you saw this in?"}],
       "required": ["comment"],
       "description": "Comments on the Issue of the Run's Task, so that a reporter can be asked for something. It does nothing else: Labels and Child Tasks are written by a Task step.",
       "properties": {
@@ -292,6 +302,8 @@
     "task": {
       "type": "object",
       "additionalProperties": false,
+      "x-use-when": "The Run should leave a mark on the Task: Labels, a Note, or a list of Child Tasks to create.",
+      "examples": [{"id": "mark", "type": "task", "add": ["triaged"], "note": "Triaged by the Workflow."}],
       "description": "Records a Run's results in cdeck, on the Run's Task: Labels and a Note, as cdeck's own. Nothing is read from or written to GitHub.",
       "properties": {
         "id": true,
@@ -339,6 +351,9 @@
     "notify": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Tells you something, as a notification, and goes on.",
+      "x-use-when": "You want to hear that the Run got somewhere, with no answer needed.",
+      "examples": [{"id": "tell", "type": "notify", "message": "The Run has reached this point."}],
       "required": ["message"],
       "properties": { "id": true, "type": true, "message": { "type": "string", "minLength": 1 } }
     },
@@ -355,6 +370,9 @@
     "delegate": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Begins a Child Run of another Workflow on each Child Task that a Task step created, once a Gate approved them.",
+      "x-use-when": "A Task splits into smaller Tasks that each get their own Run.",
+      "examples": [{"id": "fan_out", "type": "delegate", "tasks": "create_tasks", "workflow": "implement", "approved_by": "approve"}],
       "required": ["tasks", "workflow", "approved_by"],
       "properties": {
         "id": true,
@@ -381,6 +399,9 @@
     "join": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Makes the Run wait until each Child Run of a Delegate step is Completed or Cancelled.",
+      "x-use-when": "Later steps need the work of all the Child Runs to be in.",
+      "examples": [{"id": "wait", "type": "join", "delegate": "fan_out"}],
       "required": ["delegate"],
       "properties": {
         "id": true,
@@ -394,6 +415,9 @@
     "combine": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Merges the branches of the Completed Child Runs of a Join onto the Parent Task's branch, with no Agent unless it is let to resolve Conflicts.",
+      "x-use-when": "The Child Runs are done and the Parent Task needs their work on one branch.",
+      "examples": [{"id": "combine_all", "type": "combine", "join": "wait"}],
       "required": ["join"],
       "properties": {
         "id": true,
@@ -411,6 +435,8 @@
     "merge": {
       "type": "object",
       "additionalProperties": false,
+      "x-use-when": "The work is done and checked, and the Project lets Runs merge the Pull request without you.",
+      "examples": [{"id": "merge_it", "type": "merge"}],
       "description": "Merges the Task's branch through its Pull request by the Project's merge method, if the Project lets Runs merge without you (otherwise the step is Skipped). Only Condition and Notify steps may follow it, and an earlier step that changes files or a Combine step must come before it on every path.",
       "properties": {
         "id": true,
@@ -432,6 +458,9 @@
     "gate": {
       "type": "object",
       "additionalProperties": false,
+      "description": "Stops the Run until you answer. The answers you offer are what you can say, and a Condition may read the one you give.",
+      "x-use-when": "You want to look at the work, or approve a list, before the Run goes on.",
+      "examples": [{"id": "approve", "type": "gate", "message": "Go on with this plan?", "answers": ["go", "stop"]}],
       "required": ["message", "answers"],
       "properties": {
         "id": true,
