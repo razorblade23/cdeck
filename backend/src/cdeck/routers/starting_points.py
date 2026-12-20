@@ -2,7 +2,8 @@
 
 from dataclasses import asdict
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from cdeck.workflows import starting_points
@@ -26,3 +27,14 @@ class StartingPointRead(BaseModel):
 def list_starting_points():
     """Every Starting point cdeck ships, with its description and what it needs."""
     return [asdict(point) for point in starting_points.listed()]
+
+
+@router.get(
+    "/{starting_point_id}", response_class=Response, responses={200: {"content": {"text/yaml": {}}}}
+)
+def read_starting_point(starting_point_id: str):
+    """One Starting point's file text, the bytes of the single reference file."""
+    if starting_point_id not in starting_points.IDS:
+        raise HTTPException(status_code=404, detail="No such Starting point")
+    path = starting_points.TEMPLATES / f"{starting_point_id}.yaml"
+    return Response(path.read_bytes(), media_type="text/yaml; charset=utf-8")

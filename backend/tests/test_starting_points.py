@@ -62,3 +62,18 @@ def test_a_file_that_delegates_or_changes_nothing_needs_no_Parallel_Sessions(
     client: TestClient,
 ):
     assert listed(client)["triage-local"]["needs"]["parallel_sessions"] is False
+
+
+@pytest.mark.parametrize("starting_point_id", IDS)
+def test_the_text_served_is_the_bytes_of_the_reference_file(
+    client: TestClient, starting_point_id: str
+):
+    response = client.get(f"/api/starting-points/{starting_point_id}")
+
+    assert response.status_code == 200, response.text
+    assert response.content == (DOCS / f"{starting_point_id}.yaml").read_bytes()
+
+
+@pytest.mark.parametrize("unknown", ["nope", "..%2Fstarting_points", "triage.yaml"])
+def test_an_unknown_id_answers_404(client: TestClient, unknown: str):
+    assert client.get(f"/api/starting-points/{unknown}").status_code == 404
