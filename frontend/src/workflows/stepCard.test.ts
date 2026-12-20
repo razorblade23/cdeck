@@ -154,10 +154,9 @@ test('a card of an Agent step says it has Verify commands, which only the YAML v
         'Agent step',
         'Skill: None',
         'Changes files: Yes',
-        'Grants: None',
         'Verify commands: Edited in the YAML view',
       ],
-      ['Agent step', 'Skill: None', 'Changes files: Yes', 'Grants: None'],
+      ['Agent step', 'Skill: None', 'Changes files: Yes'],
     ],
   )
 })
