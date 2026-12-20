@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
+from cdeck.board import areas
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Project, Task, pick_label, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
@@ -155,8 +156,10 @@ def update_project(
 ) -> Project:
     """Apply only the fields present in `changes` (name, working_dir, github_repo,
     parallel_sessions, colour, merge_method, merge_without_you,
-    wait_for_checks, track_workflows). `track_workflows` maps `triage` or a Track to a Workflow
-    file's id, or None to clear its pick; a Track that no longer exists can only be cleared.
+    wait_for_checks, areas, track_workflows). `areas` is the whole list of the
+    Project's Areas, as `{name, description}`, replacing the old. `track_workflows` maps `triage`
+    or a Track to a Workflow file's id, or None to clear its pick; a Track that no longer exists can
+    only be cleared.
 
     Parallel Sessions can be on only with a working directory in a git repository, which is looked
     into as the switch is turned on, or the directory changed while it is on. Sessions are left
@@ -220,6 +223,8 @@ def update_project(
             if project.github_repo is None:
                 raise InvalidInput("project_without_repo", NO_REPO_FOR_MERGING)
             project.wait_for_checks = changes["wait_for_checks"]
+        if "areas" in changes:
+            areas.save(session, project, changes["areas"])
         picks = changes.get("track_workflows") or {}
         if picks:
             pickable = {"triage", *(t for t in track_names(session) if t != "human")}

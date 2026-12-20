@@ -2221,6 +2221,13 @@ export interface components {
              */
             notes: components["schemas"]["ApprovedNote"][];
         };
+        /** AreaBody */
+        AreaBody: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+        };
         /**
          * AskingRead
          * @description What a Run that is Asking asks: what the pinned dock shows.
@@ -3529,6 +3536,8 @@ export interface components {
             track_workflows: {
                 [key: string]: string | null;
             };
+            /** Areas */
+            areas: components["schemas"]["AreaBody"][];
             /** Track Pick Warning */
             track_pick_warning: string | null;
             /**
@@ -3599,6 +3608,8 @@ export interface components {
             track_workflows?: {
                 [key: string]: string | null;
             } | null;
+            /** Areas */
+            areas?: components["schemas"]["AreaBody"][] | null;
         };
         /** PromoteResult */
         PromoteResult: {

@@ -54,6 +54,10 @@ class Project(SQLModel, table=True):
     added_track_workflows: dict[str, str] = Field(
         default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
     )
+    # The Project's Areas (ADR-0061), in order: `{"name", "description"}` each.
+    areas: list[dict[str, str]] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]")
+    )
     # Left when a Workflow file renamed or deleted through the web emptied a pick; it stays until
     # the picks are next saved.
     track_pick_warning: str | None = None

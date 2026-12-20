@@ -37,6 +37,11 @@ class TracksLeftOutRead(BaseModel):
     tracks: list[str]
 
 
+class AreaBody(BaseModel):
+    name: str
+    description: str
+
+
 class ProjectRead(BaseModel):
     id: int
     name: str
@@ -49,6 +54,7 @@ class ProjectRead(BaseModel):
     wait_for_checks: bool
     colour: str | None
     track_workflows: TrackWorkflows
+    areas: list[AreaBody]  # the Project's own, in order
     # Why a pick was emptied (a Workflow file renamed or deleted); until the picks are next saved.
     track_pick_warning: str | None
     created_at: datetime
@@ -74,6 +80,8 @@ class ProjectUpdate(BaseModel):
     colour: str | None = None
     # Only the picks present are changed; null clears one.
     track_workflows: TrackWorkflows | None = None
+    # The Project's Areas, saved whole in the given order; null leaves them as they are.
+    areas: list[AreaBody] | None = None
 
 
 class MergeMethodsRead(BaseModel):
