@@ -1,5 +1,7 @@
 # Tracks are data, and some stand apart
 
+Status: superseded by [ADR-0061](0061-triage-assesses-and-a-projects-tracks-route.md).
+
 Amends [ADR-0026](0026-a-track-picks-the-workflow-and-one-approval-carries-over.md).
 
 ADR-0026 fixed four Tracks in the code: `trivial < small < large`, and `human` apart. A new kind of work, such as a question about the design of the interface, then needs a change to cdeck to get a Track and Workflow of its own.
