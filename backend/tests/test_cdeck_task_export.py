@@ -61,6 +61,25 @@ def test_one_task_has_everything_in_its_file(
     assert "an Agent," in body
 
 
+def test_the_assessment_and_the_track_are_in_the_front_matter(
+    cdeck_cli: CdeckCli, client: TestClient, project: dict, tmp_path: Path
+) -> None:
+    triaged, untriaged = make(cdeck_cli, project, "Triaged"), make(cdeck_cli, project, "Not yet")
+    area = {"name": "ui", "description": "Pages."}
+    client.patch(f"/api/projects/{project['id']}", json={"areas": [area]})
+    body = {"kind": "technical", "effort": "large", "areas": ["ui"]}
+    client.put(f"/api/tasks/{triaged.removeprefix('T-')}/assessment", json=body)
+    out = tmp_path / "out"
+
+    assert export(cdeck_cli, project, "--all", "--to", str(out)).code == 0
+
+    front, _ = parsed(out / f"{triaged}-triaged.md")
+    assert front["assessment"] == {"kind": "technical", "effort": "large", "areas": ["ui"]}
+    assert front["track"] == "default"
+    front, _ = parsed(out / f"{untriaged}-not-yet.md")
+    assert (front["assessment"], front["track"]) == (None, None)
+
+
 def test_awkward_titles_and_labels_give_front_matter_that_parses_back(
     cdeck_cli: CdeckCli, project: dict, tmp_path: Path
 ) -> None:

@@ -47,7 +47,6 @@ GRILLED = {
     "outcome": "done",
     "decisions": "Term: Foo.",
     "questions": "",
-    "track": "small",
     "reason": "-",
 }
 SPECCED = {"outcome": "done", "spec": SPEC, "questions": ""}
@@ -58,7 +57,6 @@ CLEAN = {
     "standards": "No findings.",
     "spec": "No findings.",
     "questions": "",
-    "track": "human",
     "reason": "-",
 }
 FIX = {
@@ -95,11 +93,12 @@ def test_the_file_has_the_shape_it_promises() -> None:
     assert steps["grill"]["changes_files"] is False
     assert "escalate" in steps["grill"]["output"]["properties"]["outcome"]["enum"]
     assert steps["grill"]["ask"] == {"when": {"outcome": ["needs_info"]}, "questions": "questions"}
-    assert steps["grill"]["track"]["when"] == {"outcome": ["escalate"]}
+    assert steps["grill"]["assess"]["when"] == {"outcome": ["escalate"]}
+    assert "track" not in steps["grill"]
     assert "{{ task }}" in steps["grill"]["prompt"]
     assert steps["spec"]["changes_files"] is False
     assert "escalate" not in steps["spec"]["output"]["properties"]["outcome"]["enum"]
-    assert "track" not in steps["spec"]
+    assert "assess" not in steps["spec"]
     assert steps["spec"]["ask"]["when"] == {"outcome": ["needs_info"]}
     assert "spec" in steps["spec"]["output"]["required"]
     assert "{{ task }}" in steps["spec"]["prompt"]
@@ -141,7 +140,7 @@ def test_the_file_has_the_shape_it_promises() -> None:
             "when": {"verdict": ["needs_info"]},
             "questions": "questions",
         }
-        assert orchestrator["track"]["when"] == {"verdict": ["escalate"]}
+        assert orchestrator["assess"]["when"] == {"verdict": ["escalate"]}
     assert steps["review"]["output"]["required"] == [
         "verdict",
         "brief",
@@ -149,7 +148,6 @@ def test_the_file_has_the_shape_it_promises() -> None:
         "standards",
         "spec",
         "questions",
-        "track",
         "reason",
     ]
     assert steps["review"]["output"]["properties"]["verdict"]["enum"] == [
@@ -204,7 +202,7 @@ def test_the_file_has_the_shape_it_promises() -> None:
     recheck = steps["recheck"]
     assert recheck["changes_files"] is False
     assert recheck["output"] == steps["review"]["output"]
-    assert recheck["track"] == steps["review"]["track"]
+    assert recheck["assess"] == steps["review"]["assess"]
     assert "{{ fix.summary }}" in recheck["prompt"]
     assert "{{ review.brief }}" in recheck["prompt"]
     assert steps["rechecked"]["value"] == "recheck.verdict"

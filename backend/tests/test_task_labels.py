@@ -103,24 +103,26 @@ def test_the_last_triage_label_can_be_removed(client: TestClient, tmp_path: Path
     assert result.json()["labels"] == []
 
 
-def test_choosing_the_human_track_sets_ready_for_human_as_yours(
+def test_an_assessment_that_the_rules_send_to_human_sets_ready_for_human_as_yours(
     client: TestClient, tmp_path: Path
 ) -> None:
     task = a_task(client, tmp_path)
     add(client, task["id"], "needs-triage")
 
-    result = client.put(f"/api/tasks/{task['id']}/track", json={"track": "human"}).json()
+    body = {"kind": "human", "effort": "small"}
+    result = client.put(f"/api/tasks/{task['id']}/assessment", json=body).json()
 
     assert [(x["name"], x["origin"]) for x in result["labels"]] == [("ready-for-human", "user")]
 
 
-def test_setting_ready_for_human_leaves_the_track(client: TestClient, tmp_path: Path) -> None:
+def test_setting_ready_for_human_leaves_the_assessment(client: TestClient, tmp_path: Path) -> None:
     task = a_task(client, tmp_path)
-    client.put(f"/api/tasks/{task['id']}/track", json={"track": "small"})
+    body = {"kind": "technical", "effort": "small"}
+    client.put(f"/api/tasks/{task['id']}/assessment", json=body)
 
     result = add(client, task["id"], "ready-for-human").json()
 
-    assert result["track"] == "small"
+    assert (result["kind"], result["effort"]) == ("technical", "small")
 
 
 def test_the_board_shows_labels_in_every_column(client: TestClient, tmp_path: Path) -> None:

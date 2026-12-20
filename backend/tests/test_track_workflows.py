@@ -20,9 +20,9 @@ from run_helpers import approved_text, dispatched, finished, get_run
 from test_backends import add as add_backend
 from test_sync import sync
 from test_tasks import board, make_task
-from test_track_run import pick, set_track
 from test_triage_pipeline import REPO, a_project
 from test_web_push import register
+from track_helpers import pick, set_track
 from workflow_helpers import install_unverified, listed
 from worktree_helpers import updated
 
@@ -33,7 +33,7 @@ SKILLS = [
     "mattpocock-skills:implement",
     "mattpocock-skills:code-review",
 ]
-NOT_ESCALATING = {"track": "large", "reason": "-"}
+NOT_ESCALATING = {"reason": "-"}
 
 
 def installed(
@@ -139,7 +139,8 @@ def test_the_implement_spec_and_review_steps_offer_an_escalate_outcome(
     found = steps_of(name)[step]
 
     assert ends in found["output"]["properties"][field]["enum"]
-    assert found["track"]["when"] == {field: [ends]}
+    assert found["assess"]["when"] == {field: [ends]}
+    assert "track" not in found
 
 
 def agent_steps_with_verify(value: object) -> list[dict]:
@@ -180,8 +181,8 @@ def test_the_shipped_workflows_verify_lint_where_an_agent_changes_the_work() -> 
     }
 
 
-def test_the_implement_workflow_declares_no_track() -> None:
-    assert not any("track" in s for s in steps_of("implement").values())
+def test_the_implement_workflow_declares_no_assessment() -> None:
+    assert not any("assess" in s or "track" in s for s in steps_of("implement").values())
 
 
 def test_every_track_workflow_is_valid_and_usable_for_a_task_of_its_project(
@@ -444,33 +445,33 @@ def test_trivial_runs_no_full_suite_on_work_that_is_not_done(
     assert (took(done)["suite"], took(done)["report"]) == ("skipped", "succeeded")
 
 
-def test_trivial_escalating_to_human_ends_the_run_and_sets_the_track(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"effort": "small", "reason": "Touches two modules."},
+        {"kind": "human", "reason": "Needs a decision."},
+    ],
+)
+def test_an_escalate_of_trivial_fails_until_escalate_is_built_and_changes_nothing(
+    more: dict,
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
 ) -> None:
-    _, task = installed(client, github, tmp_path, workflows, "trivial")
-    script(claude, implemented("escalate", track="human", reason="Needs a decision."))
+    _, task = installed(client, github, tmp_path, workflows, "trivial", "small")
+    set_track(client, task["id"], "trivial")
+    script(claude, implemented("escalate", **more))
     run = dispatched(client, task["id"], "trivial", approved_text("It crashes", "Help."))
 
     done = finished(client, run["id"])
 
-    assert done["state"] == "completed"
-    assert took(done)["report"] == "skipped"
-    stored = client.get(f"/api/tasks/{task['id']}").json()
-    assert (stored["track"], stored["track_reason"]) == ("human", "Needs a decision.")
-
-
-def test_trivial_escalating_up_is_held_at_a_gate_cdeck_adds(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
-) -> None:
-    _, task = installed(client, github, tmp_path, workflows, "trivial", "small")
-    set_track(client, task["id"], "trivial")
-    script(claude, implemented("escalate", track="small", reason="Touches two modules."))
-    run = dispatched(client, task["id"], "trivial", approved_text("It crashes", "Help."))
-
-    gated = at_a_gate(client, run["id"])
-
-    assert gated["gate"]["track_change"]["to_track"] == "small"
-    assert client.get(f"/api/tasks/{task['id']}").json()["track"] == "trivial"
+    assert done["state"] == "failed"
+    [failed] = [s for s in done["steps"] if s["state"] == "failed"]
+    assert failed["failure_reason"] == "escalate_not_built"
+    now = client.get(f"/api/tasks/{task['id']}").json()
+    assert (now["kind"], now["effort"], now["track"]) == ("technical", "trivial", "trivial")
 
 
 def test_small_waits_at_a_gate_having_written_nothing(
@@ -555,29 +556,6 @@ def test_a_brief_that_asks_questions_asks_you_first(
     assert asking["state"] == "asking"
     assert asking["asking"]["step_key"] == "brief"
     assert github.writes == []
-
-
-def test_small_escalating_up_to_large_is_held_at_a_gate_cdeck_adds(
-    client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
-) -> None:
-    _, task = installed(client, github, tmp_path, workflows, "small", "breakdown", "implement")
-    set_track(client, task["id"], "small")
-    script(claude, brief(), implemented("escalate", track="large", reason="Many parts."))
-    run = dispatched(client, task["id"], "small", approved_text("It crashes", "Help."))
-    at_a_gate(client, run["id"])
-    answer(client, run["id"], "go")
-
-    deadline = time.monotonic() + 20
-    while get_run(client, run["id"])["gate"] is None or (
-        get_run(client, run["id"])["gate"]["step_key"] == "approve"
-    ):
-        client.app.state.runs.look()
-        assert time.monotonic() < deadline
-        time.sleep(0.05)
-
-    gated = get_run(client, run["id"])
-    assert gated["state"] == "at_gate"
-    assert gated["gate"]["track_change"]["to_track"] == "large"
 
 
 def test_the_implement_workflow_has_no_merge_step() -> None:
@@ -802,7 +780,7 @@ def test_the_review_and_the_recheck_are_the_same_read_only_orchestrator() -> Non
         assert step["model"] == "opus"
         assert step["limits"] == {"minutes": 30, "usd": 5}
         assert step["grants"] == ["python"]
-        assert "track" not in step  # a finding never escalates the Track
+        assert "assess" not in step  # a finding never escalates the Assessment
         required = set(step["output"]["required"])
         assert required == {"verdict", "brief", "judgement", "standards", "spec", "questions"}
         assert step["output"]["properties"]["verdict"]["enum"] == ["clean", "fix", "needs_info"]
