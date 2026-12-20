@@ -1,6 +1,6 @@
 /**
  * What a Delegate step has to choose: the Task step whose Child Tasks it runs, the Workflow they
- * carry out, and the Gate whose Answer approves them.
+ * carry out, and the Gate whose Answer approves them; and the Delegate step a Join waits for.
  */
 // The `.ts` extension lets node's test runner load this file.
 import { certainBefore } from './combineStep.ts'
@@ -13,10 +13,10 @@ export function stepsBefore(tree: StepList, path: Path, kind: StepKind): string[
   return (certainBefore(tree, path) ?? []).filter((step) => step.kind === kind).map((step) => step.id)
 }
 
-/** The fields of a Delegate step that name something, by the key the file writes. */
-export type DelegateField = 'tasks' | 'workflow' | 'approved_by'
+/** The fields of a Delegate or Join step that name something, by the key the file writes. */
+export type DelegateField = 'tasks' | 'workflow' | 'approved_by' | 'delegate'
 
-/** Name what the Delegate step at `path` has in `field`. */
+/** Name what the Delegate or Join step at `path` has in `field`. */
 export const setDelegateField = (path: Path, field: DelegateField, value: string): Edit =>
   setText([...path, field], value, false)
 

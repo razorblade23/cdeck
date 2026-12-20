@@ -741,7 +741,7 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 | Task step | the labels to add, the labels to remove and the Note |
 | Combine step | its **Join**, chosen among the Join steps that come before it on every path, and whether an Agent may [resolve its Conflicts](#a-combine-steps-conflicts) |
 | Delegate step | **Child Tasks from**, chosen among the Task steps before it on every path; **Workflow of the Child Runs**, chosen among the Workflow ids; **Approved by**, chosen among the Gates before it on every path; and whether an Agent may [resolve the Conflicts](#a-delegate-steps-conflicts) its Child Runs meet. Delegate can be added in **Add Step**, written with the three fields empty |
-| Join step | nothing: the tree shows it, and the YAML view edits it |
+| Join step | **Waits for**, chosen among the Delegate steps before it on every path. Join can be added in **Add Step**, written with the field empty |
 
 - A Model step's **Backend** picker lists Claude, which leaves out `backend:`, and the Backends set in [Settings](../setup.md).
   A name the file has that Settings lacks stays in the list marked as not set, and the file is invalid until it is set or changed.

@@ -59,3 +59,47 @@ test('a field under an anchor or alias is refused with a pointer to the YAML vie
   assert.equal(result.text, null)
   assert.match(result.reason!, /YAML view/)
 })
+
+test('Join is added with its delegate empty', () => {
+  const added = addStep('steps: []\n', ['steps'], 0, 'join')
+  assert.equal(added.reason, null)
+  assert.match(added.text!, /id: join-1\n {4}type: join\n {4}delegate: ""\n/)
+})
+
+test('only Delegate steps before a Join are offered to it', () => {
+  const text = `steps:
+  - { id: d1, type: delegate }
+  - id: route
+    type: condition
+    value: x
+    cases:
+      a:
+        - { id: d2, type: delegate }
+    otherwise: []
+  - { id: j, type: join, delegate: d1 }
+  - { id: d3, type: delegate }
+`
+  assert.deepEqual(stepsBefore(tree(text), ['steps', 2], 'delegate'), ['d1'])
+})
+
+test('a Join names its Delegate step on its own, keeping comments', () => {
+  const text = `steps:
+  - { id: d, type: delegate } # first
+  - id: j # waits
+    type: join
+    delegate: ""
+`
+  const made = editYaml(text, setDelegateField(['steps', 1], 'delegate', 'd')).text!
+  assert.equal(made, text.replace('delegate: ""', 'delegate: "d"'))
+})
+
+test('a Join under an anchor is refused with a pointer to the YAML view', () => {
+  const text = `steps:
+  - { id: d, type: delegate }
+  - &j { id: j, type: join, delegate: d }
+  - *j
+`
+  const result = editYaml(text, setDelegateField(['steps', 2], 'delegate', 'x'))
+  assert.equal(result.text, null)
+  assert.match(result.reason!, /YAML view/)
+})

@@ -132,12 +132,18 @@ export function DelegateFields({ source, step }: Props<'delegate'>) {
   )
 }
 
-/** A Join step is shown as it is written; its field is edited in the YAML view. */
-export function JoinFields({ step }: Props<'join'>) {
+/** A Join step's field: the Delegate step it waits for, chosen among those before it. */
+export function JoinFields({ source, step }: Props<'join'>) {
   return (
-    <small className="muted">
-      Waits for {step.delegate || 'Not set'}. Edit it in the YAML view.
-    </small>
+    <StepPicker
+      source={source}
+      step={step}
+      field="delegate"
+      label="Waits for"
+      value={step.delegate}
+      kind="delegate"
+      none="No Delegate step before this step."
+    />
   )
 }
 
