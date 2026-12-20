@@ -814,7 +814,7 @@ It gets a private temporary directory and home of its own, in the step's, and `e
 The Agent's own Sandbox also lets it read the server's `node`, the `srt` package and the real `rg`, as the nested `srt` needs them.
 The step's settings allow `mcp__<server>__*`, or, where the server has `tools:`, only `mcp__<server>__<tool>` for each tool listed: `tools:` narrows what the step may call, it does not stop the server from offering the others, and `--mcp-config` lists only the step's servers, with `--strict-mcp-config` so that `.mcp.json` and your own configuration stay out.
 The wrapped command and `env` are in the Attempt's `mcp.json`, readable by you alone; `env` is not printed on the Run page or in logs beyond what the file shows.
-A step ends as `mcp_unavailable`, naming the server, if the Sandbox can't wrap it (before the Agent starts) or if Claude Code's `init` message doesn't report it as `connected` (the message gives the status it reported, and the Agent is stopped); the step never runs without the server or with it uncontained, and nothing is checked at Dispatch. A Codex step ignores the servers it names (T-830).
+A step ends as `mcp_unavailable`, naming the server, if the Sandbox can't wrap it (before the Agent starts) or if Claude Code's `init` message doesn't report it as `connected` (the message gives the status it reported, and the Agent is stopped); the step never runs without the server or with it uncontained, and nothing is checked at Dispatch. A Codex step cannot use MCP servers yet: one that names a server ends as `mcp_unavailable`, saying Codex is not supported yet, before the Agent starts.
 
 ### Triggers (ADR-0036, ADR-0018)
 

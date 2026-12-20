@@ -66,6 +66,9 @@ The adapter has three functions, and a fourth if the Agent takes messages while 
   and puts the result in the server's `wrapped` (`argv`, and `env` for whoever starts it) before
   `build`, and adds the servers' reach to the Agent's `needs`. A server that can't be wrapped fails
   the step as `mcp_unavailable`, naming it, before the Agent starts.
+- `MCP_UNSUPPORTED`, optional: for an adapter without `TAKES_MCP_SERVERS`, the reason it can't
+  start servers. A step that names any then fails as `mcp_unavailable` with that reason, naming
+  them, before the Agent starts; without it the servers are ignored.
 - `parse(line, request) -> events`: a list of dicts, each with a `kind`. One with `stop` set ends
   the step at once, as `stopped` unless it names another reason in `ended_by`, which `judge` is
   then given.
@@ -152,7 +155,14 @@ def _with_wrapped_servers(
     configuration. In memory only: `request.json` is not rewritten.
     """
     servers = request.get("mcp_servers")
-    if not servers or not getattr(adapter, "TAKES_MCP_SERVERS", False):
+    if not servers:
+        return request
+    if not getattr(adapter, "TAKES_MCP_SERVERS", False):
+        # An adapter that names why it can't start them refuses the step, rather than ignore them.
+        why = getattr(adapter, "MCP_UNSUPPORTED", None)
+        if why:
+            names = ", ".join(repr(server.get("name")) for server in servers)
+            raise McpUnavailable(f"The MCP server {names} cannot be used: {why}.")
         return request
     path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sandbox", "__init__.py")
     sandbox = _load(path, "cdeck_sandbox")

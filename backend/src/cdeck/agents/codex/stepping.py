@@ -34,6 +34,8 @@ SUMMARY_LENGTH = 160
 PROFILE = "cdeck"
 LAST_MESSAGE = "last-message.txt"
 OUTPUT_SCHEMA = "output-schema.json"
+# A step that names an MCP server fails as `mcp_unavailable` with this (ADR-0058).
+MCP_UNSUPPORTED = "Codex is not supported yet"
 # Where Codex keeps its login and your conversations, which no Grant may read but for what inside
 # it holds skills and plugins, as with Claude Code's own.
 READABLE_IN_CODEX_HOME = ("skills", "plugins/cache")

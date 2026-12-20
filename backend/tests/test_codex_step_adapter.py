@@ -795,6 +795,28 @@ def test_a_step_runs_succeeds_and_keeps_what_codex_printed(codex: Path, tmp_path
     assert not Path(call["env"]["TMPDIR"]).exists()  # cleaned up
 
 
+def test_a_step_naming_an_mcp_server_fails_as_mcp_unavailable_before_codex_starts(
+    codex: Path, tmp_path: Path
+) -> None:
+    stand_in_codex.script(codex, lines=[STARTED, DONE], last_message="done")
+    server = {"name": "kodi", "command": ["kodi-mcp"], "env": {}, "grants": {}}
+
+    outcome = supervised(tmp_path / "attempt", mcp_servers=[server])
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "mcp_unavailable")
+    assert "kodi" in outcome["message"] and "Codex is not supported yet" in outcome["message"]
+    assert stand_in_codex.calls(codex) == []
+
+
+def test_a_step_naming_no_mcp_server_is_unchanged(codex: Path, tmp_path: Path) -> None:
+    stand_in_codex.script(codex, lines=[STARTED, DONE], last_message="done")
+
+    outcome = supervised(tmp_path / "attempt", mcp_servers=[])
+
+    assert outcome["result"] == "succeeded", outcome
+    assert len(stand_in_codex.calls(codex)) == 1
+
+
 def test_a_step_that_fails_is_failed_and_says_why(codex: Path, tmp_path: Path) -> None:
     stand_in_codex.script(
         codex,
