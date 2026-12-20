@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import {
   FILE_KEY,
   getWorkflowFile,
+  getWorkflowPatterns,
   getWorkflowSchema,
   saveWorkflowFile,
   validateWorkflowText,
@@ -39,6 +40,16 @@ export function useWorkflowSchema() {
   return useQuery({
     queryKey: [FILE_KEY, 'schema'],
     queryFn: getWorkflowSchema,
+    staleTime: 'static',
+    refetchInterval: false,
+  })
+}
+
+/** The Patterns, which Add Step offers beside the kinds; they change with cdeck only. */
+export function useWorkflowPatterns() {
+  return useQuery({
+    queryKey: [FILE_KEY, 'patterns'],
+    queryFn: getWorkflowPatterns,
     staleTime: 'static',
     refetchInterval: false,
   })
