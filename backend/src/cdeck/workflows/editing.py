@@ -358,8 +358,13 @@ def _with_plain_newlines(text: str) -> str:
 def _listed(file_id: str) -> Path:
     path = files.listed_paths().get(file_id)
     if path is None:
-        raise NotFound("no_workflow_file", f"There is no Workflow file {file_id!r}.")
+        raise no_such_file(file_id)
     return path
+
+
+def no_such_file(file_id: str) -> NotFound:
+    """The refusal for an id that is not listed, which a file hidden from an Agent gets too."""
+    return NotFound("no_workflow_file", f"There is no Workflow file {file_id!r}.")
 
 
 def _bytes(path: Path) -> bytes:

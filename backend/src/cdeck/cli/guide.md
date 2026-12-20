@@ -24,7 +24,8 @@ The API refuses an Agent some actions, with "An Agent may not ..." and the reaso
   - `cdeck task label` adding `wontfix` to a Task in Done, which would Cancel them too
 
   A plain `cdeck task finish` is never refused for this: Runs waiting for the Task start at once if it has no branch of its own, otherwise once its work is merged.
-- Project settings, Ideas, syncing, Workflow files
+- Project settings, Ideas, syncing, changing Workflow files
+- reading Workflow files that do not name the Project of its Session: the list leaves them out and reading one answers "not found", as for an unknown id
 
 ## Closing work
 

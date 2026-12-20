@@ -448,3 +448,48 @@ def test_a_step_with_an_error_still_has_its_sentence_and_the_error_is_the_same(
 
     assert response.json()["error"]
     assert response.json()["sentences"] == {"a": "Notifies you: Hi"}
+
+
+AGENT = {"X-Cdeck-Author": "agent"}
+
+
+def test_an_agent_sees_only_the_files_naming_its_project(
+    client: TestClient, workflows: Path, tmp_path: Path
+):
+    from test_projects import make_project
+
+    other = tmp_path / "other"
+    other.mkdir()
+    make_project(client, other, "docs")
+    write_workflow(workflows, "mine", text_of(projects="web"))
+    write_workflow(workflows, "both", text_of(projects="web, docs"))
+    write_workflow(workflows, "theirs", text_of(projects="docs"))
+    write_workflow(workflows, "broken", "name: [x]\n")
+    project = next(p for p in client.get("/api/projects").json() if p["name"] == "web")
+    task = client.post(f"/api/projects/{project['id']}/tasks", json={"title": "T"}).json()
+    agent = {**AGENT, "X-Cdeck-Session": str(task["id"])}
+
+    seen = client.get("/api/workflows", headers=agent)
+    assert sorted(w["id"] for w in seen.json()) == ["both", "mine"]
+    assert read_as(client, "mine", agent).status_code == 200
+    hidden = read_as(client, "theirs", agent)
+    unknown = read_as(client, "absent", agent)
+    assert hidden.status_code == 404
+    assert hidden.json() == {**unknown.json(), "message": hidden.json()["message"]}
+    assert hidden.text.replace("theirs", "absent") == unknown.text
+    assert read_as(client, "broken", agent).status_code == 404
+
+    # A person sees and reads everything.
+    assert len(client.get("/api/workflows").json()) == 4
+    assert read(client, "theirs")["id"] == "theirs"
+
+
+def test_an_agent_outside_a_session_sees_no_file(client: TestClient, workflows: Path):
+    write_workflow(workflows, "mine", text_of(projects="web"))
+
+    assert client.get("/api/workflows", headers=AGENT).json() == []
+    assert read_as(client, "mine", AGENT).status_code == 404
+
+
+def read_as(client: TestClient, file_id: str, headers: dict[str, str]):
+    return client.get(f"/api/workflow-files/{file_id}", headers=headers)

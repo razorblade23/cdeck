@@ -52,3 +52,21 @@ def workflows_for(
         for workflow in files.read_all(validation_context(session, read_paths))
         if workflow.names_project(project.name)
     ]
+
+
+def agent_project_name(session: Session, caller_session: int | None) -> str | None:
+    """The name of the Project an Agent works in: that of the Task whose Session sent the request.
+    None for a request from no Session, or from one whose Task is gone, which works in no Project.
+    """
+    task = None if caller_session is None else session.get(Task, caller_session)
+    project = None if task is None else session.get(Project, task.project_id)
+    return None if project is None else project.name
+
+
+def names_project(workflow: WorkflowFile, project_name: str | None) -> bool:
+    """Whether an Agent working in this Project may see the file: it names the Project. A file
+    that can't say whom it is for is not seen.
+    """
+    return project_name is not None and (
+        workflow.projects is not None and project_name in workflow.projects
+    )

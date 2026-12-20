@@ -31,3 +31,9 @@ A kind reaches `Runs` only through `RunContext` and `AgentSteps` (`run_context.p
 7. A sentence for the kind in `workflows/step_sentences.py`, which the check of unsaved text returns for each Step (`sentences`, by Step id; a test covers every kind in the schema).
    It is made from the Step's own fields, and is the kind's general sentence where they are missing.
 8. [Workflow spec](workflows/spec.md) for what the user writes.
+
+## What each kind says about itself
+
+Every kind's definition in `workflows/schema.json` (served at `/api/workflow-schema`) carries three keys: `description` (what it does), `x-use-when` (the "use it when..." line) and `examples` (one valid Step of the kind).
+The text lives only there; read the schema rather than a copy of it here.
+A new kind needs all three: `backend/tests/test_workflow_schema_kinds.py` fails without them, and checks that each example is valid in a minimal file (a kind whose example names earlier Steps gets them from `BEFORE` in that test).

@@ -7,10 +7,12 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from cdeck.board import projects, workflow_listing
+from cdeck.board.authors import Author, RequestAuthor
+from cdeck.board.caller_session import CallerSession
 from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import ReadPathsDep, SessionDep
-from cdeck.workflows import editing
+from cdeck.workflows import editing, files
 
 router = APIRouter(prefix="/workflow-files", tags=["workflow files"])
 
@@ -99,9 +101,25 @@ def create_workflow_file(body: WorkflowCreate, session: SessionDep, read_paths: 
 
 
 @router.get("/{file_id}", response_model=WorkflowFileRead)
-def read_workflow_file(file_id: str, session: SessionDep, read_paths: ReadPathsDep):
-    """The raw text of a Workflow file and a version of its content, read now."""
-    return editing.read(file_id, workflow_listing.validation_context(session, read_paths))
+def read_workflow_file(
+    file_id: str,
+    session: SessionDep,
+    read_paths: ReadPathsDep,
+    author: RequestAuthor,
+    caller_session: CallerSession,
+):
+    """The raw text of a Workflow file and a version of its content, read now. For an Agent, a
+    file that does not name the Project it works in is not found, as an unknown id is not.
+    """
+    context = workflow_listing.validation_context(session, read_paths)
+    if author is Author.AGENT:
+        path = files.listed_paths().get(file_id)
+        project_name = workflow_listing.agent_project_name(session, caller_session)
+        if path is None or not workflow_listing.names_project(
+            files.read_path(path, context), project_name
+        ):
+            raise editing.no_such_file(file_id)
+    return editing.read(file_id, context)
 
 
 @router.put(
