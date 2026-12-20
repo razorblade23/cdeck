@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { draftSummary } from './draftSummary.ts'
+import { draftSummary, staleDraftQuestion } from './draftSummary.ts'
 
 const read = (more: Record<string, unknown> = {}) => ({
   steps_added: [],
@@ -45,4 +45,16 @@ test('what the Draft widens is kept apart, in the words the server gave', () => 
   assert.deepEqual(summary.lines, [])
   assert.deepEqual(summary.widens, ['Grants Bash(git push)', 'Adds the MCP server x'])
   assert.equal(summary.empty, false)
+})
+
+test('a fresh Draft is not stale, and a stale one says so', () => {
+  assert.equal(draftSummary(read()).stale, false)
+  assert.equal(draftSummary(read({ stale: true })).stale, true)
+})
+
+test('the question before a stale Draft opens names the file and what saving would replace', () => {
+  const question = staleDraftQuestion('Review')
+  assert.match(question, /"Review"/)
+  assert.match(question, /older version/)
+  assert.match(question, /replace the changes made to the file since/)
 })

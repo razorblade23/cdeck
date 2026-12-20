@@ -9,6 +9,17 @@ export type DraftSummaryView = {
   widens: string[]
   /** Nothing changes: the Draft's text is the file's. */
   empty: boolean
+  /** The file changed after the Draft was written: the summary is of the file as it is now. */
+  stale: boolean
+}
+
+/** The question asked before a stale Draft opens: what it was written against and what is lost. */
+export function staleDraftQuestion(name: string): string {
+  return (
+    `The Draft of "${name}" was written against an older version of the file. ` +
+    'The summary will compare it with the file as it is now, and saving it would replace ' +
+    'the changes made to the file since. Open it anyway?'
+  )
 }
 
 /** What a Draft's summary shows above the tree: only the lines that have something to say. */
@@ -21,5 +32,10 @@ export function draftSummary(read: WorkflowDraftSummary): DraftSummaryView {
     { label: 'Projects removed', items: read.projects_removed },
   ]
   const lines = all.filter((line) => line.items.length > 0)
-  return { lines, widens: read.widens, empty: lines.length === 0 && read.widens.length === 0 }
+  return {
+    lines,
+    widens: read.widens,
+    empty: lines.length === 0 && read.widens.length === 0,
+    stale: read.stale,
+  }
 }

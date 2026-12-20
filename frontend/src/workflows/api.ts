@@ -81,6 +81,11 @@ export function useWorkflowDrafts() {
   })
 }
 
+/** What a Draft changes against its file as it is now. */
+export function readWorkflowDraftSummary(fileId: string) {
+  return apiGet<WorkflowDraftSummary>(`/workflow-drafts/${encodeURIComponent(fileId)}/summary`)
+}
+
 /** Discard a Draft: drop it, leaving its file as it is. */
 export function useDiscardWorkflowDraft() {
   const queryClient = useQueryClient()
@@ -94,8 +99,7 @@ export function useDiscardWorkflowDraft() {
 export function useWorkflowDraftSummary(fileId: string) {
   return useQuery({
     queryKey: ['workflow-drafts', fileId, 'summary'],
-    queryFn: () =>
-      apiGet<WorkflowDraftSummary>(`/workflow-drafts/${encodeURIComponent(fileId)}/summary`),
+    queryFn: () => readWorkflowDraftSummary(fileId),
     staleTime: 'static',
     refetchInterval: false,
     gcTime: 0,
