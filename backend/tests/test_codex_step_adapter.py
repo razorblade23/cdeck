@@ -9,6 +9,7 @@ import importlib.util
 import json
 import sys
 import time
+import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -795,17 +796,155 @@ def test_a_step_runs_succeeds_and_keeps_what_codex_printed(codex: Path, tmp_path
     assert not Path(call["env"]["TMPDIR"]).exists()  # cleaned up
 
 
-def test_a_step_naming_an_mcp_server_fails_as_mcp_unavailable_before_codex_starts(
+KODI = {"name": "kodi", "command": ["kodi-mcp"], "env": {}, "grants": {}}
+
+
+def test_a_step_naming_an_mcp_server_hands_codex_the_wrapped_command_required(
     codex: Path, tmp_path: Path
 ) -> None:
     stand_in_codex.script(codex, lines=[STARTED, DONE], last_message="done")
-    server = {"name": "kodi", "command": ["kodi-mcp"], "env": {}, "grants": {}}
 
-    outcome = supervised(tmp_path / "attempt", mcp_servers=[server])
+    outcome = supervised(tmp_path / "attempt", mcp_servers=[KODI])
+
+    assert outcome["result"] == "succeeded", outcome
+    argv = stand_in_codex.calls(codex)[0]["argv"]
+    table = tomllib.loads("v=" + overrides(argv)["mcp_servers.kodi"])["v"]
+    assert table["command"]
+    assert table["required"] is True
+    assert table["startup_timeout_sec"] == 120
+    assert table["env_vars"] == [
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+        "NO_PROXY",
+        "no_proxy",
+    ]
+    assert set(table["env"]) == {"TMPDIR"}
+    assert "kodi-mcp" in " ".join(table["args"])
+    assert "enabled_tools" not in table and "tools" not in table  # none approved, none narrowed
+
+
+def wrapped_server(**more: Any) -> dict[str, Any]:
+    wrapped = {"argv": ["srt", "--", "kodi-mcp"], "env": {"TMPDIR": "/tmp/x"}}
+    return {**KODI, "wrapped": wrapped, **more}
+
+
+def mcp_table(built, **more: Any) -> dict[str, Any]:
+    spec = built(mcp_servers=[wrapped_server(**more)])
+    return tomllib.loads("v=" + overrides(spec["argv"])["mcp_servers.kodi"])["v"]
+
+
+def test_the_server_table_holds_the_wrapped_argv_and_env(built) -> None:
+    table = mcp_table(built)
+
+    assert table["command"] == "srt"
+    assert table["args"] == ["--", "kodi-mcp"]
+    assert table["env"] == {"TMPDIR": "/tmp/x"}
+
+
+def test_tools_of_a_server_are_the_only_offered_and_each_approved(built) -> None:
+    table = mcp_table(built, tools=["probe", "kodi.play"])
+
+    assert table["enabled_tools"] == ["probe", "kodi.play"]
+    assert table["tools"] == {
+        "probe": {"approval_mode": "approve"},
+        "kodi.play": {"approval_mode": "approve"},
+    }
+    assert "default_tools_approval_mode" not in table
+
+
+@pytest.mark.parametrize("tools", [None, []])
+def test_a_server_without_tools_approves_and_narrows_nothing(built, tools) -> None:
+    table = mcp_table(built, tools=tools)
+
+    assert not {"enabled_tools", "tools", "default_tools_approval_mode"} & set(table)
+
+
+def test_servers_change_nothing_else_of_the_command(built) -> None:
+    without = built()["argv"]
+    with_server = built(mcp_servers=[wrapped_server(tools=["probe"])])["argv"]
+
+    named = overrides(with_server)
+    assert {k: v for k, v in named.items() if not k.startswith("mcp_servers.")} == overrides(
+        without
+    )
+    assert [w for w in with_server if w.startswith("mcp_servers.")] != []
+    assert "--ignore-user-config" in with_server
+    assert named["approval_policy"] == '"never"'
+
+
+def test_a_server_that_was_not_wrapped_fails_the_setup(built) -> None:
+    with pytest.raises(stepping.AdapterError, match="not wrapped"):
+        built(mcp_servers=[KODI])
+
+
+def test_a_step_with_servers_needs_unix_sockets_and_one_without_does_not(
+    codex: Path, tmp_path: Path
+) -> None:
+    temporary = str(tmp_path / "temporary")
+    plain = stepping.needs(request(tmp_path / "repository"), str(tmp_path), temporary)
+    named = stepping.needs(
+        request(tmp_path / "repository", mcp_servers=[wrapped_server()]), str(tmp_path), temporary
+    )
+
+    assert plain is not None and plain["unix_sockets"] is False
+    assert named is not None and named["unix_sockets"] is True
+
+
+def test_a_server_that_fails_to_start_ends_the_step_as_mcp_unavailable(
+    codex: Path, tmp_path: Path
+) -> None:
+    stand_in_codex.script(
+        codex,
+        lines=[],
+        exit_code=1,
+        stderr="ERROR codex_core::session: Failed to create session: required MCP servers "
+        "failed to initialize: kodi: No such file or directory (os error 2)",
+    )
+
+    outcome = supervised(tmp_path / "attempt", mcp_servers=[KODI])
 
     assert (outcome["result"], outcome["reason"]) == ("failed", "mcp_unavailable")
-    assert "kodi" in outcome["message"] and "Codex is not supported yet" in outcome["message"]
-    assert stand_in_codex.calls(codex) == []
+    assert outcome["message"] == (
+        "The MCP server 'kodi' failed to start: No such file or directory (os error 2)."
+    )
+
+
+def named(*names: str) -> list[dict[str, Any]]:
+    return [{"name": name, "command": ["x"], "env": {}, "grants": {}} for name in names]
+
+
+def test_several_servers_that_fail_are_all_named() -> None:
+    stderr = "required MCP servers failed to initialize: a: no file; b-2: timed out"
+    outcome = stepping.judge(
+        [], 1, None, stderr, request(Path("/tmp"), mcp_servers=named("a", "b-2"))
+    )
+
+    assert outcome["reason"] == "mcp_unavailable"
+    assert "'a', 'b-2'" in outcome["message"] and "timed out" in outcome["message"]
+
+
+def test_a_reason_that_looks_like_another_server_names_only_the_steps_own() -> None:
+    stderr = "required MCP servers failed to initialize: kodi: handshake failed; detail: closed"
+    outcome = stepping.judge([], 1, None, stderr, request(Path("/tmp"), mcp_servers=named("kodi")))
+
+    assert outcome["message"] == (
+        "The MCP server 'kodi' failed to start: handshake failed; detail: closed."
+    )
+
+
+def test_a_tool_name_beyond_ascii_or_with_del_is_valid_toml() -> None:
+    tools = ["probe 🔍", "odd\x7fname"]
+    table = stepping._server_table(
+        {"name": "probe", "tools": tools, "wrapped": {"argv": ["srt"], "env": {}}}
+    )
+
+    parsed = tomllib.loads(f"t = {table}")["t"]
+    assert parsed["enabled_tools"] == tools
+    assert set(parsed["tools"]) == set(tools)
 
 
 def test_a_step_naming_no_mcp_server_is_unchanged(codex: Path, tmp_path: Path) -> None:
