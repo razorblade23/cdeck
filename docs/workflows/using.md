@@ -745,6 +745,10 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 - A new Combine step starts with no Join.
   Its picker lists only the Join steps before it in its list, or in a list that holds the Condition it is in; a Join inside a branch is not offered to a step after the Condition.
   With none to offer it says "No Join before this step".
+- Every Step's panel starts with its **Id**, which you can rename.
+  The id is written as you type it, and every field that names the Step follows: `{{ }}` references in prompts, messages and comments, a Condition's value, a Join's Delegate, a Combine's **Join** and a Task step's `create.from`.
+  An id that is empty, is not allowed or is another Step's is refused under the field, and the file keeps the id it had.
+  Where a reference sits in an anchor or alias the rename is refused too, with a pointer to the YAML view.
 - What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
 - Only what you change is written anew.
   Comments, key order, block scalars and `[]` and `{}` lists stay as they were.
