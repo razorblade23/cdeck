@@ -189,3 +189,23 @@ def test_an_unknown_kind_is_one_line_naming_the_valid_ones(cdeck_cli: CdeckCli) 
         assert len(failed.err.splitlines()) == 1
         assert "No Step kind 'nope'" in failed.err
         assert "agent" in failed.err and "gate" in failed.err
+
+
+def test_patterns_lists_each_pattern_with_its_steps_and_fields_to_fill(
+    cdeck_cli: CdeckCli, files: dict
+) -> None:
+    text = cdeck_cli.group("workflow", "patterns", env=files["agent_env"])
+
+    assert text.code == 0
+    assert "ask-me-first  Ask me first" in text.out
+    assert "A Gate that asks you" in text.out
+    assert "  Steps: ask (gate), by_answer (condition)" in text.out
+    assert "  Fill in: ask.message, ask.answers, by_answer.cases, by_answer.otherwise" in text.out
+
+
+def test_patterns_json_is_the_apis_list(cdeck_cli: CdeckCli, client: TestClient) -> None:
+    as_json = cdeck_cli.group("workflow", "patterns", "--json")
+
+    assert as_json.code == 0
+    assert as_json.json() == client.get("/api/workflow-patterns").json()
+    assert {"id", "name", "sentence", "steps", "empty"} <= set(as_json.json()[0])
