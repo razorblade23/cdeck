@@ -8,6 +8,7 @@ The login is a copy in a scratch home that is deleted after, and nothing prints 
 
 import json
 import os
+import re
 import shutil
 import stat
 import tempfile
@@ -97,6 +98,10 @@ def test_a_command_the_wrapped_claude_code_runs_cannot_read_the_login(
     assert '"name":"Bash"' in raw.replace(" ", "")  # the Agent did run the command
     assert "ran-to-the-end" in raw
     assert MARKER not in raw
+    # Both reads failed, though the files are there: Claude Code's sandbox hides them, so the shell
+    # finds none (its own error, with the path, is what the command printed).
+    assert ".claude/marker: No such file or directory" in raw
+    assert re.search(r"no such file or directory: \S+/\.claude\.json", raw)
 
 
 @pytest.fixture

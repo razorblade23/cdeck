@@ -40,6 +40,7 @@ READABLE_IN_CODEX_HOME = ("skills", "plugins/cache")
 CODEX_HOME = "~/.codex"
 # What Codex needs to reach: its API and the login's.
 API_DOMAINS = ("chatgpt.com", "api.openai.com")
+# Copied in each adapter and the Sandbox: ADR-0019 has them load by path, so none imports another.
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 # What an error says when the sandbox, or the proxy that lets it reach some domains, could not
 # start: `bwrap` (its program), the sandbox named as what failed or is unavailable, a failure to
@@ -48,11 +49,13 @@ FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 # it, is not a sandbox that could not start.
 _FAILED = r"(fail(ed|ure)?|error|unavailable|not available|could not|couldn't|cannot|can't|unable)"
 SANDBOX_MESSAGE = re.compile(
-    r"\bbwrap\b"
+    r"\bbwrap\b|\bbubblewrap\b"
+    r"|sandbox dependencies (are )?(not available|missing)"
     rf"|\bsandbox( (setup|initiali[sz]ation|startup|creation))?( is)? {_FAILED}"
     r"|(fail(ed)?|unable|could not|couldn't|cannot|can't) (to )?"
-    r"(start|create|set up|initiali[sz]e|enter|spawn|launch) (the |a |its )?(\w+ )?sandbox"
-    r"|network[ _-]?proxy|proxy.{0,40}(start|bind)",
+    r"(start|create|set up|initiali[sz]e|enter|spawn|launch|get) (the |a |its )?(\w+ )?"
+    r"(sandbox|bridge)"
+    r"|network[ _-]?proxy|proxy.{0,40}(start|bind)|failed to get [\w ]{0,20}proxy",
     re.I,
 )
 DENIED_PATCH = re.compile(r"patch rejected:[^\"\\\n]*", re.IGNORECASE)

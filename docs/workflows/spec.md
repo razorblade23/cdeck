@@ -951,7 +951,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - Codex has no tool list.
   The step runs whole in [cdeck's Sandbox](#the-sandbox-around-the-whole-agent-process-adr-0057), which holds what the Grants give.
   Codex's own sandbox stays on inside it, with one permission profile that names no Grant, passed as `-c` overrides (never `-s`, which would replace it), with approvals `never`, no user configuration, rules or hooks, and web search off:
-  - Everything is readable that the Sandbox lets the step see (`/` is a `read` entry), less `~/.codex`, `$CODEX_HOME` and `$XDG_RUNTIME_DIR`, which are named out of reach where they exist: a command can't open the login (the open gives `Permission denied`).
+  - Everything is readable that the Sandbox lets the step see (`/` is a `read` entry), less `~/.codex`, `$CODEX_HOME` and `$XDG_RUNTIME_DIR`, which are named out of reach where they exist: a command can't open the login (the open gives `Permission denied`). A `read` Grant inside the Codex home is therefore not readable by a Codex step's commands.
   - The step's directory is writable if the step `changes_files`, otherwise only readable; so is the repository's `.git`, and for a Worktree its shared `.git` and its own entry under `.git/worktrees`, which Git needs to commit.
     `.codex/` and `.agents/` at the top of the directory stay read-only even where they don't exist yet.
   - A private temporary directory (`TMPDIR`, Codex's `:tmpdir`) is writable, and removed when the step ends.

@@ -31,20 +31,33 @@ SUMMARY_LENGTH = 160
 # Where Claude Code keeps its login and your conversations, which no Grant may read, and what
 # inside holds the skills and plugins a step may be granted.
 CREDENTIAL_PATHS = {
-    "~/.claude.json": (),
     "~/.claude": ("skills", "plugins/cache", "plugins/marketplaces"),
+    "~/.claude.json": (),
 }
-# What Claude Code's sandbox hides from the step's commands, in the `~/` form its settings need.
-HIDDEN_FROM_COMMANDS = ("~/.claude", "~/.claude.json", "~/.codex")
+# What Claude Code's sandbox hides from the step's commands, in the `~/` form its settings need:
+# those, and the other Agent's login.
+HIDDEN_FROM_COMMANDS = (*CREDENTIAL_PATHS, "~/.codex")
 # What Claude Code needs to reach: its API.
 API_DOMAINS = ("api.anthropic.com", "*.anthropic.com")
+# Copied in each adapter and the Sandbox: ADR-0019 has them load by path, so none imports another.
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 STEP_PLUGIN = "cdeck-step"
 PLAN_LIMIT_MESSAGE = re.compile(
     r"(usage|session|weekly|5-hour|five-hour) limit (reached|hit|exceeded)", re.IGNORECASE
 )
-# What a Claude Code run that cannot use its sandbox says to standard error, before any call.
-SANDBOX_MESSAGE = re.compile(r"sandbox|srt|bwrap|bubblewrap|socat|ripgrep|namespace", re.IGNORECASE)
+# What a run says to standard error when a sandbox, cdeck's (`srt`, `bwrap`) or Claude Code's own,
+# could not start. A sandbox or a namespace named in passing, as by a command that failed, is not.
+_FAILED = r"(fail(ed|ure)?|error|unavailable|not available|could not|couldn't|cannot|can't|unable)"
+SANDBOX_MESSAGE = re.compile(
+    r"\bbwrap\b|\bbubblewrap\b"
+    r"|sandbox dependencies (are )?(not available|missing)"
+    r"|failIfUnavailable"
+    rf"|\bsandbox( (setup|initiali[sz]ation|startup|creation))?( is)? {_FAILED}"
+    r"|(fail(ed)?|unable|could not|couldn't|cannot|can't) (to )?"
+    r"(start|create|set up|initiali[sz]e|enter|spawn|launch|get) (the |a |its )?(\w+ )?"
+    r"(sandbox|proxy|bridge)",
+    re.IGNORECASE,
+)
 
 
 class AdapterError(Exception):

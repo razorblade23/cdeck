@@ -112,12 +112,21 @@ os.execvp(command[0], command)
 """
 
 
+def install_srt_programs(directory: Path) -> None:
+    """Empty programs for what the real `srt` needs on PATH, which the Sandbox checks for."""
+    for name in ("rg", "bwrap", "socat"):
+        program = directory / name
+        program.write_text("#!/bin/sh\n")
+        program.chmod(program.stat().st_mode | stat.S_IXUSR)
+
+
 def install(directory: Path) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     for name, text in (("claude", PROGRAM), ("srt", SRT)):
         program = directory / name
         program.write_text(text.format(python=sys.executable))
         program.chmod(program.stat().st_mode | stat.S_IXUSR)
+    install_srt_programs(directory)
     script(directory)
     return directory
 

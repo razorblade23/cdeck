@@ -725,6 +725,39 @@ def test_the_ending_the_supervisor_made_decides_the_outcome() -> None:
     assert (cancelled["result"], cancelled["reason"]) == ("cancelled", None)
 
 
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "bwrap: No permissions to create new namespace, likely because the kernel does not allow",
+        "Error: Sandbox dependencies not available: bubblewrap (bwrap) not installed",
+        "Error: Failed to start HTTP bridge process",
+        "Error: Failed to get mux proxy server port",
+    ],
+)
+def test_a_sandbox_of_srt_or_bwrap_that_could_not_start_is_said_to_be(stderr: str) -> None:
+    outcome = judged(INIT, exit_code=1, stderr=stderr)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "sandbox_unavailable")
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        'Error from server (NotFound): namespace "web" not found',
+        "unshare: unshare failed: Operation not permitted",
+        "the sandbox tests failed: 3 of 9",
+        "ripgrep: no such file",
+        "socat: command not found",
+    ],
+)
+def test_an_ordinary_failure_that_names_a_namespace_or_a_sandbox_is_not_one_that_could_not_start(
+    stderr: str,
+) -> None:
+    outcome = judged(INIT, exit_code=1, stderr=stderr)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "error_result")
+
+
 def test_the_cost_of_a_step_ended_before_its_result_is_unknown_and_never_zero() -> None:
     outcome = judged(INIT, ended_by="time_limit", exit_code=-15)
 

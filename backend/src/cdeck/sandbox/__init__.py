@@ -12,6 +12,7 @@ as it does an adapter (ADR-0019, ADR-0015).
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -20,13 +21,16 @@ DENIED_READS = ("/tmp", "/run", "/var", "/mnt", "/media", "/srv", "~/.claude/ses
 HOME_DIRECTORIES = ("~", "/home", "/root", "/Users")
 # What Agent configuration in the directory no program may write.
 PROTECTED_NAMES = (".claude", ".mcp.json", ".codex", ".agents")
+# Copied in each adapter: ADR-0019 has the Sandbox and the adapters load by path, so none imports.
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
-# Files that the backend leaves empty in a directory it ran in when it is killed hard.
 # `srt` sets `NO_PROXY` to the private ranges, so that a client skips its proxy for a container's
 # address and finds no route (its network is unshared). This runs inside it and narrows it to
 # loopback, so a granted `IP:port` goes through the proxy. Setting it in the environment doesn't
 # survive: `srt` overwrites it.
 NARROW_NO_PROXY = 'NO_PROXY=localhost,127.0.0.1,::1 no_proxy=localhost,127.0.0.1,::1 exec "$@"'
+# What `srt` needs on PATH, besides itself: ripgrep everywhere, and on Linux its sandbox's programs.
+REQUIRED_PROGRAMS = ("rg", *(("bwrap", "socat") if sys.platform.startswith("linux") else ()))
+# Files that the backend leaves empty in a directory it ran in when it is killed hard.
 PLACEHOLDERS = (
     ".bashrc",
     ".bash_profile",
@@ -54,7 +58,6 @@ class Reach(NamedTuple):
     read: tuple[str, ...]  # granted `read` paths
     domains: tuple[str, ...]  # granted `domains`, which may name `IP:port`
     unix_sockets: bool
-    command_minutes: float | None  # not reach; kept for the environment as before
 
 
 class Needs(NamedTuple):
@@ -96,14 +99,21 @@ def reach_of(request: dict[str, Any]) -> Reach:
         read=tuple(os.path.abspath(os.path.expanduser(p)) for p in grants.get("read", [])),
         domains=tuple(grants.get("domains", [])),
         unix_sockets=bool(grants.get("unix_sockets")),
-        command_minutes=grants.get("command_minutes"),
     )
 
 
-def wrap(reach: Reach, home: str, temporary: str, needs: Needs | None = None) -> dict[str, Any]:
-    """What to run a program with: `argv` to put before it, `env` and `cleanup_empty_files`.
-    The backend's settings are written in `home`. `needs` is the Agent's, for its process alone.
-    Raises `SandboxError` if it can't be started.
+def wrap(
+    reach: Reach,
+    home: str,
+    temporary: str,
+    needs: Needs | None = None,
+    command_minutes: float | None = None,
+) -> dict[str, Any]:
+    """What to run a program with: `argv` to put before it, `cleanup_empty_files` and, for a
+    program with no `needs`, `env`. The backend's settings are written in `home`. `needs` is the
+    Agent's, for its process alone, and its environment is its adapter's, so none is given for
+    it. `command_minutes` is how long a command of Claude Code may run. Raises `SandboxError` if
+    it can't be started: `srt`, `node` for it, or a program of `REQUIRED_PROGRAMS` is missing.
     """
     srt = shutil.which("srt")
     if srt is None:
@@ -119,11 +129,14 @@ def wrap(reach: Reach, home: str, temporary: str, needs: Needs | None = None) ->
             raise SandboxError("node, which runs srt, is not on cdeck's PATH.")
         # Its helper that blocks unix sockets runs inside the sandbox, from its package.
         argv, package = [node, script], os.path.dirname(os.path.dirname(script))
+    for program in REQUIRED_PROGRAMS:
+        if shutil.which(program) is None:
+            raise SandboxError(f"{program}, which srt needs, is not on cdeck's PATH.")
     settings_path = os.path.join(home, "srt-settings.json")
     settings = _settings(reach, temporary, package, needs)
     with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
         json.dump(settings, file, indent=1)
-    return {
+    spec: dict[str, Any] = {
         "argv": [
             *argv,
             "--settings",
@@ -135,9 +148,41 @@ def wrap(reach: Reach, home: str, temporary: str, needs: Needs | None = None) ->
             "cdeck-sandbox",
             *(["env", *(f"{name}={value}" for name, value in needs.env)] if needs else []),
         ],
-        "env": _environment(reach, temporary),
         "cleanup_empty_files": _left_behind(reach),
     }
+    if needs is None:
+        spec["env"] = _environment(reach, temporary, command_minutes)
+    return spec
+
+
+class _Allowed(NamedTuple):
+    """What a program may reach, whole: its `Reach` and its Agent's `Needs`, merged."""
+
+    read: list[str]
+    write: list[str]
+    domains: list[str]
+    unix_sockets: bool
+    nested_namespaces: bool  # whether an Agent's own sandbox runs inside
+
+
+def _allowed(reach: Reach, temporary: str, needs: Needs | None) -> _Allowed:
+    """The one place where a program's `Reach` and its Agent's `Needs` are merged."""
+    own = needs or Needs((), (), (), False, ())
+    write = [temporary, *([reach.directory] if reach.writable else [])]
+    if reach.git_directory and reach.writable:
+        write.append(reach.git_directory)
+    read = [*write, *reach.read, *([] if reach.writable else [reach.directory])]
+    if reach.git_directory and not reach.writable:
+        read.append(reach.git_directory)
+    if reach.task_files:
+        read.append(reach.task_files)
+    return _Allowed(
+        read=[*read, *own.read, *own.write],
+        write=[*write, *own.write],
+        domains=[*reach.domains, *own.domains],
+        unix_sockets=reach.unix_sockets or own.unix_sockets,
+        nested_namespaces=needs is not None,
+    )
 
 
 def _settings(
@@ -146,26 +191,16 @@ def _settings(
     """The settings of `srt`. It lets programs read whatever is not denied, so the home
     directories are denied here, and what may be read in them is allowed again.
     """
-    directory = reach.directory
-    written = [temporary, *([directory] if reach.writable else [])]
-    if reach.git_directory and reach.writable:
-        written.append(reach.git_directory)
-    read = [*written, *reach.read, *([directory] if not reach.writable else [])]
-    if reach.git_directory and not reach.writable:
-        read.append(reach.git_directory)
-    if needs:
-        written += needs.write
-        read += [*needs.read, *needs.write]
-    deny_write = [os.path.join(directory, name) for name in PROTECTED_NAMES]
+    allowed = _allowed(reach, temporary, needs)
+    deny_write = [os.path.join(reach.directory, name) for name in PROTECTED_NAMES]
     if reach.task_files:
-        read.append(reach.task_files)
         deny_write.append(reach.task_files)
     network: dict[str, Any] = {
-        "allowedDomains": [*reach.domains, *(needs.domains if needs else ())],
+        "allowedDomains": allowed.domains,
         "strictAllowlist": True,
         "deniedDomains": [],
     }
-    if reach.unix_sockets or (needs and needs.unix_sockets):
+    if allowed.unix_sockets:
         network["allowAllUnixSockets"] = True  # which turns the seccomp filter off
     settings: dict[str, Any] = {
         "network": network,
@@ -174,12 +209,12 @@ def _settings(
                 *DENIED_READS,
                 *(os.path.expanduser(path) for path in HOME_DIRECTORIES),
             ],
-            "allowRead": [*read, *([package] if package else [])],
-            "allowWrite": written,
+            "allowRead": [*allowed.read, *([package] if package else [])],
+            "allowWrite": allowed.write,
             "denyWrite": deny_write,
         },
     }
-    if needs:
+    if allowed.nested_namespaces:
         # So that the Agent's own sandbox can run inside, which turns `srt`'s namespace filter off.
         settings["allowNestedUserNamespaces"] = True
     ripgrep = shutil.which("rg")  # which `srt` needs, and may not find in the cleaned PATH
@@ -188,7 +223,7 @@ def _settings(
     return settings
 
 
-def _environment(reach: Reach, temporary: str) -> dict[str, str]:
+def _environment(reach: Reach, temporary: str, command_minutes: float | None) -> dict[str, str]:
     """All a program inherits: no `TMUX`, no `ANTHROPIC_API_KEY`, no tokens, nothing that was in
     cdeck's own environment.
     """
@@ -204,8 +239,8 @@ def _environment(reach: Reach, temporary: str) -> dict[str, str]:
         "CLAUDE_CODE_TMPDIR": temporary,
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
     }
-    if reach.command_minutes:
-        milliseconds = str(int(float(reach.command_minutes) * 60_000))
+    if command_minutes:
+        milliseconds = str(int(float(command_minutes) * 60_000))
         environment["BASH_DEFAULT_TIMEOUT_MS"] = milliseconds
         environment["BASH_MAX_TIMEOUT_MS"] = milliseconds
     return {name: value for name, value in environment.items() if value}

@@ -31,7 +31,7 @@ to judge how it ended. Called as `supervisor.py ATTEMPT_DIRECTORY ADAPTER_PATH`,
 Called as `supervisor.py --verify ATTEMPT_DIRECTORY ADAPTER_PATH`, it instead runs the step's
 Verify commands (ADR-0052), each in cdeck's Sandbox (`cdeck/sandbox`, which it loads by path,
 ADR-0057), whatever the Agent. That gives `argv` to put before the command, `env` and
-`cleanup_empty_files`. It reads
+`cleanup_empty_files`. (A wrapped Agent's `env` is its adapter's, `build`'s.) It reads
 `verify-request.json`: `directory`, `grants`, `task_files`, `commands` of `{run, dir}` and
 `seconds`, the most they may take together. It writes `verify-status.json` and, last,
 `verify-outcome.json`, which holds one of `commands` (each `run`, `dir`, `exit_code`,
@@ -129,7 +129,8 @@ def _sandbox(
     path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sandbox", "__init__.py")
     sandbox = _load(path, "cdeck_sandbox")
     declared = None if needs is None else sandbox.needs_of(needs)
-    return sandbox.wrap(sandbox.reach_of(request), home, temporary, declared)
+    minutes = (request.get("grants") or {}).get("command_minutes")
+    return sandbox.wrap(sandbox.reach_of(request), home, temporary, declared, minutes)
 
 
 def _wrapped(
@@ -140,7 +141,8 @@ def _wrapped(
     temporary: str,
 ) -> dict[str, Any]:
     """The adapter's spec with its command run in the Sandbox, if the adapter declares its Agent's
-    `needs`, as a spec's own would not. Whatever goes wrong, nothing is run outside it.
+    `needs`, as a spec's own would not. Whatever goes wrong, nothing is run outside it. The
+    environment stays the adapter's, whole: the Sandbox gives none for an Agent's process.
     """
     needs = getattr(adapter, "needs", None)
     declared = needs(request, directory, temporary) if callable(needs) else None

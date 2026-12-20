@@ -109,6 +109,7 @@ def install(directory: Path) -> Path:
         program = directory / name
         program.write_text(text.format(python=sys.executable))
         program.chmod(program.stat().st_mode | stat.S_IXUSR)
+    stand_in_claude.install_srt_programs(directory)
     script(directory)
     return directory
 

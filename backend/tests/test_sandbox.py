@@ -12,6 +12,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import stand_in_claude
+from test_whole_agent_sandbox import with_ripgrep
 
 from cdeck import sandbox
 
@@ -22,6 +24,7 @@ def test_an_installed_srt_runs_under_cdecks_node_and_can_read_its_own_package(
     package, bin_directory = tmp_path / "package", tmp_path / "bin"
     (package / "dist").mkdir(parents=True)
     bin_directory.mkdir()
+    stand_in_claude.install_srt_programs(bin_directory)
     for program in (package / "dist" / "cli.js", bin_directory / "node"):
         program.write_text("")
         program.chmod(0o755)
@@ -40,6 +43,24 @@ def test_an_installed_srt_runs_under_cdecks_node_and_can_read_its_own_package(
         sandbox.wrap(reach, str(tmp_path), str(tmp_path / "t"))
 
 
+@pytest.mark.skipif(not sandbox.REQUIRED_PROGRAMS[1:], reason="needs bwrap and socat: Linux")
+@pytest.mark.parametrize("missing", sandbox.REQUIRED_PROGRAMS)
+def test_a_program_that_srt_needs_and_is_not_on_path_is_named_up_front(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    bin_directory = tmp_path / "bin"
+    bin_directory.mkdir()
+    (bin_directory / "srt").write_text("")
+    (bin_directory / "srt").chmod(0o755)
+    stand_in_claude.install_srt_programs(bin_directory)
+    (bin_directory / missing).unlink()
+    monkeypatch.setenv("PATH", str(bin_directory))
+    reach = sandbox.reach_of({"directory": str(tmp_path)})
+
+    with pytest.raises(sandbox.SandboxError, match=rf"^{missing},"):
+        sandbox.wrap(reach, str(tmp_path), str(tmp_path / "t"))
+
+
 def test_the_task_files_are_read_only_and_the_grants_are_the_reach(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -47,6 +68,7 @@ def test_the_task_files_are_read_only_and_the_grants_are_the_reach(
     bin_directory.mkdir()
     (bin_directory / "srt").write_text("")
     (bin_directory / "srt").chmod(0o755)
+    stand_in_claude.install_srt_programs(bin_directory)
     monkeypatch.setenv("PATH", str(bin_directory))
     tree, files, tools = tmp_path / "tree", tmp_path / "files", tmp_path / "tools"
     request = {
@@ -74,6 +96,7 @@ def test_an_agents_needs_are_added_to_its_process_alone_and_a_read_only_step_rea
     bin_directory.mkdir()
     (bin_directory / "srt").write_text("")
     (bin_directory / "srt").chmod(0o755)
+    stand_in_claude.install_srt_programs(bin_directory)
     monkeypatch.setenv("PATH", str(bin_directory))
     tree = tmp_path / "tree"
     (tree / ".git").mkdir(parents=True)
@@ -101,6 +124,7 @@ def test_an_agents_needs_are_added_to_its_process_alone_and_a_read_only_step_rea
     assert "/home/me/.agent" in filesystem["allowWrite"]
     assert whole["argv"][-3:] == ["cdeck-sandbox", "env", "TMPDIR=/t"]
     # Not given to a program that is no Agent, or to a read-only step to write in.
+    assert "env" in plain and "env" not in whole  # an Agent's environment is its adapter's
     assert "allowNestedUserNamespaces" not in plain_settings
     assert plain_settings["network"]["allowedDomains"] == ["a.test"]
     assert "allowAllUnixSockets" not in plain_settings["network"]
@@ -146,6 +170,41 @@ def test_a_program_in_the_real_srt_sandbox_reaches_only_what_it_was_given(
         "wget -q -T 10 -O /dev/null http://example.com || curl -sf -m 10 http://example.com"
     )
     assert refused.returncode != 0
+
+
+@pytest.mark.heavy
+def test_a_program_in_the_real_srt_sandbox_makes_a_nested_namespace_only_with_needs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Heavy, and needs a real `srt` whose sandbox starts and `rg` on PATH."""
+    claude = shutil.which("claude")
+    if shutil.which("srt") is None or shutil.which("unshare") is None:
+        pytest.skip("srt or unshare is not installed")
+    if claude:
+        with_ripgrep(tmp_path, monkeypatch, claude)
+    tree, temporary = tmp_path / "tree", tmp_path / "t"
+    homes = {name: tmp_path / name for name in ("plain", "whole")}  # each has its own settings
+    for directory in (tree, temporary, *homes.values()):
+        directory.mkdir()
+    reach = sandbox.reach_of({"directory": str(tree)})
+    plain = sandbox.wrap(reach, str(homes["plain"]), str(temporary))
+    whole = sandbox.wrap(reach, str(homes["whole"]), str(temporary), sandbox.needs_of({}))
+
+    def run(spec: dict, script: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*spec["argv"], "sh", "-c", script],
+            cwd=tree,
+            env=plain["env"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    probe = run(plain, ":")
+    if probe.returncode != 0:
+        pytest.skip(f"The sandbox can't start here: {probe.stderr.strip()[-200:]}")
+    assert run(whole, "unshare -Ur true").returncode == 0
+    assert run(plain, "unshare -Ur true").returncode != 0
 
 
 def test_the_program_is_started_by_a_wrapper_that_narrows_no_proxy_to_loopback(
