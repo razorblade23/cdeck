@@ -12,7 +12,7 @@ from cdeck.board import track_workflow, tracks
 from cdeck.board.models import Task, Track, TrackSource, utcnow
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
-from cdeck.workflows import files, rendering
+from cdeck.workflows import files, follow_on_notes, rendering
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import AgentSteps, RunContext
 from cdeck.workflows.run_lookup import (
@@ -246,7 +246,7 @@ def _set_track(
         issue_body=run.issue_body,
         issue_comments=run.issue_comments,
         task_body=run.task_body,
-        task_notes=run.task_notes,
+        task_notes=follow_on_notes.held_by_follow_on(db, run),
         track=track,
         track_source=source,
         track_reason=reason,

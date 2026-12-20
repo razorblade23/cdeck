@@ -76,7 +76,9 @@ it.
 
 The Run page of a Run that ended with a Track change shows "from → to" and the reason, and links
 the ending Run and the follow-on Run to each other. A follow-on Run holds the Issue text of the Run
-before it, and records its Track, what set it (`triage` for an untriaged Task, otherwise `escalation`)
+before it, plus the Notes that Run wrote (its Task steps' Notes, after the Notes it already held), and
+no other Note added since: not yours, a Session's or an outside Agent's. Over a chain the Notes add
+up (ADR-0059). It records its Track, what set it (`triage` for an untriaged Task, otherwise `escalation`)
 and which Run's Approval it carries over. If the Task became Blocked during the Run before it, the follow-on Run waits in the Queue for the blockers, as a Dispatch does (see [Queued Runs](using.md#queued-runs)). If the Project's pick for the new Track is empty or
 unusable, the Track still changes, no Run begins, and the Card shows why. A Trigger on the Triage
 Workflow carries its Approval over like a Dispatch does. The model chosen at `▷ Run` or Dispatch,
