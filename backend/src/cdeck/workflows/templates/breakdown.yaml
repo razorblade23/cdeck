@@ -1,0 +1,442 @@
+# The Breakdown Workflow, picked for the large Track. Copy it and implement.yaml to
+# ~/.config/cdeck/workflows/ (the file name is the id), and the three skills in skills/ to
+# ~/.claude/skills/. See docs/workflows/breakdown.md for what it does.
+#
+# Triage has already routed the Task here, so this is the grilling, which asks you rounds of
+# questions until the design is settled, the spec, a spec Gate, noting the spec on the Task, decomposing, and a
+# plan Gate whose "go" creates the Child Tasks, runs implement.yaml on each in order, waits for them,
+# combines their branches into one and reviews that against the spec. Where every child Completed and
+# the review marked something fix, a fix step fixes it on the combined branch and commits, and a recheck step
+# reviews it once more. The full test suite then runs once on the branch. The grill, review and
+# recheck steps may escalate. Like the other Track Workflows it is unusable where Parallel Sessions
+# are off, because /implement changes files. A Merge step ends it where no child was Cancelled, the
+# last review was clean and the full test suite passed, and merges the one Pull request only
+# where the Project's "Let Runs merge without you" is on: otherwise it is Skipped and the Task waits
+# to be reviewed. The suite step is written out on each path, sharing its prompt through anchors.
+version: 1
+name: breakdown
+description: >-
+  Grill a large Task with rounds of questions until the design is settled, write a spec from the
+  answers, which you approve at a Gate and which is added as a Note, then a list of Child Tasks,
+  which you approve at a plan Gate. Its go creates them in cdeck, builds each on its own branch
+  with the implement Workflow, reviews the stack against the spec, fixes what the review marked fix
+  and reviews it again, runs the full test suite and notifies you. Questions are
+  asked of you in cdeck. The Agent may escalate if the work is not as large as it looked.
+# Projects are named, never "all". Change this to the name of your Project.
+projects: [cdeck]
+
+grants:
+  python:
+    domains: [pypi.org, files.pythonhosted.org]
+    read: [~/.local/bin, ~/.local/share/uv/python]
+  # Machine-specific: point these at what /implement needs on your machine.
+  node:
+    domains: [registry.npmjs.org]
+    read: [~/.nvm/versions/node/v24.11.0]
+  tests:
+    unix_sockets: true
+    command_minutes: 45
+
+steps:
+  - id: grill
+    type: agent
+    skill: breakdown-grill
+    changes_files: false
+    grants: [python]
+    prompt: |
+      Grill the Task below until its design is settled. Change nothing. Nobody can answer you
+      while you work: return needs_info with the round of questions in `questions`, with a
+      recommended answer with every question, and you are run again with the answers. Return done
+      when nothing is left to ask. `decisions` holds every decision settled so far, every time.
+      If the Task is not large after all, return escalate: put the Track it needs in `track`
+      (trivial or small, or human if it is yours to do) and why in `reason`. `track` and `reason`
+      only matter then.
+
+      {{ task }}
+    output:
+      type: object
+      required: [outcome, decisions, questions, track, reason]
+      properties:
+        outcome: { type: string, enum: [done, needs_info, escalate] }
+        decisions: { type: string, description: "Every decision settled so far, with the glossary terms and ADRs to write" }
+        questions: { type: string, description: "This round's questions, each with a recommended answer" }
+        track: { type: string, enum: [trivial, small, human], description: "The Track it needs, when escalating" }
+        reason: { type: string, description: "Why, when escalating" }
+    ask: { when: { outcome: [needs_info] }, questions: questions }
+    track: { when: { outcome: [escalate] }, value: track, reason: reason }
+
+  - id: spec
+    type: agent
+    skill: breakdown-spec
+    changes_files: false
+    grants: [python]
+    prompt: |
+      Write the spec for the Task below from the decisions given. Change nothing. Nobody can
+      answer you while you work. Return done with the spec in `spec`. Only if something cannot be
+      decided, return needs_info with your questions in `questions`, and a recommended answer with
+      every question.
+
+      ## Task
+      {{ task }}
+
+      ## Decisions
+      {{ grill.decisions }}
+    output:
+      type: object
+      required: [outcome, spec, questions]
+      properties:
+        outcome: { type: string, enum: [done, needs_info] }
+        spec: { type: string, description: "The spec" }
+        questions: { type: string, description: "Your questions, when you need info" }
+    ask: { when: { outcome: [needs_info] }, questions: questions }
+
+  - id: spec-gate
+    type: gate
+    message: "{{ task.title }}: the spec is ready. Note it on the Task and plan the work?"
+    answers: [go, no]
+  # "no" writes nothing to GitHub and the Run is Completed.
+  - id: spec-decided
+    type: condition
+    value: spec-gate.answer
+    cases:
+      go:
+        # The spec is a Note on the Task, which stays in cdeck, and in this Run's `spec` output.
+        - id: post-spec
+          type: task
+          note: "{{ spec.spec }}"
+        - id: decompose
+          type: agent
+          skill: breakdown-tickets
+          changes_files: false
+          grants: [python]
+          prompt: |
+            Split the spec below into Child Tasks that an Agent can each finish and test
+            alone, in the order they should be built. Change nothing. Nobody can answer you
+            while you work. Return done with `subtasks`. Only if you cannot choose the
+            granularity or the blocking edges, return needs_info with your questions in
+            `questions`, and a recommended answer with every question.
+            Give each one a title, a body, and `blocked_by`: the indexes (from 0) of the
+            earlier Child Tasks it builds on, if any.
+            Each body must stand alone, because the Agent that works on it sees only its own
+            Task: put in it the acceptance criteria and the context that Agent needs.
+
+            {{ spec.spec }}
+          output:
+            type: object
+            required: [outcome, subtasks, questions]
+            properties:
+              outcome: { type: string, enum: [done, needs_info] }
+              questions: { type: string, description: "Your questions, when you need info" }
+              subtasks:
+                type: array
+                items:
+                  type: object
+                  required: [title, body]
+                  properties:
+                    title: { type: string }
+                    body: { type: string, description: "Stands alone, with acceptance criteria and context" }
+                    blocked_by: { type: array, items: { type: integer, minimum: 0 }, description: "Indexes of the earlier items it builds on" }
+          ask: { when: { outcome: [needs_info] }, questions: questions }
+        - id: plan-gate
+          type: gate
+          message: "{{ task.title }}: the Child Tasks are in this Run's decompose step. Approve the plan? Go creates them and runs the implement Workflow on each, in order."
+          answers: [go, no]
+        - id: plan-decided
+          type: condition
+          value: plan-gate.answer
+          cases:
+            go:
+              - id: create-subtasks
+                type: task
+                create: { from: decompose.subtasks, add: [ready-for-agent] }
+              # Your "go" at plan-gate is the Approval of every Child Run. `resolve: {}` lets an
+              # Agent resolve a Conflict a Child Run meets when it merges its blockers.
+              - id: build
+                type: delegate
+                tasks: create-subtasks
+                workflow: implement
+                approved_by: plan-gate
+                resolve: {}
+              - id: wait
+                type: join
+                delegate: build
+              # Merges the Completed children's branches onto the Parent Task's branch, in its
+              # Worktree, so that you open one Pull request. A Cancelled child is left out. An Agent
+              # with no Grants resolves the Conflicts the merges meet, and if there were any, a Gate
+              # that cdeck adds shows you what it made of them before the review begins.
+              - id: combine
+                type: combine
+                join: wait
+                resolve: {}
+              # The orchestrator: a fresh Agent runs the two-axis code-review skill on the combined
+              # branch, judges each finding and briefs one fixer. See ADR-0045.
+              - id: review
+                type: agent
+                skill: mattpocock-skills:code-review
+                changes_files: false
+                model: opus
+                grants: [python]
+                limits: { minutes: 30, usd: 5 }
+                prompt: |
+                  Review the combined branch, which holds the work of every Child Run, with the skill
+                  code-review, and judge what it finds. Change nothing. Nobody can answer you while you
+                  work, so you answer the skill's questions yourself, as below:
+                  - The fixed point is the merge-base of this branch with the repository's default branch.
+                  - The spec is the one below, which the user approved. Do not look for it in an issue
+                    tracker.
+                  - The Standards reviewer runs on Sonnet and the Spec reviewer on Opus.
+                  When the skill has reported, read the code behind every finding yourself and mark it:
+                  fix for a real defect against the spec or a documented standard, or a smell in the
+                  changed code that is cheap and clearly worth fixing now; reject for a false positive,
+                  something tooling already enforces, or something outside this spec; defer for a real
+                  problem outside this change. Give each mark a one-line reason.
+                  Return verdict clean if no finding is marked fix, and fix if any is. `brief` is the
+                  agent brief for one fixer, who sees nothing else of this review: it covers only the
+                  findings marked fix, each with where it is, what is wrong and what it should be
+                  instead, and is empty when the verdict is clean. `judgement` lists every finding with
+                  its axis (Standards or Spec), its mark and its reason. `standards` and `spec` are the
+                  skill's two reports, kept apart.
+                  If a finding needs the user's decision, return needs_info with the questions in `questions`,
+                  each with a recommended answer. When this prompt carries the user's Answers to earlier rounds
+                  (including "Go with recommended"), follow them and end with verdict clean or fix.
+                  `questions` is empty if you have none.
+                  If the combined branch shows the work needs a person, return escalate with human in
+                  `track` and why in `reason`. `track` and `reason` only matter then.
+                  Run one `cd` per command and do not override UV_CACHE_DIR.
+
+                  ## Spec
+                  {{ spec.spec }}
+
+                  ## What each Child Run reported
+                  {{ wait.summaries }}
+
+                  ## Conflicts an Agent resolved
+                  Each line below is a Child Task whose branch conflicted as it was merged, with the
+                  files an Agent resolved or changed for it. With no line, there was no Conflict.
+                  Look closely at those files: the work of every Child Task that changed them must
+                  still be there, and work together.
+                  {{ combine.resolved }}
+                output: &review-output
+                  type: object
+                  required: [verdict, brief, judgement, standards, spec, questions, track, reason]
+                  properties:
+                    verdict: { type: string, enum: [clean, fix, needs_info, escalate] }
+                    brief: { type: string, description: "The agent brief for one fixer, covering only the findings marked fix; empty when clean" }
+                    judgement: { type: string, description: "Every finding with its axis, its mark (fix, reject or defer) and its reason" }
+                    standards: { type: string, description: "The Standards report" }
+                    spec: { type: string, description: "The Spec report" }
+                    questions: { type: string, description: "Your questions, each with a recommended answer, when you need info" }
+                    track: { type: string, enum: [human], description: "The Track it needs, when escalating" }
+                    reason: { type: string, description: "Why, when escalating" }
+                ask: { when: { verdict: [needs_info] }, questions: questions }
+                track: { when: { verdict: [escalate] }, value: track, reason: reason }
+              # A Cancelled child is the only way a Child Task is left out of the combined branch:
+              # then nothing is fixed, so the Run never rebuilds a Cancelled child's work. Where
+              # every child Completed and the review said fix, the fix step fixes its brief on the
+              # combined branch, the recheck step reviews it once more and the full test suite runs
+              # on the fixed branch. Every path runs the full test suite once, as the Child Runs run
+              # only the tests their change affects: it reports failures and repairs nothing.
+              # A Merge step is only where nothing was left out, the last review was clean and
+              # the full test suite passed, and it merges only if the Project lets Runs merge
+              # without you: otherwise it is Skipped. Only a Condition or a Notify step may follow it.
+              - id: told
+                type: condition
+                value: wait.outcome
+                cases:
+                  some_cancelled:
+                    - id: suite-left-out
+                      type: agent
+                      grants: [python, node, tests]
+                      limits: { minutes: 60, usd: 3 }
+                      prompt: &suite-prompt |
+                        Run this repository's full test suite once, with the command its documentation gives for
+                        that, on the branch you are on. Change nothing, fix nothing and commit nothing: you only
+                        report. The run may first wait for another one on this machine to end; let it. Don't start
+                        anything else beside it.
+                        If tests fail, run only those once more, each alone, and never the whole suite again: one
+                        that then passes is flaky, one that fails again has failed. Return passed if none failed
+                        twice, failed if any did, and not_run if you could not run the suite or the repository
+                        documents none. In `summary`, name each failed and each flaky test with the line that says
+                        why, or say why the suite was not run.
+                        Run one `cd` per command and do not override UV_CACHE_DIR. Nobody can answer you.
+                      output: &suite-output
+                        type: object
+                        required: [outcome, summary]
+                        properties:
+                          outcome: { type: string, enum: [passed, failed, not_run] }
+                          summary: { type: string, description: "The failed and the flaky tests, or why it was not run" }
+                    - id: tell-left-out
+                      type: notify
+                      message: "Combined into {{ combine.branch }}. Some Child Tasks were cancelled and are not in it. Review {{ review.verdict }}, full test suite {{ suite-left-out.outcome }}. Nothing was merged: it needs you."
+                otherwise:
+                  - id: reviewed
+                    type: condition
+                    value: review.verdict
+                    cases:
+                      clean:
+                        - id: suite
+                          type: agent
+                          grants: [python, node, tests]
+                          limits: { minutes: 60, usd: 3 }
+                          prompt: *suite-prompt
+                          output: *suite-output
+                        - id: tested
+                          type: condition
+                          value: suite.outcome
+                          cases:
+                            passed:
+                              - id: merge
+                                type: merge
+                                fix_checks:
+                                  grants: [python, node, tests]
+                              - id: tell-merged
+                                type: notify
+                                message: "Combined into {{ combine.branch }}. Review {{ review.verdict }}, full test suite {{ suite.outcome }}. Merged, or waiting for your review if the Project doesn't let Runs merge."
+                          otherwise:
+                            - id: tell-tests
+                              type: notify
+                              message: "Combined into {{ combine.branch }}. Review {{ review.verdict }}, full test suite {{ suite.outcome }}. Nothing was merged: it needs you."
+                      # No Gate before it: your "go" at plan-gate approved Agents changing files.
+                      fix:
+                        - id: fix
+                          type: agent
+                          changes_files: true
+                          grants: [python, node, tests]
+                          limits: { minutes: 60, usd: 10 }
+                          verify:
+                            rounds: 2
+                            commands:
+                              - { run: uv run ruff check ., dir: backend }
+                              - { run: uv run ruff format --check ., dir: backend }
+                              - { run: npm run lint, dir: frontend }
+                          prompt: |
+                            The combined branch you are on holds the work of every Child Run. A review
+                            against the spec below found what the brief lists. Fix every item of it on
+                            this branch, and nothing else.
+                            Commit your work to the branch you are on when it is done: work left
+                            uncommitted keeps the branch from being merged. Do not push.
+                            Run one `cd` per command and do not override UV_CACHE_DIR.
+                            Before you return, run the lint and format checks that the repository itself defines, in its CI
+                            under `.github/workflows` or in its documentation, fix what they find, and commit the fixes.
+                            Never run the repository's full test suite: it is run once after you, not by
+                            you. Run only the test files you changed and those that cover the code you
+                            changed, one command at a time.
+                            Return fixed if you fixed every item, and partial if some are left, naming
+                            them in `summary`. In `summary`, say what you fixed and how.
+                            Nobody can answer you while you work. If you need a decision from the user,
+                            return needs_info with your questions in `questions`, and give a recommended
+                            answer with every question.
+
+                            ## Spec
+                            {{ spec.spec }}
+
+                            ## Brief
+                            {{ review.brief }}
+
+                            ## What each Child Run reported
+                            {{ wait.summaries }}
+                          output:
+                            type: object
+                            required: [outcome, summary, questions]
+                            properties:
+                              outcome: { type: string, enum: [fixed, partial, needs_info] }
+                              summary: { type: string, description: "What was fixed, and what is left" }
+                              questions: { type: string, description: "Your questions, when you need info" }
+                          ask: { when: { outcome: [needs_info] }, questions: questions }
+                        # The same orchestrator, once more: it confirms each item of the brief and judges
+                        # what is new. If it still says fix, nothing is fixed again.
+                        - id: recheck
+                          type: agent
+                          skill: mattpocock-skills:code-review
+                          changes_files: false
+                          model: opus
+                          grants: [python]
+                          limits: { minutes: 30, usd: 5 }
+                          prompt: |
+                            Review the combined branch, which holds the work of every Child Run and a fix
+                            of an earlier review's findings, with the skill code-review, and judge what it
+                            finds. Change nothing. Nobody can answer you while you work, so you answer the
+                            skill's questions yourself, as below:
+                            - The fixed point is the merge-base of this branch with the repository's default branch.
+                            - The spec is the one below, which the user approved. Do not look for it in an
+                              issue tracker.
+                            - The Standards reviewer runs on Sonnet and the Spec reviewer on Opus.
+                            Confirm that each item of the brief below was fixed. When the skill has
+                            reported, read the code behind every finding yourself, new ones and any item
+                            not fixed, and mark it: fix for a real defect against the spec or a documented
+                            standard, or a smell in the changed code that is cheap and clearly worth fixing
+                            now; reject for a false positive, something tooling already enforces, or
+                            something outside this spec; defer for a real problem outside this change. Give
+                            each mark a one-line reason.
+                            Return verdict clean if no finding is marked fix and every item was fixed, and
+                            fix otherwise. Nothing is fixed after you, so `brief` is what is left, and empty
+                            when the verdict is clean. `judgement` lists every finding with its axis
+                            (Standards or Spec), its mark and its reason. `standards` and `spec` are the
+                            skill's two reports, kept apart.
+                            If a finding needs the user's decision, return needs_info with the questions in `questions`,
+                            each with a recommended answer. When this prompt carries the user's Answers to earlier rounds
+                            (including "Go with recommended"), follow them and end with verdict clean or fix.
+                            `questions` is empty if you have none.
+                            If the combined branch shows the work needs a person, return escalate with human
+                            in `track` and why in `reason`. `track` and `reason` only matter then.
+                            Run one `cd` per command and do not override UV_CACHE_DIR.
+
+                            ## Spec
+                            {{ spec.spec }}
+
+                            ## The brief the fixer was given
+                            {{ review.brief }}
+
+                            ## What the fixer reported
+                            {{ fix.summary }}
+
+                            ## What each Child Run reported
+                            {{ wait.summaries }}
+                          output: *review-output
+                          ask: { when: { verdict: [needs_info] }, questions: questions }
+                          track: { when: { verdict: [escalate] }, value: track, reason: reason }
+                        - id: suite-fixed
+                          type: agent
+                          grants: [python, node, tests]
+                          limits: { minutes: 60, usd: 3 }
+                          prompt: *suite-prompt
+                          output: *suite-output
+                        - id: rechecked
+                          type: condition
+                          value: recheck.verdict
+                          cases:
+                            clean:
+                              - id: fixed-tested
+                                type: condition
+                                value: suite-fixed.outcome
+                                cases:
+                                  passed:
+                                    - id: merge-fixed
+                                      type: merge
+                                      fix_checks:
+                                        grants: [python, node, tests]
+                                    - id: tell-fixed-merged
+                                      type: notify
+                                      message: "Combined into {{ combine.branch }}. Fix {{ fix.outcome }}, recheck {{ recheck.verdict }}, full test suite {{ suite-fixed.outcome }}. Merged, or waiting for your review if the Project doesn't let Runs merge."
+                                otherwise:
+                                  - id: tell-fixed-tests
+                                    type: notify
+                                    message: "Combined into {{ combine.branch }}. Fix {{ fix.outcome }}, recheck {{ recheck.verdict }}, full test suite {{ suite-fixed.outcome }}. Nothing was merged: finish it in a Session on this Task."
+                          otherwise:
+                            - id: tell-fixed-left
+                              type: notify
+                              message: "Combined into {{ combine.branch }}. Fix {{ fix.outcome }}, recheck {{ recheck.verdict }}, full test suite {{ suite-fixed.outcome }}. Nothing was merged: finish it in a Session on this Task."
+                    otherwise:
+                      - id: suite-unreviewed
+                        type: agent
+                        grants: [python, node, tests]
+                        limits: { minutes: 60, usd: 3 }
+                        prompt: *suite-prompt
+                        output: *suite-output
+                      - id: tell-done
+                        type: notify
+                        message: "Combined into {{ combine.branch }}. The review waits on your decisions. Nothing was merged: finish it in a Session on this Task."
+            no: []
+          otherwise: []
+      no: []
+    otherwise: []
