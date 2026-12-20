@@ -396,3 +396,64 @@ def test_a_new_file_from_text_is_refused_where_invalid_or_widening(
         "/api/workflow-files", json={"id": "wide", "text": widening, "confirm_widening": True}
     )
     assert confirmed.status_code == 201, confirmed.text
+
+
+def test_an_agent_sees_only_the_drafts_naming_its_project(
+    client: TestClient, workflows: Path, tmp_path: Path
+):
+    from test_projects import make_project
+
+    other = tmp_path / "other"
+    other.mkdir()
+    make_project(client, other, "docs")
+    headers, _ = agent_for(client)
+    write_workflow(workflows, "mine", text_of("web"))
+    write_workflow(workflows, "theirs", text_of("docs"))
+    submit(client, "mine", text_of("web"), version=version_of(client, "mine"))
+    submit(client, "theirs", text_of("docs"), version=version_of(client, "theirs"))
+    submit(client, "fresh-web", text_of("web"))
+    submit(client, "fresh-docs", text_of("docs"))
+
+    listed = client.get("/api/workflow-drafts", headers=headers).json()
+    assert sorted(d["file_id"] for d in listed) == ["fresh-web", "mine"]
+    for seen in ("mine", "fresh-web"):
+        assert client.get(f"/api/workflow-drafts/{seen}", headers=headers).status_code == 200
+        assert (
+            client.get(f"/api/workflow-drafts/{seen}/summary", headers=headers).status_code == 200
+        )
+    for hidden in ("theirs", "fresh-docs"):
+        for tail in ("", "/summary"):
+            got = client.get(f"/api/workflow-drafts/{hidden}{tail}", headers=headers)
+            unknown = client.get(f"/api/workflow-drafts/absent{tail}", headers=headers)
+            assert got.status_code == 404
+            assert got.json()["reason"] == "no_workflow_draft"
+            assert got.text.replace(hidden, "absent") == unknown.text
+
+    # A person sees all of them; so does an Agent outside a Session.
+    assert len(client.get("/api/workflow-drafts").json()) == 4
+    assert len(client.get("/api/workflow-drafts", headers=AGENT).json()) == 4
+    assert client.get("/api/workflow-drafts/theirs", headers=AGENT).status_code == 200
+
+
+def test_a_discard_that_names_a_replaced_draft_keeps_the_newer_one(
+    client: TestClient, workflows: Path
+):
+    submit(client, "fresh", text_of())
+    opened = client.get("/api/workflow-drafts/fresh").json()["created_at"]
+    submit(client, "fresh", text_of(), reason="Again.")
+
+    response = client.request("DELETE", "/api/workflow-drafts/fresh", params={"submitted": opened})
+
+    assert response.status_code == 409
+    assert response.json()["reason"] == "draft_replaced"
+    assert [d.reason for d in stored(client)] == ["Again."]
+
+
+def test_a_discard_that_names_the_draft_as_listed_discards_it(client: TestClient, workflows: Path):
+    submit(client, "fresh", text_of())
+    opened = client.get("/api/workflow-drafts/fresh").json()["created_at"]
+
+    response = client.request("DELETE", "/api/workflow-drafts/fresh", params={"submitted": opened})
+
+    assert response.status_code == 204
+    assert stored(client) == []

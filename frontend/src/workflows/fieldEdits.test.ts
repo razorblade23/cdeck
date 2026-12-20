@@ -14,6 +14,7 @@ import {
 import { nameOutputField } from './agentStep.ts'
 import { grantNameProblem, renameGrant } from './settings.ts'
 import { renameStepId } from './stepRename.ts'
+import { NAMING } from './testSchema.test.ts'
 import { readStepTree, stepAt } from './stepTree.ts'
 import { type Edit, editYaml, type Path } from './yamlEdit.ts'
 
@@ -212,7 +213,7 @@ test('a Step is renamed in the text as its id is typed, and what names it follow
     type: notify
     message: "{{ a.result }} done"
 `
-  const rename = renameStepId
+  const rename = (text: string, from: string, to: string) => renameStepId(text, from, to, NAMING)
   const half = named(source, 'a', ['', 'x', 'xy'], rename)
   assert.deepEqual(half.after, ['a', 'x', 'xy'])
   assert.equal(half.text, source.replace('id: a', 'id: xy').replace('{{ a.', '{{ xy.'))
@@ -236,7 +237,7 @@ test('an id named inside an anchor is refused with a pointer to the YAML view', 
     type: agent
     prompt: *p
 `
-  const made = named(source, 'a', ['z'], renameStepId)
+  const made = named(source, 'a', ['z'], (text, from, to) => renameStepId(text, from, to, NAMING))
   assert.equal(made.text, source)
   assert.match(made.reason!, /YAML view/)
 })

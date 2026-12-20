@@ -58,3 +58,11 @@ test('the question before a stale Draft opens names the file and what saving wou
   assert.match(question, /older version/)
   assert.match(question, /replace the changes made to the file since/)
 })
+
+test('the question for a new file whose id is now taken says saving it as new will be refused', () => {
+  assert.equal(
+    staleDraftQuestion('triage', true),
+    'A Workflow file named triage now exists, so saving this Draft as a new file will be refused. Open it anyway?',
+  )
+  assert.notEqual(staleDraftQuestion('triage'), staleDraftQuestion('triage', true))
+})

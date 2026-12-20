@@ -5,6 +5,7 @@
  * anchor, is refused with a pointer to the YAML view.
  */
 // The `.ts` extension lets node's test runner load this file.
+import type { KindSchema, SchemaNode } from './kindChoices.ts'
 import { type Edit, type Path, whyNotEditable } from './yamlEdit.ts'
 import { isMapping, mapping, parseCore } from './yamlValues.ts'
 
@@ -15,12 +16,25 @@ const ALLOWED = /^[A-Za-z][A-Za-z0-9_-]*$/
 const TEXT_FIELDS = ['prompt', 'message', 'comment', 'note']
 
 /** The fields of each kind that name a Step, either as `<step>` or as `<step>.<field>`. */
-const NAMING: Record<string, string[][]> = {
-  condition: [['value']],
-  join: [['delegate']],
-  combine: [['join']],
-  delegate: [['tasks'], ['approved_by']],
-  task: [['create', 'from']],
+export type NamingFields = Record<string, string[][]>
+
+function marked(field: unknown, path: string[]): string[][] {
+  if (typeof field !== 'object' || field === null) return []
+  const node = field as SchemaNode
+  return [
+    ...(node['x-names-step'] ? [path] : []),
+    ...Object.entries(node.properties ?? {}).flatMap(([name, child]) => marked(child, [...path, name])),
+  ]
+}
+
+/** The fields that name a Step, as the served Workflow schema marks them (`x-names-step`). */
+export function namingFields(schema: KindSchema): NamingFields {
+  const found: NamingFields = {}
+  for (const [kind, definition] of Object.entries(schema.$defs ?? {})) {
+    const paths = marked(definition, [])
+    if (paths.length > 0) found[kind] = paths
+  }
+  return found
 }
 
 const REFERENCE = /\{\{(.*?)\}\}/gs
@@ -71,9 +85,14 @@ function idProblem(to: string): string | null {
 
 /**
  * The edits that give the Step `from` the id `to` and follow every reference to it, or why they
- * can't be made. Where `to` is `from`, none.
+ * can't be made. Where `to` is `from`, none. `naming` is what `namingFields` read of the schema.
  */
-export function renameStepId(text: string, from: string, to: string): Edit[] | string {
+export function renameStepId(
+  text: string,
+  from: string,
+  to: string,
+  naming: NamingFields,
+): Edit[] | string {
   const problem = idProblem(to)
   if (problem) return problem
   let document: unknown
@@ -100,7 +119,7 @@ export function renameStepId(text: string, from: string, to: string): Edit[] | s
       const made = renameReferences(value, from, to)
       if (made !== value) write([...path, field], made)
     }
-    for (const keys of NAMING[String(step.type)] ?? []) {
+    for (const keys of naming[String(step.type)] ?? []) {
       const made = renameNaming(get(step, keys), from, to)
       if (made !== null) write([...path, ...keys], made)
     }

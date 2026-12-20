@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPost } from '../api/client'
+import { discardWorkflowDraft } from './fileRequests'
 import type { DispatchModel } from '../tasks/modelChoices'
 import {
   acceptRun,
@@ -90,7 +91,7 @@ export function readWorkflowDraftSummary(fileId: string) {
 export function useDiscardWorkflowDraft() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (fileId: string) => apiDelete(`/workflow-drafts/${encodeURIComponent(fileId)}`),
+    mutationFn: (fileId: string) => discardWorkflowDraft(fileId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['workflow-drafts'] }),
   })
 }

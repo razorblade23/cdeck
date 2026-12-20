@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lastReads, lastSentences, lastUsedBy, stepCard } from './stepCard.ts'
+import { lastAnswer, stepCard } from './stepCard.ts'
 import { readStepTree, stepById } from './stepTree.ts'
+
+type Checked = {
+  error: string | null
+  sentences: Record<string, string>
+  reads?: Record<string, string[]>
+  used_by?: Record<string, string[]>
+}
+const lastSentences = (previous: Record<string, string>, answer: Checked | undefined) =>
+  lastAnswer(previous, answer, (a) => a.sentences)
+const lastReads = (previous: Record<string, string[]>, answer: Checked | undefined) =>
+  lastAnswer(previous, answer, (a) => a.reads ?? {})
+const lastUsedBy = (previous: Record<string, string[]>, answer: Checked | undefined) =>
+  lastAnswer(previous, answer, (a) => a.used_by ?? {})
 
 const cards = (steps: string) =>
   readStepTree(`steps:\n${steps}`).tree!.steps.map((step) => stepCard(step))

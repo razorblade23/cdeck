@@ -940,7 +940,8 @@ export interface paths {
         };
         /**
          * List Workflow Drafts
-         * @description The Drafts, newest first, each with its whole text.
+         * @description The Drafts, newest first, each with its whole text. An Agent in a Session sees only those
+         *     of files naming its Project (and of new files that do); outside a Session, all.
          */
         get: operations["list_workflow_drafts_api_workflow_drafts_get"];
         put?: never;
@@ -969,7 +970,8 @@ export interface paths {
         };
         /**
          * Read Workflow Draft
-         * @description The Draft of the file with this id, or `no_workflow_draft` (404).
+         * @description The Draft of the file with this id, or `no_workflow_draft` (404), which is also what an
+         *     Agent gets for one it may not see.
          */
         get: operations["read_workflow_draft_api_workflow_drafts__file_id__get"];
         put?: never;
@@ -977,6 +979,8 @@ export interface paths {
         /**
          * Discard Workflow Draft
          * @description Discard the Draft of the file. Only you can; `no_workflow_draft` (404) if there is none.
+         *     With `submitted`, the `created_at` of the Draft as it was read, a Draft that is newer is kept
+         *     and `draft_replaced` (409) says so.
          */
         delete: operations["discard_workflow_draft_api_workflow_drafts__file_id__delete"];
         options?: never;
@@ -996,7 +1000,7 @@ export interface paths {
          * @description What the Draft changes in the file as it is now: the Step ids it adds, removes and changes,
          *     and the Projects it adds to and removes from `projects:`, what it `widens` (as the save asks you
          *     to confirm) and whether it is `stale`. A new file has every Step added.
-         *     `no_workflow_draft` (404) if there is none.
+         *     `no_workflow_draft` (404) if there is none, or none the reader may see.
          */
         get: operations["summarise_workflow_draft_api_workflow_drafts__file_id__summary_get"];
         put?: never;
@@ -6674,7 +6678,10 @@ export interface operations {
     list_workflow_drafts_api_workflow_drafts_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -6687,6 +6694,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowDraftRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6730,7 +6746,10 @@ export interface operations {
     read_workflow_draft_api_workflow_drafts__file_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
             path: {
                 file_id: string;
             };
@@ -6760,7 +6779,9 @@ export interface operations {
     };
     discard_workflow_draft_api_workflow_drafts__file_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                submitted?: string | null;
+            };
             header?: {
                 "x-cdeck-author"?: components["schemas"]["Author"];
             };
@@ -6792,7 +6813,10 @@ export interface operations {
     summarise_workflow_draft_api_workflow_drafts__file_id__summary_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
             path: {
                 file_id: string;
             };

@@ -10,6 +10,7 @@ import {
   useWorkflowFile,
 } from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
+import { NEWER_DRAFT_NOTICE } from '../workflows/draftSave'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
 import { addStep, insertPattern } from '../workflows/stepOps'
 import { isLast, type Path, readStepTree, stepAt, stepById } from '../workflows/stepTree'
@@ -132,6 +133,7 @@ function Draft({
   // The Draft waiting to be discarded by a save: none once it has been.
   const [pending, setPending] = useState(draft)
   const [leftover, setLeftover] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const editable = file.unsaveable_reason === null
   const reading = useMemo(() => readStepTree(text), [text])
   // A file the tree can't show opens as YAML, and stays there until you ask for the tree.
@@ -145,7 +147,7 @@ function Draft({
   const dirty = text !== saved.text
   useLeaveGuard(dirty)
   const check = useWorkflowCheck(file.id, text, editable)
-  const save = useSaveWorkflowFile(file.id, { exists, draft: pending !== null })
+  const save = useSaveWorkflowFile(file.id, { exists, draft: pending?.created_at ?? null })
   const { sentences, reads, usedBy } = useStepFacts(check.data)
   const error = check.data ? check.data.error : file.error
   // In the tree, an error about a Step is shown on its card; any other stays at the top.
@@ -183,12 +185,13 @@ function Draft({
     save.mutate(
       { text, version: saved.version, ...consent },
       {
-        onSuccess: ({ written, discardFailure }) => {
+        onSuccess: ({ written, discardFailure, newerDraft }) => {
           setSaved({ text, version: written.version })
           setExists(true)
           // Kept where it could not be discarded, to try again with the next save.
           if (discardFailure === null) setPending(null)
           setLeftover(discardFailure)
+          setNotice(newerDraft ? NEWER_DRAFT_NOTICE : null)
         },
         onError: (failure) => setRefusal(saveRefusal(failure, consent)),
       },
@@ -323,7 +326,7 @@ function Draft({
               last={isLast(reading.tree!, openStep.path)}
               reshape={reshape}
               usedBy={stepsUsing(reading.tree!, usedBy, openStep.id)}
-              reading={{ reads: check.data?.reads ?? {} }}
+              reading={{ reads }}
               onOpenStep={(step) => setOpenPath(step.path)}
               onClose={() => setOpenPath(null)}
             />
@@ -383,6 +386,7 @@ function Draft({
           <span className="muted">{dirty ? 'Unsaved changes' : save.isSuccess ? 'Saved' : ''}</span>
         </div>
       )}
+      {notice && <p className="muted" role="status">{notice}</p>}
       {leftover && (
         <p className="warning" role="alert">
           Saved, but the Draft could not be discarded: {leftover}
