@@ -68,7 +68,8 @@ The adapter has three functions, and a fourth if the Agent takes messages while 
   the step as `mcp_unavailable`, naming it, before the Agent starts.
 - `MCP_UNSUPPORTED`, optional: for an adapter without `TAKES_MCP_SERVERS`, the reason it can't
   start servers. A step that names any then fails as `mcp_unavailable` with that reason, naming
-  them, before the Agent starts; without it the servers are ignored.
+  them, before the Agent starts. Without it, the generic reason names the Agent (its adapter's
+  directory): a step that names servers is never run with them ignored.
 - `parse(line, request) -> events`: a list of dicts, each with a `kind`. One with `stop` set ends
   the step at once, as `stopped` unless it names another reason in `ended_by`, which `judge` is
   then given.
@@ -120,6 +121,12 @@ def _write_json(path: str, content: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
+def _load_sandbox() -> ModuleType:
+    """cdeck's sandbox module, loaded by path as the supervisor runs outside cdeck's package."""
+    path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sandbox", "__init__.py")
+    return _load(path, "cdeck_sandbox")
+
+
 def _load(path: str, name: str = "cdeck_step_adapter") -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec is not None and spec.loader is not None
@@ -134,8 +141,7 @@ def _sandbox(
     """What to put before a program: the Sandbox's. A Verify command's has no `needs`; an Agent's
     process has its Agent's, which the adapter declared.
     """
-    path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sandbox", "__init__.py")
-    sandbox = _load(path, "cdeck_sandbox")
+    sandbox = _load_sandbox()
     declared = None if needs is None else sandbox.needs_of(needs)
     minutes = (request.get("grants") or {}).get("command_minutes")
     return sandbox.wrap(sandbox.reach_of(request), home, temporary, declared, minutes)
@@ -158,14 +164,12 @@ def _with_wrapped_servers(
     if not servers:
         return request
     if not getattr(adapter, "TAKES_MCP_SERVERS", False):
-        # An adapter that names why it can't start them refuses the step, rather than ignore them.
-        why = getattr(adapter, "MCP_UNSUPPORTED", None)
-        if why:
-            names = ", ".join(repr(server.get("name")) for server in servers)
-            raise McpUnavailable(f"The MCP server {names} cannot be used: {why}.")
-        return request
-    path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sandbox", "__init__.py")
-    sandbox = _load(path, "cdeck_sandbox")
+        # Never ignored: the step would run without servers its file says it needs.
+        names = ", ".join(repr(server.get("name")) for server in servers)
+        agent = os.path.basename(os.path.dirname(getattr(adapter, "__file__", "") or "")) or "Agent"
+        why = getattr(adapter, "MCP_UNSUPPORTED", None) or f"the {agent} Agent cannot start them"
+        raise McpUnavailable(f"The MCP server {names} cannot be used: {why}.")
+    sandbox = _load_sandbox()
     wrapped = []
     for index, server in enumerate(servers):
         scratch = os.path.join(temporary, f"server-{index}")
@@ -197,8 +201,7 @@ def _wrapped(
     if declared is None:
         return spec
     if request.get("mcp_servers"):
-        path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sandbox", "__init__.py")
-        declared = _load(path, "cdeck_sandbox").with_servers(declared, request["mcp_servers"])
+        declared = _load_sandbox().with_servers(declared, request["mcp_servers"])
     home = os.path.join(directory, "sandbox-home")
     os.makedirs(home, mode=0o700, exist_ok=True)
     wrapping = _sandbox(request, home, temporary, declared)

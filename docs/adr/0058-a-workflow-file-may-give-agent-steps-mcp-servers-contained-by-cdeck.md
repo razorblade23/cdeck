@@ -1,13 +1,13 @@
 # A Workflow file may give Agent steps MCP servers, contained by cdeck
 
-Status: accepted. Partly built (T-816): the `mcp_servers:` block, a step's `mcp_servers:` and their widening validate and are recorded (T-826), and a Claude Code step starts each server wrapped, nested in its own Sandbox (T-827). Not built: `tools:` narrowing (T-828), `mcp_unavailable` (T-829), Codex (T-830). Amends ADR-0013, which said a file can't add MCP servers.
+Status: accepted. Partly built (T-816): T-826..T-830 are built (the `mcp_servers:` block and its widening, a Claude Code step starting each server wrapped and nested in its own Sandbox, `tools:` narrowing, `mcp_unavailable`, and a Codex step refusing servers). Not built: MCP servers in Codex steps (T-831) and a real Run (T-832). Amends ADR-0013, which said a file can't add MCP servers.
 
 VortexTeamMonorepo's Runs drive a headless Kodi through its own MCP server, `tools/kodi-mcp`. So a Workflow file may declare **MCP servers** in a named `mcp_servers:` block, beside `grants:`, and an Agent step names the ones it gets. The repository's `.mcp.json` and your own Claude Code or Codex configuration stay ignored. cdeck treats every server as untrusted code, whatever it is, and runs it in its Sandbox (ADR-0057). It is a general feature, not one tied to Kodi.
 
 ```yaml
 mcp_servers:
   kodi:
-    command: [uv, run, --quiet, --frozen, --project, tools/kodi-mcp, kodi-mcp]
+    command: [sh, -c, 'UV_PROJECT_ENVIRONMENT="$TMPDIR/venv" exec uv run --quiet --frozen --project tools/kodi-mcp kodi-mcp']
     env: {KODI_URL: "http://172.30.0.21:8080", KODI_USERNAME: kodi, KODI_PASSWORD: kodi-test}
     grants: [kodi21, kodi21_log, pypi]
     tools: [status, rpc, log_read]   # optional; without it, all of the server's tools
@@ -44,6 +44,6 @@ mcp_servers:
 
 ## Addendum: built for Claude Code (T-827)
 
-- **The server's `srt` needs a `TMPDIR` of its own.** `srt` makes its bridge sockets in `TMPDIR`. A server started by the Agent inherits the Agent's, which the server's Sandbox can't see: its bridge then has no socket to connect to, and the server reaches no network at all (an empty reply, for a granted address and a public domain alike). The `--mcp-config` `env` therefore also sets `TMPDIR` to the server's private temporary directory, for `srt` itself; the server's own `env` is set again after `srt`. With it, a nested `srt` does send its traffic through the Agent's proxy: a real Claude Code, whole in the Sandbox, called a tool of a nested server that fetched a throwaway server on a granted `IP:port`.
+- **The server's `srt` needs a `TMPDIR` of its own.** `srt` makes its bridge sockets in `TMPDIR`. A server started by the Agent inherits the Agent's, which the server's Sandbox can't see: its bridge then has no socket to connect to, and the server reaches no network at all (an empty reply, for a granted address and a public domain alike). The `--mcp-config` `env` therefore holds `TMPDIR`, the server's private temporary directory, for `srt` itself, and nothing else: `srt` is a node process outside the server's Sandbox with the Agent's reach, so a server's own `env` (`NODE_OPTIONS`, `LD_PRELOAD`) is set only after `srt`, inside its Sandbox. With it, a nested `srt` does send its traffic through the Agent's proxy: a real Claude Code, whole in the Sandbox, called a tool of a nested server that fetched a throwaway server on a granted `IP:port`.
 - **Supervisor and adapter.** The supervisor wraps the commands (`cdeck.sandbox.wrap_server`) before the adapter's `build` and gives them to it, for an adapter that says `TAKES_MCP_SERVERS`; it also adds the servers' reach, and what the nested `srt` needs to be read, to the Agent's `needs` (`with_servers`). The adapter declares none of it.
 - A Sandbox that can't wrap a server fails the step as `mcp_unavailable`, naming the server (T-829), as does a server Claude Code's `init` message doesn't report as `connected`.

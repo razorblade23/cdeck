@@ -6,6 +6,7 @@ Agent's outer Sandbox. Fast tests with the stand-in `claude` and `srt`; the real
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -108,7 +109,35 @@ def test_a_server_is_wrapped_with_its_own_reach_and_the_directory_stays_read_onl
     assert "KODI_URL=http://172.30.0.21:8080" in argv
     assert f"HOME={scratch / 'tmp' / 'home'}" in argv
     assert f"TMPDIR={scratch / 'tmp'}" in argv
-    assert wrapped["env"] == {**SERVER["env"], "TMPDIR": str(scratch / "tmp")}
+    # The server's `srt` is a node process outside its Sandbox: it gets only its `TMPDIR`.
+    assert wrapped["env"] == {"TMPDIR": str(scratch / "tmp")}
+
+
+def test_a_servers_env_never_reaches_the_env_of_its_srt(tree: Path, tmp_path: Path) -> None:
+    server = {
+        **SERVER,
+        "env": {"NODE_OPTIONS": "--require /x.js", "LD_PRELOAD": "/x.so", "KODI_URL": "u"},
+    }
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+
+    wrapped = sandbox.wrap_server(server, str(tree), str(scratch))
+
+    assert set(wrapped["env"]) == {"TMPDIR"}
+    # Set after `srt`, inside the server's Sandbox.
+    assert "NODE_OPTIONS=--require /x.js" in wrapped["argv"]
+    assert "LD_PRELOAD=/x.so" in wrapped["argv"]
+
+
+def test_an_adapter_that_cannot_start_servers_refuses_a_step_that_names_them() -> None:
+    named = {"mcp_servers": [{"name": "kodi", "command": ["x"]}], "directory": "/tmp"}
+    plain = SimpleNamespace(__file__="/agents/ollama/stepping.py")
+    reasoned = SimpleNamespace(MCP_UNSUPPORTED="Codex is not supported yet")
+
+    with pytest.raises(supervisor.McpUnavailable, match="'kodi'.*ollama"):
+        supervisor._with_wrapped_servers(plain, named, "/tmp", "/tmp")  # type: ignore[arg-type]
+    with pytest.raises(supervisor.McpUnavailable, match="Codex is not supported yet"):
+        supervisor._with_wrapped_servers(reasoned, named, "/tmp", "/tmp")  # type: ignore[arg-type]
 
 
 def test_a_step_with_servers_writes_mcp_config_and_allows_their_tools(
@@ -126,7 +155,7 @@ def test_a_step_with_servers_writes_mcp_config_and_allows_their_tools(
     assert server["type"] == "stdio"
     assert server["command"] == sandbox_argv_head(claude)
     assert server["args"][-3:] == SERVER["command"]
-    assert server["env"]["KODI_URL"] == SERVER["env"]["KODI_URL"]
+    assert "KODI_URL" not in server["env"]  # set after `srt`, inside the server's Sandbox
     assert server["env"]["TMPDIR"].endswith("/server-0/tmp")  # the server's own, for its srt
     assert "mcp__kodi__*" in call["settings"]["permissions"]["allow"]
     assert "Bash" in call["settings"]["permissions"]["allow"]

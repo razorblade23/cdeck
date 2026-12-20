@@ -157,8 +157,10 @@ def wrap(
 
 def wrap_server(server: dict[str, Any], directory: str, scratch: str) -> dict[str, Any]:
     """An MCP server's command, wrapped with the server's own Grants (ADR-0058): `argv` to run,
-    and `env` for whoever starts it: the server's own `env` (literal, and set again after `srt`,
-    which would override any other) and a `TMPDIR` of its own for `srt` itself. `server` holds
+    and `env` for whoever starts it: only a `TMPDIR` of its own, for `srt` itself. The server's
+    own `env` (literal) is set after `srt`, inside its Sandbox, never on `srt`, a node process
+    outside it, where `NODE_OPTIONS` or `LD_PRELOAD` would run code with the Agent's reach.
+    `server` holds
     `command`, `env` and `grants` (of which `domains`, `read` and `unix_sockets` count).
     The directory is read only to the server, whether or not its step changes files, and it runs
     there. `scratch` is a directory of its own, in the step's private one, that holds its
@@ -198,10 +200,7 @@ def wrap_server(server: dict[str, Any], directory: str, scratch: str) -> dict[st
         # What the server's `srt` itself is started with. Its `TMPDIR` is the server's own: `srt`
         # makes its bridge sockets there, and nested inside an Agent's Sandbox the Agent's own is
         # not visible to the server's, which then reaches no network at all.
-        "env": {
-            **{str(k): str(v) for k, v in (server.get("env") or {}).items()},
-            "TMPDIR": temporary,
-        },
+        "env": {"TMPDIR": temporary},
     }
 
 

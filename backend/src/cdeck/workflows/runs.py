@@ -87,7 +87,7 @@ from cdeck.workflows.branch_merging import (
     CombineMerge,
     stored_merging,
 )
-from cdeck.workflows.mcp_servers import servers_of
+from cdeck.workflows.mcp_servers import request_servers
 from cdeck.workflows.models import (
     AGENT_STEP_TYPES,
     ATTEMPT_STEP_TYPES,
@@ -2021,18 +2021,8 @@ class Runs:
             "model": backend.model if backend else self._model(db, run, step, adapter),
             "backend": asdict(backend) if backend else None,
             "no_tools": not has_tools,
-            **self._mcp_servers(run, step, has_tools),
+            **request_servers(run, step, has_tools),
         }
-
-    @staticmethod
-    def _mcp_servers(run: Run, step: dict[str, Any], has_tools: bool) -> dict[str, Any]:
-        """The `mcp_servers` of the request: only a step that names some and has tools has it."""
-        servers = (
-            servers_of(step.get("grants_document") or run.workflow, step.get("mcp_servers", []))
-            if has_tools
-            else []
-        )
-        return {"mcp_servers": servers} if servers else {}
 
     def _task_files(self, task: Task) -> str | None:
         """The directory of the files uploaded for the Task, which its steps may read (ADR-0041);

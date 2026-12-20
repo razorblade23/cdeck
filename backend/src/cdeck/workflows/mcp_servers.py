@@ -34,3 +34,11 @@ def servers_of(document: dict[str, Any], names: list[str]) -> list[dict[str, Any
             }
         )
     return servers
+
+
+def request_servers(run: Any, step: dict[str, Any], has_tools: bool) -> dict[str, Any]:
+    """The `mcp_servers` of the request: only a step that names some and has tools has it."""
+    if not has_tools:
+        return {}
+    servers = servers_of(step.get("grants_document") or run.workflow, step.get("mcp_servers", []))
+    return {"mcp_servers": servers} if servers else {}

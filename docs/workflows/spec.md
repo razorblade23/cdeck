@@ -810,7 +810,16 @@ Removing a server or a name does not.
 **Where a server runs (Claude Code steps).**
 The Agent starts each server it is given already wrapped by the Sandbox, inside the Agent's own Sandbox: a nested `srt`, whose traffic goes through the Agent's proxy, so a `domains` Grant of the server (an `IP:port` of a container, say) is also allowed to the Agent's own process.
 Its reach is the server's Grants alone (`domains`, `read`, `unix_sockets`), not the step's: the step's directory is read only to it even in a step that changes files, and it runs there.
-It gets a private temporary directory and home of its own, in the step's, and `env` set after `srt`, which would override any other; nothing else of cdeck's or the Agent's environment is added.
+It gets a private temporary directory and home of its own, in the step's.
+Its `env` is set after `srt`, inside its Sandbox, and never on `srt` itself (a process outside it, with the Agent's reach, where `NODE_OPTIONS` or `LD_PRELOAD` would run code): the `env` of its entry in `mcp.json` holds only the `TMPDIR` of that private directory.
+What the server sees is what `env -C` passes on: whatever `srt` was started with (the short default set Claude Code gives a server it starts, and the proxy settings `srt` adds), over which cdeck sets `HOME` (the private home), `USER`, `LANG`, a `PATH` of the usual directories and the `read` paths of its Grants, and `TMPDIR`, and over those the server's own `env`. `env` removes nothing, and the Agent's own `CLAUDE_CODE_*` and `BASH_*` settings and cdeck's environment are not added.
+A file cannot name the private temporary directory in a literal `env`: cdeck expands no variables.
+A server that needs a path in it, such as uv's `UV_PROJECT_ENVIRONMENT`, takes it from `$TMPDIR` in a shell command, and uv's cache lands in the private home by default:
+
+```yaml
+command: [sh, -c, 'UV_PROJECT_ENVIRONMENT="$TMPDIR/venv" exec uv run --quiet --frozen --project tools/kodi-mcp kodi-mcp']
+```
+
 The Agent's own Sandbox also lets it read the server's `node`, the `srt` package and the real `rg`, as the nested `srt` needs them.
 The step's settings allow `mcp__<server>__*`, or, where the server has `tools:`, only `mcp__<server>__<tool>` for each tool listed: `tools:` narrows what the step may call, it does not stop the server from offering the others, and `--mcp-config` lists only the step's servers, with `--strict-mcp-config` so that `.mcp.json` and your own configuration stay out.
 The wrapped command and `env` are in the Attempt's `mcp.json`, readable by you alone; `env` is not printed on the Run page or in logs beyond what the file shows.

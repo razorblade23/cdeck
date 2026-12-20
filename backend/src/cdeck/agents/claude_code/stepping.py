@@ -116,8 +116,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     servers = _servers(request)
     settings = _settings(directory, changes_files, _enabled_plugins(), task_files, servers)
     settings_path = os.path.join(attempt_directory, "settings.json")
-    with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
-        json.dump(settings, file, indent=1)
+    _write_private_json(settings_path, settings, indent=1)
 
     # A Model step (ADR-0028) is given no tool at all, and with nothing to read has no use for
     # the working directory.
@@ -158,8 +157,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     if servers:
         # Only these servers: `--strict-mcp-config` keeps `.mcp.json` and the user's own out.
         config = os.path.join(attempt_directory, MCP_CONFIG)
-        with open(os.open(config, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
-            json.dump({"mcpServers": {s["name"]: _server_config(s) for s in servers}}, file)
+        _write_private_json(config, {"mcpServers": {s["name"]: _server_config(s) for s in servers}})
         argv += ["--mcp-config", config]
     if not no_tools:
         argv += ["--add-dir", directory]
@@ -184,6 +182,11 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     }
 
 
+def _write_private_json(path: str, content: dict[str, Any], indent: int | None = None) -> None:
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+        json.dump(content, file, indent=indent)
+
+
 def _servers(request: dict[str, Any]) -> list[dict[str, Any]]:
     """The MCP servers the step names, each with its command wrapped by the supervisor."""
     servers = request.get("mcp_servers") or []
@@ -193,8 +196,8 @@ def _servers(request: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _server_config(server: dict[str, Any]) -> dict[str, Any]:
-    """One server of `--mcp-config`: the wrapped argv, and the server's own `env`, which the
-    wrapped argv sets again after `srt` (which would override any other).
+    """One server of `--mcp-config`: the wrapped argv, and the `env` of its `srt` (only a
+    `TMPDIR`): the server's own `env` is set inside its Sandbox, by the argv.
     """
     wrapped = server["wrapped"]
     command, *args = wrapped["argv"]
@@ -387,12 +390,12 @@ def parse(line: str, request: dict[str, Any]) -> list[dict[str, Any]]:
         # object for all the lines of an Attempt, so it holds what has been seen.
         first = not request.get("_init_seen")
         request["_init_seen"] = True
-        down = _unconnected(event, request) if first else []
-        if down:
+        not_connected = _unconnected(event, request) if first else []
+        if not_connected:
             events.append(
                 {
                     "kind": "note",
-                    "text": f"{_mcp_message(down)}, so the step ends.",
+                    "text": f"{_mcp_message(not_connected)}, so the step ends.",
                     "stop": True,
                     "ended_by": "mcp_unavailable",
                 }
@@ -519,9 +522,10 @@ def _unconnected(init: dict[str, Any], request: dict[str, Any]) -> list[tuple[st
     ]
 
 
-def _mcp_message(down: list[tuple[str, str]]) -> str:
+def _mcp_message(not_connected: list[tuple[str, str]]) -> str:
     return "; ".join(
-        f"The MCP server {name!r} is not connected (status: {status})" for name, status in down
+        f"The MCP server {name!r} is not connected (status: {status})"
+        for name, status in not_connected
     )
 
 
@@ -618,8 +622,8 @@ def judge(
         return outcome("cancelled")
     if ended_by == "time_limit":
         return outcome("failed", "time_limit")
-    if init is not None and (down := _unconnected(init, request)):
-        return outcome("failed", "mcp_unavailable", message=_mcp_message(down) + ".")
+    if init is not None and (not_connected := _unconnected(init, request)):
+        return outcome("failed", "mcp_unavailable", message=_mcp_message(not_connected) + ".")
     if init is not None and _unknown_skill(init, request):
         return outcome(
             "failed", "unknown_skill", message=f"There is no skill {request['skill']!r}."
