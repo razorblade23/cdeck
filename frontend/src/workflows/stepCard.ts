@@ -32,14 +32,17 @@ export function stepCard(step: TreeStep, sentences: Sentences = {}): StepCardVie
 }
 
 /**
- * The sentences to show after a check answered. A check that found the text valid replaces them;
- * one that found a problem, or did not answer, leaves the last ones standing.
+ * The sentences to show after a check answered. Any answer replaces them, a problem
+ * included, as the check still describes the Steps it can read. One that did not answer, or found
+ * text that does not parse (no sentences at all), leaves the last ones standing.
  */
 export function lastSentences(
   previous: Sentences,
   answer: { error: string | null; sentences: Sentences } | undefined,
 ): Sentences {
-  return answer && answer.error === null ? answer.sentences : previous
+  if (!answer) return previous
+  if (answer.error !== null && Object.keys(answer.sentences).length === 0) return previous
+  return answer.sentences
 }
 
 function essentials(step: TreeStep): StepCardView['facts'] {

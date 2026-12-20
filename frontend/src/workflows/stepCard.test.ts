@@ -172,9 +172,10 @@ test('a card leads with the sentence of the latest check, and with the kind befo
   assert.equal(first(step, { other: 'Not this one.' }).sentence, 'Agent step')
 })
 
-test('a valid check replaces the sentences; a failed or missing one leaves the last', () => {
+test('an answer replaces the sentences, a problem with it included; none or an unparsed text keeps the last', () => {
   const last = { a: 'Old.' }
   assert.deepEqual(lastSentences(last, { error: null, sentences: { a: 'New.' } }), { a: 'New.' })
+  assert.deepEqual(lastSentences(last, { error: 'bad', sentences: { a: 'Half.' } }), { a: 'Half.' })
   assert.deepEqual(lastSentences(last, { error: 'bad', sentences: {} }), last)
   assert.deepEqual(lastSentences(last, undefined), last)
 })
