@@ -15,11 +15,12 @@ import {
 import { whyNotEditable } from '../workflows/yamlEdit'
 import { ChoicesField, FlagField } from './ChoiceFields'
 import { ErrorAt, FieldProblem, ListField, NumberField, type Source, TextField } from './Fields'
+import { McpServersSettings } from './McpServersSettings'
 import { SidePanel } from './SidePanel'
 import { useFieldEdits, useNameField } from './useFieldEdits'
 
 export function SettingsPanel({ source, onClose }: { source: Source; onClose: () => void }) {
-  const { name, description, projects, trigger, grants } = readSettings(source.text)
+  const { name, description, projects, trigger, grants, mcpServers } = readSettings(source.text)
   const known = useProjects().data?.map((project) => project.name) ?? []
   const edits = useFieldEdits(source)
 
@@ -104,6 +105,12 @@ export function SettingsPanel({ source, onClose }: { source: Source; onClose: ()
         ) : (
           <FieldProblem reason={grants.reason} />
         )}
+
+        <McpServersSettings
+          source={source}
+          servers={mcpServers}
+          grants={grants.value?.map((grant) => grant.name) ?? []}
+        />
       </div>
     </SidePanel>
   )

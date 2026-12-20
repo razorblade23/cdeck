@@ -784,6 +784,11 @@ Choosing one writes the whole reference, such as `{{ triage.comment }}`.
 - **Grants** are ticked from those the file's `grants` defines.
   A Grant the Step names but the file doesn't define is marked, and can be unticked.
   Grants are defined in [Settings and Grants](#editing-settings-and-grants).
+- **MCP servers** ([ADR-0058](../adr/0058-a-workflow-file-may-give-agent-steps-mcp-servers-contained-by-cdeck.md)) are ticked from those the file's `mcp_servers` defines, as Grants are.
+  One the Step names but the file doesn't define is marked, and can be unticked.
+  Unticking the last removes `mcp_servers` from the Step.
+  A save that ticks a server the Step didn't name before [asks you to confirm](#confirming-a-save-that-widens), as before.
+  The servers are defined in [Settings and Grants](#editing-settings-and-grants).
 - **Output fields** write the Step's `output`, a JSON Schema, for you.
   Each has a name, a type (text, choice, number, whole number, true or false, list or object), whether it is required, and for a choice its values.
   **Add field** adds a required text field to be renamed.
@@ -888,6 +893,7 @@ What you change there is written to the text as [a Step's fields](#editing-a-ste
 | Workflow | its name, description and Projects, which are ticked among your Projects |
 | Trigger | add or remove it, its label, and whether it is enabled |
 | Grants | define, rename and remove them; each one's domains, read paths, web tools, Unix sockets and command timeout in minutes |
+| MCP servers | define, rename and remove them; each one's command (one argument to a box), environment variables, Grants of the server (ticked among the file's) and tools |
 
 - A Project the file names that isn't in the list, such as an archived one, is shown ticked after the others.
   To name it again once unticked, use the YAML view.
@@ -904,6 +910,12 @@ What you change there is written to the text as [a Step's fields](#editing-a-ste
   A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
 - Renaming or removing a Grant leaves the Steps that name it as they are.
   The check then says the file is invalid until you change them: the Grants of an Agent step, and of a Combine step's `resolve:`, are [ticked in the tree](#an-agent-steps-fields).
+- An MCP server is renamed and removed as a Grant is, and the Steps that name it are left as they are.
+  A new one starts with an empty command, to be filled in; the file is invalid until it is.
+  Its environment values are literal and not secret, as the file's schema says.
+  Removing the last tool removes `tools`, so the Step gets all of the server's again; removing the last variable removes `env`.
+  A key `mcp_servers` the file didn't have is put after `grants`, before the Steps.
+  Saving a file that adds a server, changes any field of one, or has a Step name a server it didn't ask for [asks you to confirm](#confirming-a-save-that-widens).
 - A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view.
   The same goes for what an anchor or alias has a part in.
 
