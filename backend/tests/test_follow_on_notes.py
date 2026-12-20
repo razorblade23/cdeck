@@ -1,5 +1,6 @@
 """A Follow-on Run holds the Notes its chain's Runs wrote, and no others (ADR-0059)."""
 
+from datetime import timedelta
 from pathlib import Path
 
 import stand_in_claude
@@ -10,6 +11,8 @@ from test_track_gate import answer, held
 from test_track_handover import TRIAGE, returns, triaging
 from workflow_helpers import write_workflow
 
+from cdeck.board.models import Note
+from cdeck.workflows import carry_over_note, follow_on_notes
 from cdeck.workflows.models import Run
 
 # A Task step posts a Note, then the Agent step routes the Task.
@@ -29,7 +32,7 @@ def held_notes(client: TestClient, run_id: int) -> list[tuple[str, str]]:
 
 def task_step_notes(client: TestClient, run_id: int) -> list[tuple[str, str]]:
     """The held Notes apart from the Carry-over Note (T-836)."""
-    return [n for n in held_notes(client, run_id) if not n[1].startswith("Answered ")]
+    return [n for n in held_notes(client, run_id) if not carry_over_note.is_carry_over(n[1])]
 
 
 def add_note(client: TestClient, task_id: int, text: str, author: str) -> None:
@@ -100,3 +103,28 @@ def test_the_notes_of_two_runs_in_a_row_add_up(
         ("cdeck", "Brief Fix it."),
         ("cdeck", "Second Fix it."),
     ]
+
+
+def test_a_note_of_a_deleted_run_with_the_same_id_is_not_held(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    returns(claude, "small")
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+    with Session(client.app.state.engine) as db:
+        ending = db.get(Run, run["id"])
+        assert ending is not None
+        db.add(
+            Note(
+                task_id=ending.task_id,
+                author="cdeck",
+                text="From a deleted Run.",
+                run_id=ending.id,
+                created_at=ending.created_at - timedelta(days=1),
+            )
+        )
+        db.commit()
+
+        held_texts = [n["text"] for n in follow_on_notes.held_by_follow_on(db, ending)]
+
+    assert "From a deleted Run." not in held_texts

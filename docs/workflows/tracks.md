@@ -71,20 +71,21 @@ falling back to another Workflow.
 
 ### The Carry-over Note
 
-When a Run ends by setting or changing the Track and a Follow-on Run begins (Triage's first Track,
-a move up after `go`, a move down, or a move to `human`), cdeck writes a Note on the Task, by
+When a Run ends by setting or changing the Track (Triage's first Track, a move up after `go`, a
+move down, or a move to `human`), cdeck writes a Note on the Task, by
 `cdeck`, which the Follow-on Run holds ([ADR-0059](../adr/0059-a-follow-on-run-holds-the-notes-its-chain-wrote-and-no-others.md)).
 It opens with a fixed line telling Agents to treat what follows as settled and not ask it again,
 only about what is new or naming the Answer they revisit and why (worded for Triage as "Answered
 while this Task was triaged as <track>"). Then come the reason the Track changed, and, oldest
-first, each Steering message of the Run, Delivered or not, as `Steering (step <key>): ...`, each
+first by time (an Attempt by when it ended, a Gate by when it settled, ties by Step position), each Steering message of the Run, Delivered or not, as `Steering (step <key>): ...`, each
 Asking round of the Run that has an Answer as `Asked (step <key>): ...` and
 `Answered: ...` ("Go with recommended" as given), and each Gate note as
 `Note at Gate <key> (<answer>): ...`, including the Gate cdeck adds on a move up. Rounds carried
 on without an Answer are left out. A Steering message comes just before the round its Attempt
 ended in.
 
-None is written when the Run had no Answer, Gate note or Steering message and did not Escalate (a
+It is written even where no Follow-on Run begins (a Track chosen on a local Backend, or a move to
+`human`): it is your record, and a Dispatch later reads the Task and holds it. None is written when the Run had no Answer, Gate note or Steering message and did not Escalate (a
 Triage that asked nothing), or after `no` at the Escalate Gate, where no Follow-on Run begins. Over a chain
 each Run adds its own Note.
 

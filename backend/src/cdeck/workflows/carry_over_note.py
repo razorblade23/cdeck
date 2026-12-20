@@ -5,12 +5,13 @@ It is a cdeck Note with the ending Run's id, so `follow_on_notes.held_by_follow_
 `entries` is the one place that gathers what it says.
 """
 
+from datetime import datetime
 from pathlib import Path
 
 from sqlmodel import Session, col, select
 
 from cdeck.board import notes
-from cdeck.board.models import Note, Track, TrackSource
+from cdeck.board.models import Note, Track
 from cdeck.workflows import records
 from cdeck.workflows.models import Attempt, Run, Step
 
@@ -24,34 +25,45 @@ TRIAGE_OPENING = (
 )
 
 
+def is_carry_over(text: str) -> bool:
+    """Whether a Note's text is a Carry-over Note, by its opening."""
+    return text.startswith((OPENING.split("{old}")[0], TRIAGE_OPENING.split("{new}")[0]))
+
+
 def entries(db: Session, run: Run) -> list[str]:
     """What the Run was told or asked, oldest first: each Steering message (Delivered or
     not), each Asking round that has an Answer, and each Gate whose Answer came with a note.
+    Entries are in the order of time (an Attempt by when it ended, a Gate by when it settled),
+    ties by Step position then Attempt number. Steering comes just before its Attempt's round.
     """
     assert run.id is not None
-    result: list[str] = []
+    found: list[tuple[datetime, int, int, int, str]] = []
     steps = db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
     for step in steps:
         if step.type == "gate":
             note = str((step.output or {}).get("note") or "").strip()
             if note:
                 answer = (step.output or {}).get("answer")
-                result.append(f"Note at Gate {step.key} ({answer}): {note}")
+                when = step.finished_at or step.started_at
+                text = f"Note at Gate {step.key} ({answer}): {note}"
+                found.append((when, step.position, 0, 0, text))
             continue
         assert step.id is not None
-        attempts = db.exec(
-            select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number))
-        )
+        attempts = db.exec(select(Attempt).where(Attempt.step_id == step.id))
         for attempt in attempts:
+            when = attempt.finished_at or attempt.started_at
             # Steering was sent while the Attempt ran, so before the round it ended in.
             for message in records.steering_messages(Path(attempt.directory)):
-                result.append(f"Steering (step {step.key}): {message.text.strip()}")
+                text = f"Steering (step {step.key}): {message.text.strip()}"
+                found.append((when, step.position, attempt.number, 0, text))
             if attempt.answer is not None:
-                result.append(
+                text = (
                     f"Asked (step {step.key}): {(attempt.questions or '').strip()}\n"
                     f"Answered: {attempt.answer.strip()}"
                 )
-    return result
+                found.append((when, step.position, attempt.number, 1, text))
+    found.sort(key=lambda entry: entry[:4])
+    return [entry[4] for entry in found]
 
 
 def write(
@@ -60,13 +72,12 @@ def write(
     before: Track | None,
     track: Track,
     reason: str,
-    source: TrackSource,
 ) -> Note | None:
     """Write the Carry-over Note for the Run's Track change, or None where there is nothing to
     carry: no Answer, Gate note or Steering message, and the change is not an Escalate.
     """
     found = entries(db, run)
-    if not found and source != "escalation":
+    if not found and before is None:  # a Triage that was not asked or steered
         return None
     opening = (
         TRIAGE_OPENING.format(new=track)

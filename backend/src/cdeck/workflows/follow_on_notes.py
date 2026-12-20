@@ -19,6 +19,8 @@ def held_by_follow_on(db: Session, run: Run) -> list[dict[str, Any]]:
     `run` held, then the Notes it wrote.
     """
     query = select(Note).where(Note.task_id == run.task_id, Note.run_id == run.id)
+    # A deleted Run's id can be reused on the Task: only Notes written since this Run began.
+    query = query.where(Note.created_at >= run.created_at)
     written = db.exec(query.order_by(col(Note.created_at), col(Note.id)))
     return [
         *(run.task_notes or []),

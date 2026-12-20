@@ -3,6 +3,7 @@
 """
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import stand_in_claude
@@ -34,7 +35,7 @@ def carry_over(client: TestClient, run_id: int) -> list[str]:
     return [
         text
         for author, text in held_notes(client, run_id)
-        if author == "cdeck" and text.startswith(("Answered before", "Answered while"))
+        if author == "cdeck" and carry_over_note.is_carry_over(text)
     ]
 
 
@@ -245,9 +246,76 @@ def test_a_run_whose_only_input_was_steering_still_writes_a_note(
     steer_attempts(client, ended["id"], (1, "Use the v2 API.", False))
 
     with Session(client.app.state.engine) as db:
-        note = carry_over_note.write(
-            db, db.get(Run, ended["id"]), None, "small", "Clear.", "triage"
-        )
+        note = carry_over_note.write(db, db.get(Run, ended["id"]), None, "small", "Clear.")
 
     assert note is not None
     assert note.text.endswith("Steering (step triage): Use the v2 API.")
+
+
+def cdeck_notes(client: TestClient, task_id: int) -> list[str]:
+    with Session(client.app.state.engine) as db:
+        found = db.exec(select(Note).where(Note.task_id == task_id, Note.author == "cdeck"))
+        return [n.text for n in found if carry_over_note.is_carry_over(n.text)]
+
+
+def test_a_move_down_writes_a_note_with_the_moved_opening(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    set_track(client, task["id"], "large")
+    returns(claude, "small", "Smaller than it looked.")
+
+    ended = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert ended["follow_on"] is not None
+    [text] = carry_over(client, ended["follow_on"]["run_id"])
+    assert text.startswith("Answered before this Task moved from large to small.")
+    assert "Reason for the change: Smaller than it looked." in text
+
+
+def test_a_move_to_human_writes_a_note_and_begins_no_follow_on_run(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    set_track(client, task["id"], "small")
+    returns(claude, "human", "Needs a call.")
+
+    ended = finished(client, dispatched(client, task["id"], "triage")["id"])
+
+    assert ended["follow_on"] is None
+    [text] = cdeck_notes(client, task["id"])
+    assert text.startswith("Answered before this Task moved from small to human.")
+    assert "Reason for the change: Needs a call." in text
+
+
+def test_entries_are_in_time_order_where_position_order_differs(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = triaging(client, tmp_path, workflows)
+    outputs(
+        claude,
+        {"outcome": "needs_info", "size": "small", "why": "Which version?"},
+        {"outcome": "routed", "size": "small", "why": "Done."},
+    )
+    run = finished(client, dispatched(client, task["id"], "triage")["id"])
+    assert reply(client, run, "answer", "Version 2.").status_code == 200
+    ended = finished(client, run["id"])
+    steer_attempts(client, ended["id"], (2, "Keep it small.", False))
+    with Session(client.app.state.engine) as db:
+        step_ids = {s.id for s in db.exec(select(Step).where(Step.run_id == ended["id"]))}
+        for attempt in db.exec(select(Attempt)):
+            if attempt.step_id in step_ids:
+                # Attempt 2 ended before attempt 1 did.
+                attempt.finished_at = datetime(
+                    2026, 1, 1, 12, 0, 10 - 5 * attempt.number, tzinfo=UTC
+                )
+                db.add(attempt)
+        db.commit()
+
+    with Session(client.app.state.engine) as db:
+        found = carry_over_note.entries(db, db.get(Run, ended["id"]))
+
+    assert found == [
+        "Steering (step triage): Keep it small.",
+        "Asked (step triage): Which version?\nAnswered: Version 2.",
+    ]

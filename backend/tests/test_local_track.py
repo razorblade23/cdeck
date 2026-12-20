@@ -20,6 +20,8 @@ from test_track_handover import runs_of, task_of
 from test_track_run import pick, set_track, track_run
 from workflow_helpers import minimal, write_workflow
 
+from cdeck.board.models import Note
+from cdeck.workflows import carry_over_note
 from cdeck.workflows.models import Attempt, Step
 
 MODEL_STEP = """\
@@ -103,6 +105,22 @@ def test_a_track_a_local_attempt_chose_is_stored_but_begins_no_follow_on_run(
     assert "local Backend" in ended["track_note"]
     assert "▷ Run" in ended["track_note"]
     assert now["track_awaits_dispatch"] is True
+
+
+def test_a_local_track_with_no_gate_still_writes_the_carry_over_note(
+    client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama
+) -> None:
+    task = triaging(client, tmp_path, workflows, ollama, local=True)
+    set_track(client, task["id"], "large")
+
+    ended = triage_on_local(client, task, ollama, size="small", why="One file.")
+
+    assert ended["follow_on"] is None
+    with Session(client.app.state.engine) as db:
+        notes = [n.text for n in db.exec(select(Note).where(Note.task_id == task["id"]))]
+    [text] = [t for t in notes if carry_over_note.is_carry_over(t)]
+    assert text.startswith("Answered before this Task moved from large to small.")
+    assert "Reason for the change: One file." in text
 
 
 def test_dispatching_the_tracks_workflow_by_hand_works_and_ends_the_waiting(

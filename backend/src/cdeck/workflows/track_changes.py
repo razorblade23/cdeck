@@ -210,8 +210,9 @@ def _set_track(
     task.track_reason, task.updated_at = reason, utcnow()
     task.track_awaits_dispatch = False
     db.add(task)
-    if not (local and gate is None):  # a local Track begins no Run to hold it
-        carry_over_note.write(db, run, before, track, reason, source)
+    # Written even where no Follow-on Run begins (a local Track): it is your record, and your
+    # Dispatch later reads the Task and holds it (ADR-0059).
+    carry_over_note.write(db, run, before, track, reason)
     if track == "human":
         ctx.notify("notify", run, "The Task moved to the human Track. It needs you.")
         return
