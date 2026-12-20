@@ -12,7 +12,7 @@ from cdeck.board import track_workflow, tracks
 from cdeck.board.models import Task, Track, TrackSource, utcnow
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
-from cdeck.workflows import files, follow_on_notes, rendering
+from cdeck.workflows import carry_over_note, files, follow_on_notes, rendering
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import AgentSteps, RunContext
 from cdeck.workflows.run_lookup import (
@@ -210,6 +210,8 @@ def _set_track(
     task.track_reason, task.updated_at = reason, utcnow()
     task.track_awaits_dispatch = False
     db.add(task)
+    if not (local and gate is None):  # a local Track begins no Run to hold it
+        carry_over_note.write(db, run, before, track, reason, source)
     if track == "human":
         ctx.notify("notify", run, "The Task moved to the human Track. It needs you.")
         return

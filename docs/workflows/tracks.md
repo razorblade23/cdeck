@@ -69,6 +69,23 @@ falling back to another Workflow.
   clear it back to untriaged, which skips or repeats triage. An override begins nothing and is
   recorded with the source `override` (shown as set by you), with an optional reason.
 
+### The Carry-over Note
+
+When a Run ends by setting or changing the Track and a Follow-on Run begins (Triage's first Track,
+a move up after `go`, a move down, or a move to `human`), cdeck writes a Note on the Task, by
+`cdeck`, which the Follow-on Run holds ([ADR-0059](../adr/0059-a-follow-on-run-holds-the-notes-its-chain-wrote-and-no-others.md)).
+It opens with a fixed line telling Agents to treat what follows as settled and not ask it again,
+only about what is new or naming the Answer they revisit and why (worded for Triage as "Answered
+while this Task was triaged as <track>"). Then come the reason the Track changed, and, oldest
+first, each Asking round of the Run that has an Answer as `Asked (step <key>): ...` and
+`Answered: ...` ("Go with recommended" as given), and each Gate note as
+`Note at Gate <key> (<answer>): ...`, including the Gate cdeck adds on a move up. Rounds carried
+on without an Answer are left out.
+
+None is written when the Run had no Answer and no Gate note and did not Escalate (a Triage that
+asked nothing), or after `no` at the Escalate Gate, where no Follow-on Run begins. Over a chain
+each Run adds its own Note.
+
 The Track is kept only in cdeck. Nothing writes it to GitHub, and labels on the Issue don't change
 it.
 

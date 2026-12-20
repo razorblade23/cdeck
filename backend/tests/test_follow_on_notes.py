@@ -27,6 +27,11 @@ def held_notes(client: TestClient, run_id: int) -> list[tuple[str, str]]:
         return [(n["author"], n["text"]) for n in run.task_notes or []]
 
 
+def task_step_notes(client: TestClient, run_id: int) -> list[tuple[str, str]]:
+    """The held Notes apart from the Carry-over Note (T-836)."""
+    return [n for n in held_notes(client, run_id) if not n[1].startswith("Answered ")]
+
+
 def add_note(client: TestClient, task_id: int, text: str, author: str) -> None:
     response = client.post(
         f"/api/tasks/{task_id}/notes", json={"text": text}, headers={"X-Cdeck-Author": author}
@@ -65,7 +70,7 @@ def test_a_move_through_the_gate_holds_the_notes_the_run_wrote(
     assert answer(client, run["id"], "go").status_code == 200
 
     follow_id = get_run(client, run["id"])["follow_on"]["run_id"]
-    assert held_notes(client, follow_id) == [("cdeck", "Brief Fix it.")]
+    assert task_step_notes(client, follow_id) == [("cdeck", "Brief Fix it.")]
 
 
 def test_the_notes_of_two_runs_in_a_row_add_up(
@@ -91,7 +96,7 @@ def test_the_notes_of_two_runs_in_a_row_add_up(
 
     third_id = get_run(client, second["id"])["follow_on"]["run_id"]
 
-    assert held_notes(client, third_id) == [
+    assert task_step_notes(client, third_id) == [
         ("cdeck", "Brief Fix it."),
         ("cdeck", "Second Fix it."),
     ]

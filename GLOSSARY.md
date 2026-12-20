@@ -351,7 +351,7 @@ The Run cdeck begins of the Workflow a Project picks for a Task's new Track, whe
 _Avoid_: Next Run, continuation
 
 **Carry-over Note**:
-The Note cdeck writes when a Run ends by setting or changing a Task's Track and a Follow-on Run begins: your Answers with the questions they answered, your notes at its Gates and your Steering messages from that Run, and why the Track changed. It tells the Follow-on Run to treat them as already said and not to ask them again, except to revisit one by name. A Run that asked you nothing and did not Escalate writes none.
+The Note cdeck writes when a Run ends by setting or changing a Task's Track, for the Follow-on Run or, on `human`, for you: your Answers with the questions they answered, your notes at its Gates and your Steering messages from that Run, and why the Track changed. It tells the Follow-on Run to treat them as already said and not to ask them again, except to revisit one by name. A Run that asked you nothing and did not Escalate writes none.
 _Avoid_: Handoff note (which a Session writes), answer log
 
 **Completed**:
