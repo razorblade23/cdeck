@@ -177,11 +177,7 @@ def change_assessment(
         was = routing.Routed(routing.TrackRule(name=run.track, workflow=""), run.track_place or 0)
     else:
         was = routing.route(before, project.track_rules)
-    same = found.track.name == was.track.name
-    if same and found.track.workflow != routing.HUMAN:
-        picked = track_workflow.resolve(task, project, ctx.validation_context(db), rule=found.track)
-        same = picked.workflow_id == run.workflow_id
-    if same:
+    if found.track.name == was.track.name:
         _save_assessment(task, after, areas, "escalation", run, change.reason)
         record = {
             "before": track_workflow.assessment_json(before),

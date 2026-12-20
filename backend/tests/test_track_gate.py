@@ -61,7 +61,6 @@ def working(client: TestClient, tmp_path: Path, workflows: Path, track: str = "s
     """A Project, and a Task on `track`, with the `work` Workflow."""
     project, task = triaging(client, tmp_path, workflows)
     write_workflow(workflows, "work", WORK)
-    pick(client, project["id"], **{track: "work"})  # the Track's Workflow is the one dispatched
     set_track(client, task["id"], track)
     return project, task
 
@@ -584,7 +583,7 @@ def test_an_escalate_whose_new_track_is_not_the_one_the_run_began_on_gates_from_
     assert "from the small Track to large" in run["gate"]["message"]
 
 
-def test_an_escalate_to_the_same_track_whose_workflow_is_another_than_the_runs_gates(
+def test_an_escalate_that_keeps_the_runs_track_carries_on_whatever_workflow_the_rules_now_pick(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     minimal(workflows, "other", "mine")
@@ -594,7 +593,6 @@ def test_an_escalate_to_the_same_track_whose_workflow_is_another_than_the_runs_g
 
     run = escalating_while_rules_change(client, tmp_path, workflows, claude, edit, areas=["ui"])
 
-    assert run["state"] == "at_gate"
-    change = run["gate"]["track_change"]
-    assert (change["from_track"], change["to_track"]) == ("small", "small")
-    assert change["workflow_name"] == "other"
+    assert run["state"] == "completed"
+    assert run["gate"] is None
+    assert run["follow_on"] is None

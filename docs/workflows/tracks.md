@@ -168,13 +168,13 @@ An Escalate gives only the parts of the Assessment it revises (a Kind, an Effort
 parts it leaves out are kept. The `areas` it gives replace the list, so an empty list clears it.
 cdeck then works out the new Track with the Project's rules as they are now, and compares it with
 the Track the Run recorded as it began (not with what today's rules would give the old
-Assessment), by its name and the Workflow file the Run is running.
+Assessment), by its name alone: a Run Dispatched by hand with another Workflow carries on.
 
-- **The same Track and Workflow.** The new Assessment is saved with the source `escalation`, the change is
+- **The same Track.** The new Assessment is saved with the source `escalation`, the change is
   recorded on the Run (`assessment_changes` of `GET /api/runs/{id}`: the Assessment before and
   after, the reason, the source, the Track and the place of its rule), and the Run carries on to
   its next Step.
-- **Another Track or Workflow.** The Run ends there as Completed, with the Steps it has not reached Skipped,
+- **Another Track.** The Run ends there as Completed, with the Steps it has not reached Skipped,
   and the Task keeps its old Assessment until you answer.
   - A move to a Track whose Workflow is `human` needs no Gate: the new Assessment is set, the Task
     gets `ready-for-human`, you are notified, nothing begins, and the Carry-over Note is written
