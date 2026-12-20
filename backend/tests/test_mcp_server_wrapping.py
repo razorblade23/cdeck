@@ -132,6 +132,27 @@ def test_a_step_with_servers_writes_mcp_config_and_allows_their_tools(
     assert "Bash" in call["settings"]["permissions"]["allow"]
 
 
+def test_a_servers_tools_list_narrows_what_the_step_may_call(
+    claude: Path, tmp_path: Path, tree: Path
+) -> None:
+    run_step(
+        claude,
+        tmp_path,
+        tree,
+        mcp_servers=[
+            {**SERVER, "tools": ["status", "rpc"]},
+            {**SERVER, "name": "other", "tools": None},
+        ],
+    )
+
+    (call,) = stand_in_claude.calls(claude)
+    allow = call["settings"]["permissions"]["allow"]
+    assert "mcp__kodi__status" in allow
+    assert "mcp__kodi__rpc" in allow
+    assert "mcp__kodi__*" not in allow
+    assert "mcp__other__*" in allow  # no `tools:`: all of them
+
+
 def sandbox_argv_head(claude: Path) -> str:
     """What starts a wrapped server: the stand-in `srt`, which the Sandbox found on PATH."""
     return str(claude / "srt")
