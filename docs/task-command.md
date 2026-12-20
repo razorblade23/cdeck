@@ -64,6 +64,10 @@ A second group, **read-only**: it sends nothing but GET, so there is no Dispatch
 - `cdeck run show RUN`: a header (Run, Task and title, Workflow, state, Track and its reason, model, created, finished), one line for each Step (key, type, state, the branch a Condition took, the failure reason and message) and under each its Attempts (number, state, reason, agent and model, turns, duration, cost). A Skipped Step is left out unless it has a `skip_reason`. `--output STEP_KEY` prints only that Step's output as indented JSON (`null` if none); an unknown key is an error that lists the keys. `--json` prints the Run unchanged.
 - `cdeck run log RUN [--step KEY] [--attempt N] [--all]`: an Attempt's events, each on one line cut to 200 characters, after a line naming the Run, Step and Attempt picked. The API takes an Attempt's id, so the command reads the Run first and resolves the Step key and the Attempt number (which count for each Step). Without `--step` it takes the failed Step if the Run failed, else the last Step that has Attempts; without `--attempt`, that Step's last Attempt. It prints the last 200 events and says how many it left out; `--all` prints every one. `--json` prints the raw `events` list, with the same limit. A Step or Attempt that does not exist, or a Step with no Attempts, is an error.
 
+## Workflow files an Agent sees
+
+The API gives an Agent only the Workflow files whose `projects:` names the Project of its Session (that of the Task in `X-Cdeck-Session`): the list leaves the others out, and reading one answers 404 exactly as an unknown id does. A file `projects:` can't be read from is not shown, and a request from no Session sees none. You are not filtered.
+
 ## Letting an Agent run it
 
 The command has to run without asking each time, and, in a sandbox, to reach cdeck on this machine. cdeck sets up neither by itself: it changes no settings of either Agent and passes no permission flags. Add the rule yourself.
