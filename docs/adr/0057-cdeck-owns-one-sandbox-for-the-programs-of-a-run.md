@@ -1,6 +1,6 @@
 # cdeck owns one Sandbox for the programs of a Run
 
-Status: accepted. Built: Verify commands for both Agents (T-819, T-822), `IP:port` Grants (T-823) and a Claude Code step run whole (T-821). Not built: a Codex step run whole (T-824) and MCP servers (T-816). Amends ADR-0013, ADR-0019 and ADR-0052.
+Status: accepted. Built: Verify commands for both Agents (T-819, T-822), `IP:port` Grants (T-823) and a Claude Code and a Codex step run whole (T-821, T-824). Not built: MCP servers (T-816). Amends ADR-0013, ADR-0019 and ADR-0052.
 
 A Run starts programs that cdeck treats as untrusted: the Agent of each Agent step, its Verify commands, and the MCP servers of T-816. Until now each was contained by a boundary cdeck doesn't own, with a translation of the Grants of its own: Claude Code's sandbox for its shell commands only, Codex's own sandbox around the whole Codex process, `srt` for a Claude Code step's Verify commands and `codex sandbox` for a Codex step's (ADR-0052). Neither Agent contains the stdio MCP servers it starts. Every new Agent would bring another sandbox adapter and another translation.
 
@@ -22,9 +22,9 @@ Model steps (ADR-0028) run no program of the Run, and Sessions run with your own
 
 ## Amendments
 
-- **ADR-0013.** An Agent step's boundary is cdeck's Sandbox, around the whole Agent process, once Agent steps go through it. Claude Code's own sandbox remains, inside it, only to keep the login from the step's commands.
-- **ADR-0019.** The sandbox and profile are no longer the adapter's. The adapter declares its Agent's needs and the fixed inner profile; the supervisor wraps the command.
-- **ADR-0052.** Verify commands run in cdeck's Sandbox, with the step's Grants, whatever the step's Agent. `codex sandbox` is no longer used, and `srt` is needed for Codex steps' Verify commands too.
+- **ADR-0013.** *Built (T-821, T-824).* An Agent step's boundary is cdeck's Sandbox, around the whole Agent process. The Agent's own sandbox remains, inside it, only to keep the login from the step's commands.
+- **ADR-0019.** *Built (T-821, T-824).* The sandbox and profile are no longer the adapter's. The adapter declares its Agent's needs and the fixed inner profile; the supervisor wraps the command.
+- **ADR-0052.** *Built (T-819, T-822).* Verify commands run in cdeck's Sandbox, with the step's Grants, whatever the step's Agent. `codex sandbox` is no longer used, and `srt` is needed for Codex steps' Verify commands too.
 
 ## Considered Options
 
@@ -125,3 +125,14 @@ The outer layer also needs the `srt` package, `node`, and `rg` readable and find
 - **Decision 11 holds for Verify commands and MCP servers; for an Agent step's commands a container needs the command to narrow `NO_PROXY` itself.** The step's Grants for a container don't fail, but the command must be written for it.
 - **Consequences: the outer layer of an Agent step also turns off `srt`'s Unix-socket filter (Claude Code) and its namespace filter (both).** Not a change of the decisions, but a larger weakening than the text above names.
 - Nothing contradicts that Agent steps stay on the stopgap until T-821 is ready; nesting works, so they need not wait for T-818.
+
+## Addendum: a Codex step run whole (T-824)
+
+Built against Codex CLI 0.174.0 and `srt` 0.0.84, and tried with real `codex exec` calls (one tiny prompt each, a copy of the login in a scratch directory, deleted after). It settles the point T-820 left open.
+
+- **The inner network rule is `permissions.cdeck.network.enabled=true` with no `network_proxy` and no domains.** Codex's own proxy is not used. Its commands then inherit the Sandbox's proxy variables, and the Sandbox's allowlist alone decides: a command reached a granted public domain (`example.com`, `200`) and not an ungranted one (`example.org`, no answer). No Grant is translated. This is better than Claude Code's `"*"` rule in one respect (below).
+- **A granted container `IP:port` is reached by a plain `curl` from a Codex step's command**, and no `NO_PROXY` of its own is needed: cdeck narrows the process's `NO_PROXY` after `srt`, and Codex's commands inherit it. Tried with a Python server on the Docker bridge address: the granted port answered `200`, another port at the same address `403` and a direct connection (`--noproxy "*"`) none. (Claude Code's inner sandbox still resets `NO_PROXY`; see 4.)
+- **The inner filesystem is fixed too:** `/` is read (the outer Sandbox decides what exists), `:tmpdir` and the working directory as the step's intent says, and the Codex home denied. With `/` read, a path the outer Sandbox granted was readable from a command and the login was `Permission denied`. It replaces `:minimal` plus a read entry per Grant, which would have translated them.
+- **Codex's process needs one file of the Attempt's directory writable:** `-o` writes its last message there, and the Sandbox would otherwise make the Attempt's directory read-only to it. The builder creates the file and the adapter declares it as writable, nothing else of the directory.
+- The least domain list worked: `chatgpt.com` and `api.openai.com`, no wildcard.
+- The heavy test `test_a_command_the_wrapped_codex_runs_cannot_read_the_login` runs a real `codex exec` in the Sandbox: its command printed the end marker, the login was `Permission denied` and the marker file beside it never appeared.

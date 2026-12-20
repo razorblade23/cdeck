@@ -759,7 +759,7 @@ See [Tracks](tracks.md) for using them, and [Example Workflows](README.md) for t
   A file with an entry that has a colon but is not an IPv4 address and a port from 1 to 65535 (`172.18.0.5:0`, `example.com:80`) is refused, naming the Grant and the entry.
   Reaching a container this way needs its address to be fixed, as a compose file does with a static `ipv4_address` on a network with a set subnet; a name or an address Docker picks at start can't be granted.
   The bridge gateway (such as `172.17.0.1`) counts as a host address and is denied by `srt`, so grant the container's own address.
-  A Codex step takes `domains` through Codex's own proxy, which this does not change (ADR-0057).
+  A Codex step's own commands reach it too, through the same proxy (see [below](#codex-agent-steps-adr-0030)).
 - A path under `read:` is absolute, `~` or starts with `~/`, and has none of `* ? [ ] { }`.
   It is refused where it is a protected location, is inside one or contains one, so `~`, `/`, `~/.config` and `~/.local` are all refused.
   It is judged both as written and with symlinks resolved, against each location as written and resolved, whether or not the location exists.
@@ -913,19 +913,21 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 
 #### The Sandbox around the whole Agent process (ADR-0057)
 
-- A Claude Code step runs whole in cdeck's Sandbox: the supervisor puts `srt` before the Agent's command, so the Agent's own file tools, as well as its shell commands, reach only what the step's Grants give.
-  A Codex step still runs as [below](#codex-agent-steps-adr-0030) until it follows.
+- A Claude Code step and a Codex step run whole in cdeck's Sandbox: the supervisor puts `srt` before the Agent's command, so the Agent's own file tools, as well as its shell commands, reach only what the step's Grants give.
   A Model step runs no program of the Run and stays outside.
 - The Sandbox gets the step's reach, as a Verify command does (the Worktree writable only if the step changes files, the shared `.git`, the Task's files read only, `read` paths, `domains`, `unix_sockets`), plus what the Agent's own process needs, which no Grant can name and Verify commands and MCP servers never get.
   For Claude Code that is its program's directory, its settings file read only, `~/.claude` and `~/.claude.json` writable (its login and state), `api.anthropic.com` and `*.anthropic.com`, its own sandbox's Unix socket and a private temporary directory (`TMPDIR` and `CLAUDE_CODE_TMPDIR`, set after `srt`, which overwrites them).
+  For Codex it is its package (which holds the `vendor` directory its own sandbox runs) and the directory it is started from, where Node is, `~/.codex` (or `$CODEX_HOME`) writable, the one file of the Attempt's directory it writes its last message to, `chatgpt.com` and `api.openai.com`, and a private temporary directory (`TMPDIR`).
+  Codex needs no Unix socket.
   The adapter declares them in its `needs` function (see the supervisor's contract in [ADR-0019](../adr/0019-agent-steps-run-through-a-supervisor-and-an-adapter.md)); its builder turns no Grant into a setting.
 - Claude Code's own sandbox stays on inside, with one fixed profile that names no Grant: it hides `~/.claude`, `~/.claude.json` and `~/.codex` from the step's shell commands, so a command can't read the login, and it lets all network through to the Sandbox, whose allowlist alone decides.
   That needs the outer Sandbox to allow nested user namespaces, and for Claude Code all Unix sockets, which turns off `srt`'s namespace filter (and its Unix-socket filter for the Claude Code process itself).
   The user accepted this weaker outer layer (ADR-0057, Consequences); the protected configuration paths hold against the Agent's tools and against commands that don't try to evade them, not against a hostile one.
-- **A command of an Agent step reaches a granted container `IP:port` only if it narrows `NO_PROXY` itself** (`NO_PROXY=localhost,127.0.0.1 curl http://172.18.0.5:8080`).
+- **A command of a Claude Code step reaches a granted container `IP:port` only if it narrows `NO_PROXY` itself** (`NO_PROXY=localhost,127.0.0.1 curl http://172.18.0.5:8080`).
   Claude Code's own sandbox sets the full `NO_PROXY`, private ranges included, for its commands, and cdeck can't override it.
+  A Codex step's commands inherit the narrowed `NO_PROXY` and need not.
   Verify commands and MCP servers don't have to: cdeck narrows it for them.
-- `web_tools` stays the Agent's tool, and the Sandbox's network is still the Grants' `domains`: WebFetch reaches a domain only if the step grants it.
+- `web_tools` stays the Agent's tool, and the Sandbox's network is still the Grants' `domains`: Claude Code's WebFetch reaches a domain only if the step grants it.
 - A Sandbox that can't start fails the step as `sandbox_unavailable`, naming what is missing (`srt` not on cdeck's `PATH`, a `bwrap` that can't make a namespace, a missing `rg`); the Agent is never run without it.
   Nothing is checked at Dispatch.
   `srt` exits 0 for a child ended by SIGINT or SIGTERM, so the outcome is judged from the Agent's record, not its exit code.
@@ -947,14 +949,16 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   The step's `output:` schema is passed with `--output-schema`, and the step succeeded when Codex finished its turn with its last message as that object.
   Every Codex failure exits with 1, so the exit code decides nothing.
 - Codex has no tool list.
-  cdeck passes it a permission profile of its own, as `-c` overrides (never `-s`, which would replace it), with approvals `never`, no user configuration, rules or hooks, and web search off:
-  - `:minimal` is readable, which leaves out your home directory.
-    Codex's own program directory is readable, as its sandbox runs it.
-    `~/.codex`, `$CODEX_HOME` and `$XDG_RUNTIME_DIR` are named out of reach where they exist.
+  The step runs whole in [cdeck's Sandbox](#the-sandbox-around-the-whole-agent-process-adr-0057), which holds what the Grants give.
+  Codex's own sandbox stays on inside it, with one permission profile that names no Grant, passed as `-c` overrides (never `-s`, which would replace it), with approvals `never`, no user configuration, rules or hooks, and web search off:
+  - Everything is readable that the Sandbox lets the step see (`/` is a `read` entry), less `~/.codex`, `$CODEX_HOME` and `$XDG_RUNTIME_DIR`, which are named out of reach where they exist: a command can't open the login (the open gives `Permission denied`).
   - The step's directory is writable if the step `changes_files`, otherwise only readable; so is the repository's `.git`, and for a Worktree its shared `.git` and its own entry under `.git/worktrees`, which Git needs to commit.
     `.codex/` and `.agents/` at the top of the directory stay read-only even where they don't exist yet.
   - A private temporary directory (`TMPDIR`, Codex's `:tmpdir`) is writable, and removed when the step ends.
-    There is no network and no socket, but as Grants give.
+  - The network is on, with no proxy and no domain of Codex's own, so that a command goes through the Sandbox's proxy and the Sandbox's `domains` alone decide what it reaches.
+    A granted public domain answers; another is refused.
+    A granted container `IP:port` is reached by a plain `curl`, with no `NO_PROXY` of the command's own (cdeck narrows it), and another port at that address is refused.
+    Codex's own proxy (`network_proxy`) is not used: with `domains` of `*` it refused a private address and got no answer for a public host.
   - The environment holds only `HOME`, `USER`, `LANG`, `PATH`, `TMPDIR` and `CODEX_HOME` where you set it: no `TMUX`, API key or token.
 - The profile covers the patch tool as well as shell commands.
   A patch the sandbox refuses is not in the stream, so it is read from Codex's conversation file (`~/.codex/sessions/**/rollout-*-<id>.jsonl`, which a step keeps) and shown as a permission denial; it fails nothing.
@@ -971,15 +975,10 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   The tokens of such a step, and of a cancelled one once it has stopped, come from the conversation file (`tokens_used`), as does its conversation id, which the cancelled Attempt keeps.
   **Retry** takes `limits.tokens` for a Codex step and refuses `usd` and `turns` (and `tokens` for a Claude Code step) with a 422 `limit_not_taken`.
   The reader of those totals, `token_totals` in `agents/codex/stepping.py`, reads only the end of the file.
-- Grants widen only what they name:
-  - `domains` turn the network on through Codex's proxy (`--enable network_proxy`, with `network.domains` allowing each domain), so that egress is only to those domains.
-    A request to any other domain is answered 403, which ends the whole command that made it, not only that request.
-    A step whose proxy can't start fails as `sandbox_unavailable`; it never runs with the network open.
-    Without domains there is no network and no proxy.
+- The step's Grants reach it through cdeck's Sandbox, not through Codex's profile, which they don't change:
+  - `domains` and `read` paths are the Sandbox's, for the Agent's process and so for its commands.
+    `~/.codex`, `auth.json` and your conversations can't be granted; `~/.codex/skills` and `~/.codex/plugins/cache` can be read by the process, while the profile above keeps them from its commands.
   - `web_tools` turns on Codex's web search (`web_search="live"`), which is otherwise off; it opens no network of the step's own.
-  - each `read` path is added to the profile as readable, and nothing else changes: it never lowers what the step may write, and the paths [refused](#grants-and-values) stay refused.
-    `~/.codex`, `auth.json` and your conversations can't be granted; `~/.codex/skills` and `~/.codex/plugins/cache` can.
-    With such a path granted, `~/.codex` is not named `deny` (a denied directory would hide the path in it): the home is unreadable all the same, and only that path shows.
   - `command_minutes` has no Codex counterpart, so a Codex step's Grants may not give it (the Workflow file is unusable, naming the Grant); the step's `minutes` limit still ends it.
     `unix_sockets` is refused in a Codex step's Grants too, as its sandbox blocks every socket.
 - **Skill check.**
@@ -994,8 +993,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   The readings the Attempt records, which hold the next Codex step, are those of ADR-0017 per Agent.
   These shapes come from the prototype; as ADR-0017 says of Claude Code, the first real hit confirms them, and none is provoked.
 - Not yet built, so a Codex step ignores it: Steering.
-- Containment was checked against Codex CLI 0.174.0 on Linux by running the prototype's probe under the profile cdeck builds (`codex sandbox`, which sends no prompt).
-  Reading `~/.codex` and `$XDG_RUNTIME_DIR` was denied; writing the home directory failed (read-only file system); writing the step directory, `TMPDIR` and `git commit` worked; `/tmp` showed only the paths leading to the step; no host resolved, and a Unix socket gave EPERM.
+- Containment was checked against Codex CLI 0.174.0 and `srt` 0.0.84 on Linux by a real `codex exec` in the Sandbox with one tiny prompt (a heavy test): a command it ran couldn't read the login, and could read what the Sandbox let it.
 
 #### Context for Model steps
 

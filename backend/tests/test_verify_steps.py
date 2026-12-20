@@ -31,6 +31,7 @@ from cdeck.workflows.models import Attempt
 
 NOT_BAD = "! test -f bad"
 API = ("api.anthropic.com", "*.anthropic.com")
+CODEX_API = ("chatgpt.com", "api.openai.com")
 
 
 @pytest.fixture
@@ -147,13 +148,15 @@ def test_commands_that_pass_let_the_step_succeed_with_the_attempts_output(
         "output": "fine",
     }
     assert stored(client).verification == attempt["verification"]
-    [probe, *calls] = stand_in_codex.sandboxed(codex)
+    [whole, probe, *calls] = stand_in_codex.sandboxed(codex)  # the Agent itself runs in one too
     assert len(calls) == 2
     worktree = stand_in_codex.calls(codex)[0]["cwd"]
     filesystem = probe["settings"]["filesystem"]
     assert worktree in filesystem["allowWrite"]
     assert probe["settings"]["network"]["allowedDomains"] == []
     assert "CODEX_HOME" not in probe["env"]
+    assert "allowNestedUserNamespaces" not in probe["settings"]  # the Agent's needs are not theirs
+    assert whole["settings"]["network"]["allowedDomains"] == list(CODEX_API)
 
 
 def test_a_codex_steps_commands_run_in_the_sandbox_with_the_steps_grants(
@@ -167,8 +170,9 @@ def test_a_codex_steps_commands_run_in_the_sandbox_with_the_steps_grants(
     run = run_flow(client, tmp_path, workflows, text)
 
     assert run["state"] == "completed", run
-    [probe, _call] = stand_in_codex.sandboxed(codex)
+    [whole, probe, _call] = stand_in_codex.sandboxed(codex)
     assert probe["settings"]["network"]["allowedDomains"] == ["example.com"]
+    assert whole["settings"]["network"]["allowedDomains"] == ["example.com", *CODEX_API]
     assert "sandbox" not in [c["argv"][:1][0] for c in stand_in_codex.calls(codex) if c["argv"]]
 
 
@@ -275,7 +279,7 @@ def test_output_that_asks_is_not_verified_until_the_answered_attempt(
 
     assert run["state"] == "asking", run
     assert only_attempt(run)["verification"] is None
-    assert stand_in_codex.sandboxed(codex) == []
+    assert len(stand_in_codex.sandboxed(codex)) == 1  # the Agent's own, and no command's
 
     answered = part({"outcome": "done", "question": ""}, commit={"other": "x"})
     plays(codex, answered, answered, part(gives("cannot_fix")))  # the first was played
@@ -315,7 +319,7 @@ def test_an_earlier_failure_wins_and_nothing_is_verified(
 
     assert run["steps"][0]["failure_reason"] == reason
     assert only_attempt(run)["verification"] is None
-    assert stand_in_codex.sandboxed(codex) == []
+    assert len(stand_in_codex.sandboxed(codex)) == 1  # the Agent's own, and no command's
 
 
 def waiting_commands(tmp_path: Path) -> str:
@@ -390,7 +394,8 @@ def test_a_restart_after_the_commands_finished_reads_their_result(
 def test_a_sandbox_that_cannot_start_runs_nothing(
     client: TestClient, tmp_path: Path, workflows: Path, codex: Path
 ) -> None:
-    acts(codex, sandbox_error="bwrap: no namespaces")
+    # The Agent's own Sandbox, the first call, starts; the one for the commands does not.
+    acts(codex, sandbox_error="bwrap: no namespaces", sandbox_error_from_call=2)
 
     run = run_flow(client, tmp_path, workflows, flow(f"touch {tmp_path}/ran"))
 
@@ -859,3 +864,51 @@ def test_accepting_a_round_that_left_the_branch_still_failing_ends_the_rounds(
 
     assert done["steps"][0]["failure_reason"] == "verify_failed", done
     assert len(attempts_of(done)) == 2
+
+
+def test_a_codex_steps_whole_command_runs_in_the_sandbox_with_its_needs_and_no_grant_in_its_profile(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    acts(codex)
+    text = flow("echo fine", more="    grants: [web]\n").replace(
+        "steps:\n", "grants:\n  web:\n    domains: [example.com]\n    read: [/opt/tool]\nsteps:\n"
+    )
+
+    run = run_flow(client, tmp_path, workflows, text)
+
+    assert run["state"] == "completed", run
+    [whole, _probe, command] = stand_in_codex.sandboxed(codex)
+    [agent] = stand_in_codex.calls(codex)
+    # The Agent is run by the Sandbox: its command follows the Sandbox's, with its own `TMPDIR`.
+    tail = whole["argv"][whole["argv"].index("--") + 1 :]
+    assert tail[:3] == ["/bin/sh", "-c", sandbox.NARROW_NO_PROXY]
+    assert tail[4] == "env" and tail[5].startswith("TMPDIR=") and "exec" in tail
+    assert agent["env"]["TMPDIR"] == tail[5].removeprefix("TMPDIR=")
+    # With the step's Grants as its reach and the Agent's needs on top, and no socket of its own.
+    settings = whole["settings"]
+    assert settings["allowNestedUserNamespaces"] is True
+    assert "allowAllUnixSockets" not in settings["network"]
+    assert settings["network"]["allowedDomains"] == ["example.com", *CODEX_API]
+    assert "/opt/tool" in settings["filesystem"]["allowRead"]
+    assert str(tmp_path / "home" / ".codex") in settings["filesystem"]["allowWrite"]
+    # Codex's builder turns none of the Grants into its profile.
+    given = json.dumps(agent["argv"])
+    assert "example.com" not in given and "/opt/tool" not in given
+    assert "network_proxy" not in agent["argv"]
+    # A Verify command gets the same Grants and none of Codex's needs.
+    assert "allowNestedUserNamespaces" not in command["settings"]
+    assert command["settings"]["network"]["allowedDomains"] == ["example.com"]
+    assert str(tmp_path / "home" / ".codex") not in command["settings"]["filesystem"]["allowWrite"]
+
+
+def test_a_codex_step_whose_sandbox_cannot_start_never_runs_codex(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    acts(codex, sandbox_error="bwrap: no namespaces")
+
+    run = run_flow(client, tmp_path, workflows, flow(f"touch {tmp_path}/ran"))
+
+    step = run["steps"][0]
+    assert step["failure_reason"] == "sandbox_unavailable", run
+    assert "bwrap: no namespaces" in step["failure_message"]
+    assert stand_in_codex.calls(codex) == [] and not (tmp_path / "ran").exists()

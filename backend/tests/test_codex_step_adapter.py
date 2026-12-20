@@ -109,6 +109,13 @@ def test_the_prompt_goes_in_on_standard_input_never_in_an_argument(built) -> Non
     assert "$triage do it" not in spec["argv"]
 
 
+def test_the_file_codex_writes_its_last_message_to_is_made_for_it(built, tmp_path: Path) -> None:
+    spec = built()
+
+    path = Path(spec["argv"][spec["argv"].index("-o") + 1])
+    assert path.parent == tmp_path / "attempt-0" and path.is_file() and path.stat().st_size == 0
+
+
 def test_an_output_schema_is_handed_to_codex_as_a_file(built) -> None:
     schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}}
 
@@ -127,7 +134,6 @@ def test_the_profile_is_passed_by_overrides_and_never_replaced_by_a_sandbox_flag
     assert "--full-auto" not in argv
     pairs = overrides(argv)
     assert pairs["default_permissions"] == '"cdeck"'
-    assert pairs["permissions.cdeck.network.enabled"] == "false"
     assert pairs["web_search"] == '"disabled"'
 
 
@@ -138,7 +144,7 @@ def test_a_step_that_may_not_change_files_may_only_read_its_directory(
 
     filesystem = profile(spec)
     assert spec["cwd"] == str(repository)
-    assert filesystem[":minimal"] == "read"  # which hides the home directory
+    assert filesystem["/"] == "read"  # the Sandbox decides what of it exists, less the login
     assert filesystem[str(repository)] == "read"
     assert filesystem[str(repository / ".git")] == "read"
     assert "write" not in {v for k, v in filesystem.items() if k != ":tmpdir"}
@@ -190,50 +196,43 @@ def test_codexs_own_files_and_the_runtime_directory_are_named_out_of_reach(
     assert "~" not in filesystem and str(tmp_path / "home") not in filesystem
 
 
-def test_a_step_with_no_domain_has_no_network_and_no_proxy(built) -> None:
-    spec = built(grants={"domains": [], "read": [], "web_tools": False})
+def test_the_network_rule_is_fixed_and_leaves_what_is_reached_to_the_sandbox(built) -> None:
+    plain = built()["argv"]
+    pairs = overrides(plain)
 
-    assert overrides(spec["argv"])["permissions.cdeck.network.enabled"] == "false"
-    assert "network_proxy" not in spec["argv"]
-    assert not any("network.domains" in word for word in spec["argv"])
-
-
-def test_domains_go_through_the_proxy_and_nothing_else_is_opened(built) -> None:
-    spec = built(grants={"domains": ["example.com", "api.github.com"]})
-
-    argv = spec["argv"]
-    assert argv[argv.index("--enable") + 1] == "network_proxy"
-    pairs = overrides(argv)
+    # On, with no proxy and no domain of Codex's own: the commands inherit the Sandbox's proxy.
     assert pairs["permissions.cdeck.network.enabled"] == "true"
-    assert pairs["permissions.cdeck.network.domains"] == (
-        '{"example.com"="allow", "api.github.com"="allow"}'
-    )
-    assert pairs["web_search"] == '"disabled"'
-    assert "--disable" in argv and argv[argv.index("--disable") + 1] == "hooks"
+    assert "network_proxy" not in plain
+    assert not any("network.domains" in word for word in plain)
 
 
-def test_web_tools_turn_on_web_search_and_open_no_network(built) -> None:
-    pairs = overrides(built(grants={"web_tools": True})["argv"])
+def test_grants_turn_into_no_override_or_flag_of_the_builder(built, tmp_path: Path) -> None:
+    grants = {
+        "domains": ["example.com", "172.18.0.5:8080"],
+        "read": [str(tmp_path / "toolchain"), "~/.codex/skills"],
+        "web_tools": False,
+    }
+    plain = built()
 
-    assert pairs["web_search"] == '"live"'
-    assert pairs["permissions.cdeck.network.enabled"] == "false"
+    granted = built(grants=grants)
+
+    assert overrides(granted["argv"]) == overrides(plain["argv"])
+    assert len(granted["argv"]) == len(plain["argv"]) and "--enable" not in granted["argv"]
+    assert granted["env"] | {"TMPDIR": ""} == plain["env"] | {"TMPDIR": ""}
+    assert "example.com" not in json.dumps(granted)
+    assert str(tmp_path / "toolchain") not in json.dumps(granted)
 
 
-def test_a_read_path_adds_a_read_entry_and_widens_nothing_else(built, tmp_path: Path) -> None:
-    notes = tmp_path / "notes"
-    notes.mkdir()
-    plain = profile(built())
+def test_web_tools_turn_on_web_search_and_nothing_else(built) -> None:
+    plain = built()["argv"]
+    web = built(grants={"web_tools": True})["argv"]
 
-    filesystem = profile(built(grants={"read": [str(notes), "~/data"]}))
-
-    home = str(tmp_path / "home")
-    assert filesystem.pop(str(notes)) == "read"
-    assert filesystem.pop(f"{home}/data") == "read"
-    assert filesystem == plain
+    assert overrides(web)["web_search"] == '"live"'
+    assert web.count("-c") == plain.count("-c") and "--enable" not in web
+    assert overrides(web) | {"web_search": '"disabled"'} == overrides(plain)
 
 
 def test_a_read_path_never_lowers_what_the_step_may_write(built, repository: Path) -> None:
-
     filesystem = profile(
         built(changes_files=True, grants={"read": [str(repository), str(repository / ".git")]})
     )
@@ -253,31 +252,17 @@ def test_the_tasks_files_can_be_read_and_never_written(
     assert with_files == {**profile(built(changes_files=changes_files)), files: "read"}
 
 
-def test_a_read_path_inside_codexs_directory_leaves_the_rest_of_it_unreadable(
+def test_codexs_directory_stays_denied_whatever_a_grant_reads_inside_it(
     built, tmp_path: Path
 ) -> None:
-    codex_home = tmp_path / "home" / ".codex"
-    (codex_home / "skills").mkdir(parents=True)
-    (codex_home / "auth.json").write_text("{}")
-
-    filesystem = profile(built(grants={"read": ["~/.codex/skills"]}))
-
-    assert filesystem[str(codex_home / "skills")] == "read"
-    # Denying the directory would hide the path inside it; with it left out of the profile, the
-    # home is unreadable and only the granted path shows (checked with `codex sandbox`).
-    assert str(codex_home) not in filesystem
-    assert str(codex_home / "auth.json") not in filesystem
-
-
-def test_without_a_grant_inside_it_codexs_directory_stays_denied(built, tmp_path: Path) -> None:
     (tmp_path / "home" / ".codex").mkdir(parents=True)
 
-    filesystem = profile(built(grants={"read": ["~/data"]}))
+    filesystem = profile(built(grants={"read": ["~/.codex/skills", "~/data"]}))
 
     assert filesystem[str(tmp_path / "home" / ".codex")] == "deny"
 
 
-def test_codexs_own_program_is_readable_so_that_its_sandbox_can_run_it(
+def test_the_process_declares_what_it_needs_and_a_model_step_may_too(
     codex: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     package = tmp_path / "lib" / "@openai" / "codex"
@@ -291,16 +276,41 @@ def test_codexs_own_program_is_readable_so_that_its_sandbox_can_run_it(
     link.mkdir()
     (link / "codex").symlink_to(script)
     monkeypatch.setenv("PATH", str(link))
-    (tmp_path / "repository" / ".git").mkdir(parents=True)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "login"))
+    temporary = str(tmp_path / "temporary")
 
-    attempt = tmp_path / "attempt"
-    attempt.mkdir()
-    temporary = tmp_path / "temporary"
-    temporary.mkdir()
-    spec = stepping.build(request(tmp_path / "repository"), str(attempt), str(temporary))
+    declared = stepping.needs(request(tmp_path / "repository"), str(tmp_path), temporary)
 
-    assert profile(spec)[str(vendor)] == "read"
-    assert str(link) in spec["env"]["PATH"].split(":")  # where its interpreter may be
+    assert declared is not None
+    # Its package, which holds the `vendor` its own sandbox runs, and the directory it is started
+    # from, where its interpreter is.
+    assert vendor.is_relative_to(package)
+    assert declared["read"] == [str(package), str(link)]
+    # Its login and state, and the one file of the Attempt it writes its last message to.
+    assert declared["write"] == [str(tmp_path / "login"), str(tmp_path / "last-message.txt")]
+    assert declared["domains"] == ["chatgpt.com", "api.openai.com"]
+    assert declared["unix_sockets"] is False  # its sandbox makes no socket
+    schema = stepping.needs(
+        request(tmp_path / "repository", output_schema={"type": "object"}), str(tmp_path), temporary
+    )
+    assert schema is not None and schema["read"][-1] == str(tmp_path / "output-schema.json")
+    assert declared["env"] == {"TMPDIR": temporary}
+    granted = {"domains": ["evil.example"], "read": ["/etc"], "unix_sockets": True}
+    assert (
+        stepping.needs(request(tmp_path / "repository", grants=granted), str(tmp_path), temporary)
+        == declared
+    )
+
+
+def test_codexs_login_is_written_where_it_keeps_it_by_default(
+    codex: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+
+    declared = stepping.needs(request(tmp_path), str(tmp_path), str(tmp_path))
+
+    assert declared is not None
+    assert declared["write"][0] == str(tmp_path / "home" / ".codex")
 
 
 def test_the_environment_is_cleaned_and_temporary_space_is_private(
@@ -335,6 +345,8 @@ def test_without_codex_the_step_cannot_be_set_up(
 
     with pytest.raises(stepping.AdapterError, match="codex is not installed"):
         stepping.build(request(tmp_path), str(tmp_path), str(tmp_path))
+    with pytest.raises(stepping.AdapterError, match="codex is not installed"):
+        stepping.needs(request(tmp_path), str(tmp_path), str(tmp_path))
 
 
 def test_the_adapter_loads_by_path_and_imports_only_the_standard_library() -> None:

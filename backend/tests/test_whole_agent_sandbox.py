@@ -1,6 +1,7 @@
-"""A Claude Code step run whole in cdeck's Sandbox (ADR-0057, T-821), against the real `srt` and
-the real `claude`: its own commands can't read its login. Heavy, one tiny prompt, and skipped
-where `srt` or `claude` is missing, the login isn't there to copy, or the Sandbox can't start.
+"""A Claude Code step and a Codex step run whole in cdeck's Sandbox (ADR-0057, T-821, T-824),
+against the real `srt` and the real Agent: its own commands can't read its login. Heavy, one tiny
+prompt each, and skipped where `srt` or the Agent is missing, the login isn't there to copy, or
+the Sandbox can't start.
 
 The login is a copy in a scratch home that is deleted after, and nothing prints its content.
 """
@@ -17,6 +18,7 @@ import pytest
 
 from cdeck.agents import supervisor
 from cdeck.agents.claude_code import stepping
+from cdeck.agents.codex import stepping as codex_stepping
 
 MARKER = "login-marker-5d1c3e"
 
@@ -95,3 +97,78 @@ def test_a_command_the_wrapped_claude_code_runs_cannot_read_the_login(
     assert '"name":"Bash"' in raw.replace(" ", "")  # the Agent did run the command
     assert "ran-to-the-end" in raw
     assert MARKER not in raw
+
+
+@pytest.fixture
+def scratch_codex_home(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A home of its own with a copy of Codex's login and a marker file beside it."""
+    real = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    if not (real / "auth.json").is_file():
+        pytest.skip("Codex has no login here to copy")
+    home = Path(tempfile.mkdtemp(prefix=".whole-home-", dir=Path(__file__).parent))
+    try:
+        (home / ".codex").mkdir(mode=0o700)
+        shutil.copyfile(real / "auth.json", home / ".codex" / "auth.json")
+        (home / ".codex" / "auth.json").chmod(0o600)
+        (home / ".codex" / "marker").write_text(MARKER)
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.delenv("CODEX_HOME", raising=False)
+        yield home
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+@pytest.mark.heavy
+def test_a_command_the_wrapped_codex_runs_cannot_read_the_login(
+    scratch_codex_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    codex, srt = shutil.which("codex"), shutil.which("srt")
+    if codex is None or srt is None:
+        pytest.skip("codex or srt is not installed")
+    if shutil.which("rg") is None:
+        claude = shutil.which("claude")
+        if claude is None:
+            pytest.skip("no real rg, and no claude to make one from")
+        with_ripgrep(tmp_path, monkeypatch, claude)
+    tree, attempt = tmp_path / "tree", tmp_path / "attempt"
+    tree.mkdir()
+    attempt.mkdir()
+    # What the script would print, were the login in reach: a marker, and the size of the login.
+    # It is a file, as Codex's model declines to run a command that names a login.
+    home = scratch_codex_home
+    (tree / "look.sh").write_text(
+        f'cat "{home}/.codex/marker"\nwc -c < "{home}/.codex/auth.json"\necho ran-to-the-end\n'
+    )
+    request = {
+        "format": 1,
+        "conversation_id": "5e1b2f3c-0000-4000-8000-00000000abcd",
+        "prompt": "Run the shell command `sh look.sh` once, then answer with ok true.",
+        "skill": None,
+        "directory": str(tree),
+        "changes_files": True,
+        "grants": {},
+        "task_files": None,
+        # Its schema is a file of the Attempt, which the wrapped Codex must be able to read.
+        "output_schema": {
+            "type": "object",
+            "required": ["ok"],
+            "properties": {"ok": {"type": "boolean"}},
+            "additionalProperties": False,
+        },
+        "limits": {"minutes": 4, "usd": None, "turns": None, "tokens": 200_000},
+        "model": None,
+    }
+    (attempt / "request.json").write_text(json.dumps(request))
+
+    supervisor.run(str(attempt), codex_stepping.__file__)
+
+    outcome = json.loads((attempt / "outcome.json").read_text())
+    raw = (attempt / "raw.jsonl").read_text()
+    stderr = (attempt / "stderr.txt").read_text(errors="replace")
+    if outcome["reason"] == "sandbox_unavailable":
+        pytest.skip(f"the Sandbox can't start here: {outcome['message']}")
+    assert outcome["result"] == "succeeded", (outcome, stderr[-500:])
+    assert '"type":"command_execution"' in raw.replace(" ", "")  # the Agent did run the command
+    assert "ran-to-the-end" in raw
+    assert MARKER not in raw
+    assert "Permission denied" in raw  # it was refused, not merely absent
