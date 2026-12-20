@@ -5,6 +5,7 @@ import {
   addOutputField,
   addTrack,
   chooseGrant,
+  chooseMcpServer,
   chooseValue,
   readAgent,
   removeOutputField,
@@ -439,4 +440,52 @@ test('only required choice fields can be tested by track.when and ask.when', () 
     requiredChoices(output).map((f) => f.name),
     ['track'],
   )
+})
+
+const WITH_SERVERS = `mcp_servers:
+  # the Kodi one
+  kodi:
+    command: [kodi-mcp]
+  other: { command: [x] }
+steps:
+  - id: a
+    type: agent
+    mcp_servers: [kodi]
+  - id: b
+    type: agent
+`
+
+test('the MCP servers a Step names and those the file defines are read', () => {
+  const [first, second] = [0, 1].map((i) => readAgent(WITH_SERVERS, ['steps', i]))
+  assert.deepEqual(first.mcpServers, ['kodi'])
+  assert.deepEqual(first.definedMcpServers, ['kodi', 'other'])
+  assert.deepEqual(second.mcpServers, [])
+  assert.deepEqual(readAgent(triage, TRIAGE).definedMcpServers, [])
+})
+
+test('an MCP server is ticked and unticked on a Step, keeping comments', () => {
+  assert.equal(
+    edited(WITH_SERVERS, ...chooseMcpServer(WITH_SERVERS, ['steps', 0], 'other', true)),
+    WITH_SERVERS.replace('[kodi]', '[kodi, other]'),
+  )
+  assert.equal(
+    edited(WITH_SERVERS, ...chooseMcpServer(WITH_SERVERS, ['steps', 1], 'kodi', true)),
+    WITH_SERVERS.replace(
+      '  - id: b\n    type: agent\n',
+      '  - id: b\n    type: agent\n    mcp_servers: [kodi]\n',
+    ),
+  )
+  // The last one takes the key with it.
+  assert.equal(
+    edited(WITH_SERVERS, ...chooseMcpServer(WITH_SERVERS, ['steps', 0], 'kodi', false)),
+    WITH_SERVERS.replace('    mcp_servers: [kodi]\n', ''),
+  )
+  assert.deepEqual(chooseMcpServer(WITH_SERVERS, ['steps', 0], 'kodi', true), [])
+})
+
+test('an MCP server list with an anchor is left to the YAML view', () => {
+  const text =
+    'steps:\n  - id: a\n    type: agent\n    mcp_servers: &m [kodi]\n  - id: b\n    type: agent\n    mcp_servers: *m\n'
+  const result = editYaml(text, ...chooseMcpServer(text, ['steps', 1], 'x', true))
+  assert.match(result.reason!, /anchor/)
 })

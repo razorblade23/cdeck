@@ -261,3 +261,70 @@ def test_deleting_a_task_deletes_its_drafts_and_no_others(client: TestClient, wo
 
     assert sorted(d.file_id for d in stored(client)) == ["theirs", "yours"]
     assert other_id != task_id
+
+
+def test_drafts_are_listed_with_what_they_record_newest_first(client: TestClient, workflows: Path):
+    headers, task_id = agent_for(client)
+    write_workflow(workflows, "old", MINIMAL.format(name="Old", projects="web"))
+    submit(client, "fresh", text_of(), headers)
+    submit(client, "old", text_of(), version=version_of(client, "old"))
+
+    response = client.get("/api/workflow-drafts")
+
+    assert response.status_code == 200
+    items = response.json()
+    assert [i["file_id"] for i in items] == ["old", "fresh"]
+    assert [i["is_new"] for i in items] == [False, True]
+    assert [i["task_id"] for i in items] == [None, task_id]
+    assert items[1]["reason"] == "Because."
+    assert items[1]["created_at"]
+    assert client.get("/api/workflow-drafts", headers=headers).status_code == 200
+
+
+def test_no_drafts_is_an_empty_list(client: TestClient):
+    assert client.get("/api/workflow-drafts").json() == []
+
+
+def test_one_draft_is_read_whole_and_an_unknown_one_is_not_found(
+    client: TestClient, workflows: Path
+):
+    submit(client, "fresh", text_of())
+
+    body = client.get("/api/workflow-drafts/fresh").json()
+    missing = client.get("/api/workflow-drafts/nothing")
+
+    assert (body["file_id"], body["text"], body["reason"]) == ("fresh", text_of(), "Because.")
+    assert missing.status_code == 404
+    assert missing.json()["reason"] == "no_workflow_draft"
+
+
+def test_a_draft_is_discarded_by_a_person(client: TestClient, workflows: Path):
+    submit(client, "fresh", text_of())
+
+    assert client.delete("/api/workflow-drafts/fresh").status_code == 204
+
+    assert stored(client) == []
+    assert client.get("/api/workflow-drafts/fresh").status_code == 404
+    assert client.delete("/api/workflow-drafts/fresh").status_code == 404
+
+
+def test_an_agent_may_not_discard_a_draft(client: TestClient, workflows: Path):
+    headers, _ = agent_for(client)
+    submit(client, "fresh", text_of(), headers)
+
+    response = client.delete("/api/workflow-drafts/fresh", headers=headers)
+
+    assert response.status_code == 403
+    assert response.json()["reason"] == "agent_forbidden"
+    assert response.json()["message"].startswith("An Agent may not ")
+    assert len(stored(client)) == 1
+
+
+def test_a_draft_is_in_no_tasks_card_or_task_endpoint(client: TestClient, workflows: Path):
+    headers, task_id = agent_for(client)
+    submit(client, "fresh-draft-marker", text_of(), headers)
+
+    for url in (f"/api/tasks/{task_id}", "/api/tasks"):
+        assert "fresh-draft-marker" not in client.get(url).text
+    project = next(p for p in client.get("/api/projects").json() if p["name"] == "web")
+    assert "fresh-draft-marker" not in client.get(f"/api/projects/{project['id']}/tasks").text
