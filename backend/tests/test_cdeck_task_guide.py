@@ -19,6 +19,7 @@ from workflow_helpers import write_workflow
 
 from cdeck.cli import main
 from cdeck.cli.api import Reply
+from cdeck.cli.app import build_parser
 
 GUIDE = resources.files("cdeck.cli").joinpath("guide.md").read_text(encoding="utf-8")
 
@@ -38,8 +39,8 @@ class Example:
 
 
 def examples() -> list[Example]:
-    """The `cdeck task ...` and `cdeck run ...` commands in the guide's ```sh blocks, a heredoc
-    as its stdin.
+    """The `cdeck task ...`, `cdeck run ...` and `cdeck workflow ...` commands in the guide's
+    ```sh blocks, a heredoc as its stdin.
     """
     found: list[Example] = []
     for block in re.findall(r"```sh\n(.*?)```", GUIDE, re.DOTALL):
@@ -56,7 +57,7 @@ def examples() -> list[Example]:
                     body.append(text)
                 stdin = "\n".join(body) + "\n"
             words = shlex.split(line)
-            assert words[:2] in (["cdeck", "task"], ["cdeck", "run"]), line
+            assert words[:2] in (["cdeck", "task"], ["cdeck", "run"], ["cdeck", "workflow"]), line
             found.append(Example(words[2:], stdin, words[1]))
     return found
 
@@ -185,3 +186,45 @@ def test_every_command_in_the_guide_runs(
     result = cdeck_cli(*argv, stdin=example.stdin, env=env, cwd=project["working_dir"])
 
     assert (result.code, result.err) == (0, "")
+
+
+WORKFLOW_EXAMPLES = [e for e in EXAMPLES if e.group == "workflow"]
+
+
+def test_the_guide_names_the_workflow_commands_in_the_order_an_agent_uses_them() -> None:
+    assert "## Building a Workflow" in GUIDE
+    assert [e.verb for e in WORKFLOW_EXAMPLES] == [
+        "list",
+        "show",
+        "kinds",
+        "kind",
+        "patterns",
+        "templates",
+        "validate",
+        "draft",
+    ]
+
+
+@pytest.mark.parametrize("example", EXAMPLES, ids=str)
+def test_every_command_in_the_guide_matches_the_commands_parser(example: Example) -> None:
+    """Parsed by the command's own parser, so a renamed command or option fails here."""
+    try:
+        args = build_parser().parse_args([example.group, *example.argv])
+    except SystemExit as exit:
+        raise AssertionError(f"the parser refuses: cdeck {example}") from exit
+
+    assert (args.group, args.command) == (example.group, example.verb)
+
+
+@pytest.mark.parametrize(
+    "example",
+    [e for e in WORKFLOW_EXAMPLES if e.verb in ("list", "kinds", "kind", "patterns", "templates")],
+    ids=str,
+)
+def test_the_workflow_commands_that_read_cdeck_run_as_in_the_guide(
+    example: Example, cdeck_cli: CdeckCli, project: dict
+) -> None:
+    result = cdeck_cli.group("workflow", *example.argv, cwd=project["working_dir"])
+
+    assert (result.code, result.err) == (0, "")
+    assert result.out
