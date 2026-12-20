@@ -959,10 +959,14 @@ It writes the file and opens it.
 What you can start from:
 
 - **Minimal file**: a valid file of one Notify step.
-- **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own.
-  Its Grants are listed and nothing is written until you press **Confirm and create**.
-  All else is the example's, comments included, so change what you want to differ for your Project.
-  The example only triages: it changes no files, and routes a Task to the Workflow the Project picked for its Track.
+- **A Starting point**: one of the reference files cdeck ships (`triage`, `triage-local`, `trivial`, `small`, `implement`, `breakdown`) as written, with your Projects in place of its own.
+  Each shows its one-line description and what it needs: the skills it names, Parallel Sessions where a Step changes files or delegates, and the Grants it defines.
+  A need that a Project you ticked lacks is warned about under the list (Parallel Sessions off, a skill the Agent does not list for it).
+  The file is still created: set it up afterwards.
+  A Starting point with Grants or a Trigger is written only once you press **Confirm and create**, the Grants being listed.
+  Its comments are kept, so change what you want to differ for your Project.
+  `triage-local` is invalid until the Backend `local` is set in Settings, so it is refused until then, with that error.
+  The [example `triage.yaml`](README.md#triageyaml) only triages: it changes no files, and routes a Task to the Workflow the Project picked for its Track.
 
 - **Rename** changes the file name, which is the Workflow's id.
   The extension and permissions stay.
