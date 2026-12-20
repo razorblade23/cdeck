@@ -28,6 +28,7 @@ import type { components } from '../api/schema'
 
 export type WorkflowEntry = components['schemas']['WorkflowRead']
 export type WorkflowOverview = components['schemas']['WorkflowOverviewRead']
+export type WorkflowDraft = components['schemas']['WorkflowDraftRead']
 export type WorkflowSheet = components['schemas']['SheetRead']
 export type ApprovedTaskText = components['schemas']['ApprovedText']
 export type ParentRetry = components['schemas']['ParentRetryRead']
@@ -64,6 +65,16 @@ export function useAllWorkflows() {
   return useQuery({
     queryKey: ['workflows'],
     queryFn: () => apiGet<WorkflowOverview[]>('/workflows'),
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+/** The Drafts Agents have submitted, for the Workflows tab to mark. */
+export function useWorkflowDrafts() {
+  return useQuery({
+    queryKey: ['workflow-drafts'],
+    queryFn: () => apiGet<WorkflowDraft[]>('/workflow-drafts'),
     staleTime: 0,
     gcTime: 0,
   })

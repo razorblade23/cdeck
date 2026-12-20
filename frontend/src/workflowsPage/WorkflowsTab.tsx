@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ProblemText } from '../workflows/ProblemText'
-import { useAllWorkflows } from '../workflows/api'
-import { workflowRow } from '../workflows/workflowRows'
+import { useAllWorkflows, useWorkflowDrafts } from '../workflows/api'
+import { workflowRows } from '../workflows/workflowRows'
 import { NewWorkflowDialog } from './FileDialogs'
 import { WorkflowEditor } from './WorkflowEditor'
 
@@ -42,6 +42,7 @@ function NewWorkflow({ onCreated }: { onCreated: (id: string) => void }) {
  */
 function WorkflowList({ onOpen }: { onOpen: (id: string) => void }) {
   const workflows = useAllWorkflows()
+  const drafts = useWorkflowDrafts()
   if (workflows.isPending) return <p className="workflows-status">Reading…</p>
   if (workflows.error) {
     return (
@@ -50,19 +51,23 @@ function WorkflowList({ onOpen }: { onOpen: (id: string) => void }) {
       </p>
     )
   }
-  if (workflows.data.length === 0) {
+  const rows = workflowRows(workflows.data, drafts.data ?? [])
+  if (rows.length === 0) {
     return <p className="workflows-status">There are no Workflow files.</p>
   }
 
   return (
     <ul className="run-list">
-      {workflows.data.map((entry) => {
-        const row = workflowRow(entry)
+      {rows.map((row) => {
         return (
-          <li key={row.id} className="workflow-card" data-usable={row.usable}>
+          <li
+            key={row.draftOnly ? `draft:${row.id}` : row.id}
+            className="workflow-card"
+            data-usable={row.usable || row.draftOnly}
+          >
             <span className="workflow-card-head">
               <strong className="workflow-card-name">{row.name}</strong>
-              <span className="workflow-status" data-usable={row.usable}>
+              <span className="workflow-status" data-usable={row.usable || row.draftOnly}>
                 {row.statusLabel}
               </span>
             </span>
@@ -73,6 +78,14 @@ function WorkflowList({ onOpen }: { onOpen: (id: string) => void }) {
             <small className="workflow-card-meta">
               <span className="muted">Projects:</span> {row.projects}
             </small>
+            {row.draft && (
+              <small className="workflow-card-meta workflow-draft">
+                <span className="workflow-draft-mark">Draft</span>{' '}
+                {row.draft.isNew ? 'A new file' : 'A change to this file'}
+                {row.draft.taskId !== null && ` · Task ${row.draft.taskId}`}
+                {row.draft.reason && ` · ${row.draft.reason}`}
+              </small>
+            )}
             {row.problem && (
               <small role="alert" className="workflow-problem">
                 <ProblemText message={row.problem} />
@@ -87,9 +100,11 @@ function WorkflowList({ onOpen }: { onOpen: (id: string) => void }) {
                 {row.triggerNote && ` · ${row.triggerNote}`}
               </small>
             )}
-            <button aria-label={`Edit ${row.name}`} onClick={() => onOpen(row.id)}>
-              Edit
-            </button>
+            {row.canEdit && (
+              <button aria-label={`Edit ${row.name}`} onClick={() => onOpen(row.id)}>
+                Edit
+              </button>
+            )}
           </li>
         )
       })}

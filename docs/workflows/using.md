@@ -1100,6 +1100,10 @@ The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`
 Two enabled Triggers for one label on one Project clash, and neither fires there; Dispatch still works.
 An invalid file's Trigger doesn't fire, and fixing the file doesn't fire it for Labels already there.
 
+A [Draft](../../GLOSSARY.md) an Agent submitted shows on its file's row, marked **Draft** with the Task and the reason.
+A Draft for a new file is a row of its own, marked as a Draft, with no Edit.
+A Draft never shows on the Board or a Task's Card, and is never listed to run, Trigger or Dispatch.
+
 ## Plan limits
 
 Agent steps draw on the same 5-hour and weekly [Plan limits](../sessions.md#context-use-and-plan-limits) as your Sessions of the same Agent.
