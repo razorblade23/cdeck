@@ -807,7 +807,14 @@ Only Agent steps take `mcp_servers:`.
 Adding a server, changing any field of its block (`command`, `env`, `grants` or `tools`) and a step naming a server it did not name before each [ask for confirmation](using.md#confirming-a-save-that-widens), as a new Grant does.
 Removing a server or a name does not.
 
-Nothing is wrapped or started yet: a step that names servers runs as it did, with no server (T-816, in progress).
+**Where a server runs (Claude Code steps).**
+The Agent starts each server it is given already wrapped by the Sandbox, inside the Agent's own Sandbox: a nested `srt`, whose traffic goes through the Agent's proxy, so a `domains` Grant of the server (an `IP:port` of a container, say) is also allowed to the Agent's own process.
+Its reach is the server's Grants alone (`domains`, `read`, `unix_sockets`), not the step's: the step's directory is read only to it even in a step that changes files, and it runs there.
+It gets a private temporary directory and home of its own, in the step's, and `env` set after `srt`, which would override any other; nothing else of cdeck's or the Agent's environment is added.
+The Agent's own Sandbox also lets it read the server's `node`, the `srt` package and the real `rg`, as the nested `srt` needs them.
+The step's settings allow `mcp__<server>__*`, and `--mcp-config` lists only the step's servers, with `--strict-mcp-config` so that `.mcp.json` and your own configuration stay out.
+The wrapped command and `env` are in the Attempt's `mcp.json`, readable by you alone; `env` is not printed on the Run page or in logs beyond what the file shows.
+A step that can't wrap a server fails as `sandbox_unavailable` for now (`mcp_unavailable` is T-829); `tools:` doesn't narrow anything yet (T-828), and a Codex step ignores the servers it names (T-830).
 
 ### Triggers (ADR-0036, ADR-0018)
 

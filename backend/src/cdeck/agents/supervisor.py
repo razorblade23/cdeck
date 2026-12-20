@@ -61,6 +61,10 @@ The adapter has three functions, and a fourth if the Agent takes messages while 
   before `build`'s argv. They go to this process alone, never a Verify command. None, or an
   adapter without it, runs the spec as it is (a Model step, ADR-0028). A Sandbox that can't start
   fails the step as `sandbox_unavailable`.
+- `TAKES_MCP_SERVERS`, optional: true for an adapter that starts the request's `mcp_servers`
+  (ADR-0058). The supervisor then wraps each server's command in the Sandbox with its own Grants
+  and puts the result in the server's `wrapped` (`argv`, and `env` for whoever starts it) before
+  `build`, and adds the servers' reach to the Agent's `needs`.
 - `parse(line, request) -> events`: a list of dicts, each with a `kind`. One with `stop` set ends
   the step at once, as `stopped` unless it names another reason in `ended_by`, which `judge` is
   then given.
@@ -133,6 +137,28 @@ def _sandbox(
     return sandbox.wrap(sandbox.reach_of(request), home, temporary, declared, minutes)
 
 
+def _with_wrapped_servers(
+    adapter: ModuleType, request: dict[str, Any], directory: str, temporary: str
+) -> dict[str, Any]:
+    """The request with each MCP server's command wrapped by the Sandbox, under `wrapped`, for an
+    adapter that starts them (`TAKES_MCP_SERVERS`): the builder writes it into the Agent's
+    configuration. In memory only: `request.json` is not rewritten.
+    """
+    servers = request.get("mcp_servers")
+    if not servers or not getattr(adapter, "TAKES_MCP_SERVERS", False):
+        return request
+    path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sandbox", "__init__.py")
+    sandbox = _load(path, "cdeck_sandbox")
+    wrapped = []
+    for index, server in enumerate(servers):
+        scratch = os.path.join(temporary, f"server-{index}")
+        os.makedirs(scratch, mode=0o700, exist_ok=True)
+        wrapped.append(
+            {**server, "wrapped": sandbox.wrap_server(server, request["directory"], scratch)}
+        )
+    return {**request, "mcp_servers": wrapped}
+
+
 def _wrapped(
     adapter: ModuleType,
     request: dict[str, Any],
@@ -148,6 +174,9 @@ def _wrapped(
     declared = needs(request, directory, temporary) if callable(needs) else None
     if declared is None:
         return spec
+    if request.get("mcp_servers"):
+        path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "sandbox", "__init__.py")
+        declared = _load(path, "cdeck_sandbox").with_servers(declared, request["mcp_servers"])
     home = os.path.join(directory, "sandbox-home")
     os.makedirs(home, mode=0o700, exist_ok=True)
     wrapping = _sandbox(request, home, temporary, declared)
@@ -237,6 +266,12 @@ def run(directory: str, adapter_path: str) -> None:
         with open(path("request.json"), encoding="utf-8") as file:
             request = json.load(file)
         adapter = _load(adapter_path)
+        try:
+            request = _with_wrapped_servers(adapter, request, directory, temporary)
+        except Exception as error:  # a server never runs uncontained (ADR-0058)
+            shutil.rmtree(temporary, ignore_errors=True)
+            _write_json(path("outcome.json"), _failed(str(error), "sandbox_unavailable"))
+            return
         spec = adapter.build(request, directory, temporary)
         try:
             spec = _wrapped(adapter, request, spec, directory, temporary)

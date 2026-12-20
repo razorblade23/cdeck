@@ -39,6 +39,9 @@ CREDENTIAL_PATHS = {
 HIDDEN_FROM_COMMANDS = (*CREDENTIAL_PATHS, "~/.codex")
 # What Claude Code needs to reach: its API.
 API_DOMAINS = ("api.anthropic.com", "*.anthropic.com")
+# Said to the supervisor: it wraps the MCP servers of the request for this adapter (ADR-0058).
+TAKES_MCP_SERVERS = True
+MCP_CONFIG = "mcp.json"
 # Copied in each adapter and the Sandbox: ADR-0019 has them load by path, so none imports another.
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 STEP_PLUGIN = "cdeck-step"
@@ -110,7 +113,10 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         os.mkdir(cwd)
 
     task_files = request.get("task_files")
-    settings = _settings(directory, changes_files, _enabled_plugins(), task_files)
+    servers = _servers(request)
+    settings = _settings(
+        directory, changes_files, _enabled_plugins(), task_files, [s["name"] for s in servers]
+    )
     settings_path = os.path.join(attempt_directory, "settings.json")
     with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
         json.dump(settings, file, indent=1)
@@ -151,6 +157,12 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     ]
     if plugin:
         argv += ["--plugin-dir", plugin]
+    if servers:
+        # Only these servers: `--strict-mcp-config` keeps `.mcp.json` and the user's own out.
+        config = os.path.join(attempt_directory, MCP_CONFIG)
+        with open(os.open(config, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+            json.dump({"mcpServers": {s["name"]: _server_config(s) for s in servers}}, file)
+        argv += ["--mcp-config", config]
     if not no_tools:
         argv += ["--add-dir", directory]
     if limits.get("usd"):
@@ -174,6 +186,23 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     }
 
 
+def _servers(request: dict[str, Any]) -> list[dict[str, Any]]:
+    """The MCP servers the step names, each with its command wrapped by the supervisor."""
+    servers = request.get("mcp_servers") or []
+    if any("wrapped" not in server for server in servers):
+        raise AdapterError("An MCP server was not wrapped by the Sandbox.")
+    return servers
+
+
+def _server_config(server: dict[str, Any]) -> dict[str, Any]:
+    """One server of `--mcp-config`: the wrapped argv, and the server's own `env`, which the
+    wrapped argv sets again after `srt` (which would override any other).
+    """
+    wrapped = server["wrapped"]
+    command, *args = wrapped["argv"]
+    return {"type": "stdio", "command": command, "args": args, "env": wrapped["env"]}
+
+
 def needs(request: dict[str, Any], attempt_directory: str, temporary: str) -> dict[str, Any] | None:
     """What the Claude Code process needs, which no Grant can name, for cdeck's Sandbox to add to
     it alone (ADR-0057): its program, the settings file the builder wrote, its login and state, its
@@ -191,7 +220,11 @@ def needs(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     install = program.parent if program.name == "versions" else program
     home = os.path.expanduser("~")
     return {
-        "read": [str(install), os.path.join(attempt_directory, "settings.json")],
+        "read": [
+            str(install),
+            os.path.join(attempt_directory, "settings.json"),
+            *([os.path.join(attempt_directory, MCP_CONFIG)] if request.get("mcp_servers") else []),
+        ],
         "write": [os.path.join(home, ".claude"), os.path.join(home, ".claude.json")],
         "domains": list(API_DOMAINS),
         "unix_sockets": True,  # its own sandbox listens on one
@@ -289,6 +322,7 @@ def _settings(
     changes_files: bool,
     plugins: dict[str, Any],
     task_files: str | None = None,
+    servers: list[str] | None = None,
 ) -> dict[str, Any]:
     """The settings of the step: which tools may do what, and Claude Code's own sandbox, fixed. It
     names no Grant. What the commands reach is cdeck's Sandbox's to decide, from the Grants, so
@@ -300,7 +334,7 @@ def _settings(
         "Edit(**/.codex/**)",
         "Edit(**/.agents/**)",
     ]
-    allow = ["Bash"]
+    allow = ["Bash", *(f"mcp__{name}__*" for name in servers or [])]
     if changes_files:
         allow.append(f"Edit(/{directory}/**)")
     permissions: dict[str, Any] = {

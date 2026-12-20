@@ -155,6 +155,101 @@ def wrap(
     return spec
 
 
+def wrap_server(server: dict[str, Any], directory: str, scratch: str) -> dict[str, Any]:
+    """An MCP server's command, wrapped with the server's own Grants (ADR-0058): `argv` to run,
+    and `env` for whoever starts it: the server's own `env` (literal, and set again after `srt`,
+    which would override any other) and a `TMPDIR` of its own for `srt` itself. `server` holds
+    `command`, `env` and `grants` (of which `domains`, `read` and `unix_sockets` count).
+    The directory is read only to the server, whether or not its step changes files, and it runs
+    there. `scratch` is a directory of its own, in the step's private one, that holds its
+    settings and its private temporary directory and home. Raises `SandboxError` as `wrap` does.
+    """
+    grants = server.get("grants") or {}
+    directory = os.path.abspath(directory)
+    reach = Reach(
+        directory=directory,
+        writable=False,
+        git_directory=_common_git_directory(directory),
+        task_files=None,
+        read=tuple(os.path.abspath(os.path.expanduser(p)) for p in grants.get("read", [])),
+        domains=tuple(grants.get("domains", [])),
+        unix_sockets=bool(grants.get("unix_sockets")),
+    )
+    temporary = os.path.join(scratch, "tmp")
+    home = os.path.join(temporary, "home")
+    os.makedirs(home, mode=0o700, exist_ok=True)
+    spec = wrap(reach, scratch, temporary)
+    environment = {
+        name: value
+        for name, value in spec["env"].items()
+        if not name.startswith(("CLAUDE_CODE_", "BASH_"))
+    }
+    environment["HOME"] = home
+    environment.update((str(k), str(v)) for k, v in (server.get("env") or {}).items())
+    return {
+        "argv": [
+            *spec["argv"],
+            "env",
+            "-C",  # the server runs in the directory, as the file says
+            directory,
+            *(f"{name}={value}" for name, value in environment.items()),
+            *server["command"],
+        ],
+        # What the server's `srt` itself is started with. Its `TMPDIR` is the server's own: `srt`
+        # makes its bridge sockets there, and nested inside an Agent's Sandbox the Agent's own is
+        # not visible to the server's, which then reaches no network at all.
+        "env": {
+            **{str(k): str(v) for k, v in (server.get("env") or {}).items()},
+            "TMPDIR": temporary,
+        },
+    }
+
+
+def with_servers(declared: dict[str, Any], servers: list[dict[str, Any]]) -> dict[str, Any]:
+    """An Agent's declared needs plus what its servers' reach needs the Agent's own Sandbox to
+    allow, as the Agent starts them already wrapped, inside it (ADR-0057 addendum, 5): their
+    `domains`, `read` paths and `unix_sockets`, and for `srt` to start again inside, the server's
+    `node`, the `srt` package and a real `rg`, readable. Unchanged for no servers.
+    """
+    if not servers:
+        return declared
+    read, domains = list(declared.get("read", [])), list(declared.get("domains", []))
+    for server in servers:
+        grants = server.get("grants") or {}
+        read += [os.path.abspath(os.path.expanduser(p)) for p in grants.get("read", [])]
+        domains += grants.get("domains", [])
+    srt = shutil.which("srt")
+    if srt is None:
+        raise SandboxError(
+            "srt is not installed or not on cdeck's PATH. Install it with "
+            "`npm install -g @anthropic-ai/sandbox-runtime`."
+        )
+    script = os.path.realpath(srt)
+    if script.endswith(".js"):
+        node = shutil.which("node")
+        if node is None:
+            raise SandboxError("node, which runs srt, is not on cdeck's PATH.")
+        read += [
+            os.path.dirname(os.path.dirname(script)),
+            os.path.dirname(os.path.dirname(os.path.realpath(node))),
+        ]
+    else:
+        read.append(script)
+    ripgrep = shutil.which("rg")
+    if ripgrep is None:
+        raise SandboxError("rg, which srt needs, is not on cdeck's PATH.")
+    read.append(os.path.realpath(ripgrep))
+    sockets = declared.get("unix_sockets") or any(
+        (s.get("grants") or {}).get("unix_sockets") for s in servers
+    )
+    return {
+        **declared,
+        "read": list(dict.fromkeys(read)),
+        "domains": list(dict.fromkeys(domains)),
+        "unix_sockets": bool(sockets),
+    }
+
+
 class _Allowed(NamedTuple):
     """What a program may reach, whole: its `Reach` and its Agent's `Needs`, merged."""
 
