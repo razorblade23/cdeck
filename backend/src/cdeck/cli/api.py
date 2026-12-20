@@ -23,6 +23,7 @@ TIMEOUT_SECONDS = 30
 class Reply:
     status: int
     body: Any  # the parsed JSON; None if there was none
+    text: str = ""  # the body as text
 
 
 class Unreachable(Exception):
@@ -86,7 +87,7 @@ class RequestsTransport:
             body = response.json()
         except ValueError:
             body = None
-        return Reply(response.status_code, body)
+        return Reply(response.status_code, body, response.text)
 
 
 class Api:
@@ -104,6 +105,10 @@ class Api:
     def get(self, path: str, **params: Any) -> Any:
         return self._call("GET", path, params=params)
 
+    def get_text(self, path: str) -> str:
+        """A reply that is text, not JSON."""
+        return self._call("GET", path, as_text=True)
+
     def post(self, path: str, json: Any = None) -> Any:
         return self._call("POST", path, json=json)
 
@@ -117,7 +122,13 @@ class Api:
         return self._call("DELETE", path, params=params)
 
     def _call(
-        self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Any = None,
+        params: dict[str, Any] | None = None,
+        as_text: bool = False,
     ) -> Any:
         try:
             reply = self._transport.send(
@@ -143,7 +154,7 @@ class Api:
             ) from error
         if reply.status >= 400:
             raise CliError(_what_went_wrong(reply))
-        return reply.body
+        return reply.text if as_text else reply.body
 
 
 def _what_went_wrong(reply: Reply) -> str:
