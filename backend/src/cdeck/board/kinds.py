@@ -9,10 +9,10 @@ shipped.
 import json
 from dataclasses import asdict, dataclass
 
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.models import AppSetting
+from cdeck.board.models import AppSetting, Project, Task
 from cdeck.board.tracks import MAX_DESCRIPTION, MAX_NAME, MAX_NAMED, NAME, RESERVED_NAMES
 from cdeck.db import lock_out_other_changes
 
@@ -61,11 +61,19 @@ def offered_text(kinds: list[KindEntry]) -> str:
 
 
 def users_of(session: Session, name: str) -> list[str]:
-    """What still uses the Kind, each as a short name for the refusal, such as `T-12`. Nothing
-    does yet: Task Assessments (in Done and in archived Projects too) and the Projects' Track
-    rules will.
+    """What still uses the Kind, each as a short name for the refusal: a Task whose Assessment has
+    it, `T-12` (in Done and in archived Projects too), and a Track of a Project's rules that names
+    it.
     """
-    return []
+    tasks = session.exec(select(Task.id).where(Task.kind == name).order_by(col(Task.id))).all()
+    users = [f"T-{task_id}" for task_id in tasks]
+    for project in session.exec(select(Project).order_by(col(Project.id))):
+        users += [
+            f"the {rule.name} Track of {project.name}"
+            for rule in project.track_rules
+            if rule.kinds is not None and name in rule.kinds
+        ]
+    return users
 
 
 def add_kind(session: Session, kind: KindEntry) -> KindEntry:

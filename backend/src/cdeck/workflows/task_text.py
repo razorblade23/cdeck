@@ -81,7 +81,22 @@ def held(run: Run) -> str:
         heading, title, body = f"Issue #{run.issue_number}", run.issue_title, run.issue_body
     else:
         heading, title, body = f"Task T-{run.task_id}", run.task_title, run.task_body
-    return rendering.task_text(heading, title, body, run.task_notes, run.issue_comments)
+    return rendering.task_text(
+        heading, title, body, run.task_notes, run.issue_comments, assessment_line(run)
+    )
+
+
+def assessment_line(run: Run) -> str | None:
+    """What the Run recorded of the Task's Assessment and Track as it began, for `{{ task }}`;
+    None for a Run on an untriaged Task.
+    """
+    if not run.assessment:
+        return None
+    areas = ", ".join(run.assessment["areas"]) or "none"
+    return (
+        f"Assessment: Kind {run.assessment['kind']}, Effort {run.assessment['effort']}, "
+        f"Areas {areas}. Track: {run.track}."
+    )
 
 
 def hold_text(run: Run, text: approval.TaskText | None) -> None:

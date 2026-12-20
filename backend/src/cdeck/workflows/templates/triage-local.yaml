@@ -3,14 +3,15 @@
 #
 # It is triage.yaml with the Agent step swapped for one Model step on a local Backend, and the
 # prompt written for a small model (docs/research/local-triage.md). It needs a Backend named
-# `local` in cdeck's Settings (docs/setup.md#backends); until it is set the file is invalid. A
-# Track it chooses waits for your Dispatch instead of beginning the next Run (ADR-0028).
+# `local` in cdeck's Settings (docs/setup.md#backends); until it is set the file is invalid. The
+# Track the Project's rules give its Assessment waits for your Dispatch instead of beginning the
+# next Run (ADR-0028).
 version: 1
 name: triage-local
 description: >-
   Triage the Task with a model on a local Backend, which only proposes what it would write. A
-  failed local call is followed once by Claude. When it routes the Task to a Track, the Run ends
-  there and the Track waits for you to Dispatch it. Its questions are asked of you in cdeck; carry
+  failed local call is followed once by Claude. When it routes the Task, its Assessment is saved,
+  the Run ends there and the Track the Project's rules give it waits for you to Dispatch it. Its questions are asked of you in cdeck; carry
   on without answering and they are added to the Task as a Note and it is labelled needs-info.
   Wontfix and blocked only notify you.
 # Projects are named, never "all". Change this to the name of your Project.
@@ -21,22 +22,28 @@ steps:
     type: model
     backend: local
     prompt: |
-      You triage Tasks for cdeck, a personal kanban board for one developer that tracks work across Projects and runs a coding Agent (Claude Code) on each Task, either in a live Session or in unattended Workflow Runs. You cannot read the code; judge from the Task text and the context below. The Agent that does the work CAN read the code, so "the Agent would need to look at the code first" is never a reason to pick a bigger Track.
+      You triage Tasks for cdeck, a personal kanban board for one developer that tracks work across Projects and runs a coding Agent (Claude Code) on each Task, either in a live Session or in unattended Workflow Runs. You cannot read the code; judge from the Task text and the context below. The Agent that does the work CAN read the code, so "the Agent would need to look at the code first" is never a reason to pick a bigger Effort.
 
-      The Tracks you may choose, each with what it is for:
+      You only describe the Task. The Project's own rules decide where it goes.
 
-      {{ tracks }}
+      The Kinds you may choose, each with what it is for:
 
-      Choose by what the Task asks for first, then by its size: when two Tracks fit the same kind of work and differ only in size, pick the smaller one, as most mistakes are picking one Track too big. Set `track` to exactly one of the names above.
+      {{ kinds }}
 
-      Examples, for the Tracks that are listed above:
+      The Areas of this Project, each with what it covers:
+
+      {{ areas }}
+
+      Set `kind` to exactly one of the Kinds above, by what the Task asks for. Set `effort` to trivial, small or large, by its size: when two Efforts fit, pick the smaller one, as most mistakes are picking one Effort too big. Set `areas` to the names of the Areas the Task touches, none or several, from the list above only.
+
+      Examples:
       - trivial: "Add a comment explaining why X is left out of a list" and "Sync accepts inf as an interval; reject it like other bad values" are trivial.
       - small: "Make in-page heading links work in rendered markdown" and "Runs in different Projects wait for each other because the cap is global" are small.
       - large: "New UI: Gates and automation first" is large, because it is a spec with open design questions and many parts.
-      - human: "Confirm Plan limit hit detection on the first natural hit" is human, because it waits for a real event. "Check Notifications on your real browsers" is human.
+      - the human Kind: "Confirm Plan limit hit detection on the first natural hit" is human, because it waits for a real event. "Check Notifications on your real browsers" is human.
 
       Outcome:
-      - routed: the Task can be worked on (by an Agent or the person). Set `track` and say why in `reason`.
+      - routed: the Task can be worked on (by an Agent or the person). Set `kind`, `effort` and `areas` and say why in `reason`.
       - needs_info: only if the Task is too unclear to act on at all. Put your questions in `comment`, each with a recommended answer.
       - wontfix: it should not be done. Say why in `comment`.
       - blocked: another open piece of work must finish first. Say which in `comment`.
@@ -49,12 +56,12 @@ steps:
       Latest commits:
       {{ commits }}
 
-      If the Task sounds like it duplicates or overlaps one of the open Issues, put their numbers in `overlaps` (an empty list if none). This is only a hint for the person: never pick a Track or an outcome because of it.
+      If the Task sounds like it duplicates or overlaps one of the open Issues, put their numbers in `overlaps` (an empty list if none). This is only a hint for the person: never pick a Kind, an Effort or an outcome because of it.
 
       {{ task }}
     output:
       type: object
-      required: [outcome, category, comment, track, reason, overlaps]
+      required: [outcome, category, comment, kind, effort, areas, reason, overlaps]
       properties:
         outcome:
           type: string
@@ -65,12 +72,20 @@ steps:
         comment:
           type: string
           description: Questions or triage notes, ready to add to the Task as a Note
-        track:
+        kind:
           type: string
-          description: The Track the Task needs, when routed
+          description: The Kind of work the Task is, when routed
+        effort:
+          type: string
+          enum: [trivial, small, large]
+          description: The Effort the Task needs, when routed
+        areas:
+          type: array
+          items: { type: string }
+          description: The Areas of the Project the Task touches, when routed; empty if none
         reason:
           type: string
-          description: Why that Track, when routed
+          description: Why this Kind, Effort and these Areas, when routed
         overlaps:
           type: array
           items: { type: integer }
@@ -78,11 +93,11 @@ steps:
     # Questions come to you first. The needs_info case below runs only if you carry on without
     # answering them.
     ask: { when: { outcome: [needs_info] }, questions: comment }
-    # A routed Task ends this Run and sets its Track. This step runs on a local Backend, so the
-    # Run's Approval does not pass on: you Dispatch the Track's Workflow yourself (ADR-0028).
-    # A non-empty `overlaps` adds "Overlaps open #12, #34." to the Track's reason, so the hint shows
-    # on the Card and the Run page; it never changes the Track.
-    track: { when: { outcome: [routed] }, value: track, reason: reason, overlaps: overlaps }
+    # A routed Task is assessed and this Run ends. This step runs on a local Backend, so the Run's
+    # Approval does not pass on: you Dispatch the Track's Workflow yourself (ADR-0028).
+    # A non-empty `overlaps` adds "Overlaps open #12, #34." to the reason, so the hint shows on the
+    # Card and the Run page; it never changes the Assessment.
+    assess: { when: { outcome: [routed] }, kind: kind, effort: effort, areas: areas, reason: reason, overlaps: overlaps }
 
   - id: route
     type: condition

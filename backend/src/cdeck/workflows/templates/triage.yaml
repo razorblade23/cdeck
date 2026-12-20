@@ -2,14 +2,16 @@
 # its id) and pick it as the Project's Triage Workflow. See docs/workflows/README.md for what it
 # does and how to try it.
 #
-# It only runs /triage. When triage routes the Task, its `track:` declaration ends the Run and
-# cdeck begins the Workflow the Project picked for that Track (trivial.yaml, small.yaml,
-# breakdown.yaml). It changes no files, so it needs no Parallel Sessions.
+# It only runs /triage. When triage routes the Task, its `assess:` declaration saves the Task's
+# Assessment (Kind, Effort and Areas), the Project's Tracks decide where it goes, and the Run ends
+# there: cdeck begins the Workflow of the Track that matches (trivial.yaml, small.yaml,
+# breakdown.yaml, or none for human). It changes no files, so it needs no Parallel Sessions.
 version: 1
 name: triage
 description: >-
-  Triage the Task with /triage, which only proposes what it would write. When it routes the Task
-  to a Track, the Run ends there and the Track's Workflow begins. Its questions are asked of you
+  Triage the Task with /triage, which only proposes what it would write. When it routes the Task,
+  its Assessment is saved, the Run ends there and the Workflow of the Track the Project's rules give
+  it begins. Its questions are asked of you
   in cdeck; carry on without answering and they are added to the Task as a Note and it is labelled
   needs-info. Wontfix and blocked only notify you.
 # Projects are named, never "all". Change this to the name of your Project.
@@ -29,21 +31,28 @@ steps:
     prompt: |
       Triage the Task below. Nobody can answer you while you work.
       Change nothing, in cdeck or on GitHub: return what you would have written.
-      If the Task can be worked on, return routed and the Track it needs in `track`, with the
-      reason in `reason`. Choose by what the Task asks for first, then by its size. The Tracks,
-      each with what it is for:
+      If the Task can be worked on, return routed and describe it: its Kind in `kind`, its Effort
+      in `effort` and the Areas it touches in `areas` (none, or several), with the reason in
+      `reason`. You only describe the Task: the Project's own rules decide where it goes.
+      Choose the Kind by what the Task asks for, and the Effort by its size: trivial is a typo or
+      one-line fix an Agent can just do, small needs a short brief first, large is too big for one
+      step. The Kinds, each with what it is for:
 
-      {{ tracks }}
+      {{ kinds }}
+
+      The Areas of this Project, each with what it covers:
+
+      {{ areas }}
 
       If you need information, return needs_info with your questions in `comment`, and give a
       recommended answer with every question.
       If it will not be done, return wontfix; if something else must happen first, return blocked.
-      Say why in `comment`. `track` and `reason` only matter when you return routed.
+      Say why in `comment`. `kind`, `effort`, `areas` and `reason` only matter when you return routed.
 
       {{ task }}
     output:
       type: object
-      required: [outcome, category, comment, track, reason]
+      required: [outcome, category, comment, kind, effort, areas, reason]
       properties:
         outcome:
           type: string
@@ -54,18 +63,27 @@ steps:
         comment:
           type: string
           description: Questions or triage notes, ready to add to the Task as a Note
-        # No `enum`: cdeck fills in the Tracks this Project may get, as `{{ tracks }}` lists them.
-        track:
+        # No `enum` for `kind` and the `items` of `areas`: cdeck fills in every Kind and every Area
+        # of this Project, as `{{ kinds }}` and `{{ areas }}` list them.
+        kind:
           type: string
-          description: The Track the Task needs, when routed
+          description: The Kind of work the Task is, when routed
+        effort:
+          type: string
+          enum: [trivial, small, large]
+          description: The Effort the Task needs, when routed
+        areas:
+          type: array
+          items: { type: string }
+          description: The Areas of the Project the Task touches, when routed; empty if none
         reason:
           type: string
-          description: Why that Track, when routed
+          description: Why this Kind, Effort and these Areas, when routed
     # Questions come to you first. The needs_info case below runs only if you carry on without
     # answering them.
     ask: { when: { outcome: [needs_info] }, questions: comment }
-    # A routed Task ends this Run and begins the Workflow picked for its Track.
-    track: { when: { outcome: [routed] }, value: track, reason: reason }
+    # A routed Task is assessed. This Run ends and the Workflow of the Task's Track begins.
+    assess: { when: { outcome: [routed] }, kind: kind, effort: effort, areas: areas, reason: reason }
 
   - id: route
     type: condition

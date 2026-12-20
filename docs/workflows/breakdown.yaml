@@ -48,22 +48,23 @@ steps:
       while you work: return needs_info with the round of questions in `questions`, with a
       recommended answer with every question, and you are run again with the answers. Return done
       when nothing is left to ask. `decisions` holds every decision settled so far, every time.
-      If the Task is not large after all, return escalate: put the Track it needs in `track`
-      (trivial or small, or human if it is yours to do) and why in `reason`. `track` and `reason`
-      only matter then.
+      If the Task is not large after all, return escalate: put the Effort it needs in `effort`
+      (trivial or small), or human in `kind` if it is yours to do, and why in `reason`. `effort`,
+      `kind` and `reason` only matter then.
 
       {{ task }}
     output:
       type: object
-      required: [outcome, decisions, questions, track, reason]
+      required: [outcome, decisions, questions, reason]
       properties:
         outcome: { type: string, enum: [done, needs_info, escalate] }
         decisions: { type: string, description: "Every decision settled so far, with the glossary terms and ADRs to write" }
         questions: { type: string, description: "This round's questions, each with a recommended answer" }
-        track: { type: string, enum: [trivial, small, human], description: "The Track it needs, when escalating" }
+        effort: { type: string, enum: [trivial, small], description: "The Effort it needs, when escalating" }
+        kind: { type: string, enum: [human], description: "human, when escalating because it is yours to do" }
         reason: { type: string, description: "Why, when escalating" }
     ask: { when: { outcome: [needs_info] }, questions: questions }
-    track: { when: { outcome: [escalate] }, value: track, reason: reason }
+    assess: { when: { outcome: [escalate] }, effort: effort, kind: kind, reason: reason }
 
   - id: spec
     type: agent
@@ -201,7 +202,7 @@ steps:
                   (including "Go with recommended"), follow them and end with verdict clean or fix.
                   `questions` is empty if you have none.
                   If the combined branch shows the work needs a person, return escalate with human in
-                  `track` and why in `reason`. `track` and `reason` only matter then.
+                  `kind` and why in `reason`. `kind` and `reason` only matter then.
                   Run one `cd` per command and do not override UV_CACHE_DIR.
 
                   ## Spec
@@ -218,7 +219,7 @@ steps:
                   {{ combine.resolved }}
                 output: &review-output
                   type: object
-                  required: [verdict, brief, judgement, standards, spec, questions, track, reason]
+                  required: [verdict, brief, judgement, standards, spec, questions, reason]
                   properties:
                     verdict: { type: string, enum: [clean, fix, needs_info, escalate] }
                     brief: { type: string, description: "The agent brief for one fixer, covering only the findings marked fix; empty when clean" }
@@ -226,10 +227,10 @@ steps:
                     standards: { type: string, description: "The Standards report" }
                     spec: { type: string, description: "The Spec report" }
                     questions: { type: string, description: "Your questions, each with a recommended answer, when you need info" }
-                    track: { type: string, enum: [human], description: "The Track it needs, when escalating" }
+                    kind: { type: string, enum: [human], description: "human, when escalating because it needs a person" }
                     reason: { type: string, description: "Why, when escalating" }
                 ask: { when: { verdict: [needs_info] }, questions: questions }
-                track: { when: { verdict: [escalate] }, value: track, reason: reason }
+                assess: { when: { verdict: [escalate] }, kind: kind, reason: reason }
               # A Cancelled child is the only way a Child Task is left out of the combined branch:
               # then nothing is fixed, so the Run never rebuilds a Cancelled child's work. Where
               # every child Completed and the review said fix, the fix step fixes its brief on the
@@ -378,7 +379,7 @@ steps:
                             (including "Go with recommended"), follow them and end with verdict clean or fix.
                             `questions` is empty if you have none.
                             If the combined branch shows the work needs a person, return escalate with human
-                            in `track` and why in `reason`. `track` and `reason` only matter then.
+                            in `kind` and why in `reason`. `kind` and `reason` only matter then.
                             Run one `cd` per command and do not override UV_CACHE_DIR.
 
                             ## Spec
@@ -394,7 +395,7 @@ steps:
                             {{ wait.summaries }}
                           output: *review-output
                           ask: { when: { verdict: [needs_info] }, questions: questions }
-                          track: { when: { verdict: [escalate] }, value: track, reason: reason }
+                          assess: { when: { verdict: [escalate] }, kind: kind, reason: reason }
                         - id: suite-fixed
                           type: agent
                           grants: [python, node, tests]

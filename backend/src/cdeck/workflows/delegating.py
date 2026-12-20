@@ -198,10 +198,11 @@ def _plan_delegation(
             "child_workflow_unusable",
             f"Workflow {name!r} has a Delegate step, and a Child Run may not delegate.",
         )
-    if files.declares_track(workflow.document):
+    if files.declares_assessment(workflow.document):
         raise _BadDelegation(
             "child_workflow_unusable",
-            f"Workflow {name!r} declares `track`, and a Child Run may not change Track.",
+            f"Workflow {name!r} declares `assess`, and a Child Run may not change its Task's "
+            "Assessment.",
         )
     busy = occupancy.unfinished_task_ids(db)
     children = []
@@ -279,7 +280,7 @@ def _begin_child_runs(
             blocker_resolve=copy.deepcopy(blocker_resolve),
             model=run.model,  # a Child Run runs with the model its parent was given
             model_agent=run.model_agent,
-            **track_workflow.run_fields(task),
+            **track_workflow.run_fields(task, get_project(db, task.project_id)),
             **approval_fields,
         )
         db.add(started)

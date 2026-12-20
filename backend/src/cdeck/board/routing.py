@@ -9,6 +9,7 @@ passes in the Kinds and Areas that exist.
 
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass
+from typing import Any
 
 from cdeck.board.errors import InvalidInput
 from cdeck.board.tracks import MAX_NAME, NAME, RESERVED_NAMES
@@ -73,6 +74,38 @@ FIXED_FIRST = TrackRule(name=HUMAN, workflow=HUMAN, kinds=frozenset({HUMAN}))
 def new_project_tracks() -> list[TrackRule]:
     """A new Project's Tracks: the fixed rule, and a catch-all that sends the rest to `human`."""
     return [FIXED_FIRST, TrackRule(name=CATCH_ALL_NAME, workflow=HUMAN)]
+
+
+def rules_to_json(tracks: list[TrackRule]) -> list[dict[str, Any]]:
+    """The list as a Project keeps it: a part left out is null."""
+    return [
+        {
+            "name": rule.name,
+            "workflow": rule.workflow,
+            "kinds": None if rule.kinds is None else sorted(rule.kinds),
+            "efforts": None if rule.efforts is None else sorted(rule.efforts, key=EFFORTS.index),
+            "areas": None if rule.areas is None else sorted(rule.areas),
+        }
+        for rule in tracks
+    ]
+
+
+def rules_from_json(items: list[dict[str, Any]]) -> list[TrackRule]:
+    """The list a Project keeps, as rules."""
+
+    def part(value: Any) -> frozenset[str] | None:
+        return None if value is None else frozenset(value)
+
+    return [
+        TrackRule(
+            name=item["name"],
+            workflow=item.get("workflow") or "",
+            kinds=part(item.get("kinds")),
+            efforts=part(item.get("efforts")),
+            areas=part(item.get("areas")),
+        )
+        for item in items
+    ]
 
 
 def route(assessment: Assessment, tracks: list[TrackRule]) -> Routed:

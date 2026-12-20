@@ -27,12 +27,15 @@ def task_text(
     body: str | None,
     notes: list[dict[str, Any]] | None,
     comments: list[dict[str, Any]] | None,
+    assessment: str | None = None,
 ) -> str:
     """The approved Task as a Step is given it: its title, body, Notes and the visible Comments of
     its Issue, each with its author kept and every HTML comment, which GitHub doesn't show, left
     out. A Note is text an Agent may have written, so it is set out as a Comment is.
     """
     parts = [f"{heading}: {_visible(title)}"]
+    if assessment:
+        parts.append(assessment)
     if _visible(body):
         parts.append(_visible(body))
     for note in notes or []:

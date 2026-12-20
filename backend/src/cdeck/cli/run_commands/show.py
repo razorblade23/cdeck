@@ -40,8 +40,12 @@ def _text(found: dict[str, Any]) -> str:
     track = ""
     if found["track"]:
         track = f"Track: {found['track']}"
-        if found["track_reason"]:
-            track += f" ({found['track_reason']})"
+        if found["assessment_reason"]:
+            track += f" ({found['assessment_reason']})"
+    if found.get("assessment"):
+        a = found["assessment"]
+        track += f"\nAssessment: Kind {a['kind']}, Effort {a['effort']}, "
+        track += f"Areas {', '.join(a['areas']) or 'none'}"
     lines = [
         f"{run_name(found['id'])}: T-{found['task_id']} {found['task_title']}",
         f"Workflow: {found['workflow_name']}",
