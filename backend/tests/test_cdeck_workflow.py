@@ -191,6 +191,137 @@ def test_an_unknown_kind_is_one_line_naming_the_valid_ones(cdeck_cli: CdeckCli) 
         assert "agent" in failed.err and "gate" in failed.err
 
 
+NEW = """version: 1
+name: Fresh
+projects: []
+steps:
+  - {id: tell, type: notify, message: Hi}
+"""
+
+
+def _drafts(client: TestClient) -> list[dict]:
+    return client.get("/api/workflow-drafts").json()
+
+
+def test_a_new_file_draft_says_nothing_runs_until_saved_and_where_to_find_it(
+    cdeck_cli: CdeckCli, files: dict, client: TestClient, tmp_path: Path
+) -> None:
+    (tmp_path / "fresh.yaml").write_text(NEW)
+
+    sent = cdeck_cli.group(
+        "workflow",
+        "draft",
+        "fresh.yaml",
+        "--reason",
+        "A new one",
+        cwd=tmp_path,
+        env=files["agent_env"],
+    )
+
+    assert sent.code == 0
+    assert "Nothing runs until the person saves it" in sent.out
+    assert "Workflows tab" in sent.out
+    [draft] = _drafts(client)
+    assert (draft["file_id"], draft["is_new"], draft["version"]) == ("fresh", True, None)
+    assert draft["reason"] == "A new one"
+    assert "projects: [web]" in draft["text"]
+
+
+def test_workflow_option_sends_the_version_read_at_run_time(
+    cdeck_cli: CdeckCli, files: dict, client: TestClient, tmp_path: Path
+) -> None:
+    (tmp_path / "edit.yaml").write_text(STEPS.format(name="Mine", projects="web"))
+    version = client.get("/api/workflow-files/mine").json()["version"]
+
+    sent = cdeck_cli.group(
+        "workflow",
+        "draft",
+        "edit.yaml",
+        "--workflow",
+        "mine",
+        "--reason",
+        "Tweak",
+        "--json",
+        cwd=tmp_path,
+        env=files["agent_env"],
+    )
+
+    assert sent.code == 0
+    assert sent.json()["file_id"] == "mine"
+    assert sent.json()["is_new"] is False
+    assert sent.json()["version"] == version
+
+
+def test_an_invalid_text_is_refused_with_its_problem(
+    cdeck_cli: CdeckCli, files: dict, client: TestClient, tmp_path: Path
+) -> None:
+    (tmp_path / "bad.yaml").write_text(BAD)
+
+    refused = cdeck_cli.group("workflow", "draft", "bad.yaml", "--reason", "x", cwd=tmp_path)
+
+    assert refused.code == 1
+    assert refused.out == ""
+    assert len(refused.err.splitlines()) == 1
+    assert _drafts(client) == []
+
+
+def test_an_agent_may_not_draft_a_file_of_another_project(
+    cdeck_cli: CdeckCli, files: dict, client: TestClient, tmp_path: Path
+) -> None:
+    (tmp_path / "t.yaml").write_text(STEPS.format(name="Theirs", projects="docs"))
+
+    refused = cdeck_cli.group(
+        "workflow",
+        "draft",
+        "t.yaml",
+        "--workflow",
+        "theirs",
+        "--reason",
+        "x",
+        cwd=tmp_path,
+        env=files["agent_env"],
+    )
+    person = cdeck_cli.group(
+        "workflow", "draft", "t.yaml", "--workflow", "theirs", "--reason", "x", cwd=tmp_path
+    )
+
+    assert refused.code == 1
+    assert len(refused.err.splitlines()) == 1
+    assert _drafts(client) == []
+    # As the CLI always speaks as an Agent, a person's shell without a Session is refused too.
+    assert person.code == 1
+    assert "Session" in person.err or "Project" in person.err
+
+
+def test_a_later_draft_replaces_the_earlier(
+    cdeck_cli: CdeckCli, files: dict, client: TestClient, tmp_path: Path
+) -> None:
+    (tmp_path / "fresh.yaml").write_text(NEW)
+    for reason in ("First", "Second"):
+        sent = cdeck_cli.group(
+            "workflow",
+            "draft",
+            "fresh.yaml",
+            "--reason",
+            reason,
+            cwd=tmp_path,
+            env=files["agent_env"],
+        )
+        assert sent.code == 0
+
+    assert [d["reason"] for d in _drafts(client)] == ["Second"]
+
+
+def test_draft_of_a_missing_file_is_one_line_telling_what_to_do(
+    cdeck_cli: CdeckCli, tmp_path: Path
+) -> None:
+    missing = cdeck_cli.group("workflow", "draft", "nope.yaml", "--reason", "x", cwd=tmp_path)
+
+    assert missing.code == 1
+    assert len(missing.err.splitlines()) == 1
+    assert "give the path" in missing.err
+
+
 def test_patterns_lists_each_pattern_with_its_steps_and_fields_to_fill(
     cdeck_cli: CdeckCli, files: dict
 ) -> None:

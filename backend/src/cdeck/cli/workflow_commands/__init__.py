@@ -6,6 +6,7 @@ Project of its Session.
 """
 
 from cdeck.cli.workflow_commands import (
+    draft,
     kind,
     kinds,
     list_files,
@@ -15,4 +16,4 @@ from cdeck.cli.workflow_commands import (
     validate,
 )
 
-WORKFLOW_COMMANDS = (list_files, show, kinds, kind, validate, patterns, templates)
+WORKFLOW_COMMANDS = (list_files, show, kinds, kind, validate, patterns, templates, draft)
