@@ -4,7 +4,7 @@
  */
 // The `.ts` extension lets node's test runner load this file.
 import { typedNumber } from './agentStep.ts'
-import { removeItem } from './fieldEdits.ts'
+import { removeItem, setText } from './fieldEdits.ts'
 import type { Edit, Path } from './yamlEdit.ts'
 import { isMapping, type Mapping, parseCore } from './yamlValues.ts'
 
@@ -36,6 +36,8 @@ export type McpServer = {
 export type Settings = {
   name: Section<string | null>
   description: Section<string | null>
+  /** The file's `agent:` as written, or null. */
+  agent: Section<string | null>
   projects: Section<string[]>
   trigger: Section<Trigger | null>
   grants: Section<Grant[]>
@@ -147,6 +149,7 @@ export function readSettings(source: string): Settings {
   return {
     name: part((f) => asText(f.name, 'name')),
     description: part((f) => asText(f.description, 'description')),
+    agent: part((f) => asText(f.agent, 'agent')),
     projects: part((f) => asTexts(f.projects, 'projects')),
     trigger: part((f) => trigger(f.trigger)),
     grants: part((f) => grants(f.grants)),
@@ -157,6 +160,9 @@ export function readSettings(source: string): Settings {
 /** Write a true-or-false field, which is left out of the file where it says what is `standard`. */
 export const flagEdit = (path: Path, on: boolean, standard: boolean): Edit =>
   on === standard ? { op: 'remove', path } : { op: 'set', path, value: on }
+
+/** Name the Agent for Steps that name none; an empty choice takes `agent:` out of the file. */
+export const setFileAgent = (agent: string): Edit => setText(['agent'], agent, true)
 
 /** Add a Trigger, whose label is to be filled in. */
 export const addTrigger = (): Edit => ({

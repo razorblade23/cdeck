@@ -455,7 +455,17 @@ function overwrite(
 }
 
 /** The keys of a Workflow file, in the order the format has them. */
-const FILE_KEYS = ['version', 'name', 'description', 'projects', 'trigger', 'grants', 'mcp_servers', 'steps']
+const FILE_KEYS = [
+  'version',
+  'name',
+  'description',
+  'agent',
+  'projects',
+  'trigger',
+  'grants',
+  'mcp_servers',
+  'steps',
+]
 
 /**
  * Where among the file's own keys a new one goes: after the last that comes before it in the

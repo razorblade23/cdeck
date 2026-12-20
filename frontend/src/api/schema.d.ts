@@ -931,6 +931,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Workflow Draft
+         * @description Keep the text as the Draft of the file with this id, replacing the one it had. It is not
+         *     saved as a Workflow and never runs. Refused with `invalid_workflow`, giving the `error`, where
+         *     the text is not valid, with `name_taken` for a new file whose id has a file, with
+         *     `no_workflow_file` for a changed file that is not there, and for an Agent with
+         *     `agent_forbidden` where the file does not name the Project it works in. A new file whose
+         *     `projects:` is empty is given the Agent's Project.
+         */
+        post: operations["submit_workflow_draft_api_workflow_drafts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflow-files": {
         parameters: {
             query?: never;
@@ -4570,6 +4595,37 @@ export interface components {
             /** Version */
             version: string;
         };
+        /** WorkflowDraftRead */
+        WorkflowDraftRead: {
+            /** File Id */
+            file_id: string;
+            /** Is New */
+            is_new: boolean;
+            /** Text */
+            text: string;
+            /** Version */
+            version: string | null;
+            /** Task Id */
+            task_id: number | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** WorkflowDraftSubmit */
+        WorkflowDraftSubmit: {
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+            /** Version */
+            version?: string | null;
+            /** Reason */
+            reason: string;
+        };
         /** WorkflowDuplicate */
         WorkflowDuplicate: {
             /** New Id */
@@ -6522,6 +6578,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowCheckRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_workflow_draft_api_workflow_drafts_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowDraftSubmit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDraftRead"];
                 };
             };
             /** @description Validation Error */

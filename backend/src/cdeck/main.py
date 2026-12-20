@@ -57,6 +57,7 @@ from cdeck.routers import (
     trigger_notes,
     web_push,
     workflow_check,
+    workflow_drafts,
     workflow_files,
     workflows,
 )
@@ -89,6 +90,7 @@ api.include_router(web_push.router)
 api.include_router(workflows.router)
 api.include_router(starting_points.router)
 api.include_router(workflow_check.router)
+api.include_router(workflow_drafts.router)
 api.include_router(workflow_files.router)
 api.include_router(runs.router)
 api.include_router(run_children.router)

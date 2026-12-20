@@ -14,13 +14,16 @@ import {
 } from '../workflows/settings'
 import { whyNotEditable } from '../workflows/yamlEdit'
 import { ChoicesField, FlagField } from './ChoiceFields'
+import { FileAgentField } from './FileAgentField'
 import { ErrorAt, FieldProblem, ListField, NumberField, type Source, TextField } from './Fields'
 import { McpServersSettings } from './McpServersSettings'
 import { SidePanel } from './SidePanel'
 import { useFieldEdits, useNameField } from './useFieldEdits'
 
 export function SettingsPanel({ source, onClose }: { source: Source; onClose: () => void }) {
-  const { name, description, projects, trigger, grants, mcpServers } = readSettings(source.text)
+  const { name, description, agent, projects, trigger, grants, mcpServers } = readSettings(
+    source.text,
+  )
   const known = useProjects().data?.map((project) => project.name) ?? []
   const edits = useFieldEdits(source)
 
@@ -43,6 +46,11 @@ export function SettingsPanel({ source, onClose }: { source: Source; onClose: ()
           />
         ) : (
           <FieldProblem reason={description.reason} />
+        )}
+        {agent.reason === null ? (
+          <FileAgentField source={source} value={agent.value} />
+        ) : (
+          <FieldProblem reason={agent.reason} />
         )}
         {projects.reason === null ? (
           <ChoicesField

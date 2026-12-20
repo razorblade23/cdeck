@@ -1,0 +1,114 @@
+"""Workflow Drafts, submitted for you to look over (ADR-0060). A router of its own: a Draft is not
+a Workflow file and is never one until you save it.
+"""
+
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+from cdeck.board import workflow_listing
+from cdeck.board.authors import Author, RequestAuthor
+from cdeck.board.caller_session import CallerSession
+from cdeck.board.errors import Forbidden, InvalidInput, RuleViolation
+from cdeck.routers.agent_rules import agent_may
+from cdeck.routers.deps import ReadPathsDep, SessionDep
+from cdeck.routers.workflow_files import check_text
+from cdeck.workflows import drafts, editing, files
+from cdeck.workflows.validation_context import ValidationContext
+
+router = APIRouter(prefix="/workflow-drafts", tags=["workflow drafts"])
+
+
+class WorkflowDraftSubmit(BaseModel):
+    id: str  # the file name without its extension
+    text: str  # the whole text of the file
+    # The version of the file (as `GET /workflow-files/{id}` gives it) that the text changes; None
+    # for a new file, which must have no file yet.
+    version: str | None = None
+    reason: str
+
+
+class WorkflowDraftRead(BaseModel):
+    file_id: str
+    is_new: bool
+    text: str
+    version: str | None
+    task_id: int | None  # the Task whose Session wrote it, if an Agent did
+    reason: str
+    created_at: datetime
+
+
+@router.post(
+    "",
+    response_model=WorkflowDraftRead,
+    status_code=201,
+    dependencies=[agent_may("it only proposes, and nothing runs until the user saves it")],
+)
+def submit_workflow_draft(
+    body: WorkflowDraftSubmit,
+    session: SessionDep,
+    read_paths: ReadPathsDep,
+    author: RequestAuthor,
+    caller_session: CallerSession,
+):
+    """Keep the text as the Draft of the file with this id, replacing the one it had. It is not
+    saved as a Workflow and never runs. Refused with `invalid_workflow`, giving the `error`, where
+    the text is not valid, with `name_taken` for a new file whose id has a file, with
+    `no_workflow_file` for a changed file that is not there, and for an Agent with
+    `agent_forbidden` where the file does not name the Project it works in. A new file whose
+    `projects:` is empty is given the Agent's Project.
+    """
+    context = workflow_listing.validation_context(session, read_paths)
+    agent_project = None
+    if author is Author.AGENT:
+        agent_project = workflow_listing.agent_project_name(session, caller_session)
+        if agent_project is None:
+            raise Forbidden(
+                "agent_forbidden",
+                "An Agent may only submit a Draft from a Session, which works in a Project.",
+            )
+    text = body.text.replace("\r\n", "\n").replace("\r", "\n")
+    is_new = body.version is None
+    path = files.listed_paths().get(body.id)
+    if is_new:
+        if path is not None:
+            _refuse_for_agent_unless_named(path, agent_project, context, body.id, author)
+            raise RuleViolation(
+                "name_taken",
+                f"There is already a Workflow file {body.id!r}. To change it, give the version "
+                "of the file you read.",
+            )
+        if agent_project is not None:
+            text = drafts.with_default_project(text, agent_project)
+    else:
+        if path is None:
+            raise editing.no_such_file(body.id)
+        _refuse_for_agent_unless_named(path, agent_project, context, body.id, author)
+    checked = check_text(body.id, text, context)
+    if checked.error is not None:
+        raise InvalidInput("invalid_workflow", checked.error, error=checked.error)
+    return drafts.store(
+        session,
+        file_id=body.id,
+        is_new=is_new,
+        text=text,
+        version=body.version,
+        task_id=caller_session if author is Author.AGENT else None,
+        reason=body.reason.strip(),
+    )
+
+
+def _refuse_for_agent_unless_named(
+    path: Path, agent_project: str | None, context: ValidationContext, file_id: str, author: Author
+) -> None:
+    if author is not Author.AGENT:
+        return
+    if not workflow_listing.names_project(files.read_path(path, context), agent_project):
+        raise Forbidden(
+            "agent_forbidden",
+            f"An Agent may only draft a change to a Workflow file whose `projects:` names the "
+            f"Project it works in ({agent_project}), and {file_id!r} does not. It may draft a "
+            "new file.",
+        )
