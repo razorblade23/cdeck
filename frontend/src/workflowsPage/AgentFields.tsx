@@ -8,6 +8,7 @@ import {
   type AgentLimit,
   type AgentStep,
   chooseGrant,
+  chooseMcpServer,
   chooseValue,
   type FieldType,
   LIMITS,
@@ -88,6 +89,7 @@ export function AgentFields({ source, step }: Props<'agent'>) {
       />
       <ChangesFiles {...part} />
       <Grants {...part} />
+      <McpServers {...part} />
       <Output {...part} />
       <Limits
         source={source}
@@ -182,6 +184,22 @@ export function Grants({ source, path, agent }: GrantsProps) {
       edit={(name, ticked) => chooseGrant(source.text, path, name, ticked)}
       note={(name) => (agent.definedGrants.includes(name) ? null : 'not defined in the file')}
       empty="The file defines none."
+    />
+  )
+}
+
+/** The file's MCP servers the Step takes. They are defined in the workflow settings. */
+function McpServers({ source, path, agent }: Part) {
+  return (
+    <ChoicesField
+      source={source}
+      path={[...path, 'mcp_servers']}
+      label="MCP servers"
+      options={agent.definedMcpServers}
+      chosen={agent.mcpServers}
+      edit={(name, ticked) => chooseMcpServer(source.text, path, name, ticked)}
+      note={(name) => (agent.definedMcpServers.includes(name) ? null : 'not defined in the file')}
+      empty="The file defines none. Define them in the workflow settings."
     />
   )
 }
