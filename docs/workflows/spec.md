@@ -42,6 +42,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
     It also gives `reads` and `used_by`, each by Step id, nested Steps too: the ids of the Steps whose output a Step takes, and of those that take its own.
     Reads covers a `{{ step.field }}` in `prompt`, `message`, `comment` or `note`, a Condition's `value`, a Join's `delegate` and a Combine's `join`; `fails_on` and `track` name the Step's own `output`, so they add no other Step.
     A name that is no Step of the file is left out and the error stays; the lists follow the order of the file, with each id once.
+  - `POST /api/workflow-check` takes `{text, id}` and answers exactly as the check above does, for text that has no file yet, such as a Draft; the id is checked as a name too, so one that isn't allowed comes back as the `error`. Nothing is written, and an id already taken is not an error here.
     It writes nothing.
     `location.step` is the index in `steps`, followed for each Condition on the way by the branch (the place of the case among `cases` in file order, or `"otherwise"`) and the index in it, or null for no Step.
     `location.field` is the field from that Step, or else from the top of the file (such as `["ask", "when", "outcome"]` or `["grants", "g", "read", 0]`), where a case under `cases` is given as its place; it is empty for the whole.

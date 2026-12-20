@@ -589,3 +589,49 @@ def test_an_agent_outside_a_session_sees_no_file(client: TestClient, workflows: 
 
 def read_as(client: TestClient, file_id: str, headers: dict[str, str]):
     return client.get(f"/api/workflow-files/{file_id}", headers=headers)
+
+
+def check_text(client: TestClient, file_id: str, text: str) -> dict:
+    response = client.post("/api/workflow-check", json={"id": file_id, "text": text})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_text_is_checked_for_an_id_that_has_no_file(client: TestClient, workflows: Path):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - id: look\n    type: agent\n    skill: triage\n"
+        "    output: {type: object, required: [outcome], properties: {outcome: {type: string}}}\n"
+        "  - {id: say, type: notify, message: '{{ look.outcome }}'}\n"
+    )
+
+    checked = check_text(client, "brand-new", text)
+
+    assert checked["error"] is None
+    assert checked["location"] is None
+    assert set(checked["sentences"]) == {"look", "say"}
+    assert checked["reads"]["say"] == ["look"]
+    assert checked["used_by"]["look"] == ["say"]
+    assert not (workflows / "brand-new.yaml").exists()
+    assert (
+        checked == client.post("/api/workflow-files/brand-new/validate", json={"text": text}).json()
+    )
+
+
+def test_invalid_text_is_checked_with_its_place_and_still_described(client: TestClient):
+    text = "version: 1\nprojects: [web]\nsteps:\n  - {id: a, type: agent, skill: triage, nope: 1}\n"
+
+    checked = check_text(client, "brand-new", text)
+
+    assert checked["error"]
+    assert checked["location"]["step"] == [0]
+    assert "a" in checked["sentences"]
+
+
+def test_a_new_id_that_is_not_allowed_is_an_error(client: TestClient):
+    text = "version: 1\nprojects: [web]\nsteps: []\n"
+
+    checked = check_text(client, "Not Allowed!", text)
+
+    assert checked["error"]
+    assert "name" in checked["error"].lower() or "allowed" in checked["error"].lower()
