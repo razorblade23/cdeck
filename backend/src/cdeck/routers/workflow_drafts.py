@@ -5,14 +5,14 @@ a Workflow file and is never one until you save it.
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from pydantic import BaseModel
 
 from cdeck.board import workflow_listing
 from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.caller_session import CallerSession
-from cdeck.board.errors import Forbidden, InvalidInput, RuleViolation
-from cdeck.routers.agent_rules import agent_may
+from cdeck.board.errors import Forbidden, InvalidInput, NotFound, RuleViolation
+from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import DraftNotifierDep, ReadPathsDep, SessionDep
 from cdeck.routers.workflow_files import check_text
 from cdeck.workflows import drafts, editing, files
@@ -38,6 +38,36 @@ class WorkflowDraftRead(BaseModel):
     task_id: int | None  # the Task whose Session wrote it, if an Agent did
     reason: str
     created_at: datetime
+
+
+def _no_such_draft(file_id: str) -> NotFound:
+    return NotFound("no_workflow_draft", f"There is no Draft of the Workflow file {file_id!r}.")
+
+
+@router.get("", response_model=list[WorkflowDraftRead])
+def list_workflow_drafts(session: SessionDep):
+    """The Drafts, newest first, each with its whole text."""
+    return drafts.all_newest_first(session)
+
+
+@router.get("/{file_id}", response_model=WorkflowDraftRead)
+def read_workflow_draft(file_id: str, session: SessionDep):
+    """The Draft of the file with this id, or `no_workflow_draft` (404)."""
+    draft = drafts.get(session, file_id)
+    if draft is None:
+        raise _no_such_draft(file_id)
+    return draft
+
+
+@router.delete("/{file_id}", status_code=204, dependencies=[user_only("discard a Draft")])
+def discard_workflow_draft(file_id: str, session: SessionDep):
+    """Discard the Draft of the file. Only you can; `no_workflow_draft` (404) if there is none."""
+    draft = drafts.get(session, file_id)
+    if draft is None:
+        raise _no_such_draft(file_id)
+    session.delete(draft)
+    session.commit()
+    return Response(status_code=204)
 
 
 @router.post(

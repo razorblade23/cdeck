@@ -938,7 +938,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Workflow Drafts
+         * @description The Drafts, newest first, each with its whole text.
+         */
+        get: operations["list_workflow_drafts_api_workflow_drafts_get"];
         put?: never;
         /**
          * Submit Workflow Draft
@@ -951,6 +955,30 @@ export interface paths {
          */
         post: operations["submit_workflow_draft_api_workflow_drafts_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-drafts/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Workflow Draft
+         * @description The Draft of the file with this id, or `no_workflow_draft` (404).
+         */
+        get: operations["read_workflow_draft_api_workflow_drafts__file_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Discard Workflow Draft
+         * @description Discard the Draft of the file. Only you can; `no_workflow_draft` (404) if there is none.
+         */
+        delete: operations["discard_workflow_draft_api_workflow_drafts__file_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6591,6 +6619,26 @@ export interface operations {
             };
         };
     };
+    list_workflow_drafts_api_workflow_drafts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDraftRead"][];
+                };
+            };
+        };
+    };
     submit_workflow_draft_api_workflow_drafts_post: {
         parameters: {
             query?: never;
@@ -6615,6 +6663,68 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkflowDraftRead"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_workflow_draft_api_workflow_drafts__file_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDraftRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_workflow_draft_api_workflow_drafts__file_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

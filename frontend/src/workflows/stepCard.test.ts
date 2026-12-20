@@ -143,10 +143,10 @@ test('a Delegate card says that an Agent may resolve Conflicts and that no Gate 
   )
 })
 
-test('a card of an Agent step says it has Verify commands, which only the YAML view edits', () => {
+test('a card of an Agent step lists its Verify commands', () => {
   assert.deepEqual(
     facts(`
-  - { id: a, type: agent, verify: { commands: [{ run: make lint }] } }
+  - { id: a, type: agent, verify: { commands: [{ run: make lint }, { run: make test, dir: x }] } }
   - { id: b, type: agent, verify: }
 `),
     [
@@ -154,7 +154,7 @@ test('a card of an Agent step says it has Verify commands, which only the YAML v
         'Agent step',
         'Skill: None',
         'Changes files: Yes',
-        'Verify commands: Edited in the YAML view',
+        'Verify commands: make lint; make test',
       ],
       ['Agent step', 'Skill: None', 'Changes files: Yes'],
     ],
