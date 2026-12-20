@@ -13,6 +13,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from sqlmodel import Session
 from test_pull_requests import add_run, committed
 from test_sync import REPO, sync
 from test_tasks import make_task
@@ -26,6 +27,7 @@ from test_unmerged_blockers import (  # noqa: F401  (the fixtures)
 )
 
 from cdeck.github import Checks, FailedCheck
+from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run
 
 pytestmark = pytest.mark.parallel_sessions(repo=True)
 
@@ -729,3 +731,64 @@ def test_a_press_does_not_read_the_checks_again(
 
     assert response.status_code == 200, response.text
     assert github.check_reads == [(REPO, head)]
+
+
+def a_child_run(client: TestClient, project: dict, task: dict, parent_state: str) -> str:
+    """Give `task` a Completed Child Run of a Parent Run of another Task, which is in
+    `parent_state`. Returns the warning the dialog is to give of it.
+    """
+    parent = make_task(client, project["id"], "the parent")
+    with Session(client.app.state.engine) as db:
+        common = {"workflow_id": "w", "workflow_name": "w", "workflow": {"steps": []}}
+        parent_run = Run(
+            task_id=parent["id"], task_title=parent["title"], state=parent_state, **common
+        )
+        db.add(parent_run)
+        db.commit()
+        db.add(
+            Run(
+                task_id=task["id"],
+                task_title=task["title"],
+                state="completed",
+                parent_run_id=parent_run.id,
+                **common,
+            )
+        )
+        db.commit()
+    return (
+        f"The Parent Run on T-{parent['id']} the parent is not finished yet: merging now brings "
+        "this Child Task's work into the default branch before the Parent Task's."
+    )
+
+
+@pytest.mark.parametrize("parent_state", UNFINISHED_RUN_STATES)
+def test_an_unfinished_parent_run_is_a_warning(
+    client: TestClient, project: dict, task: dict, parent_state: str
+) -> None:
+    message = a_child_run(client, project, task, parent_state)
+
+    shown = assessed(client, task["id"])
+
+    [warning] = shown["findings"]
+    assert (warning["code"], warning["message"]) == ("parent_run_unfinished", message)
+    assert (warning["refuses"], shown["refusal"]) == (False, None)
+
+
+@pytest.mark.parametrize("parent_state", ["completed", "failed", "cancelled"])
+def test_a_finished_parent_run_draws_no_warning(
+    client: TestClient, project: dict, task: dict, parent_state: str
+) -> None:
+    a_child_run(client, project, task, parent_state)
+
+    assert assessed(client, task["id"])["findings"] == []
+
+
+def test_an_unfinished_parent_run_does_not_stop_the_press(
+    client: TestClient, project: dict, task: dict
+) -> None:
+    a_child_run(client, project, task, "running")
+
+    response = press(client, task["id"])
+
+    assert response.status_code == 200, response.text
+    assert task_of(client, task)["column"] == "done"

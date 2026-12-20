@@ -38,6 +38,7 @@ from cdeck.github import (
     OpenPullRequest,
 )
 from cdeck.session_host import SessionHost, SessionHostError
+from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ class Finding:
 
     code: str  # stable: unavailable, conflict, conflict_unchecked, wrong_base, github_changes,
     # github_changes_unchecked, uncommitted_work, checks_running, checks_failed,
-    # main_checkout_session
+    # main_checkout_session, parent_run_unfinished
     message: str
     detail: str = ""  # what a Merge step adds to its own words: files, checks or an error
 
@@ -148,11 +149,12 @@ def assess(
     title, body = standing.title, standing.body
     local = repo is None and not pull_request_only and branch is not None and worktree is not None
     in_main = _main_checkout_session(db, host, task.project_id) if local else None
+    parent_unfinished = _parent_run_findings(db, task_id)
     db.commit()
     if repo is None:
         if not local:
             return Assessment(False, title, body)
-        return _assess_local(git, standing, in_main)
+        return _assess_local(git, standing, parent_unfinished, in_main)
     base = Assessment(True, title, body, repo=repo, branch=branch, worktree=worktree)
     if (reason := pull_requests.board_reason(standing)) is not None:
         return _with(base, [Finding("unavailable", reason)])
@@ -211,6 +213,7 @@ def assess(
                 checks, unread = _read_checks(checks_asked, pull)
                 findings += _check_findings(checks)
         findings += git_findings
+        findings += parent_unfinished
         return _with(base, findings, checks=checks, checks_unread=unread)
     finally:
         pool.shutdown(wait=True, cancel_futures=True)
@@ -237,8 +240,30 @@ def _main_checkout_session(db: Session, host: SessionHost | None, project_id: in
     return get_project(db, project_id).working_dir
 
 
+def _parent_run_findings(db: Session, task_id: int) -> list[Finding]:
+    """The warning that a Parent Run which began a Child Run of the Task is unfinished."""
+    begun_by = select(Run.parent_run_id).where(
+        Run.task_id == task_id, col(Run.parent_run_id).is_not(None)
+    )
+    query = (
+        select(Task)
+        .join(Run, col(Run.task_id) == Task.id)
+        .where(col(Run.id).in_(begun_by), col(Run.state).in_(UNFINISHED_RUN_STATES))
+    )
+    if (parent := db.exec(query).first()) is None:
+        return []
+    message = (
+        f"The Parent Run on T-{parent.id} {parent.title} is not finished yet: merging now brings "
+        "this Child Task's work into the default branch before the Parent Task's."
+    )
+    return [Finding("parent_run_unfinished", message)]
+
+
 def _assess_local(
-    git: Git, standing: pull_requests.Standing, in_main: str | None = None
+    git: Git,
+    standing: pull_requests.Standing,
+    parent_unfinished: list[Finding],
+    in_main: str | None = None,
 ) -> Assessment:
     """The assessment of a Project with no GitHub repo (ADR-0050): the same findings that git and
     the board give, with where the Local merge would go; nothing is asked of GitHub. `in_main` is
@@ -278,7 +303,7 @@ def _assess_local(
                 f"A Session is running in {in_main}: the merge will change its files under it.",
             )
         )
-    return _with(base, findings)
+    return _with(base, findings + parent_unfinished)
 
 
 def _git_findings(
