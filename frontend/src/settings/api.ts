@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
 import { MODELS_KEY } from '../tasks/api'
@@ -27,8 +27,16 @@ const STARTER_SKILLS_KEY = ['starter-skills']
  * by itself, and not kept once it is gone.
  */
 export function useSkillListing(projectId: number | null, agent: string) {
-  const queryClient = useQueryClient()
-  return useQuery({
+  return useQuery(skillListingOptions(useQueryClient(), projectId, agent))
+}
+
+/** The query behind {@link useSkillListing}, for a caller that asks for several at once. */
+export function skillListingOptions(
+  queryClient: QueryClient,
+  projectId: number | null,
+  agent: string,
+) {
+  return {
     queryKey: [SKILL_LISTING_KEY, agent, projectId],
     queryFn: async () => {
       try {
@@ -50,10 +58,10 @@ export function useSkillListing(projectId: number | null, agent: string) {
     gcTime: 0,
     staleTime: Infinity,
     retry: false,
-    refetchInterval: false,
+    refetchInterval: false as const,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
-  })
+  }
 }
 
 /** The Starter skills of every Agent, Project and the global ones, as cdeck saved them. */
@@ -83,7 +91,10 @@ export function useSetDefaultModel() {
 
 /** The Backends set in cdeck's settings, and the cap on local Attempts. */
 export function useBackends() {
-  return useQuery({ queryKey: BACKENDS_KEY, queryFn: () => apiGet<Backends>('/backends') })
+  return useQuery({
+    queryKey: BACKENDS_KEY,
+    queryFn: () => apiGet<Backends>('/backends'),
+  })
 }
 
 function useChangedBackends<T>(mutationFn: (variables: T) => Promise<unknown>) {
@@ -115,7 +126,10 @@ export const TRACKS_KEY = ['tracks']
 
 /** Every Track, in the order shown: the size order, then those apart from it, `human` last. */
 export function useTracks() {
-  return useQuery({ queryKey: TRACKS_KEY, queryFn: () => apiGet<Track[]>('/tracks') })
+  return useQuery({
+    queryKey: TRACKS_KEY,
+    queryFn: () => apiGet<Track[]>('/tracks'),
+  })
 }
 
 // A Workflow file is valid by the Tracks there are, and the Projects' picks go with a removed one.
