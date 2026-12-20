@@ -12,6 +12,7 @@ from cdeck.board import workflow_listing
 from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.caller_session import CallerSession
 from cdeck.board.errors import Forbidden, InvalidInput, NotFound, RuleViolation
+from cdeck.board.models import as_utc
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import DraftNotifierDep, ReadPathsDep, SessionDep
 from cdeck.routers.workflow_files import check_text
@@ -54,31 +55,91 @@ def _no_such_draft(file_id: str) -> NotFound:
     return NotFound("no_workflow_draft", f"There is no Draft of the Workflow file {file_id!r}.")
 
 
-@router.get("", response_model=list[WorkflowDraftRead])
-def list_workflow_drafts(session: SessionDep):
-    """The Drafts, newest first, each with its whole text."""
-    return drafts.all_newest_first(session)
+def _seen_by(
+    draft: drafts.WorkflowDraft, agent_project: str | None, context: ValidationContext
+) -> bool:
+    """Whether the reader may see the Draft: anyone but an Agent in a Session sees all. That Agent
+    sees the Drafts of files naming its Project, and of a new file whose `projects:` names it.
+    """
+    if agent_project is None:
+        return True
+    if draft.is_new:
+        projects = files.check(draft.file_id, draft.text, context).projects
+        return projects is not None and agent_project in projects
+    path = files.listed_paths().get(draft.file_id)
+    return path is not None and workflow_listing.names_project(
+        files.read_path(path, context), agent_project
+    )
 
 
-@router.get("/{file_id}", response_model=WorkflowDraftRead)
-def read_workflow_draft(file_id: str, session: SessionDep):
-    """The Draft of the file with this id, or `no_workflow_draft` (404)."""
+def _reader_project(
+    session: SessionDep, author: RequestAuthor, caller_session: CallerSession
+) -> str | None:
+    if author is not Author.AGENT:
+        return None
+    return workflow_listing.agent_project_name(session, caller_session)
+
+
+def _visible_draft(
+    file_id: str,
+    session: SessionDep,
+    read_paths: ReadPathsDep,
+    author: RequestAuthor,
+    caller_session: CallerSession,
+) -> drafts.WorkflowDraft:
+    """The Draft, or `no_workflow_draft` where there is none or the reader may not see it."""
     draft = drafts.get(session, file_id)
-    if draft is None:
+    context = workflow_listing.validation_context(session, read_paths)
+    if draft is None or not _seen_by(
+        draft, _reader_project(session, author, caller_session), context
+    ):
         raise _no_such_draft(file_id)
     return draft
 
 
+@router.get("", response_model=list[WorkflowDraftRead])
+def list_workflow_drafts(
+    session: SessionDep,
+    read_paths: ReadPathsDep,
+    author: RequestAuthor,
+    caller_session: CallerSession,
+):
+    """The Drafts, newest first, each with its whole text. An Agent in a Session sees only those
+    of files naming its Project (and of new files that do); outside a Session, all.
+    """
+    context = workflow_listing.validation_context(session, read_paths)
+    project = _reader_project(session, author, caller_session)
+    return [d for d in drafts.all_newest_first(session) if _seen_by(d, project, context)]
+
+
+@router.get("/{file_id}", response_model=WorkflowDraftRead)
+def read_workflow_draft(
+    file_id: str,
+    session: SessionDep,
+    read_paths: ReadPathsDep,
+    author: RequestAuthor,
+    caller_session: CallerSession,
+):
+    """The Draft of the file with this id, or `no_workflow_draft` (404), which is also what an
+    Agent gets for one it may not see.
+    """
+    return _visible_draft(file_id, session, read_paths, author, caller_session)
+
+
 @router.get("/{file_id}/summary", response_model=WorkflowDraftSummaryRead)
-def summarise_workflow_draft(file_id: str, session: SessionDep, read_paths: ReadPathsDep):
+def summarise_workflow_draft(
+    file_id: str,
+    session: SessionDep,
+    read_paths: ReadPathsDep,
+    author: RequestAuthor,
+    caller_session: CallerSession,
+):
     """What the Draft changes in the file as it is now: the Step ids it adds, removes and changes,
     and the Projects it adds to and removes from `projects:`, what it `widens` (as the save asks you
     to confirm) and whether it is `stale`. A new file has every Step added.
-    `no_workflow_draft` (404) if there is none.
+    `no_workflow_draft` (404) if there is none, or none the reader may see.
     """
-    draft = drafts.get(session, file_id)
-    if draft is None:
-        raise _no_such_draft(file_id)
+    draft = _visible_draft(file_id, session, read_paths, author, caller_session)
     context = workflow_listing.validation_context(session, read_paths)
     current = _file_now(file_id, context)
     if draft.is_new:
@@ -101,11 +162,19 @@ def _file_now(file_id: str, context: ValidationContext) -> editing.FileContent |
 
 
 @router.delete("/{file_id}", status_code=204, dependencies=[user_only("discard a Draft")])
-def discard_workflow_draft(file_id: str, session: SessionDep):
-    """Discard the Draft of the file. Only you can; `no_workflow_draft` (404) if there is none."""
+def discard_workflow_draft(file_id: str, session: SessionDep, submitted: datetime | None = None):
+    """Discard the Draft of the file. Only you can; `no_workflow_draft` (404) if there is none.
+    With `submitted`, the `created_at` of the Draft as it was read, a Draft that is newer is kept
+    and `draft_replaced` (409) says so.
+    """
     draft = drafts.get(session, file_id)
     if draft is None:
         raise _no_such_draft(file_id)
+    if submitted is not None and as_utc(draft.created_at) > as_utc(submitted):
+        raise RuleViolation(
+            "draft_replaced",
+            f"The Draft of {file_id!r} was replaced by a newer one meanwhile, so it was kept.",
+        )
     session.delete(draft)
     session.commit()
     return Response(status_code=204)

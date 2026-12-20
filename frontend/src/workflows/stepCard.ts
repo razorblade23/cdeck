@@ -58,29 +58,20 @@ export function stepCard(
  * included, as the check still describes the Steps it can read. One that did not answer, or found
  * text that does not parse (no sentences at all), leaves the last ones standing.
  */
-function stands(answer: Answer | undefined): answer is Answer {
+function stands<A extends Answer>(answer: A | undefined): answer is A {
   return !!answer && !(answer.error !== null && Object.keys(answer.sentences).length === 0)
 }
 
-/** The sentences to show after a check answered. */
-export function lastSentences(previous: Sentences, answer: Answer | undefined): Sentences {
-  return stands(answer) ? answer.sentences : previous
-}
+/** What the latest check that found the text valid said of each Step. */
+export type StepFacts = { sentences: Sentences; reads: Reads; usedBy: UsedBy }
 
-/** The Steps that read each Step, under the same rule as the sentences. */
-export function lastUsedBy(
-  previous: UsedBy,
-  answer: (Answer & { used_by: UsedBy }) | undefined,
-): UsedBy {
-  return stands(answer) ? answer.used_by : previous
-}
-
-/** The reads to show after a check answered, under the same rule as the sentences. */
-export function lastReads(
-  previous: Reads,
-  answer: (Answer & { reads: Reads }) | undefined,
-): Reads {
-  return stands(answer) ? answer.reads : previous
+/** What to show after a check answered: what `pick` takes of the answer, or `previous` if it stands not. */
+export function lastAnswer<A extends Answer, T>(
+  previous: T,
+  answer: A | undefined,
+  pick: (answer: A) => T,
+): T {
+  return stands(answer) ? pick(answer) : previous
 }
 
 function essentials(step: TreeStep): StepCardView['facts'] {

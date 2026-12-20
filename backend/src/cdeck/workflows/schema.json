@@ -281,7 +281,7 @@
       "properties": {
         "id": true,
         "type": true,
-        "value": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$" },
+        "value": { "type": "string", "x-names-step": true, "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$" },
         "cases": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/stepList" } },
         "otherwise": { "$ref": "#/$defs/stepList" }
       }
@@ -318,6 +318,7 @@
           "properties": {
             "from": {
               "type": "string",
+              "x-names-step": true,
               "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$",
               "description": "An array field, `<agent step>.<field>`, that an earlier Agent step requires in its `output`. Each item is {title, body, blocked_by?}, where blocked_by is the index of one earlier item or a list of such indexes."
             },
@@ -379,6 +380,7 @@
         "type": true,
         "tasks": {
           "$ref": "#/$defs/name",
+          "x-names-step": true,
           "description": "The id of an earlier Task step with `create`: each Child Task it makes is one a Child Run begins on."
         },
         "workflow": {
@@ -388,6 +390,7 @@
         },
         "approved_by": {
           "$ref": "#/$defs/name",
+          "x-names-step": true,
           "description": "The id of the Gate whose Answer approves the Child Runs. It must lie on every path between the Agent step that makes the list and the creating step."
         },
         "resolve": {
@@ -408,6 +411,7 @@
         "type": true,
         "delegate": {
           "$ref": "#/$defs/name",
+          "x-names-step": true,
           "description": "The id of an earlier Delegate step. The Run waits, At a Join, until each of its Child Runs is Completed or Cancelled."
         }
       }
@@ -424,6 +428,7 @@
         "type": true,
         "join": {
           "$ref": "#/$defs/name",
+          "x-names-step": true,
           "description": "The id of a Join step that comes before it on every path. cdeck, with no Agent, then merges the branches of the Completed Child Runs onto the Parent Task's branch."
         },
         "resolve": {

@@ -58,6 +58,16 @@ The phone comes first: design the 390px layout, then give the wide one more room
 - **Say how long**, where it matters that it is stuck: "Needs input · 4 min".
 - **Pages keep themselves up to date** over [live updates](board.md#live-updates). Don't add a Refresh button. New data must not move what you are about to press, or lose what you are typing.
 
+### In the Workflow editor
+
+- **A card shows what its kind is for.** Its other fields are folded under **More** on the card, so a long Step is not a long card. Fields you can change are in the Step's panel, not on the card.
+- **Connections are shown where you are looking.** The open Step's panel lists the Steps that read it, and each card at the other end of a connection says so (`step-connection`), by a word and a line as well as colour. The words come from the check, kept from the last valid text while you type.
+- **Move to…** lists the places a Step can go, a warning on each that would break a reference, and does the move in the text. It is offered with Add Step, never as a drag.
+- **A Draft is not a Workflow.** It has a **Draft** chip on its file's card (or a row of its own for a new file), and when opened a summary above the tree. Saving writes the file through the usual save, and only then discards that Draft: a newer Draft that arrived meanwhile is kept, and the editor says "Saved. A newer Draft arrived meanwhile; it is still waiting."
+- **Discarding a Draft asks first**, by `window.confirm`, naming the file and what is lost ("The Draft is dropped and cannot be brought back"), and for a new file that no file is created. **Open draft** asks first only where the Draft is stale, saying what the file now is: a changed file's Draft, that saving would replace the changes made since; a new file's, that a file of that name now exists and saving as new will be refused.
+- **A kind is chosen from groups.** Add Step lists the kinds under group headings from the Workflow schema, each with what it does and when to use it. Nothing of that text is written in the editor.
+- **New Workflow says what a Starting point needs.** Under each Starting point, "Needs: …" in `muted`; and once chosen, those the Projects don't yet meet are listed above the buttons, with "The file is created anyway; set these up afterwards." A need is never a reason to refuse.
+
 ### Empty, loading and failed
 
 Every list and panel has all three:

@@ -1,14 +1,39 @@
 """Which Steps of a Workflow's text read the output of which (ADR-0060), for the editor's cards.
 
-Read from what a Step's own fields name: a `{{ step.field }}` in its text, a Condition's `value`,
-a Join's `delegate` and a Combine's `join`. `fails_on` and `track` name fields of the Step's own
-`output`, so they give no other Step. A name that is no Step of the file is left out; judging it
-is `files`' work. Nothing here fails on a half-written file.
+Read from what a Step's own fields name: the fields the schema marks `x-names-step` (a Condition's
+`value`, a Delegate's `tasks` and `approved_by`, a Join's `delegate`, a Combine's `join`, a Task's
+`create.from`) and a `{{ step.field }}` in its text fields. `fails_on` and `track` name fields of
+the Step's own output, so they add no edge. A name that is no Step of the file is left out; judging
+it is `files`' work. Nothing here fails on a half-written file.
 """
 
+from functools import cache
 from typing import Any
 
+from cdeck.workflows import files
 from cdeck.workflows.files import REFERENCE, TEXT_FIELDS
+
+
+@cache
+def naming_fields() -> dict[str, list[tuple[str, ...]]]:
+    """For each kind of Step, the paths of its fields that name a Step (`x-names-step`), as the
+    schema marks them: `("value",)`, or `("create", "from")` for one nested in another field.
+    """
+    found: dict[str, list[tuple[str, ...]]] = {}
+    for kind, definition in files.schema()["$defs"].items():
+        paths = _marked(definition, ())
+        if paths:
+            found[kind] = paths
+    return found
+
+
+def _marked(node: Any, path: tuple[str, ...]) -> list[tuple[str, ...]]:
+    if not isinstance(node, dict):
+        return []
+    found = [path] if node.get("x-names-step") else []
+    for name, child in (node.get("properties") or {}).items():
+        found += _marked(child, (*path, name))
+    return found
 
 
 def reads(document: Any) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
@@ -56,18 +81,11 @@ def _named(step: dict) -> set[str]:
         text = step.get(name)
         for match in REFERENCE.finditer(text) if isinstance(text, str) else ():
             named.add(match.group(1).strip().split(".", 1)[0])
-    kind = step.get("type")
-    if kind == "condition":
-        named.add(_step_of(step.get("value")))
-    elif kind == "delegate":
-        named.update(_step_of(step.get(key)) for key in ("tasks", "approved_by"))
-    elif kind == "join":
-        named.add(_step_of(step.get("delegate")))
-    elif kind == "combine":
-        named.add(_step_of(step.get("join")))
-    create = step.get("create")
-    if isinstance(create, dict):
-        named.add(_step_of(create.get("from")))
+    for path in naming_fields().get(str(step.get("type")), ()):
+        value: Any = step
+        for key in path:
+            value = value.get(key) if isinstance(value, dict) else None
+        named.add(_step_of(value))
     return named
 
 

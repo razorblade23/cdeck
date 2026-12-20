@@ -64,7 +64,7 @@ function WorkflowList({
     setReading(id)
     const read = await readWorkflowDraftSummary(id).catch(() => null)
     setReading(null)
-    if (read?.stale && !window.confirm(staleDraftQuestion(name))) return
+    if (read?.stale && !window.confirm(staleDraftQuestion(name, draft.is_new))) return
     onOpenDraft(id, draft)
   }
   const discard = useDiscardWorkflowDraft()

@@ -653,3 +653,28 @@ def test_a_new_id_that_is_not_allowed_is_an_error(client: TestClient):
 
     assert checked["error"]
     assert "name" in checked["error"].lower() or "allowed" in checked["error"].lower()
+
+
+def test_an_agent_validating_a_file_it_cannot_see_is_answered_as_for_an_unknown_id(
+    client: TestClient, workflows: Path, tmp_path: Path
+):
+    from test_projects import make_project
+
+    other = tmp_path / "other"
+    other.mkdir()
+    make_project(client, other, "docs")
+    write_workflow(workflows, "theirs", text_of(projects="docs"))
+    project = next(p for p in client.get("/api/projects").json() if p["name"] == "web")
+    task = client.post(f"/api/projects/{project['id']}/tasks", json={"title": "T"}).json()
+    agent = {**AGENT, "X-Cdeck-Session": str(task["id"])}
+    text = text_of(projects="web")
+
+    def asked(file_id: str):
+        return client.post(
+            f"/api/workflow-files/{file_id}/validate", json={"text": text}, headers=agent
+        )
+
+    hidden, unknown = asked("theirs"), asked("absent")
+
+    assert hidden.status_code == unknown.status_code
+    assert hidden.text == unknown.text

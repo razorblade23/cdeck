@@ -1,7 +1,8 @@
-import { type ComponentType, useId } from 'react'
+import { type ComponentType, useId, useMemo } from 'react'
 import { ProblemText } from '../workflows/ProblemText'
 import { panelSlot } from '../workflows/errorPlace'
-import { renameStepId } from '../workflows/stepRename'
+import { useWorkflowSchema } from '../workflows/fileApi'
+import { namingFields, renameStepId } from '../workflows/stepRename'
 import { stepCard } from '../workflows/stepCard'
 import type { StepReads } from '../workflows/stepMove'
 import type { TreeStep } from '../workflows/stepTree'
@@ -72,7 +73,13 @@ export function StepPanel({
 /** A Step's id, written as you type it, with every reference to it following. */
 function StepId({ source, id }: { source: Source; id: string }) {
   const inputId = useId()
-  const field = useNameField(source, id, renameStepId)
+  const schema = useWorkflowSchema()
+  const naming = useMemo(() => (schema.data ? namingFields(schema.data) : null), [schema.data])
+  const field = useNameField(source, id, (text, from, to) =>
+    naming
+      ? renameStepId(text, from, to, naming)
+      : "The Workflow schema isn't read yet, so the id can't be changed.",
+  )
   return (
     <div className="run-stack">
       <label htmlFor={inputId}>Id</label>

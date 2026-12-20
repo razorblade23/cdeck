@@ -23,9 +23,15 @@ export const createWorkflowFile = (
     Pick<SaveConsent, 'confirm_widening' | 'save_anyway'>,
 ) => apiPost<WorkflowFile>('/workflow-files', vars)
 
-/** Discard the Draft of a file, as the editor does once it has saved it. */
-export const discardWorkflowDraft = (fileId: string) =>
-  apiDelete(`/workflow-drafts/${encodeURIComponent(fileId)}`)
+/**
+ * Discard the Draft of a file. With `submitted`, the `created_at` of the Draft as it was read, a
+ * newer Draft is kept and the answer is 409 `draft_replaced`.
+ */
+export const discardWorkflowDraft = (fileId: string, submitted?: string) =>
+  apiDelete(
+    `/workflow-drafts/${encodeURIComponent(fileId)}` +
+      (submitted ? `?submitted=${encodeURIComponent(submitted)}` : ''),
+  )
 
 export const renameWorkflowFile = (id: string, vars: components['schemas']['WorkflowRename']) =>
   apiPost<WorkflowFile>(`${filePath(id)}/rename`, vars)

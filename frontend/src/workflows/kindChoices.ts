@@ -8,7 +8,13 @@ import type { AddableKind } from './stepOps.ts'
 /** The part of the served Workflow schema this reads. */
 export type KindSchema = {
   'x-groups'?: string[]
-  $defs?: Record<string, { 'x-group'?: string; description?: string; 'x-use-when'?: string; properties?: unknown }>
+  $defs?: Record<string, SchemaNode & { 'x-group'?: string; description?: string; 'x-use-when'?: string }>
+}
+
+/** A field of a Step, or the Step: `x-names-step` marks one whose value names another Step. */
+export type SchemaNode = {
+  'x-names-step'?: boolean
+  properties?: Record<string, unknown>
 }
 
 export type KindChoice = { kind: AddableKind; label: string; description: string; useWhen: string }

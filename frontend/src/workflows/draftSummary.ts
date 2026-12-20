@@ -13,8 +13,17 @@ export type DraftSummaryView = {
   stale: boolean
 }
 
-/** The question asked before a stale Draft opens: what it was written against and what is lost. */
-export function staleDraftQuestion(name: string): string {
+/** Why a new file's Draft is stale: the id it would take is taken. */
+export function takenNameNote(name: string): string {
+  return `A Workflow file named ${name} now exists, so saving this Draft as a new file will be refused.`
+}
+
+/**
+ * The question asked before a stale Draft opens: what it was written against and what is lost; for
+ * a new file's Draft, that its id is now taken.
+ */
+export function staleDraftQuestion(name: string, isNew = false): string {
+  if (isNew) return `${takenNameNote(name)} Open it anyway?`
   return (
     `The Draft of "${name}" was written against an older version of the file. ` +
     'The summary will compare it with the file as it is now, and saving it would replace ' +

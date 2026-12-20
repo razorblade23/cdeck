@@ -1,5 +1,5 @@
 import { useWorkflowDraftSummary, type WorkflowDraft } from '../workflows/api'
-import { draftSummary } from '../workflows/draftSummary'
+import { draftSummary, takenNameNote } from '../workflows/draftSummary'
 
 /**
  * What an opened Draft changes against its file, above the tree: the Steps added, removed and
@@ -18,8 +18,9 @@ export function DraftSummary({ draft }: { draft: WorkflowDraft }) {
       </p>
       {summary?.stale && (
         <p className="warning" role="status">
-          The file has changed since this Draft was written. The summary compares it with the file as
-          it is now.
+          {draft.is_new
+            ? takenNameNote(draft.file_id)
+            : 'The file has changed since this Draft was written. The summary compares it with the file as it is now.'}
         </p>
       )}
       {read.error && (
