@@ -910,6 +910,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Workflow Text
+         * @description Check text as the file with this id would be checked, though no such file need exist. It
+         *     answers as `/workflow-files/{id}/validate` does. Nothing is written.
+         */
+        post: operations["check_workflow_text_api_workflow_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflow-files": {
         parameters: {
             query?: never;
@@ -4505,6 +4526,13 @@ export interface components {
              */
             suffix: string;
         };
+        /** WorkflowCheck */
+        WorkflowCheck: {
+            /** Text */
+            text: string;
+            /** Id */
+            id: string;
+        };
         /** WorkflowCheckRead */
         WorkflowCheckRead: {
             /** Error */
@@ -6461,6 +6489,39 @@ export interface operations {
                 };
                 content: {
                     "text/yaml": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_workflow_text_api_workflow_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowCheck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowCheckRead"];
                 };
             };
             /** @description Validation Error */

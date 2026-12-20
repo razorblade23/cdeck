@@ -13,6 +13,7 @@ from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import ReadPathsDep, SessionDep
 from cdeck.workflows import editing, files
+from cdeck.workflows.validation_context import ValidationContext
 
 router = APIRouter(prefix="/workflow-files", tags=["workflow files"])
 
@@ -204,10 +205,14 @@ def validate_workflow_file(
     file_id: str, body: WorkflowText, session: SessionDep, read_paths: ReadPathsDep
 ):
     """Check unsaved text as the file with this id would be checked. Nothing is written."""
-    context = workflow_listing.validation_context(session, read_paths)
-    checked = editing.validate(file_id, body.text, context)
+    return check_text(file_id, body.text, workflow_listing.validation_context(session, read_paths))
+
+
+def check_text(file_id: str, text: str, context: ValidationContext) -> WorkflowCheckRead:
+    """The check of text as the file with this id, with the description of its Steps."""
+    checked = editing.validate(file_id, text, context)
     location = None if checked.location is None else asdict(checked.location)
-    described = editing.describe(body.text)
+    described = editing.describe(text)
     return WorkflowCheckRead(
         error=checked.error,
         location=location,
