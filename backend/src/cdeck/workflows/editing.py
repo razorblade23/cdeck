@@ -17,7 +17,7 @@ from typing import Any
 import yaml
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.workflows import files, name_splice, step_sentences, trigger_switch, widening
+from cdeck.workflows import files, name_splice, step_reads, step_sentences, trigger_switch, widening
 from cdeck.workflows.validation_context import ValidationContext
 
 NOT_TEXT = "The file isn't UTF-8 text, so it can't be edited here."
@@ -30,6 +30,15 @@ _writing = threading.Lock()
 _TEMPLATES = Path(__file__).parent / "templates"
 # The line of a template that names its Projects, which are not yours.
 _TEMPLATE_PROJECTS = "\nprojects: [cdeck]\n"
+
+
+@dataclass(frozen=True)
+class Description:
+    """What the check says of each Step of a text, by Step id."""
+
+    sentences: dict[str, str]
+    reads: dict[str, list[str]]
+    used_by: dict[str, list[str]]
 
 
 @dataclass(frozen=True)
@@ -73,10 +82,15 @@ def validate(
     return files.check(file_id, _with_plain_newlines(text), context)
 
 
-def describe(text: str) -> dict[str, str]:
-    """A plain sentence for each Step of the text, by Step id, whether or not it is valid."""
+def describe(text: str) -> Description:
+    """A plain sentence for each Step of the text, by Step id, and which Steps read which, whether
+    or not it is valid.
+    """
     document, problem = files.load(_with_plain_newlines(text))
-    return {} if problem is not None else step_sentences.sentences(document)
+    if problem is not None:
+        return Description({}, {}, {})
+    reading, used_by = step_reads.reads(document)
+    return Description(step_sentences.sentences(document), reading, used_by)
 
 
 def save(

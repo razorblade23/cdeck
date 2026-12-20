@@ -450,6 +450,102 @@ def test_a_step_with_an_error_still_has_its_sentence_and_the_error_is_the_same(
     assert response.json()["sentences"] == {"a": "Notifies you: Hi"}
 
 
+def check_of(client: TestClient, text: str) -> dict:
+    response = client.post("/api/workflow-files/triage/validate", json={"text": text})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_the_check_gives_reads_and_used_by_for_each_kind_of_reference(client: TestClient):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - {id: look, type: agent, skill: triage}\n"
+        "  - {id: tell, type: notify, message: 'See {{ look.outcome }} and {{ look.outcome }}'}\n"
+        "  - id: pick\n    type: condition\n    value: look.outcome\n"
+        "    cases:\n      ok:\n        - {id: inner, type: notify, message: '{{ tell.x }}'}\n"
+        "    otherwise: []\n"
+        "  - {id: fan, type: delegate, tasks: look, workflow: w, approved_by: look}\n"
+        "  - {id: wait, type: join, delegate: fan}\n"
+        "  - {id: all, type: combine, join: wait}\n"
+    )
+
+    answer = check_of(client, text)
+
+    assert answer["reads"] == {
+        "look": [],
+        "tell": ["look"],
+        "pick": ["look"],
+        "inner": ["tell"],
+        "fan": [],
+        "wait": ["fan"],
+        "all": ["wait"],
+    }
+    assert answer["used_by"] == {
+        "look": ["tell", "pick"],
+        "tell": ["inner"],
+        "pick": [],
+        "inner": [],
+        "fan": ["wait"],
+        "wait": ["all"],
+        "all": [],
+    }
+
+
+def test_fails_on_and_track_name_the_steps_own_output_so_they_read_no_other_step(
+    client: TestClient,
+):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - id: a\n    type: agent\n    prompt: hi\n"
+        "    output: {type: object, required: [outcome], properties: {outcome: {type: string}}}\n"
+        "    fails_on: {outcome: [blocked]}\n"
+    )
+
+    answer = check_of(client, text)
+
+    assert answer["reads"] == {"a": []}
+    assert answer["used_by"] == {"a": []}
+
+
+def test_a_reference_to_a_missing_step_is_left_out_and_the_error_stays(client: TestClient):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - {id: a, type: notify, message: '{{ ghost.x }} {{ a.y }}'}\n"
+        "  - {id: w, type: join, delegate: ghost}\n"
+    )
+
+    answer = check_of(client, text)
+
+    assert answer["error"]
+    assert answer["reads"] == {"a": [], "w": []}
+    assert answer["used_by"] == {"a": [], "w": []}
+
+
+@pytest.mark.parametrize("text", ["just text", "[]", "", "steps: nope"])
+def test_text_that_is_not_a_workflow_has_no_reads(client: TestClient, text: str):
+    answer = check_of(client, text)
+
+    assert answer["reads"] == {} and answer["used_by"] == {}
+
+
+@pytest.mark.parametrize(
+    "file_name", ["breakdown", "implement", "small", "triage-local", "triage", "trivial"]
+)
+def test_reads_and_used_by_are_exact_inverses_over_each_shipped_file(
+    client: TestClient, file_name: str
+):
+    text = (Path(__file__).parents[2] / "docs" / "workflows" / f"{file_name}.yaml").read_text()
+
+    answer = check_of(client, text)
+
+    reads, used_by = answer["reads"], answer["used_by"]
+    assert set(reads) == set(used_by) == set(answer["sentences"])
+    assert {(a, b) for a, bs in reads.items() for b in bs} == {
+        (b, a) for a, bs in used_by.items() for b in bs
+    }
+    assert any(reads.values())
+
+
 AGENT = {"X-Cdeck-Author": "agent"}
 
 

@@ -30,7 +30,8 @@ A kind reaches `Runs` only through `RunContext` and `AgentSteps` (`run_context.p
 6. Tests: the kind through `StepContext` ([Testing](testing.md#testing-a-step-directly)), and a Run through it over HTTP.
 7. A sentence for the kind in `workflows/step_sentences.py`, which the check of unsaved text returns for each Step (`sentences`, by Step id; a test covers every kind in the schema).
    It is made from the Step's own fields, and is the kind's general sentence where they are missing.
-8. [Workflow spec](workflows/spec.md) for what the user writes.
+8. If the kind's fields name another Step, `workflows/step_reads.py` gives the check its `reads` and `used_by` (tests cover each shipped reference file as exact inverses).
+9. [Workflow spec](workflows/spec.md) for what the user writes.
 
 ## What each kind says about itself
 

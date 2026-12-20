@@ -77,6 +77,11 @@ class WorkflowCheckRead(BaseModel):
     # A plain sentence for each Step, nested ones too, by Step id; the kind's general one where
     # the Step is half written. Made from the text even when it has an error.
     sentences: dict[str, str]
+    # For each Step, nested ones too, by Step id: the ids of the Steps whose output it takes (a
+    # `{{ }}` reference, a Condition's `value`, a Join's `delegate`, a Combine's `join`), and of
+    # those that take its own. A name that is no Step of the file is left out.
+    reads: dict[str, list[str]]
+    used_by: dict[str, list[str]]
 
 
 @router.post(
@@ -199,6 +204,11 @@ def validate_workflow_file(
     context = workflow_listing.validation_context(session, read_paths)
     checked = editing.validate(file_id, body.text, context)
     location = None if checked.location is None else asdict(checked.location)
+    described = editing.describe(body.text)
     return WorkflowCheckRead(
-        error=checked.error, location=location, sentences=editing.describe(body.text)
+        error=checked.error,
+        location=location,
+        sentences=described.sentences,
+        reads=described.reads,
+        used_by=described.used_by,
     )
