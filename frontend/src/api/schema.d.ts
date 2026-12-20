@@ -819,7 +819,7 @@ export interface paths {
         /**
          * List All Workflows
          * @description Every Workflow file, whatever Project it names, read now. An invalid file is listed with
-         *     its error. For an Agent, only the files that name the Project it works in.
+         *     its error. For an Agent in a Session, only the files that name its Project.
          */
         get: operations["list_all_workflows_api_workflows_get"];
         put?: never;
@@ -994,7 +994,8 @@ export interface paths {
         /**
          * Summarise Workflow Draft
          * @description What the Draft changes in the file as it is now: the Step ids it adds, removes and changes,
-         *     and the Projects it adds to and removes from `projects:`. A new file has every Step added.
+         *     and the Projects it adds to and removes from `projects:`, what it `widens` (as the save asks you
+         *     to confirm) and whether it is `stale`. A new file has every Step added.
          *     `no_workflow_draft` (404) if there is none.
          */
         get: operations["summarise_workflow_draft_api_workflow_drafts__file_id__summary_get"];
@@ -1039,7 +1040,8 @@ export interface paths {
         /**
          * Read Workflow File
          * @description The raw text of a Workflow file and a version of its content, read now. For an Agent, a
-         *     file that does not name the Project it works in is not found, as an unknown id is not.
+         *     file that does not name the Project of its Session is not found, as an unknown id is not;
+         *     outside a Session, or with its Task gone, it reads any.
          */
         get: operations["read_workflow_file_api_workflow_files__file_id__get"];
         /**
@@ -4688,15 +4690,9 @@ export interface components {
             projects_added: string[];
             /** Projects Removed */
             projects_removed: string[];
-            /**
-             * Widens
-             * @description the Grants, MCP servers and Triggers the Draft adds, in words
-             */
+            /** Widens */
             widens: string[];
-            /**
-             * Stale
-             * @description the file is not as it was when the Draft was written
-             */
+            /** Stale */
             stale: boolean;
         };
         /** WorkflowDuplicate */
