@@ -2,17 +2,19 @@ import { useState, type FormEvent } from 'react'
 import { Icon } from '../icons'
 import { useNarrowScreen } from '../layout'
 import { Callout, Panel } from '../page'
-import { useAllWorkflows } from '../workflows/api'
-import { pickerChoices } from '../workflows/trackRun'
 import {
   useMergeMethods,
   useParallelSessionsAvailability,
   type Project,
 } from './api'
 
+import { AreasEditor } from './AreasEditor'
+import { areasBody, areasChanged, draftsFromAreas, type AreaDraft } from './areas'
 import { ColourField } from './ColourField'
 import { projectColour } from './colour'
 import { methodChoice } from './merging'
+import { TracksEditor } from './TracksEditor'
+import { draftsFromTracks, tracksBody, tracksChanged, type RuleDraft } from './tracksEditor'
 
 export type ProjectFormValues = {
   name: string
@@ -24,30 +26,16 @@ export type ProjectFormValues = {
   colour?: string
   /** Only when editing, and only if it was changed: the Workflow picked for Triage, null for none. */
   triage_workflow?: string | null
-  /** Only when editing, and only if a Workflow was changed: the Project's Tracks, whole. */
+  /** Only when editing, and only if they were changed: the Project's Tracks, whole. */
   tracks?: Project['tracks']
+  /** Only when editing, and only if they were changed: the Project's Areas, whole. */
+  areas?: Project['areas']
   /** Only when editing, and only if it was changed: merge, squash or rebase. */
   merge_method?: string
   /** Only when editing, and only if it was changed: Let Runs merge without you. */
   merge_without_you?: boolean
   /** Only when editing, and only if it was changed: Wait for checks. */
   wait_for_checks?: boolean
-}
-
-/** The Workflow of each Track by its name, as the form holds them; `human` is no Workflow. */
-type Picks = Record<string, string>
-
-const picksOf = (project: Project | undefined): Picks =>
-  Object.fromEntries((project?.tracks ?? []).map((rule) => [rule.name, rule.workflow]))
-
-/** What a Track's rule says, in a few words: Kind, Effort and Areas it matches, if any. */
-function ruleText(rule: Project['tracks'][number]): string {
-  const parts = [
-    rule.kinds && `Kind ${rule.kinds.join(' or ')}`,
-    rule.efforts && `Effort ${rule.efforts.join(' or ')}`,
-    rule.areas && `Area ${rule.areas.join(' or ')}`,
-  ].filter(Boolean)
-  return parts.length === 0 ? 'everything else' : parts.join(', ')
 }
 
 type Props = {
@@ -69,7 +57,8 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [mergeWithoutYou, setMergeWithoutYou] = useState(project?.merge_without_you ?? false)
   const [waitForChecks, setWaitForChecks] = useState(project?.wait_for_checks ?? true)
   const [triagePick, setTriagePick] = useState(project?.triage_workflow ?? '')
-  const [picks, setPicks] = useState<Picks>(picksOf(project))
+  const [areas, setAreas] = useState<AreaDraft[]>(draftsFromAreas(project?.areas ?? []))
+  const [rules, setRules] = useState<RuleDraft[]>(draftsFromTracks(project?.tracks ?? []))
   // The colour the form opened with; one never chosen stays automatic unless it is changed here.
   const openedColour = project ? projectColour(project) : ''
   const [colour, setColour] = useState(openedColour)
@@ -95,10 +84,8 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
         project && waitForChecks !== project.wait_for_checks ? waitForChecks : undefined,
       triage_workflow:
         project && triagePick !== (project.triage_workflow ?? '') ? triagePick || null : undefined,
-      tracks:
-        project && project.tracks.some((rule) => picks[rule.name] !== rule.workflow)
-          ? project.tracks.map((rule) => ({ ...rule, workflow: picks[rule.name] ?? rule.workflow }))
-          : undefined,
+      tracks: project && tracksChanged(rules, project.tracks) ? tracksBody(rules) : undefined,
+      areas: project && areasChanged(areas, project.areas) ? areasBody(areas) : undefined,
     })
   }
 
@@ -153,13 +140,15 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
           onChange={setParallelSessions}
         />
       )}
+      {project && <AreasEditor areas={areas} onChange={setAreas} />}
       {project && (
-        <TrackPickers
+        <TracksEditor
           project={project}
           triage={triagePick}
           onTriage={setTriagePick}
-          picks={picks}
-          onChange={setPicks}
+          rules={rules}
+          onChange={setRules}
+          areaNames={areas.map((area) => area.name.trim()).filter((name) => name !== '')}
         />
       )}
       {project && (
@@ -382,104 +371,5 @@ function MergeMethodField(props: {
         </Callout>
       )}
     </div>
-  )
-}
-
-/**
- * The Workflow that Triage and each of the Project's Tracks runs, picked together: one picker
- * each, listing only the valid Workflows that name the Project. The first Track (`human`) is
- * fixed; a Track whose Workflow is `human` runs none. Which Tracks there are, and the rule of
- * each, is the Project's list (ADR-0061).
- */
-function TrackPickers(props: {
-  project: Project
-  triage: string
-  onTriage: (workflow: string) => void
-  picks: Picks
-  onChange: (picks: Picks) => void
-}) {
-  const all = useAllWorkflows()
-  const loading = all.data === undefined
-  const choose = (current: string, onPick: (workflow: string) => void, none: string) => (
-    <select value={current} disabled={loading} onChange={(e) => onPick(e.target.value)}>
-      {current === '' && <option value="">{none}</option>}
-      {pickerChoices(all.data ?? [], props.project.name, current || null).map((w) => (
-        <option key={w.id} value={w.id}>
-          {w.name}
-        </option>
-      ))}
-    </select>
-  )
-  return (
-    <Panel
-      id="project-tracks"
-      icon="workflow"
-      title="Workflow per Track"
-      description={
-        <>
-          <strong className="inline-action">
-            <Icon name="play" />
-            Run
-          </strong>{' '}
-          on a Card begins the Workflow of the Track its Assessment gives, or Triage while it has
-          none. A Track whose Workflow is human runs none.
-        </>
-      }
-    >
-      {props.project.track_pick_warning && (
-        <Callout tone="danger" role="alert">
-          <span style={{ whiteSpace: 'pre-line' }}>
-            {props.project.track_pick_warning} Saving a changed pick clears this.
-          </span>
-        </Callout>
-      )}
-      {all.error && (
-        <Callout tone="danger" role="alert">
-          {all.error.message}
-        </Callout>
-      )}
-      {props.project.tracks_never_match.map((found) => (
-        <Callout key={found.place} tone="warning" role="status">
-          The {props.project.tracks[found.place].name} Track can never match: the{' '}
-          {props.project.tracks[found.caught_by].name} Track above it matches all it would.
-        </Callout>
-      ))}
-      <div className="track-picks">
-        <label className="track-pick">
-          <span className="track-name">Triage</span>
-          {choose(props.triage, props.onTriage, '(none: blocks Runs on a Task with no Track)')}
-        </label>
-        {props.project.tracks.map((rule, place) => (
-          <label key={rule.name} className="track-pick">
-            <span className="track-name">
-              {rule.name} <small className="muted">{ruleText(rule)}</small>
-            </span>
-            {place === 0 ? (
-              <span className="muted">human</span>
-            ) : (
-              <select
-                value={props.picks[rule.name] ?? ''}
-                disabled={loading}
-                onChange={(e) => props.onChange({ ...props.picks, [rule.name]: e.target.value })}
-              >
-                <option value="">(none: blocks Runs on this Track)</option>
-                <option value="human">human (no Workflow)</option>
-                {pickerChoices(
-                  all.data ?? [],
-                  props.project.name,
-                  ['', 'human'].includes(props.picks[rule.name] ?? '')
-                    ? null
-                    : props.picks[rule.name],
-                ).map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </label>
-        ))}
-      </div>
-    </Panel>
   )
 }

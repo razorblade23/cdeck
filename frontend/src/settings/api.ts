@@ -130,6 +130,26 @@ export function useKinds() {
   })
 }
 
+function useChangedKinds<T>(mutationFn: (variables: T) => Promise<unknown>) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: KINDS_KEY }),
+  })
+}
+
+export const useAddKind = () =>
+  useChangedKinds((body: components['schemas']['KindAdd']) => apiPost<Kind>('/kinds', body))
+
+/** Replaces the description of the Kind called `name`; its name stays. */
+export const useEditKind = () =>
+  useChangedKinds((v: { name: string; description: string }) =>
+    apiPut<Kind>(`/kinds/${encodeURIComponent(v.name)}`, { description: v.description }),
+  )
+
+export const useRemoveKind = () =>
+  useChangedKinds((name: string) => apiDelete(`/kinds/${encodeURIComponent(name)}`))
+
 export const useRemoveBackend = () =>
   useChangedBackends((name: string) => apiDelete(`/backends/${encodeURIComponent(name)}`))
 

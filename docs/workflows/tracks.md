@@ -35,6 +35,11 @@ Removing a Kind is refused (`kind_in_use`) while any Task's Assessment has it, i
 archived Projects too, or any Project's Track names it. The refusal names up to three of them. A
 Workflow file that names a removed Kind by hand in an `enum` becomes invalid, with the reason.
 
+In Settings, under **Kinds**, each Kind is listed with its description. **Add a Kind** takes a name
+and a description, **Edit description** changes either kind's description (the built-in ones too),
+and **Remove** is offered for a Kind that is not built in. The page shows the backend's refusal
+as it is, under the row, such as the Tasks and Tracks that use it.
+
 ### Areas
 
 Each Project has its own ordered list of Areas, a name and a description each, empty until you add
@@ -48,6 +53,10 @@ A list that drops an Area something uses is refused (`area_in_use`) naming up to
 Task of the Project whose Assessment has it, in Done too, or a Track of the Project that names it.
 When one request saves both the Areas and the Tracks, the Tracks are checked against the Areas the
 Project will have.
+
+In **Edit project**, the **Areas** section lists them in order, each a name and a description, with
+**Add an Area**, Move up, Move down and Remove. It is saved whole with the form, and a refusal
+(such as an Area in use) shows under the form's Save.
 
 ## The Project's Tracks
 
@@ -102,6 +111,16 @@ rule that can never match, because a rule above it catches all it would, is save
 (`tracks_never_match`: its place and the place of the rule above), not refused. The Triage
 Workflow is a pick of its own (`triage_workflow`), for Tasks that have no Assessment yet. Only you
 may save any of it; an Agent is refused with `agent_forbidden`.
+
+In **Edit project**, the **Tracks** section is the Triage Workflow pick, then the rules in order.
+The fixed `human` rule and the catch-all `default` are marked **Fixed**: they have no Move or
+Remove, the first has no fields, and the catch-all has only its Workflow. Each of your own rules
+has a name, ticks for Kinds, Efforts and Areas (nothing ticked matches anything), a Workflow pick
+(none, `human` or a Workflow that names the Project), and Move up, Move down and Remove;
+**Add a Track** adds one just above the catch-all. The Areas offered are those in the form as it is
+now. The list is saved whole with the form. A rule that can never match shows a warning, "As saved:
+…", that the screen takes from the API's `tracks_never_match` for the saved list and never works
+out itself; it is seen when Edit project is opened, after a save.
 
 Where each Task goes is on the Task: `GET /api/tasks/{id}` gives the Assessment (`kind`, `effort`,
 `areas`, `assessment_source`, `assessment_run_id`, `assessment_reason`), the `track` the rules give
