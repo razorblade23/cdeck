@@ -63,6 +63,7 @@ from cdeck.routers import (
 )
 from cdeck.session_host import SessionHost, TmuxSessionHost
 from cdeck.workflows import records
+from cdeck.workflows.draft_notifications import DraftNotifier
 from cdeck.workflows.notifications import RunNotifier
 from cdeck.workflows.read_paths import RUNTIME_PATHS, ReadPathPolicy
 from cdeck.workflows.runs import Runs
@@ -346,6 +347,7 @@ def create_app(
         },
         runtime_paths=runtime_paths,
     )
+    app.state.draft_notifier = DraftNotifier(app.state.engine, app.state.push_sender)
     app.state.runs = Runs(
         app.state.engine,
         app.state.step_adapter,

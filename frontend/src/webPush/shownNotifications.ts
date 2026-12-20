@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useEffectEvent } from 'react'
-import { openRun, openTerminal } from '../navigation'
+import { navigate, openRun, openTerminal, WORKFLOWS_PATH } from '../navigation'
 import { isOpenRunMessage } from './runNotifications'
 import { focusTimeLimitOf } from '../workflows/timeLimitFocus'
 
@@ -16,6 +16,13 @@ function isOpenTerminalMessage(data: unknown): data is OpenTerminalMessage {
   if (typeof data !== 'object' || data === null) return false
   const { type, taskId } = data as Partial<Record<keyof OpenTerminalMessage, unknown>>
   return type === 'open-terminal' && Number.isSafeInteger(taskId) && (taskId as number) > 0
+}
+
+/** What the service worker sends the page it picked for a tapped Notification of a Draft. */
+function isOpenWorkflowsMessage(data: unknown): boolean {
+  return (
+    typeof data === 'object' && data !== null && (data as { type?: unknown }).type === 'open-workflows'
+  )
 }
 
 const tapListeners = new Set<(taskId: number) => void>()
@@ -42,6 +49,10 @@ export function handleShownNotifications() {
     if (isOpenRunMessage(event.data)) {
       if (event.data.focus === 'time-limit') focusTimeLimitOf(event.data.runId)
       openRun(event.data.runId)
+      return
+    }
+    if (isOpenWorkflowsMessage(event.data)) {
+      navigate(WORKFLOWS_PATH)
       return
     }
     if (!isOpenTerminalMessage(event.data)) return

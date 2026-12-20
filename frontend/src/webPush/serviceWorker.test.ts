@@ -185,3 +185,21 @@ test('any other failure says why the answer failed', async () => {
   await click(the, 'answer-0')
   assert.equal(shown[0].options.body, "Couldn't answer: network down\nFix it")
 })
+
+test('a Draft message is shown with its title and body, and a tap opens the Workflows page', async () => {
+  await push({
+    kind: 'draft',
+    file_id: 'flow',
+    title: 'Draft: flow',
+    body: 'Change to Workflow file: Adds a step.\nT-3 · Fix it',
+  })
+  const [{ title, options }] = shown
+  assert.equal(title, 'Draft: flow')
+  assert.equal(options.body, 'Change to Workflow file: Adds a step.\nT-3 · Fix it')
+  assert.equal(options.tag, 'draft-flow')
+
+  const opened: string[] = []
+  openWindow = async (path) => void opened.push(path)
+  await click(options.data)
+  assert.deepEqual(opened, ['/workflows'])
+})

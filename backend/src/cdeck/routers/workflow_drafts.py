@@ -13,7 +13,7 @@ from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.caller_session import CallerSession
 from cdeck.board.errors import Forbidden, InvalidInput, NotFound, RuleViolation
 from cdeck.routers.agent_rules import agent_may, user_only
-from cdeck.routers.deps import ReadPathsDep, SessionDep
+from cdeck.routers.deps import DraftNotifierDep, ReadPathsDep, SessionDep
 from cdeck.routers.workflow_files import check_text
 from cdeck.workflows import draft_summary, drafts, editing, files
 from cdeck.workflows.validation_context import ValidationContext
@@ -109,6 +109,7 @@ def submit_workflow_draft(
     read_paths: ReadPathsDep,
     author: RequestAuthor,
     caller_session: CallerSession,
+    notifier: DraftNotifierDep,
 ):
     """Keep the text as the Draft of the file with this id, replacing the one it had. It is not
     saved as a Workflow and never runs. Refused with `invalid_workflow`, giving the `error`, where
@@ -146,7 +147,7 @@ def submit_workflow_draft(
     checked = check_text(body.id, text, context)
     if checked.error is not None:
         raise InvalidInput("invalid_workflow", checked.error, error=checked.error)
-    return drafts.store(
+    draft = drafts.store(
         session,
         file_id=body.id,
         is_new=is_new,
@@ -155,6 +156,8 @@ def submit_workflow_draft(
         task_id=caller_session if author is Author.AGENT else None,
         reason=body.reason.strip(),
     )
+    notifier.send(draft)
+    return draft
 
 
 def _refuse_for_agent_unless_named(
