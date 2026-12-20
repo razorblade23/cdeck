@@ -5,7 +5,7 @@ import argparse
 from cdeck.cli.context import Context
 
 NAME = "list"
-HELP = "List the Workflow files that name your Project (every file, run by hand outside a Session)."
+HELP = "List the Workflow files that name your Project (every file, outside a Session)."
 TAKES_OPTIONS = False
 
 
@@ -14,7 +14,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run(ctx: Context, args: argparse.Namespace) -> None:
-    found = ctx.api.get_as_session_or_person("/workflows")
+    found = ctx.api.get("/workflows")
     if args.json:
         ctx.say_json(found)
     elif found:

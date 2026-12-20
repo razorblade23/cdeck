@@ -586,11 +586,23 @@ def test_an_agent_sees_only_the_files_naming_its_project(
     assert read(client, "theirs")["id"] == "theirs"
 
 
-def test_an_agent_outside_a_session_sees_no_file(client: TestClient, workflows: Path):
+def test_an_agent_outside_a_session_sees_every_file(client: TestClient, workflows: Path):
     write_workflow(workflows, "mine", text_of(projects="web"))
+    write_workflow(workflows, "theirs", text_of(projects="docs"))
 
-    assert client.get("/api/workflows", headers=AGENT).json() == []
-    assert read_as(client, "mine", AGENT).status_code == 404
+    assert sorted(w["id"] for w in client.get("/api/workflows", headers=AGENT).json()) == [
+        "mine",
+        "theirs",
+    ]
+    assert read_as(client, "theirs", AGENT).status_code == 200
+
+
+def test_an_agent_whose_task_is_gone_sees_every_file(client: TestClient, workflows: Path):
+    write_workflow(workflows, "theirs", text_of(projects="docs"))
+    gone = {**AGENT, "X-Cdeck-Session": "999999"}
+
+    assert [w["id"] for w in client.get("/api/workflows", headers=gone).json()] == ["theirs"]
+    assert read_as(client, "theirs", gone).status_code == 200
 
 
 def read_as(client: TestClient, file_id: str, headers: dict[str, str]):

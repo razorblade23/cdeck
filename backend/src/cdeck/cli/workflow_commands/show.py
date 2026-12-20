@@ -16,10 +16,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 def run(ctx: Context, args: argparse.Namespace) -> None:
     path = f"/workflow-files/{args.workflow}"
-    found = ctx.api.get_as_session_or_person(path)
+    found = ctx.api.get(path)
     steps: dict[str, str] = {}
     if found["text"] is not None:
-        checked = ctx.api.post_as_session_or_person(f"{path}/validate", {"text": found["text"]})
+        checked = ctx.api.post(f"{path}/validate", {"text": found["text"]})
         steps = checked["sentences"]
     if args.json:
         ctx.say_json({**found, "steps": steps})

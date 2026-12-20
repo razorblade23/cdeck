@@ -1,4 +1,4 @@
-"""`cdeck workflow list` and `show`: reading Workflow files as an Agent and as a person."""
+"""`cdeck workflow list` and `show`: reading Workflow files in a Session and outside one."""
 
 from pathlib import Path
 
@@ -38,7 +38,7 @@ def test_an_agent_lists_only_files_naming_its_project(cdeck_cli: CdeckCli, files
     assert [w["id"] for w in as_json.json()] == ["mine"]
 
 
-def test_a_person_lists_every_file(cdeck_cli: CdeckCli, files: dict) -> None:
+def test_outside_a_session_the_list_is_every_file(cdeck_cli: CdeckCli, files: dict) -> None:
     text = cdeck_cli.group("workflow", "list")
     as_json = cdeck_cli.group("workflow", "list", "--json")
 
@@ -57,7 +57,9 @@ def test_show_gives_the_text_and_each_steps_sentence(cdeck_cli: CdeckCli, files:
     assert "id: tell" in as_json.json()["text"]
 
 
-def test_a_person_shows_a_file_of_another_project(cdeck_cli: CdeckCli, files: dict) -> None:
+def test_outside_a_session_show_reads_a_file_of_another_project(
+    cdeck_cli: CdeckCli, files: dict
+) -> None:
     shown = cdeck_cli.group("workflow", "show", "theirs")
 
     assert shown.code == 0

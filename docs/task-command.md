@@ -73,11 +73,11 @@ A third group, read-only, through the HTTP API only (ADR-0060). It takes no `--p
 - `cdeck workflow list`: one line for each file: id, name (if it differs from the id), its Projects and, for a file that cannot be used, why. `--json` prints the API's list unchanged.
 - `cdeck workflow show ID`: the file's name and error, if any, its text, and a line for each Step, nested ones too, with its plain sentence (the check's `sentences`). `--json` prints the file as the API gives it plus `steps`, the sentences by Step id. A file that is not text has no Steps.
 
-Inside a Session (`CDECK_SESSION_TASK` set) the commands are an Agent's and are filtered as below. Run by hand with no Session, they send no author and see every file, as you do on the page. An id that is not found, and a file hidden from an Agent, give the same one-line failure.
+These commands always count as an Agent's (ADR-0036). Inside a Session (`CDECK_SESSION_TASK` set) they are filtered as below. Run by hand with no Session, there is no Project to filter by and they see every file. An id that is not found, and a file hidden from an Agent, give the same one-line failure.
 
 ## Workflow files an Agent sees
 
-The API gives an Agent only the Workflow files whose `projects:` names the Project of its Session (that of the Task in `X-Cdeck-Session`): the list leaves the others out, and reading one answers 404 exactly as an unknown id does. A file `projects:` can't be read from is not shown, and a request from no Session sees none. You are not filtered.
+The API gives an Agent only the Workflow files whose `projects:` names the Project of its Session (that of the Task in `X-Cdeck-Session`): the list leaves the others out, and reading one answers 404 exactly as an unknown id does. A file `projects:` can't be read from is not shown. An Agent with no Session, or whose Session's Task is gone, has no Project to filter by and sees every file. You are not filtered.
 
 ## Letting an Agent run it
 
