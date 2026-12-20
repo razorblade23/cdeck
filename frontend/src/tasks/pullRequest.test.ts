@@ -118,6 +118,21 @@ test('findings that refuse are told apart from warnings', () => {
   })
 })
 
+test('an unfinished Parent Run is a warning that leaves Merge to be pressed', () => {
+  const message =
+    "The Parent Run on T-12 The parent is not finished yet: merging now brings this Child Task's work into the default branch before the Parent Task's."
+  const parent = { code: 'parent_run_unfinished', message, refuses: false }
+  for (const found of [
+    assessment({ findings: [parent] }),
+    assessment({ findings: [parent], pull_request_url: 'u' }),
+    assessment({ findings: [parent], local: true, target_branch: 'main', methods: [] }),
+  ]) {
+    assert.deepEqual(splitFindings(found), { refusals: [], warnings: [message] })
+    assert.equal(canMerge(found, 'A title'), true)
+    assert.equal(mergeRefusal(found), null)
+  }
+})
+
 test('the checks are in words for each state, with and without a Pull request', () => {
   const url = 'https://github.com/o/a/pull/1'
   assert.match(checksLine(assessment()), /no Pull request/)
