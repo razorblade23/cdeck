@@ -250,12 +250,14 @@ export function TracksEditor(props: {
 }
 
 /** One part of a rule: the values it may take, each ticked or not. Nothing ticked matches anything. */
-function PartPicker(props: {
+export function PartPicker(props: {
   legend: string
   choices: string[]
   selected: string[]
   onToggle: (value: string) => void
   empty?: string
+  /** What nothing ticked means; a rule's part then matches anything. */
+  unticked?: string
 }) {
   return (
     <fieldset className="pick-part">
@@ -277,7 +279,7 @@ function PartPicker(props: {
         </div>
       )}
       {props.selected.length === 0 && props.choices.length > 0 && (
-        <span className="field-hint">Any</span>
+        <span className="field-hint">{props.unticked ?? 'Any'}</span>
       )}
     </fieldset>
   )

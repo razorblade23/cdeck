@@ -1,6 +1,7 @@
 import type { Task } from '../tasks/api'
 import { offersWorkflow } from './workflowButton.ts'
 import { runStateLabel, type RunState } from './runStates.ts'
+import { assessmentText, assessmentWhy, matchedRuleText } from '../tasks/track.ts'
 import type { TrackPickRead } from './api'
 
 export type TrackRunButton = {
@@ -35,21 +36,58 @@ export function runSheetWhy(task: TaskTrack): string {
   return task.assessment_reason ? `${base}: ${task.assessment_reason}` : base
 }
 
+type RunAssessment = { kind: string; effort: string; areas: string[] }
+
 type RunTrack = {
   track: string | null
+  track_place?: number | null
+  assessment?: RunAssessment | null
   assessment_source: string | null
   assessment_reason: string | null
 }
 
 /**
- * The Run page header's Track and why, which it shows on lines of their own: the triage reason,
- * the override, or untriaged. The reason is text from an Agent's output or the user, shown as such.
+ * The Run page header's Track, which it shows on lines of their own: the Track with the rule that
+ * matched, the Assessment it was given, and why (Triage's reason, the Escalate's, or "You changed
+ * the Assessment"). The reason is text from an Agent or the user, shown as such.
  */
-export function runTrackParts(run: RunTrack): { track: string; why: string | null } {
-  if (run.track === null) return { track: 'untriaged', why: null }
-  if (run.assessment_source === null) return { track: run.track, why: null }
-  const why = run.assessment_reason ? `${run.assessment_source}: ${run.assessment_reason}` : run.assessment_source
-  return { track: run.track, why }
+export function runTrackParts(run: RunTrack): {
+  track: string
+  rule: string | null
+  assessment: string | null
+  why: string | null
+} {
+  const assessment = assessmentText(run.assessment ?? null)
+  if (run.track === null) return { track: 'untriaged', rule: null, assessment, why: null }
+  return {
+    track: run.track,
+    rule: run.track_place == null ? null : `rule ${run.track_place + 1}`,
+    assessment,
+    why: assessmentWhy(run.assessment_source, run.assessment_reason),
+  }
+}
+
+type RunAssessmentChange = {
+  before: RunAssessment
+  after: RunAssessment
+  reason: string
+  source: string
+  track: string
+  place: number
+}
+
+/**
+ * The Escalates that revised the Assessment and kept the Track, one line each: the Assessment
+ * before and after, and the reason, which is text from an Agent. The Run carried on.
+ */
+export function assessmentChangeLines(run: {
+  assessment_changes?: RunAssessmentChange[] | null
+}): string[] {
+  return (run.assessment_changes ?? []).map((change) => {
+    const moved = `${assessmentText(change.before)} → ${assessmentText(change.after)}`
+    const kept = `Track ${change.track} kept (${matchedRuleText(change.track, change.place)})`
+    return `${assessmentWhy(change.source, null)}: ${moved}. ${kept}${change.reason ? `: ${change.reason}` : ''}`
+  })
 }
 
 type HandoverLink = { run_id: number; workflow_name: string; state: RunState }

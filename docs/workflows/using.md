@@ -210,8 +210,8 @@ You can link to it and reload it; an id that names no Run shows "This Run was no
 Everything that shows a Run opens it: the Card's Run line, the Desk, the Workflows page's Runs and Queue tabs, the Dispatch sheet after **Dispatch**, and a Notification.
 **Close**, and the browser's back button on a phone, return to the page you came from, or to the Desk where the page was the first this tab showed.
 
-Its top names the Task, the Workflow it picked with its number of Gates ("Small change · 2 Gates") and the Run's state, and the Track with why it is so: a long reason shows its first two lines, and all of it when pressed, as the top stays in place while the timeline scrolls.
-**Track picks** beside the Track opens the edit form of the Run's Project, where the Workflow of each Track is picked.
+Its top names the Task, the Workflow it picked with its number of Gates ("Small change · 2 Gates") and the Run's state, and the Track with the rule that matched ("Track: small · rule 3"), the Assessment the Run began with (Kind · Effort · Areas) and why it is so: Triage's reason, the Escalate's, or "You changed the Assessment". A long reason shows its first two lines, and all of it when pressed, as the top stays in place while the timeline scrolls. An Escalate that revised the Assessment but kept the Track is listed under the header, one line each, with the Assessment before and after and its reason.
+**Tracks** beside the Track opens the edit form of the Run's Project, where its Tracks are.
 It has **Close**, and with **Cancel Run** while the Run is unfinished.
 Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done.
 Below come why a Queued Run is so, who Cancelled a Run that can't be retried, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
@@ -370,7 +370,7 @@ An extension made in the last instant before the old deadline may come too late,
 ## Gates and Answers
 
 At a Gate the page shows a sheet that puts the evidence first.
-In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Track picks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or the reason for a Track change); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists.
+In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Tracks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or for a Track change the Assessment before and after (open), the rule that matched, the reason and the Workflow that would run); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists.
 Pressing one answers at once, without a confirmation, and **the Answer is final**.
 The note goes with it, and later Steps can use both.
 A Gate with exactly two answers can also be answered from its [Notification](../notifications.md#answering-from-a-notification), with no note, unless it is an Approval for a Delegate step or one cdeck wrote itself.

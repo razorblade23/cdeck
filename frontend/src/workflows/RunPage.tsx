@@ -36,7 +36,7 @@ import {
 import { ApprovedText } from './DispatchSheet'
 import { childrenToSend, isIssueChanged, parentRetryView } from './parentRetry'
 import { conflictRows, diffRows, evidenceSections, type EvidenceSection } from './evidence'
-import { trackHandover } from './trackRun'
+import { assessmentChangeLines, trackHandover } from './trackRun'
 import { gateSheet, resolutionsAfterGate } from './gateSheet'
 import { Resolutions } from './Resolutions'
 import { useNow } from '../useNow'
@@ -196,8 +196,10 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
             </span>
           </small>
           <small className="run-page-track">
-            Track: {track.track} · <TrackPicksButton projectId={run.project_id} />
+            Track: {track.track}
+            {track.rule && ` · ${track.rule}`} · <TrackPicksButton projectId={run.project_id} />
           </small>
+          {track.assessment && <small className="run-page-track">{track.assessment}</small>}
           {track.why && <TrackReason why={track.why} />}
         </div>
         {header.cancellable && (
@@ -417,8 +419,14 @@ function EvidenceBlock({ run, section }: { run: Run; section: EvidenceSection })
     case 'track-change':
       return (
         <dl aria-label="Track change" className="run-gate-message">
+          <dt>Assessment before</dt>
+          <dd>{section.view.before}</dd>
+          <dt>Assessment after</dt>
+          <dd>{section.view.after}</dd>
           <dt>Track</dt>
           <dd>{section.view.change}</dd>
+          <dt>Rule that matched</dt>
+          <dd>{section.view.rule}</dd>
           <dt>Reason, from the Agent</dt>
           <dd>{section.view.reason}</dd>
           <dt>Workflow that would run</dt>
@@ -552,12 +560,22 @@ function RunLinksSection({ run }: { run: Run }) {
   const parent = links.parent
   const handover = trackHandover(run)
   const { carriedFrom, followOn } = handover
+  const kept = assessmentChangeLines(run)
   const hasHandover =
-    handover.change || handover.note || handover.followOn || handover.carriedFrom
+    handover.change ||
+    handover.note ||
+    handover.followOn ||
+    handover.carriedFrom ||
+    kept.length > 0
   if (!parent && links.children.length === 0 && !hasHandover) return null
   return (
     <section aria-label="Linked Runs" className="run-stack">
       {handover.change && <p>Track change: {handover.change}</p>}
+      {kept.map((line, index) => (
+        <p key={index} className="run-assessment-change muted">
+          {line}
+        </p>
+      ))}
       {handover.note && <p className="muted">{handover.note}</p>}
       {carriedFrom && (
         <p>
@@ -790,7 +808,7 @@ function TrackReason({ why }: { why: string }) {
   )
 }
 
-/** Opens the Project's Track picks, which are in its edit form on the board. */
+/** Opens the Project's Tracks, which are in its edit form on the board. */
 function TrackPicksButton({ projectId }: { projectId: number }) {
   return (
     <button
@@ -799,7 +817,7 @@ function TrackPicksButton({ projectId }: { projectId: number }) {
         if (navigate(BOARD_PATH)) openProjectTrackPicks(projectId)
       }}
     >
-      Track picks
+      Tracks
     </button>
   )
 }

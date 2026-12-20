@@ -23,7 +23,7 @@ export type RunPage = {
     workflow: string
     state: RunState
     stateLabel: string
-    track: { track: string; why: string | null }
+    track: ReturnType<typeof runTrackParts>
     /** Whether **Cancel Run** is offered: the Run is unfinished. */
     cancellable: boolean
     /** What the user is asked before the Run is Cancelled. */
