@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import {
   FILE_KEY,
   getWorkflowFile,
+  getWorkflowSchema,
   saveWorkflowFile,
   validateWorkflowText,
   type WorkflowCheck,
@@ -29,6 +30,16 @@ export function useWorkflowFile(id: string) {
     refetchInterval: false,
     gcTime: 0,
     retry: false,
+  })
+}
+
+/** The Workflow schema, which says what each kind of Step is for; it changes with cdeck only. */
+export function useWorkflowSchema() {
+  return useQuery({
+    queryKey: [FILE_KEY, 'schema'],
+    queryFn: getWorkflowSchema,
+    staleTime: 'static',
+    refetchInterval: false,
   })
 }
 
