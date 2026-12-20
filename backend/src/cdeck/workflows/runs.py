@@ -163,6 +163,7 @@ FAILURE_TEXT = {
     "unknown_skill": "The Agent has no such skill.",
     "abandoned_background_work": "The Agent left work running in the background.",
     "sandbox_unavailable": "The sandbox could not be used, so nothing was run.",
+    "mcp_unavailable": "An MCP server the step names could not be used, so nothing was run.",
     "time_limit": "The step ran out of time.",
     "spend_limit": "The step reached its spend limit.",
     "token_limit": "The step reached its token limit.",

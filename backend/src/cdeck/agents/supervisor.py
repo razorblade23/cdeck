@@ -64,7 +64,8 @@ The adapter has three functions, and a fourth if the Agent takes messages while 
 - `TAKES_MCP_SERVERS`, optional: true for an adapter that starts the request's `mcp_servers`
   (ADR-0058). The supervisor then wraps each server's command in the Sandbox with its own Grants
   and puts the result in the server's `wrapped` (`argv`, and `env` for whoever starts it) before
-  `build`, and adds the servers' reach to the Agent's `needs`.
+  `build`, and adds the servers' reach to the Agent's `needs`. A server that can't be wrapped fails
+  the step as `mcp_unavailable`, naming it, before the Agent starts.
 - `parse(line, request) -> events`: a list of dicts, each with a `kind`. One with `stop` set ends
   the step at once, as `stopped` unless it names another reason in `ended_by`, which `judge` is
   then given.
@@ -137,6 +138,12 @@ def _sandbox(
     return sandbox.wrap(sandbox.reach_of(request), home, temporary, declared, minutes)
 
 
+class McpUnavailable(Exception):
+    """A step's MCP server could not be wrapped by the Sandbox: the step ends as
+    `mcp_unavailable`, the message naming the server (ADR-0058).
+    """
+
+
 def _with_wrapped_servers(
     adapter: ModuleType, request: dict[str, Any], directory: str, temporary: str
 ) -> dict[str, Any]:
@@ -153,9 +160,14 @@ def _with_wrapped_servers(
     for index, server in enumerate(servers):
         scratch = os.path.join(temporary, f"server-{index}")
         os.makedirs(scratch, mode=0o700, exist_ok=True)
-        wrapped.append(
-            {**server, "wrapped": sandbox.wrap_server(server, request["directory"], scratch)}
-        )
+        try:
+            wrapped_server = sandbox.wrap_server(server, request["directory"], scratch)
+        except Exception as error:
+            raise McpUnavailable(
+                f"The MCP server {server.get('name')!r} could not be wrapped by the Sandbox: "
+                f"{error}"
+            ) from error
+        wrapped.append({**server, "wrapped": wrapped_server})
     return {**request, "mcp_servers": wrapped}
 
 
@@ -270,7 +282,7 @@ def run(directory: str, adapter_path: str) -> None:
             request = _with_wrapped_servers(adapter, request, directory, temporary)
         except Exception as error:  # a server never runs uncontained (ADR-0058)
             shutil.rmtree(temporary, ignore_errors=True)
-            _write_json(path("outcome.json"), _failed(str(error), "sandbox_unavailable"))
+            _write_json(path("outcome.json"), _failed(str(error), "mcp_unavailable"))
             return
         spec = adapter.build(request, directory, temporary)
         try:

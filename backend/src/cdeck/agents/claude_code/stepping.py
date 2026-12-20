@@ -385,7 +385,17 @@ def parse(line: str, request: dict[str, Any]) -> list[dict[str, Any]]:
         # object for all the lines of an Attempt, so it holds what has been seen.
         first = not request.get("_init_seen")
         request["_init_seen"] = True
-        if first and _unknown_skill(event, request):
+        down = _unconnected(event, request) if first else []
+        if down:
+            events.append(
+                {
+                    "kind": "note",
+                    "text": f"{_mcp_message(down)}, so the step ends.",
+                    "stop": True,
+                    "ended_by": "mcp_unavailable",
+                }
+            )
+        elif first and _unknown_skill(event, request):
             events.append(
                 {
                     "kind": "note",
@@ -489,6 +499,30 @@ def _tokens(result: dict[str, Any]) -> dict[str, int] | None:
     }
 
 
+def _unconnected(init: dict[str, Any], request: dict[str, Any]) -> list[tuple[str, str]]:
+    """The servers the step names that the init event does not report as `connected`, each with
+    the status it reported (`not reported` if none). Servers the step did not name are not looked
+    at: `--strict-mcp-config` leaves no others.
+    """
+    named = [s["name"] for s in request.get("mcp_servers") or []]
+    reported = {
+        str(s.get("name")): str(s.get("status"))
+        for s in init.get("mcp_servers") or []
+        if isinstance(s, dict)
+    }
+    return [
+        (name, reported.get(name, "not reported"))
+        for name in named
+        if reported.get(name) != "connected"
+    ]
+
+
+def _mcp_message(down: list[tuple[str, str]]) -> str:
+    return "; ".join(
+        f"The MCP server {name!r} is not connected (status: {status})" for name, status in down
+    )
+
+
 def _skill_known(skill: str, names: list[str]) -> bool:
     return any(
         name == skill or (":" not in skill and name.split(":")[-1] == skill) for name in names
@@ -582,6 +616,8 @@ def judge(
         return outcome("cancelled")
     if ended_by == "time_limit":
         return outcome("failed", "time_limit")
+    if init is not None and (down := _unconnected(init, request)):
+        return outcome("failed", "mcp_unavailable", message=_mcp_message(down) + ".")
     if init is not None and _unknown_skill(init, request):
         return outcome(
             "failed", "unknown_skill", message=f"There is no skill {request['skill']!r}."

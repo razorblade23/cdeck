@@ -182,9 +182,54 @@ def test_a_server_that_cannot_be_wrapped_stops_the_step_before_the_agent_runs(
     supervisor.run(str(attempt), stepping.__file__)
 
     outcome = json.loads((attempt / "outcome.json").read_text())
-    assert outcome["reason"] == "sandbox_unavailable", outcome
-    assert "srt" in outcome["message"]
+    assert outcome["reason"] == "mcp_unavailable", outcome
+    assert "kodi" in outcome["message"] and "srt" in outcome["message"]
     assert stand_in_claude.calls(claude) == []
+
+
+def stream_with(*statuses: tuple[str, str]) -> list[dict[str, Any]]:
+    init = stand_in_claude.init()
+    init["mcp_servers"] = [{"name": n, "status": s, "source": "dynamic"} for n, s in statuses]
+    return [init, stand_in_claude.result({"outcome": "x"})]
+
+
+def outcome_of(claude: Path, tmp_path: Path, tree: Path, lines: list, **more: Any) -> dict:
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+    (attempt / "request.json").write_text(json.dumps(request(tree, **more)))
+    stand_in_claude.script(claude, lines=lines)
+    supervisor.run(str(attempt), stepping.__file__)
+    return json.loads((attempt / "outcome.json").read_text())
+
+
+def test_a_server_the_init_message_reports_failed_ends_the_step_as_mcp_unavailable(
+    claude: Path, tmp_path: Path, tree: Path
+) -> None:
+    lines = stream_with(("kodi", "failed"))
+
+    outcome = outcome_of(claude, tmp_path, tree, lines, mcp_servers=[SERVER])
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "mcp_unavailable")
+    assert "kodi" in outcome["message"] and "failed" in outcome["message"]
+
+
+def test_a_server_the_init_message_does_not_report_is_not_connected(
+    claude: Path, tmp_path: Path, tree: Path
+) -> None:
+    outcome = outcome_of(claude, tmp_path, tree, stream_with(), mcp_servers=[SERVER])
+
+    assert outcome["reason"] == "mcp_unavailable"
+    assert "kodi" in outcome["message"]
+
+
+def test_a_step_whose_servers_are_all_connected_goes_on(
+    claude: Path, tmp_path: Path, tree: Path
+) -> None:
+    lines = stream_with(("kodi", "connected"))
+
+    outcome = outcome_of(claude, tmp_path, tree, lines, mcp_servers=[SERVER])
+
+    assert outcome["result"] == "succeeded", outcome
 
 
 @pytest.mark.heavy

@@ -814,7 +814,7 @@ It gets a private temporary directory and home of its own, in the step's, and `e
 The Agent's own Sandbox also lets it read the server's `node`, the `srt` package and the real `rg`, as the nested `srt` needs them.
 The step's settings allow `mcp__<server>__*`, and `--mcp-config` lists only the step's servers, with `--strict-mcp-config` so that `.mcp.json` and your own configuration stay out.
 The wrapped command and `env` are in the Attempt's `mcp.json`, readable by you alone; `env` is not printed on the Run page or in logs beyond what the file shows.
-A step that can't wrap a server fails as `sandbox_unavailable` for now (`mcp_unavailable` is T-829); `tools:` doesn't narrow anything yet (T-828), and a Codex step ignores the servers it names (T-830).
+A step ends as `mcp_unavailable`, naming the server, if the Sandbox can't wrap it (before the Agent starts) or if Claude Code's `init` message doesn't report it as `connected` (the message gives the status it reported, and the Agent is stopped); the step never runs without the server or with it uncontained, and nothing is checked at Dispatch. `tools:` doesn't narrow anything yet (T-828), and a Codex step ignores the servers it names (T-830).
 
 ### Triggers (ADR-0036, ADR-0018)
 
@@ -956,7 +956,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   A Codex step's commands inherit the narrowed `NO_PROXY` and need not.
   Verify commands and MCP servers don't have to: cdeck narrows it for them.
 - `web_tools` stays the Agent's tool, and the Sandbox's network is still the Grants' `domains`: Claude Code's WebFetch reaches a domain only if the step grants it.
-- A Sandbox that can't start fails the step as `sandbox_unavailable`, naming what is missing (`srt` not on cdeck's `PATH`, a `bwrap` that can't make a namespace, a missing `rg`); the Agent is never run without it.
+- A Sandbox that can't start fails the step as `sandbox_unavailable`, naming what is missing (`srt` not on cdeck's `PATH`, a `bwrap` that can't make a namespace, a missing `rg`); the Agent is never run without it. A server that can't be contained or isn't connected is `mcp_unavailable` instead.
   Nothing is checked at Dispatch.
   `srt` exits 0 for a child ended by SIGINT or SIGTERM, so the outcome is judged from the Agent's record, not its exit code.
 
