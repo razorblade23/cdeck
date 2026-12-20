@@ -41,7 +41,7 @@ _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]
 # What a Join step's `outcome` is: every Child Run Completed, or any of them Cancelled.
 JOIN_OUTCOMES = ("completed", "some_cancelled")
 # The text of a Step a `{{ ... }}` may stand in; Labels are literal and `output` is a schema.
-_TEXT_FIELDS = ("prompt", "message", "comment", "note")
+TEXT_FIELDS = ("prompt", "message", "comment", "note")
 
 
 class _Loader(yaml.SafeLoader):
@@ -117,7 +117,15 @@ def workflows_directory() -> Path:
 @cache
 def schema() -> dict[str, Any]:
     """The JSON Schema every Workflow file is checked against, as cdeck publishes it."""
-    return json.loads((Path(__file__).parent / "schema.json").read_text())
+    from cdeck.workflows.step_kinds.kind import GROUPS
+    from cdeck.workflows.step_kinds.registry import kinds  # here: the kinds import this module
+
+    found = json.loads((Path(__file__).parent / "schema.json").read_text())
+    found["x-groups"] = list(GROUPS)  # the order the editor lists the kinds' groups in
+    for kind_type, kind in kinds().items():
+        if kind_type in found["$defs"]:  # the Blockers step is cdeck's own, not in the schema
+            found["$defs"][kind_type]["x-group"] = kind.group
+    return found
 
 
 def read_all(context: ValidationContext) -> list[WorkflowFile]:
@@ -1173,7 +1181,7 @@ def _track_problem(step: dict, path: _Path, tracks: tuple[str, ...]) -> _Problem
 
 def _texts(step: dict) -> Iterator[tuple[str, str]]:
     """Each text of the Step a reference may stand in, with the field it is."""
-    for name in _TEXT_FIELDS:
+    for name in TEXT_FIELDS:
         if isinstance(step.get(name), str):
             yield name, step[name]
 

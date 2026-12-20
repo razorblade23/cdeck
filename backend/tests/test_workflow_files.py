@@ -8,6 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 from workflow_helpers import MINIMAL, write_workflow
 
+from cdeck.workflows import files
+
 pytestmark = pytest.mark.usefixtures("web_project")
 
 
@@ -378,3 +380,301 @@ def test_a_workflow_naming_a_project_that_is_added_later_becomes_valid_at_once(
     assert before["usable"] is False
     assert "not a Project" in before["unusable_reason"]
     assert after["usable"] is True
+
+
+def sentences_of(client: TestClient, text: str) -> dict[str, str]:
+    response = client.post("/api/workflow-files/triage/validate", json={"text": text})
+    assert response.status_code == 200, response.text
+    return response.json()["sentences"]
+
+
+def test_the_check_gives_a_sentence_for_each_step_the_nested_ones_too(client: TestClient):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - {id: look, type: agent, skill: triage}\n"
+        "  - id: pick\n    type: condition\n    value: look.outcome\n"
+        "    cases:\n      ok:\n        - {id: tell, type: notify, message: Done}\n"
+        "    otherwise:\n      - {id: ask, type: gate, message: Fine, answers: [ok, stop]}\n"
+    )
+
+    found = sentences_of(client, text)
+
+    assert set(found) == {"look", "pick", "tell", "ask"}
+    assert "triage skill" in found["look"]
+    assert "look.outcome" in found["pick"]
+    assert found["tell"] == "Notifies you: Done"
+    assert "ok/stop" in found["ask"]
+
+
+def test_a_half_written_step_gets_the_general_sentence_of_its_kind(client: TestClient):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - {id: a, type: notify}\n"
+        "  - {id: b, type: gate, message: 7, answers: nope}\n"
+        "  - {id: c, type: delegate, workflow: [x]}\n"
+        "  - {type: notify, message: no id}\n"
+        "  - {id: d, type: nonsense}\n"
+        "  - just text\n"
+    )
+
+    found = sentences_of(client, text)
+
+    assert found["a"] == "Notifies you."
+    assert found["b"] == "Stops for your Answer."
+    assert found["c"] == "Begins a Child Run for each Child Task an earlier Step made."
+    assert set(found) == {"a", "b", "c"}
+
+
+@pytest.mark.parametrize("text", ["version: 1\n  projects: [web]\n", "just text", "[]", ""])
+def test_text_that_is_not_a_workflow_has_no_sentences(client: TestClient, text: str):
+    assert sentences_of(client, text) == {}
+
+
+def test_every_kind_of_the_schema_has_a_sentence_even_with_no_fields(client: TestClient):
+    kinds = files.schema()["$defs"]["step"]["properties"]["type"]["enum"]
+    steps = "".join(f"  - {{id: s_{kind}, type: {kind}}}\n" for kind in kinds)
+
+    found = sentences_of(client, f"version: 1\nprojects: [web]\nsteps:\n{steps}")
+
+    assert set(found) == {f"s_{kind}" for kind in kinds}
+    assert all(sentence.endswith(".") for sentence in found.values())
+
+
+def test_a_step_with_an_error_still_has_its_sentence_and_the_error_is_the_same(
+    client: TestClient,
+):
+    text = "version: 1\nprojects: [web]\nsteps:\n  - {id: a, type: notify, message: Hi, bad: 1}\n"
+    response = client.post("/api/workflow-files/triage/validate", json={"text": text})
+
+    assert response.json()["error"]
+    assert response.json()["sentences"] == {"a": "Notifies you: Hi"}
+
+
+def check_of(client: TestClient, text: str) -> dict:
+    response = client.post("/api/workflow-files/triage/validate", json={"text": text})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_the_check_gives_reads_and_used_by_for_each_kind_of_reference(client: TestClient):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - {id: look, type: agent, skill: triage}\n"
+        "  - {id: tell, type: notify, message: 'See {{ look.outcome }} and {{ look.outcome }}'}\n"
+        "  - id: pick\n    type: condition\n    value: look.outcome\n"
+        "    cases:\n      ok:\n        - {id: inner, type: notify, message: '{{ tell.x }}'}\n"
+        "    otherwise: []\n"
+        "  - {id: mk, type: task, create: {from: look.items}}\n"
+        "  - {id: ok, type: gate, message: Fine, answers: [yes, no]}\n"
+        "  - {id: fan, type: delegate, tasks: mk, workflow: w, approved_by: ok}\n"
+        "  - {id: wait, type: join, delegate: fan}\n"
+        "  - {id: all, type: combine, join: wait}\n"
+    )
+
+    answer = check_of(client, text)
+
+    assert answer["reads"] == {
+        "look": [],
+        "tell": ["look"],
+        "pick": ["look"],
+        "inner": ["tell"],
+        "mk": ["look"],
+        "ok": [],
+        "fan": ["mk", "ok"],
+        "wait": ["fan"],
+        "all": ["wait"],
+    }
+    assert answer["used_by"] == {
+        "look": ["tell", "pick", "mk"],
+        "tell": ["inner"],
+        "pick": [],
+        "inner": [],
+        "mk": ["fan"],
+        "ok": ["fan"],
+        "fan": ["wait"],
+        "wait": ["all"],
+        "all": [],
+    }
+
+
+def test_fails_on_and_track_name_the_steps_own_output_so_they_read_no_other_step(
+    client: TestClient,
+):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - id: a\n    type: agent\n    prompt: hi\n"
+        "    output: {type: object, required: [outcome], properties: {outcome: {type: string}}}\n"
+        "    fails_on: {outcome: [blocked]}\n"
+    )
+
+    answer = check_of(client, text)
+
+    assert answer["reads"] == {"a": []}
+    assert answer["used_by"] == {"a": []}
+
+
+def test_a_reference_to_a_missing_step_is_left_out_and_the_error_stays(client: TestClient):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - {id: a, type: notify, message: '{{ ghost.x }} {{ a.y }}'}\n"
+        "  - {id: w, type: join, delegate: ghost}\n"
+    )
+
+    answer = check_of(client, text)
+
+    assert answer["error"]
+    assert answer["reads"] == {"a": [], "w": []}
+    assert answer["used_by"] == {"a": [], "w": []}
+
+
+@pytest.mark.parametrize("text", ["just text", "[]", "", "steps: nope"])
+def test_text_that_is_not_a_workflow_has_no_reads(client: TestClient, text: str):
+    answer = check_of(client, text)
+
+    assert answer["reads"] == {} and answer["used_by"] == {}
+
+
+@pytest.mark.parametrize(
+    "file_name", ["breakdown", "implement", "small", "triage-local", "triage", "trivial"]
+)
+def test_reads_and_used_by_are_exact_inverses_over_each_shipped_file(
+    client: TestClient, file_name: str
+):
+    text = (Path(__file__).parents[2] / "docs" / "workflows" / f"{file_name}.yaml").read_text()
+
+    answer = check_of(client, text)
+
+    reads, used_by = answer["reads"], answer["used_by"]
+    assert set(reads) == set(used_by) == set(answer["sentences"])
+    assert {(a, b) for a, bs in reads.items() for b in bs} == {
+        (b, a) for a, bs in used_by.items() for b in bs
+    }
+    assert any(reads.values())
+
+
+AGENT = {"X-Cdeck-Author": "agent"}
+
+
+def test_an_agent_sees_only_the_files_naming_its_project(
+    client: TestClient, workflows: Path, tmp_path: Path
+):
+    from test_projects import make_project
+
+    other = tmp_path / "other"
+    other.mkdir()
+    make_project(client, other, "docs")
+    write_workflow(workflows, "mine", text_of(projects="web"))
+    write_workflow(workflows, "both", text_of(projects="web, docs"))
+    write_workflow(workflows, "theirs", text_of(projects="docs"))
+    write_workflow(workflows, "broken", "name: [x]\n")
+    project = next(p for p in client.get("/api/projects").json() if p["name"] == "web")
+    task = client.post(f"/api/projects/{project['id']}/tasks", json={"title": "T"}).json()
+    agent = {**AGENT, "X-Cdeck-Session": str(task["id"])}
+
+    seen = client.get("/api/workflows", headers=agent)
+    assert sorted(w["id"] for w in seen.json()) == ["both", "mine"]
+    assert read_as(client, "mine", agent).status_code == 200
+    hidden = read_as(client, "theirs", agent)
+    unknown = read_as(client, "absent", agent)
+    assert hidden.status_code == 404
+    assert hidden.json() == {**unknown.json(), "message": hidden.json()["message"]}
+    assert hidden.text.replace("theirs", "absent") == unknown.text
+    assert read_as(client, "broken", agent).status_code == 404
+
+    # A person sees and reads everything.
+    assert len(client.get("/api/workflows").json()) == 4
+    assert read(client, "theirs")["id"] == "theirs"
+
+
+def test_an_agent_outside_a_session_sees_every_file(client: TestClient, workflows: Path):
+    write_workflow(workflows, "mine", text_of(projects="web"))
+    write_workflow(workflows, "theirs", text_of(projects="docs"))
+
+    assert sorted(w["id"] for w in client.get("/api/workflows", headers=AGENT).json()) == [
+        "mine",
+        "theirs",
+    ]
+    assert read_as(client, "theirs", AGENT).status_code == 200
+
+
+def test_an_agent_whose_task_is_gone_sees_every_file(client: TestClient, workflows: Path):
+    write_workflow(workflows, "theirs", text_of(projects="docs"))
+    gone = {**AGENT, "X-Cdeck-Session": "999999"}
+
+    assert [w["id"] for w in client.get("/api/workflows", headers=gone).json()] == ["theirs"]
+    assert read_as(client, "theirs", gone).status_code == 200
+
+
+def read_as(client: TestClient, file_id: str, headers: dict[str, str]):
+    return client.get(f"/api/workflow-files/{file_id}", headers=headers)
+
+
+def check_text(client: TestClient, file_id: str, text: str) -> dict:
+    response = client.post("/api/workflow-check", json={"id": file_id, "text": text})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_text_is_checked_for_an_id_that_has_no_file(client: TestClient, workflows: Path):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - id: look\n    type: agent\n    skill: triage\n"
+        "    output: {type: object, required: [outcome], properties: {outcome: {type: string}}}\n"
+        "  - {id: say, type: notify, message: '{{ look.outcome }}'}\n"
+    )
+
+    checked = check_text(client, "brand-new", text)
+
+    assert checked["error"] is None
+    assert checked["location"] is None
+    assert set(checked["sentences"]) == {"look", "say"}
+    assert checked["reads"]["say"] == ["look"]
+    assert checked["used_by"]["look"] == ["say"]
+    assert not (workflows / "brand-new.yaml").exists()
+    assert (
+        checked == client.post("/api/workflow-files/brand-new/validate", json={"text": text}).json()
+    )
+
+
+def test_invalid_text_is_checked_with_its_place_and_still_described(client: TestClient):
+    text = "version: 1\nprojects: [web]\nsteps:\n  - {id: a, type: agent, skill: triage, nope: 1}\n"
+
+    checked = check_text(client, "brand-new", text)
+
+    assert checked["error"]
+    assert checked["location"]["step"] == [0]
+    assert "a" in checked["sentences"]
+
+
+def test_a_new_id_that_is_not_allowed_is_an_error(client: TestClient):
+    text = "version: 1\nprojects: [web]\nsteps: []\n"
+
+    checked = check_text(client, "Not Allowed!", text)
+
+    assert checked["error"]
+    assert "name" in checked["error"].lower() or "allowed" in checked["error"].lower()
+
+
+def test_an_agent_validating_a_file_it_cannot_see_is_answered_as_for_an_unknown_id(
+    client: TestClient, workflows: Path, tmp_path: Path
+):
+    from test_projects import make_project
+
+    other = tmp_path / "other"
+    other.mkdir()
+    make_project(client, other, "docs")
+    write_workflow(workflows, "theirs", text_of(projects="docs"))
+    project = next(p for p in client.get("/api/projects").json() if p["name"] == "web")
+    task = client.post(f"/api/projects/{project['id']}/tasks", json={"title": "T"}).json()
+    agent = {**AGENT, "X-Cdeck-Session": str(task["id"])}
+    text = text_of(projects="web")
+
+    def asked(file_id: str):
+        return client.post(
+            f"/api/workflow-files/{file_id}/validate", json={"text": text}, headers=agent
+        )
+
+    hidden, unknown = asked("theirs"), asked("absent")
+
+    assert hidden.status_code == unknown.status_code
+    assert hidden.text == unknown.text

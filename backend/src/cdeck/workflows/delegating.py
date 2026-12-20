@@ -459,6 +459,7 @@ def delegating_answers(run: Run, gate_key: str, delegate_id: str) -> set[str] | 
 
 class DelegateKind(LookedAtKind):
     type = "delegate"
+    group = "Child Tasks"
 
     def look(self, ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
         return carry_out_delegate_step(ctx, db, run, step)
@@ -470,6 +471,7 @@ class JoinKind(KindBase):
     """
 
     type = "join"
+    group = "Child Tasks"
 
     def begin(
         self,

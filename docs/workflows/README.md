@@ -3,7 +3,7 @@
 Workflow files are YAML (`.yaml` or `.yml`) in `~/.config/cdeck/workflows/` (ADR-0014); cdeck never reads them from a
 repository. Copy one there, set `projects:` to the name of your Project, and it appears under
 **Run another Workflow…** on a Task of that Project. The format is in [`spec.md`](spec.md). In the browser,
-**New Workflow** can [start from](using.md#creating-renaming-duplicating-and-deleting) `triage.yaml`.
+**New Workflow** can [start from](using.md#creating-renaming-duplicating-and-deleting) any of the reference files, `triage.yaml` among them.
 
 All of them work on Local and Linked Tasks alike, and write nothing to GitHub: what they have to
 say is added to the Task as a Note. To answer a reporter on a Linked Task's Issue, add an

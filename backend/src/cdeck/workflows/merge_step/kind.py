@@ -149,6 +149,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
 
 class MergeKind(KindBase):
     type = "merge"
+    group = "Ship"
     carried_out_at_look = True
     merges_task = True
     works_with_agent = True  # of a round of fixing failed checks

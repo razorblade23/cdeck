@@ -1,4 +1,5 @@
-"""The `cdeck` command of a Session: `cdeck task ...` and, to read a Run, `cdeck run ...`.
+"""The `cdeck` command of a Session: `cdeck task ...` and, to read a Run `cdeck run ...` or the
+Workflow files `cdeck workflow ...`.
 
 It starts fast, so it imports nothing of the server.
 """
@@ -15,14 +16,16 @@ from cdeck.cli.commands import COMMANDS
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
 from cdeck.cli.run_commands import RUN_COMMANDS
+from cdeck.cli.workflow_commands import WORKFLOW_COMMANDS
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cdeck",
-        description="Work with cdeck's Tasks (`task`) and read their Runs (`run`) from a Session.",
+        description="Work with cdeck's Tasks (`task`) and read their Runs (`run`) and the Workflow "
+        "files (`workflow`) from a Session.",
     )
-    groups = parser.add_subparsers(dest="group", metavar="task|run", required=True)
+    groups = parser.add_subparsers(dest="group", metavar="task|run|workflow", required=True)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--project",
@@ -33,6 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--json", action="store_true", help="print JSON rather than text")
     _add_group(groups, common, "task", "create, show, list and change Tasks", COMMANDS)
     _add_group(groups, common, "run", "read a Task's Runs, Steps, output and logs", RUN_COMMANDS)
+    _add_group(groups, common, "workflow", "read the Workflow files", WORKFLOW_COMMANDS)
     return parser
 
 
@@ -60,8 +64,9 @@ def main(
     stderr: TextIO | None = None,
     transport: Transport | None = None,
 ) -> int:
-    """Runs the command and returns its exit code: 0, 1 for what went wrong, 2 for a command
-    line that is not understood. The rest is for a test to replace.
+    """Runs the command and returns its exit code: 0, 1 for what went wrong or what a command
+    returns (an invalid file), 2 for a command line that is not
+    understood. The rest is for a test to replace.
     """
     env = os.environ if env is None else env
     stderr = stderr or sys.stderr
@@ -69,8 +74,8 @@ def main(
     try:
         api = Api(cdeck_url(env), transport or RequestsTransport(), env.get("CDECK_SESSION_TASK"))
         ctx = Context(api, cwd or os.getcwd(), env, stdin or sys.stdin, stdout or sys.stdout)
-        args.run(ctx, args)
+        code = args.run(ctx, args)
     except CliError as error:
         print(f"cdeck: {error.message}", file=stderr)
         return error.exit_code
-    return 0
+    return code or 0

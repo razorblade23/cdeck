@@ -3,31 +3,47 @@ import { ProblemText } from '../workflows/ProblemText'
 import { mayLeave } from '../leaveGuard'
 import { STAY, useBackToClose } from '../navigation'
 import { placeError } from '../workflows/errorPlace'
-import { useSaveWorkflowFile, useWorkflowCheck, useWorkflowFile } from '../workflows/fileApi'
+import {
+  useSaveWorkflowFile,
+  useStepFacts,
+  useWorkflowCheck,
+  useWorkflowFile,
+} from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
+import { NEWER_DRAFT_NOTICE } from '../workflows/draftSave'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
-import { addStep } from '../workflows/stepOps'
-import { isLast, type Path, readStepTree, stepAt } from '../workflows/stepTree'
+import { addStep, insertPattern } from '../workflows/stepOps'
+import { isLast, type Path, readStepTree, stepAt, stepById } from '../workflows/stepTree'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
+import type { WorkflowDraft } from '../workflows/api'
+import { DraftSummary } from './DraftSummary'
 import { FileActions } from './FileActions'
 import { WideningList } from './Refusals'
 import { SettingsPanel } from './SettingsPanel'
 import type { Reshape } from './StepActions'
+import { connectionsOf } from '../workflows/connections'
+import { stepsUsing } from '../workflows/usedBy'
 import { StepPanel } from './StepPanel'
 import { StepTree } from './StepTree'
 
 /** One Workflow file opened from the Workflows tab, to edit and save. */
 export function WorkflowEditor({
   id,
+  draft = null,
   onOpen,
   onClose,
 }: {
   id: string
+  /** A Draft of the file to open as unsaved changes, with its summary above the tree. */
+  draft?: WorkflowDraft | null
   /** Show another file instead, as after a rename. */
   onOpen: (id: string) => void
   onClose: () => void
 }) {
-  const file = useWorkflowFile(id)
+  // A Draft of a file that is not there is saved as a new file: there is nothing to read.
+  const newFile = draft?.is_new === true
+  const file = useWorkflowFile(id, !newFile)
+  const shown: WorkflowFile | undefined = file.data ?? (newFile ? notYetFile(id) : undefined)
   // Each reload begins the draft afresh.
   const [reading, setReading] = useState(0)
   const leave = () => {
@@ -42,14 +58,18 @@ export function WorkflowEditor({
         <button onClick={leave}>← All Workflows</button>
         {/* As saved, so that both change only with a save. */}
         <div className="workflow-editor-title">
-          <h2 className="workflow-editor-name">{file.data?.name || id}</h2>
-          {file.data && <small className="workflow-file-name">{file.data.file_name}</small>}
+          <h2 className="workflow-editor-name">{shown?.name || id}</h2>
+          {shown && <small className="workflow-file-name">{shown.file_name}</small>}
         </div>
       </div>
-      {file.data ? (
+      {shown ? (
         <Draft
           key={reading}
-          file={file.data}
+          file={shown}
+          // A new file exists once it is saved; a reload reads it then.
+          exists={!newFile || file.data !== undefined}
+          // Only as first read: a reload brings the file as it is, to start from.
+          draft={reading === 0 ? draft : null}
           onOpen={onOpen}
           onClose={onClose}
           onReload={async () => {
@@ -68,6 +88,19 @@ export function WorkflowEditor({
   )
 }
 
+/** What a new file's Draft opens as: an empty file, which the first save makes. */
+function notYetFile(id: string): WorkflowFile {
+  return {
+    id,
+    file_name: `${id}.yaml`,
+    name: null,
+    version: '',
+    text: '',
+    error: null,
+    unsaveable_reason: null,
+  }
+}
+
 type View = 'tree' | 'yaml'
 
 const VIEWS: { key: View; label: string }[] = [
@@ -78,18 +111,29 @@ const VIEWS: { key: View; label: string }[] = [
 /** The text as you have it, against the file as it was last read or saved. */
 function Draft({
   file,
+  exists: existsAtOpen,
+  draft,
   onOpen,
   onClose,
   onReload,
 }: {
   file: WorkflowFile
+  /** The file is on disk; false for a new file's Draft before its first save. */
+  exists: boolean
+  draft: WorkflowDraft | null
   onOpen: (id: string) => void
   onClose: () => void
   onReload: () => Promise<void>
 }) {
   const [saved, setSaved] = useState({ text: file.text ?? '', version: file.version })
-  const [text, setText] = useState(saved.text)
+  // An opened Draft's text is unsaved changes to the file as it is: Save is what writes it.
+  const [text, setText] = useState(draft?.text ?? saved.text)
   const [refusal, setRefusal] = useState<SaveRefusal | null>(null)
+  const [exists, setExists] = useState(existsAtOpen)
+  // The Draft waiting to be discarded by a save: none once it has been.
+  const [pending, setPending] = useState(draft)
+  const [leftover, setLeftover] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const editable = file.unsaveable_reason === null
   const reading = useMemo(() => readStepTree(text), [text])
   // A file the tree can't show opens as YAML, and stays there until you ask for the tree.
@@ -103,7 +147,8 @@ function Draft({
   const dirty = text !== saved.text
   useLeaveGuard(dirty)
   const check = useWorkflowCheck(file.id, text, editable)
-  const save = useSaveWorkflowFile(file.id)
+  const save = useSaveWorkflowFile(file.id, { exists, draft: pending?.created_at ?? null })
+  const { sentences, reads, usedBy } = useStepFacts(check.data)
   const error = check.data ? check.data.error : file.error
   // In the tree, an error about a Step is shown on its card; any other stays at the top.
   const placed =
@@ -140,7 +185,14 @@ function Draft({
     save.mutate(
       { text, version: saved.version, ...consent },
       {
-        onSuccess: (written) => setSaved({ text, version: written.version }),
+        onSuccess: ({ written, discardFailure, newerDraft }) => {
+          setSaved({ text, version: written.version })
+          setExists(true)
+          // Kept where it could not be discarded, to try again with the next save.
+          if (discardFailure === null) setPending(null)
+          setLeftover(discardFailure)
+          setNotice(newerDraft ? NEWER_DRAFT_NOTICE : null)
+        },
         onError: (failure) => setRefusal(saveRefusal(failure, consent)),
       },
     )
@@ -153,15 +205,17 @@ function Draft({
 
   return (
     <>
-      <FileActions
-        file={file}
-        version={saved.version}
-        dirty={dirty}
-        disabled={save.isPending}
-        onOpen={onOpen}
-        onClose={onClose}
-        onReload={reload}
-      />
+      {exists && (
+        <FileActions
+          file={file}
+          version={saved.version}
+          dirty={dirty}
+          disabled={save.isPending}
+          onOpen={onOpen}
+          onClose={onClose}
+          onReload={reload}
+        />
+      )}
       {!editable && <p role="alert">{file.unsaveable_reason}</p>}
       {editable && (
         <div
@@ -186,6 +240,7 @@ function Draft({
       )}
       {file.text !== null && (
         <>
+          {pending && <DraftSummary draft={pending} />}
           <div className="workflow-toolbar">
             <div role="tablist" aria-label="View" className="tab-bar segmented workflow-views">
               {VIEWS.map((v) => (
@@ -225,16 +280,22 @@ function Draft({
             <StepTree
               list={reading.tree}
               placed={placed}
+              sentences={sentences}
+              reads={reads}
+              connections={connectionsOf(openStep?.id ?? null, reads, usedBy)}
               opening={
                 editable
                   ? {
                       open: openStep,
+                      find: (id) => stepById(reading.tree, id),
                       onOpen: (step) => {
                         setSettingsOpen(false)
                         setOpenPath(step.path)
                       },
                       onAdd: (list, kind) =>
                         reshape(addStep(text, list.path, list.steps.length, kind)),
+                      onAddPattern: (list, pattern) =>
+                        reshape(insertPattern(text, list.path, list.steps.length, pattern)),
                       readOnly: save.isPending,
                     }
                   : undefined
@@ -264,6 +325,9 @@ function Draft({
               }}
               last={isLast(reading.tree!, openStep.path)}
               reshape={reshape}
+              usedBy={stepsUsing(reading.tree!, usedBy, openStep.id)}
+              reading={{ reads }}
+              onOpenStep={(step) => setOpenPath(step.path)}
               onClose={() => setOpenPath(null)}
             />
           )}
@@ -321,6 +385,12 @@ function Draft({
           </button>
           <span className="muted">{dirty ? 'Unsaved changes' : save.isSuccess ? 'Saved' : ''}</span>
         </div>
+      )}
+      {notice && <p className="muted" role="status">{notice}</p>}
+      {leftover && (
+        <p className="warning" role="alert">
+          Saved, but the Draft could not be discarded: {leftover}
+        </p>
       )}
     </>
   )

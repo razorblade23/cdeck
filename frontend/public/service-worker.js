@@ -48,6 +48,9 @@ function receive(message) {
   if (message?.kind === 'run' && Object.hasOwn(RUN_EVENT_LABELS, message.event)) {
     return showRun(message)
   }
+  if (message?.kind === 'draft') {
+    return showDraft(message)
+  }
   if (message?.kind === 'test') {
     // Shown even with a cdeck window focused, so that the check tells something.
     return show('Test Notification', { body: 'Notifications from cdeck reach this browser.' })
@@ -107,6 +110,17 @@ async function showRun({
         : {}),
     },
   })
+}
+
+/**
+ * Shows the Notification of a Workflow Draft, in place of one the same file has. Tapping it opens
+ * the Workflows page. Like a Run's, it is shown while you look at cdeck.
+ */
+async function showDraft({ file_id, title, body }) {
+  const tag = `draft-${file_id}`
+  await closeNotifications(tag)
+  const [shownTitle, shownBody] = wordedBy(title, body) ?? [`Draft: ${file_id}`, '']
+  await show(shownTitle, { body: shownBody, tag, renotify: true, data: { draftFile: file_id } })
 }
 
 /** The buttons for a Gate's two answers, or none if `answers` is not two strings. */
@@ -251,7 +265,7 @@ async function isLookingAtCdeck() {
  * navigating it from here, does not reload it. Browsers allow focusing and opening only shortly
  * after the tap.
  */
-async function follow({ taskId, runId, focus }) {
+async function follow({ taskId, runId, focus, draftFile }) {
   const windows = await cdeckWindows()
   const target =
     windows.find((client) => client.focused) ??
@@ -259,13 +273,15 @@ async function follow({ taskId, runId, focus }) {
     windows[0]
   if (!target) {
     let path = '/'
-    if (runId !== undefined) path = `/runs/${runId}${focus === 'time-limit' ? '#time-limit' : ''}`
+    if (draftFile !== undefined) path = '/workflows'
+    else if (runId !== undefined) path = `/runs/${runId}${focus === 'time-limit' ? '#time-limit' : ''}`
     else if (taskId !== undefined) path = `/tasks/${taskId}/terminal`
     await self.clients.openWindow(path)
     return
   }
   // The page listens for this: see src/webPush/shownNotifications.ts.
-  if (runId !== undefined) target.postMessage({ type: 'open-run', runId, focus })
+  if (draftFile !== undefined) target.postMessage({ type: 'open-workflows', fileId: draftFile })
+  else if (runId !== undefined) target.postMessage({ type: 'open-run', runId, focus })
   else if (taskId !== undefined) target.postMessage({ type: 'open-terminal', taskId })
   await target.focus()
 }

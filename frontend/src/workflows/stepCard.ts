@@ -1,6 +1,25 @@
+import { moreFields } from './stepFields.ts'
+import type { UsedBy } from './usedBy'
 import type { StepKind, TreeStep } from './stepTree'
 
-export type StepCardView = { kind: string; facts: { label: string; value: string }[] }
+/** Step id -> the plain sentence the workflow check gave for it. */
+export type Sentences = Readonly<Record<string, string>>
+
+/** Step id -> the ids of the Steps whose output it reads, as the workflow check gave them. */
+export type Reads = Readonly<Record<string, string[]>>
+
+type Answer = { error: string | null; sentences: Sentences }
+
+export type StepCardView = {
+  kind: string
+  /** What the card leads with: the check's sentence for the Step, or the kind's name before one. */
+  sentence: string
+  /** The ids of the Steps whose output it reads; none when it reads nothing. */
+  reads: string[]
+  facts: { label: string; value: string }[]
+  /** The other fields the Step sets, which the card folds under More. */
+  more: { label: string; value: string }[]
+}
 
 export const KIND_LABELS:Record<StepKind, string> = {
   agent: 'Agent step',
@@ -19,8 +38,40 @@ export const KIND_LABELS:Record<StepKind, string> = {
 const listed = (values: string[], empty: string) => values.join(', ') || empty
 
 /** What a Step's card says besides its id: its kind and the essentials of that kind. */
-export function stepCard(step: TreeStep): StepCardView {
-  return { kind: KIND_LABELS[step.kind], facts: essentials(step) }
+export function stepCard(
+  step: TreeStep,
+  sentences: Sentences = {},
+  reads: Reads = {},
+): StepCardView {
+  const kind = KIND_LABELS[step.kind]
+  return {
+    kind,
+    sentence: sentences[step.id] || kind,
+    reads: reads[step.id] ?? [],
+    facts: essentials(step),
+    more: moreFields(step).map((field) => ({ label: field.key, value: field.value })),
+  }
+}
+
+/**
+ * Whether an answer of the check is to be shown. Any answer replaces what was shown, a problem
+ * included, as the check still describes the Steps it can read. One that did not answer, or found
+ * text that does not parse (no sentences at all), leaves the last ones standing.
+ */
+function stands<A extends Answer>(answer: A | undefined): answer is A {
+  return !!answer && !(answer.error !== null && Object.keys(answer.sentences).length === 0)
+}
+
+/** What the latest check that found the text valid said of each Step. */
+export type StepFacts = { sentences: Sentences; reads: Reads; usedBy: UsedBy }
+
+/** What to show after a check answered: what `pick` takes of the answer, or `previous` if it stands not. */
+export function lastAnswer<A extends Answer, T>(
+  previous: T,
+  answer: A | undefined,
+  pick: (answer: A) => T,
+): T {
+  return stands(answer) ? pick(answer) : previous
 }
 
 function essentials(step: TreeStep): StepCardView['facts'] {
@@ -30,16 +81,14 @@ function essentials(step: TreeStep): StepCardView['facts'] {
       return [
         fact('Skill', step.skill || 'None'),
         fact('Changes files', step.changesFiles ? 'Yes' : 'No'),
-        fact('Grants', listed(step.grants, 'None')),
-        ...(step.verify ? [fact('Verify commands', 'Edited in the YAML view')] : []),
+        ...(step.verify ? [fact('Verify commands', step.verify.join('; ') || 'Not set')] : []),
       ]
     case 'model':
       return [
         fact('Backend', step.backend || 'Claude'),
-        ...(step.model ? [fact('Model', step.model)] : []),
       ]
     case 'condition':
-      return [fact('Reads', step.value || 'Not set')]
+      return [fact('Value', step.value || 'Not set')]
     case 'issue':
       return [fact('Comments', step.comment ?? '')].filter((f) => f.value)
     case 'task':

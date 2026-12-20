@@ -819,7 +819,7 @@ export interface paths {
         /**
          * List All Workflows
          * @description Every Workflow file, whatever Project it names, read now. An invalid file is listed with
-         *     its error.
+         *     its error. For an Agent in a Session, only the files that name its Project.
          */
         get: operations["list_all_workflows_api_workflows_get"];
         put?: never;
@@ -850,6 +850,167 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow-patterns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Workflow Patterns
+         * @description The Patterns: Steps that go together, with what they wire and what they leave empty.
+         */
+        get: operations["workflow_patterns_api_workflow_patterns_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/starting-points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Starting Points
+         * @description Every Starting point cdeck ships, with its description and what it needs.
+         */
+        get: operations["list_starting_points_api_starting_points_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/starting-points/{starting_point_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Starting Point
+         * @description One Starting point's file text, the bytes of the single reference file.
+         */
+        get: operations["read_starting_point_api_starting_points__starting_point_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Workflow Text
+         * @description Check text as the file with this id would be checked, though no such file need exist. It
+         *     answers as `/workflow-files/{id}/validate` does. Nothing is written.
+         */
+        post: operations["check_workflow_text_api_workflow_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Workflow Drafts
+         * @description The Drafts, newest first, each with its whole text. An Agent in a Session sees only those
+         *     of files naming its Project (and of new files that do); outside a Session, all.
+         */
+        get: operations["list_workflow_drafts_api_workflow_drafts_get"];
+        put?: never;
+        /**
+         * Submit Workflow Draft
+         * @description Keep the text as the Draft of the file with this id, replacing the one it had. It is not
+         *     saved as a Workflow and never runs. Refused with `invalid_workflow`, giving the `error`, where
+         *     the text is not valid, with `name_taken` for a new file whose id has a file, with
+         *     `no_workflow_file` for a changed file that is not there, and for an Agent with
+         *     `agent_forbidden` where the file does not name the Project it works in. A new file whose
+         *     `projects:` is empty is given the Agent's Project.
+         */
+        post: operations["submit_workflow_draft_api_workflow_drafts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-drafts/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Workflow Draft
+         * @description The Draft of the file with this id, or `no_workflow_draft` (404), which is also what an
+         *     Agent gets for one it may not see.
+         */
+        get: operations["read_workflow_draft_api_workflow_drafts__file_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Discard Workflow Draft
+         * @description Discard the Draft of the file. Only you can; `no_workflow_draft` (404) if there is none.
+         *     With `submitted`, the `created_at` of the Draft as it was read, a Draft that is newer is kept
+         *     and `draft_replaced` (409) says so.
+         */
+        delete: operations["discard_workflow_draft_api_workflow_drafts__file_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-drafts/{file_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Summarise Workflow Draft
+         * @description What the Draft changes in the file as it is now: the Step ids it adds, removes and changes,
+         *     and the Projects it adds to and removes from `projects:`, what it `widens` (as the save asks you
+         *     to confirm) and whether it is `stale`. A new file has every Step added.
+         *     `no_workflow_draft` (404) if there is none, or none the reader may see.
+         */
+        get: operations["summarise_workflow_draft_api_workflow_drafts__file_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflow-files": {
         parameters: {
             query?: never;
@@ -861,10 +1022,11 @@ export interface paths {
         put?: never;
         /**
          * Create Workflow File
-         * @description Make a `.yaml` file with a minimal valid Workflow, or from the `template` named. Refused
-         *     with `unusable_name`, `name_taken` (by either extension), where the Projects won't do with
-         *     `invalid_workflow`, and with `unconfirmed_widening`, listing the `changes`, where the file
-         *     has a Grant or a Trigger, unless it says to `confirm_widening`.
+         * @description Make a `.yaml` file with a minimal valid Workflow, or from the `template` named, or with
+         *     the `text` given. Refused with `unusable_name`, `name_taken` (by either extension), where the
+         *     Projects won't do with `invalid_workflow` (which `save_anyway` overrides for a given `text`),
+         *     and with `unconfirmed_widening`, listing the `changes`, where the file has a Grant or a
+         *     Trigger, unless it says to `confirm_widening`.
          */
         post: operations["create_workflow_file_api_workflow_files_post"];
         delete?: never;
@@ -882,7 +1044,9 @@ export interface paths {
         };
         /**
          * Read Workflow File
-         * @description The raw text of a Workflow file and a version of its content, read now.
+         * @description The raw text of a Workflow file and a version of its content, read now. For an Agent, a
+         *     file that does not name the Project of its Session is not found, as an unknown id is not;
+         *     outside a Session, or with its Task gone, it reads any.
          */
         get: operations["read_workflow_file_api_workflow_files__file_id__get"];
         /**
@@ -2420,6 +2584,16 @@ export interface components {
             lines_left_out: number;
         };
         /**
+         * EmptyField
+         * @description A required field the Pattern leaves out. A dotted `field` is a path into the Step.
+         */
+        EmptyField: {
+            /** Step */
+            step: string;
+            /** Field */
+            field: string;
+        };
+        /**
          * ErrorLocationRead
          * @description What of the file an error is about.
          */
@@ -3215,6 +3389,23 @@ export interface components {
             /** Parent Id */
             parent_id: number | null;
         };
+        /** Pattern */
+        Pattern: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Sentence */
+            sentence: string;
+            /** Steps */
+            steps: {
+                [key: string]: unknown;
+            }[];
+            /** Wired */
+            wired: components["schemas"]["Wire"][];
+            /** Empty */
+            empty: components["schemas"]["EmptyField"][];
+        };
         /**
          * PlannedChildRead
          * @description A Child Task to be carried out, with its text as its Run will hold it.
@@ -3839,6 +4030,23 @@ export interface components {
              */
             agent: string;
         };
+        /** StartingPointNeedsRead */
+        StartingPointNeedsRead: {
+            /** Skills */
+            skills: string[];
+            /** Grants */
+            grants: string[];
+            /** Parallel Sessions */
+            parallel_sessions: boolean;
+        };
+        /** StartingPointRead */
+        StartingPointRead: {
+            /** Id */
+            id: string;
+            /** Description */
+            description: string;
+            needs: components["schemas"]["StartingPointNeedsRead"];
+        };
         /** SteeringMessage */
         SteeringMessage: {
             /** Attempt Id */
@@ -4382,30 +4590,125 @@ export interface components {
             /** Over Target */
             over_target: boolean;
         };
+        /**
+         * Wire
+         * @description A field of a Step that names another Step of the Pattern: `to` is that Step's id, and the
+         *     field holds `to` followed by `suffix` (a Condition's value is `<gate>.answer`).
+         */
+        Wire: {
+            /** Step */
+            step: string;
+            /** Field */
+            field: string;
+            /** To */
+            to: string;
+            /**
+             * Suffix
+             * @default
+             */
+            suffix: string;
+        };
+        /** WorkflowCheck */
+        WorkflowCheck: {
+            /** Text */
+            text: string;
+            /** Id */
+            id: string;
+        };
         /** WorkflowCheckRead */
         WorkflowCheckRead: {
             /** Error */
             error: string | null;
             location: components["schemas"]["ErrorLocationRead"] | null;
+            /** Sentences */
+            sentences: {
+                [key: string]: string;
+            };
+            /** Reads */
+            reads: {
+                [key: string]: string[];
+            };
+            /** Used By */
+            used_by: {
+                [key: string]: string[];
+            };
         };
         /** WorkflowCreate */
         WorkflowCreate: {
             /** Id */
             id: string;
-            /** Projects */
+            /**
+             * Projects
+             * @default []
+             */
             projects: string[];
+            /** Text */
+            text?: string | null;
             /** Template */
-            template?: "triage" | null;
+            template?: ("triage" | "triage-local" | "trivial" | "small" | "implement" | "breakdown") | null;
             /**
              * Confirm Widening
              * @default false
              */
             confirm_widening: boolean;
+            /**
+             * Save Anyway
+             * @default false
+             */
+            save_anyway: boolean;
         };
         /** WorkflowDelete */
         WorkflowDelete: {
             /** Version */
             version: string;
+        };
+        /** WorkflowDraftRead */
+        WorkflowDraftRead: {
+            /** File Id */
+            file_id: string;
+            /** Is New */
+            is_new: boolean;
+            /** Text */
+            text: string;
+            /** Version */
+            version: string | null;
+            /** Task Id */
+            task_id: number | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** WorkflowDraftSubmit */
+        WorkflowDraftSubmit: {
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+            /** Version */
+            version?: string | null;
+            /** Reason */
+            reason: string;
+        };
+        /** WorkflowDraftSummaryRead */
+        WorkflowDraftSummaryRead: {
+            /** Steps Added */
+            steps_added: string[];
+            /** Steps Removed */
+            steps_removed: string[];
+            /** Steps Changed */
+            steps_changed: string[];
+            /** Projects Added */
+            projects_added: string[];
+            /** Projects Removed */
+            projects_removed: string[];
+            /** Widens */
+            widens: string[];
+            /** Stale */
+            stale: boolean;
         };
         /** WorkflowDuplicate */
         WorkflowDuplicate: {
@@ -6217,7 +6520,10 @@ export interface operations {
     list_all_workflows_api_workflows_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -6230,6 +6536,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowOverviewRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6252,6 +6567,279 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    workflow_patterns_api_workflow_patterns_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pattern"][];
+                };
+            };
+        };
+    };
+    list_starting_points_api_starting_points_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartingPointRead"][];
+                };
+            };
+        };
+    };
+    read_starting_point_api_starting_points__starting_point_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                starting_point_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/yaml": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_workflow_text_api_workflow_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowCheck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowCheckRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_workflow_drafts_api_workflow_drafts_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDraftRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_workflow_draft_api_workflow_drafts_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowDraftSubmit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDraftRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_workflow_draft_api_workflow_drafts__file_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDraftRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_workflow_draft_api_workflow_drafts__file_id__delete: {
+        parameters: {
+            query?: {
+                submitted?: string | null;
+            };
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    summarise_workflow_draft_api_workflow_drafts__file_id__summary_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDraftSummaryRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6294,7 +6882,10 @@ export interface operations {
     read_workflow_file_api_workflow_files__file_id__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
             path: {
                 file_id: string;
             };

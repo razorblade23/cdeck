@@ -10,7 +10,7 @@ import type { Edit } from './yamlEdit.ts'
 import { isMapping, mapping, parseCore, textOr } from './yamlValues.ts'
 
 /** The ids of the Steps certain to have run before the Step at `target`, or null if not in `list`. */
-function certainBefore(list: StepList, target: Path): TreeStep[] | null {
+export function certainBefore(list: StepList, target: Path): TreeStep[] | null {
   const known: TreeStep[] = []
   for (const step of list.steps) {
     if (samePath(step.path, target)) return known

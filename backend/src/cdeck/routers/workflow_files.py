@@ -7,10 +7,14 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from cdeck.board import projects, workflow_listing
+from cdeck.board.authors import Author, RequestAuthor
+from cdeck.board.caller_session import CallerSession
+from cdeck.board.errors import InvalidInput
 from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import ReadPathsDep, SessionDep
-from cdeck.workflows import editing
+from cdeck.workflows import editing, files
+from cdeck.workflows.validation_context import ValidationContext
 
 router = APIRouter(prefix="/workflow-files", tags=["workflow files"])
 
@@ -27,10 +31,16 @@ class WorkflowFileRead(BaseModel):
 
 class WorkflowCreate(BaseModel):
     id: str  # the file name without `.yaml`
-    projects: list[str]  # by name
-    # Start from the reference triage Workflow, not from the minimal file.
-    template: Literal["triage"] | None = None
+    projects: list[str] = []  # by name; of no use where the `text` is given
+    # The whole text of the file, as for a Draft of a new file saved: instead of the minimal file or
+    # a `template`, which it can't be given with.
+    text: str | None = None
+    # Start from a Starting point (the ids of `GET /api/starting-points`), not the minimal file.
+    template: (
+        Literal["triage", "triage-local", "trivial", "small", "implement", "breakdown"] | None
+    ) = None
     confirm_widening: bool = False  # create though the file has a Grant or a Trigger
+    save_anyway: bool = False  # create from `text` though it is not a valid Workflow
 
 
 class WorkflowRename(BaseModel):
@@ -72,6 +82,15 @@ class ErrorLocationRead(BaseModel):
 class WorkflowCheckRead(BaseModel):
     error: str | None  # what the listing would say of a file holding the text
     location: ErrorLocationRead | None  # what the error is about, where that can be told
+    # A plain sentence for each Step, nested ones too, by Step id; the kind's general one where
+    # the Step is half written. Made from the text even when it has an error.
+    sentences: dict[str, str]
+    # For each Step, nested ones too, by Step id: the ids of the Steps whose output it takes (a
+    # `{{ }}` reference, a Condition's `value`, a Delegate's `tasks` and `approved_by`, a
+    # Task step's `create.from`, a Join's `delegate`, a Combine's `join`), and of
+    # those that take its own. A name that is no Step of the file is left out.
+    reads: dict[str, list[str]]
+    used_by: dict[str, list[str]]
 
 
 @router.post(
@@ -81,14 +100,19 @@ class WorkflowCheckRead(BaseModel):
     dependencies=[user_only("change Workflow files")],
 )
 def create_workflow_file(body: WorkflowCreate, session: SessionDep, read_paths: ReadPathsDep):
-    """Make a `.yaml` file with a minimal valid Workflow, or from the `template` named. Refused
-    with `unusable_name`, `name_taken` (by either extension), where the Projects won't do with
-    `invalid_workflow`, and with `unconfirmed_widening`, listing the `changes`, where the file
-    has a Grant or a Trigger, unless it says to `confirm_widening`.
+    """Make a `.yaml` file with a minimal valid Workflow, or from the `template` named, or with
+    the `text` given. Refused with `unusable_name`, `name_taken` (by either extension), where the
+    Projects won't do with `invalid_workflow` (which `save_anyway` overrides for a given `text`),
+    and with `unconfirmed_widening`, listing the `changes`, where the file has a Grant or a
+    Trigger, unless it says to `confirm_widening`.
     """
+    if body.text is not None and body.template is not None:
+        raise InvalidInput("invalid_request", "Give the text or a template, not both.")
     return editing.create(
         body.id,
         body.projects,
+        text=body.text,
+        save_anyway=body.save_anyway,
         template=body.template,
         confirm_widening=body.confirm_widening,
         context=workflow_listing.validation_context(session, read_paths),
@@ -96,9 +120,26 @@ def create_workflow_file(body: WorkflowCreate, session: SessionDep, read_paths: 
 
 
 @router.get("/{file_id}", response_model=WorkflowFileRead)
-def read_workflow_file(file_id: str, session: SessionDep, read_paths: ReadPathsDep):
-    """The raw text of a Workflow file and a version of its content, read now."""
-    return editing.read(file_id, workflow_listing.validation_context(session, read_paths))
+def read_workflow_file(
+    file_id: str,
+    session: SessionDep,
+    read_paths: ReadPathsDep,
+    author: RequestAuthor,
+    caller_session: CallerSession,
+):
+    """The raw text of a Workflow file and a version of its content, read now. For an Agent, a
+    file that does not name the Project of its Session is not found, as an unknown id is not;
+    outside a Session, or with its Task gone, it reads any.
+    """
+    context = workflow_listing.validation_context(session, read_paths)
+    if author is Author.AGENT:
+        path = files.listed_paths().get(file_id)
+        project_name = workflow_listing.agent_project_name(session, caller_session)
+        if path is None or not workflow_listing.visible_to_agent(
+            files.read_path(path, context), project_name
+        ):
+            raise editing.no_such_file(file_id)
+    return editing.read(file_id, context)
 
 
 @router.put(
@@ -175,7 +216,18 @@ def validate_workflow_file(
     file_id: str, body: WorkflowText, session: SessionDep, read_paths: ReadPathsDep
 ):
     """Check unsaved text as the file with this id would be checked. Nothing is written."""
-    context = workflow_listing.validation_context(session, read_paths)
-    checked = editing.validate(file_id, body.text, context)
+    return check_text(file_id, body.text, workflow_listing.validation_context(session, read_paths))
+
+
+def check_text(file_id: str, text: str, context: ValidationContext) -> WorkflowCheckRead:
+    """The check of text as the file with this id, with the description of its Steps."""
+    checked = editing.validate(file_id, text, context)
     location = None if checked.location is None else asdict(checked.location)
-    return WorkflowCheckRead(error=checked.error, location=location)
+    described = editing.describe(text)
+    return WorkflowCheckRead(
+        error=checked.error,
+        location=location,
+        sentences=described.sentences,
+        reads=described.reads,
+        used_by=described.used_by,
+    )

@@ -17,7 +17,7 @@ from typing import Any
 import yaml
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.workflows import files, name_splice, trigger_switch, widening
+from cdeck.workflows import files, name_splice, step_reads, step_sentences, trigger_switch, widening
 from cdeck.workflows.validation_context import ValidationContext
 
 NOT_TEXT = "The file isn't UTF-8 text, so it can't be edited here."
@@ -30,6 +30,15 @@ _writing = threading.Lock()
 _TEMPLATES = Path(__file__).parent / "templates"
 # The line of a template that names its Projects, which are not yours.
 _TEMPLATE_PROJECTS = "\nprojects: [cdeck]\n"
+
+
+@dataclass(frozen=True)
+class Description:
+    """What the check says of each Step of a text, by Step id."""
+
+    sentences: dict[str, str]
+    reads: dict[str, list[str]]
+    used_by: dict[str, list[str]]
 
 
 @dataclass(frozen=True)
@@ -71,6 +80,17 @@ def validate(
 ) -> files.WorkflowFile:
     """What the listing would make of the file were it saved with this text."""
     return files.check(file_id, _with_plain_newlines(text), context)
+
+
+def describe(text: str) -> Description:
+    """A plain sentence for each Step of the text, by Step id, and which Steps read which, whether
+    or not it is valid.
+    """
+    document, problem = files.load(_with_plain_newlines(text))
+    if problem is not None:
+        return Description({}, {}, {})
+    reading, used_by = step_reads.reads(document)
+    return Description(step_sentences.sentences(document), reading, used_by)
 
 
 def save(
@@ -122,15 +142,22 @@ def create(
     template: str | None,
     confirm_widening: bool,
     context: ValidationContext,
+    text: str | None = None,
+    save_anyway: bool = False,
 ) -> FileContent:
     """Make a new file with a Workflow for these Projects: the minimal valid one, or that of the
-    `template` named. Refused where it has a Grant or a Trigger, unless told to
-    `confirm_widening`.
+    `template` named, or the `text` given, which is invalid only where told to `save_anyway`.
+    Refused where it has a Grant or a Trigger, unless told to `confirm_widening`.
     """
     with _writing:
         path = _new_path(file_id, files.EXTENSIONS[0])
-        text = _minimal(projects) if template is None else _from_template(template, projects)
-        if (error := validate(file_id, text, context).error) is not None:
+        given = text is not None
+        if text is not None:
+            text = _with_plain_newlines(text)
+        else:
+            text = _minimal(projects) if template is None else _from_template(template, projects)
+        error = validate(file_id, text, context).error
+        if error is not None and not (save_anyway and given):
             raise InvalidInput("invalid_workflow", error, error=error)
         if not confirm_widening:
             _refuse_widening(None, text, "The new file has a Grant or a Trigger.")
@@ -352,8 +379,13 @@ def _with_plain_newlines(text: str) -> str:
 def _listed(file_id: str) -> Path:
     path = files.listed_paths().get(file_id)
     if path is None:
-        raise NotFound("no_workflow_file", f"There is no Workflow file {file_id!r}.")
+        raise no_such_file(file_id)
     return path
+
+
+def no_such_file(file_id: str) -> NotFound:
+    """The refusal for an id that is not listed, which a file hidden from an Agent gets too."""
+    return NotFound("no_workflow_file", f"There is no Workflow file {file_id!r}.")
 
 
 def _bytes(path: Path) -> bytes:

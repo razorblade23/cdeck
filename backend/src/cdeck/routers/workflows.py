@@ -4,8 +4,10 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from cdeck.board import task_lookup, workflow_listing
+from cdeck.board.authors import Author, RequestAuthor
+from cdeck.board.caller_session import CallerSession
 from cdeck.routers.deps import ReadPathsDep, SessionDep
-from cdeck.workflows import files, triggers
+from cdeck.workflows import files, patterns, triggers
 
 router = APIRouter(tags=["workflows"])
 
@@ -55,12 +57,20 @@ class WorkflowOverviewRead(BaseModel):
 
 
 @router.get("/workflows", response_model=list[WorkflowOverviewRead])
-def list_all_workflows(session: SessionDep, read_paths: ReadPathsDep):
+def list_all_workflows(
+    session: SessionDep,
+    read_paths: ReadPathsDep,
+    author: RequestAuthor,
+    caller_session: CallerSession,
+):
     """Every Workflow file, whatever Project it names, read now. An invalid file is listed with
-    its error.
+    its error. For an Agent in a Session, only the files that name its Project.
     """
     context = workflow_listing.validation_context(session, read_paths)
     found = files.read_all(context)
+    if author is Author.AGENT:
+        project_name = workflow_listing.agent_project_name(session, caller_session)
+        found = [w for w in found if workflow_listing.visible_to_agent(w, project_name)]
     trigger_states = triggers.states_across_projects(found, context.project_names)
     return [
         WorkflowOverviewRead(
@@ -82,3 +92,9 @@ def list_all_workflows(session: SessionDep, read_paths: ReadPathsDep):
 def workflow_schema() -> dict[str, Any]:
     """The JSON Schema that Workflow files are checked against."""
     return files.schema()
+
+
+@router.get("/workflow-patterns", response_model=list[patterns.Pattern])
+def workflow_patterns() -> list[patterns.Pattern]:
+    """The Patterns: Steps that go together, with what they wire and what they leave empty."""
+    return patterns.patterns()

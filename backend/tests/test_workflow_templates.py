@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from test_projects import make_project
 from test_workflow_files import files_in, listing, read, refused
 
-from cdeck.workflows import editing
+from cdeck.workflows import editing, starting_points
 
 REFERENCE = Path(__file__).parents[2] / "docs" / "workflows" / "triage.yaml"
 
@@ -82,3 +82,31 @@ def test_a_template_that_there_is_not_is_refused(client: TestClient, workflows: 
 
     assert client.post("/api/workflow-files", json=body).status_code == 422
     assert files_in(workflows) == []
+
+
+@pytest.mark.parametrize("starting_point", starting_points.IDS)
+def test_every_starting_point_creates_a_file_for_the_projects_chosen(
+    client: TestClient, workflows: Path, starting_point: str
+):
+    # triage-local is invalid until the Backend it names is set in Settings.
+    backend = {
+        "name": "local",
+        "address": "http://localhost:11434",
+        "model": "m",
+        "context_size": 8192,
+    }
+    assert client.post("/api/backends", json=backend).status_code == 201
+    body = {
+        "id": "mine",
+        "projects": ["web"],
+        "template": starting_point,
+        "confirm_widening": True,
+    }
+
+    response = client.post("/api/workflow-files", json=body)
+
+    assert response.status_code == 201, response.text
+    shipped = (starting_points.TEMPLATES / f"{starting_point}.yaml").read_text()
+    assert (workflows / "mine.yaml").read_text() == shipped.replace(
+        "\nprojects: [cdeck]\n", "\nprojects: [web]\n"
+    )

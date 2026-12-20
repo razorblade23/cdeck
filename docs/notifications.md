@@ -1,6 +1,6 @@
 # Notifications
 
-cdeck can send a **Notification** to a browser by web push, which arrives even with no cdeck page or installed app open. It sends one when a Session starts [waiting on you](sessions.md#waiting-on-you), about a [Run of a Workflow](workflows/using.md#notifications), and a test one when you ask.
+cdeck can send a **Notification** to a browser by web push, which arrives even with no cdeck page or installed app open. It sends one when a Session starts [waiting on you](sessions.md#waiting-on-you), about a [Run of a Workflow](workflows/using.md#notifications), when a [Draft of a Workflow file arrives](#a-draft-arrives), and a test one when you ask.
 
 ## Enabling
 
@@ -30,6 +30,10 @@ Each enabled browser gets a Notification when a Session of any Project becomes *
 `CDECK_NOTIFICATION_DELAY_SECONDS` changes the 10 seconds, to anything above 0 and up to 3600.
 
 A [Run](workflows/using.md#notifications) notifies at once when it reaches a Gate, each time it starts [Asking](workflows/using.md#asking), when it fails or is Cancelled by something other than you (a waiting Run Cancelled because a blocker was dropped as `wontfix` included), when a Notify step runs, and once per Attempt when an Agent step comes [near its Time limit](workflows/using.md#extending-a-running-steps-time) (again only after an extension took it out of that range). Such a Notification is worded like those about Sessions: the title is the Task's id and title, and the first line of the body is one short sentence that says whether you are needed ("Waiting at a Gate for your Answer.", "The Run failed: …", "The Run was cancelled. Nothing needs you.", "8 min of 60 min left on implement. Add time to keep it running."), which for a Notify step is its message, kept to one line of 200 characters. The Project's name is on the second line. One for Asking holds no questions: those are shown in cdeck. A Gate with exactly two answers that is the Workflow's own, that no Delegate step names in `approved_by`, and that is not the Gate after an Agent resolved Conflicts or for a Track change, is eligible ([ADR-0051](adr/0051-some-gates-can-be-answered-from-their-notification.md)). Its Notification shows the Gate's message, its references filled in as the Gate sheet shows it, on one line cut at 200 characters ("Waiting at a Gate for your Answer." if the message is empty or can't be filled in), and its two answers as buttons. Any other Gate still says "Waiting at a Gate for your Answer." and has no buttons; it, and every Asking, is answered only in cdeck. What is said above about Sessions, the delay and staying quiet included, does not apply to it.
+
+## A Draft arrives
+
+Submitting a [Draft](../GLOSSARY.md) of a Workflow file notifies at once, including a Draft that replaces an earlier one of the same file. The title is **Draft: ** and the file's id. The first line of the body says whether it is a new file or a change, and the reason, at most 200 characters; the second is the Task whose Session wrote it and that Task's Project, left out for a Draft you submitted yourself. A submit that is refused sends nothing. A newer Notification about the same file replaces an older one. It is never settled and holds no text of the Draft. What is said above about Sessions, the delay and staying quiet does not apply to it.
 
 ## Answering from a Notification
 

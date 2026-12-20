@@ -704,7 +704,15 @@ A Run keeps the copy of the file it began with, so saving changes nothing about 
 The tree shows the Steps of the text as you have it, from top to bottom, the same at every width.
 Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and [edit](#editing-a-step) each kind of Step, as well as [the Workflow's settings and Grants](#editing-settings-and-grants); change anything else in the YAML view.
 
-- Each card has the Step's id and kind, and its essentials: an Agent step's skill, whether it changes files and its Grants; the value a Condition reads; an Issue step's comment; the labels a Task step adds and removes and its Note; a Notify step's message; a Gate's message and answers.
+- Each card has the Step's id and kind, then a plain sentence about the Step from the latest check of the text ("Runs the implement skill."), and its essentials: an Agent step's skill, whether it changes files; the value a Condition reads; an Issue step's comment; the labels a Task step adds and removes and its Note; a Notify step's message; a Gate's message and answers.
+- Every other field a Step sets (its model, Grants, limits, `ask`, `fails_on`, `track`, prompt and the like) is folded under **More** just below its card, which stays open or closed as you left it while you edit. Which fields a kind shows openly is kept in one list (`stepFields.ts`); everything else goes under **More**, and long values are cut short there. The YAML view shows them whole.
+- The sentence is the kind's name until the first check answers, and stays as it was while a check runs or fails, or when the text does not parse; each answer after an edit updates it, one that finds a problem included.
+- A card whose Step reads the output of other Steps ends in a **Reads** line naming them, from the latest check, which updates and is kept as the sentence is.
+  Tapping a name opens that Step, in the panel on a desktop and in the sheet on a phone; a Step that reads nothing has no such line.
+- The open Step's panel (a sheet on a phone) ends with **Used by**: the Steps that read this one, by a `{{ step.field }}` in their text, a Condition's `value`, a Join's `delegate` or a Combine's `join`, from the latest check.
+  Each is a button that opens that Step; where none reads it, the panel says so.
+  Like the sentences, it stays as it was while a check runs or fails.
+- While a Step is open, the cards at the other end of its connections are marked, from the same check, at every width: a card whose output the open Step reads says **→ Read by the open Step** and has a solid bar on its left, and a card that reads the open Step says **← Reads the open Step** and has a dashed bar. A Step on both ends shows both. Closing the Step clears the marks.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
 - Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
 - A file the tree can show opens in it, valid or not.
@@ -732,8 +740,8 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 | Issue step | the comment |
 | Task step | the labels to add, the labels to remove and the Note |
 | Combine step | its **Join**, chosen among the Join steps that come before it on every path, and whether an Agent may [resolve its Conflicts](#a-combine-steps-conflicts) |
-| Delegate step | whether an Agent may [resolve the Conflicts](#a-delegate-steps-conflicts) its Child Runs meet; the rest the tree shows and the YAML view edits |
-| Join step | nothing: the tree shows it, and the YAML view edits it |
+| Delegate step | **Child Tasks from**, chosen among the Task steps before it on every path; **Workflow of the Child Runs**, chosen among the Workflow ids; **Approved by**, chosen among the Gates before it on every path; and whether an Agent may [resolve the Conflicts](#a-delegate-steps-conflicts) its Child Runs meet. Delegate can be added in **Add Step**, written with the three fields empty |
+| Join step | **Waits for**, chosen among the Delegate steps before it on every path. Join can be added in **Add Step**, written with the field empty |
 
 - A Model step's **Backend** picker lists Claude, which leaves out `backend:`, and the Backends set in [Settings](../setup.md).
   A name the file has that Settings lacks stays in the list marked as not set, and the file is invalid until it is set or changed.
@@ -741,6 +749,10 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 - A new Combine step starts with no Join.
   Its picker lists only the Join steps before it in its list, or in a list that holds the Condition it is in; a Join inside a branch is not offered to a step after the Condition.
   With none to offer it says "No Join before this step".
+- Every Step's panel starts with its **Id**, which you can rename.
+  The id is written as you type it, and every field that names the Step follows: `{{ }}` references in prompts, messages and comments, a Condition's value, a Join's Delegate, a Combine's **Join** and a Task step's `create.from`.
+  An id that is empty, is not allowed or is another Step's is refused under the field, and the file keeps the id it had.
+  Where a reference sits in an anchor or alias the rename is refused too, with a pointer to the YAML view.
 - What you type goes into the file's text at once, as an unsaved change: it shows in the YAML view, is checked and is saved with **Save** like one made there.
 - Only what you change is written anew.
   Comments, key order, block scalars and `[]` and `{}` lists stay as they were.
@@ -773,6 +785,11 @@ Choosing one writes the whole reference, such as `{{ triage.comment }}`.
 - **Grants** are ticked from those the file's `grants` defines.
   A Grant the Step names but the file doesn't define is marked, and can be unticked.
   Grants are defined in [Settings and Grants](#editing-settings-and-grants).
+- **MCP servers** ([ADR-0058](../adr/0058-a-workflow-file-may-give-agent-steps-mcp-servers-contained-by-cdeck.md)) are ticked from those the file's `mcp_servers` defines, as Grants are.
+  One the Step names but the file doesn't define is marked, and can be unticked.
+  Unticking the last removes `mcp_servers` from the Step.
+  A save that ticks a server the Step didn't name before [asks you to confirm](#confirming-a-save-that-widens), as before.
+  The servers are defined in [Settings and Grants](#editing-settings-and-grants).
 - **Output fields** write the Step's `output`, a JSON Schema, for you.
   Each has a name, a type (text, choice, number, whole number, true or false, list or object), whether it is required, and for a choice its values.
   **Add field** adds a required text field to be renamed.
@@ -789,7 +806,7 @@ Choosing one writes the whole reference, such as `{{ triage.comment }}`.
   For a field of another type you write the values.
 - **Ask** names the questions field (a required text field) and ticks the values of a required choice field that mean the Step is asking.
 - A list or block that loses its last entry (`grants`, `limits`, `fails_on`, `ask`) is removed.
-- A Step with [`verify:`](spec.md#verify-commands) says so on its card and in its panel; the block is edited in the YAML view.
+- A Step with [`verify:`](spec.md#verify-commands) lists its commands on its card. Its panel adds, changes and removes them, each a command and the folder it runs in (up to 10). Taking out the last one takes `verify:` out, with its `rounds`, `minutes` and `model`, which only the YAML view edits. Where the block has an anchor or alias, the panel points to the YAML view.
 
 #### A Step's track
 
@@ -850,12 +867,20 @@ While it is on, the panel has the same settings as a Combine step's Conflicts, f
 #### Adding, moving and deleting Steps
 
 - **Add Step**, at the end of every list, branches and empty ones included, asks for the kind.
+  The kinds are listed in groups (Work, Decide, Record, Child Tasks, Ship), each with what it does and when to use it.
+  The groups, order and texts come from the schema cdeck serves (`/api/workflow-schema`: `x-groups`, and each kind's `description` and `x-use-when`), not from the editor.
   **Add Step above**, in an open Step's panel, puts the new one before it.
   The new Step opens.
+  Below the kinds, **Patterns** are listed, each with its sentence (from `/api/workflow-patterns`).
+  Choosing one adds all its Steps at once, with ids that clash with none of the file's; the fields that name each other point at those ids.
+  The other required fields are left empty, so the check shows errors at them, and the Pattern's first Step opens.
 - A new Step has an id of its own, such as `gate-1`, and empty fields, so the file may be invalid until you fill them in.
   Ids are changed in the YAML view.
 - **Move up** and **Move down** in the panel change places with the next Step of the same list.
-  To put a Step in another branch, use the YAML view.
+  **Move to…** lists every place the Step may go, in any list or branch, empty ones included, each named by its list and the Steps either side.
+  It warns, under the place and before you choose it, when the move would break a reference (a value made in a branch read after the Condition, or a Step read before it runs); the move is still allowed.
+  Between lists the Step is written anew, so one with a comment on it, in it or above it, or written on one line in `{ }`, is not moved: the panel says to use the YAML view.
+  In the phone sheet it works the same.
   There is no dragging.
 - A Step's comments move with it: those within it, those directly above it and those indented under it.
   A comment above it that a blank line sets apart stays where it is.
@@ -872,9 +897,10 @@ What you change there is written to the text as [a Step's fields](#editing-a-ste
 
 | Part | What you can edit |
 | --- | --- |
-| Workflow | its name, description and Projects, which are ticked among your Projects |
+| Workflow | its name, description and Projects, which are ticked among your Projects; and its Agent, Claude Code or Codex, for each Agent step that names none (`agent:` at the top of the file; "Not set" removes it, and Claude Code is used) |
 | Trigger | add or remove it, its label, and whether it is enabled |
 | Grants | define, rename and remove them; each one's domains, read paths, web tools, Unix sockets and command timeout in minutes |
+| MCP servers | define, rename and remove them; each one's command (one argument to a box), environment variables, Grants of the server (ticked among the file's) and tools |
 
 - A Project the file names that isn't in the list, such as an archived one, is shown ticked after the others.
   To name it again once unticked, use the YAML view.
@@ -891,6 +917,12 @@ What you change there is written to the text as [a Step's fields](#editing-a-ste
   A new or other name must begin with a letter, hold only letters, digits, `_` and `-`, and not be another Grant's.
 - Renaming or removing a Grant leaves the Steps that name it as they are.
   The check then says the file is invalid until you change them: the Grants of an Agent step, and of a Combine step's `resolve:`, are [ticked in the tree](#an-agent-steps-fields).
+- An MCP server is renamed and removed as a Grant is, and the Steps that name it are left as they are.
+  A new one starts with an empty command, to be filled in; the file is invalid until it is.
+  Its environment values are literal and not secret, as the file's schema says.
+  Removing the last tool removes `tools`, so the Step gets all of the server's again; removing the last variable removes `env`.
+  A key `mcp_servers` the file didn't have is put after `grants`, before the Steps.
+  Saving a file that adds a server, changes any field of one, or has a Step name a server it didn't ask for [asks you to confirm](#confirming-a-save-that-widens).
 - A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view.
   The same goes for what an anchor or alias has a part in.
 
@@ -906,7 +938,7 @@ Only the first error is reported, so another may appear once it is put right.
 The panels show it at the field too, down to the item of a list or the case of a Condition:
 
 - in the [panel](#editing-a-step) of the Step it is about, or at the top of that panel where no field there is the one;
-- in [**Settings and Grants**](#editing-settings-and-grants), for one about the name, description, Projects, Trigger or a Grant.
+- in [**Settings and Grants**](#editing-settings-and-grants), for one about the name, description, Agent, Projects, Trigger or a Grant.
   It stays at the top of the page as well.
 
 > **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022).
@@ -953,10 +985,14 @@ It writes the file and opens it.
 What you can start from:
 
 - **Minimal file**: a valid file of one Notify step.
-- **Reference triage Workflow**: the [example `triage.yaml`](README.md#triageyaml) as written, with your Projects in place of its own.
-  Its Grants are listed and nothing is written until you press **Confirm and create**.
-  All else is the example's, comments included, so change what you want to differ for your Project.
-  The example only triages: it changes no files, and routes a Task to the Workflow the Project picked for its Track.
+- **A Starting point**: one of the reference files cdeck ships (`triage`, `triage-local`, `trivial`, `small`, `implement`, `breakdown`) as written, with your Projects in place of its own.
+  Each shows its one-line description and what it needs: the skills it names, Parallel Sessions where a Step changes files or delegates, and the Grants it defines.
+  A need that a Project you ticked lacks is warned about under the list (Parallel Sessions off, a skill the Agent does not list for it).
+  The file is still created: set it up afterwards.
+  A Starting point with Grants or a Trigger is written only once you press **Confirm and create**, the Grants being listed.
+  Its comments are kept, so change what you want to differ for your Project.
+  `triage-local` is invalid until the Backend `local` is set in Settings, so it is refused until then, with that error.
+  The [example `triage.yaml`](README.md#triageyaml) only triages: it changes no files, and routes a Task to the Workflow the Project picked for its Track.
 
 - **Rename** changes the file name, which is the Workflow's id.
   The extension and permissions stay.
@@ -974,6 +1010,20 @@ What you can start from:
 - With unsaved changes you are asked before any of the three loses them.
 - Of a file that is a symlink, the link is renamed or deleted, not the file it points to, and the `name:` in that file is never changed.
 - Runs already begun are not affected.
+
+### Starting points
+
+cdeck ships six Starting points, the [example files](README.md): `triage`, `triage-local`, `trivial`, `small`, `implement` and `breakdown`.
+`GET /api/starting-points` lists them, each with its `id`, its `description` and its `needs`.
+`GET /api/starting-points/{id}` serves one file's text, the same bytes as the reference file; an unknown id answers 404.
+The description is the file's own `description:`, with its lines joined.
+The needs are worked out from the file, not written down a second time:
+
+- `skills`: the skills its Steps name, in order of first use.
+- `grants`: the Grants the file defines.
+- `parallel_sessions`: whether a Step changes files or delegates, so the Project needs [Parallel Sessions](../worktrees.md) on.
+
+Each is served from a copy in the backend of the file in `docs/workflows/`, which a test keeps the same.
 
 ## Moving your own Workflow files
 
@@ -1052,6 +1102,14 @@ trigger:
 The Workflows tab shows each Trigger as **Live**, **Disabled** (`enabled: false`) or **Clashing**.
 Two enabled Triggers for one label on one Project clash, and neither fires there; Dispatch still works.
 An invalid file's Trigger doesn't fire, and fixing the file doesn't fire it for Labels already there.
+
+A [Draft](../../GLOSSARY.md) an Agent submitted shows on its file's row, marked **Draft** with the Task and the reason.
+A Draft for a new file is a row of its own, marked as a Draft, with no Edit.
+**Open draft**, on the row of a file that has a Draft or of a Draft for a new file, opens the file in the editor with the Draft's text as unsaved changes: the file on disk and its version are untouched, and nothing is written until you save, so you can look it over and adjust it with the usual tools. Above the tree, a summary of the Draft says the Steps it adds, removes and changes, the Projects it adds and removes, and, set apart as a warning, what it widens: the Grants, MCP servers and Triggers it adds. It is of the Draft as submitted, and does not follow your edits. **Reload** brings the file as it is, without the Draft's text and summary. On a phone it is the same, in the same editor. A Draft for a new file opens as an empty file with the Draft's text as unsaved changes, with no file actions (rename, duplicate, delete) until it is saved.
+A Draft is **stale** when the file has changed since it was written. **Open draft** then asks first, naming the file: saving the Draft would replace the changes made to the file since. If you open it anyway, the summary compares the Draft with the file as it is now, and says the file has changed. A fresh Draft opens without the question.
+**Save** of an opened Draft is the usual save: the version check, the validity check and the widening confirmation all apply, and a new file's Draft is made as a new file by the same checks as **New Workflow** (a name already taken refuses it). Only once the save has succeeded is the Draft discarded, and its summary goes. A refused save keeps both the Draft and the text in the editor. Leaving the editor without saving keeps the Draft, to open again.
+**Discard**, on any row with a Draft (a new file's too), asks first, with a confirmation that names the file and says the Draft cannot be brought back and the file is left as it is. Confirming drops the Draft and its marker from the row; cancelling keeps it.
+A Draft never shows on the Board or a Task's Card, and is never listed to run, Trigger or Dispatch.
 
 ## Plan limits
 

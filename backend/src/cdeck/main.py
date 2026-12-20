@@ -45,6 +45,7 @@ from cdeck.routers import (
     runs,
     sessions,
     skills,
+    starting_points,
     task_blockers,
     task_claims,
     task_files,
@@ -55,11 +56,14 @@ from cdeck.routers import (
     tracks,
     trigger_notes,
     web_push,
+    workflow_check,
+    workflow_drafts,
     workflow_files,
     workflows,
 )
 from cdeck.session_host import SessionHost, TmuxSessionHost
 from cdeck.workflows import records
+from cdeck.workflows.draft_notifications import DraftNotifier
 from cdeck.workflows.notifications import RunNotifier
 from cdeck.workflows.read_paths import RUNTIME_PATHS, ReadPathPolicy
 from cdeck.workflows.runs import Runs
@@ -85,6 +89,9 @@ api.include_router(skills.router)
 api.include_router(terminal.uploads)
 api.include_router(web_push.router)
 api.include_router(workflows.router)
+api.include_router(starting_points.router)
+api.include_router(workflow_check.router)
+api.include_router(workflow_drafts.router)
 api.include_router(workflow_files.router)
 api.include_router(runs.router)
 api.include_router(run_children.router)
@@ -340,6 +347,7 @@ def create_app(
         },
         runtime_paths=runtime_paths,
     )
+    app.state.draft_notifier = DraftNotifier(app.state.engine, app.state.push_sender)
     app.state.runs = Runs(
         app.state.engine,
         app.state.step_adapter,

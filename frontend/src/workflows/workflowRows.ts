@@ -1,6 +1,9 @@
-import type { WorkflowOverview } from './api'
+import type { WorkflowDraft, WorkflowOverview } from './api'
 
 export type TriggerView = { label: string; state: string; stateLabel: string }
+
+/** A Draft an Agent wrote for a file: kept for you to open, never run. */
+export type DraftView = { reason: string; taskId: number | null; isNew: boolean }
 
 export type WorkflowRowView = {
   id: string
@@ -17,6 +20,17 @@ export type WorkflowRowView = {
   trigger: TriggerView | null
   /** What a Trigger that is not live means, where it is worth saying. */
   triggerNote: string | null
+  /** The Draft waiting on this file, if any. */
+  draft: DraftView | null
+  /** A Draft for a file that is not there: the row is the Draft and nothing else. */
+  draftOnly: boolean
+  canEdit: boolean
+  /** The Draft can be opened in the editor: for a file that is not there, to save as a new one. */
+  canOpenDraft: boolean
+  /** The Draft can be discarded: any row with a Draft, whether or not its file is there. */
+  canDiscard: boolean
+  /** A Draft or a file is never Dispatched from here. */
+  canDispatch: false
 }
 
 const STATE_LABELS: Record<string, string> = {
@@ -26,7 +40,10 @@ const STATE_LABELS: Record<string, string> = {
 }
 
 /** One row of the Workflows tab: what it shows, chosen from a file's entry. */
-export function workflowRow(entry: WorkflowOverview): WorkflowRowView {
+export function workflowRow(
+  entry: WorkflowOverview,
+  draft: WorkflowDraft | null = null,
+): WorkflowRowView {
   const state = entry.trigger_state
   const trigger =
     entry.trigger_label && state
@@ -48,5 +65,59 @@ export function workflowRow(entry: WorkflowOverview): WorkflowRowView {
         : state === 'disabled'
           ? 'Switched off.'
           : null,
+    draft: draft && draftView(draft),
+    draftOnly: false,
+    canEdit: true,
+    canOpenDraft: draft !== null,
+    canDiscard: draft !== null,
+    canDispatch: false,
   }
+}
+
+function draftView(draft: WorkflowDraft): DraftView {
+  return { reason: draft.reason, taskId: draft.task_id, isNew: draft.is_new }
+}
+
+/** The row of a Draft whose file is not there. It is no Workflow: nothing to Trigger or edit. */
+function draftRow(draft: WorkflowDraft): WorkflowRowView {
+  return {
+    id: draft.file_id,
+    name: draft.file_id,
+    fileName: draft.file_id,
+    description: null,
+    projects: 'Unknown',
+    usable: false,
+    statusLabel: 'Draft',
+    problem: null,
+    trigger: null,
+    triggerNote: null,
+    draft: draftView(draft),
+    draftOnly: true,
+    canEdit: false,
+    canOpenDraft: true,
+    canDiscard: true,
+    canDispatch: false,
+  }
+}
+
+/**
+ * The rows of the Workflows tab: each file, marked where it has a Draft, then a row for each
+ * Draft whose file is not there.
+ */
+export function workflowRows(
+  entries: WorkflowOverview[],
+  drafts: WorkflowDraft[],
+): WorkflowRowView[] {
+  const byId = new Map(drafts.map((d) => [d.file_id, d]))
+  const ids = new Set(entries.map((e) => e.id))
+  return [
+    ...entries.map((e) => workflowRow(e, byId.get(e.id) ?? null)),
+    ...drafts.filter((d) => !ids.has(d.file_id)).map(draftRow),
+  ]
+}
+
+/** What asking before a Draft is discarded says: what goes, and that the file is untouched. */
+export function discardQuestion(row: Pick<WorkflowRowView, 'fileName' | 'draft'>): string {
+  const kept = row.draft?.isNew ? 'No file is created.' : `${row.fileName} stays as it is on disk.`
+  return `Discard the Draft of ${row.fileName}? The Draft is dropped and cannot be brought back. ${kept}`
 }

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPost } from '../api/client'
+import { discardWorkflowDraft } from './fileRequests'
 import type { DispatchModel } from '../tasks/modelChoices'
 import {
   acceptRun,
@@ -28,6 +29,8 @@ import type { components } from '../api/schema'
 
 export type WorkflowEntry = components['schemas']['WorkflowRead']
 export type WorkflowOverview = components['schemas']['WorkflowOverviewRead']
+export type WorkflowDraft = components['schemas']['WorkflowDraftRead']
+export type WorkflowDraftSummary = components['schemas']['WorkflowDraftSummaryRead']
 export type WorkflowSheet = components['schemas']['SheetRead']
 export type ApprovedTaskText = components['schemas']['ApprovedText']
 export type ParentRetry = components['schemas']['ParentRetryRead']
@@ -66,6 +69,42 @@ export function useAllWorkflows() {
     queryFn: () => apiGet<WorkflowOverview[]>('/workflows'),
     staleTime: 0,
     gcTime: 0,
+  })
+}
+
+/** The Drafts Agents have submitted, for the Workflows tab to mark. */
+export function useWorkflowDrafts() {
+  return useQuery({
+    queryKey: ['workflow-drafts'],
+    queryFn: () => apiGet<WorkflowDraft[]>('/workflow-drafts'),
+    staleTime: 0,
+    gcTime: 0,
+  })
+}
+
+/** What a Draft changes against its file as it is now. */
+export function readWorkflowDraftSummary(fileId: string) {
+  return apiGet<WorkflowDraftSummary>(`/workflow-drafts/${encodeURIComponent(fileId)}/summary`)
+}
+
+/** Discard a Draft: drop it, leaving its file as it is. */
+export function useDiscardWorkflowDraft() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (fileId: string) => discardWorkflowDraft(fileId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['workflow-drafts'] }),
+  })
+}
+
+/** What a Draft changes against its file, read once as the Draft is opened. */
+export function useWorkflowDraftSummary(fileId: string) {
+  return useQuery({
+    queryKey: ['workflow-drafts', fileId, 'summary'],
+    queryFn: () => readWorkflowDraftSummary(fileId),
+    staleTime: 'static',
+    refetchInterval: false,
+    gcTime: 0,
+    retry: false,
   })
 }
 

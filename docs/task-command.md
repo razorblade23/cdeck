@@ -19,6 +19,14 @@ cdeck task guide
 cdeck run list [T-42]
 cdeck run show RUN [--output STEP_KEY]
 cdeck run log RUN [--step KEY] [--attempt N] [--all]
+cdeck workflow list
+cdeck workflow show ID
+cdeck workflow patterns
+cdeck workflow validate PATH
+cdeck workflow draft PATH [--workflow ID] --reason TEXT
+cdeck workflow kinds
+cdeck workflow kind NAME
+cdeck workflow templates [NAME]
 ```
 
 Every subcommand but `guide` takes `--project NAME` and `--json`.
@@ -40,7 +48,7 @@ Every subcommand but `guide` takes `--project NAME` and `--json`.
 
 ## As the issue tracker
 
-**guide** prints one Markdown document, shipped with the installed cdeck, on how an Agent uses cdeck as the issue tracker: every operation of a tracker document with its exact command (create, read, list, sub-issue, blocking, comment, Labels, close, and the map, ticket, frontier, claim and resolve of wayfinding), what an Agent may not do and to ask you instead, that work is closed with `finish` and never through a pull request, that each Task (sub-issues of a spec included) is finished as soon as its work is done rather than all at the end, that Claims keep Sessions apart and not the subagents of one Session, and that `T-42` is the Task and `#42` the Issue. It needs no running cdeck and no Project. Every command in it is run by a test, taken from the document, so it can't go out of date.
+**guide** prints one Markdown document, shipped with the installed cdeck, on how an Agent uses cdeck as the issue tracker: every operation of a tracker document with its exact command (create, read, list, sub-issue, blocking, comment, Labels, close, and the map, ticket, frontier, claim and resolve of wayfinding), what an Agent may not do and to ask you instead, that work is closed with `finish` and never through a pull request, that each Task (sub-issues of a spec included) is finished as soon as its work is done rather than all at the end, that Claims keep Sessions apart and not the subagents of one Session, that `T-42` is the Task and `#42` the Issue, and how to build a Workflow with `cdeck workflow` (read the files, the Step kinds, Patterns and Starting points, `validate`, then submit a Draft for the user to save). It needs no running cdeck and no Project. Every command in it is run by a test, taken from the document, and every command it names (`cdeck workflow` too) is parsed by the real command, so it can't go out of date.
 
 A repository that switches to cdeck as its tracker makes `docs/agents/issue-tracker.md` read:
 
@@ -64,12 +72,32 @@ A second group, **read-only**: it sends nothing but GET, so there is no Dispatch
 - `cdeck run show RUN`: a header (Run, Task and title, Workflow, state, Track and its reason, model, created, finished), one line for each Step (key, type, state, the branch a Condition took, the failure reason and message) and under each its Attempts (number, state, reason, agent and model, turns, duration, cost). A Skipped Step is left out unless it has a `skip_reason`. `--output STEP_KEY` prints only that Step's output as indented JSON (`null` if none); an unknown key is an error that lists the keys. `--json` prints the Run unchanged.
 - `cdeck run log RUN [--step KEY] [--attempt N] [--all]`: an Attempt's events, each on one line cut to 200 characters, after a line naming the Run, Step and Attempt picked. The API takes an Attempt's id, so the command reads the Run first and resolves the Step key and the Attempt number (which count for each Step). Without `--step` it takes the failed Step if the Run failed, else the last Step that has Attempts; without `--attempt`, that Step's last Attempt. It prints the last 200 events and says how many it left out; `--all` prints every one. `--json` prints the raw `events` list, with the same limit. A Step or Attempt that does not exist, or a Step with no Attempts, is an error.
 
+## Reading Workflow files: `cdeck workflow`
+
+A third group, read-only, through the HTTP API only (ADR-0060). It takes no `--project`: it needs no Project, and what an Agent sees follows its Session. Each subcommand takes `--json`.
+
+- `cdeck workflow list`: one line for each file: id, name (if it differs from the id), its Projects and, for a file that cannot be used, why. `--json` prints the API's list unchanged.
+- `cdeck workflow show ID`: the file's name and error, if any, its text, and a line for each Step, nested ones too, with its plain sentence (the check's `sentences`). `--json` prints the file as the API gives it plus `steps`, the sentences by Step id. A file that is not text has no Steps.
+- `cdeck workflow validate PATH`: checks the file at PATH with cdeck's own check, through `POST /api/workflow-check` (the id is the file name without `.yaml`), so the file need not be in the Workflows directory. It prints `Valid` or `Invalid`, for an invalid file the error with its place (`steps[0] > message`: the Step by its place in `steps`, each branch (`case N` or `otherwise`) with the index in it, then the field), then a line for each Step with its sentence and, under it, the Steps it reads. Exits 0 for a valid file and 1 for an invalid one, with the result on standard output; a file that cannot be read is the usual one-line failure on standard error. `--json` prints the check's answer unchanged (`error`, `location`, `sentences`, `reads`, `used_by`) and exits the same way.
+- `cdeck workflow draft PATH [--workflow ID] --reason TEXT`: submits the text of the file at PATH as a [Draft](adr/0060-agents-may-submit-workflow-drafts-that-only-you-save.md) through `POST /api/workflow-drafts`. Without `--workflow` it is a new file, named by the file's name without `.yaml`; with it, a change to that Workflow file, sending the version read when the command runs (a file that has changed since is then for the person to see as stale). It says that nothing runs until the person saves it, and that they will find it in the Workflows tab. A later Draft of the same file replaces the earlier. A text that is not valid, a new file whose name is taken, and (for an Agent) a file that does not name its Project are refused with a one-line failure on standard error giving the reason. `--json` prints the Draft as the API answers it.
+- `cdeck workflow kinds`: every Step kind under its group, in the editor's order of groups, one line each with its name and the first sentence of its description. `--json` prints the kinds in that order, each with `name`, `group`, `description`, `use_when`, `examples`, `required` and `fields`.
+- `cdeck workflow kind NAME`: the kind's group and description, its use-it-when line, an example and its fields (name, type, whether required, description). An unknown name is refused in one line that lists the valid names. `--json` prints the one kind as `kinds` does. Both read the published Workflow schema (`GET /api/workflow-schema`), so they show what the editor shows.
+- `cdeck workflow templates [NAME]`: with no name, one line for each Starting point cdeck ships: id, description and what it needs (skills, Grants, parallel Sessions). With a name, that Starting point's file text. An unknown name is refused in one line that lists the valid names. `--json` prints the API's list, or with a name the entry plus its `text`.
+
+- `cdeck workflow patterns`: each Pattern (`GET /api/workflow-patterns`) as its id and name, its sentence, its Steps (id and type) and the fields left to fill in, as `step.field`. `--json` prints the API's list unchanged.
+
+These commands always count as an Agent's (ADR-0036). Inside a Session (`CDECK_SESSION_TASK` set) they are filtered as below. Run by hand with no Session, there is no Project to filter by and they see every file. An id that is not found, and a file hidden from an Agent, give the same one-line failure.
+
+## Workflow files an Agent sees
+
+The API gives an Agent only the Workflow files whose `projects:` names the Project of its Session (that of the Task in `X-Cdeck-Session`): the list leaves the others out, and reading one answers 404 exactly as an unknown id does. A file `projects:` can't be read from is not shown. An Agent with no Session, or whose Session's Task is gone, has no Project to filter by and sees every file. You are not filtered.
+
 ## Letting an Agent run it
 
 The command has to run without asking each time, and, in a sandbox, to reach cdeck on this machine. cdeck sets up neither by itself: it changes no settings of either Agent and passes no permission flags. Add the rule yourself.
 
-- **Claude Code**: the allow rules `Bash(cdeck task *)` and `Bash(cdeck run *)`, in `.claude/settings.json` of the repository or in your own settings.
-- **Codex**: a `.codex/rules/cdeck.rules` file in a trusted project, or in your own rules, holding `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")` and `prefix_rule(pattern = ["cdeck", "run"], decision = "allow")`. Without them the sandbox blocks the command. They match `cdeck task` and `cdeck run` only, not the server.
+- **Claude Code**: the allow rules `Bash(cdeck task *)`, `Bash(cdeck run *)` and `Bash(cdeck workflow *)`, in `.claude/settings.json` of the repository or in your own settings.
+- **Codex**: a `.codex/rules/cdeck.rules` file in a trusted project, or in your own rules, holding `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")` `prefix_rule(pattern = ["cdeck", "run"], decision = "allow")` and `prefix_rule(pattern = ["cdeck", "workflow"], decision = "allow")`. Without them the sandbox blocks the command. They match `cdeck task`, `cdeck run` and `cdeck workflow` only, not the server.
 
 ## Export
 
@@ -107,7 +135,7 @@ The refusal is the API's own, so it holds for any caller that sends the header, 
 
 ## Output and errors
 
-Text by default, JSON with `--json`. A failure prints one line to standard error that says what to do, writes nothing to standard output and exits with 1, also when cdeck isn't running. When the connection is refused by a sandbox rather than by nobody listening, it says that the sandbox blocks it and gives the rules that allow it. For Codex, put these in `.codex/rules/cdeck.rules` of a trusted project (they match `cdeck task` and `cdeck run` only, not the server): `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")` and `prefix_rule(pattern = ["cdeck", "run"], decision = "allow")`. For Claude Code, the rules are `Bash(cdeck task *)` and `Bash(cdeck run *)`. A command line it doesn't understand exits with 2.
+Text by default, JSON with `--json`. A failure prints one line to standard error that says what to do, writes nothing to standard output and exits with 1, also when cdeck isn't running. When the connection is refused by a sandbox rather than by nobody listening, it says that the sandbox blocks it and gives the rules that allow it. For Codex, put these in `.codex/rules/cdeck.rules` of a trusted project (they match `cdeck task`, `cdeck run` and `cdeck workflow` only, not the server): `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")`, `prefix_rule(pattern = ["cdeck", "run"], decision = "allow")` and `prefix_rule(pattern = ["cdeck", "workflow"], decision = "allow")`. For Claude Code, the rules are `Bash(cdeck task *)`, `Bash(cdeck run *)` and `Bash(cdeck workflow *)`. A command line it doesn't understand exits with 2.
 
 ## How a Session finds it
 

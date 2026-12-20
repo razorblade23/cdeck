@@ -1,0 +1,125 @@
+# The reference local Triage Workflow. Copy it to ~/.config/cdeck/workflows/triage-local.yaml and
+# pick it as the Project's Triage Workflow. See docs/workflows/README.md for what it does.
+#
+# It is triage.yaml with the Agent step swapped for one Model step on a local Backend, and the
+# prompt written for a small model (docs/research/local-triage.md). It needs a Backend named
+# `local` in cdeck's Settings (docs/setup.md#backends); until it is set the file is invalid. A
+# Track it chooses waits for your Dispatch instead of beginning the next Run (ADR-0028).
+version: 1
+name: triage-local
+description: >-
+  Triage the Task with a model on a local Backend, which only proposes what it would write. A
+  failed local call is followed once by Claude. When it routes the Task to a Track, the Run ends
+  there and the Track waits for you to Dispatch it. Its questions are asked of you in cdeck; carry
+  on without answering and they are added to the Task as a Note and it is labelled needs-info.
+  Wontfix and blocked only notify you.
+# Projects are named, never "all". Change this to the name of your Project.
+projects: [cdeck]
+
+steps:
+  - id: triage
+    type: model
+    backend: local
+    prompt: |
+      You triage Tasks for cdeck, a personal kanban board for one developer that tracks work across Projects and runs a coding Agent (Claude Code) on each Task, either in a live Session or in unattended Workflow Runs. You cannot read the code; judge from the Task text and the context below. The Agent that does the work CAN read the code, so "the Agent would need to look at the code first" is never a reason to pick a bigger Track.
+
+      The Tracks you may choose, each with what it is for:
+
+      {{ tracks }}
+
+      Choose by what the Task asks for first, then by its size: when two Tracks fit the same kind of work and differ only in size, pick the smaller one, as most mistakes are picking one Track too big. Set `track` to exactly one of the names above.
+
+      Examples, for the Tracks that are listed above:
+      - trivial: "Add a comment explaining why X is left out of a list" and "Sync accepts inf as an interval; reject it like other bad values" are trivial.
+      - small: "Make in-page heading links work in rendered markdown" and "Runs in different Projects wait for each other because the cap is global" are small.
+      - large: "New UI: Gates and automation first" is large, because it is a spec with open design questions and many parts.
+      - human: "Confirm Plan limit hit detection on the first natural hit" is human, because it waits for a real event. "Check Notifications on your real browsers" is human.
+
+      Outcome:
+      - routed: the Task can be worked on (by an Agent or the person). Set `track` and say why in `reason`.
+      - needs_info: only if the Task is too unclear to act on at all. Put your questions in `comment`, each with a recommended answer.
+      - wontfix: it should not be done. Say why in `comment`.
+      - blocked: another open piece of work must finish first. Say which in `comment`.
+
+      `category` is bug or enhancement. Always fill in every field. Answer only with the JSON object.
+
+      Open Issues of this Project, besides this Task's own:
+      {{ open_issues }}
+
+      Latest commits:
+      {{ commits }}
+
+      If the Task sounds like it duplicates or overlaps one of the open Issues, put their numbers in `overlaps` (an empty list if none). This is only a hint for the person: never pick a Track or an outcome because of it.
+
+      {{ task }}
+    output:
+      type: object
+      required: [outcome, category, comment, track, reason, overlaps]
+      properties:
+        outcome:
+          type: string
+          enum: [routed, needs_info, wontfix, blocked]
+        category:
+          type: string
+          enum: [bug, enhancement]
+        comment:
+          type: string
+          description: Questions or triage notes, ready to add to the Task as a Note
+        track:
+          type: string
+          description: The Track the Task needs, when routed
+        reason:
+          type: string
+          description: Why that Track, when routed
+        overlaps:
+          type: array
+          items: { type: integer }
+          description: Numbers of open Issues this Task duplicates or overlaps, if any
+    # Questions come to you first. The needs_info case below runs only if you carry on without
+    # answering them.
+    ask: { when: { outcome: [needs_info] }, questions: comment }
+    # A routed Task ends this Run and sets its Track. This step runs on a local Backend, so the
+    # Run's Approval does not pass on: you Dispatch the Track's Workflow yourself (ADR-0028).
+    # A non-empty `overlaps` adds "Overlaps open #12, #34." to the Track's reason, so the hint shows
+    # on the Card and the Run page; it never changes the Track.
+    track: { when: { outcome: [routed] }, value: track, reason: reason, overlaps: overlaps }
+
+  - id: route
+    type: condition
+    value: triage.outcome
+    cases:
+      needs_info:
+        - id: category-info
+          type: condition
+          value: triage.category
+          cases:
+            bug:
+              - { id: label-bug-info, type: task, add: [bug] }
+            enhancement:
+              - { id: label-enhancement-info, type: task, add: [enhancement] }
+          otherwise: []
+        - id: relabel-info
+          type: task
+          remove: [needs-triage]
+          add: [needs-info]
+        - id: ask
+          type: task
+          note: "{{ triage.comment }}"
+        - id: tell-questions
+          type: notify
+          message: "Triage has questions. It needs your Answer."
+
+      wontfix:
+        - id: tell-wontfix
+          type: notify
+          message: "Triage says wontfix. It needs your decision. Overlapping Issues: {{ triage.overlaps }}"
+
+      blocked:
+        - id: tell-blocked
+          type: notify
+          message: "Triage says blocked. It needs your decision. Overlapping Issues: {{ triage.overlaps }}"
+
+    otherwise:
+      - id: tell-other
+        type: notify
+        message: "Triage says {{ triage.outcome }}. It needs your decision. Overlapping Issues: {{ triage.overlaps }}"
