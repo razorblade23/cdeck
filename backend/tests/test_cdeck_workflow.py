@@ -76,3 +76,43 @@ def test_an_agent_asking_for_a_hidden_file_gets_the_unknown_id_failure(
     assert hidden.out == unknown.out == ""
     assert hidden.err.replace("theirs", "absent") == unknown.err
     assert len(unknown.err.splitlines()) == 1
+
+
+def test_kinds_lists_every_kind_grouped(cdeck_cli: CdeckCli) -> None:
+    text = cdeck_cli.group("workflow", "kinds")
+    as_json = cdeck_cli.group("workflow", "kinds", "--json")
+
+    assert text.code == 0
+    lines = text.out.splitlines()
+    assert lines[0] == "Work:"
+    assert any(line.startswith("  agent  Runs an Agent") for line in lines)
+    assert {"Work:", "Decide:", "Record:", "Child Tasks:", "Ship:"} <= set(lines)
+    names = {k["name"] for k in as_json.json()}
+    assert {"agent", "gate", "notify", "merge", "delegate"} <= names
+    assert all(f"  {name}  " in text.out for name in names)
+
+
+def test_kind_shows_description_use_when_example_and_fields(cdeck_cli: CdeckCli) -> None:
+    text = cdeck_cli.group("workflow", "kind", "notify")
+    as_json = cdeck_cli.group("workflow", "kind", "notify", "--json")
+
+    assert text.code == 0
+    assert text.out.startswith("notify (Record)")
+    assert "Use it when:" in text.out
+    assert "Example:" in text.out
+    assert "  message (string), required" in text.out
+    body = as_json.json()
+    assert body["name"] == "notify"
+    assert body["use_when"] and body["examples"]
+    assert [f["name"] for f in body["fields"]] == ["message"]
+
+
+def test_an_unknown_kind_is_one_line_naming_the_valid_ones(cdeck_cli: CdeckCli) -> None:
+    for extra in ([], ["--json"]):
+        failed = cdeck_cli.group("workflow", "kind", "nope", *extra)
+
+        assert failed.code == 1
+        assert failed.out == ""
+        assert len(failed.err.splitlines()) == 1
+        assert "No Step kind 'nope'" in failed.err
+        assert "agent" in failed.err and "gate" in failed.err
