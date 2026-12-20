@@ -885,7 +885,7 @@ What you change there is written to the text as [a Step's fields](#editing-a-ste
 
 | Part | What you can edit |
 | --- | --- |
-| Workflow | its name, description and Projects, which are ticked among your Projects |
+| Workflow | its name, description and Projects, which are ticked among your Projects; and its Agent, Claude Code or Codex, for each Agent step that names none (`agent:` at the top of the file; "Not set" removes it, and Claude Code is used) |
 | Trigger | add or remove it, its label, and whether it is enabled |
 | Grants | define, rename and remove them; each one's domains, read paths, web tools, Unix sockets and command timeout in minutes |
 
@@ -919,7 +919,7 @@ Only the first error is reported, so another may appear once it is put right.
 The panels show it at the field too, down to the item of a list or the case of a Condition:
 
 - in the [panel](#editing-a-step) of the Step it is about, or at the top of that panel where no field there is the one;
-- in [**Settings and Grants**](#editing-settings-and-grants), for one about the name, description, Projects, Trigger or a Grant.
+- in [**Settings and Grants**](#editing-settings-and-grants), for one about the name, description, Agent, Projects, Trigger or a Grant.
   It stays at the top of the page as well.
 
 > **A Grant can open cdeck itself to an Agent step** (ADR-0013, ADR-0022).
