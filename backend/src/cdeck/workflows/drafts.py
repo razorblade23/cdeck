@@ -61,6 +61,16 @@ def get(db: Session, file_id: str) -> WorkflowDraft | None:
     return db.exec(select(WorkflowDraft).where(col(WorkflowDraft.file_id) == file_id)).first()
 
 
+def all_newest_first(db: Session) -> list[WorkflowDraft]:
+    return list(
+        db.exec(
+            select(WorkflowDraft).order_by(
+                col(WorkflowDraft.created_at).desc(), col(WorkflowDraft.id).desc()
+            )
+        )
+    )
+
+
 def forget_task(db: Session, task_id: int) -> None:
     """Drop the Drafts this Task wrote, which is being deleted, without committing."""
     db.exec(delete(WorkflowDraft).where(col(WorkflowDraft.task_id) == task_id))  # type: ignore[call-overload]
