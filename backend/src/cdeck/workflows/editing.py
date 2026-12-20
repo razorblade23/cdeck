@@ -17,7 +17,7 @@ from typing import Any
 import yaml
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.workflows import files, name_splice, trigger_switch, widening
+from cdeck.workflows import files, name_splice, step_sentences, trigger_switch, widening
 from cdeck.workflows.validation_context import ValidationContext
 
 NOT_TEXT = "The file isn't UTF-8 text, so it can't be edited here."
@@ -71,6 +71,12 @@ def validate(
 ) -> files.WorkflowFile:
     """What the listing would make of the file were it saved with this text."""
     return files.check(file_id, _with_plain_newlines(text), context)
+
+
+def describe(text: str) -> dict[str, str]:
+    """A plain sentence for each Step of the text, by Step id, whether or not it is valid."""
+    document, problem = files.load(_with_plain_newlines(text))
+    return {} if problem is not None else step_sentences.sentences(document)
 
 
 def save(

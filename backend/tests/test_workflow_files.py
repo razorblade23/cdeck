@@ -8,6 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 from workflow_helpers import MINIMAL, write_workflow
 
+from cdeck.workflows import files
+
 pytestmark = pytest.mark.usefixtures("web_project")
 
 
@@ -378,3 +380,71 @@ def test_a_workflow_naming_a_project_that_is_added_later_becomes_valid_at_once(
     assert before["usable"] is False
     assert "not a Project" in before["unusable_reason"]
     assert after["usable"] is True
+
+
+def sentences_of(client: TestClient, text: str) -> dict[str, str]:
+    response = client.post("/api/workflow-files/triage/validate", json={"text": text})
+    assert response.status_code == 200, response.text
+    return response.json()["sentences"]
+
+
+def test_the_check_gives_a_sentence_for_each_step_the_nested_ones_too(client: TestClient):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - {id: look, type: agent, skill: triage}\n"
+        "  - id: pick\n    type: condition\n    value: look.outcome\n"
+        "    cases:\n      ok:\n        - {id: tell, type: notify, message: Done}\n"
+        "    otherwise:\n      - {id: ask, type: gate, message: Fine, answers: [ok, stop]}\n"
+    )
+
+    found = sentences_of(client, text)
+
+    assert set(found) == {"look", "pick", "tell", "ask"}
+    assert "triage skill" in found["look"]
+    assert "look.outcome" in found["pick"]
+    assert found["tell"] == "Notifies you: Done"
+    assert "ok/stop" in found["ask"]
+
+
+def test_a_half_written_step_gets_the_general_sentence_of_its_kind(client: TestClient):
+    text = (
+        "version: 1\nprojects: [web]\nsteps:\n"
+        "  - {id: a, type: notify}\n"
+        "  - {id: b, type: gate, message: 7, answers: nope}\n"
+        "  - {id: c, type: delegate, workflow: [x]}\n"
+        "  - {type: notify, message: no id}\n"
+        "  - {id: d, type: nonsense}\n"
+        "  - just text\n"
+    )
+
+    found = sentences_of(client, text)
+
+    assert found["a"] == "Notifies you."
+    assert found["b"] == "Stops for your Answer."
+    assert found["c"] == "Begins a Child Run for each Child Task an earlier Step made."
+    assert set(found) == {"a", "b", "c"}
+
+
+@pytest.mark.parametrize("text", ["version: 1\n  projects: [web]\n", "just text", "[]", ""])
+def test_text_that_is_not_a_workflow_has_no_sentences(client: TestClient, text: str):
+    assert sentences_of(client, text) == {}
+
+
+def test_every_kind_of_the_schema_has_a_sentence_even_with_no_fields(client: TestClient):
+    kinds = files.schema()["$defs"]["step"]["properties"]["type"]["enum"]
+    steps = "".join(f"  - {{id: s_{kind}, type: {kind}}}\n" for kind in kinds)
+
+    found = sentences_of(client, f"version: 1\nprojects: [web]\nsteps:\n{steps}")
+
+    assert set(found) == {f"s_{kind}" for kind in kinds}
+    assert all(sentence.endswith(".") for sentence in found.values())
+
+
+def test_a_step_with_an_error_still_has_its_sentence_and_the_error_is_the_same(
+    client: TestClient,
+):
+    text = "version: 1\nprojects: [web]\nsteps:\n  - {id: a, type: notify, message: Hi, bad: 1}\n"
+    response = client.post("/api/workflow-files/triage/validate", json={"text": text})
+
+    assert response.json()["error"]
+    assert response.json()["sentences"] == {"a": "Notifies you: Hi"}

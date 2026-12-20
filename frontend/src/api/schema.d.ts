@@ -4387,6 +4387,10 @@ export interface components {
             /** Error */
             error: string | null;
             location: components["schemas"]["ErrorLocationRead"] | null;
+            /** Sentences */
+            sentences: {
+                [key: string]: string;
+            };
         };
         /** WorkflowCreate */
         WorkflowCreate: {

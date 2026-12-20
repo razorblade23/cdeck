@@ -28,4 +28,6 @@ A kind reaches `Runs` only through `RunContext` and `AgentSteps` (`run_context.p
 5. The tuples written out in `workflows/models.py` (`ATTEMPT_STEP_TYPES`, `AGENT_STEP_TYPES`), if the kind runs Attempts or works with an Agent with tools.
    `models.py` cannot import the registry; a test checks the tuples against the kinds' facts.
 6. Tests: the kind through `StepContext` ([Testing](testing.md#testing-a-step-directly)), and a Run through it over HTTP.
-7. [Workflow spec](workflows/spec.md) for what the user writes.
+7. A sentence for the kind in `workflows/step_sentences.py`, which the check of unsaved text returns for each Step (`sentences`, by Step id; a test covers every kind in the schema).
+   It is made from the Step's own fields, and is the kind's general sentence where they are missing.
+8. [Workflow spec](workflows/spec.md) for what the user writes.
