@@ -243,6 +243,18 @@ _Avoid_: Pipeline, decomposition
 One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Model step asks a model for one structured answer with no tools, a Condition step chooses a branch, a Task step sets Labels, adds a Note or creates Child Tasks on the Run's own Task, an Issue step comments on its Issue, a Delegate step begins Child Runs, a Join step waits for them, a Combine step gathers their work onto its own Task's branch, a Merge step Merges its Task's branch, a Notify step sends a Notification, and a Gate waits for you.
 _Avoid_: Block, node, action, merge step for a Combine step (a Merge is of a Pull request)
 
+**Pattern**:
+A few Steps that are often used together, already wired to one another, that you add to a Workflow in one go, such as a Gate with a Condition on its Answer.
+_Avoid_: Recipe, snippet, macro, template (that is a Starting point)
+
+**Starting point**:
+A whole Workflow that cdeck ships, which a new Workflow file can begin as a copy of. Each says what it does and what it needs.
+_Avoid_: Template, preset, example (when it is offered to start from)
+
+**Draft**:
+A new Workflow, or a change to one, that an Agent or you submit for you to look over. It never runs and is not a Workflow until you open it and save it.
+_Avoid_: Proposal, suggestion, pending change
+
 **Verify command**:
 A command that a Workflow names on an Agent step. cdeck runs it in the Task's Worktree after the step's Agent has finished, and any failure is given back to the Agent to fix.
 _Avoid_: check, hook, pre-commit, lint step
