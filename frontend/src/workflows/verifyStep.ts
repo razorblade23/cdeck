@@ -54,3 +54,23 @@ export function removeVerifyCommand(text: string, path: Path, index: number): Ed
     ? { op: 'remove', path: [...path, 'verify'] }
     : { op: 'remove', path: [...commandsPath(path), index] }
 }
+
+export type VerifySetting = 'rounds' | 'minutes' | 'model'
+
+/** What the file says of the block's `rounds`, `minutes` and `model`, empty where it says nothing. */
+export function readVerifySettings(text: string, path: Path): Record<VerifySetting, string> {
+  let node: unknown = mapping(parseCore(text).toJS({ maxAliasCount: -1 }))
+  for (const key of path) node = (node as Record<string, unknown> | null | undefined)?.[String(key)]
+  const block = mapping(mapping(node).verify)
+  return {
+    rounds: textOr(block.rounds) ?? '',
+    minutes: textOr(block.minutes) ?? '',
+    model: textOr(block.model) ?? '',
+  }
+}
+
+/** Write a setting of the block, or take it out where `value` is null. */
+export const setVerifySetting = (path: Path, key: VerifySetting, value: number | string | null): Edit =>
+  value === null || value === ''
+    ? { op: 'remove', path: [...path, 'verify', key] }
+    : { op: 'set', path: [...path, 'verify', key], value }

@@ -4,8 +4,10 @@ import { typed } from './fieldEdits.ts'
 import {
   addVerifyCommand,
   readVerify,
+  readVerifySettings,
   removeVerifyCommand,
   setVerifyDir,
+  setVerifySetting,
   setVerifyRun,
 } from './verifyStep.ts'
 import { type Edit, editYaml, whyNotEditable } from './yamlEdit.ts'
@@ -110,4 +112,31 @@ test('an anchor or alias has the edit refused, with a pointer to the YAML view',
   }
   assert.match(whyNotEditable(text, [...STEP, 'verify'])!, /YAML view/)
   assert.match(whyNotEditable(text, ['steps', 1, 'verify'])!, /YAML view/)
+})
+
+test('rounds, minutes and model are read, written and taken out, the rest staying', () => {
+  assert.deepEqual(readVerifySettings(verified, STEP), { rounds: '2', minutes: '', model: '' })
+  assert.equal(
+    edited(verified, setVerifySetting(STEP, 'rounds', 3)),
+    verified.replace('rounds: 2 # twice', 'rounds: 3 # twice'),
+  )
+  const timed = edited(verified, setVerifySetting(STEP, 'minutes', 15))
+  assert.equal(readVerifySettings(timed, STEP).minutes, '15')
+  const modelled = edited(verified, setVerifySetting(STEP, 'model', 'haiku'))
+  assert.equal(readVerifySettings(modelled, STEP).model, 'haiku')
+  assert.equal(readVerify(modelled, STEP).length, 2)
+  const none = edited(modelled, setVerifySetting(STEP, 'model', null))
+  assert.equal(none, verified)
+  assert.deepEqual(readVerifySettings(bare, STEP), { rounds: '', minutes: '', model: '' })
+})
+
+test('a setting of an aliased block is refused, with a pointer to the YAML view', () => {
+  const text = file(`    verify: &v
+      commands:
+        - run: make
+    prompt: go
+`)
+  const result = editYaml(text, setVerifySetting(STEP, 'rounds', 3))
+  assert.equal(result.text, null)
+  assert.match(result.reason!, /YAML view/)
 })

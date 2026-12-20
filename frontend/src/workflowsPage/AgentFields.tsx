@@ -34,8 +34,10 @@ import {
   addVerifyCommand,
   MOST_COMMANDS,
   readVerify,
+  readVerifySettings,
   removeVerifyCommand,
   setVerifyDir,
+  setVerifySetting,
   setVerifyRun,
 } from '../workflows/verifyStep'
 import type { Path } from '../workflows/yamlEdit'
@@ -534,10 +536,11 @@ function TrackPicker({
 
 /**
  * The Step's Verify commands, which cdeck runs once the Agent has finished. Each is the command
- * and the folder it runs in; taking out the last takes `verify:` out, with its other keys.
+ * and the folder it runs in; taking out the last takes `verify:` out, with its settings.
  */
 export function VerifyCommands({ source, path }: Part) {
   const commands = readVerify(source.text, path)
+  const settings = readVerifySettings(source.text, path)
   const { edits, disabled, problem } = useControl(source, [...path, 'verify'])
   const full = commands.length >= MOST_COMMANDS
   return (
@@ -576,7 +579,7 @@ export function VerifyCommands({ source, path }: Part) {
             disabled={disabled}
             onClick={() => edits.make(removeVerifyCommand(source.text, path, index))}
           >
-            Remove command
+            {commands.length === 1 ? 'Remove command and verify' : 'Remove command'}
           </button>
         </div>
       ))}
@@ -587,6 +590,37 @@ export function VerifyCommands({ source, path }: Part) {
       >
         Add command
       </button>
+      {commands.length > 0 && (
+        <>
+          {commands.length === 1 && (
+            <small className="muted">
+              Removing the only command takes Verify out, with the settings below.
+            </small>
+          )}
+          {(['rounds', 'minutes'] as const).map((key) => (
+            <NumberField
+              key={key}
+              source={source}
+              path={[...path, 'verify', key]}
+              label={key === 'rounds' ? 'Rounds (1 to 3, default 2)' : 'Minutes (1 to 30, default 10)'}
+              value={settings[key] || null}
+              inputMode="numeric"
+              edit={(typed) => {
+                const number = typedNumber(typed)
+                return number === undefined ? null : setVerifySetting(path, key, number)
+              }}
+              refusal="Not a number, so the file is not changed."
+            />
+          ))}
+          <TextField
+            source={source}
+            path={[...path, 'verify', 'model']}
+            label="Model (the step's by default)"
+            value={settings.model || null}
+            optional
+          />
+        </>
+      )}
       <ErrorAt source={source} path={[...path, 'verify']} />
       <FieldProblem reason={problem} />
     </fieldset>
