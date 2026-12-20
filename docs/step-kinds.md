@@ -40,3 +40,15 @@ Each definition also carries `x-group`, the group the editor lists the kind unde
 A kind says its group as `group` in its class (`GROUPS` in `step_kinds/kind.py`); `KindBase` has no default, so a kind without one fails, and a test checks every kind in the schema is served with its group.
 The text lives only there; read the schema rather than a copy of it here.
 A new kind needs all three: `backend/tests/test_workflow_schema_kinds.py` fails without them, and checks that each example is valid in a minimal file (a kind whose example names earlier Steps gets them from `BEFORE` in that test).
+
+## Patterns
+
+A Pattern is a few Steps that go together, already wired to one another (see the Glossary). `GET /api/workflow-patterns` lists the four cdeck ships, defined in `workflows/patterns.py`: Ask me first, Agent then my review, Split into Child Tasks and Merge when clean.
+Each has:
+
+- `id`, `name` and `sentence` (what it is, in one line);
+- `steps`: the Steps as they would stand in a file, with the ids the Pattern uses, leaving out the required fields in `empty`;
+- `wired`: fields that name another Step of the Pattern, each `{step, field, to, suffix}`. The field holds `to` followed by `suffix`, as `steps` already show. They are the Condition `value` of Ask me first (`ask.answer`), the Join `delegate` and the Combine `join`. Whoever adds a Pattern to a file gives the Steps ids the file doesn't use and rewrites these fields to them;
+- `empty`: the required fields left out, each `{step, field}`, a dotted `field` such as `create.from` being a path into the Step. The file is not valid until they are filled in.
+
+`backend/tests/test_workflow_patterns.py` fills each Pattern's empty fields and checks it in a minimal file.
