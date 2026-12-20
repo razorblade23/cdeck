@@ -4,6 +4,7 @@ Files are read afresh each time they are asked for, and a file that is not valid
 with its error: nothing is kept of an earlier version that was.
 """
 
+import ipaddress
 import json
 import re
 from collections.abc import Callable, Iterator
@@ -386,6 +387,14 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
                     (*path, "grants", index),
                 )
     # Every Grant, whether a Step uses it or not.
+    for name, grant in grants.items():
+        for index, domain in enumerate(grant.get("domains", [])):
+            if not _domain_is_valid(domain):
+                return _Problem(
+                    f"Grant {name!r} names the domain {domain!r}: one with a colon must be an "
+                    "IP:port, such as 172.18.0.5:8080.",
+                    ("grants", name, "domains", index),
+                )
     if (refused := context.read_paths.refused_grant(grants, grants)) is not None:
         return _Problem(refused.message, ("grants", refused.grant, "read", refused.index))
     for path, step in steps:
@@ -518,6 +527,18 @@ def refused_limit(agent: str, limits: dict[str, Any]) -> str | None:
         if limit in limits:
             return f"{_AGENT_NAMES[agent]} takes no `{limit}` limit."
     return None
+
+
+def _domain_is_valid(domain: str) -> bool:
+    """Whether a `domains` entry is a name, or, if it has a colon, an IPv4 address with a port."""
+    if ":" not in domain:
+        return True
+    address, _, port = domain.partition(":")
+    try:
+        ipaddress.IPv4Address(address)
+    except ValueError:
+        return False
+    return port.isascii() and port.isdigit() and 1 <= int(port) <= 65535
 
 
 def _agent_problem(document: dict, step_id: str, settings: dict, path: _Path) -> _Problem | None:

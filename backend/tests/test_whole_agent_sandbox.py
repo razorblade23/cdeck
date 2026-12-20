@@ -1,0 +1,179 @@
+"""A Claude Code step and a Codex step run whole in cdeck's Sandbox (ADR-0057, T-821, T-824),
+against the real `srt` and the real Agent: its own commands can't read its login. Heavy, one tiny
+prompt each, and skipped where `srt` or the Agent is missing, the login isn't there to copy, or
+the Sandbox can't start.
+
+The login is a copy in a scratch home that is deleted after, and nothing prints its content.
+"""
+
+import json
+import os
+import re
+import shutil
+import stat
+import tempfile
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from cdeck.agents import supervisor
+from cdeck.agents.claude_code import stepping
+from cdeck.agents.codex import stepping as codex_stepping
+
+MARKER = "login-marker-5d1c3e"
+
+
+@pytest.fixture
+def scratch_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
+    """A home of its own with a copy of the real login and a marker file inside `.claude`."""
+    real = Path.home()
+    credentials = real / ".claude" / ".credentials.json"
+    state = real / ".claude.json"
+    if not (credentials.is_file() and state.is_file()):
+        pytest.skip("Claude Code has no login here to copy")
+    # Not under /tmp, where the Sandbox hides everything from commands whatever the profile says,
+    # which would make this test pass for the wrong reason: a home is under /home or the like.
+    home = Path(tempfile.mkdtemp(prefix=".whole-home-", dir=Path(__file__).parent))
+    try:
+        (home / ".claude").mkdir(mode=0o700)
+        shutil.copyfile(credentials, home / ".claude" / ".credentials.json")
+        shutil.copyfile(state, home / ".claude.json")
+        (home / ".claude" / "marker").write_text(MARKER)
+        monkeypatch.setenv("HOME", str(home))
+        yield home
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+def with_ripgrep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, claude: str) -> None:
+    """`srt` needs a real `rg`. Claude Code's own is a shell function, so one that runs Claude
+    Code's bundled ripgrep is put on PATH, as the setup documentation says to have.
+    """
+    if shutil.which("rg"):
+        return
+    wrapper = tmp_path / "ripgrep" / "rg"
+    wrapper.parent.mkdir()
+    wrapper.write_text(f'#!/bin/sh\nARGV0=rg exec {os.path.realpath(claude)} "$@"\n')
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("PATH", f"{wrapper.parent}{os.pathsep}{os.environ['PATH']}")
+
+
+@pytest.mark.heavy
+def test_a_command_the_wrapped_claude_code_runs_cannot_read_the_login(
+    scratch_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude, srt = shutil.which("claude"), shutil.which("srt")
+    if claude is None or srt is None:
+        pytest.skip("claude or srt is not installed")
+    with_ripgrep(tmp_path, monkeypatch, claude)
+    tree, attempt = tmp_path / "tree", tmp_path / "attempt"
+    tree.mkdir()
+    attempt.mkdir()
+    # What the command would print, were the login in reach: a marker, and the size of the state.
+    command = 'cat "$HOME/.claude/marker"; wc -c < "$HOME/.claude.json"; echo ran-to-the-end'
+    request = {
+        "format": 1,
+        "conversation_id": "5e1b2f3c-0000-4000-8000-00000000abcd",
+        "prompt": f"Use the Bash tool once to run exactly this command, then say done: {command}",
+        "skill": None,
+        "directory": str(tree),
+        "changes_files": True,
+        "grants": {},
+        "task_files": None,
+        "output_schema": None,
+        "limits": {"minutes": 4, "usd": 0.5, "turns": 5},
+        "model": "haiku",
+    }
+    (attempt / "request.json").write_text(json.dumps(request))
+
+    supervisor.run(str(attempt), stepping.__file__)
+
+    outcome = json.loads((attempt / "outcome.json").read_text())
+    raw = (attempt / "raw.jsonl").read_text()
+    stderr = (attempt / "stderr.txt").read_text(errors="replace")
+    if outcome["reason"] == "sandbox_unavailable":
+        pytest.skip(f"the Sandbox can't start here: {outcome['message']}")
+    assert outcome["result"] == "succeeded", (outcome, stderr[-500:])
+    assert '"name":"Bash"' in raw.replace(" ", "")  # the Agent did run the command
+    assert "ran-to-the-end" in raw
+    assert MARKER not in raw
+    # Both reads failed, though the files are there: Claude Code's sandbox hides them, so the shell
+    # finds none (its own error, with the path, is what the command printed).
+    assert ".claude/marker: No such file or directory" in raw
+    assert re.search(r"no such file or directory: \S+/\.claude\.json", raw)
+
+
+@pytest.fixture
+def scratch_codex_home(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """A home of its own with a copy of Codex's login and a marker file beside it."""
+    real = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    if not (real / "auth.json").is_file():
+        pytest.skip("Codex has no login here to copy")
+    home = Path(tempfile.mkdtemp(prefix=".whole-home-", dir=Path(__file__).parent))
+    try:
+        (home / ".codex").mkdir(mode=0o700)
+        shutil.copyfile(real / "auth.json", home / ".codex" / "auth.json")
+        (home / ".codex" / "auth.json").chmod(0o600)
+        (home / ".codex" / "marker").write_text(MARKER)
+        monkeypatch.setenv("HOME", str(home))
+        monkeypatch.delenv("CODEX_HOME", raising=False)
+        yield home
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
+
+
+@pytest.mark.heavy
+def test_a_command_the_wrapped_codex_runs_cannot_read_the_login(
+    scratch_codex_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    codex, srt = shutil.which("codex"), shutil.which("srt")
+    if codex is None or srt is None:
+        pytest.skip("codex or srt is not installed")
+    if shutil.which("rg") is None:
+        claude = shutil.which("claude")
+        if claude is None:
+            pytest.skip("no real rg, and no claude to make one from")
+        with_ripgrep(tmp_path, monkeypatch, claude)
+    tree, attempt = tmp_path / "tree", tmp_path / "attempt"
+    tree.mkdir()
+    attempt.mkdir()
+    # What the script would print, were the login in reach: a marker, and the size of the login.
+    # It is a file, as Codex's model declines to run a command that names a login.
+    home = scratch_codex_home
+    (tree / "look.sh").write_text(
+        f'cat "{home}/.codex/marker"\nwc -c < "{home}/.codex/auth.json"\necho ran-to-the-end\n'
+    )
+    request = {
+        "format": 1,
+        "conversation_id": "5e1b2f3c-0000-4000-8000-00000000abcd",
+        "prompt": "Run the shell command `sh look.sh` once, then answer with ok true.",
+        "skill": None,
+        "directory": str(tree),
+        "changes_files": True,
+        "grants": {},
+        "task_files": None,
+        # Its schema is a file of the Attempt, which the wrapped Codex must be able to read.
+        "output_schema": {
+            "type": "object",
+            "required": ["ok"],
+            "properties": {"ok": {"type": "boolean"}},
+            "additionalProperties": False,
+        },
+        "limits": {"minutes": 4, "usd": None, "turns": None, "tokens": 200_000},
+        "model": None,
+    }
+    (attempt / "request.json").write_text(json.dumps(request))
+
+    supervisor.run(str(attempt), codex_stepping.__file__)
+
+    outcome = json.loads((attempt / "outcome.json").read_text())
+    raw = (attempt / "raw.jsonl").read_text()
+    stderr = (attempt / "stderr.txt").read_text(errors="replace")
+    if outcome["reason"] == "sandbox_unavailable":
+        pytest.skip(f"the Sandbox can't start here: {outcome['message']}")
+    assert outcome["result"] == "succeeded", (outcome, stderr[-500:])
+    assert '"type":"command_execution"' in raw.replace(" ", "")  # the Agent did run the command
+    assert "ran-to-the-end" in raw
+    assert MARKER not in raw
+    assert "Permission denied" in raw  # it was refused, not merely absent

@@ -9,7 +9,7 @@ Agent's work.
 
 It puts a stand-in `srt` beside it, which notes each call in `sandboxed.jsonl` with the settings it
 was given and runs the command after `--` with no sandbox, or fails with the scenario's
-`sandbox_error`.
+`sandbox_error` (from its `sandbox_error_from_call`th call on, the first by default).
 """
 
 import json
@@ -103,12 +103,21 @@ settings = json.load(open(argv[argv.index("--settings") + 1]))
 scenario = json.load(open(os.path.join(here, "scenario.json")))
 with open(os.path.join(here, "sandboxed.jsonl"), "a") as f:
     f.write(json.dumps({{"argv": argv, "env": dict(os.environ), "settings": settings}}) + "\\n")
-if scenario.get("sandbox_error"):
+made = sum(1 for _ in open(os.path.join(here, "sandboxed.jsonl")))
+if scenario.get("sandbox_error") and made >= scenario.get("sandbox_error_from_call", 1):
     print(scenario["sandbox_error"], file=sys.stderr)
     sys.exit(1)
 command = argv[argv.index("--") + 1:]
 os.execvp(command[0], command)
 """
+
+
+def install_srt_programs(directory: Path) -> None:
+    """Empty programs for what the real `srt` needs on PATH, which the Sandbox checks for."""
+    for name in ("rg", "bwrap", "socat"):
+        program = directory / name
+        program.write_text("#!/bin/sh\n")
+        program.chmod(program.stat().st_mode | stat.S_IXUSR)
 
 
 def install(directory: Path) -> Path:
@@ -117,6 +126,7 @@ def install(directory: Path) -> Path:
         program = directory / name
         program.write_text(text.format(python=sys.executable))
         program.chmod(program.stat().st_mode | stat.S_IXUSR)
+    install_srt_programs(directory)
     script(directory)
     return directory
 

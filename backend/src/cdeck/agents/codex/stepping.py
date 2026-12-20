@@ -4,9 +4,11 @@ supervisor loads by path, and the small class cdeck uses to find them.
 Only the standard library may be imported here, as the supervisor loads this file on its own.
 
 The builder turns a request, which holds intent, into `codex exec --json` under a permission
-profile of its own, passed as `-c` overrides: ADR-0013's boundary as the containment prototype
-found it to hold under Codex's sandbox. The profile is never replaced by `-s`, which would
-discard it. Codex makes its own conversation id, which the stream gives with `thread.started`:
+profile of its own, passed as `-c` overrides. It turns no Grant into a boundary: the whole process
+runs in cdeck's Sandbox (ADR-0057), which the supervisor puts before the command with what `needs`
+declares, and Codex's own sandbox stays on inside it, with one fixed profile, only to keep the
+login from the step's commands. The profile is never replaced by `-s`, which would discard it.
+Codex makes its own conversation id, which the stream gives with `thread.started`:
 the parser reports it as a `conversation` event, and the judge as the fact `conversation_id`.
 A step that dies before it has none, and so nothing to Resume.
 """
@@ -30,10 +32,15 @@ POLL_SECONDS = 0.5  # how often the supervisor asks `poll` how many tokens the s
 TAIL_BYTES = 64 * 1024  # how much of the end of the conversation file is read for its last total
 SUMMARY_LENGTH = 160
 PROFILE = "cdeck"
+LAST_MESSAGE = "last-message.txt"
+OUTPUT_SCHEMA = "output-schema.json"
 # Where Codex keeps its login and your conversations, which no Grant may read but for what inside
 # it holds skills and plugins, as with Claude Code's own.
 READABLE_IN_CODEX_HOME = ("skills", "plugins/cache")
 CODEX_HOME = "~/.codex"
+# What Codex needs to reach: its API and the login's.
+API_DOMAINS = ("chatgpt.com", "api.openai.com")
+# Copied in each adapter and the Sandbox: ADR-0019 has them load by path, so none imports another.
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 # What an error says when the sandbox, or the proxy that lets it reach some domains, could not
 # start: `bwrap` (its program), the sandbox named as what failed or is unavailable, a failure to
@@ -42,11 +49,13 @@ FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 # it, is not a sandbox that could not start.
 _FAILED = r"(fail(ed|ure)?|error|unavailable|not available|could not|couldn't|cannot|can't|unable)"
 SANDBOX_MESSAGE = re.compile(
-    r"\bbwrap\b"
+    r"\bbwrap\b|\bbubblewrap\b"
+    r"|sandbox dependencies (are )?(not available|missing)"
     rf"|\bsandbox( (setup|initiali[sz]ation|startup|creation))?( is)? {_FAILED}"
     r"|(fail(ed)?|unable|could not|couldn't|cannot|can't) (to )?"
-    r"(start|create|set up|initiali[sz]e|enter|spawn|launch) (the |a |its )?(\w+ )?sandbox"
-    r"|network[ _-]?proxy|proxy.{0,40}(start|bind)",
+    r"(start|create|set up|initiali[sz]e|enter|spawn|launch|get) (the |a |its )?(\w+ )?"
+    r"(sandbox|bridge)"
+    r"|network[ _-]?proxy|proxy.{0,40}(start|bind)|failed to get [\w ]{0,20}proxy",
     re.I,
 )
 DENIED_PATCH = re.compile(r"patch rejected:[^\"\\\n]*", re.IGNORECASE)
@@ -114,11 +123,11 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
 
     common, git_directory = _git_directories(directory)
     task_files = request.get("task_files")
-    filesystem = _filesystem(
-        directory, changes_files, common, git_directory, codex, grants, task_files
-    )
+    filesystem = _filesystem(directory, changes_files, common, git_directory, task_files)
 
-    last_message = os.path.join(attempt_directory, "last-message.txt")
+    last_message = os.path.join(attempt_directory, LAST_MESSAGE)
+    # Made here, as the Sandbox can make Codex write this file alone, and only one that exists.
+    open(os.open(last_message, os.O_WRONLY | os.O_CREAT, 0o600), "w").close()
     argv = [
         codex,
         "exec",
@@ -130,7 +139,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         "hooks",
         "-c",
         'approval_policy="never"',
-        *_profile(filesystem, grants),
+        *_profile(filesystem),
         "-c",
         f'default_permissions="{PROFILE}"',
         "-c",
@@ -139,7 +148,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         last_message,
     ]
     if request.get("output_schema"):
-        schema = os.path.join(attempt_directory, "output-schema.json")
+        schema = os.path.join(attempt_directory, OUTPUT_SCHEMA)
         with open(os.open(schema, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
             json.dump(request["output_schema"], file)
         argv += ["--output-schema", schema]
@@ -150,7 +159,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     return {
         "argv": argv,
         "cwd": directory,
-        "env": _environment(temporary, codex, grants),
+        "env": _environment(temporary, codex),
         "stdin": request["prompt"],
         "close_stdin_on": None,  # closed once the prompt is in
         "gentle_signal": "SIGINT",  # Codex interrupts its turn, and exits
@@ -161,24 +170,34 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     }
 
 
-def sandbox(request: dict[str, Any], home: str, temporary: str) -> dict[str, Any]:
-    """What to put before a Verify command to run it under the profile the step's Agent had
-    (ADR-0052). `home` stands for `CODEX_HOME`, empty, so that none of the user's Codex settings
-    widen it.
+def needs(request: dict[str, Any], attempt_directory: str, temporary: str) -> dict[str, Any] | None:
+    """What the Codex process needs, which no Grant can name, for cdeck's Sandbox to add to it
+    alone (ADR-0057): its package and the directory its launcher is found in (a script, which
+    needs Node beside it), the login and state it writes, its API and its private temporary
+    directory, which the Sandbox would otherwise point at its own. Its own sandbox makes no
+    socket. Never None, as Codex has no Model step.
     """
     codex = shutil.which("codex")
     if codex is None:
         raise AdapterError("codex is not installed or not on cdeck's PATH.")
-    directory = os.path.abspath(request["directory"])
-    grants = request.get("grants") or {}
-    common, git_directory = _git_directories(directory)
-    filesystem = _filesystem(
-        directory, True, common, git_directory, codex, grants, request.get("task_files")
-    )
-    argv = [codex, "sandbox", *_profile(filesystem, grants)]
-    argv += ["-P", PROFILE, "-C", directory, "--"]
-    environment = {**_environment(temporary, codex, grants), "CODEX_HOME": home}
-    return {"argv": argv, "env": environment, "cleanup_empty_files": _git_locks(common)}
+    package = Path(codex).resolve().parent.parent
+    read = [str(package), os.path.dirname(codex)]
+    node = shutil.which("node")
+    if node:
+        read.append(os.path.dirname(node))
+    # Where npm puts the `vendor` directory outside the package, which the sandbox of Codex runs.
+    read += [v for v in _vendor_directories(codex) if not _inside(str(package), v)]
+    if request.get("output_schema"):  # the file the builder wrote, which it reads
+        read.append(os.path.join(attempt_directory, OUTPUT_SCHEMA))
+    home = os.environ.get("CODEX_HOME") or os.path.join(os.path.expanduser("~"), ".codex")
+    return {
+        "read": list(dict.fromkeys(read)),
+        # And the one file of the Attempt it writes its last message to, which the supervisor reads.
+        "write": [home, os.path.join(attempt_directory, LAST_MESSAGE)],
+        "domains": list(API_DOMAINS),
+        "unix_sockets": False,
+        "env": {"TMPDIR": temporary},
+    }
 
 
 def _git_locks(common: str) -> list[str]:
@@ -187,26 +206,18 @@ def _git_locks(common: str) -> list[str]:
     return [os.path.join(common, name) for name in ("config.lock", "config.worktree.lock")]
 
 
-def _profile(filesystem: dict[str, str], grants: dict[str, Any]) -> list[str]:
-    """The permission profile as `-c` overrides: what may be read, written and reached."""
-    domains = [str(domain) for domain in grants.get("domains") or []]
-    argv = [
+def _profile(filesystem: dict[str, str]) -> list[str]:
+    """The permission profile as `-c` overrides: what may be read and written, and the network,
+    which is on with no proxy and no domain of Codex's own. The commands then inherit the proxy of
+    cdeck's Sandbox, whose allowlist alone decides what they reach. (With Codex's own proxy and a
+    domain of `*`, a private address was refused and a public one got no answer.)
+    """
+    return [
         "-c",
         f"permissions.{PROFILE}.filesystem={_table(filesystem)}",
         "-c",
-        f"permissions.{PROFILE}.network.enabled={'true' if domains else 'false'}",
+        f"permissions.{PROFILE}.network.enabled=true",
     ]
-    if domains:
-        # Egress only through the proxy, which lets through the domains named and answers any
-        # other with 403, which ends the command that asked. Without it, the step doesn't run.
-        allowed = _table({domain: "allow" for domain in domains})
-        argv += [
-            "--enable",
-            "network_proxy",
-            "-c",
-            f"permissions.{PROFILE}.network.domains={allowed}",
-        ]
-    return argv
 
 
 def _table(entries: dict[str, str]) -> str:
@@ -219,42 +230,29 @@ def _filesystem(
     changes_files: bool,
     common: str,
     git_directory: str,
-    codex: str,
-    grants: dict[str, Any],
     task_files: str | None = None,
 ) -> dict[str, str]:
-    """The profile: what the step may read and write, which is nothing else. `:minimal` leaves
-    out the home directory, and Codex's own files are named so that they stay out whatever a
-    Grant adds.
+    """The profile, fixed: it names no Grant. Everything may be read that the Sandbox lets the
+    process see, less Codex's own files, which are named so that its commands can't open the login.
+    What the step may write is its directory and its temporary directory.
     """
     home = os.path.expanduser("~")
-    profile = {":minimal": "read", ":tmpdir": "write"}
-    for vendor in _vendor_directories(codex):  # bwrap runs Codex itself inside the sandbox
-        profile[vendor] = "read"
-    # Named though `:minimal` leaves them out, so that nothing a Grant adds can reach them. Only
-    # those that exist, as bwrap fails on a denied path that doesn't.
+    profile = {"/": "read", ":tmpdir": "write"}
+    # Only those that exist, as bwrap fails on a denied path that doesn't.
     secrets = [
         os.path.join(home, ".codex"),
         os.environ.get("CODEX_HOME"),
         os.environ.get("XDG_RUNTIME_DIR"),
     ]
-    granted = [_absolute(path) for path in grants.get("read") or []]
     for path in secrets:
         if path and os.path.isdir(path):
-            secret = os.path.abspath(path)
-            # A path the policy allowed inside one, such as `~/.codex/skills`, can't be reached
-            # through a denied directory. Left out, the home is unreadable all the same and only
-            # that path shows: its siblings, `auth.json` included, are not there.
-            if not any(_inside(secret, grant) for grant in granted):
-                profile[secret] = "deny"
+            profile[os.path.abspath(path)] = "deny"
     access = "write" if changes_files else "read"
     profile[directory] = access
     # Git's own directory under a writable root is protected, so a step that commits is given it.
     for git in (common, git_directory):
         if git:
             profile[git] = access
-    for path in granted:  # what a Grant names is readable, and no more than that
-        profile.setdefault(path, "read")
     if task_files:  # the Task's own uploaded files, which no step may write
         profile[task_files] = "read"
     if changes_files:
@@ -265,12 +263,8 @@ def _filesystem(
     return profile
 
 
-def _absolute(path: str) -> str:
-    return os.path.abspath(os.path.expanduser(str(path)))
-
-
 def _inside(directory: str, path: str) -> bool:
-    return path != directory and os.path.commonpath([directory, path]) == directory
+    return os.path.commonpath([directory, path]) == directory
 
 
 def _vendor_directories(codex: str) -> list[str]:
@@ -289,7 +283,7 @@ def _vendor_directories(codex: str) -> list[str]:
     return found or [str(real.parent)]
 
 
-def _environment(temporary: str, codex: str, grants: dict[str, Any]) -> dict[str, str]:
+def _environment(temporary: str, codex: str) -> dict[str, str]:
     """All the Agent inherits: no `TMUX`, no API keys, no tokens, nothing that was in cdeck's own
     environment but what Codex needs to find its login and its own interpreter.
     """

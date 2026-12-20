@@ -6,6 +6,12 @@ parser and judge, three functions in one file that import only the standard libr
 of the adapter only what it must know before launch, where that file is, and which of the Agent's
 own paths a Grant may not read.
 
+An adapter's file may also have `needs(request, attempt_directory, temporary)`, which declares what
+its Agent's own process needs (its program, login and state, API domains), none of which a Grant
+can name. The supervisor then runs the whole command in cdeck's Sandbox (ADR-0057) with the step's
+reach plus those needs; an adapter without it, or one that gives None, runs as it builds. See
+`cdeck.agents.supervisor` for its keys. Its builder turns no Grant into a boundary.
+
 The request the builder is given is the JSON of `request.json`, which cdeck writes. It holds
 intent, never an Agent's flags:
 

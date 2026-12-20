@@ -3,9 +3,11 @@ supervisor loads by path, and the small class cdeck uses to find them.
 
 Only the standard library may be imported here, as the supervisor loads this file on its own.
 
-The builder turns a request, which holds intent, into the profile of ADR-0013 as the containment
-prototype found it to hold: Claude Code's sandbox, an explicit list of tools, a private temporary
-directory, no settings from the repository or the user, no hooks, and a cleaned environment.
+The builder turns a request, which holds intent, into the profile of ADR-0013: an explicit list
+of tools, no settings from the repository or the user, no hooks, and a cleaned environment. It
+turns no Grant into a boundary. The whole process runs in cdeck's Sandbox (ADR-0057), which the
+supervisor puts before the command with what `needs` declares, and Claude Code's own sandbox stays
+on inside it, with one fixed profile, only to keep the login from the step's commands.
 What of the user's it keeps are their enabled plugins and the one personal skill the step names,
 which is copied into a plugin of its own, as `--setting-sources ""` would drop it.
 """
@@ -25,34 +27,37 @@ GENTLE_SECONDS = 30.0
 TERM_SECONDS = 10.0
 TOOLS = ("Bash", "Read", "Edit", "Write", "Skill", "Agent")
 WEB_TOOLS = ("WebFetch", "WebSearch")
-# Files that Claude Code's sandbox leaves empty in a directory it ran in when it is killed hard.
-PLACEHOLDERS = (
-    ".bashrc",
-    ".bash_profile",
-    ".zshrc",
-    ".zprofile",
-    ".profile",
-    ".gitconfig",
-    ".gitmodules",
-    ".ripgreprc",
-    ".mcp.json",
-)
 SUMMARY_LENGTH = 160
-# What commands may not read: the places other programs keep their files and sockets.
-DENIED_READS = ("/tmp", "/run", "/var", "/mnt", "/media", "/srv", "~/.claude/session-env")
 # Where Claude Code keeps its login and your conversations, which no Grant may read, and what
 # inside holds the skills and plugins a step may be granted.
 CREDENTIAL_PATHS = {
-    "~/.claude.json": (),
     "~/.claude": ("skills", "plugins/cache", "plugins/marketplaces"),
+    "~/.claude.json": (),
 }
+# What Claude Code's sandbox hides from the step's commands, in the `~/` form its settings need:
+# those, and the other Agent's login.
+HIDDEN_FROM_COMMANDS = (*CREDENTIAL_PATHS, "~/.codex")
+# What Claude Code needs to reach: its API.
+API_DOMAINS = ("api.anthropic.com", "*.anthropic.com")
+# Copied in each adapter and the Sandbox: ADR-0019 has them load by path, so none imports another.
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 STEP_PLUGIN = "cdeck-step"
 PLAN_LIMIT_MESSAGE = re.compile(
     r"(usage|session|weekly|5-hour|five-hour) limit (reached|hit|exceeded)", re.IGNORECASE
 )
-# What a Claude Code run that cannot use its sandbox says to standard error, before any call.
-SANDBOX_MESSAGE = re.compile(r"sandbox", re.IGNORECASE)
+# What a run says to standard error when a sandbox, cdeck's (`srt`, `bwrap`) or Claude Code's own,
+# could not start. A sandbox or a namespace named in passing, as by a command that failed, is not.
+_FAILED = r"(fail(ed|ure)?|error|unavailable|not available|could not|couldn't|cannot|can't|unable)"
+SANDBOX_MESSAGE = re.compile(
+    r"\bbwrap\b|\bbubblewrap\b"
+    r"|sandbox dependencies (are )?(not available|missing)"
+    r"|failIfUnavailable"
+    rf"|\bsandbox( (setup|initiali[sz]ation|startup|creation))?( is)? {_FAILED}"
+    r"|(fail(ed)?|unable|could not|couldn't|cannot|can't) (to )?"
+    r"(start|create|set up|initiali[sz]e|enter|spawn|launch|get) (the |a |its )?(\w+ )?"
+    r"(sandbox|proxy|bridge)",
+    re.IGNORECASE,
+)
 
 
 class AdapterError(Exception):
@@ -96,7 +101,6 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     grants = request.get("grants") or {}
     limits = request.get("limits") or {}
 
-    common = _common_git_directory(directory)
     # A step that may not change files starts in an empty directory of its own and sees the
     # working directory as an added one, which Claude Code is told to keep read-only: made the
     # working directory itself, it makes every command fail.
@@ -106,9 +110,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         os.mkdir(cwd)
 
     task_files = request.get("task_files")
-    settings = _settings(
-        directory, changes_files, grants, temporary, common, _enabled_plugins(), task_files
-    )
+    settings = _settings(directory, changes_files, _enabled_plugins(), task_files)
     settings_path = os.path.join(attempt_directory, "settings.json")
     with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
         json.dump(settings, file, indent=1)
@@ -124,7 +126,8 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         # A personal skill wins over a plugin's of the same bare name, as it does in Claude Code.
         prompt = re.sub(rf"^/{re.escape(skill)}(?=\s|$)", f"/{STEP_PLUGIN}:{skill}", prompt)
     argv = [
-        claude,
+        # Its real path: the Sandbox can read that, not a link in a denied home.
+        os.path.realpath(claude),
         "-p",
         "--output-format",
         "stream-json",
@@ -168,52 +171,32 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         "gentle_signal": "SIGINT",  # which still has Claude Code report what it cost
         "gentle_seconds": GENTLE_SECONDS,
         "term_seconds": TERM_SECONDS,
-        "cleanup_empty_files": _left_behind(directory, common),
     }
 
 
-def sandbox(request: dict[str, Any], home: str, temporary: str) -> dict[str, Any]:
-    """What to put before a Verify command to run it under what the step's Agent's commands had
-    (ADR-0052): `srt`, the sandbox runtime that Claude Code's own sandbox is, with its settings
-    written in `home`.
+def needs(request: dict[str, Any], attempt_directory: str, temporary: str) -> dict[str, Any] | None:
+    """What the Claude Code process needs, which no Grant can name, for cdeck's Sandbox to add to
+    it alone (ADR-0057): its program, the settings file the builder wrote, its login and state, its
+    API, its own sandbox's socket and its private temporary directory, which the Sandbox would
+    otherwise point at its own. The settings file is read only, as a command could widen a Claude
+    Code that reads its settings again. None for
+    a Model step (ADR-0028), which runs no program of the Run and stays outside the Sandbox.
     """
-    srt = shutil.which("srt")
-    if srt is None:
-        raise AdapterError(
-            "srt is not installed or not on cdeck's PATH. Install it with "
-            "`npm install -g @anthropic-ai/sandbox-runtime`."
-        )
-    script = os.path.realpath(srt)
-    argv, package = [script], None
-    if script.endswith(".js"):  # `node` of cdeck's own: the cleaned PATH may have none
-        node = shutil.which("node")
-        if node is None:
-            raise AdapterError("node, which runs srt, is not on cdeck's PATH.")
-        # Its helper that blocks unix sockets runs inside the sandbox, from its package.
-        argv, package = [node, script], os.path.dirname(os.path.dirname(script))
-    directory = os.path.abspath(request["directory"])
-    grants = request.get("grants") or {}
-    common = _common_git_directory(directory)
-    settings = _verify_settings(
-        directory, grants, temporary, common, package, request.get("task_files")
-    )
-    settings_path = os.path.join(home, "srt-settings.json")
-    with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
-        json.dump(settings, file, indent=1)
+    if request.get("no_tools"):
+        return None
+    claude = shutil.which("claude")
+    if claude is None:
+        raise AdapterError("claude is not installed or not on cdeck's PATH.")
+    program = Path(os.path.realpath(claude)).parent
+    install = program.parent if program.name == "versions" else program
+    home = os.path.expanduser("~")
     return {
-        "argv": [*argv, "--settings", settings_path, "--"],
-        "env": _environment(temporary, grants),
-        "cleanup_empty_files": _left_behind(directory, common),
+        "read": [str(install), os.path.join(attempt_directory, "settings.json")],
+        "write": [os.path.join(home, ".claude"), os.path.join(home, ".claude.json")],
+        "domains": list(API_DOMAINS),
+        "unix_sockets": True,  # its own sandbox listens on one
+        "env": {"TMPDIR": temporary, "CLAUDE_CODE_TMPDIR": temporary},
     }
-
-
-def _left_behind(directory: str, common: str) -> list[str]:
-    """The empty files that the sandbox leaves when it is killed hard."""
-    locks = ("config.lock", "config.worktree.lock") if common else ()
-    return [
-        *(os.path.join(directory, name) for name in PLACEHOLDERS),
-        *(os.path.join(common, name) for name in locks),
-    ]
 
 
 def message(text: str, message_id: str | None = None) -> str:
@@ -304,45 +287,33 @@ def _personal_skill(skill: str, temporary: str) -> str | None:
 def _settings(
     directory: str,
     changes_files: bool,
-    grants: dict[str, Any],
-    temporary: str,
-    common: str,
     plugins: dict[str, Any],
     task_files: str | None = None,
 ) -> dict[str, Any]:
-    allow = ["Bash", *(WEB_TOOLS if grants.get("web_tools") else ())]
+    """The settings of the step: which tools may do what, and Claude Code's own sandbox, fixed. It
+    names no Grant. What the commands reach is cdeck's Sandbox's to decide, from the Grants, so
+    this one lets them reach anything the Sandbox allows, less the login.
+    """
     deny = [
         "Edit(**/.claude/**)",
         "Edit(**/.mcp.json)",
         "Edit(**/.codex/**)",
         "Edit(**/.agents/**)",
     ]
-    read = [temporary, *(os.path.expanduser(path) for path in grants.get("read", []))]
-    network = _network(grants)
-    filesystem: dict[str, Any] = {
-        "denyRead": [*DENIED_READS, os.path.join(temporary, "cc-socks")],
-    }
+    allow = ["Bash"]
     if changes_files:
         allow.append(f"Edit(/{directory}/**)")
-        filesystem["denyWrite"] = _protected(directory)
-    else:
-        filesystem["denyWrite"] = [directory]
-        if common:
-            read.append(common)
     permissions: dict[str, Any] = {
         "blockReadsOutsideWorkingDirectories": True,
         "blockWritesOutsideWorkingDirectories": True,
     }
     if task_files:
-        # `allowRead` is for commands only, and the Read tool, which images and PDFs need, opens
-        # nothing outside the working directories, whatever `allow` says. So this is made one, in
-        # the settings: one given by `--add-dir` has its CLAUDE.md loaded as instructions, and an
-        # uploaded file must never be. A working directory can be written, unless denied.
+        # The Read tool, which images and PDFs need, opens nothing outside the working
+        # directories, whatever `allow` says. So this is made one, in the settings: one given by
+        # `--add-dir` has its CLAUDE.md loaded as instructions, and an uploaded file must never be.
+        # A working directory can be written, unless denied.
         permissions["additionalDirectories"] = [task_files]
         deny.append(f"Edit(/{task_files}/**)")
-        filesystem["denyWrite"].append(task_files)
-        read.append(task_files)
-    filesystem["allowRead"] = read
     return {
         "enabledPlugins": plugins,
         "disableClaudeAiConnectors": True,
@@ -355,77 +326,12 @@ def _settings(
             "failIfUnavailable": True,
             "allowUnsandboxedCommands": False,
             "autoAllowBashIfSandboxed": True,
-            "network": network,
-            "filesystem": filesystem,
+            # Its proxy blocks every host unless one is allowed, so this lets cdeck's Sandbox
+            # alone decide the network.
+            "network": {"allowedDomains": ["*"], "strictAllowlist": True},
+            "filesystem": {"denyRead": list(HIDDEN_FROM_COMMANDS)},
         },
     }
-
-
-def _network(grants: dict[str, Any]) -> dict[str, Any]:
-    network: dict[str, Any] = {
-        "allowedDomains": list(grants.get("domains", [])),
-        "strictAllowlist": True,
-    }
-    if grants.get("unix_sockets"):
-        network["allowAllUnixSockets"] = True  # which turns the seccomp filter off
-    return network
-
-
-def _protected(directory: str) -> list[str]:
-    """The Agent configuration in the working directory, which no command may write."""
-    return [os.path.join(directory, name) for name in (".claude", ".mcp.json", ".codex", ".agents")]
-
-
-def _verify_settings(
-    directory: str,
-    grants: dict[str, Any],
-    temporary: str,
-    common: str,
-    package: str | None,
-    task_files: str | None,
-) -> dict[str, Any]:
-    """The settings of `srt` for a step that changes files. It lets commands read whatever is not
-    denied, where Claude Code is told to block what is outside the working directories, so the
-    home directories are denied here, and what may be read in them is allowed again.
-    """
-    read = [os.path.abspath(os.path.expanduser(path)) for path in grants.get("read", [])]
-    written = [directory, temporary, *([common] if common else [])]
-    deny_write = _protected(directory)
-    if task_files:
-        read.append(task_files)
-        deny_write.append(task_files)
-    settings: dict[str, Any] = {
-        "network": {**_network(grants), "deniedDomains": []},
-        "filesystem": {
-            "denyRead": [
-                *DENIED_READS,
-                *(os.path.expanduser(path) for path in ("~", "/home", "/root", "/Users")),
-            ],
-            "allowRead": [*written, *read, *([package] if package else [])],
-            "allowWrite": written,
-            "denyWrite": deny_write,
-        },
-    }
-    ripgrep = shutil.which("rg")  # which `srt` needs, and may not find in the cleaned PATH
-    if ripgrep:
-        settings["ripgrep"] = {"command": ripgrep}
-    return settings
-
-
-def _common_git_directory(directory: str) -> str:
-    """The `.git` directory shared by the working directory's Worktrees, or '' without one."""
-    try:
-        dot_git = Path(directory) / ".git"
-        if dot_git.is_dir():
-            return str(dot_git)
-        pointer = dot_git.read_text(encoding="utf-8").strip()
-        git_dir = Path(directory, pointer.removeprefix("gitdir:").strip())
-        common = git_dir / "commondir"
-        if common.is_file():
-            return str((git_dir / common.read_text(encoding="utf-8").strip()).resolve())
-        return str(git_dir.resolve())
-    except (OSError, ValueError):
-        return ""
 
 
 # --- the parser ----------------------------------------------------------------------------
