@@ -62,7 +62,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
   - Runs already begun keep their copy, and are not touched by any of these.
   - `PUT /api/workflow-files/{id}` saves a file that is there; it makes none.
     It is refused with `file_changed` where the file no longer has the version given, unless it says `overwrite`, and with `invalid_workflow` and the `error` where the text is not valid, unless it says `save_anyway`.
-    It is then refused with `unconfirmed_widening`, listing the `changes`, where the text widens a Grant or a Trigger of the file on disk, unless it says `confirm_widening` ([which saves widen](using.md#confirming-a-save-that-widens); everything counts as added where the file on disk is not valid).
+    It is then refused with `unconfirmed_widening`, listing the `changes`, where the text widens a Grant, an MCP server or a Trigger of the file on disk, unless it says `confirm_widening` ([which saves widen](using.md#confirming-a-save-that-widens); everything counts as added where the file on disk is not valid).
     The confirmation is no defence against a request to the API, which can confirm itself.
     The write is atomic, goes through a symlink to its target, keeps the extension and permissions, and writes CRLF where the file uses it.
 - How the editor behaves is in [Editing a Workflow file](using.md#editing-a-workflow-file).
@@ -77,7 +77,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 A tree.
 Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine` or `merge`.
 
-- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `model`; `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
+- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
   Codex takes `minutes` and `tokens` (by default 30 minutes and 2,000,000 tokens) and refuses `usd`, `turns` and a Grant with `unix_sockets` or `command_minutes`.
   A file may also name `agent:` at its top, for each Agent step that names none.
@@ -752,7 +752,7 @@ See [Tracks](tracks.md) for using them, and [Example Workflows](README.md) for t
 - Everything that widens what an Agent step may reach sits in a named `grants:` block in the same file: domains, read paths, web tools, Unix sockets and the command timeout, machine-specific paths included.
   Its limits are set on the Step.
   A Step's grants add up.
-  Nothing can turn the sandbox off, add MCP servers, hand over credentials or remove the time or spend limit (ADR-0013).
+  Nothing can turn the sandbox off, hand over credentials or remove the time or spend limit (ADR-0013).
   Which read paths are refused is below.
 - A `domains` entry is a domain name (`*.example.com` too) or an `IP:port`, such as `172.18.0.5:8080`, which grants that one port of that one IPv4 address.
   A program in the Sandbox reaches it through the Sandbox's proxy: cdeck narrows its `NO_PROXY` (and `no_proxy`) to `localhost,127.0.0.1,::1`, because `srt` sets it to the private ranges, whose traffic would skip the proxy and find no route.
@@ -787,6 +787,43 @@ See [Tracks](tracks.md) for using them, and [Example Workflows](README.md) for t
   A Note is text an Agent may have written, so it is set out and stripped of HTML comments exactly as a Comment is.
   A Run holds all of it as approved: Notes added later are not in it.
   The four context names are described under [Context for Model steps](#context-for-model-steps).
+
+### MCP servers (ADR-0058)
+
+A file may hold a top-level `mcp_servers:` block, beside `grants:`, and an Agent step names the servers it gets with `mcp_servers: [names]`.
+Each server is `{command, env, grants, tools}` and no other key:
+
+- `command` is an argv list of strings, required and not empty; there is no shell string.
+- `env` is a mapping of string to string, optional: literal values, not secrets.
+- `grants` is a list of names of the file's own Grants, optional, apart from the step's.
+  A server's Grant that holds `web_tools` or `command_minutes` is refused, naming the server and the Grant; only `domains`, `read` and `unix_sockets` mean anything for a server.
+  Its read paths are refused as any Grant's are (above).
+  A name that is not a Grant of the file is an error.
+- `tools` is a list of strings, optional.
+
+A step that names a server the block doesn't hold is an error, naming the step and the server.
+Only Agent steps take `mcp_servers:`.
+
+Adding a server, changing any field of its block (`command`, `env`, `grants` or `tools`) and a step naming a server it did not name before each [ask for confirmation](using.md#confirming-a-save-that-widens), as a new Grant does.
+Removing a server or a name does not.
+
+**Where a server runs (Claude Code steps).**
+The Agent starts each server it is given already wrapped by the Sandbox, inside the Agent's own Sandbox: a nested `srt`, whose traffic goes through the Agent's proxy, so a `domains` Grant of the server (an `IP:port` of a container, say) is also allowed to the Agent's own process.
+Its reach is the server's Grants alone (`domains`, `read`, `unix_sockets`), not the step's: the step's directory is read only to it even in a step that changes files, and it runs there.
+It gets a private temporary directory and home of its own, in the step's.
+Its `env` is set after `srt`, inside its Sandbox, and never on `srt` itself (a process outside it, with the Agent's reach, where `NODE_OPTIONS` or `LD_PRELOAD` would run code): the `env` of its entry in `mcp.json` holds only the `TMPDIR` of that private directory.
+What the server sees is what `env -C` passes on: whatever `srt` was started with (the environment Claude Code starts its servers with, which cdeck does not choose, and the proxy settings `srt` adds), over which cdeck sets `HOME` (the private home), `USER`, `LANG`, a `PATH` of the usual directories and the `read` paths of its Grants, and `TMPDIR`, and over those the server's own `env`. `env` removes nothing, and the Agent's own `CLAUDE_CODE_*` and `BASH_*` settings and cdeck's environment are not added.
+A file cannot name the private temporary directory in a literal `env`: cdeck expands no variables.
+A server that needs a path in it, such as uv's `UV_PROJECT_ENVIRONMENT`, takes it from `$TMPDIR` in a shell command, and uv's cache lands in the private home by default:
+
+```yaml
+command: [sh, -c, 'UV_PROJECT_ENVIRONMENT="$TMPDIR/venv" exec uv run --quiet --frozen --project tools/kodi-mcp kodi-mcp']
+```
+
+The Agent's own Sandbox also lets it read the server's `node`, the `srt` package and the real `rg`, as the nested `srt` needs them.
+The step's settings allow `mcp__<server>__*`, or, where the server has `tools:`, only `mcp__<server>__<tool>` for each tool listed: `tools:` narrows what the step may call, it does not stop the server from offering the others, and `--mcp-config` lists only the step's servers, with `--strict-mcp-config` so that `.mcp.json` and your own configuration stay out.
+The wrapped command and `env` are in the Attempt's `mcp.json`, readable by you alone; `env` is not printed on the Run page or in logs beyond what the file shows.
+A step ends as `mcp_unavailable`, naming the server, if the Sandbox can't wrap it (before the Agent starts) or if Claude Code's `init` message doesn't report it as `connected` (the message gives the status it reported, and the Agent is stopped); the step never runs without the server or with it uncontained, and nothing is checked at Dispatch. A Claude Code step that names servers waits up to two minutes for each to start (`MCP_TIMEOUT=120000` in Claude Code's environment, whose `init` message waits for a slow server instead of reporting it `pending`), so a server that installs its dependencies on every start still connects; a step with no server is left as it was. A Codex step cannot use MCP servers yet: one that names a server ends as `mcp_unavailable`, saying Codex is not supported yet, before the Agent starts.
 
 ### Triggers (ADR-0036, ADR-0018)
 
@@ -928,7 +965,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   A Codex step's commands inherit the narrowed `NO_PROXY` and need not.
   Verify commands and MCP servers don't have to: cdeck narrows it for them.
 - `web_tools` stays the Agent's tool, and the Sandbox's network is still the Grants' `domains`: Claude Code's WebFetch reaches a domain only if the step grants it.
-- A Sandbox that can't start fails the step as `sandbox_unavailable`, naming what is missing (`srt` not on cdeck's `PATH`, a `bwrap` that can't make a namespace, a missing `rg`); the Agent is never run without it.
+- A Sandbox that can't start fails the step as `sandbox_unavailable`, naming what is missing (`srt` not on cdeck's `PATH`, a `bwrap` that can't make a namespace, a missing `rg`); the Agent is never run without it. A server that can't be contained or isn't connected is `mcp_unavailable` instead.
   Nothing is checked at Dispatch.
   `srt` exits 0 for a child ended by SIGINT or SIGTERM, so the outcome is judged from the Agent's record, not its exit code.
 

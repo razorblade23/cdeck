@@ -39,6 +39,10 @@ CREDENTIAL_PATHS = {
 HIDDEN_FROM_COMMANDS = (*CREDENTIAL_PATHS, "~/.codex")
 # What Claude Code needs to reach: its API.
 API_DOMAINS = ("api.anthropic.com", "*.anthropic.com")
+# Said to the supervisor: it wraps the MCP servers of the request for this adapter (ADR-0058).
+TAKES_MCP_SERVERS = True
+MCP_CONFIG = "mcp.json"
+MCP_TIMEOUT_MS = "120000"  # two minutes
 # Copied in each adapter and the Sandbox: ADR-0019 has them load by path, so none imports another.
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 STEP_PLUGIN = "cdeck-step"
@@ -110,10 +114,10 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         os.mkdir(cwd)
 
     task_files = request.get("task_files")
-    settings = _settings(directory, changes_files, _enabled_plugins(), task_files)
+    servers = _servers(request)
+    settings = _settings(directory, changes_files, _enabled_plugins(), task_files, servers)
     settings_path = os.path.join(attempt_directory, "settings.json")
-    with open(os.open(settings_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
-        json.dump(settings, file, indent=1)
+    _write_private_json(settings_path, settings, indent=1)
 
     # A Model step (ADR-0028) is given no tool at all, and with nothing to read has no use for
     # the working directory.
@@ -151,6 +155,11 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     ]
     if plugin:
         argv += ["--plugin-dir", plugin]
+    if servers:
+        # Only these servers: `--strict-mcp-config` keeps `.mcp.json` and the user's own out.
+        config = os.path.join(attempt_directory, MCP_CONFIG)
+        _write_private_json(config, {"mcpServers": {s["name"]: _server_config(s) for s in servers}})
+        argv += ["--mcp-config", config]
     if not no_tools:
         argv += ["--add-dir", directory]
     if limits.get("usd"):
@@ -165,13 +174,35 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     return {
         "argv": argv,
         "cwd": cwd,
-        "env": _environment(temporary, grants),
+        "env": _environment(temporary, grants, bool(servers)),
         "stdin": message(prompt),  # not an argument, which others could read
         "close_stdin_on": "turn_result",  # stdin stays open until the first turn has its result
         "gentle_signal": "SIGINT",  # which still has Claude Code report what it cost
         "gentle_seconds": GENTLE_SECONDS,
         "term_seconds": TERM_SECONDS,
     }
+
+
+def _write_private_json(path: str, content: dict[str, Any], indent: int | None = None) -> None:
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
+        json.dump(content, file, indent=indent)
+
+
+def _servers(request: dict[str, Any]) -> list[dict[str, Any]]:
+    """The MCP servers the step names, each with its command wrapped by the supervisor."""
+    servers = request.get("mcp_servers") or []
+    if any("wrapped" not in server for server in servers):
+        raise AdapterError("An MCP server was not wrapped by the Sandbox.")
+    return servers
+
+
+def _server_config(server: dict[str, Any]) -> dict[str, Any]:
+    """One server of `--mcp-config`: the wrapped argv, and the `env` of its `srt` (only a
+    `TMPDIR`): the server's own `env` is set inside its Sandbox, by the argv.
+    """
+    wrapped = server["wrapped"]
+    command, *args = wrapped["argv"]
+    return {"type": "stdio", "command": command, "args": args, "env": wrapped["env"]}
 
 
 def needs(request: dict[str, Any], attempt_directory: str, temporary: str) -> dict[str, Any] | None:
@@ -191,7 +222,11 @@ def needs(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     install = program.parent if program.name == "versions" else program
     home = os.path.expanduser("~")
     return {
-        "read": [str(install), os.path.join(attempt_directory, "settings.json")],
+        "read": [
+            str(install),
+            os.path.join(attempt_directory, "settings.json"),
+            *([os.path.join(attempt_directory, MCP_CONFIG)] if request.get("mcp_servers") else []),
+        ],
         "write": [os.path.join(home, ".claude"), os.path.join(home, ".claude.json")],
         "domains": list(API_DOMAINS),
         "unix_sockets": True,  # its own sandbox listens on one
@@ -214,7 +249,9 @@ def message(text: str, message_id: str | None = None) -> str:
     return json.dumps(line) + "\n"
 
 
-def _environment(temporary: str, grants: dict[str, Any]) -> dict[str, str]:
+def _environment(
+    temporary: str, grants: dict[str, Any], with_servers: bool = False
+) -> dict[str, str]:
     """All the Agent inherits: no `TMUX`, no `ANTHROPIC_API_KEY`, no tokens, nothing that was in
     cdeck's own environment but what Claude Code needs to keep its login.
     """
@@ -239,6 +276,10 @@ def _environment(temporary: str, grants: dict[str, Any]) -> dict[str, str]:
         milliseconds = str(int(float(minutes) * 60_000))
         environment["BASH_DEFAULT_TIMEOUT_MS"] = milliseconds
         environment["BASH_MAX_TIMEOUT_MS"] = milliseconds
+    if with_servers:
+        # How long Claude Code waits for a server to start; a server installed by `uv run` on
+        # every start can take tens of seconds (ADR-0058).
+        environment["MCP_TIMEOUT"] = MCP_TIMEOUT_MS
     return {name: value for name, value in environment.items() if value}
 
 
@@ -289,6 +330,7 @@ def _settings(
     changes_files: bool,
     plugins: dict[str, Any],
     task_files: str | None = None,
+    servers: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The settings of the step: which tools may do what, and Claude Code's own sandbox, fixed. It
     names no Grant. What the commands reach is cdeck's Sandbox's to decide, from the Grants, so
@@ -301,6 +343,10 @@ def _settings(
         "Edit(**/.agents/**)",
     ]
     allow = ["Bash"]
+    for server in servers or []:
+        # A `tools:` list narrows the step to those tools; without it, every tool of the server.
+        for tool in server.get("tools") or ["*"]:
+            allow.append(f"mcp__{server['name']}__{tool}")
     if changes_files:
         allow.append(f"Edit(/{directory}/**)")
     permissions: dict[str, Any] = {
@@ -351,7 +397,17 @@ def parse(line: str, request: dict[str, Any]) -> list[dict[str, Any]]:
         # object for all the lines of an Attempt, so it holds what has been seen.
         first = not request.get("_init_seen")
         request["_init_seen"] = True
-        if first and _unknown_skill(event, request):
+        not_connected = _unconnected(event, request) if first else []
+        if not_connected:
+            events.append(
+                {
+                    "kind": "note",
+                    "text": f"{_mcp_message(not_connected)}, so the step ends.",
+                    "stop": True,
+                    "ended_by": "mcp_unavailable",
+                }
+            )
+        elif first and _unknown_skill(event, request):
             events.append(
                 {
                     "kind": "note",
@@ -455,6 +511,31 @@ def _tokens(result: dict[str, Any]) -> dict[str, int] | None:
     }
 
 
+def _unconnected(init: dict[str, Any], request: dict[str, Any]) -> list[tuple[str, str]]:
+    """The servers the step names that the init event does not report as `connected`, each with
+    the status it reported (`not reported` if none). Servers the step did not name are not looked
+    at: `--strict-mcp-config` leaves no others.
+    """
+    named = [s["name"] for s in request.get("mcp_servers") or []]
+    reported = {
+        str(s.get("name")): str(s.get("status"))
+        for s in init.get("mcp_servers") or []
+        if isinstance(s, dict)
+    }
+    return [
+        (name, reported.get(name, "not reported"))
+        for name in named
+        if reported.get(name) != "connected"
+    ]
+
+
+def _mcp_message(not_connected: list[tuple[str, str]]) -> str:
+    return "; ".join(
+        f"The MCP server {name!r} is not connected (status: {status})"
+        for name, status in not_connected
+    )
+
+
 def _skill_known(skill: str, names: list[str]) -> bool:
     return any(
         name == skill or (":" not in skill and name.split(":")[-1] == skill) for name in names
@@ -548,6 +629,8 @@ def judge(
         return outcome("cancelled")
     if ended_by == "time_limit":
         return outcome("failed", "time_limit")
+    if init is not None and (not_connected := _unconnected(init, request)):
+        return outcome("failed", "mcp_unavailable", message=_mcp_message(not_connected) + ".")
     if init is not None and _unknown_skill(init, request):
         return outcome(
             "failed", "unknown_skill", message=f"There is no skill {request['skill']!r}."

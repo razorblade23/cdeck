@@ -87,6 +87,7 @@ from cdeck.workflows.branch_merging import (
     CombineMerge,
     stored_merging,
 )
+from cdeck.workflows.mcp_servers import request_servers
 from cdeck.workflows.models import (
     AGENT_STEP_TYPES,
     ATTEMPT_STEP_TYPES,
@@ -162,6 +163,7 @@ FAILURE_TEXT = {
     "unknown_skill": "The Agent has no such skill.",
     "abandoned_background_work": "The Agent left work running in the background.",
     "sandbox_unavailable": "The sandbox could not be used, so nothing was run.",
+    "mcp_unavailable": "An MCP server the step names could not be used, so nothing was run.",
     "time_limit": "The step ran out of time.",
     "spend_limit": "The step reached its spend limit.",
     "token_limit": "The step reached its token limit.",
@@ -2019,6 +2021,7 @@ class Runs:
             "model": backend.model if backend else self._model(db, run, step, adapter),
             "backend": asdict(backend) if backend else None,
             "no_tools": not has_tools,
+            **request_servers(run, step, has_tools),
         }
 
     def _task_files(self, task: Task) -> str | None:

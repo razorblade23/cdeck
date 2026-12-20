@@ -574,6 +574,27 @@ def test_an_unknown_skill_in_the_init_event_ends_the_step_at_once() -> None:
     assert not any(e.get("stop") for e in parsed(unknown, skill=None))
 
 
+def mcp_init(*statuses: tuple[str, str]) -> dict:
+    return {
+        **INIT_BARE,
+        "mcp_servers": [{"name": n, "status": s, "source": "dynamic"} for n, s in statuses],
+    }
+
+
+INIT_BARE = {"type": "system", "subtype": "init", "session_id": "conv", "skills": ["triage"]}
+KODI = [{"name": "kodi"}]
+
+
+def test_a_named_server_not_connected_in_the_init_event_ends_the_step_at_once() -> None:
+    down = parsed(mcp_init(("kodi", "failed")), mcp_servers=KODI)
+    up = parsed(mcp_init(("kodi", "connected")), mcp_servers=KODI)
+    unnamed = parsed(mcp_init(("kodi", "connected"), ("other", "failed")), mcp_servers=KODI)
+
+    assert [e["ended_by"] for e in down if e.get("stop")] == ["mcp_unavailable"]
+    assert not any(e.get("stop") for e in up)
+    assert not any(e.get("stop") for e in unnamed + parsed(mcp_init(("x", "failed"))))
+
+
 @pytest.mark.parametrize("line", ["", "not json", "[1]", '{"type": "something_new"}', '{"a": 1}'])
 def test_a_line_that_is_not_an_event_gives_none(line: str) -> None:
     assert parsed(line) == []
@@ -713,6 +734,19 @@ def test_a_skill_the_init_event_does_not_list_fails_the_step_whatever_followed()
     assert (outcome["result"], outcome["reason"]) == ("failed", "unknown_skill")
 
 
+def test_a_named_server_the_init_event_reports_failed_fails_the_step_naming_it() -> None:
+    outcome = judged(mcp_init(("kodi", "failed")), GOOD, ended_by="stopped", mcp_servers=KODI)
+
+    assert (outcome["result"], outcome["reason"]) == ("failed", "mcp_unavailable")
+    assert "'kodi'" in outcome["message"] and "failed" in outcome["message"]
+
+
+def test_connected_servers_leave_the_outcome_as_it_was() -> None:
+    outcome = judged(mcp_init(("kodi", "connected")), GOOD, mcp_servers=KODI)
+
+    assert outcome["result"] == "succeeded"
+
+
 def test_a_skill_by_its_bare_name_matches_a_plugin_skill() -> None:
     outcome = judged({**INIT, "skills": ["mattpocock-skills:triage"]}, GOOD)
 
@@ -825,3 +859,16 @@ def test_the_adapter_makes_ids_and_skill_invocations_for_cdeck() -> None:
     assert adapter.module_path == str(FILE)
     assert adapter.new_conversation_id() != adapter.new_conversation_id()
     assert adapter.skill_invocation("mattpocock-skills:triage") == "/mattpocock-skills:triage "
+
+
+def test_mcp_timeout_is_set_for_a_step_with_servers_and_for_no_other(built) -> None:
+    server = {
+        "name": "kodi",
+        "command": ["x"],
+        "wrapped": {"argv": ["srt", "x"], "env": {"TMPDIR": "/tmp/x"}},
+    }
+    plain, _ = built()
+    with_server, _ = built(mcp_servers=[server])
+
+    assert with_server["env"]["MCP_TIMEOUT"] == "120000"
+    assert "MCP_TIMEOUT" not in plain["env"]

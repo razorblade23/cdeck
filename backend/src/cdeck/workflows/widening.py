@@ -31,6 +31,12 @@ def widenings(before: Mapping[str, Any] | None, text: str) -> list[str]:
     return [
         *_grant_changes(_mapping(before, "grants"), _mapping(after, "grants")),
         *_step_changes(_step_grants(before.get("steps")), _step_grants(after.get("steps"))),
+        *_server_changes(_mapping(before, "mcp_servers"), _mapping(after, "mcp_servers")),
+        *_step_changes(
+            _step_servers(before.get("steps")),
+            _step_servers(after.get("steps")),
+            "MCP server",
+        ),
         *_trigger_changes(before.get("trigger"), after.get("trigger")),
     ]
 
@@ -117,11 +123,42 @@ def _steps(steps: Any) -> Iterator[Mapping]:
                 yield from _steps(branch)
 
 
-def _step_changes(before: dict[str, list[str]], after: dict[str, list[str]]) -> Iterator[str]:
+def _step_changes(
+    before: dict[str, list[str]], after: dict[str, list[str]], what: str = "Grant"
+) -> Iterator[str]:
     for step, names in after.items():
         for name in names:
             if name not in before.get(step, []):
-                yield f"{step} now names the Grant {name!r}."
+                yield f"{step} now names the {what} {name!r}."
+
+
+def _step_servers(steps: Any) -> dict[str, list[str]]:
+    """The MCP servers each Agent step names, by the Step in words, branches included."""
+    found: dict[str, list[str]] = {}
+    for step in _steps(steps):
+        if step.get("type") == "agent":
+            names = found.setdefault(f"Agent step {str(step.get('id'))!r}", [])
+            names += [n for n in _strings(step, "mcp_servers") if n not in names]
+    return found
+
+
+_SERVER_FIELDS = ("command", "env", "grants", "tools")
+
+
+def _server_changes(before: Mapping, after: Mapping) -> Iterator[str]:
+    """A server that is new, or has any field of its block changed, widens (ADR-0058)."""
+    for name, block in after.items():
+        if name not in before:
+            yield f"MCP server {name!r} is added."
+            continue
+        old = before[name]
+        changed = [field for field in _SERVER_FIELDS if _field(block, field) != _field(old, field)]
+        if changed:
+            yield f"MCP server {name!r} changes its {', '.join(changed)}."
+
+
+def _field(block: Any, field: str) -> Any:
+    return block.get(field) if isinstance(block, Mapping) else None
 
 
 def _trigger_changes(before: Any, after: Any) -> Iterator[str]:

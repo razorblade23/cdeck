@@ -38,6 +38,12 @@
       "propertyNames": { "$ref": "#/$defs/name" },
       "description": "Named blocks that widen what an Agent step may reach."
     },
+    "mcp_servers": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/mcp_server" },
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "description": "Named MCP servers that an Agent step may name in its `mcp_servers`. cdeck runs each contained in its Sandbox (ADR-0058)."
+    },
     "steps": { "$ref": "#/$defs/steps" }
   },
   "$defs": {
@@ -55,6 +61,30 @@
         "web_tools": { "type": "boolean" },
         "unix_sockets": { "type": "boolean" },
         "command_minutes": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "mcp_server": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command"],
+      "properties": {
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string" },
+          "description": "The argv, run with no shell, in the step's directory."
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Literal values, not secret."
+        },
+        "grants": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/name" },
+          "description": "Grants of the file, apart from the step's. Only `domains`, `read` and `unix_sockets` mean anything for a server."
+        },
+        "tools": { "type": "array", "items": { "type": "string" }, "description": "The tools the step gets; all of the server's without it." }
       }
     },
     "steps": {
@@ -104,6 +134,11 @@
           "description": "A JSON Schema with a top-level object. A field a Condition reads is a required enum."
         },
         "grants": { "type": "array", "items": { "$ref": "#/$defs/name" } },
+        "mcp_servers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/name" },
+          "description": "Names of the file's `mcp_servers` that the step gets."
+        },
         "limits": {
           "type": "object",
           "additionalProperties": false,
