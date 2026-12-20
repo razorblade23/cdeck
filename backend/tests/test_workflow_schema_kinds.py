@@ -105,3 +105,8 @@ GROUPS = {
 def test_every_step_kind_is_served_with_exactly_one_group(client: TestClient) -> None:
     served = {kind: d.get("x-group") for kind, d in kind_definitions(client).items()}
     assert served == GROUPS
+
+
+def test_the_schema_lists_the_groups_in_the_order_the_editor_shows_them(client: TestClient) -> None:
+    served = client.get("/api/workflow-schema").json()["x-groups"]
+    assert served == ["Work", "Decide", "Record", "Child Tasks", "Ship"]

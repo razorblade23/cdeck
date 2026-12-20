@@ -1,4 +1,5 @@
 import { branchHolds, type PlacedError } from '../workflows/errorPlace'
+import type { Sentences } from '../workflows/stepCard'
 import type { AddableKind } from '../workflows/stepOps'
 import type { Branch, StepList, TreeStep } from '../workflows/stepTree'
 import { AddStep } from './AddStep'
@@ -19,10 +20,12 @@ export function StepTree({
   list,
   placed,
   opening,
+  sentences,
 }: {
   list: StepList
   placed: PlacedError | null
   opening?: Opening
+  sentences?: Sentences
 }) {
   return (
     <>
@@ -36,6 +39,7 @@ export function StepTree({
             <li key={list.steps.findIndex((s) => s.id === step.id) === index ? step.id : index}>
               <StepCard
                 step={step}
+                sentences={sentences}
                 error={placed?.step === step ? placed.message : null}
                 open={opening?.open === step}
                 onOpen={opening && (() => opening.onOpen(step))}
@@ -47,6 +51,7 @@ export function StepTree({
                     branch={branch}
                     placed={placed}
                     opening={opening}
+                    sentences={sentences}
                   />
                 ))}
             </li>
@@ -69,10 +74,12 @@ function StepBranch({
   branch,
   placed,
   opening,
+  sentences,
 }: {
   branch: Branch
   placed: PlacedError | null
   opening?: Opening
+  sentences?: Sentences
 }) {
   const holdsError = placed?.step != null && branchHolds(branch, placed.step)
   return (
@@ -81,7 +88,7 @@ function StepBranch({
         {branch.otherwise ? <em>otherwise</em> : <code>{branch.name}</code>}
         {holdsError && <span className="step-folded-problem"> (has the error)</span>}
       </summary>
-      <StepTree list={branch} placed={placed} opening={opening} />
+      <StepTree list={branch} placed={placed} opening={opening} sentences={sentences} />
     </details>
   )
 }

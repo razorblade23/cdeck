@@ -1,4 +1,4 @@
-import { stepCard } from '../workflows/stepCard'
+import { stepCard, type Sentences } from '../workflows/stepCard'
 import { ProblemText } from '../workflows/ProblemText'
 import type { TreeStep } from '../workflows/stepTree'
 
@@ -9,21 +9,25 @@ import type { TreeStep } from '../workflows/stepTree'
 export function StepCard({
   step,
   error,
+  sentences,
   open,
   onOpen,
 }: {
   step: TreeStep
   error: string | null
+  /** What the latest check said of each Step, by id. */
+  sentences?: Sentences
   open?: boolean
   onOpen?: () => void
 }) {
-  const card = stepCard(step)
+  const card = stepCard(step, sentences)
   const content = (
     <>
       <span className="step-card-head">
         <strong className="step-card-id">{step.id}</strong>
         <small className="step-card-kind">{card.kind}</small>
       </span>
+      {card.sentence !== card.kind && <span className="step-sentence">{card.sentence}</span>}
       {card.facts.map((fact) => (
         <small key={fact.label} className="step-fact">
           <span className="muted">{fact.label}:</span> {fact.value}

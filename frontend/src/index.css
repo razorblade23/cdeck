@@ -3989,6 +3989,11 @@ button.run-track-reason[aria-expanded='true'] {
   white-space: nowrap;
 }
 
+.step-sentence {
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
 .step-fact {
   font-size: 0.8125rem;
   line-height: 1.45;
@@ -4076,6 +4081,44 @@ button.step-card[data-invalid]:not([aria-expanded='true']) {
   justify-items: start;
   gap: 0.5rem;
   margin-top: 0.5rem;
+}
+
+.kind-choices {
+  display: grid;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+.kind-choices h4 {
+  margin: 0 0 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.kind-choices section {
+  display: grid;
+  gap: 0.25rem;
+}
+
+/* One kind: its name in 600, what it does, and when to use it, each on its own line. */
+.kind-choice {
+  display: grid;
+  justify-items: start;
+  gap: 0.125rem;
+  min-height: 2.75rem;
+  width: 100%;
+  text-align: left;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.kind-choice > strong {
+  font-weight: 600;
+}
+
+.kind-choice > .muted {
+  color: var(--muted);
 }
 
 .step-actions {

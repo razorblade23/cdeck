@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { stepCard } from './stepCard.ts'
+import { lastSentences, stepCard } from './stepCard.ts'
 import { readStepTree } from './stepTree.ts'
 
 const cards = (steps: string) =>
@@ -160,4 +160,22 @@ test('a card of an Agent step says it has Verify commands, which only the YAML v
       ['Agent step', 'Skill: None', 'Changes files: Yes', 'Grants: None'],
     ],
   )
+})
+
+const first = (steps: string, sentences: Record<string, string> = {}) =>
+  stepCard(readStepTree(`steps:\n${steps}`).tree!.steps[0], sentences)
+
+test('a card leads with the sentence of the latest check, and with the kind before one', () => {
+  const step = '  - { id: a, type: agent, skill: implement }\n'
+  assert.equal(first(step, { a: 'Runs the implement skill.' }).sentence, 'Runs the implement skill.')
+  assert.equal(first(step).sentence, 'Agent step')
+  assert.equal(first(step, { other: 'Not this one.' }).sentence, 'Agent step')
+})
+
+test('an answer replaces the sentences, a problem with it included; none or an unparsed text keeps the last', () => {
+  const last = { a: 'Old.' }
+  assert.deepEqual(lastSentences(last, { error: null, sentences: { a: 'New.' } }), { a: 'New.' })
+  assert.deepEqual(lastSentences(last, { error: 'bad', sentences: { a: 'Half.' } }), { a: 'Half.' })
+  assert.deepEqual(lastSentences(last, { error: 'bad', sentences: {} }), last)
+  assert.deepEqual(lastSentences(last, undefined), last)
 })

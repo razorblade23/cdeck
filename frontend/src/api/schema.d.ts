@@ -4514,6 +4514,14 @@ export interface components {
             sentences: {
                 [key: string]: string;
             };
+            /** Reads */
+            reads: {
+                [key: string]: string[];
+            };
+            /** Used By */
+            used_by: {
+                [key: string]: string[];
+            };
         };
         /** WorkflowCreate */
         WorkflowCreate: {
