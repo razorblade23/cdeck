@@ -712,6 +712,7 @@ Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and
 - The open Step's panel (a sheet on a phone) ends with **Used by**: the Steps that read this one, by a `{{ step.field }}` in their text, a Condition's `value`, a Join's `delegate` or a Combine's `join`, from the latest check.
   Each is a button that opens that Step; where none reads it, the panel says so.
   Like the sentences, it stays as it was while a check runs or fails.
+- While a Step is open, the cards at the other end of its connections are marked, from the same check, at every width: a card whose output the open Step reads says **→ Read by the open Step** and has a solid bar on its left, and a card that reads the open Step says **← Reads the open Step** and has a dashed bar. A Step on both ends shows both. Closing the Step clears the marks.
 - A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
 - Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
 - A file the tree can show opens in it, valid or not.

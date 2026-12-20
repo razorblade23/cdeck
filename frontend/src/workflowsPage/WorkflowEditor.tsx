@@ -18,6 +18,7 @@ import { FileActions } from './FileActions'
 import { WideningList } from './Refusals'
 import { SettingsPanel } from './SettingsPanel'
 import type { Reshape } from './StepActions'
+import { connectionsOf } from '../workflows/connections'
 import { stepsUsing } from '../workflows/usedBy'
 import { StepPanel } from './StepPanel'
 import { StepTree } from './StepTree'
@@ -234,6 +235,7 @@ function Draft({
               placed={placed}
               sentences={sentences}
               reads={reads}
+              connections={connectionsOf(openStep?.id ?? null, reads, usedBy)}
               opening={
                 editable
                   ? {
