@@ -859,3 +859,16 @@ def test_the_adapter_makes_ids_and_skill_invocations_for_cdeck() -> None:
     assert adapter.module_path == str(FILE)
     assert adapter.new_conversation_id() != adapter.new_conversation_id()
     assert adapter.skill_invocation("mattpocock-skills:triage") == "/mattpocock-skills:triage "
+
+
+def test_mcp_timeout_is_set_for_a_step_with_servers_and_for_no_other(built) -> None:
+    server = {
+        "name": "kodi",
+        "command": ["x"],
+        "wrapped": {"argv": ["srt", "x"], "env": {"TMPDIR": "/tmp/x"}},
+    }
+    plain, _ = built()
+    with_server, _ = built(mcp_servers=[server])
+
+    assert with_server["env"]["MCP_TIMEOUT"] == "120000"
+    assert "MCP_TIMEOUT" not in plain["env"]

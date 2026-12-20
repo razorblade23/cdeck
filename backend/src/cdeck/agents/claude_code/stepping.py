@@ -42,6 +42,7 @@ API_DOMAINS = ("api.anthropic.com", "*.anthropic.com")
 # Said to the supervisor: it wraps the MCP servers of the request for this adapter (ADR-0058).
 TAKES_MCP_SERVERS = True
 MCP_CONFIG = "mcp.json"
+MCP_TIMEOUT_MS = "120000"  # two minutes
 # Copied in each adapter and the Sandbox: ADR-0019 has them load by path, so none imports another.
 FALLBACK_PATH = ("~/.local/bin", "/usr/local/bin", "/usr/bin", "/bin")
 STEP_PLUGIN = "cdeck-step"
@@ -173,7 +174,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     return {
         "argv": argv,
         "cwd": cwd,
-        "env": _environment(temporary, grants),
+        "env": _environment(temporary, grants, bool(servers)),
         "stdin": message(prompt),  # not an argument, which others could read
         "close_stdin_on": "turn_result",  # stdin stays open until the first turn has its result
         "gentle_signal": "SIGINT",  # which still has Claude Code report what it cost
@@ -248,7 +249,9 @@ def message(text: str, message_id: str | None = None) -> str:
     return json.dumps(line) + "\n"
 
 
-def _environment(temporary: str, grants: dict[str, Any]) -> dict[str, str]:
+def _environment(
+    temporary: str, grants: dict[str, Any], with_servers: bool = False
+) -> dict[str, str]:
     """All the Agent inherits: no `TMUX`, no `ANTHROPIC_API_KEY`, no tokens, nothing that was in
     cdeck's own environment but what Claude Code needs to keep its login.
     """
@@ -273,6 +276,10 @@ def _environment(temporary: str, grants: dict[str, Any]) -> dict[str, str]:
         milliseconds = str(int(float(minutes) * 60_000))
         environment["BASH_DEFAULT_TIMEOUT_MS"] = milliseconds
         environment["BASH_MAX_TIMEOUT_MS"] = milliseconds
+    if with_servers:
+        # How long Claude Code waits for a server to start; a server installed by `uv run` on
+        # every start can take tens of seconds (ADR-0058).
+        environment["MCP_TIMEOUT"] = MCP_TIMEOUT_MS
     return {name: value for name, value in environment.items() if value}
 
 

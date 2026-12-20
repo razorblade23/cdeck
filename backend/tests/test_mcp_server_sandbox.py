@@ -26,7 +26,7 @@ PYTHON = "/usr/bin/python3"
 # A stdio MCP server in a few lines: `probe` tries to write in the directory it runs in, and to
 # fetch `PROBE_URL` and `PROBE_OTHER_URL` through the proxy that its Sandbox gives it.
 SERVER = r"""
-import json, os, sys, urllib.request
+import json, os, sys, time, urllib.request
 
 def fetch(url):
     if not url:
@@ -52,6 +52,7 @@ for line in sys.stdin:
     if id_ is None:
         continue
     if method == "initialize":
+        time.sleep(float(os.environ.get("PROBE_DELAY", "0")))
         result = {"protocolVersion": message["params"]["protocolVersion"],
                   "capabilities": {"tools": {}}, "serverInfo": {"name": "probe", "version": "1"}}
     elif method == "tools/list":
@@ -195,3 +196,59 @@ def test_claude_code_whole_in_the_sandbox_calls_a_tool_of_its_nested_server_that
     assert '\\"wrote\\":false' in raw.replace(" ", "")
     assert not (tree / "written-by-the-server").exists()
     assert "ungranted" not in raw.replace("PROBE_OTHER", "")
+
+
+@pytest.mark.heavy
+def test_claude_code_waits_for_a_nested_server_that_is_slow_to_start(
+    scratch_home: Path,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A server that answers `initialize` after 40 s, longer than Claude Code waits by default,
+    is `connected` in the `init` message: the step sets `MCP_TIMEOUT` (T-833).
+    """
+    claude, srt = shutil.which("claude"), shutil.which("srt")
+    if claude is None or srt is None:
+        pytest.skip("claude or srt is not installed")
+    with_ripgrep(tmp_path, monkeypatch, claude)
+    tree, attempt = tmp_path / "tree", tmp_path / "attempt"
+    tree.mkdir()
+    attempt.mkdir()
+    (tree / "server.py").write_text(SERVER)
+    request = {
+        "format": 1,
+        "conversation_id": "5e1b2f3c-0000-4000-8000-00000000abce",
+        "prompt": "Say done. Do not call any tool.",
+        "skill": None,
+        "directory": str(tree),
+        "changes_files": True,
+        "grants": {},
+        "task_files": None,
+        "output_schema": None,
+        "limits": {"minutes": 4, "usd": 0.5, "turns": 3},
+        "model": "haiku",
+        "mcp_servers": [
+            {
+                "name": "probe",
+                "command": [PYTHON, "server.py"],
+                "env": {"PROBE_DELAY": "40"},
+                "grants": {"domains": [], "read": [], "unix_sockets": False},
+                "tools": None,
+            }
+        ],
+    }
+    (attempt / "request.json").write_text(json.dumps(request))
+
+    supervisor.run(str(attempt), stepping.__file__)
+
+    outcome = json.loads((attempt / "outcome.json").read_text())
+    raw = (attempt / "raw.jsonl").read_text()
+    stderr = (attempt / "stderr.txt").read_text(errors="replace")
+    if outcome["reason"] == "sandbox_unavailable":
+        pytest.skip(f"the Sandbox can't start here: {outcome['message']}")
+    assert outcome["reason"] != "mcp_unavailable", (outcome, stderr[-500:])
+    assert outcome["result"] == "succeeded", (outcome, stderr[-500:])
+    init = next(
+        json.loads(line) for line in raw.splitlines() if '"subtype":"init"' in line.replace(" ", "")
+    )
+    assert [(s["name"], s["status"]) for s in init["mcp_servers"]] == [("probe", "connected")]
