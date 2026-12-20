@@ -38,6 +38,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
     Its `name` is the file's `name:` where that reads as text, or else null.
     Only a listed file is found.
   - `POST /api/workflow-files/{id}/validate` gives the error the listing would for unsaved text, and its `location` where that can be told, found by the check that makes the error and never read from its message.
+    It also gives `sentences`: a plain sentence for each Step, nested ones too, by Step id, made from the text even when it has an error; a half-written Step gets the general sentence of its kind.
     It writes nothing.
     `location.step` is the index in `steps`, followed for each Condition on the way by the branch (the place of the case among `cases` in file order, or `"otherwise"`) and the index in it, or null for no Step.
     `location.field` is the field from that Step, or else from the top of the file (such as `["ask", "when", "outcome"]` or `["grants", "g", "read", 0]`), where a case under `cases` is given as its place; it is empty for the whole.

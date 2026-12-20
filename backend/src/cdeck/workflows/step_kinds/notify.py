@@ -37,6 +37,7 @@ def send(
 
 class NotifyKind(KindBase):
     type = "notify"
+    group = "Record"
 
     def begin(
         self,

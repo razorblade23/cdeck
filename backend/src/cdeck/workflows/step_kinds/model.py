@@ -7,6 +7,7 @@ from cdeck.workflows.step_kinds.attempts import AttemptKind
 
 class ModelKind(AttemptKind):
     type = "model"
+    group = "Work"
 
 
 MODEL = ModelKind()

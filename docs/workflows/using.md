@@ -975,6 +975,19 @@ What you can start from:
 - Of a file that is a symlink, the link is renamed or deleted, not the file it points to, and the `name:` in that file is never changed.
 - Runs already begun are not affected.
 
+### Starting points
+
+cdeck ships six Starting points, the [example files](README.md): `triage`, `triage-local`, `trivial`, `small`, `implement` and `breakdown`.
+`GET /api/starting-points` lists them, each with its `id`, its `description` and its `needs`.
+The description is the file's own `description:`, with its lines joined.
+The needs are worked out from the file, not written down a second time:
+
+- `skills`: the skills its Steps name, in order of first use.
+- `grants`: the Grants the file defines.
+- `parallel_sessions`: whether a Step changes files or delegates, so the Project needs [Parallel Sessions](../worktrees.md) on.
+
+Each is served from a copy in the backend of the file in `docs/workflows/`, which a test keeps the same.
+
 ## Moving your own Workflow files
 
 To use a file with an Issue step on Local Tasks too, replace each `type: issue` step that has a `comment` with a Task step that has the same text as its `note`: the text is then added to the Task in cdeck and nothing is posted on GitHub.
