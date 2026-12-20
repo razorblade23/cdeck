@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from cdeck.board import projects, workflow_listing
 from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.caller_session import CallerSession
+from cdeck.board.errors import InvalidInput
 from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import ReadPathsDep, SessionDep
@@ -30,12 +31,16 @@ class WorkflowFileRead(BaseModel):
 
 class WorkflowCreate(BaseModel):
     id: str  # the file name without `.yaml`
-    projects: list[str]  # by name
+    projects: list[str] = []  # by name; of no use where the `text` is given
+    # The whole text of the file, as for a Draft of a new file saved: instead of the minimal file or
+    # a `template`, which it can't be given with.
+    text: str | None = None
     # Start from a Starting point (the ids of `GET /api/starting-points`), not the minimal file.
     template: (
         Literal["triage", "triage-local", "trivial", "small", "implement", "breakdown"] | None
     ) = None
     confirm_widening: bool = False  # create though the file has a Grant or a Trigger
+    save_anyway: bool = False  # create from `text` though it is not a valid Workflow
 
 
 class WorkflowRename(BaseModel):
@@ -95,14 +100,19 @@ class WorkflowCheckRead(BaseModel):
     dependencies=[user_only("change Workflow files")],
 )
 def create_workflow_file(body: WorkflowCreate, session: SessionDep, read_paths: ReadPathsDep):
-    """Make a `.yaml` file with a minimal valid Workflow, or from the `template` named. Refused
-    with `unusable_name`, `name_taken` (by either extension), where the Projects won't do with
-    `invalid_workflow`, and with `unconfirmed_widening`, listing the `changes`, where the file
-    has a Grant or a Trigger, unless it says to `confirm_widening`.
+    """Make a `.yaml` file with a minimal valid Workflow, or from the `template` named, or with
+    the `text` given. Refused with `unusable_name`, `name_taken` (by either extension), where the
+    Projects won't do with `invalid_workflow` (which `save_anyway` overrides for a given `text`),
+    and with `unconfirmed_widening`, listing the `changes`, where the file has a Grant or a
+    Trigger, unless it says to `confirm_widening`.
     """
+    if body.text is not None and body.template is not None:
+        raise InvalidInput("invalid_request", "Give the text or a template, not both.")
     return editing.create(
         body.id,
         body.projects,
+        text=body.text,
+        save_anyway=body.save_anyway,
         template=body.template,
         confirm_widening=body.confirm_widening,
         context=workflow_listing.validation_context(session, read_paths),

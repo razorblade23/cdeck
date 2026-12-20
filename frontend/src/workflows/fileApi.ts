@@ -6,6 +6,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import {
+  createWorkflowFile,
+  discardWorkflowDraft,
   FILE_KEY,
   getWorkflowFile,
   getWorkflowPatterns,
@@ -17,16 +19,18 @@ import {
 } from './fileRequests'
 import { lastReads, lastSentences, lastUsedBy, type Reads, type Sentences } from './stepCard'
 import type { UsedBy } from './usedBy'
+import { saveThenDiscard } from './draftSave'
 import type { SaveConsent } from './saveRefusal'
 
 // How long the text is left alone before it is checked.
 const SETTLE_MS = 400
 
 /** A Workflow file's text and version, read once as it is opened. */
-export function useWorkflowFile(id: string) {
+export function useWorkflowFile(id: string, enabled = true) {
   return useQuery({
     queryKey: [FILE_KEY, 'read', id],
     queryFn: () => getWorkflowFile(id),
+    enabled,
     // Not even invalidating every query reads it again; `refetch` does.
     staleTime: 'static',
     refetchInterval: false,
@@ -105,13 +109,31 @@ export function useStepFacts(answer: WorkflowCheck | undefined): {
   return shown
 }
 
-/** Save a Workflow file, giving it as it is then. */
-export function useSaveWorkflowFile(id: string) {
+/**
+ * Save a Workflow file, giving it as it is then. A file that is not there yet (a new file's Draft
+ * opened) is made, with the same checks. With `draft`, the Draft of the file is discarded once the
+ * save has succeeded, and never when it is refused.
+ */
+export function useSaveWorkflowFile(id: string, opened: { exists: boolean; draft: boolean }) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { text: string; version: string } & SaveConsent) =>
-      saveWorkflowFile(id, vars),
-    onSuccess: (written: WorkflowFile) =>
-      queryClient.setQueryData([FILE_KEY, 'read', id], written),
+    mutationFn: (
+      vars: { text: string; version: string } & SaveConsent,
+    ): Promise<{ written: WorkflowFile; discardFailure: string | null }> => {
+      const write = () =>
+        opened.exists
+          ? saveWorkflowFile(id, vars)
+          : createWorkflowFile({
+              id,
+              projects: [],
+              text: vars.text,
+              confirm_widening: vars.confirm_widening ?? false,
+              save_anyway: vars.save_anyway ?? false,
+            })
+      return opened.draft
+        ? saveThenDiscard(write, () => discardWorkflowDraft(id))
+        : write().then((written) => ({ written, discardFailure: null }))
+    },
+    onSuccess: ({ written }) => queryClient.setQueryData([FILE_KEY, 'read', id], written),
   })
 }
