@@ -364,12 +364,15 @@ def test_an_issue_closing_never_fires(
     assert runs_of(client, project) == []
 
 
-def test_choosing_a_track_never_fires(client: TestClient, tmp_path: Path, workflows: Path) -> None:
+def test_setting_an_assessment_never_fires(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
     project = make_project(client, tmp_path, "mine")
     triggered(workflows, "triage", "ready-for-human")
     task = local_task(client, project)
 
-    response = client.put(f"/api/tasks/{task['id']}/track", json={"track": "human"})
+    body = {"kind": "human", "effort": "small"}
+    response = client.put(f"/api/tasks/{task['id']}/assessment", json=body)
 
     assert response.status_code == 200, response.text
     assert "ready-for-human" in [x["name"] for x in response.json()["labels"]]

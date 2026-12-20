@@ -18,8 +18,9 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
 from cdeck.agents.registry import CLAUDE_CODE_MODELS
+from cdeck.board.routing import EFFORTS
 from cdeck.data_dir import config_directory
-from cdeck.workflows import moved_issue_keys
+from cdeck.workflows import moved_issue_keys, moved_track_key
 from cdeck.workflows.validation_context import ValidationContext
 
 EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.yaml` is read
@@ -34,7 +35,7 @@ NAME_RULE = (  # the same in words
 REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 # The references that stand for local context cdeck fills in (workflows/context.py), not for a
 # Step's field. They have no dot, so none can be a `<step>.<field>`.
-CONTEXT_REFERENCES = ("open_issues", "files", "commits", "glossary", "tracks")
+CONTEXT_REFERENCES = ("open_issues", "files", "commits", "glossary", "kinds", "areas")
 # `{{ task }}` is the Task's text; `{{ issue }}` is another name for it.
 TASK_REFERENCES = ("task", "issue")
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
@@ -312,7 +313,9 @@ def _moved_problem(document: dict) -> _Problem | None:
     """An Issue step that still has what a Task step does now, told before the schema, which would
     only say that the key is not allowed.
     """
-    found = moved_issue_keys.first_in(document.get("steps"))
+    found = moved_issue_keys.first_in(document.get("steps")) or moved_track_key.first_in(
+        document.get("steps")
+    )
     return None if found is None else _Problem(*found)
 
 
@@ -451,7 +454,7 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
         if "ask" in step and (problem := _ask_problem(step, path)) is not None:
             return problem
     for path, step in steps:
-        if "track" in step and (problem := _track_problem(step, path, context.track_names)):
+        if "assess" in step and (problem := _assess_problem(step, path, context, document)):
             return problem
     agents = frozenset(step["id"] for _, step in steps if step["type"] in ("agent", "model"))
     if problem := _reference_problem(document["steps"], ("steps",), {}, agents):
@@ -821,10 +824,10 @@ def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) 
             "step. A Child Run may not delegate.",
             (*path, "workflow"),
         )
-    if _declares_track(step["workflow"]):
+    if _declares_assessment(step["workflow"]):
         return _Problem(
-            f"Step {step['id']!r}: `workflow` names {step['workflow']!r}, which declares `track`. "
-            "A Child Run may not change Track.",
+            f"Step {step['id']!r}: `workflow` names {step['workflow']!r}, which declares `assess`. "
+            "A Child Run may not change its Task's Assessment.",
             (*path, "workflow"),
         )
     return None
@@ -976,9 +979,9 @@ def _delegates(file_id: str, workflow_id: str) -> bool:
     return workflow_id == file_id or _on_disk_is(workflow_id, has_delegate_step)
 
 
-def _declares_track(workflow_id: str) -> bool:
-    """Whether the Workflow file with this id, as it is on disk, declares `track` on any Step."""
-    return _on_disk_is(workflow_id, declares_track)
+def _declares_assessment(workflow_id: str) -> bool:
+    """Whether the Workflow file with this id, as it is on disk, declares `assess` on any Step."""
+    return _on_disk_is(workflow_id, declares_assessment)
 
 
 def peek_name(workflow_id: str) -> str:
@@ -1004,9 +1007,9 @@ def has_delegate_step(document: Any) -> bool:
     return _any_step(document.get("steps") if isinstance(document, dict) else None)
 
 
-def declares_track(document: Any) -> bool:
-    """Whether a Workflow document, which may not be valid, declares `track` on any Step."""
-    return _any_step(document.get("steps") if isinstance(document, dict) else None, "track")
+def declares_assessment(document: Any) -> bool:
+    """Whether a Workflow document, which may not be valid, declares `assess` on any Step."""
+    return _any_step(document.get("steps") if isinstance(document, dict) else None, "assess")
 
 
 def _any_step(steps: Any, declaring: str | None = None) -> bool:
@@ -1095,73 +1098,89 @@ def _ask_problem(step: dict, path: _Path) -> _Problem | None:
     return None
 
 
-def track_value_enums(document: Any) -> list[list[str]] | None:
-    """The `enum` of the field each Step's `track.value` names, written by hand; None where any
-    Step's field has none, so that cdeck fills in the Tracks offered.
-    """
-    found: list[list[str]] = []
-    for step in walk(document.get("steps", []) if isinstance(document, dict) else []):
-        if not isinstance(step.get("track"), dict):
-            continue
-        field = _output_fields(step).get(step["track"].get("value"), {})
-        if not isinstance(field.get("enum"), list):
-            return None
-        found.append([_enum_text(v) for v in field["enum"]])
-    return found
-
-
-def _track_problem(step: dict, path: _Path, tracks: tuple[str, ...]) -> _Problem | None:
-    """What is wrong with how an Agent step's `track` names its output. The field `track.value`
-    names is a required text field, which cdeck gives the Tracks the Project may get, or a
-    required `enum` of Tracks.
+def _assess_problem(
+    step: dict, path: _Path, context: ValidationContext, document: dict
+) -> _Problem | None:
+    """What is wrong with how an Agent or Model step's `assess` names its output (ADR-0061).
+    `when` names required `enum`s, `kind` a text field cdeck gives every Kind (or an `enum` of
+    Kinds), `effort` a text field with an `enum` of Efforts, `areas` an array of such text, and
+    `reason` a required text field.
     """
     fields = _output_fields(step)
-    for name, values in step["track"]["when"].items():
-        at = (*path, "track", "when", name)
+    assess = step["assess"]
+    for name, values in assess["when"].items():
+        at = (*path, "assess", "when", name)
         schema_of_field = fields.get(name, {})
         if not schema_of_field.get("_required") or not isinstance(
             schema_of_field.get("enum"), list
         ):
             return _Problem(
-                f"Step {step['id']!r}: `track.when` names {name!r}, which must be a required "
+                f"Step {step['id']!r}: `assess.when` names {name!r}, which must be a required "
                 "`enum` of the step's `output`.",
                 at,
             )
         strays = [v for v in values if v not in map(_enum_text, schema_of_field["enum"])]
         if strays:
             return _Problem(
-                f"Step {step['id']!r}: `track.when` gives {name!r} the value {strays[0]!r}, which "
+                f"Step {step['id']!r}: `assess.when` gives {name!r} the value {strays[0]!r}, which "
                 "is not a value of its `enum`.",
                 at,
             )
-    value = step["track"]["value"]
-    schema_of_field = fields.get(value, {})
-    at = (*path, "track", "value")
-    enum = schema_of_field.get("enum")
-    if not schema_of_field.get("_required") or not (
-        isinstance(enum, list) or schema_of_field.get("type") == "string"
+    if "kind" in assess and (
+        problem := _assess_text_problem(step, path, "kind", fields, context.kind_names, "Kind")
     ):
-        return _Problem(
-            f"Step {step['id']!r}: `track.value` names {value!r}, which must be a required text "
-            "field (`type: string`) or a required `enum` of the step's `output`.",
-            at,
-        )
-    if isinstance(enum, list) and (strays := [v for v in map(_enum_text, enum) if v not in tracks]):
-        return _Problem(
-            f"Step {step['id']!r}: `track.value` names {value!r}, whose `enum` has {strays[0]!r}, "
-            f"which is not a Track ({', '.join(tracks)}).",
-            at,
-        )
-    reason = step["track"]["reason"]
+        return problem
+    if "effort" in assess:
+        name, at = assess["effort"], (*path, "assess", "effort")
+        field = fields.get(name, {})
+        if field.get("type") != "string" or not isinstance(field.get("enum"), list):
+            return _Problem(
+                f"Step {step['id']!r}: `assess.effort` names {name!r}, which must be a text "
+                f"field (`type: string`) of the step's `output` with an `enum` of "
+                f"{', '.join(EFFORTS)}.",
+                at,
+            )
+        if strays := [v for v in map(_enum_text, field["enum"]) if v not in EFFORTS]:
+            return _Problem(
+                f"Step {step['id']!r}: `assess.effort` names {name!r}, whose `enum` has "
+                f"{strays[0]!r}, which is not an Effort ({', '.join(EFFORTS)}).",
+                at,
+            )
+    if "areas" in assess:
+        name, at = assess["areas"], (*path, "assess", "areas")
+        field = fields.get(name, {})
+        items = field.get("items")
+        if (
+            field.get("type") != "array"
+            or not isinstance(items, dict)
+            or items.get("type") != "string"
+        ):
+            return _Problem(
+                f"Step {step['id']!r}: `assess.areas` names {name!r}, which must be a list of "
+                "text (`type: array` with `items: {type: string}`) of the step's `output`.",
+                at,
+            )
+        known = _areas_of(document, context)
+        enum = items.get("enum")
+        if isinstance(enum, list) and (
+            strays := [v for v in map(_enum_text, enum) if v not in known]
+        ):
+            return _Problem(
+                f"Step {step['id']!r}: `assess.areas` names {name!r}, whose `items` have "
+                f"{strays[0]!r}, which is not an Area of the Projects the file names "
+                f"({', '.join(sorted(known)) or 'none'}).",
+                at,
+            )
+    reason = assess["reason"]
     schema_of_field = fields.get(reason, {})
     if not schema_of_field.get("_required") or schema_of_field.get("type") != "string":
         return _Problem(
-            f"Step {step['id']!r}: `track.reason` names {reason!r}, which must be a required "
+            f"Step {step['id']!r}: `assess.reason` names {reason!r}, which must be a required "
             "text field (`type: string`) of the step's `output`.",
-            (*path, "track", "reason"),
+            (*path, "assess", "reason"),
         )
-    if "overlaps" in step["track"]:
-        overlaps = step["track"]["overlaps"]
+    if "overlaps" in assess:
+        overlaps = assess["overlaps"]
         schema_of_field = fields.get(overlaps, {})
         items = schema_of_field.get("items")
         if (
@@ -1171,12 +1190,47 @@ def _track_problem(step: dict, path: _Path, tracks: tuple[str, ...]) -> _Problem
             or items.get("type") != "integer"
         ):
             return _Problem(
-                f"Step {step['id']!r}: `track.overlaps` names {overlaps!r}, which must be a "
+                f"Step {step['id']!r}: `assess.overlaps` names {overlaps!r}, which must be a "
                 "required list of whole numbers (`type: array` with `items: {type: integer}`) "
                 "of the step's `output`.",
-                (*path, "track", "overlaps"),
+                (*path, "assess", "overlaps"),
             )
     return None
+
+
+def _assess_text_problem(
+    step: dict,
+    path: _Path,
+    key: str,
+    fields: dict[str, Any],
+    known: tuple[str, ...],
+    what: str,
+) -> _Problem | None:
+    name, at = step["assess"][key], (*path, "assess", key)
+    field = fields.get(name, {})
+    enum = field.get("enum")
+    if not (isinstance(enum, list) or field.get("type") == "string"):
+        return _Problem(
+            f"Step {step['id']!r}: `assess.{key}` names {name!r}, which must be a text field "
+            "(`type: string`) or an `enum` of the step's `output`.",
+            at,
+        )
+    if isinstance(enum, list) and (strays := [v for v in map(_enum_text, enum) if v not in known]):
+        return _Problem(
+            f"Step {step['id']!r}: `assess.{key}` names {name!r}, whose `enum` has {strays[0]!r}, "
+            f"which is not a {what} ({', '.join(known)}).",
+            at,
+        )
+    return None
+
+
+def _areas_of(document: dict, context: ValidationContext) -> set[str]:
+    """The Areas of the Projects the file names, together."""
+    return {
+        area
+        for project in document.get("projects", [])
+        for area in context.area_names.get(project, ())
+    }
 
 
 def _texts(step: dict) -> Iterator[tuple[str, str]]:

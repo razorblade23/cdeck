@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import {
   addOutputField,
-  addTrack,
+  addAssess,
   chooseGrant,
   chooseMcpServer,
   chooseValue,
   readAgent,
   removeOutputField,
-  removeTrack,
+  removeAssess,
   removeValue,
   requiredChoices,
   renameOutputField,
@@ -18,7 +18,7 @@ import {
   setLimit,
   setQuestions,
   setRequired,
-  setTrackField,
+  setAssessField,
   typedNumber,
 } from './agentStep.ts'
 import { setText, typed } from './fieldEdits.ts'
@@ -336,7 +336,7 @@ test('an edit that would touch what an alias repeats is refused whole', () => {
   }
 })
 
-const TRACKED =
+const ASSESSED =
   '# kept\n' +
   'steps:\n' +
   '  - id: a # the step\n' +
@@ -345,85 +345,90 @@ const TRACKED =
   '    custom: kept\n' +
   '    output:\n' +
   '      type: object\n' +
-  '      required: [track, why]\n' +
+  '      required: [outcome, why]\n' +
   '      properties:\n' +
-  '        track: { type: string, enum: [a, b] }\n' +
+  '        outcome: { type: string, enum: [a, b] }\n' +
+  '        kind: { type: string }\n' +
   '        why: { type: string }\n' +
   '        near: { type: array, items: { type: integer } }\n'
 
 const T = ['steps', 0]
 
-test('a track is added empty, filled in, changed and removed, the rest staying', () => {
-  assert.equal(readAgent(TRACKED, T).track, null)
-  const added = edited(TRACKED, ...addTrack(T))
-  assert.equal(added, `${TRACKED}    track:\n      when: {}\n      value: ""\n      reason: ""\n`)
-  assert.deepEqual(readAgent(added, T).track, {
+test('an assessment is added empty, filled in, changed and removed, the rest staying', () => {
+  assert.equal(readAgent(ASSESSED, T).assess, null)
+  const added = edited(ASSESSED, ...addAssess(T))
+  assert.equal(
+    added,
+    `${ASSESSED}    assess:\n      when: {}\n      kind: ""\n      reason: ""\n`,
+  )
+  assert.deepEqual(readAgent(added, T).assess, {
     when: {},
-    value: '',
+    kind: '',
+    effort: null,
+    areas: null,
     reason: '',
     overlaps: null,
   })
   let text = added
-  text = edited(text, ...chooseValue(text, T, 'trackWhen', 'track', 'a', true))
-  text = edited(text, ...setTrackField(text, T, 'value', 'track'))
-  text = edited(text, ...setTrackField(text, T, 'reason', 'why'))
-  text = edited(text, ...setTrackField(text, T, 'overlaps', 'near'))
-  assert.deepEqual(readAgent(text, T).track, {
-    when: { track: ['a'] },
-    value: 'track',
+  text = edited(text, ...chooseValue(text, T, 'assessWhen', 'outcome', 'a', true))
+  text = edited(text, ...setAssessField(text, T, 'kind', 'kind'))
+  text = edited(text, ...setAssessField(text, T, 'reason', 'why'))
+  text = edited(text, ...setAssessField(text, T, 'overlaps', 'near'))
+  assert.deepEqual(readAgent(text, T).assess, {
+    when: { outcome: ['a'] },
+    kind: 'kind',
+    effort: null,
+    areas: null,
     reason: 'why',
     overlaps: 'near',
   })
   assert.ok(
     text.startsWith('# kept\n') && text.includes('# the step') && text.includes('custom: kept'),
   )
-  const cleared = edited(text, ...setTrackField(text, T, 'overlaps', ''))
-  assert.equal(readAgent(cleared, T).track!.overlaps, null)
+  const cleared = edited(text, ...setAssessField(text, T, 'overlaps', ''))
+  assert.equal(readAgent(cleared, T).assess!.overlaps, null)
   assert.ok(!cleared.includes('overlaps'))
-  assert.deepEqual(setTrackField(added, T, 'overlaps', ''), [])
-  assert.equal(edited(text, ...removeTrack(T)), TRACKED)
+  assert.deepEqual(setAssessField(added, T, 'overlaps', ''), [])
+  assert.deepEqual(setAssessField(added, T, 'effort', ''), [])
+  assert.equal(edited(text, ...removeAssess(T)), ASSESSED)
 })
 
-test('the last value of a track keeps its when, which is required', () => {
+test('the last value of an assessment keeps its when, which is required', () => {
   const one = edited(
-    TRACKED,
-    ...addTrack(T),
-    ...chooseValue(TRACKED, T, 'trackWhen', 'track', 'a', true),
+    ASSESSED,
+    ...addAssess(T),
+    ...chooseValue(ASSESSED, T, 'assessWhen', 'outcome', 'a', true),
   )
   assert.equal(
-    edited(one, ...removeValue(one, T, 'trackWhen', 'track', 0)),
-    edited(TRACKED, ...addTrack(T)),
+    edited(one, ...removeValue(one, T, 'assessWhen', 'outcome', 0)),
+    edited(ASSESSED, ...addAssess(T)),
   )
   assert.equal(
-    edited(one, ...chooseValue(one, T, 'trackWhen', 'track', 'a', false)),
-    edited(TRACKED, ...addTrack(T)),
+    edited(one, ...chooseValue(one, T, 'assessWhen', 'outcome', 'a', false)),
+    edited(ASSESSED, ...addAssess(T)),
   )
 })
 
-test('a field is renamed in the track, and removed from it not at all', () => {
+test('a field is renamed in the assessment, and removed from it not at all', () => {
   const text = edited(
-    TRACKED,
-    ...addTrack(T),
-    ...chooseValue(TRACKED, T, 'trackWhen', 'track', 'a', true),
-    ...setTrackField(TRACKED, T, 'value', 'track'),
-    ...setTrackField(TRACKED, T, 'reason', 'why'),
-    ...setTrackField(TRACKED, T, 'overlaps', 'near'),
+    ASSESSED,
+    ...addAssess(T),
+    ...chooseValue(ASSESSED, T, 'assessWhen', 'outcome', 'a', true),
+    ...setAssessField(ASSESSED, T, 'kind', 'kind'),
+    ...setAssessField(ASSESSED, T, 'reason', 'why'),
+    ...setAssessField(ASSESSED, T, 'overlaps', 'near'),
   )
   const renamed = (from: string, to: string) =>
-    readAgent(edited(text, ...renameOutputField(text, T, from, to)), T).track!
-  assert.deepEqual(renamed('track', 'kind'), {
-    when: { kind: ['a'] },
-    value: 'kind',
-    reason: 'why',
-    overlaps: 'near',
-  })
+    readAgent(edited(text, ...renameOutputField(text, T, from, to)), T).assess!
+  assert.deepEqual(renamed('outcome', 'verdict').when, { verdict: ['a'] })
+  assert.equal(renamed('kind', 'sort').kind, 'sort')
   assert.equal(renamed('why', 'because').reason, 'because')
   assert.equal(renamed('near', 'close').overlaps, 'close')
   const removed = edited(text, ...removeOutputField(text, T, 'why'))
-  assert.equal(readAgent(removed, T).track!.reason, 'why')
+  assert.equal(readAgent(removed, T).assess!.reason, 'why')
 })
 
-test('only required choice fields can be tested by track.when and ask.when', () => {
+test('only required choice fields can be tested by assess.when and ask.when', () => {
   const field = (name: string, type: string, required: boolean, values: string[] = []) => ({
     name,
     type: type as 'string',

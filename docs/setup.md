@@ -78,11 +78,13 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 | `CDECK_RUN_OBSERVER_ENABLED` | `true` | `true` or `false` | Whether cdeck looks at unfinished Runs to carry them on. With `false`, a Run doesn't move past an Agent step that has ended, a Queued step is not started later, an Issue step is not written and a Done Task's Worktree is not removed when its cancelled step stops, so leave it on. |
 | `CDECK_RUN_OBSERVER_INTERVAL_SECONDS` | `1` | Above 0, at most 3600 | The pause between two of those looks. |
 
-### Tracks
+### Kinds, Areas and Tracks
 
-Settings also has the Tracks: the built-in `trivial`, `small`, `large` and `human`, and any you
-add, such as `design`, each with what it is for and its place in the size order or apart from it.
-Each Project picks the Workflow a Track runs in Edit project. See [Tracks](workflows/tracks.md#tracks-you-add).
+Settings has one list of Kinds for all Projects: the built-in `technical` and `human`, and any you
+add, such as `design`, each with what it is for (Settings, Kinds). A Task's Assessment is a Kind, an Effort
+(`trivial`, `small` or `large`) and the Areas of its Project it touches. Each Project has its own
+Areas, and its own ordered list of Tracks, rules that say which Workflow each kind of Assessment
+runs, in Edit project (Areas and Tracks sections, on the phone too). See [Tracks](workflows/tracks.md).
 
 ### Backends
 
@@ -99,7 +101,7 @@ Renaming or removing a Backend makes the Workflow files that name it invalid. Th
 
 **Activity lines** is a setting of the same section: Off, or the name of one of these Backends (Off by default, and Off again if that Backend is removed). Set to a Backend, cdeck asks it, directly and never on Claude, for a one-line summary of what each running Agent step is doing, shown on the [Run page and the Desk](workflows/using.md#activity-lines). It uses that Backend's model and context size, so what the Agent says and does goes to that Backend. A round counts against the local cap above while it runs, and starts only when a place is free and no Model step on a local Backend is Queued, so it never makes one wait for long.
 
-A local Attempt that fails is [followed once by one on Claude](workflows/spec.md#fall-back-to-claude), so a Backend that is down or too slow costs time and never a Run. A Track a local Backend chooses [waits for your Dispatch](workflows/tracks.md) instead of beginning the next Run.
+A local Attempt that fails is [followed once by one on Claude](workflows/spec.md#fall-back-to-claude), so a Backend that is down or too slow costs time and never a Run. An Assessment a local Backend gives [waits for your Dispatch](workflows/tracks.md) instead of beginning the next Run.
 
 #### Running Ollama beside Sessions
 

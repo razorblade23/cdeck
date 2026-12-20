@@ -34,7 +34,7 @@ The order is by blockers, and otherwise the order the Child Tasks were made. A C
 
 ## The Workflow
 
-You choose one Workflow for the whole set. It is offered if a Delegate step may name it (it has no Delegate step of its own, can't change a Track and names the Project) and it can run on every Child Task in the set: one with an Issue step is ruled out if any of them is a Local Task, and one with a step that changes files where Parallel Sessions are off. The choice is remembered for the Project and offered first next time. The Run holds the Workflow as it was when you confirmed: an edit of its file after that is not in the Child Runs.
+You choose one Workflow for the whole set. It is offered if a Delegate step may name it (it has no Delegate step of its own, can't change an Assessment and names the Project) and it can run on every Child Task in the set: one with an Issue step is ruled out if any of them is a Local Task, and one with a step that changes files where Parallel Sessions are off. The choice is remembered for the Project and offered first next time. The Run holds the Workflow as it was when you confirmed: an edit of its file after that is not in the Child Runs.
 
 ## The Run
 

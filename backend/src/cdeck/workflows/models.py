@@ -8,7 +8,7 @@ from typing import Any, Literal
 from sqlalchemy import JSON, Column, Index, text, true
 from sqlmodel import AutoString, Field, SQLModel, col
 
-from cdeck.board.models import Track, TrackSource, utcnow
+from cdeck.board.models import AssessmentSource, Track, utcnow
 
 # The id of the Workflow cdeck makes a Parent Run of Run children from (ADR-0037).
 RUN_CHILDREN_WORKFLOW_ID = "cdeck:run-children"
@@ -121,14 +121,26 @@ class Run(SQLModel, table=True):
     # Of a Child Run: what the user is told if its Issue was edited after cdeck wrote it, found
     # when its first step began; None if it was not (ADR-0024).
     issue_edit_note: str | None = None
-    # The Track the Task had when the Run began (None while untriaged), what set it (triage,
-    # escalation or override) and the reason given (ADR-0026).
+    # What the Run recorded as it began (ADR-0061), so that a changed rule list never changes an
+    # Unfinished Run: the Track the Task was on (None while untriaged), the place of the rule that
+    # matched, the Assessment then ({kind, effort, areas}), what set that Assessment (triage,
+    # escalation or you) and the reason given.
     track: Track | None = Field(default=None, sa_type=AutoString)
-    track_source: TrackSource | None = Field(default=None, sa_type=AutoString)
-    track_reason: str | None = None
-    # Of a Run that ended at a Step whose output named a Track (ADR-0026): the Track it named and
-    # the reason, and where it changed nothing, a note saying why. The Track it moved from is
-    # `track`. None for any other Run.
+    track_place: int | None = None
+    assessment: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    assessment_source: AssessmentSource | None = Field(default=None, sa_type=AutoString)
+    assessment_reason: str | None = None
+    # The Assessment changes an Escalate made in this Run that left the Task's Track as it was
+    # (the Run carried on), oldest first, each {before, after, reason, source, track, place}.
+    # None where there were none.
+    assessment_changes: list[dict[str, Any]] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
+    # Of a Run that ended at a Step whose Assessment moved the Task to another Track (ADR-0061):
+    # the Track it moved to and the reason, and where it changed nothing, a note saying why. The
+    # Track it moved from is `track`. None for any other Run.
     track_to: Track | None = Field(default=None, sa_type=AutoString)
     track_to_reason: str | None = None
     track_note: str | None = None

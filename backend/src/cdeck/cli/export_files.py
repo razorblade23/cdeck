@@ -78,6 +78,16 @@ def render(task: dict[str, Any], notes: list[dict[str, Any]]) -> str:
         f"column: {quoted(task['column'])}",
     ]
     front += ["labels: []"] if labels == ["  []"] else ["labels:", *labels]
+    if task.get("kind") is None:
+        front.append("assessment: null")
+    else:
+        front += [
+            "assessment:",
+            f"  kind: {quoted(task['kind'])}",
+            f"  effort: {quoted(task['effort'])}",
+            f"  areas: [{', '.join(quoted(a) for a in task['areas'])}]",
+        ]
+    front.append(f"track: {quoted(task['track']) if task.get('track') else 'null'}")
     front.append(f"parent: {number_or_null(task['parent_id'])}")
     blockers = [str(b["id"]) for b in task["blocked_by"]]
     front.append(f"blocked_by: [{', '.join(blockers)}]")

@@ -51,21 +51,23 @@ export type AgentStep = {
   /** Output fields and the values that mean the step is asking. */
   askWhen: Record<string, string[]>
   questions: string | null
-  /** The Step's `track:`, or null where it has none. */
-  track: Track | null
+  /** The Step's `assess:`, or null where it has none. */
+  assess: Assess | null
 }
 
-/** What `track:` names: output fields, but for `when`, which maps fields to values. */
-export type Track = {
+/** What `assess:` names: output fields, but for `when`, which maps fields to values. */
+export type Assess = {
   when: Record<string, string[]>
-  value: string | null
+  kind: string | null
+  effort: string | null
+  areas: string | null
   reason: string | null
   overlaps: string | null
 }
 
-export const TRACK_FIELDS = ['value', 'reason', 'overlaps'] as const
+export const ASSESS_FIELDS = ['kind', 'effort', 'areas', 'reason', 'overlaps'] as const
 
-export type TrackField = (typeof TRACK_FIELDS)[number]
+export type AssessField = (typeof ASSESS_FIELDS)[number]
 
 /** What is at the keys, one inside the other. */
 const get = (value: unknown, keys: Path): unknown =>
@@ -96,7 +98,7 @@ function outputFields(output: Mapping): OutputField[] {
 const valuesByField = (value: unknown): Record<string, string[]> =>
   Object.fromEntries(Object.entries(mapping(value)).map(([key, item]) => [key, texts(item)]))
 
-/** The required choice fields: what `ask.when` and `track.when` can test. */
+/** The required choice fields: what `ask.when` and `assess.when` can test. */
 export const requiredChoices = (output: OutputField[]): OutputField[] =>
   output.filter((field) => field.required && (field.type === 'choice' || field.values.length > 0))
 
@@ -122,16 +124,18 @@ export function readAgent(text: string, path: Path): AgentStep {
     failsOn: valuesByField(step.fails_on),
     askWhen: valuesByField(ask.when),
     questions: textOr(ask.questions),
-    track: 'track' in step ? readTrack(mapping(step.track)) : null,
+    assess: 'assess' in step ? readAssess(mapping(step.assess)) : null,
   }
 }
 
-function readTrack(track: Mapping): Track {
+function readAssess(assess: Mapping): Assess {
   return {
-    when: valuesByField(track.when),
-    value: textOr(track.value),
-    reason: textOr(track.reason),
-    overlaps: textOr(track.overlaps),
+    when: valuesByField(assess.when),
+    kind: textOr(assess.kind),
+    effort: textOr(assess.effort),
+    areas: textOr(assess.areas),
+    reason: textOr(assess.reason),
+    overlaps: textOr(assess.overlaps),
   }
 }
 
@@ -234,7 +238,7 @@ export const nameOutputField = (
   to: string,
 ): Edit[] | string => outputNameProblem(to) ?? renameOutputField(text, path, from, to)
 
-/** Rename a field, in `required`, `fails_on`, `ask` and `track` too. */
+/** Rename a field, in `required`, `fails_on`, `ask` and `assess` too. */
 export function renameOutputField(text: string, path: Path, from: string, to: string): Edit[] {
   if (to === '' || to === from) return []
   const { step } = read(text, path)
@@ -253,9 +257,9 @@ export function renameOutputField(text: string, path: Path, from: string, to: st
     ...rename('fails_on'),
     ...rename('ask', 'when'),
     ...(textOr(get(step, ['ask', 'questions'])) === from ? [set(['ask', 'questions'])] : []),
-    ...rename('track', 'when'),
-    ...TRACK_FIELDS.flatMap((key) =>
-      textOr(get(step, ['track', key])) === from ? [set(['track', key])] : [],
+    ...rename('assess', 'when'),
+    ...ASSESS_FIELDS.flatMap((key) =>
+      textOr(get(step, ['assess', key])) === from ? [set(['assess', key])] : [],
     ),
   ]
 }
@@ -303,18 +307,18 @@ export function removeOutputField(text: string, path: Path, name: string): Edit[
   ]
 }
 
-// The values of `fails_on`, of `ask.when` and of `track.when`.
+// The values of `fails_on`, of `ask.when` and of `assess.when`.
 
-export type ValueList = 'failsOn' | 'askWhen' | 'trackWhen'
+export type ValueList = 'failsOn' | 'askWhen' | 'assessWhen'
 
 const VALUE_LISTS: Record<ValueList, string[]> = {
   failsOn: ['fails_on'],
   askWhen: ['ask', 'when'],
-  trackWhen: ['track', 'when'],
+  assessWhen: ['assess', 'when'],
 }
 
-/** How many keys down an emptied list is taken out from: a track's `when` is required, so stays. */
-const listFloor = (list: ValueList): number => (list === 'trackWhen' ? 3 : 1)
+/** How many keys down an emptied list is taken out from: an `assess`'s `when` is required, so stays. */
+const listFloor = (list: ValueList): number => (list === 'assessWhen' ? 3 : 1)
 
 /** Where the values of one output field stand. */
 export const valuesPath = (path: Path, list: ValueList, field: string): Path => [
@@ -363,24 +367,30 @@ export function setQuestions(text: string, path: Path, field: string): Edit[] {
   return 'questions' in mapping(step.ask) ? [drop(step, path, ['ask', 'questions'])] : []
 }
 
-// The Step's `track:`.
+// The Step's `assess:`.
 
-/** An empty `track:` with its three required keys, to be filled in. */
-export const addTrack = (path: Path): Edit[] => [
+/** An empty `assess:` with its required keys and a kind, to be filled in. */
+export const addAssess = (path: Path): Edit[] => [
   {
     op: 'set',
-    path: [...path, 'track'],
-    value: { when: {}, value: '', reason: '' },
+    path: [...path, 'assess'],
+    value: { when: {}, kind: '', reason: '' },
   },
 ]
 
-export const removeTrack = (path: Path): Edit[] => [{ op: 'remove', path: [...path, 'track'] }]
+export const removeAssess = (path: Path): Edit[] => [{ op: 'remove', path: [...path, 'assess'] }]
 
-/** Name the output field that is the track's `value`, `reason` or `overlaps`; none clears it. */
-export function setTrackField(text: string, path: Path, key: TrackField, field: string): Edit[] {
-  if (field !== '' || key !== 'overlaps') {
-    return [{ op: 'set', path: [...path, 'track', key], value: field }]
+/** Optional keys, which naming no field takes out. */
+const OPTIONAL_FIELDS: AssessField[] = ['effort', 'areas', 'overlaps']
+
+/**
+ * Name the output field that is the assessment's `kind`, `effort`, `areas`, `reason` or
+ * `overlaps`; none clears it, where the key is optional.
+ */
+export function setAssessField(text: string, path: Path, key: AssessField, field: string): Edit[] {
+  if (field !== '' || !OPTIONAL_FIELDS.includes(key)) {
+    return [{ op: 'set', path: [...path, 'assess', key], value: field }]
   }
   const { step } = read(text, path)
-  return 'overlaps' in mapping(step.track) ? [{ op: 'remove', path: [...path, 'track', key] }] : []
+  return key in mapping(step.assess) ? [{ op: 'remove', path: [...path, 'assess', key] }] : []
 }

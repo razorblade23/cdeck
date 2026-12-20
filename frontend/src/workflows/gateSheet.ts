@@ -19,7 +19,7 @@ export type GateFold = {
   problem?: string | null
   /** Whether it shows open; the evidence is folded unless it is all there is to read. */
   open: boolean
-  /** Whether it offers the link to the Project's Track picks. */
+  /** Whether it offers the link to the Project's Tracks. */
   trackPicks?: boolean
 }
 
@@ -81,6 +81,13 @@ export function gateSheet(dock: GateDock): GateSheet {
   }
   if (dock.trackChange) {
     evidence.push(
+      {
+        title: 'The Assessment',
+        lines: [`Before: ${dock.trackChange.before}`, `After: ${dock.trackChange.after}`],
+        // What changed is what you judge the move on.
+        open: true,
+      },
+      { title: 'The rule that matched', lines: [dock.trackChange.rule], open: false },
       { title: 'Reason, from the Agent', lines: [dock.trackChange.reason], open: false },
       { title: 'Workflow that would run', lines: [dock.trackChange.workflow], open: false },
     )

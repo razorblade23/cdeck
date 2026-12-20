@@ -43,10 +43,22 @@ def without_context(prompt: str) -> str:
     return re.sub(r"Open Issues of this Project.*?(?=\{\{ task \}\})", "", prompt, flags=re.S)
 
 
-def without_tracks(prompt: str) -> str:
-    """The prompt without its account of the Tracks, up to the line `Outcome:`."""
+def without_values(prompt: str) -> str:
+    """The prompt without its account of what the model may say of the Task (the Kinds, the Areas
+    and the Efforts, with examples), up to the line `Outcome:`, and with the one word that
+    ADR-0061 changed in the opening put back as the research had it.
+    """
+    for new, old in (
+        ("to pick a bigger Effort", "to pick a bigger Track"),
+        ("Set `kind`, `effort` and `areas` and say", "Set `track` and say"),
+        ("never pick a Kind, an Effort or an outcome", "never pick a Track or an outcome"),
+    ):
+        prompt = prompt.replace(new, old)
     return re.sub(
-        r"\n\n(?:Pick the SMALLEST|The Tracks you may).*?(?=\nOutcome:)", "", prompt, flags=re.S
+        r"\n\n(?:Pick the SMALLEST|You only describe the Task|The Tracks you may).*?(?=\nOutcome:)",
+        "",
+        prompt,
+        flags=re.S,
     ).strip()
 
 
@@ -55,10 +67,12 @@ def test_it_has_one_model_step_on_the_local_backend_with_the_researched_prompt()
 
     assert first["type"] == "model"
     assert first["backend"] == "local"
-    # The researched prompt listed the four Tracks by hand; the file offers `{{ tracks }}` instead
-    # (T-631), so only the part between the opening and the outcomes is left out of the comparison.
-    assert "{{ tracks }}" in first["prompt"]
-    assert without_tracks(without_context(first["prompt"])) == without_tracks(researched_prompt())
+    # The researched prompt listed the four Tracks by hand; the file offers `{{ kinds }}` and
+    # `{{ areas }}` instead (ADR-0061), so only the part between the opening and the outcomes is
+    # left out of the comparison.
+    assert "{{ kinds }}" in first["prompt"] and "{{ areas }}" in first["prompt"]
+    assert "{{ tracks }}" not in first["prompt"]
+    assert without_values(without_context(first["prompt"])) == without_values(researched_prompt())
 
 
 def test_its_prompt_names_only_the_open_issues_and_the_commits_as_context() -> None:
@@ -83,13 +97,14 @@ def test_it_asks_for_the_numbers_of_overlapping_issues_always_and_shows_them_in_
     assert all("{{ triage.overlaps }}" in message for message in messages)
 
 
-def test_it_keeps_the_schema_ask_track_and_branches_of_the_reference_workflow() -> None:
+def test_it_keeps_the_schema_ask_assess_and_branches_of_the_reference_workflow() -> None:
     local, reference = steps(LOCAL), steps(REFERENCE)
 
     for key in ("ask", "id"):
         assert local[0][key] == reference[0][key]
-    # The one difference of `track` is the `overlaps` key.
-    assert local[0]["track"] == {**reference[0]["track"], "overlaps": "overlaps"}
+    # The one difference of `assess` is the `overlaps` key.
+    assert local[0]["assess"] == {**reference[0]["assess"], "overlaps": "overlaps"}
+    assert "track" not in local[0] and "track" not in reference[0]
     # The one difference of the output is the `overlaps` field ADR-0032 adds.
     output = {**local[0]["output"], "required": local[0]["output"]["required"][:-1]}
     del output["properties"]["overlaps"]

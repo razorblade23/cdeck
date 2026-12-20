@@ -21,7 +21,7 @@ Rules for choosing:
 
 1. **If it waits on you, it goes on the Desk**, under Needs you, and opens in one press the place where you answer it. Never only a badge, a menu entry or a colour on a Card.
 2. **If it is about one Task, it goes in the Task panel** first. It earns a place on the Card only if it helps you choose among Cards without opening them.
-3. **A Card keeps to its title, its Run's line, one row of controls and its Labels.** A new control there must matter often enough to push another into the panel.
+3. **A Card keeps to its title, its Run's line, one row of controls, a line for its Assessment and its Labels.** A new control there must matter often enough to push another into the panel.
 4. **If you choose it once, it is a setting.** If you choose it each time, it is an option where you start the work, with the last or default choice already made.
 5. **Extend a place before adding one.** A new page needs a question that no place in the table answers.
 
@@ -78,7 +78,7 @@ Every list and panel has all three:
 
 ## Acting
 
-- **The result shows where you pressed.** cdeck has no toasts: a change shows in the thing changed, and a refusal under the control that was refused, with the reason and what to do about it.
+- **The result shows where you pressed.** cdeck has no toasts: a change shows in the thing changed, and a refusal under the control that was refused, with the reason and what to do about it. In a form that edits a list, a refusal about one item (the API's `field` and `place`) shows under that item and scrolls into view; one about the whole list shows under Save.
 - **While it works**, the button is disabled and says so: **Publish** becomes **Publishing…**. Where it waits seconds on GitHub, a muted status line with the [loading ring](../DESIGN.md#loading-ring) above the buttons also says what it is doing, and after 10 seconds how long it has taken (" · 14 s"). It goes as soon as the answer comes.
 - **Whether an action is offered is the backend's to say** (`can_steer`, `can_accept`, `retry`); the page only formats it.
 - **A control that can't be used now** is disabled and says why, in its tooltip or beside it. One that could never apply here isn't shown.

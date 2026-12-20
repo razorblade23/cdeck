@@ -2,23 +2,20 @@ import { useState, type FormEvent } from 'react'
 import { Icon } from '../icons'
 import { useNarrowScreen } from '../layout'
 import { Callout, Panel } from '../page'
-import { useAllWorkflows } from '../workflows/api'
-import { pickerChoices } from '../workflows/trackRun'
-import { useTracks, type Track } from '../settings/api'
-import { pickedTracks } from '../settings/tracks'
 import {
   useMergeMethods,
   useParallelSessionsAvailability,
-  useTracksLeftOut,
   type Project,
 } from './api'
 
-/** Names in a sentence: "a", "a and b", "a, b and c". */
-const andList = (names: string[]) =>
-  names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+import { AreasEditor } from './AreasEditor'
+import { areasBody, areasChanged, draftsFromAreas, type AreaDraft } from './areas'
 import { ColourField } from './ColourField'
 import { projectColour } from './colour'
 import { methodChoice } from './merging'
+import { refusalPlace, refusedKey } from './refusalPlace'
+import { TracksEditor } from './TracksEditor'
+import { draftsFromTracks, tracksBody, tracksChanged, type RuleDraft } from './tracksEditor'
 
 export type ProjectFormValues = {
   name: string
@@ -28,8 +25,12 @@ export type ProjectFormValues = {
   parallel_sessions?: boolean
   /** Only when editing, and only if it was changed: the colour chosen, as `#rrggbb`. */
   colour?: string
-  /** Only when editing: the Workflow picked for Triage and each Track, null for none. */
-  track_workflows?: Picks
+  /** Only when editing, and only if it was changed: the Workflow picked for Triage, null for none. */
+  triage_workflow?: string | null
+  /** Only when editing, and only if they were changed: the Project's Tracks, whole. */
+  tracks?: Project['tracks']
+  /** Only when editing, and only if they were changed: the Project's Areas, whole. */
+  areas?: Project['areas']
   /** Only when editing, and only if it was changed: merge, squash or rebase. */
   merge_method?: string
   /** Only when editing, and only if it was changed: Let Runs merge without you. */
@@ -38,38 +39,21 @@ export type ProjectFormValues = {
   wait_for_checks?: boolean
 }
 
-type Picks = Project['track_workflows']
-
-/**
- * Only the picks that changed, so that a stale one left alone never blocks another edit, and only
- * for Triage and the Tracks there are now: one removed while the form was open is left out.
- */
-function changedPicks(saved: Picks, picks: Picks, keys: string[]): Picks | undefined {
-  const changed = keys.filter((key) => (saved[key] ?? null) !== (picks[key] ?? null))
-  return changed.length === 0
-    ? undefined
-    : Object.fromEntries(changed.map((key) => [key, picks[key] ?? null]))
-}
-
-/** The pickers: Triage, then each Track but `human`, as listed; the built-in ones until read. */
-function pickers(tracks: Track[] | undefined): { key: string; label: string; added: boolean }[] {
-  const listed = tracks
-    ? pickedTracks(tracks).map((t) => ({ key: t.name, label: t.name, added: !t.built_in }))
-    : ['trivial', 'small', 'large'].map((key) => ({ key, label: key, added: false }))
-  return [{ key: 'triage', label: 'Triage', added: false }, ...listed]
-}
-
 type Props = {
   /** Existing Project when editing; omitted when creating. */
   project?: Project
   submitLabel: string
   pending: boolean
   error: string | null
+  /** The body of the error, which may say which rule or Area it is about. */
+  errorData?: Record<string, unknown>
+  /** A line near Save about what the last save did, if it needs saying. */
+  notice?: string | null
   onSubmit: (values: ProjectFormValues) => void
   onCancel?: () => void
 }
 
-export function ProjectForm({ project, submitLabel, pending, error, onSubmit, onCancel }: Props) {
+export function ProjectForm({ project, submitLabel, pending, error, errorData, notice, onSubmit, onCancel }: Props) {
   const [name, setName] = useState(project?.name ?? '')
   const [workingDir, setWorkingDir] = useState(project?.working_dir ?? '')
   const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
@@ -77,8 +61,9 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const [mergeMethod, setMergeMethod] = useState(project?.merge_method ?? 'merge')
   const [mergeWithoutYou, setMergeWithoutYou] = useState(project?.merge_without_you ?? false)
   const [waitForChecks, setWaitForChecks] = useState(project?.wait_for_checks ?? true)
-  const [picks, setPicks] = useState<Picks>(project?.track_workflows ?? {})
-  const tracks = useTracks()
+  const [triagePick, setTriagePick] = useState(project?.triage_workflow ?? '')
+  const [areas, setAreas] = useState<AreaDraft[]>(draftsFromAreas(project?.areas ?? []))
+  const [rules, setRules] = useState<RuleDraft[]>(draftsFromTracks(project?.tracks ?? []))
   // The colour the form opened with; one never chosen stays automatic unless it is changed here.
   const openedColour = project ? projectColour(project) : ''
   const [colour, setColour] = useState(openedColour)
@@ -89,8 +74,21 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
   const droppedRepo =
     oldRepo && oldRepo.toLowerCase() !== githubRepo.trim().toLowerCase() ? oldRepo : null
 
+  // The keys of the two lists as they were sent, so that a refusal's place still finds its item.
+  const [sent, setSent] = useState({ tracks: [] as number[], areas: [] as number[] })
+  const refusal = refusalPlace(errorData)
+  const keysNow = { tracks: rules.map((r) => r.key), areas: areas.map((a) => a.key) }
+  const refusedAt = (field: 'tracks' | 'areas') => {
+    const key = refusedKey(refusal, field, sent[field], keysNow[field])
+    return key !== null && error ? { key, message: error } : null
+  }
+  const refusedAreaRow = refusedAt('areas')
+  const refusedTrackRow = refusedAt('tracks')
+  const placed = refusedAreaRow !== null || refusedTrackRow !== null
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    setSent({ tracks: keysNow.tracks, areas: keysNow.areas })
     onSubmit({
       name,
       working_dir: workingDir,
@@ -102,13 +100,10 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
         project && mergeWithoutYou !== project.merge_without_you ? mergeWithoutYou : undefined,
       wait_for_checks:
         project && waitForChecks !== project.wait_for_checks ? waitForChecks : undefined,
-      track_workflows: project
-        ? changedPicks(
-            project.track_workflows,
-            picks,
-            pickers(tracks.data).map((p) => p.key),
-          )
-        : undefined,
+      triage_workflow:
+        project && triagePick !== (project.triage_workflow ?? '') ? triagePick || null : undefined,
+      tracks: project && tracksChanged(rules, project.tracks) ? tracksBody(rules) : undefined,
+      areas: project && areasChanged(areas, project.areas) ? areasBody(areas) : undefined,
     })
   }
 
@@ -163,12 +158,16 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
           onChange={setParallelSessions}
         />
       )}
+      {project && <AreasEditor areas={areas} onChange={setAreas} refused={refusedAreaRow} />}
       {project && (
-        <TrackPickers
+        <TracksEditor
           project={project}
-          tracks={tracks}
-          picks={picks}
-          onChange={setPicks}
+          triage={triagePick}
+          onTriage={setTriagePick}
+          rules={rules}
+          onChange={setRules}
+          refused={refusedTrackRow}
+          areaNames={areas.map((area) => area.name.trim()).filter((name) => name !== '')}
         />
       )}
       {project && (
@@ -182,9 +181,14 @@ export function ProjectForm({ project, submitLabel, pending, error, onSubmit, on
           onWaitForChecksChange={setWaitForChecks}
         />
       )}
-      {error && (
+      {error && !placed && (
         <Callout tone="danger" role="alert">
           {error}
+        </Callout>
+      )}
+      {notice && (
+        <Callout tone="warning" role="status">
+          {notice}
         </Callout>
       )}
       <div className="form-actions">
@@ -391,88 +395,5 @@ function MergeMethodField(props: {
         </Callout>
       )}
     </div>
-  )
-}
-
-/**
- * The Workflow each of Triage and the Tracks runs, picked together: one picker each, listing only
- * the valid Workflows that name the Project. `human` has none, as it runs no Workflow.
- */
-function TrackPickers(props: {
-  project: Project
-  tracks: ReturnType<typeof useTracks>
-  picks: Picks
-  onChange: (picks: Picks) => void
-}) {
-  const all = useAllWorkflows()
-  const leftOut = useTracksLeftOut(props.project.id).data?.tracks ?? []
-  const loading = all.data === undefined || props.tracks.data === undefined
-  return (
-    <Panel
-      id="project-tracks"
-      icon="workflow"
-      title="Workflow per Track"
-      description={
-        <>
-          <strong className="inline-action">
-            <Icon name="play" />
-            Run
-          </strong>{' '}
-          on a Card begins the Workflow picked for its Track, or for Triage while it is untriaged. A
-          Task on the human Track runs none.
-        </>
-      }
-    >
-      {props.project.track_pick_warning && (
-        <Callout tone="danger" role="alert">
-          <span style={{ whiteSpace: 'pre-line' }}>
-            {props.project.track_pick_warning} Saving a changed pick clears this.
-          </span>
-        </Callout>
-      )}
-      {all.error && (
-        <Callout tone="danger" role="alert">
-          {all.error.message}
-        </Callout>
-      )}
-      {props.tracks.error && (
-        <Callout tone="danger" role="alert">
-          Could not load the Tracks: {props.tracks.error.message}
-        </Callout>
-      )}
-      {leftOut.length > 0 && (
-        <Callout tone="warning" role="status">
-          The Triage Workflow lists its Tracks by hand and leaves out {andList(leftOut)}, so
-          Triage never chooses {leftOut.length === 1 ? 'it' : 'them'}. Remove the{' '}
-          <code>enum</code> of its Track field and put <code>{'{{ tracks }}'}</code> in its
-          prompt.
-        </Callout>
-      )}
-      <div className="track-picks">
-        {pickers(props.tracks.data).map(({ key, label, added }) => (
-          <label key={key} className="track-pick">
-            <span className="track-name">{label}</span>
-            <select
-              value={props.picks[key] ?? ''}
-              disabled={loading}
-              onChange={(e) => props.onChange({ ...props.picks, [key]: e.target.value || null })}
-            >
-              <option value="">
-                {added
-                  ? "(none: Triage doesn't offer it)"
-                  : '(none: blocks Runs on this Track)'}
-              </option>
-              {pickerChoices(all.data ?? [], props.project.name, props.picks[key] ?? null).map(
-                (w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ),
-              )}
-            </select>
-          </label>
-        ))}
-      </div>
-    </Panel>
   )
 }

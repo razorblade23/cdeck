@@ -222,13 +222,15 @@ def _queued_for(run: Run, steps: list[Step], held: list[HeldBy]) -> tuple[str | 
 
 
 def _in_progress(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[InProgressRun]:
-    """Queued, Running and At a Join Runs, but never a `trivial` one or a Child Run."""
+    """Queued, Running and At a Join Runs, but never one of a Task whose Effort was `trivial` as the
+    Run began, or a Child Run.
+    """
     items = []
     loaded: dict[int, blockers.Blockers] = {}
     for run, task, project in latest:
         if (
             run.state not in ("queued", "running", "at_join")
-            or run.track == "trivial"
+            or (run.assessment or {}).get("effort") == "trivial"
             or run.parent_run_id is not None
         ):
             continue

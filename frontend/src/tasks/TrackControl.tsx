@@ -1,84 +1,161 @@
 import { useState } from 'react'
 import { IconButton } from '../IconButton'
-import { useSetTrack, type Task } from './api'
-import { useTracks } from '../settings/api'
-import { offersTrackOverride, trackChoices, trackLabel, trackSourceText } from './track'
+import { PartPicker } from '../projects/TracksEditor'
+import { useProjects } from '../projects/api'
+import { useKinds } from '../settings/api'
+import { useTrackPicks } from '../workflows/api'
+import { trackRunButton } from '../workflows/trackRun'
+import { useClearAssessment, useSetAssessment, type Task } from './api'
+import {
+  assessmentDraft,
+  assessmentRequest,
+  assessmentText,
+  cardAssessment,
+  overrideRefusal,
+  toggleArea,
+  trackLabel,
+  trackSourceText,
+  type AssessmentDraft,
+} from './track'
+
+const EFFORTS = ['trivial', 'small', 'large']
 
 /**
- * A Card's Track and where it came from, with the control to set, change or clear it, which is
- * offered only while the Task has no unfinished Run. The reason comes from an Agent's output or
- * your own words, and is shown as text only.
+ * A Card's Assessment (Kind · Effort · Areas) and the Track it leads to, with the control to set,
+ * change or clear the Assessment, which is disabled, with the reason, while the Task has an
+ * unfinished Run. The Track follows from the Project's rules and can't be set. A reason comes from
+ * an Agent's output or your own words, and is shown as text only.
  */
 export function TrackControl({ task }: { task: Task }) {
   const [editing, setEditing] = useState(false)
-  const [track, setTrack] = useState<NonNullable<Task['track']>>(task.track ?? 'small')
-  const [reason, setReason] = useState('')
-  const set = useSetTrack(task.id)
-  const tracks = useTracks()
+  const [draft, setDraft] = useState<AssessmentDraft>(() => assessmentDraft(task))
+  const set = useSetAssessment(task.id)
+  const clear = useClearAssessment(task.id)
+  const kinds = useKinds()
+  const picks = useTrackPicks(task.project_id)
+  const project = useProjects().data?.find((p) => p.id === task.project_id)
+  const areaNames = (project?.areas ?? []).map((area) => area.name)
+  const refusal = overrideRefusal(task)
   const source = trackSourceText(task)
+  const card = cardAssessment(task)
+  const run = trackRunButton(
+    task,
+    picks.data?.find((entry) => entry.task_id === task.id),
+  )
 
-  const save = (next: Task['track'], why: string | null) =>
-    set.mutate({ track: next, reason: why }, { onSuccess: () => setEditing(false) })
+  function open() {
+    // The form starts from the Assessment as it is now, not as it was when the Card first showed.
+    if (!editing) {
+      setDraft(assessmentDraft(task))
+      set.reset()
+      clear.reset()
+    }
+    setEditing(!editing)
+  }
+  const edit = (change: Partial<AssessmentDraft>) => setDraft({ ...draft, ...change })
 
-  const form = offersTrackOverride(task) && editing && (
+  const form = refusal === null && editing && (
     <form
+      aria-label="Assessment"
       className="card-expand track-form"
       onSubmit={(event) => {
         event.preventDefault()
-        save(track, reason.trim() || null)
+        set.mutate(assessmentRequest(draft, areaNames), { onSuccess: () => setEditing(false) })
       }}
     >
-      <select
-        aria-label="Track"
-        value={track}
-        disabled={tracks.data === undefined}
-        onChange={(event) => setTrack(event.target.value)}
-      >
-        {trackChoices(tracks.data, track).map((choice) => (
-          <option key={choice} value={choice}>
-            {choice}
-          </option>
-        ))}
-      </select>
-      <input
-        aria-label="Reason (optional)"
-        placeholder="Reason (optional)"
-        value={reason}
-        onChange={(event) => setReason(event.target.value)}
+      <div className="track-form-pair">
+        <label className="field">
+          <span className="field-label">Kind</span>
+          <select
+            value={draft.kind}
+            disabled={kinds.data === undefined}
+            onChange={(event) => edit({ kind: event.target.value })}
+          >
+            {(kinds.data ?? [{ name: draft.kind }]).map((choice) => (
+              <option key={choice.name} value={choice.name}>
+                {choice.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span className="field-label">Effort</span>
+          <select value={draft.effort} onChange={(event) => edit({ effort: event.target.value })}>
+            {EFFORTS.map((choice) => (
+              <option key={choice} value={choice}>
+                {choice}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <PartPicker
+        legend="Areas"
+        choices={areaNames}
+        selected={draft.areas}
+        onToggle={(name) => edit({ areas: toggleArea(draft.areas, areaNames, name) })}
+        empty="This Project has no Areas."
+        unticked="None"
       />
-      <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap' }}>
+      <label className="field">
+        <span className="field-label">Reason (optional)</span>
+        <input value={draft.reason} onChange={(event) => edit({ reason: event.target.value })} />
+      </label>
+      <div className="track-form-buttons">
         <button type="submit" disabled={set.isPending}>
-          Set
+          {set.isPending ? 'Saving…' : 'Save Assessment'}
         </button>
-        {task.track !== null && (
-          <button type="button" disabled={set.isPending} onClick={() => save(null, null)}>
-            Clear
+        {task.kind !== null && (
+          <button
+            type="button"
+            disabled={clear.isPending}
+            onClick={() => clear.mutate(undefined, { onSuccess: () => setEditing(false) })}
+          >
+            {clear.isPending ? 'Clearing…' : 'Clear Assessment'}
           </button>
         )}
         <button type="button" onClick={() => setEditing(false)}>
           Cancel
         </button>
       </div>
-      {set.error && <small role="alert">{set.error.message}</small>}
+      {(set.error || clear.error) && (
+        <small role="alert">
+          {(set.error ?? clear.error)?.message}
+        </small>
+      )}
     </form>
   )
 
-  // A chip in the Card's action bar, its tooltip saying where the Track came from. It opens the
-  // form under the bar, while the Track can be set.
-  const offered = offersTrackOverride(task)
+  const detail =
+    [assessmentText(task), card?.rule, source, refusal ?? 'Change the Assessment…']
+      .filter(Boolean)
+      .join('. ') || null
   return (
     <>
       <IconButton
         label={`Track: ${trackLabel(task)}`}
-        detail={[source, offered && 'Set Track…'].filter(Boolean).join('. ') || null}
-        disabled={!offered}
-        // A Track that waits for your Dispatch stands out, as its reason is only in the tooltip.
+        detail={detail}
+        disabled={refusal !== null}
+        // An Assessment that waits for your Dispatch stands out, as its reason is only in the tooltip.
         marked={task.track_awaits_dispatch}
-        expanded={offered ? editing : undefined}
-        onClick={() => setEditing(!editing)}
+        expanded={refusal === null ? editing : undefined}
+        onClick={open}
       >
         {trackLabel(task)}
       </IconButton>
+      {(card || (run.offered && run.refusalReason)) && (
+        <div className="card-expand card-assessment">
+          {card && (
+            <span>
+              {card.assessment}
+              {card.rule && <span className="muted"> → {card.rule}</span>}
+            </span>
+          )}
+          {run.offered && run.refusalReason && (
+            <small className="muted">{run.refusalReason}</small>
+          )}
+        </div>
+      )}
       {form}
     </>
   )

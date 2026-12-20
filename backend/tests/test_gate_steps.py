@@ -250,7 +250,7 @@ def test_a_local_task_has_changed_when_its_text_or_notes_differ_from_the_runs_co
 def test_a_gate_step_with_its_own_definition_is_shown_and_answered_without_a_file_step(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    """A Gate that cdeck writes itself (the Track Gate on a move up) is in no file's copy."""
+    """A Gate that cdeck writes itself (the Track Gate on a move) is in no file's copy."""
     _, task = triaging(client, tmp_path, workflows)
     run = held(client, task, claude)
 

@@ -21,8 +21,8 @@ import {
   type Skill,
 } from './api'
 import { Backends } from './Backends'
+import { Kinds } from './Kinds'
 import { CLAUDE_CODE_KEY, switchedOn } from './starterSkills'
-import { Tracks } from './Tracks'
 
 /**
  * The Settings page: the global Default model, the Backends, and the skills the Agent lists,
@@ -40,8 +40,8 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
           <DefaultAgent />
           <DefaultModel />
         </div>
-        <Tracks />
         <Backends />
+        <Kinds />
         <StarterSkills projects={projects} />
       </div>
     </Page>

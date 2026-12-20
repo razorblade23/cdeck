@@ -96,7 +96,7 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
   Only that one is loaded, so it can't call your other personal skills, and it wins over a plugin's skill of the same bare name.
   The repository's own `.claude/skills` are not loaded.
 - **model:** one prompt to a model and one structured answer, with no tools (ADR-0028).
-  It has `prompt:`, a required `output:` (as an Agent step's), `backend`, `model`, `limits` of `minutes` only (30 by default), `fails_on`, `ask` and `track`, which act as on an Agent step.
+  It has `prompt:`, a required `output:` (as an Agent step's), `backend`, `model`, `limits` of `minutes` only (30 by default), `fails_on`, `ask` and `assess`, which act as on an Agent step.
   It has no `skill`, `changes_files`, `grants`, or `usd` and `turns` limits, Later Steps read `{{ <step>.<field> }}` of its output as of an Agent step's.
   - `backend: <name>` names a [Backend](../setup.md#backends) set in cdeck's Settings, never an address, so a file the web writes can't send text anywhere.
     Left out, the step runs on Claude.
@@ -180,7 +180,7 @@ The file is invalid when:
 **When they run.** When an Attempt ends and its result would otherwise let the Run go on.
 The output schema, `fails_on` and the checks after a step that changes files come first: a failure there wins, and nothing is verified.
 Output that matches `ask` asks as ever, unverified, and the Attempt your Answer starts is verified like any other.
-Verifying comes before `track:` and before the Run goes on.
+Verifying comes before `assess:` and before the Run goes on.
 **Carry on without answering** and **Accept** are your own decisions and verify nothing.
 
 **What they do.** cdeck runs every command in order with `sh -c` in its `dir`, even after one fails.
@@ -204,7 +204,7 @@ The Attempt keeps each command's `run`, `dir`, exit code, whether it timed out a
 
 A Verify round is a new Attempt of the same Agent step, in a new conversation, that cdeck starts to fix what failed (ADR-0053).
 It has the step's Agent, Grants and limits (with what a Retry raised them to), and the block's `model` where it names one, which then also wins over the model chosen at Dispatch.
-It runs no skill and not the step's `prompt`, `ask`, `fails_on` or `track:`.
+It runs no skill and not the step's `prompt`, `ask`, `fails_on` or `assess:`.
 It is an Attempt like any other: it waits for a place under the Agent step limit and the Plan limits, can be Steered where the Agent allows it, has an Activity line and can be Resumed, and the checks after a step that changes files apply to it.
 
 cdeck writes its prompt, which holds:
@@ -713,47 +713,52 @@ ask: { when: { outcome: [needs_info] }, questions: comment }
   Once you answer, the step no longer counts as accepted, as it runs again and is checked afresh.
 - While Asking, a warning that doesn't stop you says if the Issue's title, body or Comments differ from the Run's copy, as at a Gate.
 
-### Tracks (ADR-0026)
+### Assessments (ADR-0061)
 
 See [Tracks](tracks.md) for using them, and [Example Workflows](README.md) for the reference file of each Track.
+It replaces `track:` (ADR-0026, ADR-0043): a Step no longer names the Track.
+It describes the Task, and the Project's Tracks decide where it goes.
 
-- **Tracks you add (ADR-0043).**
-  The Tracks are a list in cdeck's Settings.
-  Besides the four below, added Tracks have a name, a description and a place in the size order or apart from it, and a Project picks a Workflow for each, as for the built-in ones.
-  The field `track.value` names may be a required text field (`type: string`) without an `enum`: as each Attempt starts, cdeck gives it an `enum` of the Tracks the Project may get, the four built-in ones and each added one it has a pick for.
-  A hand-written `enum` keeps working, may name added Tracks, and loses any Track removed since; a value that is no Track makes the file invalid.
-  `{{ tracks }}` gives the same Tracks, one `name: description` line each.
-  A Track removed while a Step that names it worked fails the Step: "The Track design was removed while this Run worked.
-  Retry the step."
-
-- A Task's Track is `trivial`, `small`, `large` or `human`, or none (untriaged).
-  The first three are ordered, up towards `large`.
-  A Project picks one Workflow for Triage and one each for `trivial`, `small` and `large`, stored in cdeck.
-  `human` has none.
-- An Agent step may declare `track: { when: { outcome: [routed, escalate] }, value: track, reason: reason }`.
-  The first three keys are required.
-  An optional fourth, `overlaps: <field>`, names a required field of the `output` with `type: array` and `items: {type: integer}`.
-  `when` has the shape of `fails_on`.
-  `value` names a required `enum` field of the `output` whose values are all Track names, and `reason` a required text field.
+- A Task's Assessment is a Kind (from the list in Settings), an Effort (`trivial`, `small` or `large`) and any number of the Project's Areas, or none (untriaged).
+  A Project has an ordered list of Tracks, and the first rule that matches the Assessment is the Task's Track; its Workflow is a file id or `human`.
+  A Project's Triage Workflow is a pick of its own.
+- An Agent or Model step may declare `assess: { when: { outcome: [routed] }, kind: kind, effort: effort, areas: areas, reason: reason }`.
+  `when` and `reason` are required, and at least one of `kind`, `effort` and `areas`.
+  An optional `overlaps: <field>` names a required field of the `output` with `type: array` and `items: {type: integer}`.
+  `when` has the shape of `fails_on`, and each value in it must be one of the `enum` of a required field of the `output`.
+  `kind` names a text field (`type: string`) of the `output`, or one with an `enum` whose values are all Kinds.
+  `effort` names a text field with an `enum` whose values are all Efforts.
+  `areas` names an array whose `items` are text (`type: string`), or have an `enum` whose values are Areas of the Projects the file names.
+  `reason` names a required text field.
   Anything else makes the file invalid.
-- After an Attempt succeeds and `ask` does not hold it, an output matching `when` changes the Track and ends the Run at that Step as Completed, with later Steps Skipped.
-  When the Track changes and that list is not empty, the stored reason (Task, Run, Gate and Notifications alike) becomes `<reason> Overlaps open #12, #34.`, with the numbers in the model's order and without repeats.
-  It is advisory: it never changes the Track or the outcome.
-  (Built: a failing output schema, `fails_on`, a ref check or `ask` wins over `track:`.
-  A change to the Track the Task already has ends the Run and changes nothing.
-  The Gate shows the reason as the Agent's text, never filled as references.)
-  Moving up first holds the Run At a Gate that cdeck adds (a Step keyed `cdeck:track`, recorded in the Run only, so the Run's copy of the file is not edited), with the answers `go` and `no`, showing the old and new Track, the reason and the Workflow picked for the new one.
-  `go` changes the Track, Completes the Run with later Steps Skipped and begins the follow-on Run approved by that Answer.
-  `no` leaves the Track and Completes the Run.
-- A Track change by a Run on an untriaged Task, or down, begins one Run of the new Track's Workflow, approved by the ending Run's Approval.
-  A change up begins one approved by your `go`.
-  A change to `human` notifies you (the Notification names the Task, not the Agent's reason), and one to the same Track does nothing.
-  A Task's Track records its source as `triage` (a Run set the first Track), `escalation` (a Run moved it) or `override` (you set it), the same words a Run records.
-  `▷ Run` copies it onto the Run.
-  A kept output (after Carry on or Accept) changes the Track like a passing one.
-  A Run whose Approval was carried over needs the Gate for any change that would begin a Run.
-  The exception is a Track chosen by a Step that had an Attempt on a local Backend, including one a Claude fallback then answered: it begins no Run, and waits for your Dispatch ([Tracks](tracks.md#what-approves-the-next-run), ADR-0028).
-- A Workflow that declares `track:` on any Step is refused as a Delegate step's `workflow` (ADR-0024).
+- **`track:` is invalid**, and its message says to use `assess:`.
+  There is no automatic rewrite of your own Workflow files.
+- **What cdeck offers.**
+  `{{ kinds }}` and `{{ areas }}` give one `name: description` line for each Kind, and each Area of the Run's Project (a note says so where it has none).
+  As each Attempt starts cdeck fills in the `enum` of the `kind` field and of the `items` of the `areas` field, with every Kind and every Area, where the file gives none, whether or not a rule uses it.
+  A hand-written `enum` keeps working and keeps its order, less any value removed since; a value that is no Kind, or no Area of any Project the file names, makes the file invalid with the reason.
+  A Project with no Areas is offered an empty list only.
+  A Kind or Area that was removed while the Step worked fails the Step, which can be retried: "the Kind design was removed while this Run worked. Retry the step."
+- After an Attempt succeeds and `ask` does not hold it, an output matching `when` assesses the Task.
+  When the Task is untriaged (a Triage step), `kind` and `effort` must be given, or the Step fails (`assessment_incomplete`); `areas` may be empty.
+  The Assessment is saved with the source `triage`, routing works out the Track, and the Run ends at that Step as Completed with later Steps Skipped.
+  When `overlaps` names a list that is not empty, the stored reason becomes `<reason> Overlaps open #12, #34.`, with the numbers in the model's order and without repeats.
+  It is advisory: it never changes the Assessment or the outcome.
+  (A failing output schema, `fails_on`, a ref check or `ask` wins over `assess:`.)
+- On a Task that is already triaged the same output is an **Escalate**: it gives only the parts it revises, `kind`, `effort` and `areas` each optional (a field left out or empty keeps that part; the `areas` it gives replace the list, an empty list clears it), and routing works out the Track again.
+  The same Track: the Assessment is saved with the source `escalation`, the change (`before`, `after`, `reason`, `source`) is recorded on the Run (`assessment_changes`), and the Run carries on to its next Step.
+  Another Track: the Run ends there as Completed with later Steps Skipped and the old Assessment is kept.
+  A move to a Track whose Workflow is `human` sets the new Assessment, sets `ready-for-human`, notifies and begins nothing, with no Gate.
+  Any other move waits At a Gate cdeck adds, in no file: it shows the Assessment before and after, the old and new Track, the matching rule, the reason and the Workflow that would run.
+  `go` saves the new Assessment and begins the Track's Workflow as a new Run whose Approval is that Answer (with its own Carry-over Note); `no` keeps the old Assessment and begins nothing ([Tracks](tracks.md#an-escalate), ADR-0061).
+  A Kind or Area removed while the Step worked fails the Step, as for Triage.
+- The Track's Workflow begins as one Run, approved by the ending Run's Approval, passed on once.
+  Where the Track's Workflow is `human`, the Task gets the `ready-for-human` Label, you are notified (the Notification names the Task, not the Agent's reason), and nothing begins.
+  A Task's Assessment records its source as `triage` (a Run set it), `escalation` (a Run revised it) or `you`, the same words a Run records.
+  A Run records, as it begins, its Track, the place of the matching rule and the Assessment.
+  A kept output (after Carry on or Accept) assesses the Task like a passing one.
+  The exception is an Assessment given by a Step that had an Attempt on a local Backend, including one a Claude fallback then answered: it begins no Run, and waits for your Dispatch ([Tracks](tracks.md#what-approves-the-next-run), ADR-0028).
+- A Workflow that declares `assess:` on any Step is refused as a Delegate step's `workflow` (ADR-0024).
 - An empty pick, or a picked Workflow that is invalid or doesn't name the Project, refuses the Run with the reason, with no fallback.
 
 ### Grants and values
@@ -787,7 +792,7 @@ See [Tracks](tracks.md) for using them, and [Example Workflows](README.md) for t
   The paths of a Step's Grants are checked again as each Attempt starts: one refused by then, as when a link has changed, fails the Step before the Agent starts.
   A path is never silently dropped and there is no override.
   Only these known locations are refused: you remain responsible for other secrets under a path you grant, such as a `.env` file or a token in a marketplace's git URL (ADR-0013).
-- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `tracks` or `<step>.<field>`.
+- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas` or `<step>.<field>`.
   No filters or logic.
   It may name only a Step certain to have run.
   Lists render one item per line.
@@ -850,7 +855,7 @@ A Trigger names one label.
 It is live while its file is valid, it does not say `enabled: false` and no other enabled Trigger of the same Project names the label, ignoring case.
 
 A Trigger fires only when you add its Label to a Task, Linked or Local, in cdeck's pages: the route that adds a Label does it, for a request that is yours, and nothing else calls it.
-So a Label that an Agent (`X-Cdeck-Author: agent`), a Task step, choosing a Track, the copy of an Issue's labels or an Issue closing set never fires, and nor does a label added on GitHub, which cdeck does not read.
+So a Label that an Agent (`X-Cdeck-Author: agent`), a Task step, setting an Assessment, the copy of an Issue's labels or an Issue closing set never fires, and nor does a label added on GitHub, which cdeck does not read.
 Adding a Label the Task already has fires only if an Agent, cdeck or the copy had set it: the Label then becomes yours (origin `user`, time now) and fires, which the Labels list offers as one action where a live Trigger names it.
 If your own Label is there already, nothing happens; removing it and adding it again fires.
 
@@ -1104,7 +1109,7 @@ These values are sent only to the Backend or to Claude.
 
 ## Screens
 
-- **Dispatch:** `▷ Run` on the Card begins the Workflow the Project picked for the Task's Track (Triage while untriaged), through `POST /tasks/{id}/track-run`, and is refused with a reason, with no fallback, for `human` or an empty or unusable pick.
+- **Dispatch:** `▷ Run` on the Card begins the Workflow of the Task's Track, the first of the Project's Tracks that matches its Assessment (the Project's Triage pick while untriaged), through `POST /tasks/{id}/track-run`, and is refused with a reason, with no fallback, for a Workflow of `human` or an empty or unusable one.
   **Run another Workflow…** lists the Workflows for the Task's Project, and an unusable one stays, disabled, with its reason.
   Either opens a sheet of the Step outline and, the text you approve, Notes included, then **Dispatch**.
   `POST /tasks/{id}/runs` Dispatches any Workflow by hand, unchanged.
@@ -1116,7 +1121,7 @@ These values are sent only to the Backend or to Claude.
   Each Attempt can be Resumed in a Session once the Run has ended.
 - **Pinned at the bottom** is what needs you: a Gate (a sheet, evidence first: what the Run wants, then what each Answer will do, then the evidence, folded by default, then the Answers and the optional note, which stay at the bottom; a warning that is not blocking if the Issue changed).
   What each Answer will do is `gate.effects` of `GET /runs/{id}`, one entry for each answer, in order, each with the answer's name and its effect, which is cdeck's own words where it knows, else the file's `does`, else none.
-  cdeck derives it at a Delegate step's `approved_by` Gate (how many Child Tasks it creates, the child Workflow, that the Child Runs go one at a time or up to N at a time, N being the Agent step limit or the ceiling if lower, and how many build on an earlier one as a stack; for the answers of a Condition on the Gate that lead to the Delegate step, or every answer where none does) at the Gate cdeck adds for a Track change (`go`: the old and new Track and the Workflow picked for the new one; `no`: the Track stays) and at the Gate it adds after an Agent resolved Conflicts (`go` keeps the merges, `no` puts the branch back).
+  cdeck derives it at a Delegate step's `approved_by` Gate (how many Child Tasks it creates, the child Workflow, that the Child Runs go one at a time or up to N at a time, N being the Agent step limit or the ceiling if lower, and how many build on an earlier one as a stack; for the answers of a Condition on the Gate that lead to the Delegate step, or every answer where none does) at the Gate cdeck adds for a Track change (`go`: saves the new Assessment, changes the Track from the old to the new and begins the Workflow picked for it; `no`: the Assessment and the Track stay) and at the Gate it adds after an Agent resolved Conflicts (`go` keeps the merges, `no` puts the branch back).
   The Gate also carries the Task's Track, the Workflow's name and its number of Gates, shown in the evidence.
   Or it is an Asking Run (the questions as plain text, a box for your Answer, **Answer**, **Go with recommended** and **Carry on without answering**, and the same Issue warning), or Failed or Cancelled (the reason, **Retry from** with limits to raise, and, for a Failed Run, **Accept** with each ref's old and new value).
   The reason a Cancelled Run gives is who cancelled it.

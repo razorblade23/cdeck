@@ -61,6 +61,7 @@ def _text(
         f"Issue: {issue}",
         f"Column: {place_name(task)}",
         f"Labels: {', '.join(names) if names else 'none'}",
+        *_assessment_lines(task),
         *_graph_lines(task),
         "",
         task["body"].strip() if task["body"] and task["body"].strip() else "(no text)",
@@ -71,6 +72,17 @@ def _text(
         lines += ["", *_comment_lines(comments)]
     lines += ["", *_note_lines(notes)]
     return "\n".join(lines)
+
+
+def _assessment_lines(task: dict[str, Any]) -> list[str]:
+    """The Task's Assessment, and the Track the Project's rules give it."""
+    if task.get("kind") is None:
+        return ["Assessment: none (untriaged)"]
+    areas = ", ".join(task["areas"]) or "none"
+    return [
+        f"Assessment: Kind {task['kind']}, Effort {task['effort']}, Areas {areas}",
+        f"Track: {task['track']}",
+    ]
 
 
 def _graph_lines(task: dict[str, Any]) -> list[str]:

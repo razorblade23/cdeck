@@ -1,14 +1,17 @@
-"""Which Workflow `▷ Run` begins for a Task: the one its Project picked for the Task's Track, or
-for Triage while it is untriaged (ADR-0026). Nothing falls back to another Workflow.
+"""Which Workflow `▷ Run` begins for a Task: the one of the Track the Project's rules give its
+Assessment, or the Project's Triage pick while it is untriaged (ADR-0026, ADR-0061). Nothing falls
+back to another Workflow.
 """
 
 from dataclasses import dataclass
+from typing import Any
 
 from sqlmodel import Session
 
-from cdeck.board import tracks, workflow_listing
+from cdeck.board import workflow_listing
 from cdeck.board.errors import RuleViolation
-from cdeck.board.models import Project, Task, Track, pick_label
+from cdeck.board.models import Project, Task
+from cdeck.board.routing import HUMAN, Assessment, Routed, TrackRule, route
 from cdeck.workflows import files
 from cdeck.workflows.read_paths import ReadPathPolicy
 from cdeck.workflows.validation_context import ValidationContext
@@ -31,12 +34,36 @@ class TrackPick:
         return self.workflow_id
 
 
-def run_fields(task: Task) -> dict[str, str | None]:
-    """What a Run records of the Task's Track as it begins."""
+def routed(task: Task, project: Project) -> Routed | None:
+    """The Track the Task has and the place of the rule that matched, worked out from the
+    Project's rules now; None for an untriaged Task. A Track is never stored (ADR-0061).
+    """
+    assessment = task.assessment
+    if assessment is None:
+        return None
+    return route(assessment, project.track_rules)
+
+
+def run_fields(task: Task, project: Project) -> dict[str, Any]:
+    """What a Run records as it begins: the Track the Task is on, the place of its rule and the
+    Assessment then, so that a changed rule list never changes an Unfinished Run.
+    """
+    found = routed(task, project)
+    assessment = task.assessment
     return {
-        "track": task.track,
-        "track_source": task.track_source,
-        "track_reason": task.track_reason,
+        "track": found.track.name if found else None,
+        "track_place": found.place if found else None,
+        "assessment": assessment_json(assessment) if assessment else None,
+        "assessment_source": task.assessment_source,
+        "assessment_reason": task.assessment_reason,
+    }
+
+
+def assessment_json(assessment: Assessment) -> dict[str, Any]:
+    return {
+        "kind": assessment.kind,
+        "effort": assessment.effort,
+        "areas": sorted(assessment.areas),
     }
 
 
@@ -45,22 +72,22 @@ def resolve(
     project: Project,
     context: ValidationContext,
     cache: dict[str, files.WorkflowFile | None] | None = None,
-    track: Track | None = None,
+    rule: TrackRule | None = None,
 ) -> TrackPick:
-    """The Workflow for the Task's Track, with its file read now, or for `track` where one is given
+    """The Workflow for the Task's Track, with its file read now, or for `rule` where one is given
     (the Track a Gate would move the Task to). `cache` shares reads between Tasks of one Project.
     """
-    track = track or task.track
-    if track == "human":
+    if rule is None:
+        found = routed(task, project)
+        rule = found.track if found else None
+    if rule is not None and rule.workflow == HUMAN:
         return TrackPick(
             refusal_code="track_human",
             refusal_reason="This Task is on the human Track, which runs no Workflow.",
         )
-    key = track or "triage"
-    label = pick_label(key)
-    label = label[0].upper() + label[1:]  # it begins a sentence
-    pick = project.track_workflows.get(key)
-    if pick is None:
+    label = "Triage" if rule is None else f"The {rule.name} Track"
+    pick = project.triage_workflow if rule is None else rule.workflow
+    if not pick:
         return TrackPick(
             refusal_code="track_no_pick",
             refusal_reason=f"{label} has no Workflow picked in this Project's settings.",
@@ -84,25 +111,6 @@ def resolve(
             refusal_reason=f"{label}'s Workflow {pick!r} can't run: {problem}",
         )
     return TrackPick(workflow_id=workflow.id, workflow_name=workflow.name)
-
-
-def left_out_by_triage(session: Session, project: Project, context: ValidationContext) -> list[str]:
-    """The added Tracks the Project picked a Workflow for that its Triage Workflow never chooses,
-    as its file lists its Tracks by hand and leaves them out. Empty where it lists none by hand,
-    or there is no valid Triage pick.
-    """
-    if project.triage_workflow is None:
-        return []
-    workflow = files.read(project.triage_workflow, context)
-    if workflow is None or workflow.error is not None:
-        return []
-    enums = files.track_value_enums(workflow.document)
-    if not enums:
-        return []
-    listed = {name for enum in enums for name in enum}
-    return [
-        t.name for t in tracks.offered(session, project) if not t.built_in and t.name not in listed
-    ]
 
 
 def read_for(session: Session, task: Task, read_paths: ReadPathPolicy) -> TrackPick:

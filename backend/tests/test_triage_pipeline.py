@@ -1,6 +1,6 @@
 """The reference Triage Workflow, as shipped in `docs/workflows/triage.yaml`: every test loads
-that file, not a copy. It only triages: it asks, notifies or routes the Issue to a Track, which ends
-the Run and begins the Workflow the Project picked for it.
+that file, not a copy. It only triages: it asks, notifies or assesses the Issue, which ends the Run
+and begins the Workflow of the Track the Project's rules give the Assessment.
 """
 
 import shutil
@@ -16,7 +16,9 @@ from run_helpers import approved_text, dispatched, finished
 from test_projects import make_project
 from test_sync import REPO, sync
 from test_tasks import board, make_task
+from test_track_handover import described
 from test_web_push import register
+from track_helpers import pick
 from workflow_helpers import listed
 from worktree_helpers import updated
 
@@ -30,7 +32,7 @@ def returns(claude: Path, outcome: str, category: str = "bug") -> None:
         "outcome": outcome,
         "category": category,
         "comment": QUESTIONS,
-        "track": "small",
+        **described("small"),
         "reason": "Because.",
     }
     stand_in_claude.script(
@@ -67,7 +69,7 @@ def took(run: dict) -> dict[str, str]:
     return {s["key"]: s["state"] for s in run["steps"]}
 
 
-def test_the_shipped_file_is_valid_and_declares_a_track(
+def test_the_shipped_file_is_valid_and_declares_assess_and_no_track(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path
 ) -> None:
     _, task = a_triaged_issue(client, github, tmp_path, workflows)
@@ -75,7 +77,9 @@ def test_the_shipped_file_is_valid_and_declares_a_track(
     [entry] = listed(client, task["id"])
 
     assert entry["usable"] is True, entry["unusable_reason"]
-    assert "track:" in SHIPPED.read_text()
+    text = SHIPPED.read_text()
+    assert "assess:" in text and "track:" not in text
+    assert "{{ kinds }}" in text and "{{ areas }}" in text and "{{ tracks }}" not in text
 
 
 def test_the_shipped_file_is_valid_and_listed_for_a_task_of_its_project(
@@ -288,13 +292,13 @@ def routed(track: str) -> dict:
         "outcome": "routed",
         "category": "bug",
         "comment": "Notes.",
-        "track": track,
+        **described(track),
         "reason": "Because.",
     }
 
 
 @pytest.mark.parametrize("track", ["trivial", "small", "large"])
-def test_a_routed_issue_sets_the_track_ends_the_run_and_begins_the_picked_workflow(
+def test_a_routed_issue_is_assessed_ends_the_run_and_begins_its_tracks_workflow(
     track: str,
     client: TestClient,
     github: FakeGitHub,
@@ -313,8 +317,9 @@ def test_a_routed_issue_sets_the_track_ends_the_run_and_begins_the_picked_workfl
             del step["verify"]
     (workflows / "trivial.yaml").write_text(yaml.safe_dump(trivial, sort_keys=False))
     picked, following, state = FOLLOW_ON[track]
-    picks = {"triage": "triage", "trivial": "trivial", "small": "small", "large": "breakdown"}
-    patched = client.patch(f"/api/projects/{project['id']}", json={"track_workflows": picks})
+    patched = pick(
+        client, project["id"], triage="triage", trivial="trivial", small="small", large="breakdown"
+    )
     assert patched.status_code == 200, patched.text
     init = stand_in_claude.init(
         skills=[
@@ -340,7 +345,8 @@ def test_a_routed_issue_sets_the_track_ends_the_run_and_begins_the_picked_workfl
     assert ended["state"] == "completed"
     assert took(ended)["route"] == "skipped"
     stored = client.get(f"/api/tasks/{task['id']}").json()
-    assert (stored["track"], stored["track_reason"]) == (track, "Because.")
+    assert (stored["track"], stored["assessment_reason"]) == (track, "Because.")
+    assert (stored["kind"], stored["effort"], stored["areas"]) == ("technical", track, [])
     follow = finished(client, ended["follow_on"]["run_id"])
     assert follow["workflow_id"] == picked, follow
     assert follow["state"] == state, follow["steps"]
@@ -348,7 +354,7 @@ def test_a_routed_issue_sets_the_track_ends_the_run_and_begins_the_picked_workfl
     assert github.writes == []
 
 
-def test_a_human_issue_begins_no_run(
+def test_a_human_issue_begins_no_run_and_is_ready_for_you(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     _, task = a_triaged_issue(client, github, tmp_path, workflows)
@@ -360,6 +366,8 @@ def test_a_human_issue_begins_no_run(
     ended = run_it(client, task)
 
     assert ended["state"] == "completed"
-    assert client.get(f"/api/tasks/{task['id']}").json()["track"] == "human"
+    stored = client.get(f"/api/tasks/{task['id']}").json()
+    assert stored["track"] == "human"
+    assert "ready-for-human" in [label["name"] for label in stored["labels"]]
     assert len(client.get(f"/api/tasks/{task['id']}/runs").json()) == 1
     assert github.writes == []

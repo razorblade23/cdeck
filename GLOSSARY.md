@@ -22,7 +22,7 @@ A short name cdeck keeps on a Task, with who set it: you, an Agent, or cdeck for
 _Avoid_: Tag, status
 
 **Triage label**:
-One of five Labels saying how far a Task is specified: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human` or `wontfix`. A Task has at most one. It says neither how much process the Task gets, which is its Track, nor when you will do it, which is its Column.
+One of five Labels saying how far a Task is specified: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human` or `wontfix`. A Task has at most one. It says neither which Workflow the Task runs, which is its Track, nor when you will do it, which is its Column.
 _Avoid_: Triage state, status
 
 **Note**:
@@ -224,15 +224,31 @@ A sequence of Steps, with branches, that you write in a file for cdeck to carry 
 _Avoid_: Pipeline, automation, definition
 
 **Track**:
-How much process a Task gets, or what kind of work it is. One list for all Projects, in cdeck's Settings: the built-in `trivial`, `small` and `large`, in that size order, `human`, which stands apart and gets no Workflow, and any you add, each with a description, in the size order or apart from it. Its Project picks the Workflow each Track runs; Triage is offered an added Track only where one is picked. Triage sets it, an Agent step may Escalate it, and you may override it while the Task has no Unfinished Run. A Task without one is untriaged.
-_Avoid_: Size, tier, lane, priority
+A Project's rule that, from a Task's Assessment, picks the Workflow the Task runs. Each Project lists its own; `human`, built into every Project, gets no Workflow. cdeck works out a Task's Track; Triage never chooses it.
+_Avoid_: Size, tier, lane, priority, route
+
+**Assessment**:
+What Triage says about a Task: one Kind, one Effort and any number of Areas. Triage, an Escalate or you set it, and an Agent can read it but not otherwise change it. A Task without one is untriaged.
+_Avoid_: Classification, triage result, labels
+
+**Kind**:
+What sort of work a Task is, such as interface design, technical work or research. One list for all Projects, in cdeck's Settings: the built-in `technical` and `human`, which is work only you can do and always goes to the `human` Track, and any you add, each with a description.
+_Avoid_: Type, category, Track
+
+**Effort**:
+How much work a Task is: `trivial`, `small` or `large`, in that order.
+_Avoid_: Size, Track, estimate
+
+**Area**:
+A part of a Project that a Task's work touches, such as `finance`, `auth` or `docs`. Each Project lists its own, each with a description that Triage reads.
+_Avoid_: Subsystem, scope, component, module
 
 **Triage**:
-The Workflow a Project picks to run on an untriaged Task, which ends by setting its Track.
+The Workflow a Project picks to run on an untriaged Task, which ends by setting its Assessment.
 _Avoid_: Intake, sorting
 
 **Escalate**:
-To move a Task to another Track from inside a Run, which ends that Run. Moving up the size order, or to or from an added Track that stands apart from it, passes a Gate; moving down or to `human` does not.
+To revise a Task's Assessment from inside a Run. If that gives the Task another Track, the Run ends there, and the move passes a Gate unless the new Track is `human`.
 _Avoid_: Promote (which turns an Idea into Tasks), reroute
 
 **Breakdown**:
@@ -312,7 +328,7 @@ To begin a Run by hand.
 _Avoid_: Start (which opens a Session), launch
 
 **Approval**:
-What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck's pages, for the title and body cdeck held then, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Track, or moves it down, passes its own Approval on to one Run of that Track's Workflow, unless its own Approval was passed on to it, or the Step that chose the Track had an Attempt on a local Backend; moving up, or to or from an added Track apart from the size order, needs your Answer at a Gate. An Approval covers the Run's Merge step too. What cdeck, an Agent or anyone else does is never one.
+What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck's pages, for the title and body cdeck held then, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Assessment passes its own Approval on to one Run of its Track's Workflow, unless its own Approval was passed on to it, or the Step that set it had an Attempt on a local Backend; any other change of Track from inside a Run, except to `human`, needs your Answer at a Gate. An Approval covers the Run's Merge step too. What cdeck, an Agent or anyone else does is never one.
 _Avoid_: Permission, consent
 
 **Unfinished Run**:
@@ -359,7 +375,7 @@ _Avoid_: Dispatch (which begins a Run of a Workflow on one Task), run all
 A Run that began Child Runs. It stays about its own Task, and waits for them only at a Join step.
 
 **Follow-on Run**:
-The Run cdeck begins of the Workflow a Project picks for a Task's new Track, when a Run ends by setting or changing that Track. It holds the Task's text as the Run before it did, with the Notes that Run wrote, its Carry-over Note among them, but no other Note added since. It runs with the model chosen at Dispatch, carried over from the Run before it, if one was chosen.
+The Run cdeck begins of the Workflow of a Task's new Track, when a Run ends by setting the Task's first Assessment or by changing its Track. It holds the Task's text as the Run before it did, with the Notes that Run wrote, its Carry-over Note among them, but no other Note added since. It runs with the model chosen at Dispatch, carried over from the Run before it, if one was chosen.
 _Avoid_: Next Run, continuation
 
 **Carry-over Note**:
@@ -433,7 +449,7 @@ Said of a Desk item that waits on you: a Session that is Waiting on you, or a Ta
 _Avoid_: Waiting on you (which is about a Session alone), attention, blocked
 
 **In progress**:
-Said of a Desk item whose Run is Queued, Running or At a Join. A Run on the `trivial` Track is never listed so.
+Said of a Desk item whose Run is Queued, Running or At a Join. A Run of a Task whose Effort is `trivial` is never listed so.
 _Avoid_: Working (a Session state), active, running
 
 **To review**:

@@ -30,9 +30,9 @@ from cdeck.agents.step_adapter import StepAdapter
 from cdeck.board import (
     backends,
     default_model,
+    kinds,
     merge_check,
     track_workflow,
-    tracks,
 )
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task, utcnow
@@ -826,7 +826,7 @@ class Runs:
             **task_text.held_text(text),
             model=model,
             model_agent=(model_agent or files.CLAUDE_CODE) if model is not None else None,
-            **track_workflow.run_fields(task),
+            **track_workflow.run_fields(task, get_project(db, task.project_id)),
         )
         return self.begin_approved(db, run, task)
 
@@ -1867,15 +1867,18 @@ class Runs:
     def _after_output(self, db: Session, run: Run, step: Step, *, continuing: bool = False) -> None:
         """Carry the Run on once the output of its Step is final, however it came to be (it
         passed, or the user carried on or accepted it): where the output matches the Step's
-        `track` the Track changes (ADR-0026), otherwise the next Step begins.
+        `assess` the Task is assessed (ADR-0061), otherwise the next Step begins.
         """
-        change = track_changes.track_change(step_definition(run, step).get("track"), step.output)
+        change = track_changes.assessment_change(
+            step_definition(run, step).get("assess"), step.output
+        )
         if change is not None:
             # A Step that had an Attempt on a local Backend only proposes: a Claude Attempt that
             # fell back after it does not pass Approval on either.
             assert step.id is not None
             local = local_steps.any_ran_locally(self._attempts_of(db, step.id))
-            track_changes.change_track(self, db, run, step, change, local=local)
+            if track_changes.change_assessment(self, db, run, step, change, local=local):
+                self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
         else:
             self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
@@ -2008,10 +2011,11 @@ class Runs:
                 step.get("grants_document") or run.workflow, step.get("grants", [])
             ),
             "task_files": self._task_files(task) if has_tools else None,
-            "output_schema": track_changes.offering_tracks(
+            "output_schema": track_changes.offering(
                 step.get("output"),
-                step.get("track"),
-                [t.name for t in tracks.offered(db, project)],
+                step.get("assess"),
+                kinds.kind_names(db),
+                [area["name"] for area in project.areas],
             ),
             "limits": {
                 **default_limits(agent_of_step(run, step)),
@@ -2115,7 +2119,7 @@ class Runs:
         if result == "succeeded":
             output = facts.get("structured_output")
             definition = attempt_definition(run, step)
-            # The schema the Attempt was given, with the Tracks it was offered (ADR-0043).
+            # The schema the Attempt was given, with the Kinds and Areas it was offered (ADR-0061).
             given = records.read_json(Path(attempt.directory), "request.json") or {}
             schema = given.get("output_schema", definition.get("output"))
             if (problem := schema_problem(schema, output)) is not None:
@@ -2467,8 +2471,10 @@ def answer_effects(
             if picked
             else ", though no Workflow is picked for it, so no Run begins"
         )
-        effects[TRACK_GO] = f"Changes the Track from {old} to {new}{then}."
-        effects[TRACK_NO] = f"Leaves the Track at {old} and ends the Run."
+        new_assessment = "assessment_after" in change
+        saves = "Saves the new Assessment and changes" if new_assessment else "Changes"
+        effects[TRACK_GO] = f"{saves} the Track from {old} to {new}{then}."
+        effects[TRACK_NO] = f"Keeps the Assessment and leaves the Track at {old}, and ends the Run."
         return list(effects.items())
     for delegate_step in delegating.delegate_steps_at(run, gate_key):
         limited = delegating.delegating_answers(run, gate_key, delegate_step["id"])

@@ -20,7 +20,7 @@ from test_plan_hold import hold, reporting_session
 from test_projects import make_project
 from test_steering import steer_request
 from test_tasks import make_task
-from test_track_handover import triaging
+from test_track_handover import described, triaging
 from test_workflow_validation import only_entry
 from workflow_helpers import write_workflow
 
@@ -59,8 +59,8 @@ def answers(claude: Path, output: dict = GOOD_OUTPUT) -> None:
 def test_a_model_step_with_every_field_it_may_have_is_valid(
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
-    track = "    track: {when: {outcome: [needs_info]}, value: size, reason: comment}\n"
-    step = MODEL_STEP + track
+    assess = "    assess: {when: {outcome: [needs_info]}, effort: size, reason: comment}\n"
+    step = MODEL_STEP + assess
     step = step.replace(
         "comment: {type: string}",
         "comment: {type: string}\n        size: {type: string, enum: [small, large]}",
@@ -181,14 +181,14 @@ def test_a_model_step_asks_and_runs_again_with_the_answer(
     assert len(done["steps"][0]["attempts"]) == 2
 
 
-def test_a_model_step_that_names_a_track_sets_it_and_begins_the_follow_on_run(
+def test_a_model_step_that_assesses_the_task_sets_it_and_begins_the_follow_on_run(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     _, task = triaging(client, tmp_path, workflows)
     text = (workflows / "triage.yaml").read_text().replace("type: agent", "type: model")
     text = text.replace("    changes_files: false\n", "")
     (workflows / "triage.yaml").write_text(text)
-    output = {"outcome": "routed", "size": "small", "why": "One file."}
+    output = {"outcome": "routed", **described("small"), "why": "One file."}
     answers(claude, output)
 
     run = finished(client, dispatched(client, task["id"], "triage")["id"])

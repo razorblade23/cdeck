@@ -24,17 +24,30 @@ from cdeck.workflows import files
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
-# The Workflow (file id) picked for Triage and for each Track but `human`, by `triage` and Track
-# name. `triage`, `trivial`, `small` and `large` are always there; an added Track only once picked.
-TrackWorkflows = dict[str, str | None]
+class AreaBody(BaseModel):
+    name: str
+    description: str
 
 
-class TracksLeftOutRead(BaseModel):
-    """The added Tracks with a Workflow picked here that the Project's Triage Workflow never
-    chooses, as it lists its Tracks by hand and leaves them out.
+class TrackBody(BaseModel):
+    """One Track of a Project's list (ADR-0061). A part left out (null) matches anything; the
+    Areas match a Task that has any one of them. `workflow` is a Workflow file's id, or `human`.
     """
 
-    tracks: list[str]
+    name: str
+    workflow: str
+    kinds: list[str] | None = None
+    efforts: list[str] | None = None
+    areas: list[str] | None = None
+
+
+class NeverMatchesRead(BaseModel):
+    """The Track at `place` can never match: the one at `caught_by`, above it, matches all it
+    would. A warning, not a refusal.
+    """
+
+    place: int
+    caught_by: int
 
 
 class ProjectRead(BaseModel):
@@ -48,7 +61,10 @@ class ProjectRead(BaseModel):
     merge_without_you: bool
     wait_for_checks: bool
     colour: str | None
-    track_workflows: TrackWorkflows
+    triage_workflow: str | None  # the Workflow picked for Triage
+    areas: list[AreaBody]  # the Project's own, in order
+    tracks: list[TrackBody]  # the rules, in order: the first match is a Task's Track
+    tracks_never_match: list[NeverMatchesRead]
     # Why a pick was emptied (a Workflow file renamed or deleted); until the picks are next saved.
     track_pick_warning: str | None
     created_at: datetime
@@ -72,8 +88,12 @@ class ProjectUpdate(BaseModel):
     # Whether a Merge step waits for checks; needs a GitHub repo to be changed.
     wait_for_checks: bool | None = None
     colour: str | None = None
-    # Only the picks present are changed; null clears one.
-    track_workflows: TrackWorkflows | None = None
+    # The Workflow picked for Triage; null clears it, and leaving it out keeps it.
+    triage_workflow: str | None = None
+    # The Project's Tracks, saved whole in the given order; null leaves them as they are.
+    tracks: list[TrackBody] | None = None
+    # The Project's Areas, saved whole in the given order; null leaves them as they are.
+    areas: list[AreaBody] | None = None
 
 
 class MergeMethodsRead(BaseModel):
@@ -157,12 +177,13 @@ def update_project(
     read_paths: ReadPathsDep,
 ):
     changes = body.model_dump(exclude_unset=True)
-    picks = changes.pop("track_workflows", None) or {}
+    # An explicit null only means something for github_repo and the Triage pick; the other fields
+    # can't be empty.
+    changes = {
+        k: v for k, v in changes.items() if v is not None or k in ("github_repo", "triage_workflow")
+    }
+    picks = projects.changed_picks(projects.get_project(session, project_id), changes)
     projects.check_picks(session, project_id, picks, read_paths)
-    # An explicit null only means something for github_repo; the other fields can't be empty.
-    changes = {k: v for k, v in changes.items() if v is not None or k == "github_repo"}
-    if picks:
-        changes["track_workflows"] = picks
     return projects.update_project(session, git, project_id, changes, on_new_repo=first_sync)
 
 
@@ -185,14 +206,6 @@ def read_track_picks(project_id: int, session: SessionDep, read_paths: ReadPaths
             )
         )
     return found
-
-
-@router.get("/{project_id}/tracks-left-out", response_model=TracksLeftOutRead)
-def read_tracks_left_out(project_id: int, session: SessionDep, read_paths: ReadPathsDep):
-    """Read from the saved picks and the Triage Workflow's file as it is now."""
-    project = projects.get_project(session, project_id)
-    context = workflow_listing.validation_context(session, read_paths)
-    return TracksLeftOutRead(tracks=track_workflow.left_out_by_triage(session, project, context))
 
 
 @router.get("/{project_id}/parallel-sessions", response_model=ParallelSessionsRead)

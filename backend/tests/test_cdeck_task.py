@@ -1,6 +1,7 @@
 """`cdeck task create`, `show` and `list`, run against the real app."""
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -119,6 +120,7 @@ def test_show_prints_what_an_agent_needs_of_a_local_task(
         "Issue: none (a Local Task)\n"
         "Column: later\n"
         "Labels: bug\n"
+        "Assessment: none (untriaged)\n"
         "Parent: none\n"
         "Child Tasks: none\n"
         "Blocked by: none\n"
@@ -127,6 +129,28 @@ def test_show_prints_what_an_agent_needs_of_a_local_task(
         "It breaks\non Tuesdays.\n"
         "\n"
         "Notes: none\n"
+    )
+
+
+def test_show_prints_the_assessment_and_the_track_the_projects_rules_give_it(
+    cdeck_cli: CdeckCli, client: TestClient, project: dict
+) -> None:
+    task = make_task(client, project["id"], "Fix the thing")
+    areas = [{"name": "ui", "description": "Pages."}, {"name": "auth", "description": "Sign-in."}]
+    client.patch(f"/api/projects/{project['id']}", json={"areas": areas})
+    body = {"kind": "technical", "effort": "small", "areas": ["ui", "auth"]}
+    assert client.put(f"/api/tasks/{task['id']}/assessment", json=body).is_success
+
+    shown = cdeck_cli("show", f"T-{task['id']}", cwd=project["working_dir"])
+    as_json = cdeck_cli("show", f"T-{task['id']}", "--json", cwd=project["working_dir"])
+
+    assert "Assessment: Kind technical, Effort small, Areas ui, auth\nTrack: default\n" in shown.out
+    found = json.loads(as_json.out)
+    assert (found["kind"], found["effort"], found["areas"], found["track"]) == (
+        "technical",
+        "small",
+        ["ui", "auth"],
+        "default",
     )
 
 

@@ -3,8 +3,8 @@
 from sqlmodel import Session, select
 
 from cdeck.board.backends import backend_names
+from cdeck.board.kinds import kind_names
 from cdeck.board.models import Project, Task
-from cdeck.board.tracks import track_names
 from cdeck.workflows import files
 from cdeck.workflows.files import WorkflowFile
 from cdeck.workflows.read_paths import ReadPathPolicy
@@ -27,6 +27,14 @@ def project_names(session: Session) -> set[str]:
     return set(session.exec(select(Project.name)).all())
 
 
+def area_names(session: Session) -> dict[str, tuple[str, ...]]:
+    """Every Project's Areas, by the Project's name."""
+    return {
+        project.name: tuple(area["name"] for area in project.areas)
+        for project in session.exec(select(Project))
+    }
+
+
 def validation_context(session: Session, read_paths: ReadPathPolicy) -> ValidationContext:
     """What a Workflow file is checked against, read from the session now. Build one for each
     operation and don't keep it, so that a Project or Backend added since counts at once.
@@ -35,7 +43,8 @@ def validation_context(session: Session, read_paths: ReadPathPolicy) -> Validati
         project_names=frozenset(project_names(session)),
         backend_names=frozenset(backend_names(session)),
         read_paths=read_paths,
-        track_names=track_names(session),
+        kind_names=kind_names(session),
+        area_names=area_names(session),
     )
 
 

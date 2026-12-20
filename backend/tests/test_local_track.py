@@ -1,6 +1,6 @@
-"""A Track chosen by an Attempt on a local Backend is set on the Task, but its Run's Approval does
-not pass on: no Follow-on Run begins, and the Run and the Card say it waits for your Dispatch
-(ADR-0028, an exception to ADR-0026).
+"""An Assessment given by an Attempt on a local Backend is set on the Task, but its Run's
+Approval does not pass on: no Follow-on Run begins, and the Run and the Card say it waits for
+your Dispatch (ADR-0028, an exception to ADR-0026).
 """
 
 import json
@@ -16,12 +16,11 @@ from stand_in_ollama import StandInOllama
 from test_file_changing_steps import wait_until_called
 from test_projects import make_project
 from test_tasks import make_task
-from test_track_handover import runs_of, task_of
-from test_track_run import pick, set_track, track_run
+from test_track_handover import described, runs_of, task_of
+from test_track_run import track_run
+from track_helpers import pick, set_track
 from workflow_helpers import minimal, write_workflow
 
-from cdeck.board.models import Note
-from cdeck.workflows import carry_over_note
 from cdeck.workflows.models import Attempt, Step
 
 MODEL_STEP = """\
@@ -31,24 +30,30 @@ steps:
   - id: triage
     type: model
     prompt: Triage it.
-{backend}    track:
+{backend}    assess:
       when: {{ outcome: [routed, escalate] }}
-      value: size
+      kind: kind
+      effort: effort
+      areas: areas
       reason: why
       overlaps: near
     output:
       type: object
-      required: [outcome, size, why, near]
+      required: [outcome, kind, effort, areas, why, near]
       properties:
         outcome: {{type: string, enum: [routed, escalate, other]}}
-        size: {{type: string, enum: [trivial, small, large, human]}}
+        kind: {{type: string}}
+        effort: {{type: string, enum: [trivial, small, large]}}
+        areas: {{type: array, items: {{type: string}}}}
         why: {{type: string}}
         near: {{type: array, items: {{type: integer}}}}
 """
 
 
 def answers(output: dict) -> dict:
-    return {"outcome": "routed", "why": "It is so.", "near": [], **output}
+    """The model's output for `track=`: what a Task that `pick` routes there is described as."""
+    track = output.pop("track", "small")
+    return {"outcome": "routed", "why": "It is so.", "near": [], **described(track), **output}
 
 
 @pytest.fixture
@@ -84,21 +89,21 @@ def triage_on_local(client: TestClient, task: dict, ollama: StandInOllama, **out
     return finished(client, dispatched(client, task["id"], "triage")["id"])
 
 
-def test_a_track_a_local_attempt_chose_is_stored_but_begins_no_follow_on_run(
+def test_an_assessment_a_local_attempt_gave_is_stored_but_begins_no_follow_on_run(
     client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama
 ) -> None:
     task = triaging(client, tmp_path, workflows, ollama, local=True)
 
-    ended = triage_on_local(client, task, ollama, size="small", why="One file.")
+    ended = triage_on_local(client, task, ollama, track="small", why="One file.")
 
     assert ended["state"] == "completed"
     now = task_of(client, task)
-    assert (now["track"], now["track_source"], now["track_reason"]) == (
+    assert (now["track"], now["assessment_source"], now["assessment_reason"]) == (
         "small",
         "triage",
         "One file.",
     )
-    assert now["track_run_id"] == ended["id"]
+    assert now["assessment_run_id"] == ended["id"]
     assert len(runs_of(client, task)) == 1  # the ending Run only
     assert ended["follow_on"] is None
     assert (ended["track_to"], ended["track_to_reason"]) == ("small", "One file.")
@@ -107,27 +112,11 @@ def test_a_track_a_local_attempt_chose_is_stored_but_begins_no_follow_on_run(
     assert now["track_awaits_dispatch"] is True
 
 
-def test_a_local_track_with_no_gate_still_writes_the_carry_over_note(
-    client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama
-) -> None:
-    task = triaging(client, tmp_path, workflows, ollama, local=True)
-    set_track(client, task["id"], "large")
-
-    ended = triage_on_local(client, task, ollama, size="small", why="One file.")
-
-    assert ended["follow_on"] is None
-    with Session(client.app.state.engine) as db:
-        notes = [n.text for n in db.exec(select(Note).where(Note.task_id == task["id"]))]
-    [text] = [t for t in notes if carry_over_note.is_carry_over(t)]
-    assert text.startswith("Answered before this Task moved from large to small.")
-    assert "Reason for the change: One file." in text
-
-
 def test_dispatching_the_tracks_workflow_by_hand_works_and_ends_the_waiting(
     client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama
 ) -> None:
     task = triaging(client, tmp_path, workflows, ollama, local=True)
-    triage_on_local(client, task, ollama, size="small")
+    triage_on_local(client, task, ollama, track="small")
 
     started = track_run(client, task["id"])
 
@@ -138,17 +127,36 @@ def test_dispatching_the_tracks_workflow_by_hand_works_and_ends_the_waiting(
     assert task_of(client, task)["track_awaits_dispatch"] is False
 
 
-def test_a_move_up_by_a_local_attempt_still_needs_the_gate_cdeck_adds(
+def test_a_move_by_a_local_escalate_still_needs_the_gate_cdeck_adds(
     client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama
 ) -> None:
     task = triaging(client, tmp_path, workflows, ollama, local=True)
     set_track(client, task["id"], "trivial")
 
-    held = triage_on_local(client, task, ollama, size="large", outcome="escalate")
+    held = triage_on_local(client, task, ollama, track="large", outcome="escalate")
 
     assert held["state"] == "at_gate"
     assert held["gate"]["track_change"]["to_track"] == "large"
-    assert task_of(client, task)["track"] == "trivial"
+    now = task_of(client, task)
+    assert (now["track"], now["effort"]) == ("trivial", "trivial")
+    answered = client.post(f"/api/runs/{held['id']}/answer", json={"answer": "go"})
+    assert answered.status_code == 200
+    follow = get_run(client, get_run(client, held["id"])["follow_on"]["run_id"])
+    assert (follow["workflow_id"], follow["approval"]["answer"]) == ("large", "go")
+
+
+def test_a_local_escalate_that_keeps_the_track_carries_on(
+    client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama
+) -> None:
+    task = triaging(client, tmp_path, workflows, ollama, local=True)
+    set_track(client, task["id"], "small")
+
+    ended = triage_on_local(client, task, ollama, track="small", outcome="escalate")
+
+    assert ended["state"] == "completed"
+    assert ended["follow_on"] is None
+    assert len(ended["assessment_changes"]) == 1
+    assert task_of(client, task)["assessment_source"] == "escalation"
 
 
 def test_a_track_a_claude_attempt_chose_passes_approval_on_as_usual(
@@ -157,7 +165,7 @@ def test_a_track_a_claude_attempt_chose_passes_approval_on_as_usual(
     task = triaging(client, tmp_path, workflows, ollama, local=False)
     stand_in_claude.script(
         claude,
-        lines=[stand_in_claude.init(), stand_in_claude.result(answers({"size": "small"}))],
+        lines=[stand_in_claude.init(), stand_in_claude.result(answers({"track": "small"}))],
     )
 
     ended = finished(client, dispatched(client, task["id"], "triage")["id"])
@@ -169,11 +177,11 @@ def test_a_track_a_claude_attempt_chose_passes_approval_on_as_usual(
     assert task_of(client, task)["track_awaits_dispatch"] is False
 
 
-def test_an_override_ends_the_waiting(
+def test_your_change_of_the_assessment_ends_the_waiting(
     client: TestClient, tmp_path: Path, workflows: Path, ollama: StandInOllama
 ) -> None:
     task = triaging(client, tmp_path, workflows, ollama, local=True)
-    triage_on_local(client, task, ollama, size="small")
+    triage_on_local(client, task, ollama, track="small")
 
     set_track(client, task["id"], "large")
 
@@ -187,7 +195,7 @@ def test_a_claude_attempt_after_a_failed_local_one_still_waits_for_your_dispatch
     gate = tmp_path / "gate"
     stand_in_claude.script(
         claude,
-        lines=[stand_in_claude.init(), stand_in_claude.result(answers({"size": "small"}))],
+        lines=[stand_in_claude.init(), stand_in_claude.result(answers({"track": "small"}))],
         wait_for=str(gate),
     )
     run = dispatched(client, task["id"], "triage")
@@ -231,8 +239,8 @@ def test_overlapping_issues_are_added_to_the_reason_and_nothing_else(
 ) -> None:
     task = triaging(client, tmp_path, workflows, ollama, local=True)
 
-    ended = triage_on_local(client, task, ollama, size="small", why="One file.  \n", near=near)
+    ended = triage_on_local(client, task, ollama, track="small", why="One file.  \n", near=near)
 
     now = task_of(client, task)
-    assert (now["track"], now["track_reason"]) == ("small", reason)
+    assert (now["track"], now["assessment_reason"]) == ("small", reason)
     assert ended["track_to_reason"] == reason

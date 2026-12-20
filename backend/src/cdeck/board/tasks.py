@@ -13,11 +13,13 @@ from cdeck.board import (
     now_holds,
     parent_rules,
     pending_links,
+    routing,
     task_tree,
 )
 from cdeck.board.errors import InvalidInput, RuleViolation
+from cdeck.board.kinds import kind_names
 from cdeck.board.label_copy import copy_issue_labels
-from cdeck.board.models import COLUMNS, Dismissal, Project, Task, Track, utcnow
+from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
 from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting, ParentFinish
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
@@ -27,7 +29,6 @@ from cdeck.board.session_guards import (
 )
 from cdeck.board.task_lookup import TaskIdentity, get_same_task, get_task, identity_of
 from cdeck.board.task_tree import Node
-from cdeck.board.tracks import track_names
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import issue_fields, linked_tasks
 from cdeck.board.worktrees import (
@@ -646,33 +647,77 @@ def set_handoff_note(session: Session, task_id: int, text: str) -> Task:
     return task
 
 
-def set_track(session: Session, task_id: int, track: Track | None, reason: str | None) -> Task:
-    """Set, change or clear the Task's Track as the user's own act (ADR-0026). It begins no Run and
-    needs no Gate, even when it moves up, and is refused while the Task has an unfinished Run.
-    Clearing it leaves the Task untriaged, with no source and no reason. Choosing `human` also sets
-    the `ready-for-human` Label as yours; the Label never changes the Track.
+def set_assessment(
+    session: Session,
+    task_id: int,
+    kind: str,
+    effort: str,
+    areas: list[str],
+    reason: str | None,
+) -> Task:
+    """Set or change the Task's Assessment as the user's own act (ADR-0061): source `you`. It
+    begins no Run and needs no Gate, and is refused while the Task has an unfinished Run. The
+    Track follows from the Project's rules and is never set. Where it comes out as a Workflow of
+    `human`, the `ready-for-human` Label is set as yours; the Label never changes the Assessment.
     """
-    lock_out_other_changes(session)  # no Run may begin before the Track is saved
+    lock_out_other_changes(session)  # no Run may begin before the Assessment is saved
     task = get_task(session, task_id)
-    if task.id in unfinished_task_ids(session):
-        raise RuleViolation("run_unfinished", "This Task has an unfinished Run.")
-    if track is not None and track not in (names := track_names(session)):
+    _ensure_no_unfinished_run(session, task)
+    project = get_project(session, task.project_id)
+    if kind not in kind_names(session):
         raise InvalidInput(
-            "track_unknown", f"There is no Track {track}. The Tracks are {', '.join(names)}."
+            "kind_unknown",
+            f"There is no Kind {kind}. The Kinds are {', '.join(kind_names(session))}.",
         )
-    reason = (reason or "").strip() or None
-    task.track = track
-    task.track_source = "override" if track is not None else None
-    task.track_run_id = None
+    if effort not in routing.EFFORTS:
+        raise InvalidInput(
+            "effort_unknown",
+            f"There is no Effort {effort}. The Efforts are {', '.join(routing.EFFORTS)}.",
+        )
+    known = {area["name"] for area in project.areas}
+    unknown = [a for a in dict.fromkeys(areas) if a not in known]
+    if unknown:
+        raise InvalidInput(
+            "area_unknown",
+            f"{project.name} has no Area {', '.join(unknown)}. Its Areas are "
+            f"{', '.join(sorted(known)) or 'none'}.",
+        )
+    task.kind, task.effort = kind, effort
+    task.areas = list(dict.fromkeys(areas))
+    task.assessment_source, task.assessment_run_id = "you", None
+    task.assessment_reason = (reason or "").strip() or None
     task.track_awaits_dispatch = False
-    task.track_reason = reason if track is not None else None
     task.updated_at = utcnow()
     session.add(task)
-    if track == "human":
+    found = routing.route(task.assessment, project.track_rules)  # type: ignore[arg-type]
+    if found.track.workflow == routing.HUMAN:
         labels.put_label(session, task.id, labels.READY_FOR_HUMAN, "user")
     session.commit()
     session.refresh(task)
     return task
+
+
+def clear_assessment(session: Session, task_id: int) -> Task:
+    """Clear the Task's Assessment, which leaves it untriaged, with no source and no reason.
+    Refused while the Task has an unfinished Run.
+    """
+    lock_out_other_changes(session)
+    task = get_task(session, task_id)
+    _ensure_no_unfinished_run(session, task)
+    task.kind = task.effort = None
+    task.areas = []
+    task.assessment_source = task.assessment_run_id = task.assessment_reason = None
+    task.track_awaits_dispatch = False
+    task.updated_at = utcnow()
+    session.add(task)
+    session.commit()
+    session.refresh(task)
+    return task
+
+
+def _ensure_no_unfinished_run(session: Session, task: Task) -> None:
+    if task.id in unfinished_task_ids(session):
+        raise RuleViolation("run_unfinished", "This Task has an unfinished Run.")
 
 
 def delete_task(

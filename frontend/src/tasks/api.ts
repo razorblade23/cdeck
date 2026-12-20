@@ -1,6 +1,7 @@
 import { applyMove } from './applyMove'
 import {
   keepPreviousData,
+  type QueryClient,
   skipToken,
   useMutation,
   useQuery,
@@ -287,13 +288,34 @@ export function useSetHandoffNote(
   })
 }
 
-/** Set, change or clear (with `track: null`) a Task's Track, as your own act. */
-export function useSetTrack(taskId: number) {
+/** The Track follows from the Assessment, and so does what `▷ Run` would begin. */
+function invalidateAfterAssessment(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: allBoards }),
+    queryClient.invalidateQueries({ queryKey: ['projects'] }),
+  ])
+}
+
+/** Set or change a Task's Assessment, as your own act. The Track follows from the Project's rules. */
+export function useSetAssessment(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: { track: Task['track']; reason?: string | null }) =>
-      apiPut<Task>(`/tasks/${taskId}/track`, body),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
+    mutationFn: (body: {
+      kind: string
+      effort: string
+      areas: string[]
+      reason?: string | null
+    }) => apiPut<Task>(`/tasks/${taskId}/assessment`, body),
+    onSuccess: () => invalidateAfterAssessment(queryClient),
+  })
+}
+
+/** Clear a Task's Assessment, which leaves it untriaged. */
+export function useClearAssessment(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiDelete(`/tasks/${taskId}/assessment`),
+    onSuccess: () => invalidateAfterAssessment(queryClient),
   })
 }
 

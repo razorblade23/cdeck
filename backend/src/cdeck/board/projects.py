@@ -7,10 +7,11 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
+from cdeck.board import areas, routing
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.models import Project, Task, pick_label, utcnow
+from cdeck.board.kinds import kind_names
+from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
-from cdeck.board.tracks import track_names
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import unlink_all
 from cdeck.board.workflow_listing import validation_context
@@ -155,8 +156,10 @@ def update_project(
 ) -> Project:
     """Apply only the fields present in `changes` (name, working_dir, github_repo,
     parallel_sessions, colour, merge_method, merge_without_you,
-    wait_for_checks, track_workflows). `track_workflows` maps `triage` or a Track to a Workflow
-    file's id, or None to clear its pick; a Track that no longer exists can only be cleared.
+    wait_for_checks, areas, tracks, triage_workflow). `areas` is the whole list of the
+    Project's Areas, as `{name, description}`, replacing the old. `tracks` is the whole list of the
+    Project's Tracks (`board.routing`), checked against the Kinds and Areas that exist.
+    `triage_workflow` is the Workflow file's id picked for Triage, or None to clear it.
 
     Parallel Sessions can be on only with a working directory in a git repository, which is looked
     into as the switch is turned on, or the directory changed while it is on. Sessions are left
@@ -220,18 +223,17 @@ def update_project(
             if project.github_repo is None:
                 raise InvalidInput("project_without_repo", NO_REPO_FOR_MERGING)
             project.wait_for_checks = changes["wait_for_checks"]
-        picks = changes.get("track_workflows") or {}
-        if picks:
-            pickable = {"triage", *(t for t in track_names(session) if t != "human")}
-            for key, workflow_id in picks.items():
-                if key not in pickable and workflow_id is not None:
-                    raise InvalidInput(
-                        "track_unknown",
-                        f"There is no Track {key} to pick a Workflow for. It may have been "
-                        "removed: reload the page.",
-                    )
-                if key in pickable or key in project.added_track_workflows:
-                    project.set_pick(key, workflow_id)
+        if "tracks" in changes:
+            # Checked against the Areas the Project will have once this change is saved.
+            kept = areas.checked(changes["areas"]) if "areas" in changes else project.areas
+            rules = routing.rules_from_json(changes["tracks"])
+            routing.validate_tracks(rules, kind_names(session), [area["name"] for area in kept])
+            project.tracks = routing.rules_to_json(rules)
+            project.track_pick_warning = None  # the picks were looked at again
+        if "areas" in changes:
+            areas.save(session, project, changes["areas"])
+        if "triage_workflow" in changes:
+            project.triage_workflow = changes["triage_workflow"]
             project.track_pick_warning = None  # the picks were looked at again
         if project.parallel_sessions and (
             not was_parallel or project.working_dir != old_working_dir
@@ -253,21 +255,41 @@ def update_project(
 def check_picks(
     session: Session, project_id: int, picks: dict[str, str | None], read_paths: ReadPathPolicy
 ) -> None:
-    """Refuse a pick that is no Workflow file naming the Project, as it stands now. (It is read
-    again whenever a Run would begin, as the file may change after it is saved.)
+    """Refuse a pick that is no Workflow file naming the Project, as it stands now. `picks` is by
+    `triage` or a Track's name. (A pick is read again whenever a Run would begin, as the file may
+    change after it is saved.)
     """
     project = get_project(session, project_id)
     context = validation_context(session, read_paths)
     for key, workflow_id in picks.items():
-        if workflow_id is None:
+        if workflow_id is None or workflow_id == routing.HUMAN:
             continue
         workflow = files.read(workflow_id, context)
         if workflow is None or not workflow.names_project(project.name) or workflow.error:
             raise InvalidInput(
                 "track_pick_invalid",
                 f"{workflow_id!r} is not a valid Workflow that names {project.name}, "
-                f"so it can't be picked for {key}.",
+                f"so it can't be picked for {pick_label(key)}.",
             )
+
+
+def pick_label(key: str) -> str:
+    """How a pick is named in a sentence: "Triage" or "the small Track"."""
+    return "Triage" if key == "triage" else f"the {key} Track"
+
+
+def changed_picks(project: Project, changes: dict[str, Any]) -> dict[str, str | None]:
+    """The Workflow picks that the changes would make anew: Triage's, and each Track whose
+    Workflow differs from the Project's now, so that one that went invalid is not refused again.
+    """
+    picks: dict[str, str | None] = {}
+    if "triage_workflow" in changes and changes["triage_workflow"] != project.triage_workflow:
+        picks["triage"] = changes["triage_workflow"]
+    old = {rule["name"]: rule.get("workflow") for rule in project.tracks}
+    for rule in changes.get("tracks") or []:
+        if rule.get("workflow") and old.get(rule["name"]) != rule["workflow"]:
+            picks[rule["name"]] = rule["workflow"]
+    return picks
 
 
 def forget_picks_of(session: Session, file_id: str, now_called: str | None) -> None:
@@ -276,11 +298,18 @@ def forget_picks_of(session: Session, file_id: str, now_called: str | None) -> N
     """
     what = "was deleted" if now_called is None else f"was renamed to {now_called!r}"
     for project in session.exec(select(Project).order_by(col(Project.id))):
-        named = [key for key, pick in project.track_workflows.items() if pick == file_id]
+        named = []
+        if project.triage_workflow == file_id:
+            project.triage_workflow = None
+            named.append("triage")
+        emptied = [
+            {**rule, "workflow": ""} if rule["workflow"] == file_id else rule
+            for rule in project.tracks
+        ]
+        named += [r["name"] for r, e in zip(project.tracks, emptied, strict=True) if r != e]
         if not named:
             continue
-        for key in named:
-            project.set_pick(key, None)
+        project.tracks = emptied  # a new list, so that the change is saved
         cleared = [pick_label(key) for key in named]
         warning = (
             f"The Workflow {file_id!r} {what}, so its pick for {', '.join(cleared)} was cleared."

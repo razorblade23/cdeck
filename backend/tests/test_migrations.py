@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -290,8 +291,8 @@ def test_tasks_from_before_tracks_are_untriaged(tmp_path: Path) -> None:
     ) as client:
         [task] = client.get("/api/projects/1/board").json()["later"]
 
-    assert (task["track"], task["track_source"], task["track_run_id"], task["track_reason"]) == (
-        None,
+    assert (task["kind"], task["effort"], task["areas"], task["track"]) == (None, None, [], None)
+    assert (task["assessment_source"], task["assessment_run_id"], task["assessment_reason"]) == (
         None,
         None,
         None,
@@ -324,9 +325,9 @@ def test_track_sources_from_before_one_vocabulary_are_renamed(tmp_path: Path) ->
     ) as client:
         tasks = client.get("/api/projects/1/board").json()["later"]
 
-    assert {t["title"]: t["track_source"] for t in tasks if t["track"]} == {
+    assert {t["title"]: t["assessment_source"] for t in tasks if t["kind"]} == {
         "run": "triage",
-        "user": "override",
+        "user": "you",
     }
 
 
@@ -339,7 +340,14 @@ def test_projects_from_before_picks_have_none(tmp_path: Path) -> None:
     ) as client:
         [project] = client.get("/api/projects").json()
 
-    assert set(project["track_workflows"].values()) == {None}
+    assert project["triage_workflow"] is None
+    assert [(t["name"], t["workflow"]) for t in project["tracks"]] == [
+        ("human", "human"),
+        ("trivial", ""),
+        ("small", ""),
+        ("large", ""),
+        ("default", "human"),
+    ]
 
 
 def _migrate(engine: Engine, revision: str, *, down: bool = False) -> None:
@@ -1052,4 +1060,268 @@ def test_the_wait_for_checks_migration_leaves_every_project_waiting(tmp_path: Pa
     _migrate(engine, "0067", down=True)
     assert "wait_for_checks" not in set(_columns(engine, "project"))
     assert "checks_seen" not in set(_columns(engine, "step"))
+    engine.dispose()
+
+
+def test_the_areas_migration_upgrades_and_downgrades(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0075")
+    assert "areas" not in _columns(engine, "project")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into project (name, working_dir, archived, parallel_sessions, "
+                "merge_method, merge_without_you, wait_for_checks, created_at, updated_at) "
+                "values ('p', '/x', 0, 0, 'merge', 0, 1, '2026-01-01', '2026-01-01')"
+            )
+        )
+
+    _migrate(engine, "0076")
+    with engine.connect() as conn:
+        assert conn.execute(text("select areas from project")).scalar_one() == "[]"
+
+    _migrate(engine, "0075", down=True)
+    assert "areas" not in _columns(engine, "project")
+
+
+def test_the_assessments_migration_moves_tracks_and_picks_over_so_that_every_task_routes_as_before(
+    tmp_path: Path,
+) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    engine = make_engine(url)
+    _migrate(engine, "0076")
+    added = [  # two Tracks added in Settings, one in the size order and one apart from it
+        {"name": "research", "description": "Find things out.", "in_order": True},
+        {"name": "design", "description": "Interface design.", "in_order": False},
+    ]
+    tracks_setting = [
+        {"name": "trivial", "description": None, "in_order": True},
+        {"name": "research", "description": "Find things out.", "in_order": True},
+        {"name": "small", "description": None, "in_order": True},
+        {"name": "large", "description": None, "in_order": True},
+        {"name": "design", "description": added[1]["description"], "in_order": False},
+        {"name": "human", "description": "Mine to do.", "in_order": False},
+    ]
+    on_track = {  # a Task on each Track, by title, and one untriaged
+        "t-trivial": "trivial",
+        "t-small": "small",
+        "t-large": "large",
+        "t-human": "human",
+        "t-research": "research",
+        "t-design": "design",
+        "t-none": None,
+    }
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into appsetting (key, value) values ('tracks', :v)"),
+            {"v": json.dumps(tracks_setting)},
+        )
+        _insert(
+            conn,
+            "project",
+            id=1,
+            name="p",
+            working_dir="/x",
+            triage_workflow="triage",
+            trivial_workflow="trivial",
+            small_workflow="",
+            large_workflow="breakdown",
+            added_track_workflows=json.dumps({"research": "research-flow"}),
+        )
+        # `design` has no pick, so a Task on it would block: it keeps a rule that blocks as before.
+        for title, track in on_track.items():
+            _insert(
+                conn,
+                "task",
+                project_id=1,
+                title=title,
+                track=track,
+                track_source="override" if track == "small" else "triage" if track else None,
+                track_reason="why" if track else None,
+            )
+        _insert(
+            conn,
+            "run",
+            task_id=1,
+            workflow_id="w",
+            workflow_name="w",
+            workflow='{"steps": []}',
+            state="completed",
+            track="trivial",
+        )
+        _insert(
+            conn,
+            "run",
+            task_id=5,
+            workflow_id="w",
+            workflow_name="w",
+            workflow='{"steps": []}',
+            state="completed",
+            track="research",
+        )
+        _insert(
+            conn,
+            "run",
+            task_id=7,
+            workflow_id="w",
+            workflow_name="w",
+            workflow='{"steps": []}',
+            state="completed",
+            track=None,
+        )
+
+    _migrate(engine, "0077")
+    engine.dispose()
+
+    with TestClient(
+        create_app(Settings(database_url=url), github=FakeGitHub(), session_host=FakeSessionHost())
+    ) as client:
+        by_title = {t["title"]: t for t in client.get("/api/projects/1/tasks").json()}
+        for title, track in on_track.items():
+            assert by_title[title]["track"] == track, title  # every Task routes as before
+        assert (by_title["t-large"]["kind"], by_title["t-large"]["effort"]) == (
+            "technical",
+            "large",
+        )
+        assert (by_title["t-human"]["kind"], by_title["t-human"]["effort"]) == ("human", "small")
+        assert (by_title["t-research"]["kind"], by_title["t-research"]["effort"]) == (
+            "research",
+            "small",
+        )
+        assert by_title["t-none"]["kind"] is None
+        assert by_title["t-small"]["assessment_source"] == "you"
+        assert by_title["t-trivial"]["assessment_reason"] == "why"
+
+        kinds = {k["name"]: k["description"] for k in client.get("/api/kinds").json()}
+        assert list(kinds) == ["technical", "human", "research", "design"]
+        assert kinds["design"] == "Interface design."
+        assert kinds["human"] == "Mine to do."
+
+        [project] = client.get("/api/projects").json()
+        assert [
+            (r["name"], r["workflow"], r["kinds"], r["efforts"]) for r in project["tracks"]
+        ] == [
+            ("human", "human", ["human"], None),
+            ("research", "research-flow", ["research"], None),
+            ("design", "", ["design"], None),
+            ("trivial", "trivial", None, ["trivial"]),
+            ("small", "", None, ["small"]),
+            ("large", "breakdown", None, ["large"]),
+            ("default", "human", None, None),
+        ]
+        assert project["triage_workflow"] == "triage"
+        assert "trivial_workflow" not in project
+
+        runs = {
+            r["task_id"]: r
+            for task_id in (1, 5, 7)
+            for r in client.get(f"/api/tasks/{task_id}/runs").json()
+        }
+        assert (runs[1]["track"], runs[1]["track_place"]) == ("trivial", 3)
+        assert runs[1]["assessment"] == {"kind": "technical", "effort": "trivial", "areas": []}
+        assert (runs[5]["track"], runs[5]["track_place"]) == ("research", 1)
+        assert (runs[7]["track"], runs[7]["assessment"]) == (None, None)
+
+    engine = make_engine(url)
+    with engine.connect() as conn:
+        assert (
+            conn.execute(text("select count(*) from appsetting where key = 'tracks'")).scalar() == 0
+        )
+    assert "track" not in _columns(engine, "task")
+
+    _migrate(engine, "0076", down=True)
+    with engine.connect() as conn:
+        tasks = dict(conn.execute(text("select title, track from task")).all())
+        project = conn.execute(
+            text("select trivial_workflow, large_workflow, added_track_workflows from project")
+        ).one()
+    assert tasks == on_track
+    assert (project[0], project[1], json.loads(project[2])) == (
+        "trivial",
+        "breakdown",
+        {"research": "research-flow"},
+    )
+    assert {"kind", "effort", "assessment_source"}.isdisjoint(_columns(engine, "task"))
+    engine.dispose()
+
+
+def test_an_added_track_named_like_a_built_in_kind_or_the_catch_all_keeps_its_own_kind_and_rule(
+    tmp_path: Path,
+) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    engine = make_engine(url)
+    _migrate(engine, "0076")
+    tracks_setting = [
+        {"name": "trivial", "description": None, "in_order": True},
+        {"name": "small", "description": None, "in_order": True},
+        {"name": "large", "description": None, "in_order": True},
+        {"name": "technical", "description": "Deep tech.", "in_order": False},
+        {"name": "default", "description": "A default of mine.", "in_order": False},
+        {"name": "human", "description": None, "in_order": False},
+    ]
+    on_track = ["trivial", "small", "large", "human", "technical", "default"]
+    with engine.begin() as conn:
+        conn.execute(
+            text("insert into appsetting (key, value) values ('tracks', :v)"),
+            {"v": json.dumps(tracks_setting)},
+        )
+        _insert(
+            conn,
+            "project",
+            id=1,
+            name="p",
+            working_dir="/x",
+            trivial_workflow="trivial",
+            small_workflow="small",
+            large_workflow="large",
+            added_track_workflows=json.dumps({"technical": "tech-flow"}),
+        )
+        for track in on_track:
+            _insert(conn, "task", project_id=1, title=track, track=track)
+        for task_id, track in ((5, "technical"), (6, "default")):
+            _insert(
+                conn,
+                "run",
+                task_id=task_id,
+                workflow_id="w",
+                workflow_name="w",
+                workflow='{"steps": []}',
+                state="completed",
+                track=track,
+            )
+    _migrate(engine, "0077")
+    engine.dispose()
+
+    with TestClient(
+        create_app(Settings(database_url=url), github=FakeGitHub(), session_host=FakeSessionHost())
+    ) as client:
+        by_title = {t["title"]: t for t in client.get("/api/projects/1/tasks").json()}
+        for track in on_track:  # every Task routes to the Track it had, or its renamed form
+            expected = f"{track}-track" if track in ("technical", "default") else track
+            assert by_title[track]["track"] == expected, track
+        assert by_title["small"]["effort"] == "small"  # still by Effort, not by the Kind pick
+        assert (by_title["technical"]["kind"], by_title["technical"]["effort"]) == (
+            "technical-track",
+            "small",
+        )
+
+        kinds = {k["name"]: k["description"] for k in client.get("/api/kinds").json()}
+        assert list(kinds) == ["technical", "human", "technical-track", "default-track"]
+        assert kinds["technical-track"] == "Deep tech."
+        assert kinds["default-track"] == "A default of mine."
+        assert kinds["technical"] != "Deep tech."
+
+        [project] = client.get("/api/projects").json()
+        assert [(r["name"], r["workflow"], r["kinds"]) for r in project["tracks"]] == [
+            ("human", "human", ["human"]),
+            ("technical-track", "tech-flow", ["technical-track"]),
+            ("default-track", "", ["default-track"]),
+            ("trivial", "trivial", None),
+            ("small", "small", None),
+            ("large", "large", None),
+            ("default", "human", None),
+        ]
+        runs = {task_id: client.get(f"/api/tasks/{task_id}/runs").json()[0] for task_id in (5, 6)}
+        assert runs[5]["track_place"] == 1  # looked up under the renamed Track
+        assert runs[6]["track_place"] == 2
     engine.dispose()

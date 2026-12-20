@@ -1,179 +1,308 @@
-# Tracks
+# Assessments and Tracks
 
-How much process a Task gets is set once per Project, not per Run. Each Task has a **Track**, and
-each Project picks the Workflow that every Track runs. Decisions and their reasons are in
-[ADR-0026](../adr/0026-a-track-picks-the-workflow-and-one-approval-carries-over.md). Terms are
-those of `GLOSSARY.md`.
+How much process a Task gets is set once per Project, not per Run. Triage describes a Task: it
+sets the Task's **Assessment**. Each Project has an ordered list of **Tracks**, rules that say
+which Workflow each kind of Assessment runs. Decisions and their reasons are in
+[ADR-0061](../adr/0061-triage-assesses-and-a-projects-tracks-route.md), which supersedes ADR-0043
+and amends [ADR-0026](../adr/0026-a-track-picks-the-workflow-and-one-approval-carries-over.md).
+Terms are those of `GLOSSARY.md`.
 
-## The Tracks
+## The Assessment
 
-| Track | Meant for | Workflow |
-| --- | --- | --- |
-| *untriaged* | a Task nobody has sorted yet | the Project's **Triage** Workflow |
-| `trivial` | a typo or one-line fix an Agent can just do | the Project's pick, typically without a Gate |
-| `small` | a change that needs a brief, then an Agent | the Project's pick, typically one Gate on the brief |
-| `large` | a Task too big for one step: the [Breakdown](breakdown.md) | the Project's pick |
-| `human` | work for you, not an Agent | none: a Notification only |
+A Task's Assessment is:
 
-`trivial`, `small` and `large` are ordered: moving towards `large` is moving **up**. `human` stands
-apart. Moving to it is never up.
+- one **Kind** from the list in Settings (all Projects share it): `technical` and `human` are
+  built in, and you add more, such as `design` or `research`;
+- one **Effort**: `trivial`, `small` or `large`, fixed, in that order;
+- any number of **Areas** from the Project's own list: the parts of that repository that differ in
+  how much care they need, such as `finance`, `auth` or `docs`.
 
-### Tracks you add
+A Task without one is **untriaged**. Only Triage, an Escalate and you set it. It is a field of its
+own, not Labels, so an Agent can't drop `finance` to slip past a gated Workflow. Agents read it in
+`{{ task }}` (the Run holds what it was as the Run began), in `cdeck task show` and in
+`cdeck task export`.
 
-The Tracks are one list for all Projects, in **Settings → Tracks** ([ADR-0043](../adr/0043-tracks-are-data-and-some-stand-apart.md)).
-You may add one, such as `design`, with a name, a description of what it is for, and a place: in the
-size order (before or after any Track there), or apart from it. The four above are built in: only
-their descriptions can be changed. An added Track's name can't be changed later, as Runs and
-Workflow files refer to it; its description and place can, and a changed place applies to later
-moves. A name has lowercase letters, digits and hyphens, starts with a letter, has at most 24
-characters, and is not `triage` or `untriaged`. A description has at most 300 characters.
+### Kinds
 
-Each Project picks a Workflow for an added Track in Edit project, as for the others. Triage is
-offered an added Track only in a Project that has picked one; Settings says so of a Track no Project
-has. A Track can be removed only while no Task is on it, in Done and in archived Projects too, and
-no Unfinished Run uses it; the refusal names them. Removing it clears every Project's pick for it.
-To only stop Triage using a Track, clear its Workflow in each Project.
+One list for all Projects, in **Settings**, at `/api/kinds`. It starts as `technical` and `human`,
+each with a default description; their names stay and they can't be removed, but their
+descriptions can change. You may add more, each with a name and a description. A name has
+lowercase letters, digits and hyphens, starts with a letter, has at most 24 characters, and is not
+`triage` or `untriaged`. A description has at most 300 characters. An Agent's request to add, edit
+or remove one is refused (`agent_forbidden`).
 
-**How Triage learns them.** `{{ tracks }}` in a prompt gives one `name: description` line for each
-Track the Project may get: the four built-in ones and each added one it has a pick for. The field
-`track.value` names may be a plain required text field: cdeck gives it the same Tracks as an
-`enum` when each Attempt starts. A Triage file that lists its Tracks in an `enum` by hand still
-works, but never chooses a Track it leaves out, and Edit project warns of it. To change such a file,
-the one edit is: remove the `enum:` line of its Track field, and put `{{ tracks }}` in its prompt.
+Removing a Kind is refused (`kind_in_use`) while any Task's Assessment has it, in Done and in
+archived Projects too, or any Project's Track names it. The refusal names up to three of them. A
+Workflow file that names a removed Kind by hand in an `enum` becomes invalid, with the reason.
 
-## The Project's picks
+In Settings, under **Kinds**, each Kind is listed with its description. **Add a Kind** takes a name
+and a description, **Edit description** changes either kind's description (the built-in ones too),
+and **Remove** is offered for a Kind that is not built in. The page shows the backend's refusal
+as it is, under the row, such as the Tasks and Tracks that use it.
 
-A Project's settings have one picker each for Triage, `trivial`, `small` and `large`, each listing
-the Workflows that name the Project. The Gates a Track has are the Gates of the Workflow picked for
-it: to trust a Track more, pick or edit a Workflow with fewer Gates.
+### Areas
 
-A Track can't run when its picker is empty, or when its Workflow is invalid or no longer names the
-Project when a Run would begin. Its Cards then say why, and nothing falls back to another Workflow.
-Renaming or deleting a picked file empties the picker, and the Project shows a warning.
+Each Project has its own ordered list of Areas, a name and a description each, empty until you add
+some. They differ from Project to Project: one repository's `finance` is another's `billing`. A
+name follows the rules of a Kind's name, and each is once in the Project.
 
-This applies to a file renamed or deleted through the web: every pick of any Project that names it
-(Triage or any Track) is emptied, and the Project's settings show a warning saying which picks were
-cleared and why. The warning stays until a pick is next changed and saved. Picks naming other
-Workflows are untouched. A file removed or renamed outside cdeck is not noticed until a Run would
-begin: its pick stays, and the Track shows as refused with the reason on the Card, with nothing
-falling back to another Workflow.
+The Project API reads them as `areas` and saves them whole, in the given order, with
+`PATCH /api/projects/{id}`; an invalid list is refused with its reason (`area_name_invalid`,
+`area_name_taken`, `area_description_empty`, `area_description_too_long`). Only you may save them.
+A list that drops an Area something uses is refused (`area_in_use`) naming up to three users: a
+Task of the Project whose Assessment has it, in Done too, or a Track of the Project that names it.
+When one request saves both the Areas and the Tracks, the Tracks are checked against the Areas the
+Project will have.
 
-## Setting and changing a Track
+In **Edit project**, the **Areas** section lists them in order, each a name and a description, with
+**Add an Area**, Move up, Move down and Remove. It is saved whole with the form. A refusal about
+one Area (a bad or taken name, a missing or long description) shows under that Area, scrolled into
+view; one about the whole list, such as an Area in use, shows under the form's Save.
 
-- **Triage** sets the first Track. Its Agent step declares `track:` (see the
-  [spec](spec.md#tracks-adr-0026)), and when its output names a Track, the Run ends there as
-  Completed and the Track's Workflow begins as a new Run.
-- **An Agent step may Escalate** a Task with the same declaration, typically on an `escalate`
-  outcome with a Track and a reason. The Run ends at that step.
-- **You may override** it on the Card while the Task has no Unfinished Run: set it, change it, or
-  clear it back to untriaged, which skips or repeats triage. An override begins nothing and is
-  recorded with the source `override` (shown as set by you), with an optional reason.
+## The Project's Tracks
+
+A **Track** is a rule of a Project: a condition on Kind, Effort and Areas, and the Workflow it
+runs. A Project's Tracks are an ordered list, and **the first rule that matches a Task's
+Assessment is the Task's Track**, so the order is the policy.
+
+| Part | Matches |
+| --- | --- |
+| Kinds | the Task's Kind is any one of them |
+| Efforts | the Task's Effort is any one of them |
+| Areas | the Task has any one of them |
+
+A part left out matches anything; all three left out is the catch-all. A rule with all its parts
+matches only when each part does. The Workflow is the id of a Workflow file, or `human`, which runs
+none: a Notification only.
+
+Two Tracks are always there and can't be removed, moved or given another condition:
+
+1. `human`, first: **Kind is `human` → `human`**, so that work only you can do never goes to an
+   Agent;
+2. `default`, last, the **catch-all**: no condition, and the Workflow you pick. A new Project's is
+   `human`, so a combination you didn't foresee never runs on a Workflow nobody meant for it. Only
+   its Workflow can change.
+
+Between them you add your own, each with a name (the rules of a Kind's name, once in the Project,
+and not `human` or `default`). For example, in this order:
+
+| Track | Kinds | Efforts | Areas | Workflow |
+| --- | --- | --- | --- | --- |
+| `human` | human | | | `human` |
+| `gated` | | | finance, auth | `gated-small` |
+| `ui-trivial` | design | trivial | | `trivial-ui` |
+| `trivial` | | trivial | | `trivial` |
+| `small` | | small | | `small` |
+| `large` | | large | | `breakdown` |
+| `default` | | | | `human` |
+
+A `ui` and `finance` Task goes to `gated` whatever its Effort, because `gated` is above `ui-trivial`.
+
+A Track is never stored on the Task: cdeck matches the current rules whenever it needs one (the
+Card, `▷ Run`, a Run ending). Reordering the rules moves every waiting Task at once, but never an
+Unfinished Run, which keeps the Workflow it began with: a Run records, as it begins, the Track it
+ran under, the place of the matching rule and the Assessment then.
+
+The Project API reads the list as `tracks` and saves it whole with `PATCH /api/projects/{id}`
+(`tracks`), after a check that refuses a list that can't be a Project's Tracks, with the reason:
+the fixed first rule (`tracks_first_rule`), the catch-all last and conditionless
+(`tracks_catch_all`), names (`track_name_invalid`, `track_name_taken`), no condition (`track_no_condition`), an empty
+part (`track_part_empty`), and a Kind, Effort or Area that doesn't exist (`track_value_unknown`). A
+rule that can never match, because a rule above it catches all it would, is saved with a warning
+(`tracks_never_match`: its place and the place of the rule above), not refused. The Triage
+Workflow is a pick of its own (`triage_workflow`), for Tasks that have no Assessment yet. Only you
+may save any of it; an Agent is refused with `agent_forbidden`.
+
+A refusal of the Tracks list or the Areas list that is about one item carries the item's place in
+the error body, beside `reason` and `message`: `field` (`tracks` or `areas`) and `place` (its index
+in the list as sent, the fixed first rule being 0). A bad name, a name taken, an empty part, an
+unknown value, no condition and a missing description carry one; an Area in use does not, as the
+Area may be gone from the list.
+
+In **Edit project**, the **Tracks** section is the Triage Workflow pick, then the rules in order.
+The fixed `human` rule and the catch-all `default` are marked **Fixed**: they have no Move or
+Remove, the first has no fields, and the catch-all has only its Workflow. Each of your own rules
+has a name, ticks for Kinds, Efforts and Areas (nothing ticked matches anything), a Workflow pick
+(none, `human` or a Workflow that names the Project), and Move up, Move down and Remove;
+**Add a Track** adds one just above the catch-all. The Areas offered are those in the form as it is
+now. The list is saved whole with the form. A rule that can never match shows a warning, "As saved:
+…", that the screen takes from the API's `tracks_never_match` for the saved list and never works
+out itself. A save that leaves such a rule keeps Edit project open, so the warning shows at once,
+with "Saved, but some Tracks can never match." beside Save; any other save closes the page. A
+refusal about one rule shows under that rule, scrolled into view (the form finds the rule by the
+place in the body, so it is still found if the rule was moved since); any other shows under Save.
+
+Where each Task goes is on the Task: `GET /api/tasks/{id}` gives the Assessment (`kind`, `effort`,
+`areas`, `assessment_source`, `assessment_run_id`, `assessment_reason`), the `track` the rules give
+it and the `track_place` of the rule that matched.
+
+### Picks and their warning
+
+The Gates a Track has are the Gates of the Workflow it runs: to trust a Track more, pick or edit
+a Workflow with fewer Gates. A pick is a Workflow file that names the Project; saving a Track
+whose Workflow isn't one is refused (`track_pick_invalid`). It is read again whenever a Run would
+begin, as the file may have changed since. A Track can't run when its Workflow is empty, invalid or
+no longer names the Project: its Tasks' Cards then say why, and nothing falls back to another
+Workflow.
+
+Renaming or deleting a Workflow file through the web empties every pick that names it, in every
+Project (Triage's, and the Workflow of each Track), and each Project shows a warning saying which
+were cleared and why, until its Tracks or Triage pick are next saved. A Track with its Workflow
+emptied blocks its Tasks until you pick another. A file removed or renamed outside cdeck is not
+noticed until a Run would begin: its pick stays, and the Card shows the reason.
+
+## Setting and changing an Assessment
+
+- **Triage** sets the first Assessment. Its Agent or Model step declares `assess:` (see the
+  [spec](spec.md#assessments-adr-0061)). When its output matches, the Assessment is saved, routing
+  works out the Track, the Run ends there as Completed, and the Track's Workflow begins as a new
+  Run. On a Triage step `kind` and `effort` must be given (`areas` may be empty), or the Step fails
+  (`assessment_incomplete`). A Kind or Area removed while the Step ran fails it too
+  (`assessment_value_removed`), and it can be retried.
+- **An Escalate**, an `assess:` that fires on a Task that is already triaged, revises the
+  Assessment from inside a Run ([below](#an-escalate)).
+- **You** change it on the Card, or over the API, while the Task has no Unfinished Run
+  (`PUT /api/tasks/{id}/assessment` with `kind`, `effort`, `areas` and an optional `reason`; refused
+  with 409 `run_unfinished` otherwise), and clear it back to untriaged with
+  `DELETE /api/tasks/{id}/assessment`, which skips or repeats triage. It begins nothing and is
+  recorded with the source `you`. There is **no way to set a Track directly**: change the
+  Assessment, or Dispatch a Workflow by hand for a one-off exception.
+
+Where the rules send a Task to a Track whose Workflow is `human`, it gets the `ready-for-human`
+Label, you are notified, and nothing begins.
+
+### An Escalate
+
+An Escalate gives only the parts of the Assessment it revises (a Kind, an Effort, Areas), and the
+parts it leaves out are kept. The `areas` it gives replace the list, so an empty list clears it.
+cdeck then works out the new Track with the Project's rules as they are now, and compares it with
+the Track the Run recorded as it began (not with what today's rules would give the old
+Assessment), by its name alone: a Run Dispatched by hand with another Workflow carries on.
+
+- **The same Track.** The new Assessment is saved with the source `escalation`, the change is
+  recorded on the Run (`assessment_changes` of `GET /api/runs/{id}`: the Assessment before and
+  after, the reason, the source, the Track and the place of its rule), and the Run carries on to
+  its next Step.
+- **Another Track.** The Run ends there as Completed, with the Steps it has not reached Skipped,
+  and the Task keeps its old Assessment until you answer.
+  - A move to a Track whose Workflow is `human` needs no Gate: the new Assessment is set, the Task
+    gets `ready-for-human`, you are notified, nothing begins, and the Carry-over Note is written
+    for your record.
+  - Any other move, up or down (Tracks have no order, and an Assessment revised downwards can be
+    the one that escapes review), waits At a **Gate** that cdeck adds, in no file. It shows the
+    Assessment before and after, the old and the new Track, the rule that matched, the reason and
+    the Workflow that would run (`gate.track_change` of the Run: `assessment_before`,
+    `assessment_after`, `from_track`, `to_track`, `from_place`, `to_place`, `reason`,
+    `workflow_name`). `go` saves the new Assessment (source `escalation`) and begins the next Run,
+    of the new Track's Workflow, with that Answer as its Approval. `no` keeps the old Assessment and
+    begins nothing, and the Run records no move (`track_to` is clear). A Run cancelled at this
+    Gate is not retried.
+  - The Answer approves only what the Gate showed. On `go` the Assessment is routed again against
+    the Project's rules as they are now. If the Track or the Workflow differs from the Gate's (you
+    edited the rules while it waited), no Run begins: the Task awaits your Dispatch and the Run's
+    note says so. A Track that is now `human` sets `ready-for-human` and notifies you. A Gate made
+    before the Gate recorded its Workflow file id compares the Track name only.
+  - A Step that had an Attempt on a local Backend still needs the Gate: a local Backend only
+    changes where the first Assessment's Approval waits for your Dispatch.
+
+A Run begun by a carried-over Approval has no Approval of its own, and under these rules every
+move but to `human` goes through the Gate anyway, so a move to `human` from such a Run still only
+notifies. The Desk lists a Run At this Gate with the old and new Track (`track_from`, `track_to`).
 
 ### The Carry-over Note
 
-When a Run ends by setting or changing the Track (Triage's first Track, a move up after `go`, a
-move down, or a move to `human`), cdeck writes a Note on the Task, by
-`cdeck`, which the Follow-on Run holds ([ADR-0059](../adr/0059-a-follow-on-run-holds-the-notes-its-chain-wrote-and-no-others.md)).
+When Triage's Run ends by setting the Assessment, cdeck writes a Note on the Task, by `cdeck`,
+which the Follow-on Run holds ([ADR-0059](../adr/0059-a-follow-on-run-holds-the-notes-its-chain-wrote-and-no-others.md)).
 It opens with a fixed line telling Agents to treat what follows as settled and not ask it again,
 only about what is new or naming the Answer they revisit and why (worded for Triage as "Answered
-while this Task was triaged as <track>"). Then come the reason the Track changed, and, oldest
-first by time (an Attempt by when it ended, a Gate by when it settled, ties by Step position), each Steering message of the Run, Delivered or not, as `Steering (step <key>): ...`, each
-Asking round of the Run that has an Answer as `Asked (step <key>): ...` and
-`Answered: ...` ("Go with recommended" as given), and each Gate note as
-`Note at Gate <key> (<answer>): ...`, including the Gate cdeck adds on a move up. Rounds carried
-on without an Answer are left out. A Steering message comes just before the round its Attempt
-ended in.
+while this Task was triaged as <track>"). Then come the reason, and, oldest first by time (an
+Attempt by when it ended, a Gate by when it settled, ties by Step position), each Steering
+message of the Run, Delivered or not, as `Steering (step <key>): ...`, each Asking round of the Run
+that has an Answer as `Asked (step <key>): ...` and `Answered: ...` ("Go with recommended" as
+given), and each Gate note as `Note at Gate <key> (<answer>): ...`. Rounds carried on without an
+Answer are left out.
 
-It is written even where no Follow-on Run begins (a Track chosen on a local Backend, or a move to
-`human`): it is your record, and a Dispatch later reads the Task and holds it. None is written when the Run had no Answer, Gate note or Steering message and did not Escalate (a
-Triage that asked nothing), or after `no` at the Escalate Gate, where no Follow-on Run begins. Over a chain
-each Run adds its own Note.
+It is written even where no Follow-on Run begins (an Assessment chosen on a local Backend, or a
+Task sent to `human`): it is your record, and a Dispatch later reads the Task and holds it. None is
+written when the Run had no Answer, Gate note or Steering message (a Triage that asked nothing). An
+Escalate that moves the Track writes one even then, since the change itself is worth carrying: it
+opens "Answered before this Task moved from <old> to <new>" and holds the reason and the
+**Assessment before and after** (`Assessment before: Kind technical, Effort trivial, Areas none`),
+and the Note at the `go` Gate. It is written once, when the move is made: an Escalate that keeps the
+Track, and a Gate answered `no`, write none, and each Run of a chain adds its own.
 
-The Track is kept only in cdeck. Nothing writes it to GitHub, and labels on the Issue don't change
-it.
+The Assessment is kept only in cdeck. Nothing writes it to GitHub, and labels on the Issue don't
+change it.
 
 ## What approves the next Run
 
-The Run page of a Run that ended with a Track change shows "from → to" and the reason, and links
-the ending Run and the follow-on Run to each other. A follow-on Run holds the Issue text of the Run
-before it, plus the Notes that Run wrote (its Task steps' Notes, after the Notes it already held), and
-no other Note added since: not yours, a Session's or an outside Agent's. Over a chain the Notes add
-up (ADR-0059). It records its Track, what set it (`triage` for an untriaged Task, otherwise `escalation`)
-and which Run's Approval it carries over. If the Task became Blocked during the Run before it, the follow-on Run waits in the Queue for the blockers, as a Dispatch does (see [Queued Runs](using.md#queued-runs)). If the Project's pick for the new Track is empty or
-unusable, the Track still changes, no Run begins, and the Card shows why. A Trigger on the Triage
-Workflow carries its Approval over like a Dispatch does. The model chosen at `▷ Run` or Dispatch,
-with the Agent it was chosen for, carries over to the follow-on Run too, unchanged, whether the Approval carried over or your `go` at the Gate
-begins it. A `track:` that names an `overlaps` field adds `Overlaps open #12, #34.` to the reason when that list is not empty, as an advisory hint.
+The Run page of a Run that ended with an Assessment shows its Track, the rule that matched and the reason, and links the
+ending Run and the follow-on Run to each other. A follow-on Run holds the Issue text of the Run
+before it, plus the Notes that Run wrote, and no other Note added since: not yours, a Session's or
+an outside Agent's. Over a chain the Notes add up (ADR-0059). It records its Track, the Assessment,
+what set it (`triage` for a Task that was untriaged) and which Run's Approval it carries over. If
+the Task became Blocked during the Run before it, the follow-on Run waits in the Queue for the
+blockers, as a Dispatch does (see [Queued Runs](using.md#queued-runs)). If the Track's Workflow is
+empty or unusable, the Assessment is still saved, no Run begins, and the Card shows why. A Trigger
+on the Triage Workflow carries its Approval over like a Dispatch does. The model chosen at `▷ Run`
+or Dispatch, with the Agent it was chosen for, carries over to the follow-on Run. An `assess:` that
+names an `overlaps` field adds `Overlaps open #12, #34.` to the reason when that list is not empty,
+as an advisory hint.
 
-| Change made by a Run | Gate | The next Run is approved by |
-| --- | --- | --- |
-| untriaged → any Track | no | the ending Run's own Approval |
-| down, such as `large` → `small` | no | the ending Run's own Approval |
-| up, such as `trivial` → `small`; added Tracks in the size order count | **yes**, one cdeck adds | your `go` at that Gate |
-| to or from an added Track apart from the size order, such as `small` → `design` | **yes**, one cdeck adds | your `go` at that Gate |
-| → `human` | no | no Run begins; you are notified (the Notification names the Task only; the Agent's reason is in the Run page) |
-| → the Track it already has | no | no Run begins |
-| any change by a Step that had an Attempt on a local Backend, unless it moves up | no | no Run begins; you Dispatch it (see below) |
+| Triage's Assessment | The next Run is approved by |
+| --- | --- |
+| the Task's Track has a Workflow | the ending Run's own Approval, passed on once |
+| the Track's Workflow is `human` | no Run begins; you are notified (the Notification names the Task only; the Agent's reason is in the Run page) |
+| the Step had an Attempt on a local Backend | no Run begins; you Dispatch it (see below) |
 
-The Gate for moving up is not in any file, so no Workflow can leave it out. It shows the old Track,
-the new one, the reason and the Workflow that would run. It appears in the Run page's dock like
-any Gate, notifies, is listed on the Desk among Runs At a Gate, and only you answer it, in
-cdeck. `go` changes the Track, Completes the Run and begins the follow-on Run, which records your
-`go` as its Approval. `no` leaves the Track as it was and Completes the Run, with a note. The reason
-is text from an Agent and is shown as such.
+**An Assessment given on a local Backend waits for you** (ADR-0028, an exception to ADR-0026).
+Where a Step had an Attempt on a local Backend, including one that failed and was followed by a
+Claude Attempt, the Task gets the Assessment and its reason, but the Run's Approval does not pass
+on and no follow-on Run begins. The Run's note and the Card say it came from a local Backend and is
+waiting for your Dispatch (`▷ Run`), which then works as for any Track and ends the waiting, as
+does changing the Assessment.
 
-**A Track chosen on a local Backend waits for you** (ADR-0028, an exception to ADR-0026). Where a
-Step had an Attempt on a local Backend, including one that failed and was followed by a Claude
-Attempt, the Task gets the Track and its reason, but the Run's Approval does not pass on and no
-follow-on Run begins. The Run's note and the Card say the Track came from a local Backend and is
-waiting for your Dispatch (`▷ Run`), which then works as for any Track and ends the waiting, as does
-overriding the Track. A move up still needs the Gate cdeck adds, and your `go` there is your own
-Approval.
-
-An Approval carries over **once**. Your `go` is an Approval of its own, so a Run it began may carry
-it over once more. A Run begun by a carried-over Approval needs the Gate for any
-Track change that would begin another Run, so a Task can't bounce between Tracks on one Dispatch.
-
-A Child Run never changes Track. A Workflow that declares `track:` can't be a Delegate step's target.
+A Child Run never changes an Assessment. A Workflow that declares `assess:` can't be a Delegate
+step's target.
 
 ## Running a Task
 
-`▷ Run` on the Card begins the Workflow picked for the Task's Track, or Triage when the Task is
-untriaged. **Run another Workflow…** still Dispatches any Workflow of the Project by hand. A Trigger
-works as before: a Trigger on the Triage Workflow, such as `needs-triage`, begins triage, and its
-Approval carries over to the Track's Workflow.
+`▷ Run` on the Card begins the Workflow of the Task's Track, or the Project's Triage Workflow when
+the Task is untriaged. **Run another Workflow…** still Dispatches any Workflow of the Project by
+hand. A Trigger works as before: a Trigger on the Triage Workflow, such as `needs-triage`, begins
+triage, and its Approval carries over to the Track's Workflow.
 
 `▷ Run` opens the same sheet as a Dispatch by hand, with the **Model** picker, Default first. The
-chosen model is used by the Agent steps of its Agent in that Run, and carries over to the follow-on Run after a
-Track change. A Run begun by a Trigger has no chosen model.
+chosen model is used by the Agent steps of its Agent in that Run, and carries over to the follow-on
+Run. A Run begun by a Trigger has no chosen model.
 
-Every Run records the Track it runs under and what set it (triage, escalation or override), and
-the Run page's header shows "Track · why", or *untriaged*. A Run dispatched by hand records the
-Task's Track too. The reason is text from an Agent or from you, and is shown as text only.
+Every Run records the Track it runs under, the place of the matching rule, the Assessment and what
+set it (triage, escalation or you), and the Run page's header shows the Track, its rule, the Assessment and why (Triage's reason, the Escalate's, or "You changed the Assessment"), or *untriaged*. An Escalate that kept the Track is listed on the page from `assessment_changes`.
+A Run dispatched by hand records the Task's Track too. The reason is text from an Agent or from
+you, and is shown as text only.
 
-A Project's settings have one picker for Triage and one each for `trivial`, `small` and `large`,
-each listing only the valid Workflows that name the Project; `human` has none. The picks are saved
-through the Project's settings and read back together. A pick is checked again whenever a Run would
-begin, as the file may have changed since it was saved. `▷ Run` is refused, server-side too, when:
+`▷ Run` is refused, server-side too, when:
 
-- the Track is `human`;
-- the pick is empty;
-- the picked file is invalid, or no longer exists or names the Project;
+- the Track's Workflow is `human`;
+- its Workflow is empty;
+- the file is invalid, or no longer exists or names the Project;
 - the Task can't use it (a Local Task for a Workflow with an Issue step, or Parallel Sessions off
   for one that changes files).
 
 ## The reference Workflows
 
-The reference files in this folder have one Workflow per Track, described in
-[Example Workflows](README.md):
+The reference files in this folder, described in [Example Workflows](README.md), are the ones to
+pick for a Project's Tracks:
 
-- `triage.yaml`: `/triage` only. It sets the Track on its `routed` outcome, and handles `needs_info`,
-  `wontfix` and `blocked`.
+- `triage.yaml`: `/triage` only. It describes the Task with `kind`, `effort` and `areas` on its
+  `routed` outcome, and handles `needs_info`, `wontfix` and `blocked`. Its prompt lists the
+  values with `{{ kinds }}` and `{{ areas }}`.
 - `trivial.yaml`: `/implement` at once, with no Gate.
 - `small.yaml`: a brief, a Gate on it, then `/implement`.
-- `breakdown.yaml`, picked for `large`: the grilling, the spec, the plan Gate, Child Tasks, Child Runs, the Join,
-  the Combine step and the review, without the triage part.
-- `implement.yaml`: the Child Runs' Workflow. It declares no `track:`.
+- `breakdown.yaml`, for large work: the grilling, the spec, the plan Gate, Child Tasks, Child Runs,
+  the Join, the Combine step and the review, without the triage part.
+- `implement.yaml`: the Child Runs' Workflow. It declares no `assess:`.
 
-The `implement`, `grill` (in breakdown) and `review` steps of the Track Workflows have an `escalate` outcome, wired
-to `track:`.
+The `implement`, `grill` (in breakdown) and `review` steps of those Workflows have an `escalate`
+outcome, wired to `assess:` to revise the Effort or Kind. Such a Step is an Escalate (see above):
+it gives only the Effort or Kind it needs, and the rest of the Assessment is kept.

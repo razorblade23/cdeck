@@ -119,43 +119,36 @@ export const useEditBackend = () =>
     apiPut<Backend>(`/backends/${encodeURIComponent(v.name)}`, v.body),
   )
 
-export type Track = components['schemas']['TrackRead']
-export type TrackAdd = components['schemas']['TrackAdd']
-export type TrackEdit = components['schemas']['TrackEdit']
-export const TRACKS_KEY = ['tracks']
+export type Kind = components['schemas']['KindRead']
+export const KINDS_KEY = ['kinds']
 
-/** Every Track, in the order shown: the size order, then those apart from it, `human` last. */
-export function useTracks() {
+/** Every Kind, the built-in ones first (ADR-0061). */
+export function useKinds() {
   return useQuery({
-    queryKey: TRACKS_KEY,
-    queryFn: () => apiGet<Track[]>('/tracks'),
+    queryKey: KINDS_KEY,
+    queryFn: () => apiGet<Kind[]>('/kinds'),
   })
 }
 
-// A Workflow file is valid by the Tracks there are, and the Projects' picks go with a removed one.
-function useChangedTracks<T>(mutationFn: (variables: T) => Promise<unknown>) {
+function useChangedKinds<T>(mutationFn: (variables: T) => Promise<unknown>) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn,
-    onSuccess: () =>
-      Promise.all(
-        [TRACKS_KEY, ...WORKFLOWS_KEYS].map((queryKey) =>
-          queryClient.invalidateQueries({ queryKey }),
-        ),
-      ),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: KINDS_KEY }),
   })
 }
 
-export const useAddTrack = () =>
-  useChangedTracks((body: TrackAdd) => apiPost<Track>('/tracks', body))
+export const useAddKind = () =>
+  useChangedKinds((body: components['schemas']['KindAdd']) => apiPost<Kind>('/kinds', body))
 
-export const useEditTrack = () =>
-  useChangedTracks((v: { name: string; body: TrackEdit }) =>
-    apiPut<Track>(`/tracks/${encodeURIComponent(v.name)}`, v.body),
+/** Replaces the description of the Kind called `name`; its name stays. */
+export const useEditKind = () =>
+  useChangedKinds((v: { name: string; description: string }) =>
+    apiPut<Kind>(`/kinds/${encodeURIComponent(v.name)}`, { description: v.description }),
   )
 
-export const useRemoveTrack = () =>
-  useChangedTracks((name: string) => apiDelete(`/tracks/${encodeURIComponent(name)}`))
+export const useRemoveKind = () =>
+  useChangedKinds((name: string) => apiDelete(`/kinds/${encodeURIComponent(name)}`))
 
 export const useRemoveBackend = () =>
   useChangedBackends((name: string) => apiDelete(`/backends/${encodeURIComponent(name)}`))

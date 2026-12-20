@@ -1,6 +1,7 @@
 """What validating a Workflow file reads from outside the file."""
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from cdeck.workflows.read_paths import ReadPathPolicy
 
@@ -15,5 +16,7 @@ class ValidationContext:
     project_names: frozenset[str]
     backend_names: frozenset[str]
     read_paths: ReadPathPolicy
-    # Every Track, in the order shown, that a hand-written `enum` of a `track.value` may name.
-    track_names: tuple[str, ...] = ("trivial", "small", "large", "human")
+    # Every Kind that a hand-written `enum` of an `assess.kind` may name, and, by Project name,
+    # every Area that one of an `assess.areas` may.
+    kind_names: tuple[str, ...] = ("technical", "human")
+    area_names: Mapping[str, tuple[str, ...]] = field(default_factory=dict)

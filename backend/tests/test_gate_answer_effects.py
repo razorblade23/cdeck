@@ -199,8 +199,11 @@ def test_the_track_gate_derives_the_old_and_new_track_and_the_workflow(
     run = held(client, task, claude)
 
     assert effects(run) == {
-        "go": "Changes the Track from trivial to large and begins a Run of the Workflow large.",
-        "no": "Leaves the Track at trivial and ends the Run.",
+        "go": (
+            "Saves the new Assessment and changes the Track from trivial to large and begins a "
+            "Run of the Workflow large."
+        ),
+        "no": "Keeps the Assessment and leaves the Track at trivial, and ends the Run.",
     }
     assert run["gate"]["track"] == "trivial"
     assert answer(client, run["id"], "no").status_code == 200

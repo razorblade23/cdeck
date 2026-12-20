@@ -21,6 +21,9 @@ from workflow_helpers import write_workflow
 from cdeck.board.models import Project, Task
 from cdeck.workflows.models import Attempt, Run, Step
 
+# What a Run records of a Task whose Effort is trivial, as it begins.
+TRIVIAL = {"kind": "technical", "effort": "trivial", "areas": []}
+
 
 def desk(client: TestClient) -> list[dict]:
     response = client.get("/api/desk")
@@ -308,7 +311,7 @@ def test_a_running_item_waits_for_nothing(client: TestClient, tmp_path: Path) ->
     assert item["queued_for"] is None
 
 
-def test_a_trivial_run_is_not_in_progress_but_still_needs_you_when_it_does(
+def test_a_run_of_a_task_whose_effort_is_trivial_is_not_in_progress_but_still_needs_you(
     client: TestClient, tmp_path: Path
 ) -> None:
     project = make_project(client, tmp_path, "mine")
@@ -316,8 +319,8 @@ def test_a_trivial_run_is_not_in_progress_but_still_needs_you_when_it_does(
         make_task(client, project["id"], "quiet"),
         make_task(client, project["id"], "loud"),
     )
-    add_run(client, quiet, "running", ("build", "agent"), track="trivial")
-    failed = add_run(client, loud, "failed", ("build", "agent"), track="trivial")
+    add_run(client, quiet, "running", ("build", "agent"), assessment=TRIVIAL)
+    failed = add_run(client, loud, "failed", ("build", "agent"), assessment=TRIVIAL)
 
     assert section(client, "in_progress") == []
     assert [r["run_id"] for r in needing(client)] == [failed]
@@ -496,7 +499,7 @@ def test_a_run_item_without_child_runs_has_none(client: TestClient, tmp_path: Pa
     assert (item["track_from"], item["track_to"]) == (None, None)
 
 
-def test_an_escalate_up_item_carries_the_old_and_new_track(
+def test_an_escalate_item_carries_the_old_and_new_track(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     _, task = triaging(client, tmp_path, workflows)

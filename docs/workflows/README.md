@@ -9,14 +9,16 @@ All of them work on Local and Linked Tasks alike, and write nothing to GitHub: w
 say is added to the Task as a Note. To answer a reporter on a Linked Task's Issue, add an
 [Issue step](spec.md#steps) to your copy, which then can't be used on Local Tasks.
 
-There is one reference Workflow per [Track](tracks.md), and a local variant of Triage. Copy the ones you want, then pick them in
-the Project's settings: `triage.yaml` for Triage, `trivial.yaml` for `trivial`, `small.yaml` for
-`small` and `breakdown.yaml` for `large`. `implement.yaml` is the Workflow of the Child Runs of
-`breakdown.yaml` and is not picked. cdeck ships no Workflow for a Track you add in Settings, such as
-`design`: write or copy one and pick it for that Track. `triage.yaml` offers the Tracks with
-`{{ tracks }}` and leaves its `track` field without an `enum`, so it is offered every Track you add.
-Copies you made before keep their long Notify messages, which Notifications cut to one line, until you copy the files again or edit them. A copy you made before lists its Tracks by hand: delete the `enum: [trivial, small, large, human]`
-line of its `track` field and replace its list of Tracks in the prompt with `{{ tracks }}`. The `trivial`, `small` and `breakdown` files need Parallel
+There is one reference Workflow for each way of working a Task, and a local variant of Triage. Copy the ones you want, then pick
+them in the Project's settings: `triage.yaml` for Triage, and `trivial.yaml`, `small.yaml` and
+`breakdown.yaml` for the [Tracks](tracks.md) you write, such as one for Effort `trivial`, one for
+`small` and one for `large`. `implement.yaml` is the Workflow of the Child Runs of
+`breakdown.yaml` and is not picked. cdeck ships no Workflow for a Kind you add in Settings, such as
+`design`: write or copy one and pick it for the Track you write for it. `triage.yaml` offers the
+Kinds and Areas with `{{ kinds }}` and `{{ areas }}` and leaves the `kind` field and the `items` of
+the `areas` field without an `enum`, so it is offered every Kind you add and every Area of the
+Project.
+Copies you made before keep their long Notify messages, which Notifications cut to one line, until you copy the files again or edit them. A copy you made before declares `track:`, which is invalid now: [move it to `assess:`](tracks.md#setting-and-changing-an-assessment) by hand, as there is no automatic rewrite. The `trivial`, `small` and `breakdown` files need Parallel
 Sessions on for the Project, because `/implement` changes files in the Task's Worktree. Where
 they are off the file is listed as unusable and can't be Dispatched. `triage.yaml` and
 `triage-local.yaml` change no files and have no such need. Pick `triage-local.yaml` instead of
@@ -42,7 +44,7 @@ The examples are not self-contained. Before a first Run:
    and `implement.yaml` names one machine's Node install (`~/.nvm/versions/node/v24.11.0`). Point
    it at yours, such as the directory `dirname $(dirname $(which node))` prints.
 5. **Turn on Parallel Sessions** for the Project under **Edit project** if you copy a Workflow that
-   changes files, then pick the Workflow for each Track in the same form.
+   changes files, then pick the Workflow for Triage and for each Track in the same form.
 
 The prompts of every Agent step that may ask ask for a recommended answer with every question,
 which is what **Go with recommended** relies on. Keep that if you change them. The `node` and
@@ -51,10 +53,10 @@ which is what **Go with recommended** relies on. Keep that if you change them. T
 changed like a stranger's pull request.
 
 Each Track Workflow's `implement`, `review` and (in breakdown) `grill` step has an `escalate` outcome, wired to
-[`track:`](spec.md#tracks-adr-0026). Its output names a Track and a reason, and when the Agent
-returns `escalate`, the Run ends there as Completed with the later Steps Skipped. Moving to a
-bigger Track asks you at a Gate that cdeck adds, whatever the file says. The `track` and `reason`
-fields are required by the declaration, so the prompts say they only matter when escalating.
+[`assess:`](spec.md#assessments-adr-0061). Its output names the Effort or Kind it needs and a reason.
+It gives only the parts it revises, and cdeck works out the Track again ([Tracks](tracks.md#setting-and-changing-an-assessment)).
+The `reason` field is required by the declaration, so the prompts say that and the parts it revises
+only matter when escalating.
 
 ## Models
 
@@ -81,10 +83,13 @@ does not refuse the Merge for them. The prompts name no tool, so the Workflows s
 ## triage.yaml
 
 The Workflow for Triage. A read-only `/triage` Agent step returns `outcome`, `category`,
-`comment`, `track` and `reason` as structured output. It changes nothing: it proposes.
-It declares `track:` on the `routed` outcome, so a routed Task ends the Run as Completed and the
-Project's Workflow for that Track begins as a new Run, approved by your original Dispatch or label
-(see [Tracks](tracks.md#what-approves-the-next-run)). `human` begins no Run, and only notifies you.
+`comment`, `kind`, `effort`, `areas` and `reason` as structured output. It changes nothing: it
+proposes. It declares `assess:` on the `routed` outcome, so a routed Task is assessed, its Run ends as
+Completed, and the Workflow of the Track the Project's rules give the Assessment begins as a new Run,
+approved by your original Dispatch or label (see [Tracks](tracks.md#what-approves-the-next-run)). A
+Track whose Workflow is `human` begins no Run, sets `ready-for-human` and notifies you. Its prompt
+lists the Kinds and the Project's Areas with `{{ kinds }}` and `{{ areas }}`; it only describes the
+Task, and the Project's Tracks decide where it goes.
 
 Its other outcomes:
 
@@ -104,10 +109,10 @@ free for it.
 
 [`triage-local.yaml`](triage-local.yaml) is `triage.yaml` with the Agent step replaced by one
 [Model step](spec.md) on `backend: local`: one call to a small local model, with no tools and no
-`/triage` skill, so it reads the Task's text, plus a little local context: the Project's other open Issues (those of Linked Tasks only: Local Tasks are not listed) and its latest commits (`{{ open_issues }}` and `{{ commits }}`, see [Context for Model steps](spec.md#context-for-model-steps)). The model may list the numbers of open Issues that look like duplicates in an `overlaps` field, which the Notify messages of wontfix, blocked and other outcomes show, and which a routed Task adds to the Track's reason as `Overlaps open #12, #34.` (the `overlaps` key of `track:`); it is advisory and never picks a Track or outcome. Its prompt is the revised one from
+`/triage` skill, so it reads the Task's text, plus a little local context: the Project's other open Issues (those of Linked Tasks only: Local Tasks are not listed) and its latest commits (`{{ open_issues }}` and `{{ commits }}`, see [Context for Model steps](spec.md#context-for-model-steps)). The model may list the numbers of open Issues that look like duplicates in an `overlaps` field, which the Notify messages of wontfix, blocked and other outcomes show, and which a routed Task adds to the reason as `Overlaps open #12, #34.` (the `overlaps` key of `assess:`); it is advisory and never picks a Kind, an Effort or an outcome. Its prompt is the revised one from
 [Local models for triage](../research/local-triage.md), and its output schema, `ask:` and
-`track:` rules and branches are the same as `triage.yaml`'s: its prompt uses `{{ tracks }}` and its
-`track` field has no `enum`, so it is offered every Track from Settings. Set up a Backend named `local` first
+`assess:` rules and branches are the same as `triage.yaml`'s: its prompt uses `{{ kinds }}` and
+`{{ areas }}` and its `kind` field has no `enum`, so it is offered every Kind from Settings. Set up a Backend named `local` first
 ([Backends](../setup.md#backends), and Ollama at `Nice=10`); until then the file is invalid and
 the Workflows page says so.
 
@@ -117,19 +122,19 @@ What differs from `triage.yaml` in use:
   schema, a prompt too long) is [followed once by a call on Claude](spec.md#fall-back-to-claude),
   with Haiku unless you chose a Claude Code model at Dispatch.
 - Local calls are counted by their own cap, one at a time by default, and wait for no Claude step.
-- **A Track it chooses waits for you.** The Task gets the Track and the reason, the Run
+- **An Assessment it gives waits for you.** The Task gets the Assessment and the reason, the Run
   is Completed, and no follow-on Run begins, even when your Dispatch of Triage was the Approval. That
-  holds for a Track chosen by the Claude fallback as well. `▷ Run` on the Card then begins the
-  Workflow of that Track ([Tracks](tracks.md#what-approves-the-next-run)).
+  holds for an Assessment given by the Claude fallback as well. `▷ Run` on the Card then begins the
+  Workflow of the Task's Track ([Tracks](tracks.md#what-approves-the-next-run)).
 - It cannot tell that a Task is a duplicate or already built, and the research found it right on
-  about 80% of Issues, sending the rest to a bigger Track, so read its Track before you Dispatch it.
+  about 80% of Issues, sending the rest to a bigger Effort, so read its Assessment before you Dispatch it.
 
 ## trivial.yaml
 
 [`trivial.yaml`](trivial.yaml): the `/implement` Agent step runs at once in the Task's Worktree, with
 no Gate. The Agent commits what it changed to the Task's branch whatever the outcome, and never
 pushes, so you can open a Pull request. It may return `needs_info`, and the Run is then Asking, or
-`escalate` with a `track` (`small`, `large` or `human`) and a `reason`. When it is `done`, a fresh
+`escalate` with an `effort` (`small` or `large`) or the `human` `kind`, and a `reason`. When it is `done`, a fresh
 Agent reviews the work, as an interactive Session's orchestrator would
 ([ADR-0045](../adr/0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md)):
 
@@ -196,7 +201,7 @@ merges nothing and only notifies, with the questions, as in `trivial`.
 
 ## breakdown.yaml
 
-[`breakdown.yaml`](breakdown.yaml) is the [Breakdown](breakdown.md), for the `large` Track: a Task
+[`breakdown.yaml`](breakdown.yaml) is the [Breakdown](breakdown.md), for large work: a Task
 too big for one `/implement` step. It has no triage part, as Triage has routed the Task to it. Copy it together with
 [`implement.yaml`](implement.yaml), which each Child Run carries out. The Project must be a
 repository; it need not be Linked to GitHub. It goes the long path:
@@ -204,8 +209,8 @@ repository; it need not be Linked to GitHub. It goes the long path:
 1. A read-only `grill` Agent step grills the Task, a round of questions at a time. It declares
    `ask` for `needs_info`, so each round asks you questions, each with a recommended answer, and
    reruns with your answers until it returns `done` with the `decisions` it settled, including the
-   glossary terms and ADRs to write. It declares `track:` for `escalate`, to a smaller Track or to
-   `human`. In `breakdown.yaml` it is the `grill` step, not `spec`, that escalates. A read-only
+   glossary terms and ADRs to write. It declares `assess:` for `escalate`, to a smaller Effort or to
+   the `human` Kind. In `breakdown.yaml` it is the `grill` step, not `spec`, that escalates. A read-only
    `spec` Agent step then writes the spec from the Task and those decisions. It may ask you if
    something can't be decided, and can't escalate.
 2. The spec Gate asks whether to note the spec and plan the work. `no` writes nothing and the Run
@@ -257,8 +262,8 @@ The Gate messages use no template filters, so they can't count the list.
 ## implement.yaml
 
 [`implement.yaml`](implement.yaml) is what each Child Run of `breakdown.yaml` carries out on its
-Child Task. It declares no `track:`, which is what lets it be a Delegate step's target: a Child Run
-never changes Track. It has no Merge step: it runs no checks, so there is no place where its checks
+Child Task. It declares no `assess:`, which is what lets it be a Delegate step's target: a Child Run
+never changes its Task's Assessment. It has no Merge step: it runs no checks, so there is no place where its checks
 passed, and as a Child Run's Workflow the step would always be Skipped, as a Child Run's work reaches
 the default branch through its Parent Run (see [Merging](spec.md#merging-adr-0042)).
 

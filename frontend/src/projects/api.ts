@@ -37,15 +37,6 @@ export function useArchivedProjects() {
   })
 }
 
-/** The added Tracks picked here that the Project's Triage file lists its Tracks without. */
-export function useTracksLeftOut(id: number) {
-  return useQuery({
-    queryKey: [...PROJECTS_KEY, id, 'tracks-left-out'],
-    queryFn: () =>
-      apiGet<components['schemas']['TracksLeftOutRead']>(`/projects/${id}/tracks-left-out`),
-  })
-}
-
 /** Whether the Project's Parallel Sessions switch can be turned on, which the server asks git. */
 export function useParallelSessionsAvailability(id: number) {
   return useQuery({

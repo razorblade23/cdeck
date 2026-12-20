@@ -1,5 +1,6 @@
 """The local context a Step's text may name by `{{ open_issues }}`, `{{ files }}`, `{{ commits }}`
-and `{{ glossary }}` (ADR-0032), and `{{ tracks }}`, the Tracks Triage may choose (ADR-0043).
+and `{{ glossary }}` (ADR-0032), and `{{ kinds }}` and `{{ areas }}`, the values Triage may give a
+Task's Assessment (ADR-0061).
 
 A Model step on a local Backend has no tools (ADR-0028), so what it should know of the Project is
 written into its prompt. All of it is the Project's own and local: Issues as Sync last saw them,
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import tracks
+from cdeck.board import areas, kinds
 from cdeck.board.labels import read_labels
 from cdeck.board.models import Project, Task
 from cdeck.git import Git, GitError
@@ -36,8 +37,10 @@ def context_value(name: str, db: Session, git: Git, run: Run, project: Project) 
         return commits(git, project.working_dir)
     if name == "glossary":
         return glossary(project.working_dir)
-    if name == "tracks":
-        return tracks.offered_text(tracks.offered(db, project))
+    if name == "kinds":
+        return kinds.offered_text(kinds.list_kinds(db))
+    if name == "areas":
+        return areas.offered_text(project.areas)
     raise ValueError(f"{name!r} is not a context reference.")
 
 

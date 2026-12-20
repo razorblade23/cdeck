@@ -13,6 +13,9 @@
 #   $IMPECCABLE_BROWSER   Chromium, for a page that only a press reaches
 #   $BLOCKED $PARENT $CHILD $LONG   the numbers of sample Tasks in those states; $URL/runs/1 is a
 #            Run waiting At a Gate
+#   $ASSESSED $UNTRIAGED   a Task with an Assessment, and one without; $URL/runs/2 is a Run of an
+#            assessed Task whose Escalate kept the Track, and $URL/runs/3 waits At the Gate for a
+#            Track change
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # It needs `uv sync` in backend. The pages also need `npm ci && npm run build` in frontend, again
@@ -94,6 +97,42 @@ api POST "tasks/$LONG/labels" '{"name":"enhancement"}' > /dev/null
 RUN=$(task '{"title":"Sample Task with a Run","body":"Some **text**.","column":"next"}')
 api POST "tasks/$RUN/runs" '{"workflow_id":"sample","approved":{"title":"Sample Task with a Run","body":"Some **text**."}}' > /dev/null
 export LONG BLOCKED PARENT CHILD
+
+# The Assessment, the Project's Areas and Tracks, and Runs that show them.
+api PATCH projects/1 '{"areas":[{"name":"ui","description":"The interface"},{"name":"auth","description":"Sign-in"}],"tracks":[{"name":"human","workflow":"human","kinds":["human"]},{"name":"gated","workflow":"sample","areas":["auth"]},{"name":"small","workflow":"sample","efforts":["trivial","small"]},{"name":"default","workflow":"human"}]}' > /dev/null
+ASSESSED=$(task '{"title":"Assessed sample Task","column":"next"}')
+api PUT "tasks/$ASSESSED/assessment" '{"kind":"technical","effort":"small","areas":["ui"],"reason":"A small interface change"}' > /dev/null
+UNTRIAGED=$(task '{"title":"Untriaged sample Task","column":"next"}')
+RUN2=$(task '{"title":"Task whose Escalate kept the Track","column":"next"}')
+api PUT "tasks/$RUN2/assessment" '{"kind":"technical","effort":"small","areas":["ui"],"reason":"A small interface change"}' > /dev/null
+api POST "tasks/$RUN2/runs" '{"workflow_id":"sample","approved":{"title":"Task whose Escalate kept the Track","body":""}}' > /dev/null
+RUN3=$(task '{"title":"Task that waits for a Track change","column":"next"}')
+api PUT "tasks/$RUN3/assessment" '{"kind":"technical","effort":"trivial","areas":[]}' > /dev/null
+api POST "tasks/$RUN3/runs" '{"workflow_id":"sample","approved":{"title":"Task that waits for a Track change","body":""}}' > /dev/null
+# The Escalate and the Gate for a Track change are made by a Run of an Agent, so the sample writes
+# what they leave behind into its own database.
+"$PY" - "$S/cdeck.db" <<'PYTHON'
+import json, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+small = {"kind": "technical", "effort": "small", "areas": []}
+db.execute(
+    "update run set assessment_changes = ? where id = 2",
+    (json.dumps([{"before": small, "after": {**small, "areas": ["ui"]}, "reason": "It touches the interface too",
+                  "source": "escalation", "track": "small", "place": 2}]),),
+)
+change = {
+    "from_track": "small", "to_track": "gated", "reason": "It touches sign-in as well.",
+    "workflow_name": "Sample", "workflow_id": "sample", "from_place": 2, "to_place": 1,
+    "assessment_before": {"kind": "technical", "effort": "trivial", "areas": []},
+    "assessment_after": {"kind": "technical", "effort": "trivial", "areas": ["auth"]},
+}
+definition = {"id": "cdeck:track", "type": "gate", "message": "Move the Task from small to gated?",
+              "answers": ["go", "no"], "track_change": change}
+db.execute("update step set key = 'cdeck:track', definition = ? where run_id = 3", (json.dumps(definition),))
+db.execute("update run set track_to = 'gated', track_to_reason = ? where id = 3", (change["reason"],))
+db.commit()
+PYTHON
+export ASSESSED UNTRIAGED
 
 mkdir -p "$SHOTS"
 sh -c ". \"$S/api.sh\"; $1"

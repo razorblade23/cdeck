@@ -22,12 +22,21 @@ from cdeck.board import (
     task_graph,
     task_tree,
     tasks,
+    track_workflow,
     worktrees,
 )
 from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.blocker_choices import blocker_choices
 from cdeck.board.caller_session import CallerSession
-from cdeck.board.models import ColumnName, HandoffNote, IssueState, Task, Track, TrackSource
+from cdeck.board.models import (
+    AssessmentSource,
+    ColumnName,
+    HandoffNote,
+    IssueState,
+    Project,
+    Task,
+    Track,
+)
 from cdeck.board.parent_choices import parent_choices
 from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting, below_for_deletion
 from cdeck.board.sessions import SessionStates
@@ -152,11 +161,18 @@ class TaskRead(BaseModel):
     # Whether the Task is Done and its Worktree was kept because it holds unfinished work.
     worktree_unfinished: bool
     pull_request_url: str | None  # the cached link to its Pull request; None for none known
-    track: Track | None  # None for an untriaged Task
-    track_source: TrackSource | None  # None while untriaged
-    track_run_id: int | None  # the Run that set it, when one did
-    track_reason: str | None
-    track_awaits_dispatch: bool = False  # a local Backend chose it; waiting for your ▷ Run
+    # The Assessment (ADR-0061): no Kind means an untriaged Task.
+    kind: str | None
+    effort: str | None
+    areas: list[str]
+    assessment_source: AssessmentSource | None  # None while untriaged
+    assessment_run_id: int | None  # the Run that set it, when one did
+    assessment_reason: str | None
+    # The Track the Project's rules give the Assessment now, and the place of the rule that matched;
+    # None for an untriaged Task. Worked out on every read, never stored.
+    track: Track | None = None
+    track_place: int | None = None
+    track_awaits_dispatch: bool = False  # a local Backend set it; waiting for your ▷ Run
     has_unfinished_run: bool = (
         False  # whether a Run of a Workflow on it is Queued, Running or At a Gate
     )
@@ -285,8 +301,10 @@ class HandoffNoteSet(BaseModel):
     text: str
 
 
-class TrackSet(BaseModel):
-    track: Track | None  # None clears it
+class AssessmentSet(BaseModel):
+    kind: str
+    effort: str
+    areas: list[str] = []
     reason: str | None = None
 
 
@@ -325,6 +343,7 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
     own_labels = _own_labels([task.id for task in found], found)
     in_tree = _tree_fields([(task.id, task.project_id) for task in found], found, states)
     held = _claims_on(found, states)
+    on_track = _tracks_of(found)
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
@@ -332,11 +351,38 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
             labels=own_labels[task.id],
             **in_tree[task.id],
             claim=held.get(task.id),
+            **on_track.get(task.id, {}),
             handoff_note=task.handoff_note,
             **_derived_fields(task.id, task.conversation_id, states, task.id in with_runs),
         )
         for task in found
     ]
+
+
+def _tracks_of(found: Sequence[Task]) -> dict[int, dict[str, Any]]:
+    """The Track and the place of its rule for each triaged Task, worked out from its Project's
+    rules now.
+    """
+    db = object_session(found[0]) if found else None
+    if not isinstance(db, Session):
+        return {}
+    triaged = [task for task in found if task.assessment is not None]
+    projects = (
+        {
+            p.id: p
+            for p in db.exec(
+                select(Project).where(col(Project.id).in_({t.project_id for t in triaged}))
+            )
+        }
+        if triaged
+        else {}
+    )
+    result: dict[int, dict[str, Any]] = {}
+    for task in triaged:
+        routed = track_workflow.routed(task, projects[task.project_id])
+        assert routed is not None
+        result[task.id] = {"track": routed.track.name, "track_place": routed.place}
+    return result
 
 
 def _claims_on(found: Sequence[Task], states: SessionStates) -> dict[int, ClaimRead]:
@@ -636,10 +682,26 @@ def set_handoff_note(task_id: int, body: HandoffNoteSet, session: SessionDep, ho
 
 
 @router.put(
-    "/tasks/{task_id}/track", response_model=TaskRead, dependencies=[user_only("set a Track")]
+    "/tasks/{task_id}/assessment",
+    response_model=TaskRead,
+    dependencies=[user_only("set an Assessment")],
 )
-def set_track(task_id: int, body: TrackSet, session: SessionDep, host: SessionHostDep):
-    return _read_task(tasks.set_track(session, task_id, body.track, body.reason), host)
+def set_assessment(task_id: int, body: AssessmentSet, session: SessionDep, host: SessionHostDep):
+    """Set or change the Assessment as your own act. Refused while the Task has an unfinished Run.
+    The Track follows from the Project's rules: there is no way to set it.
+    """
+    task = tasks.set_assessment(session, task_id, body.kind, body.effort, body.areas, body.reason)
+    return _read_task(task, host)
+
+
+@router.delete(
+    "/tasks/{task_id}/assessment",
+    response_model=TaskRead,
+    dependencies=[user_only("clear an Assessment")],
+)
+def clear_assessment(task_id: int, session: SessionDep, host: SessionHostDep):
+    """Clear the Assessment, which leaves the Task untriaged."""
+    return _read_task(tasks.clear_assessment(session, task_id), host)
 
 
 @router.delete("/tasks/{task_id}", status_code=204, dependencies=[user_only("delete a Task")])

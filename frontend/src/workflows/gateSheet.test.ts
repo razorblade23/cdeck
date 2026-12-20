@@ -45,7 +45,13 @@ test('only the fold about the Run links to the Track picks', () => {
   const sheet = sheetOf({ track_change: { from_track: 'trivial', to_track: 'large', reason: 'Big.', workflow_name: 'large' } })
   assert.deepEqual(
     sheet.evidence.map((fold) => [fold.title, fold.trackPicks === true]),
-    [['The Run', true], ['Reason, from the Agent', false], ['Workflow that would run', false]],
+    [
+      ['The Run', true],
+      ['The Assessment', false],
+      ['The rule that matched', false],
+      ['Reason, from the Agent', false],
+      ['Workflow that would run', false],
+    ],
   )
 })
 
@@ -79,9 +85,20 @@ test('at the Track change Gate what the Run wants is the change, and the reason 
       to_track: 'large',
       reason: 'Big.',
       workflow_name: 'Breakdown',
+      assessment_before: { kind: 'technical', effort: 'trivial', areas: [] },
+      assessment_after: { kind: 'technical', effort: 'large', areas: ['auth'] },
+      to_place: 1,
     },
   })
   assert.equal(sheet.wants, 'Change the Track: trivial → large?')
+  const assessment = sheet.evidence.find((section) => section.title === 'The Assessment')
+  assert.deepEqual(assessment?.lines, [
+    'Before: technical · trivial',
+    'After: technical · large · auth',
+  ])
+  assert.equal(assessment?.open, true)
+  const rule = sheet.evidence.find((section) => section.title === 'The rule that matched')
+  assert.deepEqual(rule?.lines, ['rule 2, large'])
   const reason = sheet.evidence.find((section) => section.title === 'Reason, from the Agent')
   assert.deepEqual(reason?.lines, ['Big.'])
   const next = sheet.evidence.find((section) => section.title === 'Workflow that would run')

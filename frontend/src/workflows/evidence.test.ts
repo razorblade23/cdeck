@@ -97,7 +97,14 @@ test('At a Gate for a Track change shows the change in place of a Delegate list'
   }
   assert.deepEqual(evidenceSections(run)[0], {
     kind: 'track-change',
-    view: { change: 'untriaged → dev', reason: 'r', workflow: 'W' },
+    view: {
+      change: 'untriaged → dev',
+      before: 'untriaged',
+      after: 'not recorded',
+      rule: 'dev',
+      reason: 'r',
+      workflow: 'W',
+    },
   })
 })
 

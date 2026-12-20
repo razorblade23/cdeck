@@ -186,10 +186,11 @@
           },
           "description": "When the output means the step has questions only you can answer. The Run is then Asking, and your Answer runs the step again."
         },
-        "track": {
+        "assess": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["when", "value", "reason"],
+          "required": ["when", "reason"],
+          "anyOf": [{ "required": ["kind"] }, { "required": ["effort"] }, { "required": ["areas"] }],
           "properties": {
             "when": {
               "type": "object",
@@ -199,12 +200,22 @@
                 "minItems": 1,
                 "items": { "type": "string" }
               },
-              "description": "Output fields and the values that mean the step sets the Task's Track, such as {outcome: [sized]}. Each field is a required enum of `output`, and each value one of it."
+              "description": "Output fields and the values that mean the step assesses the Task, such as {outcome: [routed]}. Each field is a required enum of `output`, and each value one of it."
             },
-            "value": {
+            "kind": {
               "type": "string",
               "minLength": 1,
-              "description": "The required field of `output` that names the Track: a text field (`type: string`) without an `enum`, which cdeck gives the Tracks the Project may get as the step starts, or an `enum` whose every value is a Track."
+              "description": "The field of `output` that names the Task's Kind: a text field (`type: string`) without an `enum`, which cdeck fills in with every Kind as the step starts, or an `enum` whose every value is a Kind. Triage must give it."
+            },
+            "effort": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The field of `output` that names the Task's Effort: a text field (`type: string`) with an `enum` of trivial, small and large. Triage must give it."
+            },
+            "areas": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The field of `output` that lists the Task's Areas: an array whose `items` are text (`type: string`) without an `enum`, which cdeck fills in with every Area of the Project as the step starts, or with an `enum` whose every value is an Area. It may be empty. An Escalate that gives it replaces the list."
             },
             "reason": {
               "type": "string",
@@ -214,10 +225,10 @@
             "overlaps": {
               "type": "string",
               "minLength": 1,
-              "description": "Optional. A required list-of-integers field of `output` (`type: array`, `items: {type: integer}`) naming open Issues this one overlaps. When the Track changes and it is not empty, the reason ends with `Overlaps open #12, #34.` Advisory only."
+              "description": "Optional. A required list-of-integers field of `output` (`type: array`, `items: {type: integer}`) naming open Issues this one overlaps. When it is not empty, the reason ends with `Overlaps open #12, #34.` Advisory only."
             }
           },
-          "description": "When the output names a Track for the Task (ADR-0026). Not allowed in a Workflow that a Delegate step runs."
+          "description": "When the output assesses the Task: its Kind, Effort and Areas (ADR-0061). Triage gives a Kind and an Effort; the Project's Tracks decide the Workflow. Not allowed in a Workflow that a Delegate step runs."
         },
         "verify": { "$ref": "#/$defs/verify" }
       }
@@ -268,7 +279,7 @@
         "model": { "$ref": "#/$defs/agent/properties/model" },
         "fails_on": { "$ref": "#/$defs/agent/properties/fails_on" },
         "ask": { "$ref": "#/$defs/agent/properties/ask" },
-        "track": { "$ref": "#/$defs/agent/properties/track" }
+        "assess": { "$ref": "#/$defs/agent/properties/assess" }
       }
     },
     "condition": {

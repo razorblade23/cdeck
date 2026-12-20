@@ -12,8 +12,8 @@ It is about one Task, a Task has at most one unfinished Run (Queued, Running, At
 A Task that is [Blocked](../board.md#blockers) can be Dispatched, and a Trigger's Label can be added to it: the Run [waits in the Queue](#queued-runs) for its blockers.
 
 A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run.
-It begins the Workflow the Project picked for the Task's [Track](tracks.md), or for Triage while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set it).
-It is disabled, with the reason in its tooltip, when the Track is `human`, its pick is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task.
+It begins the Workflow of the Task's [Track](tracks.md), the first rule of the Project's Tracks that matches its Assessment, or the Project's Triage Workflow while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set the Assessment).
+It is disabled, with the reason in its tooltip, when the Track's Workflow is `human`, is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task.
 Nothing falls back to another Workflow.
 The picks are in the Project's settings.
 
@@ -210,8 +210,8 @@ You can link to it and reload it; an id that names no Run shows "This Run was no
 Everything that shows a Run opens it: the Card's Run line, the Desk, the Workflows page's Runs and Queue tabs, the Dispatch sheet after **Dispatch**, and a Notification.
 **Close**, and the browser's back button on a phone, return to the page you came from, or to the Desk where the page was the first this tab showed.
 
-Its top names the Task, the Workflow it picked with its number of Gates ("Small change · 2 Gates") and the Run's state, and the Track with why it is so: a long reason shows its first two lines, and all of it when pressed, as the top stays in place while the timeline scrolls.
-**Track picks** beside the Track opens the edit form of the Run's Project, where the Workflow per Track is picked.
+Its top names the Task, the Workflow it picked with its number of Gates ("Small change · 2 Gates") and the Run's state, and the Track with the rule that matched ("Track: small · rule 3"), the Assessment the Run began with (Kind · Effort · Areas) and why it is so: Triage's reason, the Escalate's, or "You changed the Assessment". A long reason shows its first two lines, and all of it when pressed, as the top stays in place while the timeline scrolls. An Escalate that revised the Assessment but kept the Track is listed under the header, one line each, with the Assessment before and after and its reason.
+**Tracks** beside the Track opens the edit form of the Run's Project, where its Tracks are.
 It has **Close**, and with **Cancel Run** while the Run is unfinished.
 Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done.
 Below come why a Queued Run is so, who Cancelled a Run that can't be retried, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
@@ -370,7 +370,7 @@ An extension made in the last instant before the old deadline may come too late,
 ## Gates and Answers
 
 At a Gate the page shows a sheet that puts the evidence first.
-In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Track picks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or the reason for a Track change); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists.
+In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Tracks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or for a Track change the Assessment before and after (open), the rule that matched, the reason and the Workflow that would run); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists.
 Pressing one answers at once, without a confirmation, and **the Answer is final**.
 The note goes with it, and later Steps can use both.
 A Gate with exactly two answers can also be answered from its [Notification](../notifications.md#answering-from-a-notification), with no note, unless it is an Approval for a Delegate step or one cdeck wrote itself.
@@ -705,7 +705,7 @@ The tree shows the Steps of the text as you have it, from top to bottom, the sam
 Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and [edit](#editing-a-step) each kind of Step, as well as [the Workflow's settings and Grants](#editing-settings-and-grants); change anything else in the YAML view.
 
 - Each card has the Step's id and kind, then a plain sentence about the Step from the latest check of the text ("Runs the implement skill."), and its essentials: an Agent step's skill, whether it changes files; the value a Condition reads; an Issue step's comment; the labels a Task step adds and removes and its Note; a Notify step's message; a Gate's message and answers.
-- Every other field a Step sets (its model, Grants, limits, `ask`, `fails_on`, `track`, prompt and the like) is folded under **More** just below its card, which stays open or closed as you left it while you edit. Which fields a kind shows openly is kept in one list (`stepFields.ts`); everything else goes under **More**, and long values are cut short there. The YAML view shows them whole.
+- Every other field a Step sets (its model, Grants, limits, `ask`, `fails_on`, `assess`, prompt and the like) is folded under **More** just below its card, which stays open or closed as you left it while you edit. Which fields a kind shows openly is kept in one list (`stepFields.ts`); everything else goes under **More**, and long values are cut short there. The YAML view shows them whole.
 - The sentence is the kind's name until the first check answers, and stays as it was while a check runs or fails, or when the text does not parse; each answer after an edit updates it, one that finds a problem included.
 - A card whose Step reads the output of other Steps ends in a **Reads** line naming them, from the latest check, which updates and is kept as the sentence is.
   Tapping a name opens that Step, in the panel on a desktop and in the sheet on a phone; a Step that reads nothing has no such line.
@@ -732,8 +732,8 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 
 | Step | What you can edit |
 | --- | --- |
-| Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, `fails_on`, `ask` and [`track`](#a-steps-track) |
-| Model step | prompt, **Backend**, model, output fields, the time limit (minutes), `fails_on`, `ask` and [`track`](#a-steps-track) |
+| Agent step | [every field](#an-agent-steps-fields): skill, prompt, changes files, Grants, output fields, limits, model, `fails_on`, `ask` and [`assess`](#a-steps-assessment) |
+| Model step | prompt, **Backend**, model, output fields, the time limit (minutes), `fails_on`, `ask` and [`assess`](#a-steps-assessment) |
 | Condition step | the value it reads and its cases, [as below](#a-conditions-value-and-cases) |
 | Notify step | its message |
 | Gate | its message and answers |
@@ -770,7 +770,7 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 Typing `{{` in a prompt (a Model step's too), a message or an Issue step's comment lists below the box the [values](spec.md#grants-and-values) that Step may name.
 Choosing one writes the whole reference, such as `{{ triage.comment }}`.
 
-- `issue`, `task.title` and the local context names (`open_issues`, `files`, `commits`, `glossary`, `tracks`; see [Context for Model steps](spec.md#context-for-model-steps)) are always listed.
+- `issue`, `task.title` and the local context names (`open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`; see [Context for Model steps](spec.md#context-for-model-steps)) are always listed.
 - `<step>.<field>` is listed for each output field of an Agent step, and `answer` and `note` of a Gate, of the Steps certain to have run, as for [a Condition's value](#a-conditions-value-and-cases).
   A reference needs no `enum` or required field.
 - A field whose name a reference can't hold, one with a space, `-` or `.`, say, is not listed.
@@ -797,9 +797,9 @@ Choosing one writes the whole reference, such as `{{ triage.comment }}`.
     Changing a choice to another type removes its values (`enum`).
     A schema of a type not listed shows as **Other**.
   - A name is written as you type it.
-    The Step's `fails_on`, `ask` and `track` follow it; `{{ }}` references and Conditions elsewhere don't, and the check says which no longer fit.
+    The Step's `fails_on`, `ask` and `assess` follow it; `{{ }}` references and Conditions elsewhere don't, and the check says which no longer fit.
     While what is in the box can't be the name (empty, another field's, or only digits), the file keeps the name the field had, and the box says so.
-  - Removing a field leaves `fails_on`, `ask` and `track` as they are, so untick what named it.
+  - Removing a field leaves `fails_on`, `ask` and `assess` as they are, so untick what named it.
 - **Limits** are minutes, cost in USD and turns.
   Text that is not a number is not written.
 - **Fails on** ticks the values of each choice, or true-or-false, field that fail the Step.
@@ -808,18 +808,18 @@ Choosing one writes the whole reference, such as `{{ triage.comment }}`.
 - A list or block that loses its last entry (`grants`, `limits`, `fails_on`, `ask`) is removed.
 - A Step with [`verify:`](spec.md#verify-commands) lists its commands on its card. Its panel adds, changes and removes them, each a command and the folder it runs in (up to 10). Taking out the last one takes `verify:` out, with its `rounds`, `minutes` and `model`, which only the YAML view edits. Where the block has an anchor or alias, the panel points to the YAML view.
 
-#### A Step's track
+#### A Step's assessment
 
-Agent steps and Model steps have a **Track** section for their [`track:`](spec.md#tracks-adr-0026), which says which Track the Task is put on from the Step's output.
+Agent steps and Model steps have an **Assessment** section for their [`assess:`](spec.md#assessments-adr-0061), which says what the Step's output tells of the Task: its Kind, Effort and Areas.
 
-- **Add track** writes an empty `track:` with `when`, `value` and `reason`, so the file is invalid until they are filled in, and the check shows its errors at the section.
-  **Remove track** removes the whole key.
-- **Track when** ticks, like **Fails on**, the values of each output field that put the Task on the Track; only required choice fields are listed, with their values to tick, as the check accepts no other; a field the file names that does not qualify is still shown, to untick.
-- **Value field**, **Reason field** and **Overlaps field** each pick one output field.
-  They list every output field, not only those that qualify: the value is a required choice of Track names, the reason a required text field and overlaps a required list of whole numbers, and the check says at the picker when the one chosen is not.
-  **None** for overlaps removes the key, which is optional.
-- Renaming an output field renames it in `track:` too.
-  Removing one leaves `track:` as it is, and the check then reports at the section.
+- **Add assessment** writes an empty `assess:` with `when`, `kind` and `reason`, so the file is invalid until they are filled in, and the check shows its errors at the section.
+  **Remove assessment** removes the whole key.
+- **Assess when** ticks, like **Fails on**, the values of each output field that assess the Task; only required choice fields are listed, with their values to tick, as the check accepts no other; a field the file names that does not qualify is still shown, to untick.
+- **Kind field**, **Effort field**, **Areas field**, **Reason field** and **Overlaps field** each pick one output field.
+  They list every output field, not only those that qualify: the kind is a text field or a choice of Kinds, the effort a choice of Efforts, the areas a list of text, the reason a required text field and overlaps a required list of whole numbers, and the check says at the picker when the one chosen is not.
+  **None** for effort, areas or overlaps removes the key, which is optional.
+- Renaming an output field renames it in `assess:` too.
+  Removing one leaves `assess:` as it is, and the check then reports at the section.
 
 #### A Combine step's Conflicts
 
@@ -992,7 +992,7 @@ What you can start from:
   A Starting point with Grants or a Trigger is written only once you press **Confirm and create**, the Grants being listed.
   Its comments are kept, so change what you want to differ for your Project.
   `triage-local` is invalid until the Backend `local` is set in Settings, so it is refused until then, with that error.
-  The [example `triage.yaml`](README.md#triageyaml) only triages: it changes no files, and routes a Task to the Workflow the Project picked for its Track.
+  The [example `triage.yaml`](README.md#triageyaml) only triages: it changes no files, and assesses a Task, which the Project's Tracks route to a Workflow.
 
 - **Rename** changes the file name, which is the Workflow's id.
   The extension and permissions stay.
@@ -1083,7 +1083,7 @@ trigger:
 
 > **Only your own Label in cdeck fires.**
 > A label added on GitHub, by anyone, never begins a Run: cdeck does not read an Issue's labels after copying them once.
-> Nor does a Label that an Agent, a Task step, a Track or an Issue closing set.
+> Nor does a Label that an Agent, a Task step, an Assessment or an Issue closing set.
 > That is what keeps a Run, which reads text others may have written, from beginning without you.
 
 - Add the Label in the Task's Labels list, Linked or Local.

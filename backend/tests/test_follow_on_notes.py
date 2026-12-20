@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from run_helpers import dispatched, finished, get_run
 from sqlmodel import Session
 from test_track_gate import answer, held
-from test_track_handover import TRIAGE, returns, triaging
+from test_track_handover import TRIAGE, described, returns, triaging
 from workflow_helpers import write_workflow
 
 from cdeck.board.models import Note
@@ -21,6 +21,10 @@ BRIEFING = TRIAGE.replace(
     "steps:\n  - id: brief\n    type: task\n    note: 'Brief {{ task.title }}.'\n",
     1,
 )
+
+
+DESCRIBED_SMALL = described("small")
+DESCRIBED_LARGE = described("large")
 
 
 def held_notes(client: TestClient, run_id: int) -> list[tuple[str, str]]:
@@ -87,8 +91,8 @@ def test_the_notes_of_two_runs_in_a_row_add_up(
         sequence=[
             {"lines": [stand_in_claude.init(), stand_in_claude.result(output)]}
             for output in (
-                {"outcome": "routed", "size": "small", "why": "One file."},
-                {"outcome": "escalate", "size": "large", "why": "Bigger than it looked."},
+                {**DESCRIBED_SMALL, "outcome": "routed", "why": "One file."},
+                {**DESCRIBED_LARGE, "outcome": "escalate", "why": "Bigger than it looked."},
             )
         ],
     )

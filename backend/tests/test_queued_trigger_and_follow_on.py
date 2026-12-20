@@ -16,7 +16,8 @@ from test_blockers import block
 from test_file_changing_steps import wait_until_called
 from test_projects import make_project
 from test_sync import REPO, sync
-from test_track_handover import track_run, triaging
+from test_track_handover import described, triaging
+from test_track_run import track_run
 from test_triggers import (
     AGENT,
     add,
@@ -168,7 +169,7 @@ def test_a_follow_on_run_waits_if_the_task_became_blocked_during_the_run_before(
     project, task = triaging(client, tmp_path, workflows)
     blocker = local_task(client, project, "first")
     release = tmp_path / "release"
-    output = {"outcome": "routed", "size": "small", "why": "One file."}
+    output = {"outcome": "routed", **described("small"), "why": "One file."}
     stand_in_claude.script(
         claude,
         wait_for=str(release),
@@ -208,7 +209,7 @@ def test_a_follow_on_run_is_freed_at_once_by_a_blocker_merged_in_git(
     git.make_repository(tmp_path)
     updated(client, project["id"], parallel_sessions=True)
     release = tmp_path / "release"
-    output = {"outcome": "routed", "size": "small", "why": "One file."}
+    output = {"outcome": "routed", **described("small"), "why": "One file."}
     stand_in_claude.script(
         claude,
         wait_for=str(release),

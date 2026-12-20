@@ -1,25 +1,26 @@
 from datetime import UTC, datetime
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
 from sqlalchemy import Index, text
 from sqlmodel import JSON, AutoString, Column, Field, SQLModel
 
+from cdeck.board.routing import (
+    Assessment,
+    TrackRule,
+    never_matches,
+    new_project_tracks,
+    rules_from_json,
+    rules_to_json,
+)
+
 ColumnName = Literal["now", "next", "later", "done"]
 COLUMNS: tuple[ColumnName, ...] = get_args(ColumnName)
 IssueState = Literal["open", "closed"]
-# A Track's name (ADR-0026). The Tracks are a list in cdeck's settings (`board.tracks`).
+# A Track's name (ADR-0061): the name of a rule in a Project's list (`board.routing`).
 Track = str
-# What set a Task's Track: Triage, a later Run moving it (escalation), or your override.
-TrackSource = Literal["triage", "escalation", "override"]
-# The picks a Project keeps in columns of their own: Triage and the built-in Tracks but `human`,
-# which runs none. Its picks for added Tracks are in `added_track_workflows`.
-PICK_KEYS = ("triage", "trivial", "small", "large")
-
-
-def pick_label(key: str) -> str:
-    """How a Project's pick is named in a sentence: "Triage" or "the small Track"."""
-    return "Triage" if key == "triage" else f"the {key} Track"
+# What set a Task's Assessment: Triage, a later Run revising it (escalation), or you.
+AssessmentSource = Literal["triage", "escalation", "you"]
 
 
 def utcnow() -> datetime:
@@ -44,18 +45,20 @@ class Project(SQLModel, table=True):
     # Whether a Merge step waits for the checks of the commit it merges (ADR-0042).
     wait_for_checks: bool = True
     colour: str | None = None  # `#rrggbb` the user chose; none: the automatic one, by id
-    # The Workflow (file id) picked for Triage and for each Track but `human` (ADR-0026); empty
-    # for none. Whether a pick is usable is read afresh from its file whenever a Run would begin.
+    # The Workflow (file id) picked for Triage (ADR-0026). Whether a pick is usable is read afresh
+    # from its file whenever a Run would begin.
     triage_workflow: str | None = None
-    trivial_workflow: str | None = None
-    small_workflow: str | None = None
-    large_workflow: str | None = None
-    # The picks for added Tracks, by Track name; a Track with none has no key (ADR-0043).
-    added_track_workflows: dict[str, str] = Field(
-        default_factory=dict, sa_column=Column(JSON, nullable=False, server_default="{}")
+    # The Project's Tracks (ADR-0061), in order: a rule each, as `board.routing` keeps them.
+    tracks: list[dict[str, Any]] = Field(
+        default_factory=lambda: rules_to_json(new_project_tracks()),
+        sa_column=Column(JSON, nullable=False, server_default="[]"),
+    )
+    # The Project's Areas (ADR-0061), in order: `{"name", "description"}` each.
+    areas: list[dict[str, str]] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]")
     )
     # Left when a Workflow file renamed or deleted through the web emptied a pick; it stays until
-    # the picks are next saved.
+    # the Tracks or the Triage pick are next saved.
     track_pick_warning: str | None = None
     # The Workflow (file id) last chosen for Run children in this Project, offered first next time
     # (ADR-0037).
@@ -67,22 +70,19 @@ class Project(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
     @property
-    def track_workflows(self) -> dict[str, str | None]:
-        """The picks together, by `triage` and Track name: the four of the columns, then those of
-        added Tracks that have one.
-        """
-        picks: dict[str, str | None] = {key: getattr(self, f"{key}_workflow") for key in PICK_KEYS}
-        return picks | dict(self.added_track_workflows)
+    def track_rules(self) -> list[TrackRule]:
+        """The Project's Tracks as rules."""
+        return rules_from_json(self.tracks)
 
-    def set_pick(self, key: str, workflow_id: str | None) -> None:
-        """Pick the Workflow for Triage or a Track, or with None clear the pick."""
-        if key in PICK_KEYS:
-            setattr(self, f"{key}_workflow", workflow_id)
-            return
-        added = {k: v for k, v in self.added_track_workflows.items() if k != key}
-        if workflow_id is not None:
-            added[key] = workflow_id
-        self.added_track_workflows = added  # a new dict, so that the change is saved
+    @property
+    def tracks_never_match(self) -> list[dict[str, int]]:
+        """The rules that can never match, each as its place and the place of the rule above that
+        catches all it would: a warning for Edit project, not a refusal.
+        """
+        return [
+            {"place": found.place, "caught_by": found.caught_by}
+            for found in never_matches(self.track_rules)
+        ]
 
 
 class Dismissal(SQLModel, table=True):
@@ -238,14 +238,19 @@ class Task(SQLModel, table=True):
     # Whether git found the tip of its branch in the history of the commit a new Worktree would
     # start at. Only ever set by a check that read it; an unreadable one leaves it as it was.
     branch_in_default: bool = False
-    # The Track (ADR-0026); None means untriaged. Where it came from is the Run that set it and
-    # its reason, or the user and their optional reason; all empty while untriaged.
-    track: Track | None = Field(default=None, sa_type=AutoString)
-    track_source: TrackSource | None = Field(default=None, sa_type=AutoString)
-    track_run_id: int | None = None
-    track_reason: str | None = None
-    # Whether a local Backend chose the Track, so no Run began from it and the Task waits for
-    # your Dispatch (ADR-0028). Cleared by an override or any Run beginning.
+    # The Assessment (ADR-0061); no Kind means untriaged. Where it came from is the Run that set it
+    # and its reason, or the user and their optional reason; all empty while untriaged. The Track
+    # is never stored: routing works it out from the Project's rules.
+    kind: str | None = Field(default=None, sa_type=AutoString)
+    effort: str | None = Field(default=None, sa_type=AutoString)
+    areas: list[str] = Field(
+        default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]")
+    )
+    assessment_source: AssessmentSource | None = Field(default=None, sa_type=AutoString)
+    assessment_run_id: int | None = None
+    assessment_reason: str | None = None
+    # Whether a local Backend set the Assessment, so no Run began from it and the Task waits for
+    # your Dispatch (ADR-0028). Cleared by your change or any Run beginning.
     track_awaits_dispatch: bool = False
     # The model its last conversation was started with, one of the Launcher's `models`, which
     # Resume runs with; None to leave it to the Agent.
@@ -258,6 +263,13 @@ class Task(SQLModel, table=True):
     handoff_at: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+    @property
+    def assessment(self) -> Assessment | None:
+        """The Task's Assessment; None for an untriaged Task."""
+        if self.kind is None or self.effort is None:
+            return None
+        return Assessment(self.kind, self.effort, frozenset(self.areas))
 
     def write_handoff_note(
         self, text: str | None, *, is_excerpt: bool, by_user: bool, at: datetime

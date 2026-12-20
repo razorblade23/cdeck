@@ -1,0 +1,193 @@
+import assert from 'node:assert/strict'
+import { describe, it } from 'node:test'
+import {
+  addRule,
+  afterSave,
+  canMoveRule,
+  choicesWith,
+  draftsFromTracks,
+  editRule,
+  moveRule,
+  neverMatchLines,
+  partAt,
+  removeRule,
+  ruleText,
+  toggled,
+  tracksBody,
+  tracksChanged,
+  type TrackBody,
+} from './tracksEditor.ts'
+
+const saved: TrackBody[] = [
+  { name: 'human', workflow: 'human', kinds: ['human'] },
+  { name: 'gated', workflow: 'gated-small', areas: ['finance', 'auth'] },
+  { name: 'trivial', workflow: 'trivial', efforts: ['trivial'] },
+  { name: 'default', workflow: 'human' },
+]
+
+const names = (rules: { name: string }[]) => rules.map((r) => r.name)
+const keyOf = (name: string) => draftsFromTracks(saved).find((r) => r.name === name)!.key
+
+describe('partAt', () => {
+  it('knows the fixed first rule, the catch-all and your own', () => {
+    assert.deepEqual(
+      [0, 1, 2, 3].map((place) => partAt(place, 4)),
+      ['first', 'own', 'own', 'catch-all'],
+    )
+  })
+})
+
+describe('moving', () => {
+  it('moves your own rules up and down', () => {
+    const drafts = draftsFromTracks(saved)
+    assert.deepEqual(names(moveRule(drafts, keyOf('trivial'), -1)), [
+      'human',
+      'trivial',
+      'gated',
+      'default',
+    ])
+    assert.deepEqual(names(moveRule(drafts, keyOf('gated'), 1)), [
+      'human',
+      'trivial',
+      'gated',
+      'default',
+    ])
+  })
+
+  it('never moves the fixed rules, nor puts one of yours above or below them', () => {
+    const drafts = draftsFromTracks(saved)
+    assert.equal(moveRule(drafts, keyOf('human'), 1), drafts)
+    assert.equal(moveRule(drafts, keyOf('default'), -1), drafts)
+    assert.equal(moveRule(drafts, keyOf('gated'), -1), drafts)
+    assert.equal(moveRule(drafts, keyOf('trivial'), 1), drafts)
+    assert.equal(canMoveRule(drafts, keyOf('gated'), -1), false)
+    assert.equal(canMoveRule(drafts, keyOf('gated'), 1), true)
+    assert.equal(canMoveRule(drafts, keyOf('human'), 1), false)
+  })
+})
+
+describe('adding and removing', () => {
+  it('adds a rule just above the catch-all with a free name and no condition', () => {
+    const once = addRule(draftsFromTracks(saved))
+    assert.deepEqual(names(once), ['human', 'gated', 'trivial', 'new-track', 'default'])
+    assert.partialDeepStrictEqual(once[3], {
+      kinds: [],
+      efforts: [],
+      areas: [],
+      workflow: '',
+    })
+    const twice = addRule(once)
+    assert.ok(names(twice).includes('new-track-2'))
+    assert.equal(new Set(twice.map((r) => r.key)).size, twice.length)
+  })
+
+  it('removes your own rules and keeps the fixed ones', () => {
+    const drafts = draftsFromTracks(saved)
+    assert.deepEqual(names(removeRule(drafts, keyOf('gated'))), ['human', 'trivial', 'default'])
+    assert.equal(removeRule(drafts, keyOf('human')), drafts)
+    assert.equal(removeRule(drafts, keyOf('default')), drafts)
+  })
+})
+
+describe('editing', () => {
+  it('changes any part of your own rule', () => {
+    const drafts = editRule(draftsFromTracks(saved), keyOf('gated'), {
+      name: 'careful',
+      kinds: ['design'],
+      workflow: 'x',
+    })
+    assert.partialDeepStrictEqual(drafts[1], {
+      name: 'careful',
+      kinds: ['design'],
+      workflow: 'x',
+    })
+  })
+
+  it('changes only the Workflow of the catch-all, and nothing of the first rule', () => {
+    const drafts = draftsFromTracks(saved)
+    const caught = editRule(drafts, keyOf('default'), {
+      name: 'other',
+      kinds: ['a'],
+      workflow: 'w',
+    })
+    assert.partialDeepStrictEqual(caught[3], {
+      name: 'default',
+      kinds: [],
+      workflow: 'w',
+    })
+    assert.equal(editRule(drafts, keyOf('human'), { workflow: 'w' }), drafts)
+  })
+})
+
+describe('the body', () => {
+  it('leaves out a part with nothing in it', () => {
+    assert.deepEqual(tracksBody(draftsFromTracks(saved))[2], {
+      name: 'trivial',
+      workflow: 'trivial',
+      kinds: null,
+      efforts: ['trivial'],
+      areas: null,
+    })
+  })
+
+  it('is changed only when the list differs from the saved one', () => {
+    const drafts = draftsFromTracks(saved)
+    assert.equal(tracksChanged(drafts, saved), false)
+    assert.equal(tracksChanged(moveRule(drafts, keyOf('gated'), 1), saved), true)
+    assert.equal(tracksChanged(editRule(drafts, keyOf('default'), { workflow: 'w' }), saved), true)
+    assert.equal(tracksChanged(addRule(drafts), saved), true)
+  })
+})
+
+describe('parts', () => {
+  it('toggles a value, keeping a fixed order when given one', () => {
+    assert.deepEqual(toggled(['small'], 'trivial', ['trivial', 'small', 'large']), [
+      'trivial',
+      'small',
+    ])
+    assert.deepEqual(toggled(['a'], 'b'), ['a', 'b'])
+    assert.deepEqual(toggled(['a', 'b'], 'a'), ['b'])
+  })
+
+  it('offers what a rule names that no longer exists, so it can be unticked', () => {
+    assert.deepEqual(choicesWith(['a', 'b'], ['b', 'gone']), ['a', 'b', 'gone'])
+  })
+
+  it('says what a rule matches in a few words', () => {
+    assert.equal(ruleText({ kinds: [], efforts: [], areas: [] }), 'everything else')
+    assert.equal(
+      ruleText({
+        kinds: ['design'],
+        efforts: ['trivial', 'small'],
+        areas: ['ui'],
+      }),
+      'Kind design, Effort trivial or small, Area ui',
+    )
+  })
+})
+
+describe('the never-match warning', () => {
+  it('names the two rules from the saved list the API gave warnings for', () => {
+    assert.deepEqual(neverMatchLines(saved, [{ place: 2, caught_by: 1 }]), [
+      {
+        place: 2,
+        text: 'The trivial Track can never match: the gated Track above it matches all it would.',
+      },
+    ])
+  })
+
+  it('shows none when the API gave none, and skips a place the list does not have', () => {
+    assert.deepEqual(neverMatchLines(saved, []), [])
+    assert.deepEqual(neverMatchLines(saved, [{ place: 9, caught_by: 1 }]), [])
+  })
+})
+
+describe('afterSave', () => {
+  it('closes the page when no Track can never match', () => {
+    assert.equal(afterSave({ tracks_never_match: [] }), 'close')
+  })
+
+  it('stays open while the saved Tracks have a rule that can never match', () => {
+    assert.equal(afterSave({ tracks_never_match: [{ place: 2, caught_by: 1 }] }), 'stay')
+  })
+})
