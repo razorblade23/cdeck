@@ -58,6 +58,12 @@ Workflows are untouched. A file removed or renamed outside cdeck is not noticed 
 begin: its pick stays, and the Track shows as refused with the reason on the Card, with nothing
 falling back to another Workflow.
 
+## The Project's Areas
+
+Each Project has its own ordered list of Areas, a name and a description each, empty until you add some (ADR-0061). They differ from Project to Project: one repository's `finance` is another's `billing`. A name follows the rules of a Track's name: lowercase letters, digits and hyphens, starting with a letter, at most 24 characters, never `triage` or `untriaged`, and each once in the Project. A description has at most 300 characters.
+
+The Project API reads them as `areas` and saves them whole, in the given order, with `PATCH /api/projects/{id}` (`areas`); an invalid list is refused with its reason (`area_name_invalid`, `area_name_taken`, `area_description_empty`, `area_description_too_long`). Only you may save them: an Agent is refused with `agent_forbidden`. A list that drops an Area something uses is refused (`area_in_use`) naming up to three users. Nothing uses an Area yet; later the Assessments of Tasks (Done ones and those of archived Projects too) and the Project's Track rules will.
+
 ## Setting and changing a Track
 
 - **Triage** sets the first Track. Its Agent step declares `track:` (see the

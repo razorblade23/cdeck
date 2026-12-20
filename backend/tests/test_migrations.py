@@ -1053,3 +1053,24 @@ def test_the_wait_for_checks_migration_leaves_every_project_waiting(tmp_path: Pa
     assert "wait_for_checks" not in set(_columns(engine, "project"))
     assert "checks_seen" not in set(_columns(engine, "step"))
     engine.dispose()
+
+
+def test_the_areas_migration_upgrades_and_downgrades(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0075")
+    assert "areas" not in _columns(engine, "project")
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "insert into project (name, working_dir, archived, parallel_sessions, "
+                "merge_method, merge_without_you, wait_for_checks, created_at, updated_at) "
+                "values ('p', '/x', 0, 0, 'merge', 0, 1, '2026-01-01', '2026-01-01')"
+            )
+        )
+
+    _migrate(engine, "0076")
+    with engine.connect() as conn:
+        assert conn.execute(text("select areas from project")).scalar_one() == "[]"
+
+    _migrate(engine, "0075", down=True)
+    assert "areas" not in _columns(engine, "project")
