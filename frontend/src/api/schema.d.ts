@@ -984,6 +984,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow-drafts/{file_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Summarise Workflow Draft
+         * @description What the Draft changes in the file as it is now: the Step ids it adds, removes and changes,
+         *     and the Projects it adds to and removes from `projects:`. A new file has every Step added.
+         *     `no_workflow_draft` (404) if there is none.
+         */
+        get: operations["summarise_workflow_draft_api_workflow_drafts__file_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/workflow-files": {
         parameters: {
             query?: never;
@@ -4654,6 +4676,19 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** WorkflowDraftSummaryRead */
+        WorkflowDraftSummaryRead: {
+            /** Steps Added */
+            steps_added: string[];
+            /** Steps Removed */
+            steps_removed: string[];
+            /** Steps Changed */
+            steps_changed: string[];
+            /** Projects Added */
+            projects_added: string[];
+            /** Projects Removed */
+            projects_removed: string[];
+        };
         /** WorkflowDuplicate */
         WorkflowDuplicate: {
             /** New Id */
@@ -6725,6 +6760,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    summarise_workflow_draft_api_workflow_drafts__file_id__summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDraftSummaryRead"];
+                };
             };
             /** @description Validation Error */
             422: {

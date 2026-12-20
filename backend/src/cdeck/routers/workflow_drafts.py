@@ -15,7 +15,7 @@ from cdeck.board.errors import Forbidden, InvalidInput, NotFound, RuleViolation
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import ReadPathsDep, SessionDep
 from cdeck.routers.workflow_files import check_text
-from cdeck.workflows import drafts, editing, files
+from cdeck.workflows import draft_summary, drafts, editing, files
 from cdeck.workflows.validation_context import ValidationContext
 
 router = APIRouter(prefix="/workflow-drafts", tags=["workflow drafts"])
@@ -40,6 +40,14 @@ class WorkflowDraftRead(BaseModel):
     created_at: datetime
 
 
+class WorkflowDraftSummaryRead(BaseModel):
+    steps_added: list[str]
+    steps_removed: list[str]
+    steps_changed: list[str]
+    projects_added: list[str]
+    projects_removed: list[str]
+
+
 def _no_such_draft(file_id: str) -> NotFound:
     return NotFound("no_workflow_draft", f"There is no Draft of the Workflow file {file_id!r}.")
 
@@ -57,6 +65,25 @@ def read_workflow_draft(file_id: str, session: SessionDep):
     if draft is None:
         raise _no_such_draft(file_id)
     return draft
+
+
+@router.get("/{file_id}/summary", response_model=WorkflowDraftSummaryRead)
+def summarise_workflow_draft(file_id: str, session: SessionDep):
+    """What the Draft changes in the file as it is now: the Step ids it adds, removes and changes,
+    and the Projects it adds to and removes from `projects:`. A new file has every Step added.
+    `no_workflow_draft` (404) if there is none.
+    """
+    draft = drafts.get(session, file_id)
+    if draft is None:
+        raise _no_such_draft(file_id)
+    path = files.listed_paths().get(file_id)
+    current = None
+    if path is not None:
+        try:
+            current = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            current = None
+    return draft_summary.summarise(draft.text, current)
 
 
 @router.delete("/{file_id}", status_code=204, dependencies=[user_only("discard a Draft")])
