@@ -13,6 +13,7 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from sqlmodel import Session
+from test_merge_by_hand import a_child_run
 from test_pull_requests import add_run, committed, with_worktree
 from test_tasks import make_task
 from test_unmerged_blockers import (  # noqa: F401  (the fixtures)
@@ -350,6 +351,21 @@ def test_sessions_that_cannot_be_asked_draw_no_warning_and_refuse_nothing(
     shown = assessed(client, task["id"])
 
     assert (shown["findings"], shown["refusal"]) == ([], None)
+
+
+def test_an_unfinished_parent_run_is_a_warning_that_does_not_stop_the_press(
+    client: TestClient, git: FakeGit, project: dict, task: dict
+) -> None:
+    message = a_child_run(client, project, task, "running")
+
+    shown = assessed(client, task["id"])
+
+    [warning] = shown["findings"]
+    assert (warning["code"], warning["message"]) == ("parent_run_unfinished", message)
+    assert (warning["refuses"], shown["refusal"]) == (False, None)
+    assert press(client, task["id"]).status_code == 200
+    assert len(git.local_merges) == 1
+    assert task_of(client, task)["column"] == "done"
 
 
 def test_uncommitted_work_in_the_worktree_is_a_warning_in_words_about_the_merge(
