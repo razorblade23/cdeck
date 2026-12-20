@@ -15,7 +15,7 @@ from cdeck.board.errors import Forbidden, InvalidInput, NotFound, RuleViolation
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import DraftNotifierDep, ReadPathsDep, SessionDep
 from cdeck.routers.workflow_files import check_text
-from cdeck.workflows import draft_summary, drafts, editing, files
+from cdeck.workflows import draft_summary, drafts, editing, files, widening
 from cdeck.workflows.validation_context import ValidationContext
 
 router = APIRouter(prefix="/workflow-drafts", tags=["workflow drafts"])
@@ -46,6 +46,8 @@ class WorkflowDraftSummaryRead(BaseModel):
     steps_changed: list[str]
     projects_added: list[str]
     projects_removed: list[str]
+    widens: list[str]  # the Grants, MCP servers and Triggers the Draft adds, in words
+    stale: bool  # the file is not as it was when the Draft was written
 
 
 def _no_such_draft(file_id: str) -> NotFound:
@@ -68,22 +70,34 @@ def read_workflow_draft(file_id: str, session: SessionDep):
 
 
 @router.get("/{file_id}/summary", response_model=WorkflowDraftSummaryRead)
-def summarise_workflow_draft(file_id: str, session: SessionDep):
+def summarise_workflow_draft(file_id: str, session: SessionDep, read_paths: ReadPathsDep):
     """What the Draft changes in the file as it is now: the Step ids it adds, removes and changes,
-    and the Projects it adds to and removes from `projects:`. A new file has every Step added.
+    and the Projects it adds to and removes from `projects:`, what it `widens` (as the save asks you
+    to confirm) and whether it is `stale`. A new file has every Step added.
     `no_workflow_draft` (404) if there is none.
     """
     draft = drafts.get(session, file_id)
     if draft is None:
         raise _no_such_draft(file_id)
-    path = files.listed_paths().get(file_id)
-    current = None
-    if path is not None:
-        try:
-            current = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            current = None
-    return draft_summary.summarise(draft.text, current)
+    context = workflow_listing.validation_context(session, read_paths)
+    current = _file_now(file_id, context)
+    if draft.is_new:
+        stale = current is not None
+    else:
+        stale = current is None or current.version != draft.version
+    on_disk = None if current is None else current.text
+    # As the save does: only a valid file says what is already allowed.
+    before = None if on_disk is None else files.check(file_id, on_disk, context).document
+    return draft_summary.summarise(
+        draft.text, on_disk, widens=widening.widenings(before, draft.text), stale=stale
+    )
+
+
+def _file_now(file_id: str, context: ValidationContext) -> editing.FileContent | None:
+    try:
+        return editing.read(file_id, context)
+    except NotFound:
+        return None
 
 
 @router.delete("/{file_id}", status_code=204, dependencies=[user_only("discard a Draft")])

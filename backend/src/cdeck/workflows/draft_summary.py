@@ -1,6 +1,8 @@
 """What a Workflow Draft changes in the file as it is now (ADR-0060): the Steps it adds, removes
 and changes, by id, and the change in `projects:`. A new file has no Steps yet, so every one is
-added.
+added. It says too what the Draft widens (Grants, MCP servers and Triggers, as the save
+confirmation words it) and whether it is stale: the file is not as it was when the Draft was
+written.
 """
 
 from dataclasses import dataclass
@@ -16,10 +18,21 @@ class DraftSummary:
     steps_changed: list[str]
     projects_added: list[str]
     projects_removed: list[str]
+    widens: list[str]
+    stale: bool
 
 
-def summarise(draft_text: str, current_text: str | None) -> DraftSummary:
-    """The Draft's text compared with the file's text now (None where the file is not there)."""
+def summarise(
+    draft_text: str,
+    current_text: str | None,
+    *,
+    widens: list[str],
+    stale: bool,
+) -> DraftSummary:
+    """The Draft's text compared with the file's text now (None where the file is not there).
+    `widens` and `stale` are worked out by the caller, which has the file's version and the
+    save confirmation's code to hand.
+    """
     drafted = _steps_by_id(draft_text)
     current = {} if current_text is None else _steps_by_id(current_text)
     drafted_projects = _projects(draft_text)
@@ -30,6 +43,8 @@ def summarise(draft_text: str, current_text: str | None) -> DraftSummary:
         steps_changed=[i for i in drafted if i in current and drafted[i] != current[i]],
         projects_added=[p for p in drafted_projects if p not in current_projects],
         projects_removed=[p for p in current_projects if p not in drafted_projects],
+        widens=widens,
+        stale=stale,
     )
 
 

@@ -4688,6 +4688,16 @@ export interface components {
             projects_added: string[];
             /** Projects Removed */
             projects_removed: string[];
+            /**
+             * Widens
+             * @description the Grants, MCP servers and Triggers the Draft adds, in words
+             */
+            widens: string[];
+            /**
+             * Stale
+             * @description the file is not as it was when the Draft was written
+             */
+            stale: boolean;
         };
         /** WorkflowDuplicate */
         WorkflowDuplicate: {
