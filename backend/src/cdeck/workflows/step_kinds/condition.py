@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlmodel import Session
 
-from cdeck.board.models import Task, utcnow
+from cdeck.board.models import Task
 from cdeck.workflows import files, rendering
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
@@ -37,17 +37,7 @@ def take_branch(
     else:
         not_taken += definition["otherwise"]
     for skipped in files.walk(not_taken):
-        steps.append(
-            Step(
-                run_id=step.run_id,
-                key=skipped["id"],
-                position=len(steps),
-                type=skipped["type"],
-                state="skipped",
-                pass_number=step.pass_number,
-                finished_at=utcnow(),
-            )
-        )
+        steps.append(Step.skipped(step.run_id, len(steps), skipped, step.pass_number))
         db.add(steps[-1])
     return Done()
 

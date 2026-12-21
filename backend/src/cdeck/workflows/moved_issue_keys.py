@@ -10,6 +10,8 @@ from typing import Any
 
 import yaml
 
+from cdeck.workflows.step_children import child_lists
+
 # The keys that moved to a Task step, in the order the replacement shows them.
 MOVED = ("add", "remove", "create")
 
@@ -85,8 +87,8 @@ def _indented(text: str) -> str:
 
 def first_in(steps: Any) -> tuple[str, tuple[Any, ...]] | None:
     """The explanation for every Issue step of this list of Steps, and of the branches of the
-    Conditions among them, that has a key that moved, with the place in the file of the key of the
-    first; None if there is none. `steps` is a document that may not be well formed.
+    Conditions and Repeats among them, that has a key that moved, with the place in the file of the
+    key of the first; None if there is none. `steps` is a document that may not be well formed.
     """
     found: list[tuple[dict[str, Any], tuple[Any, ...]]] = []
     _collect(steps, ("steps",), found)
@@ -102,9 +104,6 @@ def _collect(steps: Any, at: tuple[Any, ...], found: list[tuple[dict[str, Any], 
         here = (*at, index)
         if is_stale(step):
             found.append((step, (*here, moved_keys(step)[0])))
-        elif isinstance(step, dict) and step.get("type") == "condition":
-            cases = step.get("cases")
-            if isinstance(cases, dict):
-                for case, branch in cases.items():
-                    _collect(branch, (*here, "cases", case), found)
-            _collect(step.get("otherwise"), (*here, "otherwise"), found)
+        elif isinstance(step, dict):
+            for inside, branch in child_lists(step):
+                _collect(branch, (*here, *inside), found)

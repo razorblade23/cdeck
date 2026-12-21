@@ -12,7 +12,7 @@ import {
   removeTrigger,
   renameGrant,
 } from '../workflows/settings'
-import { fileVersion, guardCount, setVersion, VERSIONS } from '../workflows/guardEdits'
+import { fileVersion, setVersion, version1Warning, VERSIONS } from '../workflows/guardEdits'
 import { whyNotEditable } from '../workflows/yamlEdit'
 import { ChoicesField, FlagField } from './ChoiceFields'
 import { FileAgentField } from './FileAgentField'
@@ -277,12 +277,12 @@ function GrantName({ source, name, names }: { source: Source; name: string; name
   )
 }
 
-/** The file's version: 2 admits Guards, which a version 1 file refuses. */
+/** The file's version: 2 admits Guards and Repeat steps, which a version 1 file refuses. */
 function VersionField({ source }: { source: Source }) {
   const id = useId()
   const { edits, disabled, problem } = useControl(source, ['version'])
   const version = fileVersion(source.text)
-  const guards = guardCount(source.text)
+  const warning = version === '1' ? version1Warning(source.text) : null
   return (
     <div className="run-stack">
       <label htmlFor={id}>Version</label>
@@ -299,13 +299,8 @@ function VersionField({ source }: { source: Source }) {
           </option>
         ))}
       </select>
-      <small className="muted">Version 2 admits Guards. A version 1 file has none.</small>
-      {version === '1' && guards > 0 && (
-        <small className="warning">
-          {guards === 1 ? 'A Step has a Guard' : `${guards} Steps have Guards`}, which version 1
-          refuses. Set version 2 or remove {guards === 1 ? 'it' : 'them'}.
-        </small>
-      )}
+      <small className="muted">Version 2 admits Guards and Repeat steps. A version 1 file has neither.</small>
+      {warning && <small className="warning">{warning}</small>}
       <ErrorAt source={source} path={['version']} />
       <FieldProblem reason={problem} />
     </div>

@@ -21,6 +21,7 @@ from cdeck.agents.registry import CLAUDE_CODE_MODELS
 from cdeck.board.routing import EFFORTS
 from cdeck.data_dir import config_directory
 from cdeck.workflows import guard_rules, moved_issue_keys, moved_track_key, versions
+from cdeck.workflows.step_children import child_lists
 from cdeck.workflows.validation_context import ValidationContext
 
 EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.yaml` is read
@@ -724,18 +725,16 @@ def _placed(steps: list[dict], at: _Path) -> Iterator[tuple[_Path, dict]]:
     for index, step in enumerate(steps):
         path = (*at, index)
         yield path, step
-        if step["type"] == "condition":
-            for inside, branch in _branches(step, path):
-                yield from _placed(branch, inside)
-        elif step["type"] == "repeat":
-            yield from _placed(step["steps"], (*path, "steps"))
+        for inside, branch in _branches(step, path):
+            yield from _placed(branch, inside)
 
 
 def _branches(step: dict, path: _Path) -> Iterator[tuple[_Path, list[dict]]]:
-    """The lists of Steps of a Condition at this place, each with its own."""
-    for case, branch in step["cases"].items():
-        yield (*path, "cases", case), branch
-    yield (*path, "otherwise"), step["otherwise"]
+    """The lists of Steps a Step holds at this place, each with its own: a Condition's cases and
+    `otherwise`, a Repeat's `steps`.
+    """
+    for inside, branch in child_lists(step):
+        yield (*path, *inside), branch
 
 
 def _reference_problem(
@@ -1069,12 +1068,7 @@ def _any_step(steps: Any, declaring: str | None = None) -> bool:
             continue
         if (step.get("type") == "delegate") if declaring is None else (declaring in step):
             return True
-        cases = step.get("cases")
-        branches = [*cases.values()] if isinstance(cases, dict) else []
-        if any(
-            _any_step(branch, declaring)
-            for branch in (*branches, step.get("otherwise"), step.get("steps"))
-        ):
+        if any(_any_step(branch, declaring) for _, branch in child_lists(step)):
             return True
     return False
 

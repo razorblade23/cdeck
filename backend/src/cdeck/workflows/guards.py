@@ -62,18 +62,7 @@ def _not_reached(run: Run, step: Step, steps: list[Step], reason: str) -> list[S
             continue
         else:
             pass_number = None
-        rows.append(
-            Step(
-                run_id=step.run_id,
-                key=key,
-                position=len(steps) + len(rows),
-                type=left["type"],
-                state="skipped",
-                pass_number=pass_number,
-                skip_reason=reason,
-                finished_at=utcnow(),
-            )
-        )
+        rows.append(Step.skipped(step.run_id, len(steps) + len(rows), left, pass_number, reason))
     return rows
 
 

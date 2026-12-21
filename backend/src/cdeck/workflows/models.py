@@ -256,6 +256,27 @@ class Step(SQLModel, table=True):
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
 
+    @classmethod
+    def skipped(
+        cls,
+        run_id: int,
+        position: int,
+        definition: dict[str, Any],
+        pass_number: int | None = None,
+        skip_reason: str | None = None,
+    ) -> "Step":
+        """The record of a Step of the file that the Run passed by: Skipped."""
+        return cls(
+            run_id=run_id,
+            key=definition["id"],
+            position=position,
+            type=definition["type"],
+            state="skipped",
+            pass_number=pass_number,
+            skip_reason=skip_reason,
+            finished_at=utcnow(),
+        )
+
     def clear_waiting(self) -> None:
         """The Step waits for nothing, and holds no limits for a next Attempt."""
         self.waiting_for = self.waiting_reset = None

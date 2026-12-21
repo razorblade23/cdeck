@@ -8,6 +8,8 @@ rewrite of a file.
 
 from typing import Any
 
+from cdeck.workflows.step_children import child_lists
+
 EXPLANATION = (
     "`track` is now `assess`. Triage no longer names a Track: it describes the Task, and the "
     "Project's Tracks decide where it goes. Declare what the step's output says of the Task as "
@@ -18,8 +20,8 @@ EXPLANATION = (
 
 def first_in(steps: Any) -> tuple[str, tuple[Any, ...]] | None:
     """The explanation, and the place in the file of the first `track` key of this list of Steps
-    and the branches of the Conditions among them; None if there is none. `steps` is a document
-    that may not be well formed.
+    and the branches of the Conditions and Repeats among them; None if there is none. `steps` is a
+    document that may not be well formed.
     """
     return _find(steps, ("steps",))
 
@@ -33,16 +35,7 @@ def _find(steps: Any, at: tuple[Any, ...]) -> tuple[str, tuple[Any, ...]] | None
             continue
         if "track" in step:
             return f"Step {step.get('id')!r}: {EXPLANATION}", (*here, "track")
-        if step.get("type") == "condition":
-            cases = step.get("cases")
-            branches = (
-                [(case, branch) for case, branch in cases.items()]
-                if isinstance(cases, dict)
-                else []
-            )
-            for case, branch in branches:
-                if found := _find(branch, (*here, "cases", case)):
-                    return found
-            if found := _find(step.get("otherwise"), (*here, "otherwise")):
+        for inside, branch in child_lists(step):
+            if found := _find(branch, (*here, *inside)):
                 return found
     return None

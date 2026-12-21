@@ -7,6 +7,8 @@ kind: a half-written Step never fails here. Nothing in this module judges a file
 from collections.abc import Callable
 from typing import Any
 
+from cdeck.workflows.step_children import child_lists
+
 _SHORT = 60
 
 
@@ -30,13 +32,8 @@ def _collect(steps: Any, found: dict[str, str]) -> None:
         step_id, kind = step.get("id"), step.get("type")
         if isinstance(step_id, str) and step_id and isinstance(kind, str) and kind in _KINDS:
             found[step_id] = _KINDS[kind](step)
-        if kind == "condition":
-            cases = step.get("cases")
-            for branch in cases.values() if isinstance(cases, dict) else ():
-                _collect(branch, found)
-            _collect(step.get("otherwise"), found)
-        elif kind == "repeat":
-            _collect(step.get("steps"), found)
+        for _, branch in child_lists(step):
+            _collect(branch, found)
 
 
 def _text(step: dict, key: str) -> str | None:
@@ -149,15 +146,22 @@ def _merge(step: dict) -> str:
     return "Merges the Task's branch through its Pull request."
 
 
-def _repeat(step: dict) -> str:
+def repeat_phrase(step: dict) -> str:
+    """When a Repeat step stops, as "until <value>, at most <max> times", leaving out what the
+    step does not say. Of a Repeat's sentence and of its line in an outline.
+    """
     until = step.get("until")
     value = _text(until, "value") if isinstance(until, dict) else None
     most = step.get("max")
-    when = f" until {value}" if value else ""
-    times = (
-        f", at most {most} times" if isinstance(most, int) and not isinstance(most, bool) else ""
-    )
-    return f"Runs its Steps again{when}{times}."
+    parts = [f"until {value}"] if value else []
+    if isinstance(most, int) and not isinstance(most, bool):
+        parts.append(f"at most {most} times")
+    return ", ".join(parts)
+
+
+def _repeat(step: dict) -> str:
+    phrase = repeat_phrase(step)
+    return f"Runs its Steps again {phrase}." if phrase else "Runs its Steps again."
 
 
 _KINDS: dict[str, Callable[[dict], str]] = {
