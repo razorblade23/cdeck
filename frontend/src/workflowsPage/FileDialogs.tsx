@@ -1,10 +1,15 @@
 import { useMutation } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useDialogProps } from '../dialogProps'
 import { LAYERS } from '../layers'
 import { useBackToClose } from '../navigation'
 import { useProjects } from '../projects/api'
-import { createWorkflowFile, type WorkflowFile } from '../workflows/fileRequests'
+import { copyName } from '../workflows/copyName'
+import {
+  createWorkflowFile,
+  duplicateWorkflowFile,
+  type WorkflowFile,
+} from '../workflows/fileRequests'
 import { saveRefusal } from '../workflows/saveRefusal'
 import { startChoices, type StartChoice } from '../workflows/startingPoints'
 import { useNeedWarnings, useStartingPoints } from '../workflows/startingPointsApi'
@@ -63,17 +68,19 @@ function FileDialog({
 function NameField({
   value,
   extension,
+  autoFocus = true,
   onChange,
 }: {
   value: string
   extension: string
+  autoFocus?: boolean
   onChange: (value: string) => void
 }) {
   return (
     <label>
       File name, without <code>{extension}</code>
       <input
-        autoFocus
+        autoFocus={autoFocus}
         value={value}
         spellCheck={false}
         autoCapitalize="off"
@@ -265,6 +272,119 @@ export function FileNameDialog({
             onReload()
           }}
         />
+      )}
+    </FileDialog>
+  )
+}
+
+/**
+ * Copies a file for one Project: the copy names only that one. Where the file doesn't name it, what
+ * the copy gives it is listed, and the copy is made once you have confirmed that.
+ */
+export function CopyToProjectDialog({
+  file,
+  dirty,
+  confirm,
+  onDone,
+  onReload,
+  onCancel,
+}: {
+  file: WorkflowFile
+  dirty: boolean
+  /** Whether to go on, asking you if there is something to lose. */
+  confirm: () => boolean
+  onDone: (id: string) => void
+  onReload: () => void
+  onCancel: () => void
+}) {
+  const projects = useProjects()
+  const [project, setProject] = useState<string | null>(null)
+  const [typed, setTyped] = useState<string | null>(null)
+  const name = typed ?? (project === null ? '' : copyName(file.id, project))
+  // Once you have agreed to lose your changes, confirming the copy doesn't ask again.
+  const agreed = useRef(false)
+  const send = useMutation({
+    mutationFn: (vars: Parameters<typeof duplicateWorkflowFile>[1]) =>
+      duplicateWorkflowFile(file.id, vars),
+    onSuccess: (written) => onDone(written.id),
+  })
+  const refusal = send.error && saveRefusal(send.error, {})
+  // What was listed is confirmed only for the Project and name it was listed for.
+  const current = send.variables?.project === project && send.variables?.new_id === name
+  const widening = current && refusal?.kind === 'widening' ? refusal : null
+  const edited = () => {
+    if (!send.isPending) send.reset()
+  }
+
+  return (
+    <FileDialog
+      title={`Copy ${file.file_name} to a Project`}
+      submitLabel={widening ? 'Confirm and copy' : 'Copy'}
+      ready={project !== null && name !== '' && name !== file.id}
+      pending={send.isPending}
+      onSubmit={() => {
+        if (dirty && !agreed.current) {
+          if (!confirm()) return
+          agreed.current = true
+        }
+        send.mutate({ new_id: name, project, confirm_widening: !!widening })
+      }}
+      onCancel={onCancel}
+    >
+      <p className="muted">
+        The file is copied as it is saved, for that Project only, and the copy's Trigger, if it has
+        one, is switched off. This file and the Project's Tracks stay as they are, so pick the copy
+        in the Project's Tracks.
+      </p>
+      <fieldset className="run-stack">
+        <legend>Project</legend>
+        {projects.isPending && <span className="muted">Loading…</span>}
+        {projects.isError && (
+          <span className="workflow-problem" role="alert">
+            The Projects did not load.
+          </span>
+        )}
+        {projects.data?.length === 0 && <span className="muted">There are no Projects yet.</span>}
+        {projects.data?.map((p) => (
+          <label key={p.id} className="file-choice">
+            <input
+              type="radio"
+              name="copy-project"
+              checked={project === p.name}
+              onChange={() => {
+                setProject(p.name)
+                edited()
+              }}
+            />
+            {p.name}
+          </label>
+        ))}
+      </fieldset>
+      <NameField
+        value={name}
+        extension={file.file_name.slice(file.id.length)}
+        autoFocus={false}
+        onChange={(value) => {
+          setTyped(value)
+          edited()
+        }}
+      />
+      {widening ? (
+        <div className="run-stack" role="alert">
+          <span className="workflow-problem">Not copied yet: {widening.message}</span>
+          <WideningList changes={widening.changes} />
+        </div>
+      ) : (
+        send.error &&
+        refusal?.kind !== 'widening' && (
+          <FileRefusal
+            error={send.error}
+            onReload={() => {
+              onCancel()
+              onReload()
+            }}
+          />
+        )
       )}
     </FileDialog>
   )
