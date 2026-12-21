@@ -686,10 +686,22 @@ In the [phone layout](../phone.md#bottom-tabs) it is the **Workflows** bottom ta
 | --- | --- |
 | **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), At a Join, Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
-| **Workflows** | Every Workflow file, whatever its Project: its name (the file's `name:`, or else its id) with the file name under it, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
+| **Workflows** | Every Workflow file, whatever its Project, [grouped by Project](#the-workflows-tab): its name (the file's `name:`, or else its id) with the file name under it, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 
 Each group on the Runs tab carries the number of its Runs.
 A Run waiting on you is edged in amber, a Failed one in red.
+
+### The Workflows tab
+
+The files stand under headings, each with the number of its files:
+
+- one for each Project, in the order of the Project switcher, with the files that name only it (an archived Project's after the others);
+- **Shared**, with the files that name several Projects;
+- **Other**, with the files whose Projects can't be read and those whose only Project is none of cdeck's.
+
+Each file and Draft is listed once, and a heading with nothing under it is left out.
+A [Draft](spec.md#drafts) for a file that is there stays on that file's card; one for a new file goes by the `projects` its text names, or under **Other** if they can't be read.
+Until the Projects are read, or if they can't be, the files are one list with no headings.
 
 Runs and Queue have a Project switcher, beside the page's title.
 The Project chosen is the one the Board shows next, and the other way round.
