@@ -43,6 +43,7 @@ from cdeck.routers import (
     projects,
     pull_requests,
     run_children,
+    run_next,
     runs,
     sessions,
     skills,
@@ -95,6 +96,7 @@ api.include_router(workflow_drafts.router)
 api.include_router(workflow_files.router)
 api.include_router(runs.router)
 api.include_router(run_children.router)
+api.include_router(run_next.router)
 api.include_router(pull_requests.router)
 api.include_router(project_runs.router)
 api.include_router(desk.router)

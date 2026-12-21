@@ -1499,6 +1499,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/run-next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Plan
+         * @description The Tasks of the Project's Next Column that Run Next would Dispatch, in Card order, each
+         *     with the Workflow its `▷ Run` would begin, and the ones left out and why.
+         */
+        get: operations["read_plan_api_projects__project_id__run_next_get"];
+        put?: never;
+        /**
+         * Begin Run Next
+         * @description Dispatch the ticked Tasks shown, one after another in Card order. It is refused with
+         *     `plan_changed` if they are not what the digest was made from. If a Dispatch fails, the Runs
+         *     already begun stay and `failed` names the Task.
+         */
+        post: operations["begin_run_next_api_projects__project_id__run_next_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/pull-request": {
         parameters: {
             query?: never;
@@ -2678,6 +2705,17 @@ export interface components {
             /** Blocker Task Id */
             blocker_task_id?: number | null;
         };
+        /** FailureRead */
+        FailureRead: {
+            /** Task Id */
+            task_id: number;
+            /** Title */
+            title: string;
+            /** Reason */
+            reason: string;
+            /** Message */
+            message: string;
+        };
         /** FileChangeRead */
         FileChangeRead: {
             /** Path */
@@ -3494,6 +3532,25 @@ export interface components {
             /** Blocked By */
             blocked_by: number[];
         };
+        /** PlannedTaskRead */
+        PlannedTaskRead: {
+            /** Task Id */
+            task_id: number;
+            /** Issue Number */
+            issue_number: number | null;
+            /** Title */
+            title: string;
+            /** Workflow Id */
+            workflow_id: string;
+            /** Workflow Name */
+            workflow_name: string;
+            /** Rule Place */
+            rule_place: number | null;
+            /** Rule Name */
+            rule_name: string | null;
+            /** Waits */
+            waits: boolean;
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /** Name */
@@ -3930,6 +3987,31 @@ export interface components {
             created_at: string;
             /** Finished At */
             finished_at: string | null;
+        };
+        /** RunNextBegin */
+        RunNextBegin: {
+            /** Task Ids */
+            task_ids: number[];
+            /** Digest */
+            digest: string;
+        };
+        /** RunNextBegun */
+        RunNextBegun: {
+            /** Runs */
+            runs: components["schemas"]["RunRead"][];
+            failed: components["schemas"]["FailureRead"] | null;
+        };
+        /**
+         * RunNextPlanRead
+         * @description What Run Next would do now. `digest` is what beginning it must send back.
+         */
+        RunNextPlanRead: {
+            /** Tasks */
+            tasks: components["schemas"]["PlannedTaskRead"][];
+            /** Left Out */
+            left_out: components["schemas"]["LeftOutRead"][];
+            /** Digest */
+            digest: string;
         };
         /** RunRead */
         RunRead: {
@@ -7828,6 +7910,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_plan_api_projects__project_id__run_next_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNextPlanRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    begin_run_next_api_projects__project_id__run_next_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunNextBegin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunNextBegun"];
                 };
             };
             /** @description Validation Error */

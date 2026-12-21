@@ -46,3 +46,11 @@ const runChildren = openState<RunChildrenTarget>()
 export const openRunChildren = runChildren.open
 export const closeRunChildren = runChildren.close
 export const useRunChildrenTarget = runChildren.use
+
+/** The Run Next dialog of a Project's Next Column. */
+export type RunNextTarget = { projectId: number }
+
+const runNext = openState<RunNextTarget>()
+export const openRunNext = runNext.open
+export const closeRunNext = runNext.close
+export const useRunNextTarget = runNext.use

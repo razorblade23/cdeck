@@ -44,6 +44,20 @@ With Default, each Agent step uses its own `model:`, or else its Agent's [Defaul
 A Run keeps its own copy of the Workflow file and of the Task's text, so editing either, or adding a Note, doesn't change a Run already begun.
 Only a [Retry or an Accept](#a-run-that-failed-or-was-cancelled) takes in the Task's text again.
 
+### Run Next
+
+**▷ Run Next** at the head of the [Next Column](../board.md) Dispatches its Tasks with one confirmation, so that a night's work is lined up by one press (ADR-0062).
+It is a Dispatch for each ticked Task, exactly as `▷ Run` on its Card would do it: the Workflow is the Task's [Track](tracks.md) pick, or the Project's Triage Workflow while the Task is untriaged, and a Triage Run passes its Approval on once to the Track's Workflow as ever.
+Your confirmation is the Approval of each Run, for the text the dialog read: the Task's title, body, Notes and, for a Linked Task, the Issue's title, body and Comments as GitHub had them.
+The Runs begin in the Column's Card order, so the [Queue](#queued-runs) takes them in the order you set; a Blocked Task's Run waits in it for its blockers.
+Nothing else is new: no Run of a new kind, no group of Runs to open or Cancel, and no start time. Each Run is Cancelled on its own, and the step limits and the Plan-limit hold pace them as any others. A Gate or an Asking in any of them waits for you.
+
+The API has `GET /api/projects/{id}/run-next`, which lists `tasks` (in Card order, each with its Workflow, the rule that matched and whether its Run will wait for blockers) and `left_out` (Task, reason code and message) with a `digest`, and `POST` of the same path, with `task_ids` and that `digest`.
+The digest covers each listed Task's place in Card order, its Workflow and that file's content as a Dispatch would hold it, the text its Run would hold, and the left-out list.
+A POST whose digest is not that of a fresh list is refused `plan_changed`, and a Task id that was not listed `invalid_input`; nothing begins in either case.
+The POST answers with the Runs begun and, if a Dispatch failed after some had begun, `failed` naming that Task, the reason and its message; the Runs begun stay and the Tasks after it are not begun.
+The POST is for you only: a request marked as an Agent's is refused, and `cdeck task` has no command for it.
+
 ## Following a Run
 
 ### On the Card
