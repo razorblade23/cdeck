@@ -26,8 +26,71 @@ they are off the file is listed as unusable and can't be Dispatched. `triage.yam
 
 ## Version 2 files
 
-A file that says `version: 2` may use a [Repeat step](spec.md#repeat-steps-and-passes-adr-0063), and the reference files here are still version 1.
+A file that says `version: 2` may use a [Guard](spec.md#guards-adr-0063) and a [Repeat step](spec.md#repeat-steps-and-passes-adr-0063), and every reference file here is version 2, as are the Starting points. Version 1 copies you made earlier keep running as they are: cdeck moves nothing.
 On the Run page a Repeat is one Step with its Passes under it, each a fold headed "Pass 1 of 2" with its own Steps, Attempts and costs; see [The Run page](using.md#the-run-page).
+
+### Moving a version 1 file to version 2
+
+Cdeck never rewrites your files, and there is no converter: a version 1 copy under `~/.config/cdeck/workflows/` runs as it always did, and you move it when you want its flat shape. The reference files are the worked examples, and `trivial.yaml` is the one to read first. Version 1 nested every fork as a Condition, so the path for each outcome was a branch, and the review, the fix and the recheck were written out again for each Pass:
+
+```yaml
+version: 1
+steps:
+  - id: implement          # ... ask, assess
+  - id: implemented
+    type: condition
+    value: implement.outcome
+    cases:
+      done:
+        - id: review       # ... a Notify for needs_info is in `reviewed`'s `otherwise`
+        - id: reviewed
+          type: condition
+          value: review.verdict
+          cases:
+            clean: [suite, tested (Condition: merge, report-merged | report-tested)]
+            fix:   [fix, recheck, suite-fixed, rechecked (Condition), fixed-tested (Condition),
+                    merge-fixed, report-fixed-merged, report-fixed-tested, report-fixed-left]
+          otherwise: [report-unreviewed]
+    otherwise: [report]
+```
+
+Version 2 says the same as a flat list, with a Guard where a branch only said "tell you and stop", and a Repeat where a step was copied for the second time round:
+
+```yaml
+version: 2
+steps:
+  - id: implement          # ... ask, assess, and
+    guard: { when: { outcome: [done] }, otherwise: "Implement {{ implement.outcome }}. Check the result on the Run page." }
+  - id: polish
+    type: repeat
+    max: 2
+    until: { value: review.verdict, in: [clean] }
+    steps:
+      - id: review         # Pass 2 confirms the brief; guard: { when: { verdict: [clean, fix] }, ... }
+      - id: fix
+    guard: { when: { met: [true] }, otherwise: "... Nothing was merged: finish it in a Session on this Task." }
+  - id: suite
+    guard: { when: { outcome: [passed] }, otherwise: "... Nothing was merged: ..." }
+  - id: merge
+  - id: report-merged
+```
+
+To move a copy of your own:
+
+1. Change `version: 1` to `version: 2`. Nothing else is needed for a file with no fork to flatten: it is the same file.
+2. Where a Condition's `otherwise` or one case only sent a Notify step and ended, put a [Guard](spec.md#guards-adr-0063) on the step the Condition reads, with `when` the values that let the Run carry on and `otherwise` the message. Its Notification is the Run's, the Steps not reached are Skipped, and a Run it stops ends Completed. A Step's `assess:` is applied before its Guard, so an Escalate still moves the Task.
+3. Where a review and its fix were written out for each round, put them in a [Repeat step](spec.md#repeat-steps-and-passes-adr-0063) with `max` and an `until` on the review's `verdict`. The second round's review reads `{{ <repeat>.pass }}`, `{{ review.brief }}` and `{{ fix.summary }}` of the Pass before, where its own prompt used to be a copy of the first with a few lines more. Keep the Merge step and what follows it outside the Repeat, and put a Guard on the Repeat's `met` for the case that it ended unclean.
+4. Remove the steps that only existed on the branches you flattened, and any Step id your Notify messages or prompts read from them (`recheck`, `suite-fixed`, `merge-fixed`). A message that read `{{ recheck.verdict }}` reads `{{ review.verdict }}`, the review's last Pass.
+5. Check it on the Workflows page: a file that is not valid version 2 says where and why, and a version 1 file that uses a Guard or a Repeat says to use version 2.
+
+What `trivial.yaml` and `small.yaml` changed in behaviour is named in their head comments. For `trivial.yaml`:
+
+- A `fix` verdict in the review's second Pass runs the fixer a second time, where the version 1 file stopped after the recheck.
+- After a Pass 2 review that is not clean, the full test suite no longer runs: the old `suite-fixed` ran whatever the recheck said.
+- Notifications no longer quote `fix.outcome`, `recheck.verdict` or `suite-fixed.outcome`.
+- A Pass 2 review that returns `needs_info` and is carried on unanswered sends "the review waits on your decisions", where the old file sent its report-fixed-left message.
+
+`small.yaml` has the same four, and also sends a Notification when you answer `no` at its Gate, which it did not before.
 
 ## Before you start
 
@@ -70,8 +133,8 @@ examples choose where it matters:
 
 - The steps that implement (`implement` in `trivial.yaml` and `small.yaml`, `build` in
   `implement.yaml`) run on Sonnet, which writes code from a settled Task or brief well enough.
-- The `suite` and `suite-fixed` steps run on Haiku: they only run the tests and report.
-- The `review` and `recheck` steps run on Opus, and so does the Spec reviewer they start, as the
+- The `suite` steps run on Haiku: they only run the tests and report.
+- The `review` steps (Pass 2 of the Repeat in `trivial.yaml` and `small.yaml` included) run on Opus, and so does the Spec reviewer they start, as the
   Spec review finds the wrong behaviour. The Standards reviewer runs on Sonnet: in the
   retrospective of T-670 a Standards review on Opus cost an estimated $1.44, against $0.24 on Sonnet.
 - The `fix` steps keep the Default model.
@@ -158,27 +221,37 @@ Agent reviews the work, as an interactive Session's orchestrator would
    with it, so it then ends `clean` or `fix`. A finding never changes the Task's Track.
 2. Where the verdict is `fix`, a **`fix`** Agent step (the Default model, 60 minutes and 10 USD)
    works from the review's `brief` alone, commits without pushing, runs only the tests its change
-   affects, and returns `fixed`, `partial` or `needs_info`. There is no Gate before it. A
-   **`recheck`**, the same orchestrator as `review`, then confirms each item of the brief and judges
-   what is new. It runs once: a recheck that still says `fix` fixes nothing more.
+   affects, and returns `fixed`, `partial` or `needs_info`. There is no Gate before it. The `review`
+   and the `fix` are one Repeat step, `polish`, of at most two Passes, with `until` on the review's
+   verdict being `clean`. Pass 2 is the same `review` step again: its prompt says, by `{{ polish.pass }}`,
+   to confirm each item of the brief the fixer was given (`{{ review.brief }}` and `{{ fix.summary }}`
+   read as of Pass 1) and to judge what is new. A review that is `clean` ends the Repeat at once.
+   **A change from the version 1 file:** a `fix` verdict in Pass 2 runs the fixer a second time, where
+   the old file stopped after the `recheck` and fixed nothing more. The Repeat is then spent, a
+   Guard on it ends the Run Completed with "Nothing was merged: finish it in a Session on this
+   Task", and the second fix is not reviewed.
 3. A **`suite`** Agent step (model Haiku) runs the repository's full test suite once, as the steps that implement
-   and fix run only the tests their change affects. It repairs nothing. It runs after the review when
-   it was `clean`, and after the recheck when there was a fix.
+   and fix run only the tests their change affects. It repairs nothing. It runs once the Repeat ended
+   with a `clean` review, in whichever Pass. A Guard on it stops the Run, with a Notification and
+   nothing merged, where it did not `pass`.
 4. A [Merge step](spec.md#merging-adr-0042) follows only where the last review was `clean` and the
    suite `passed`, and a Notify step after it. The step merges the Task's Pull request if the
    Project's **Let Runs merge without you** is on, and is Skipped (the Task waits To review as
    before) if it is off, so a copy of the file merges nothing until you turn it on. Otherwise, a
-   Notify step says what was fixed and what is left, and nothing is merged. Every Notify step lists
-   the findings with the rejected and deferred ones and their reasons.
+   Guard's Notification says that nothing was merged and you finish it in a Session on the Task.
 
    The Merge step turns on [fixing failed checks](spec.md#merging-adr-0042) (`fix_checks:`, ADR-0048)
    with the default rounds and the `fix` step's grants. See [Fixing failed checks](#fixing-failed-checks).
 
-Where the work was `blocked`, escalated or has questions, none of this runs and a Notify step reports
-how it ended. The Notify step after the Merge step is the same whether it merged or was Skipped, so
+`trivial.yaml` is a `version: 2` file ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md)):
+a flat list of `implement`, `polish` (the Repeat of `review` and `fix`), `suite`, `merge` and
+`report-merged`, with a Guard on `implement`, on `review`, on the Repeat and on `suite` where the
+version 1 file branched to a Notify step. Where the work was `blocked`, escalated (and the Track stays) or
+has questions, a Guard on `implement` ends the Run, Completed, with a Notification that says how it ended,
+and none of the rest runs; an escalate that moves the Task is assessed first, as before. The Notify step after the Merge step is the same whether it merged or was Skipped, so
 it says the Pull request was merged if the Project lets Runs merge, and otherwise that it waits for
 you; it reads no output of the Merge step. A model chosen at Dispatch overrides the models of the
-implement, review, fix, recheck and suite steps as of every Agent step (see [Models](#models)). To trust `trivial` less, pick a Workflow with a
+implement, review, fix and suite steps as of every Agent step (see [Models](#models)). To trust `trivial` less, pick a Workflow with a
 Gate.
 
 ## small.yaml
@@ -194,15 +267,34 @@ the outcome, and never pushes. Its prompt says not to run `code-review`.
 `needs_info`, so the Run is Asking (carry on without answering and the Notify step only reports
 it), or `escalate` to `large` or `human`.
 
-When `/implement` is `done`, the review, fix and recheck are those of
+`small.yaml` is a `version: 2` file ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md)),
+a flat list: `brief`, `approve`, the Label and Note steps, `implement`, the Repeat `polish`
+(`review`, `fix`), `suite`, `merge` and `report-merged`. Each "tell you and stop" is a Guard on the
+step before it: the brief's questions, a `no` at the Gate, an `/implement` that is not `done` (its
+`assess:` is applied first, so an escalate still changes the Track), a review waiting on your
+decisions, a review still `fix` after both Passes, and a suite that did not pass. A Gate's two
+answers are no fork here, so `no` is a Guard too.
+
+When `/implement` is `done`, the review and the fix are those of
 [`trivial.yaml`](#trivialyaml) ([ADR-0045](../adr/0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md)),
-with the same prompts and output, the same limits, and the same `suite`, Merge and Notify steps. The
-one difference is the spec: the `review` and the `recheck` check the work against the Task's text
+with the same prompts and output and the same limits, as a Repeat of at most two Passes. The
+one difference is the spec: the `review` checks the work against the Task's text
 and the agent brief you approved at the Gate (`{{ brief.brief }}`), so what you approved is checked
-against what was built. The `fix` step still sees only the review's `brief`. A merge needs the last
-review `clean` and the suite `passed`; every Notify step lists the findings, with the rejected and
-deferred ones and their reasons. A review left at `needs_info` after carrying on without answering
-merges nothing and only notifies, with the questions, as in `trivial`.
+against what was built. The `fix` step still sees only the review's `brief`. In Pass 2 the same
+`review` also confirms each item of the brief the fixer was given. A merge needs the last
+review `clean` and the suite `passed`.
+
+What differs from the version 1 file, which you can read in git history:
+
+- Answering `no` at the Gate sends a Notification, "nothing was noted or implemented"; it sent none.
+- A review in Pass 2 that still says `fix` runs the fixer a second time, which the old `recheck`
+  never did. That second fix is not reviewed: the Run ends with "finish it in a Session on this
+  Task".
+- The full test suite is not run after a review that did not end `clean`, and there is one
+  Notification for each way to stop instead of one for each path. The Notification no longer
+  carries `fix.outcome` or `recheck.verdict`.
+- The steps `ready`, `decide`, `implemented`, `reviewed`, `recheck`, `suite-fixed`, `rechecked`,
+  `tested`, `merge-fixed` and the `report-*` steps other than `report-merged` are gone.
 
 ## breakdown.yaml
 

@@ -13,7 +13,12 @@
 # last review was clean and the full test suite passed, and merges the one Pull request only
 # where the Project's "Let Runs merge without you" is on: otherwise it is Skipped and the Task waits
 # to be reviewed. The suite step is written out on each path, sharing its prompt through anchors.
-version: 1
+#
+# It is version 2, with the shape it had as version 1: the Guards and the Repeat step of version 2
+# are not used. Its paths nest on purpose, as each path runs the full test suite and notifies in its
+# own way, and a Repeat of review and fix would also run the fixer a second time where this file
+# stops after the recheck. Only the version number changed, so every path and message is the same.
+version: 2
 name: breakdown
 description: >-
   Grill a large Task with rounds of questions until the design is settled, write a spec from the
