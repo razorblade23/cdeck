@@ -1,3 +1,6 @@
+import { Fragment } from 'react'
+import { Icon } from '../icons'
+import { branchHeading, stepCountText } from '../workflows/branchHeading'
 import { branchHolds, type PlacedError } from '../workflows/errorPlace'
 import type { Reads, Sentences } from '../workflows/stepCard'
 import type { AddableKind, PatternShape } from '../workflows/stepOps'
@@ -20,9 +23,14 @@ export type Opening = {
   readOnly: boolean
 }
 
-/** A list of Steps from top to bottom, a Condition's branches indented below its card. */
+/**
+ * A list of Steps from top to bottom, a Condition's branches indented below its card. A branch's
+ * list is given `condition`, the id of the Condition it belongs to: it says where an empty one
+ * goes on, and its Add Step stands back.
+ */
 export function StepTree({
   list,
+  condition,
   placed,
   opening,
   sentences,
@@ -30,6 +38,7 @@ export function StepTree({
   connections,
 }: {
   list: StepList
+  condition?: string
   placed: PlacedError | null
   opening?: Opening
   sentences?: Sentences
@@ -40,7 +49,15 @@ export function StepTree({
   return (
     <>
       {list.steps.length === 0 ? (
-        <p className="muted step-none">No Steps</p>
+        <p className="muted step-none">
+          {condition === undefined ? (
+            'No Steps'
+          ) : (
+            <>
+              No Steps: the Run goes on after <code>{condition}</code>.
+            </>
+          )}
+        </p>
       ) : (
         <ol className="step-list">
           {list.steps.map((step, index) => (
@@ -64,18 +81,23 @@ export function StepTree({
                 }
                 canOpenRead={opening && ((id) => opening.find(id) !== null)}
               />
-              {step.kind === 'condition' &&
-                step.branches.map((branch) => (
-                  <StepBranch
-                    key={`${branch.otherwise} ${branch.name}`}
-                    branch={branch}
-                    placed={placed}
-                    opening={opening}
-                    sentences={sentences}
-                    reads={reads}
-                    connections={connections}
-                  />
-                ))}
+              {step.kind === 'condition' && step.branches.length > 0 && (
+                <div className="step-branches">
+                  {step.branches.map((branch) => (
+                    <StepBranch
+                      key={`${branch.otherwise} ${branch.name}`}
+                      branch={branch}
+                      condition={step.id}
+                      value={step.value}
+                      placed={placed}
+                      opening={opening}
+                      sentences={sentences}
+                      reads={reads}
+                      connections={connections}
+                    />
+                  ))}
+                </div>
+              )}
             </li>
           ))}
         </ol>
@@ -83,6 +105,7 @@ export function StepTree({
       {opening && (
         <AddStep
           label="Add Step"
+          quiet={condition !== undefined}
           disabled={opening.readOnly}
           onAdd={(kind) => opening.onAdd(list, kind)}
           onAddPattern={(pattern) => opening.onAddPattern(list, pattern)}
@@ -92,9 +115,14 @@ export function StepTree({
   )
 }
 
-/** One case of a Condition, or its `otherwise`, which can be folded away. */
+/**
+ * One case of a Condition, or its `otherwise`, which can be folded away: its heading says what it
+ * tests and, folded, how many Steps it hides.
+ */
 function StepBranch({
   branch,
+  condition,
+  value,
   placed,
   opening,
   sentences,
@@ -102,6 +130,10 @@ function StepBranch({
   connections,
 }: {
   branch: Branch
+  /** The id of the Condition it belongs to. */
+  condition: string
+  /** What the Condition tests, or null where it is not set. */
+  value: string | null
   placed: PlacedError | null
   opening?: Opening
   sentences?: Sentences
@@ -113,11 +145,18 @@ function StepBranch({
   return (
     <details className="step-branch" open>
       <summary>
-        {branch.otherwise ? <em>otherwise</em> : <code>{branch.name}</code>}
-        {holdsError && <span className="step-folded-problem"> (has the error)</span>}
+        <span className="step-branch-name">
+          {branchHeading(value, branch).map((part, index) =>
+            part.code ? <code key={index}>{part.text}</code> : <Fragment key={index}>{part.text}</Fragment>,
+          )}
+          {holdsError && <span className="step-folded-problem"> (has the error)</span>}
+        </span>{' '}
+        <span className="step-branch-count">{stepCountText(branch)}</span>
+        <Icon name="chevronDown" className="fold-chevron" />
       </summary>
       <StepTree
         list={branch}
+        condition={condition}
         placed={placed}
         opening={opening}
         sentences={sentences}
