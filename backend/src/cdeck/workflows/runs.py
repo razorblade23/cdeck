@@ -661,8 +661,6 @@ class Runs:
                 step.clear_waiting()
                 step.state, step.finished_at = "succeeded", utcnow()
                 run.state = "running"
-                if guards.stopped_by(self, db, run, step):
-                    return
                 self._after_output(db, run, step, continuing=continuing)
             case Failed(reason, message):
                 self._fail_step(run, step, reason, message)
@@ -1881,7 +1879,9 @@ class Runs:
     def _after_output(self, db: Session, run: Run, step: Step, *, continuing: bool = False) -> None:
         """Carry the Run on once the output of its Step is final, however it came to be (it
         passed, or the user carried on or accepted it): where the output matches the Step's
-        `assess` the Task is assessed (ADR-0061), otherwise the next Step begins.
+        `assess` the Task is assessed (ADR-0061), otherwise the next Step begins. The Guard is
+        read only where the Run would go on to the next Step (ADR-0063): after the assessment,
+        and not at all where that changed the Track.
         """
         change = track_changes.assessment_change(
             step_definition(run, step).get("assess"), step.output
@@ -1891,10 +1891,11 @@ class Runs:
             # fell back after it does not pass Approval on either.
             assert step.id is not None
             local = local_steps.any_ran_locally(self._attempts_of(db, step.id))
-            if track_changes.change_assessment(self, db, run, step, change, local=local):
-                self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
-        else:
-            self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
+            if not track_changes.change_assessment(self, db, run, step, change, local=local):
+                return
+        if guards.stopped_by(self, db, run, step):
+            return
+        self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
     def note_head(self, db: Session, run: Run, step: Step) -> None:
         """A Step that changes files notes where the Task's branch stands as its work is applied

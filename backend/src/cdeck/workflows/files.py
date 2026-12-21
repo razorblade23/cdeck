@@ -68,8 +68,9 @@ _Path = tuple[Any, ...]
 class Location:
     """What of a file an error is about, for an editor to show it there."""
 
-    # The Step, as its index in `steps` and then, for each Condition on the way, the branch (the
-    # place of the case among `cases`, or "otherwise") and the index in it. None for no Step.
+    # The Step, as its index in `steps` and then, for each Condition or Repeat on the way, the
+    # branch (the place of the case among `cases`, "otherwise", or "steps" for a Repeat's body) and
+    # the index in it. None for no Step.
     step: tuple[int | str, ...] | None
     # The field, from the Step or else from the top of the file; empty for the whole of it. Under
     # `cases`, a case is given as its place among them.
@@ -257,7 +258,16 @@ def _locate(document: dict, path: _Path) -> Location:
     if len(path) > 1 and path[0] == "steps" and isinstance(path[1], int):
         step, node, rest = [path[1]], document["steps"][path[1]], path[2:]
     # Down through the branches, for as long as the path goes into a Step of one.
-    while step and rest and rest[0] in ("cases", "otherwise"):
+    while step and rest and rest[0] in ("cases", "otherwise", "steps"):
+        if rest[0] == "steps":
+            # A Repeat's body is its one branch, named "steps".
+            if not (node.get("type") == "repeat" and len(rest) > 1 and isinstance(rest[1], int)):
+                break
+            if not isinstance(node.get("steps"), list):
+                break
+            step += ["steps", rest[1]]
+            node, rest = node["steps"][rest[1]], rest[2:]
+            continue
         if rest[0] == "otherwise":
             branch, key, inside = "otherwise", "otherwise", rest[1:]
             holder = node

@@ -67,11 +67,19 @@ export function readableValues(text: string, path: Path): ReadableValue[] {
     const index = path[depth] as number
     for (const step of steps.slice(0, index).map(mapping)) {
       if (step.type === 'agent' || step.type === 'model' || step.type === 'gate') known.set(String(step.id), made(step))
+      // What a Repeat's body made is read after it, from the last Pass.
+      if (step.type === 'repeat') {
+        for (const inner of list(step.steps).map(mapping)) {
+          if (inner.type === 'agent' || inner.type === 'model' || inner.type === 'gate') known.set(String(inner.id), made(inner))
+        }
+      }
     }
     const step = mapping(steps[index])
+    // A Repeat's body is one list, `steps`; a Condition's branches are `cases` and `otherwise`.
+    const body = path[depth + 1] === 'steps'
     const otherwise = path[depth + 1] === 'otherwise'
-    steps = list(otherwise ? step.otherwise : mapping(step.cases)[String(path[depth + 2])])
-    depth += otherwise ? 2 : 3
+    steps = list(body ? step.steps : otherwise ? step.otherwise : mapping(step.cases)[String(path[depth + 2])])
+    depth += body || otherwise ? 2 : 3
   }
   return [...known.values()].flat()
 }

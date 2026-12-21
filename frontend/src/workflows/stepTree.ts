@@ -48,6 +48,15 @@ export type StepContent =
     }
   | { kind: 'model'; backend: string | null; model: string | null }
   | { kind: 'condition'; value: string | null; branches: Branch[] }
+  | {
+      kind: 'repeat'
+      /** How many Passes at most, as written. */
+      max: string | null
+      /** What ends it: a field of a body Step's output and the values that do. */
+      until: { value: string | null; in: string[] }
+      /** The body, as the one branch it has, named `steps`. */
+      branches: Branch[]
+    }
   | { kind: 'issue'; comment: string | null }
   | { kind: 'task'; add: string[]; remove: string[]; note: string | null }
   | { kind: 'notify'; message: string | null }
@@ -96,7 +105,7 @@ export type TreeStep = StepContent & {
   id: string
   path: Path
   range: SourceRange
-  /** Every key the Step sets besides `id`, `type` and a Condition's branches, in file order. */
+  /** Every key the Step sets besides `id`, `type` and its branches, in file order. */
   fields: WrittenField[]
 }
 
@@ -106,6 +115,7 @@ const KINDS: StepKind[] = [
   'agent',
   'model',
   'condition',
+  'repeat',
   'issue',
   'task',
   'notify',
@@ -118,6 +128,10 @@ const KINDS: StepKind[] = [
 
 export type TreeReading = { tree: StepList; reason: null } | { tree: null; reason: string }
 
+/** The branches a Step holds: a Condition's cases, or a Repeat's body as its one branch. */
+export const branchesOf = (step: TreeStep): Branch[] =>
+  step.kind === 'condition' || step.kind === 'repeat' ? step.branches : []
+
 export const samePath = (a: Path, b: Path) =>
   a.length === b.length && a.every((part, i) => part === b[i])
 
@@ -125,7 +139,7 @@ export const samePath = (a: Path, b: Path) =>
 export function stepAt(list: StepList, path: Path): TreeStep | null {
   for (const step of list.steps) {
     if (samePath(step.path, path)) return step
-    for (const branch of step.kind === 'condition' ? step.branches : []) {
+    for (const branch of branchesOf(step)) {
       const found = stepAt(branch, path)
       if (found) return found
     }
@@ -137,7 +151,7 @@ export function stepAt(list: StepList, path: Path): TreeStep | null {
 export function stepById(list: StepList, id: string): TreeStep | null {
   for (const step of list.steps) {
     if (step.id === id) return step
-    for (const branch of step.kind === 'condition' ? step.branches : []) {
+    for (const branch of branchesOf(step)) {
       const found = stepById(branch, id)
       if (found) return found
     }
@@ -320,7 +334,9 @@ function readSteps(document: Document): StepList {
     map.items.flatMap(({ key, value }) => {
       if (!isScalar(key)) return []
       const name = textOf(key)
-      const branch = kind === 'condition' && (name === 'cases' || name === 'otherwise')
+      const branch =
+        (kind === 'condition' && (name === 'cases' || name === 'otherwise')) ||
+        (kind === 'repeat' && name === 'steps')
       if (name === 'id' || name === 'type' || branch) return []
       return [valueField(name, value)]
     })
@@ -352,6 +368,21 @@ function readSteps(document: Document): StepList {
           value: one('value'),
           branches: branches(map, path, where),
         }
+      case 'repeat': {
+        const until = meant(field('until'))
+        const body = stepList(field('steps'), [...path, 'steps'], `${where}.steps`)
+        return {
+          kind,
+          max: one('max'),
+          until: isMap(until)
+            ? {
+                value: text(until.get('value', true), `${where}.until.value`),
+                in: texts(until.get('in', true), `${where}.until.in`),
+              }
+            : { value: null, in: [] },
+          branches: [{ ...body, name: 'steps', otherwise: false }],
+        }
+      }
       case 'issue':
         return { kind, comment: one('comment') }
       case 'task':

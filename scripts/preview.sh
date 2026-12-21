@@ -13,6 +13,8 @@
 #   $IMPECCABLE_BROWSER   Chromium, for a page that only a press reaches
 #   $BLOCKED $PARENT $CHILD $LONG   the numbers of sample Tasks in those states; $URL/runs/1 is a
 #            Run waiting At a Gate
+#   $URL/workflows has `polish`, a version 2 file with a Repeat; $URL/runs/4 is a Run of it in
+#            its second Pass
 #   $ASSESSED $UNTRIAGED   a Task with an Assessment, and one without; $URL/runs/2 is a Run of an
 #            assessed Task whose Escalate kept the Track, and $URL/runs/3 waits At the Gate for a
 #            Track change
@@ -62,6 +64,34 @@ version: 1
 projects: [Sample]
 steps:
   - { id: ok, type: gate, message: "The brief is ready. Build it?", answers: [go, no] }
+YAML
+cat > "$S/config/cdeck/workflows/polish.yaml" <<'YAML'
+version: 2
+projects: [Sample]
+steps:
+  - { id: go, type: gate, message: "Start polishing?", answers: [go, no] }
+  - id: polish
+    type: repeat
+    max: 3
+    until: { value: review.verdict, in: [clean] }
+    steps:
+      - id: review
+        type: model
+        prompt: Is the work clean?
+        output:
+          type: object
+          required: [verdict]
+          properties:
+            verdict: { type: string, enum: [clean, fix] }
+      - id: decide
+        type: condition
+        value: review.verdict
+        cases:
+          fix:
+            - { id: say, type: notify, message: "Fixing after {{ review.verdict }}" }
+        otherwise: []
+      - { id: fix, type: agent, changes_files: false, prompt: "Fix what the review found." }
+  - { id: done, type: notify, message: "Polished in {{ polish.pass }} Passes" }
 YAML
 git -C "$S/project" init -q
 
@@ -133,6 +163,35 @@ db.execute("update run set track_to = 'gated', track_to_reason = ? where id = 3"
 db.commit()
 PYTHON
 export ASSESSED UNTRIAGED
+
+# A Run of the Repeat file in its second Pass: the Steps of a Pass are made by a Run of an Agent, so
+# the sample writes them into its own database.
+RUN4=$(task '{"title":"Task whose Run is polishing","column":"next"}')
+api POST "tasks/$RUN4/runs" '{"workflow_id":"polish","approved":{"title":"Task whose Run is polishing","body":""}}' > /dev/null
+"$PY" - "$S/cdeck.db" <<'PYTHON'
+import json, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("update step set state = 'succeeded', output = ? where run_id = 4 and key = 'go'", (json.dumps({"answer": "go"}),))
+rows = [
+    ("polish", "repeat", "running", {"pass": 2, "met": False}, None),
+    ("review", "model", "succeeded", {"verdict": "fix"}, 1),
+    ("decide", "condition", "succeeded", None, 1),
+    ("say", "notify", "succeeded", None, 1),
+    ("fix", "agent", "succeeded", {}, 1),
+    ("review", "model", "running", None, 2),
+]
+for position, (key, kind, state, output, number) in enumerate(rows, start=1):
+    db.execute(
+        "insert into step (run_id, key, position, type, state, output, took_otherwise, accepted, pass_number, finish_owed, checks_seen, started_at) "
+        "values (4, ?, ?, ?, ?, ?, 0, 0, ?, 0, 0, datetime('now'))",
+        (key, position, kind, state, json.dumps(output) if output is not None else None, number),
+    )
+db.execute(
+    "update step set definition = ? where run_id = 4 and key = 'polish'",
+    (json.dumps({"id": "polish", "type": "repeat", "max": 3, "until": {"value": "review.verdict", "in": ["clean"]}, "steps": []}),),
+)
+db.commit()
+PYTHON
 
 mkdir -p "$SHOTS"
 sh -c ". \"$S/api.sh\"; $1"

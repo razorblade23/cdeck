@@ -31,6 +31,7 @@ export const KIND_LABELS:Record<StepKind, string> = {
   agent: 'Agent step',
   model: 'Model step',
   condition: 'Condition step',
+  repeat: 'Repeat step',
   issue: 'Issue step',
   task: 'Task step',
   notify: 'Notify step',
@@ -96,6 +97,9 @@ function essentials(step: TreeStep): StepCardView['facts'] {
       ]
     case 'condition':
       return [fact('Value', step.value || 'Not set')]
+    case 'repeat':
+      // The check's sentence and the heading of the body say how many Passes and what ends it.
+      return []
     case 'issue':
       return [fact('Comments', step.comment ?? '')].filter((f) => f.value)
     case 'task':

@@ -5,7 +5,7 @@
 import type { components } from '../api/schema'
 // The `.ts` extension lets node's test runner load this file.
 import { AGENT_LIMITS, LIMITS } from './agentStep.ts'
-import type { Branch, Path, StepKind, StepList, TreeStep } from './stepTree'
+import { type Branch, branchesOf, type Path, type StepKind, type StepList, type TreeStep } from './stepTree.ts'
 
 export type ErrorLocation = components['schemas']['ErrorLocationRead']
 
@@ -38,6 +38,9 @@ function stepAtLocation(
 ): TreeStep | null {
   const step = typeof index === 'number' ? list.steps[index] : undefined
   if (!step || branch === undefined) return step ?? null
+  if (step.kind === 'repeat') {
+    return branch === 'steps' ? stepAtLocation(step.branches[0], rest) : null
+  }
   if (step.kind !== 'condition') return null
   // The cases are numbered as they stand in the file, which the tree keeps, `otherwise` last.
   const inside =
@@ -52,7 +55,7 @@ export function branchHolds(branch: Branch, step: TreeStep): boolean {
   return branch.steps.some(
     (inside) =>
       inside === step ||
-      (inside.kind === 'condition' && inside.branches.some((b) => branchHolds(b, step))),
+      branchesOf(inside).some((b) => branchHolds(b, step)),
   )
 }
 
@@ -72,6 +75,7 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
   ],
   model: ['prompt', 'output', 'limits', 'backend', 'model', 'fails_on', 'ask', 'assess'],
   condition: ['value', 'cases'],
+  repeat: ['max', 'until'],
   notify: ['message'],
   gate: ['message', 'answers'],
   issue: ['comment'],
@@ -99,6 +103,8 @@ function slotLength([key, second, third]: (string | number)[]): number {
   switch (key) {
     case 'limits':
       return LIMITS.some((limit) => limit === second) ? 2 : 1
+    case 'until':
+      return second === 'value' || second === 'in' ? 2 : 1
     case 'fails_on':
       return second === undefined ? 1 : 2
     case 'resolve':
