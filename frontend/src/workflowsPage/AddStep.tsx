@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useWorkflowPatterns, useWorkflowSchema } from '../workflows/fileApi'
 import { kindChoices } from '../workflows/kindChoices'
 import type { AddableKind, PatternShape } from '../workflows/stepOps'
+import { Icon } from '../icons'
 import { FieldProblem } from './Fields'
 
 const ADDABLE: AddableKind[] = ['agent', 'model', 'condition', 'issue', 'task', 'notify', 'gate', 'delegate', 'join', 'combine', 'merge']
@@ -9,11 +10,14 @@ const ADDABLE: AddableKind[] = ['agent', 'model', 'condition', 'issue', 'task', 
 /** A button that asks which kind of Step to add, there where it stands. */
 export function AddStep({
   label,
+  quiet = false,
   disabled,
   onAdd,
   onAddPattern,
 }: {
   label: string
+  /** Stands back, as a quiet button, where it ends a Condition's branch. */
+  quiet?: boolean
   disabled: boolean
   /** Add a Step of the kind, or give why not. */
   onAdd: (kind: AddableKind) => string | null
@@ -29,6 +33,7 @@ export function AddStep({
     <div className="step-add">
       <button
         type="button"
+        className={quiet ? 'quiet-button' : undefined}
         aria-expanded={choosing}
         disabled={disabled}
         onClick={() => {
@@ -36,6 +41,7 @@ export function AddStep({
           setChoosing(!choosing)
         }}
       >
+        {quiet && <Icon name="plus" />}
         {label}
       </button>
       {choosing && schema.isError && <FieldProblem reason="The kinds of Step could not be read." />}

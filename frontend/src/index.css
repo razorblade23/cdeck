@@ -4024,19 +4024,20 @@ button.run-track-reason[aria-expanded='true'] {
 }
 
 /* The Step tree: one column from top to bottom at every width, each branch indented by a little,
-   so that a deeply nested Step still fits a phone. */
+   so that a deeply nested Step still fits a phone. Sibling cards stand further apart than the
+   lines inside a card. */
 .step-list {
   list-style: none;
   padding: 0;
   margin: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.5rem;
+  gap: 0.75rem;
 }
 
 .step-card {
   display: grid;
-  gap: 0.2rem;
+  gap: 0.25rem;
   min-width: 0;
   padding: 0.55rem 0.75rem;
   background: var(--raised-bg);
@@ -4055,7 +4056,6 @@ button.run-track-reason[aria-expanded='true'] {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem 0.5rem;
-  margin-bottom: 0.1rem;
 }
 
 .step-card-id {
@@ -4089,7 +4089,7 @@ button.run-track-reason[aria-expanded='true'] {
 /* The fields a card folds away, inside it below the rest. */
 .step-more {
   display: grid;
-  gap: 0.2rem;
+  gap: 0.25rem;
 }
 
 .step-more > summary {
@@ -4158,7 +4158,7 @@ button.run-track-reason[aria-expanded='true'] {
 
 .step-card-main {
   display: grid;
-  gap: 0.2rem;
+  gap: 0.25rem;
   min-width: 0;
   margin: -0.55rem -0.75rem;
   padding: 0.55rem 0.75rem;
@@ -4351,27 +4351,79 @@ button.run-track-reason[aria-expanded='true'] {
   justify-self: start;
 }
 
-.step-branch {
-  margin-top: 0.4rem;
-  padding-left: 0.6rem;
-  border-left: 2px solid var(--line);
+/* A Condition's branches, hung from its card by one rule down their whole length, so that it is
+   clear which Condition a Step is in. The rule is mixed from muted to stand 3:1 from the page;
+   the indent, 0.75rem a level, still fits six levels on a phone. */
+.step-branches {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  margin-left: 0.25rem;
+  padding: 0.25rem 0 0.25rem 0.5rem;
+  border-left: 2px solid color-mix(in srgb, var(--muted) 60%, var(--bg));
 }
 
+/* A branch's heading is a Fold's: what it tests, how many Steps it hides while folded, in muted at
+   the right, and a chevron that turns over. No box, only a tint while hovered; its ground starts
+   at the rule. */
 .step-branch > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.5rem;
+  margin: 0 0 0.25rem -0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--control-radius);
+  font-weight: 600;
+  list-style: none;
   cursor: pointer;
-  padding: 0.25rem 0;
-  margin-bottom: 0.25rem;
+  transition: background-color 120ms ease-out;
 }
 
-/* Said of a branch only while it is folded away, hiding the card with the error. */
-.step-folded-problem {
-  color: var(--danger);
-}
-
-.step-branch[open] > summary > .step-folded-problem {
+.step-branch > summary::-webkit-details-marker {
   display: none;
 }
 
+.step-branch > summary > .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.step-branch[open] > summary > .fold-chevron {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  .step-branch > summary:hover {
+    background-color: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+}
+
+.step-branch-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.step-branch-count {
+  font-size: 0.875rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+/* Said of a branch only while it is folded away: how many Steps it hides, and whether the card
+   with the error is among them. */
+.step-folded-problem {
+  font-weight: 400;
+  color: var(--danger);
+}
+
+.step-branch[open] > summary :is(.step-folded-problem, .step-branch-count) {
+  display: none;
+}
+
+/* An empty list: in a branch, the sentence that says where the Run goes on. */
 .step-none {
   margin: 0;
   font-size: 0.875rem;
@@ -4379,7 +4431,7 @@ button.run-track-reason[aria-expanded='true'] {
 
 @media (max-width: 600px) {
   .step-branch > summary {
-    padding: 0.75rem 0;
+    min-height: 2.75rem;
   }
 
   /* Smaller text in a field makes a phone zoom in on it. */

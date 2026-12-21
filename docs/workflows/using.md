@@ -713,7 +713,10 @@ Here you can [add, move and delete Steps](#adding-moving-and-deleting-steps) and
   Each is a button that opens that Step; where none reads it, the panel says so.
   Like the sentences, it stays as it was while a check runs or fails.
 - While a Step is open, the cards at the other end of its connections are marked, from the same check, at every width: a card whose output the open Step reads says **→ Read by the open Step** and has a solid bar on its left, and a card that reads the open Step says **← Reads the open Step** and has a dashed bar. A Step on both ends shows both. Closing the Step clears the marks.
-- A Condition's cases and `otherwise` are indented below its card, each of which can be folded away.
+- A Condition's cases and `otherwise` are indented below its card, hung from it by one line down their whole length, and each can be folded away.
+  Each branch's heading says what it tests, such as "`brief.outcome` is `done`" ("The value is `done`" while the Condition's value is not set), and the last one says "Otherwise".
+  Folded, a branch says how many Steps it holds, those of the Conditions inside it included ("3 Steps", "No Steps").
+  An empty branch says "No Steps: the Run goes on after `decide`", naming its Condition.
 - Only `true` and `false` are read as booleans, as cdeck reads them, so `yes` and `no` are text.
 - A file the tree can show opens in it, valid or not.
   A Step still missing fields is shown with what it has.
