@@ -2625,7 +2625,7 @@ export interface components {
          */
         ErrorLocationRead: {
             /** Step */
-            step: (number | "otherwise")[] | null;
+            step: (number | ("otherwise" | "steps"))[] | null;
             /** Field */
             field: (number | string)[];
         };

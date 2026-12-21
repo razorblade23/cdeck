@@ -63,6 +63,7 @@ function stepsOf(list: unknown, at: Path, found: Found[]): void {
     if (!isMapping(item)) return
     const path = [...at, index]
     found.push({ path, step: item })
+    if (item.type === 'repeat') stepsOf(item.steps, [...path, 'steps'], found)
     if (item.type !== 'condition') return
     for (const [name, branch] of Object.entries(mapping(item.cases))) {
       stepsOf(branch, [...path, 'cases', name], found)

@@ -5,7 +5,7 @@
 // The `.ts` extension lets node's test runner load this file.
 import { AGENT_LIMITS, type AgentLimit, LIMITS, readAgent } from './agentStep.ts'
 import { setText } from './fieldEdits.ts'
-import { samePath, type Path, type StepList, type TreeStep } from './stepTree.ts'
+import { branchesOf, samePath, type Path, type StepList, type TreeStep } from './stepTree.ts'
 import type { Edit } from './yamlEdit.ts'
 import { isMapping, mapping, parseCore, textOr } from './yamlValues.ts'
 
@@ -14,12 +14,10 @@ export function certainBefore(list: StepList, target: Path): TreeStep[] | null {
   const known: TreeStep[] = []
   for (const step of list.steps) {
     if (samePath(step.path, target)) return known
-    if (step.kind === 'condition') {
-      for (const branch of step.branches) {
-        const found = certainBefore(branch, target)
-        // Nothing in the branches of a Condition is certain after it.
-        if (found) return [...known, step, ...found]
-      }
+    for (const branch of branchesOf(step)) {
+      const found = certainBefore(branch, target)
+      // Nothing in the branches of a Condition, or the body of a Repeat, is certain after it.
+      if (found) return [...known, step, ...found]
     }
     known.push(step)
   }

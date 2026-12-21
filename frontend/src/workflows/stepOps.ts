@@ -1,7 +1,7 @@
 /**
  * Changes to the shape of a Workflow: text in, text out, with where the Step in hand then stands.
  */
-import { type Path, readStepTree, type StepKind, type StepList, type TreeStep } from './stepTree.ts'
+import { branchesOf, type Path, readStepTree, type StepKind, type StepList, type TreeStep } from './stepTree.ts'
 import { type Edit, editYaml, type Value } from './yamlEdit.ts'
 
 /** The text changed, and the Step to have open afterwards if any; or why it isn't changed. */
@@ -21,6 +21,7 @@ const EMPTY_FIELDS = {
   agent: {},
   model: {},
   condition: { value: '', cases: {}, otherwise: [] },
+  repeat: { max: 2, until: { value: '', in: [] }, steps: [] },
   issue: { comment: '' },
   task: {},
   notify: { message: '' },
@@ -34,10 +35,13 @@ const EMPTY_FIELDS = {
 /** The kinds of Step the editor adds. */
 export type AddableKind = keyof typeof EMPTY_FIELDS
 
+/** Every kind the editor adds, in the order of the table above. */
+export const ADDABLE = Object.keys(EMPTY_FIELDS) as AddableKind[]
+
 function stepIds(list: StepList): string[] {
   return list.steps.flatMap((step) => [
     step.id,
-    ...(step.kind === 'condition' ? step.branches.flatMap(stepIds) : []),
+    ...branchesOf(step).flatMap(stepIds),
   ])
 }
 
@@ -69,6 +73,10 @@ const counted = (steps: number) => (steps === 1 ? 'the 1 Step' : `the ${steps} S
 
 /** What to tell before a Step with branches is deleted, or null where nothing goes with it. */
 export function deletionWarning(step: TreeStep): string | null {
+  if (step.kind === 'repeat') {
+    const within = branchesOf(step).flatMap(stepIds).length
+    return within === 0 ? null : `Delete ${step.id}? ${counted(within)} in it go${within === 1 ? 'es' : ''} with it.`
+  }
   if (step.kind !== 'condition') return null
   const within = step.branches.flatMap(stepIds).length
   // A new Condition has nothing but an empty `otherwise`.

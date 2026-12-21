@@ -1,11 +1,9 @@
 import { useState } from 'react'
 import { useWorkflowPatterns, useWorkflowSchema } from '../workflows/fileApi'
 import { kindChoices } from '../workflows/kindChoices'
-import type { AddableKind, PatternShape } from '../workflows/stepOps'
+import { ADDABLE, type AddableKind, type PatternShape } from '../workflows/stepOps'
 import { Icon } from '../icons'
 import { FieldProblem } from './Fields'
-
-const ADDABLE: AddableKind[] = ['agent', 'model', 'condition', 'issue', 'task', 'notify', 'gate', 'delegate', 'join', 'combine', 'merge']
 
 /** A button that asks which kind of Step to add, there where it stands. */
 export function AddStep({
@@ -14,6 +12,8 @@ export function AddStep({
   disabled,
   onAdd,
   onAddPattern,
+  kinds = ADDABLE,
+  patterns: offerPatterns = true,
 }: {
   label: string
   /** Stands back, as a quiet button, where it ends a Condition's branch. */
@@ -23,12 +23,17 @@ export function AddStep({
   onAdd: (kind: AddableKind) => string | null
   /** Add the Steps of a Pattern, or give why not. */
   onAddPattern: (pattern: PatternShape) => string | null
+  /** The kinds it offers; a Repeat's body offers fewer. */
+  kinds?: readonly AddableKind[]
+  /** Whether Patterns are offered: not in a Repeat's body, which holds only some kinds. */
+  patterns?: boolean
 }) {
   const [choosing, setChoosing] = useState(false)
   const [reason, setReason] = useState<string | null>(null)
   const schema = useWorkflowSchema()
-  const patterns = useWorkflowPatterns().data ?? []
-  const groups = schema.data ? kindChoices(schema.data, ADDABLE) : []
+  const served = useWorkflowPatterns().data ?? []
+  const patterns = offerPatterns ? served : []
+  const groups = schema.data ? kindChoices(schema.data, kinds) : []
   return (
     <div className="step-add">
       <button

@@ -646,6 +646,61 @@ def test_invalid_text_is_checked_with_its_place_and_still_described(client: Test
     assert "a" in checked["sentences"]
 
 
+REPEAT_FILE = (
+    "version: 2\nprojects: [web]\nsteps:\n"
+    "  - id: polish\n    type: repeat\n    max: 2\n"
+    "    until: {value: review.verdict, in: [clean]}\n"
+    "    steps:\n"
+    "      - id: review\n        type: model\n        prompt: Is it clean?\n"
+    "        output:\n          type: object\n          required: [verdict]\n"
+    "          properties: {verdict: {type: string, enum: [clean, fix]}}\n"
+    "@@"
+)
+
+
+def REPEAT_WITH(more: str) -> str:
+    return REPEAT_FILE.replace("@@", more)
+
+
+def test_an_error_in_a_repeat_body_step_is_placed_on_that_step(client: TestClient):
+    text = REPEAT_WITH("      - {id: fix, type: agent, nope: 1}\n")
+
+    checked = check_text(client, "brand-new", text)
+
+    assert checked["error"]
+    assert checked["location"]["step"] == [0, "steps", 1]
+    assert checked["location"]["field"] == []
+
+
+def test_a_field_error_in_a_repeat_body_step_is_a_field_of_that_step(client: TestClient):
+    text = REPEAT_WITH("      - {id: say, type: notify, message: 3}\n")
+
+    checked = check_text(client, "brand-new", text)
+
+    assert checked["location"] == {"step": [0, "steps", 1], "field": ["message"]}
+
+
+def test_an_error_in_a_condition_inside_a_repeat_body_is_placed_through_both(client: TestClient):
+    inner = (
+        "      - id: decide\n        type: condition\n        value: review.verdict\n"
+        "        cases:\n          clean: []\n          fix:\n"
+        "            - {id: say, type: notify, message: 3}\n"
+        "        otherwise: []\n"
+    )
+
+    checked = check_text(client, "brand-new", REPEAT_WITH(inner))
+
+    assert checked["location"] == {"step": [0, "steps", 1, 1, 0], "field": ["message"]}
+
+
+def test_an_error_in_the_repeats_own_fields_stays_on_the_repeat(client: TestClient):
+    text = REPEAT_WITH("").replace("max: 2", "max: 9")
+
+    checked = check_text(client, "brand-new", text)
+
+    assert checked["location"] == {"step": [0], "field": ["max"]}
+
+
 def test_a_new_id_that_is_not_allowed_is_an_error(client: TestClient):
     text = "version: 1\nprojects: [web]\nsteps: []\n"
 

@@ -8,6 +8,7 @@ export const OPEN_FIELDS: Readonly<Record<StepKind, readonly string[]>> = {
   agent: ['skill', 'changes_files', 'verify', 'guard'],
   model: ['backend', 'guard'],
   condition: ['value', 'guard'],
+  repeat: ['max', 'until'],
   issue: ['comment'],
   task: ['add', 'remove', 'note'],
   notify: ['message'],

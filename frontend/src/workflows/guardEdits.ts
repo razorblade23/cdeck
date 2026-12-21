@@ -44,6 +44,7 @@ export function guardCount(text: string): number {
     for (const step of Array.isArray(steps) ? steps.map(mapping) : []) {
       if ('guard' in step) count += 1
       walk(step.otherwise)
+      walk(step.steps)
       for (const branch of Object.values(mapping(step.cases))) walk(branch)
     }
   }
