@@ -1,5 +1,6 @@
 import { IconButton } from '../IconButton'
 import { sizeText } from '../uploads/files'
+import type { ColumnName } from './api'
 import type { TaskFiles } from './useTaskFiles'
 
 /** The files chosen so far, each with its Remove, and why any of the last chosen is not there. */
@@ -34,10 +35,10 @@ export function ChosenFiles({ files }: { files: TaskFiles }) {
 }
 
 /**
- * That the files are on their way, or which of them didn't arrive and why. `done` says what did
- * happen, if anything, before the list, such as "The Task was added, but".
+ * That the files are on their way, or which of them didn't arrive and why. `savedNote` says what
+ * did happen, if anything, before the list, such as "The Task was added, but".
  */
-export function UploadOutcome({ files, done }: { files: TaskFiles; done?: string }) {
+export function UploadOutcome({ files, savedNote }: { files: TaskFiles; savedNote?: string }) {
   const { phase, status } = files
   if (phase.at === 'uploading') {
     return (
@@ -51,8 +52,8 @@ export function UploadOutcome({ files, done }: { files: TaskFiles; done?: string
   return (
     <div role="alert" className="failed-files">
       <p className="board-alert">
-        {done
-          ? `${done} ${one ? 'this file was not:' : 'these files were not:'}`
+        {savedNote
+          ? `${savedNote} ${one ? 'this file was not:' : 'these files were not:'}`
           : `${one ? 'This file was' : 'These files were'} not added to the Task:`}
       </p>
       <ul className="chosen-files">
@@ -67,9 +68,13 @@ export function UploadOutcome({ files, done }: { files: TaskFiles; done?: string
   )
 }
 
-/** **File**, which opens the device's file picker. */
-export function FileButton({ files }: { files: TaskFiles }) {
+/**
+ * **File**, which opens the device's file picker. Nothing for a Task in Done: files are not kept
+ * there, and the server refuses them with `task_done`.
+ */
+export function FileButton({ files, column }: { files: TaskFiles; column: ColumnName }) {
   const { fileButton, sending, picker } = files
+  if (column === 'done') return null
   return (
     <button ref={fileButton} type="button" disabled={sending} onClick={picker.open}>
       File

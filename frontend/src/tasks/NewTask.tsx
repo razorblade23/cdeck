@@ -62,7 +62,7 @@ export function NewTask(props: {
           {create.error.message}
         </p>
       )}
-      <UploadOutcome files={files} done="The Task was added, but" />
+      <UploadOutcome files={files} savedNote="The Task was added, but" />
       <div className="new-task-actions">
         {phase.at === 'failed' ? (
           <FailedActions files={files} />
@@ -71,7 +71,7 @@ export function NewTask(props: {
             <button type="submit" data-variant="primary" disabled={sending}>
               Add
             </button>
-            {props.column !== 'done' && <FileButton files={files} />}
+            <FileButton files={files} column={props.column} />
             {/* Not once the Task exists, nor while it is being made for files to follow. */}
             {writing && (
               <button

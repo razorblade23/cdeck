@@ -437,7 +437,7 @@ function TaskTextForm({
       {update.error && <p role="alert">{update.error.message}</p>}
       <UploadOutcome
         files={files}
-        done={changedText(from, draft) ? 'The changes were saved, but' : undefined}
+        savedNote={changedText(from, draft) ? 'The changes were saved, but' : undefined}
       />
       <div className="form-actions">
         {phase.at === 'failed' ? (
@@ -447,7 +447,7 @@ function TaskTextForm({
             <button type="submit" data-variant="primary" disabled={sending}>
               {update.isPending ? 'Saving…' : 'Save'}
             </button>
-            {task.column !== 'done' && <FileButton files={files} />}
+            <FileButton files={files} column={task.column} />
             {writing && (
               <button type="button" disabled={sending} onClick={onDone}>
                 Cancel
