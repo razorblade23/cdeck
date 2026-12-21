@@ -136,3 +136,7 @@ Built against Codex CLI 0.174.0 and `srt` 0.0.84, and tried with real `codex exe
 - **Codex's process needs one file of the Attempt's directory writable:** `-o` writes its last message there, and the Sandbox would otherwise make the Attempt's directory read-only to it. The builder creates the file and the adapter declares it as writable, nothing else of the directory.
 - The least domain list worked: `chatgpt.com` and `api.openai.com`, no wildcard.
 - The heavy test `test_a_command_the_wrapped_codex_runs_cannot_read_the_login` runs a real `codex exec` in the Sandbox: its command printed the end marker, the login was `Permission denied` and the marker file beside it never appeared.
+
+## Addendum: no read block in Claude Code's inner profile (T-893)
+
+The inner Claude Code profile has no `permissions.blockReadsOutsideWorkingDirectories`. It hid every path outside the working directories from a step's commands, the `read` Grants among them, so `uv`, `node` and Python under the home were "command not found". The outer Sandbox decides what a command reaches and the inner `denyRead` keeps the login out. The Read tool stays limited to the working directories by `dontAsk` mode. `blockWritesOutsideWorkingDirectories` stays.
