@@ -18,6 +18,7 @@ from fake_push_sender import FakePushSender, the_message
 from fastapi.testclient import TestClient
 from reference_helpers import (
     BRIEF,
+    NOT_RUN,
     SUITE,
     WORKFLOWS,
     a_run_of,
@@ -246,11 +247,9 @@ def test_a_passing_run_skips_the_merge_step_with_the_switch_off(
 
 
 @pytest.mark.parametrize("name", ["trivial"])
-@pytest.mark.parametrize("suite", ["failed", "not_run"])
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_a_suite_that_did_not_pass_merges_nothing_and_the_report_says_so(
+def test_a_failed_suite_merges_nothing_and_the_report_says_so(
     name: str,
-    suite: str,
     client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
@@ -260,7 +259,7 @@ def test_a_suite_that_did_not_pass_merges_nothing_and_the_report_says_so(
     push_sender: FakePushSender,
 ) -> None:
     register(client)
-    results = the_passing_path(name)[:-1] + [{"outcome": suite, "summary": "It broke."}]
+    results = the_passing_path(name)[:-1] + [{"outcome": "failed", "summary": "It broke."}]
     done = a_run_of(name, client, git, github, tmp_path, workflows, claude, results, allowed=True)
 
     assert done["state"] == "completed", done
@@ -268,8 +267,29 @@ def test_a_suite_that_did_not_pass_merges_nothing_and_the_report_says_so(
     assert took(done)["report-merged"] == "skipped"
     assert github.writes == []
     message = the_message(push_sender)
-    assert f"full test suite {suite}" in message
+    assert "full test suite failed" in message
     assert "Nothing was merged" in message
+
+
+@pytest.mark.parametrize("name", ["trivial"])
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_suite_that_was_not_run_fails_the_run(
+    name: str,
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    results = the_passing_path(name)[:-1] + [NOT_RUN]
+    done = a_run_of(name, client, git, github, tmp_path, workflows, claude, results, allowed=True)
+
+    assert done["state"] == "failed", done
+    suite = next(s for s in done["steps"] if s["key"] == "suite")
+    assert (suite["state"], suite["failure_reason"]) == ("failed", "fails_on")
+    assert not {"merge", "report-merged"} & set(took(done))
+    assert github.writes == []
 
 
 @pytest.mark.parametrize("outcome", ["blocked", "escalate"])

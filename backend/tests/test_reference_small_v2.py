@@ -2,6 +2,7 @@
 old file took, as Guards and a Repeat, through the Run seam with the stand-in Agent.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -14,7 +15,9 @@ from fake_push_sender import FakePushSender, the_message
 from fastapi.testclient import TestClient
 from reference_helpers import (
     BRIEF,
+    NOT_RUN,
     REPO,
+    SKILLS,
     SUITE,
     WORKFLOWS,
     answer,
@@ -29,7 +32,7 @@ from reference_helpers import (
     script,
     took,
 )
-from run_helpers import approved_text, dispatched, finished
+from run_helpers import approved_text, dispatched, finished, retry_run
 from test_web_push import register
 from worktree_helpers import updated
 
@@ -209,9 +212,7 @@ def test_a_clean_run_with_the_switch_off_skips_the_merge_and_still_reports(
     assert github.writes == []
 
 
-@pytest.mark.parametrize("suite", ["failed", "not_run"])
-def test_a_suite_that_did_not_pass_merges_nothing_and_says_so(
-    suite: str,
+def test_a_failed_suite_merges_nothing_and_says_so(
     client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
@@ -220,16 +221,49 @@ def test_a_suite_that_did_not_pass_merges_nothing_and_says_so(
     claude: Path,
     push_sender: FakePushSender,
 ) -> None:
-    results = [brief(), implemented(), reviewed(), {"outcome": suite, "summary": "It broke."}]
+    results = [brief(), implemented(), reviewed(), {"outcome": "failed", "summary": "It broke."}]
 
     done = run_of(client, git, github, tmp_path, workflows, claude, *results)
 
     assert done["state"] == "completed", done
     assert_skipped(done, "merge", "report-merged")
     message = the_message(push_sender)
-    assert f"full test suite {suite}" in message
+    assert "full test suite failed" in message
     assert "Nothing was merged" in message
     assert github.writes == []
+
+
+def test_a_suite_that_was_not_run_fails_the_run_and_a_retry_of_it_merges(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    results = [brief(), implemented(), reviewed(), NOT_RUN]
+
+    failed = run_of(client, git, github, tmp_path, workflows, claude, *results)
+
+    assert failed["state"] == "failed", failed
+    suite = next(s for s in failed["steps"] if s["key"] == "suite")
+    assert (suite["state"], suite["failure_reason"]) == ("failed", "fails_on")
+    assert not {"merge", "report-merged"} & set(took(failed))
+    body = json.loads(push_sender.sent[-1][1])["body"]
+    assert body.startswith("The Run failed: ")
+    assert github.writes == []
+
+    again = {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(SUITE)]}
+    stand_in_claude.script(claude, sequence=[{}] * len(stand_in_claude.calls(claude)) + [again])
+    approved = client.get(f"/api/runs/{failed['id']}/text").json()  # now with the brief's Note
+    response = retry_run(client, failed["id"], {"from_step": "suite", "approved": approved})
+    assert response.status_code == 200, response.text
+    done = finished(client, failed["id"])
+
+    assert done["state"] == "completed", done
+    assert (took(done)["merge"], took(done)["report-merged"]) == ("succeeded", "succeeded")
+    assert kinds(github) == ["create_ready_pull_request", "merge"]
 
 
 def test_a_fix_review_fixes_on_the_brief_and_reviews_the_fix_in_pass_2_then_merges(

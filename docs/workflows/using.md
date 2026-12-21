@@ -529,7 +529,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
 - The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run.
   A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
 - The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, and for `breakdown` the last review, after any fix, was `clean` and no Child Task was left out), so turning on **Let Runs merge without you** is all it takes.
-  A blocked, escalated, failing or questioning path never reaches it, and their closing Notify says so.
+  A blocked, escalated, failing or questioning path never reaches it, and the Run's Notification says so (a suite that was `not_run` fails the Run).
   `implement.yaml` has none: it runs no checks, and as a Child Run's Workflow its step would always be Skipped.
 - **Run children** can add a Merge step to the Run it begins: tick **Merge when all children are done** in its dialog (unticked each time, and disabled with the reason when the switch is off, the Project has no repo, or a Child Task is left out for another reason than being in Done).
   One confirmation then carries the children through to the merge.

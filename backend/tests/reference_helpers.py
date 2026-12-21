@@ -63,6 +63,7 @@ def implemented(outcome: str = "done", **more: str) -> dict:
 
 
 SUITE = {"outcome": "passed", "summary": "No test failed."}
+NOT_RUN = {"outcome": "not_run", "summary": "The suite could not be run."}
 
 
 def reviewed(verdict: str = "clean", **more: str) -> dict:

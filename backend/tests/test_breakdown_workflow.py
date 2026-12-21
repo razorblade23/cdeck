@@ -6,6 +6,7 @@ reviews and fixes in a Repeat of at most two Passes, runs the full test suite an
 taken, the Steps Skipped and the Notification sent. Triage is a Workflow of its own; this one is
 picked for `large`."""
 
+import json
 import time
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender, the_message
 from fastapi.testclient import TestClient
-from reference_helpers import answer, at_a_gate, kinds, reviewed, took
+from reference_helpers import NOT_RUN, answer, at_a_gate, kinds, reviewed, took
 from run_helpers import dispatched, finished, get_run
 from sqlmodel import Session, select
 from test_join_steps import settle
@@ -723,10 +724,8 @@ def test_a_clean_review_skips_the_merge_step_with_the_switch_off_and_still_notif
     )
 
 
-@pytest.mark.parametrize("suite", ["failed", "not_run"])
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_a_suite_that_did_not_pass_merges_nothing_and_says_so(
-    suite: str,
+def test_a_failed_suite_merges_nothing_and_says_so(
     client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
@@ -736,15 +735,47 @@ def test_a_suite_that_did_not_pass_merges_nothing_and_says_so(
     push_sender: FakePushSender,
 ) -> None:
     register(client)
-    after = [answering({"outcome": suite, "summary": "It broke."})]
+    after = [answering({"outcome": "failed", "summary": "It broke."})]
 
     done = broken_down(client, git, github, tmp_path, workflows, claude, allowed=True, after=after)
 
     assert done["state"] == "completed"
     assert_skipped(done, "merge", "tell-merged")
     message = the_message(push_sender)
-    assert f"Review clean, full test suite {suite}" in message
+    assert "Review clean, full test suite failed" in message
     assert "Nothing was merged" in message
+    assert github.writes == []
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_suite_that_was_not_run_fails_the_run(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+
+    done = broken_down(
+        client,
+        git,
+        github,
+        tmp_path,
+        workflows,
+        claude,
+        allowed=True,
+        after=[answering(NOT_RUN)],
+        ends="failed",
+    )
+
+    suite = next(s for s in done["steps"] if s["key"] == "suite")
+    assert (suite["state"], suite["failure_reason"]) == ("failed", "fails_on")
+    assert not {"merge", "tell-merged"} & set(took(done))
+    body = json.loads(push_sender.sent[-1][1])["body"]
+    assert body.startswith("The Run failed: ")
     assert github.writes == []
 
 

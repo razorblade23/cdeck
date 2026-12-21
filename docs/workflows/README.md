@@ -237,13 +237,16 @@ Agent reviews the work, as an interactive Session's orchestrator would
    Task", and the second fix is not reviewed.
 3. A **`suite`** Agent step (model Haiku) runs the repository's full test suite once, as the steps that implement
    and fix run only the tests their change affects. It repairs nothing. It runs once the Repeat ended
-   with a `clean` review, in whichever Pass. A Guard on it stops the Run, with a Notification and
-   nothing merged, where it did not `pass`.
+   with a `clean` review, in whichever Pass. Where it returns `not_run`, its `fails_on` fails the step
+   and the Run, so it shows under **Needs you** and you can **Retry from** `suite`. Where it returns
+   `failed`, a Guard on it ends the Run Completed, with a Notification and nothing merged: finish it
+   in a Session on the Task.
 4. A [Merge step](spec.md#merging-adr-0042) follows only where the last review was `clean` and the
    suite `passed`, and a Notify step after it. The step merges the Task's Pull request if the
    Project's **Let Runs merge without you** is on, and is Skipped (the Task waits To review as
-   before) if it is off, so a copy of the file merges nothing until you turn it on. Otherwise, a
-   Guard's Notification says that nothing was merged and you finish it in a Session on the Task.
+   before) if it is off, so a copy of the file merges nothing until you turn it on. Where the Run stops
+   before the Merge step, as after a `failed` suite, a Guard's Notification says that nothing was
+   merged and you finish it in a Session on the Task. A `not_run` suite fails the Run instead (item 3).
 
    The Merge step turns on [fixing failed checks](spec.md#merging-adr-0042) (`fix_checks:`, ADR-0048)
    with the default rounds and the `fix` step's grants. See [Fixing failed checks](#fixing-failed-checks).
@@ -277,8 +280,9 @@ a flat list: `brief`, `approve`, the Label and Note steps, `implement`, the Repe
 (`review`, `fix`), `suite`, `merge` and `report-merged`. Each "tell you and stop" is a Guard on the
 step before it: the brief's questions, a `no` at the Gate, an `/implement` that is not `done` (its
 `assess:` is applied first, so an escalate still changes the Track), a review waiting on your
-decisions, a review still `fix` after both Passes, and a suite that did not pass. A Gate's two
-answers are no fork here, so `no` is a Guard too.
+decisions, a review still `fix` after both Passes, and a suite that `failed`. A suite that was
+`not_run` fails the Run instead, so you can Retry it. A Gate's two answers are no fork here, so `no`
+is a Guard too.
 
 When `/implement` is `done`, the review and the fix are those of
 [`trivial.yaml`](#trivialyaml) ([ADR-0045](../adr/0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md)),
@@ -354,7 +358,9 @@ repository; it need not be Linked to GitHub. It goes the long path:
      unanswered, or an `escalate` that leaves the Track as it was) ends the Run with its Guard.
    - A `suite` Agent step runs the repository's full test suite once on that branch, after the last
      fix, as the Child Runs run only the tests their change affects. It reports failures and repairs
-     nothing, and runs only after a `clean` review. Its Guard ends the Run where it did not pass.
+     nothing, and runs only after a `clean` review. A suite that was `not_run` fails the Run, which
+     you can Retry from `suite`; its Guard ends the Run Completed where the suite `failed`, and you
+     finish it in a Session.
    - A Merge step merges the Pull request of the combined branch, which the Guards before it leave
      only where no Child Task was left out, the last review was `clean` and the suite `passed`, and
      only if the Project's **Let Runs merge without you** is on: otherwise it is Skipped and you
