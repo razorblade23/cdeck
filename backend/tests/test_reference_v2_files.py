@@ -1,5 +1,6 @@
 """The reference Workflows breakdown, implement, triage and triage-local are version 2 files
-(T-912), with the shape they had as version 1, and each is the Starting point shipped."""
+(T-912), and each is the Starting point shipped. implement, triage and triage-local keep the shape
+they had as version 1; breakdown is flat, with Guards and a Repeat (T-915)."""
 
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from cdeck.workflows import starting_points
 
 DOCS = Path(__file__).parents[2] / "docs" / "workflows"
 NAMES = ["breakdown", "implement", "triage", "triage-local"]
+UNCHANGED = ["implement", "triage", "triage-local"]
 
 
 def walked(steps: list[dict]):
@@ -34,8 +36,14 @@ def test_the_file_is_version_2_and_is_the_starting_point(name: str) -> None:
 
     assert yaml.safe_load(text)["version"] == 2
     assert (starting_points.TEMPLATES / f"{name}.yaml").read_text() == text
-    assert [s for s in walked(yaml.safe_load(text)["steps"]) if "guard" in s] == []
-    assert [s for s in walked(yaml.safe_load(text)["steps"]) if s.get("type") == "repeat"] == []
+
+
+@pytest.mark.parametrize("name", UNCHANGED)
+def test_the_file_keeps_its_version_1_shape(name: str) -> None:
+    steps = list(walked(yaml.safe_load((DOCS / f"{name}.yaml").read_text())["steps"]))
+
+    assert [s for s in steps if "guard" in s] == []
+    assert [s for s in steps if s.get("type") == "repeat"] == []
 
 
 @pytest.mark.parametrize("name", NAMES)
