@@ -56,6 +56,7 @@ from cdeck.routers.deps import (
     LauncherDep,
     SessionDep,
     SessionHostDep,
+    WipLimitDep,
 )
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
@@ -501,10 +502,11 @@ def read_board(
     project_id: int,
     session: SessionDep,
     host: SessionHostDep,
+    wip_limit: WipLimitDep,
     all_done: bool = False,
     with_children: bool = False,  # also the Child Tasks that have no Card, as `cdeck task` needs
 ):
-    columns = tasks.read_board(session, project_id, all_done, with_children)
+    columns = tasks.read_board(session, project_id, all_done, with_children, wip_limit=wip_limit)
     open_idea_count = ideas.count_open(session, project_id)
     sync_status = sync.read_status(session, project_id)
     states = sessions.read_states(host)
@@ -538,6 +540,7 @@ def create_task(
     git: GitDep,
     changed: ChangedDep,
     author: RequestAuthor,
+    wip_limit: WipLimitDep,
 ):
     if body.column in ("now", "done"):
         refuse_agent(author, f"create a Task in {body.column.capitalize()}")
@@ -553,6 +556,7 @@ def create_task(
         body.swap_out_task_id,
         body.swap_destination,
         agent_name=launcher.display_name,
+        wip_limit=wip_limit,
         parent_id=body.parent_id,
         finish_children=body.finish_children,
         blocked_by=body.blocked_by or (),
@@ -775,6 +779,7 @@ def move_task(
     git: GitDep,
     changed: ChangedDep,
     author: RequestAuthor,
+    wip_limit: WipLimitDep,
 ):
     if body.column == "now":
         refuse_agent(author, "move a Task into Now")
@@ -801,6 +806,7 @@ def move_task(
         body.stop_session,
         body.finish_children,
         agent_name=launcher.display_name,
+        wip_limit=wip_limit,
         runs_answered=body.runs_answered,
     )
     return _read_task(task, host)
@@ -895,6 +901,7 @@ def start_session(
     agents: AgentsDep,
     git: GitDep,
     changed: ChangedDep,
+    wip_limit: WipLimitDep,
 ):
     options = sessions.OpenOptions(**body.model_dump(exclude={"starter_skill", "model", "agent"}))
     task = sessions.start_session(
@@ -909,6 +916,7 @@ def start_session(
         starter_skill=body.starter_skill,
         model=body.model,
         agent=body.agent,
+        wip_limit=wip_limit,
     )
     return _read_task(task, host)
 
@@ -927,10 +935,20 @@ def new_session(
     agents: AgentsDep,
     git: GitDep,
     changed: ChangedDep,
+    wip_limit: WipLimitDep,
 ):
     options = sessions.OpenOptions(**body.model_dump(exclude={"model", "agent"}))
     task = sessions.new_session(
-        session, host, agents, git, changed, project_id, options, model=body.model, agent=body.agent
+        session,
+        host,
+        agents,
+        git,
+        changed,
+        project_id,
+        options,
+        model=body.model,
+        agent=body.agent,
+        wip_limit=wip_limit,
     )
     return _read_task(task, host)
 
@@ -948,7 +966,10 @@ def resume_session(
     agents: AgentsDep,
     git: GitDep,
     changed: ChangedDep,
+    wip_limit: WipLimitDep,
 ):
     options = sessions.OpenOptions(**body.model_dump())
-    task = sessions.resume_session(session, host, agents, git, changed, task_id, options)
+    task = sessions.resume_session(
+        session, host, agents, git, changed, task_id, options, wip_limit=wip_limit
+    )
     return _read_task(task, host)

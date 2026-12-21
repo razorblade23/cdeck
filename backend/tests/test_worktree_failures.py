@@ -397,6 +397,7 @@ def start_interrupted(
             git,
             client.app.state.changes.publish,
             task_id,
+            wip_limit=2,
         )
 
 
@@ -500,6 +501,7 @@ def test_a_launch_broken_off_stops_the_tasks_session_before_removing_the_worktre
             git,
             client.app.state.changes.publish,
             task["id"],
+            wip_limit=2,
         )
 
     assert live_at_discard == [[bystander["id"]]]
@@ -535,6 +537,7 @@ def test_a_launch_broken_off_whose_session_cannot_be_stopped_leaves_the_worktree
             git,
             client.app.state.changes.publish,
             task["id"],
+            wip_limit=2,
         )
 
     [made] = git.added
@@ -574,6 +577,7 @@ def test_a_launch_broken_off_leaves_the_session_of_a_new_task_that_has_the_tasks
             git,
             client.app.state.changes.publish,
             task["id"],
+            wip_limit=2,
         )
 
     assert live_ids(session_host) == [task["id"]]  # the new Task's

@@ -1,9 +1,17 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
+import pytest
+from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import move
+from pydantic import ValidationError
 from test_projects import make_project
 from test_tasks import board, make_task, titles
+
+from cdeck.config import Settings
+from cdeck.main import create_app
 
 
 def two_projects(client: TestClient, tmp_path: Path) -> tuple[int, int]:
@@ -259,3 +267,131 @@ def test_create_with_swap_out_task_is_ignored_while_now_has_room(
     state = board(client, p1)
     assert titles(state["now"]) == ["a", "b"]
     assert state["next"] == []
+
+
+def create_in_now(client: TestClient, project_id: int, title: str):
+    return client.post(f"/api/projects/{project_id}/tasks", json={"title": title, "column": "now"})
+
+
+@pytest.mark.parametrize("wip_limit", [3])
+def test_a_higher_limit_takes_more_tasks_and_moves_the_target(
+    client: TestClient, tmp_path: Path
+) -> None:
+    p1, p2 = two_projects(client, tmp_path)
+    a = make_task(client, p1, "a", column="now")
+    make_task(client, p2, "b", column="now")
+    assert board(client, p1)["wip"] == {"count": 2, "target": 2, "cap": 3, "over_target": False}
+    make_task(client, p1, "c", column="now")
+    assert board(client, p1)["wip"] == {"count": 3, "target": 2, "cap": 3, "over_target": True}
+    d = make_task(client, p2, "d", column="next")
+
+    refused = into_now(client, d["id"])
+
+    assert refused.status_code == 409
+    body = refused.json()
+    assert (body["reason"], body["cap"], body["target"]) == ("wip_limit_reached", 3, 2)
+    assert into_now(client, d["id"], swap_out_task_id=a["id"]).status_code == 200
+    assert titles(board(client, p1)["now"]) == ["b", "c", "d"]
+
+
+@pytest.mark.parametrize("wip_limit", [1])
+def test_with_a_limit_of_one_a_single_task_is_not_over_target(
+    client: TestClient, tmp_path: Path
+) -> None:
+    p1, _ = two_projects(client, tmp_path)
+    a = make_task(client, p1, "a", column="now")
+    assert board(client, p1)["wip"] == {"count": 1, "target": 1, "cap": 1, "over_target": False}
+
+    refused = create_in_now(client, p1, "b")
+
+    body = refused.json()
+    assert (body["reason"], body["cap"], body["target"]) == ("wip_limit_reached", 1, 1)
+    assert [t["id"] for t in body["now_tasks"]] == [a["id"]]
+
+
+@pytest.mark.parametrize("wip_limit", [1])
+@pytest.mark.parametrize("path", ["start", "new-session"])
+def test_opening_a_session_keeps_the_limit(client: TestClient, tmp_path: Path, path: str) -> None:
+    p1, _ = two_projects(client, tmp_path)
+    make_task(client, p1, "a", column="now")
+    b = make_task(client, p1, "b", column="next")
+    url = f"/api/tasks/{b['id']}/start" if path == "start" else f"/api/projects/{p1}/new-session"
+
+    refused = client.post(url, json={})
+
+    body = refused.json()
+    assert (refused.status_code, body["reason"], body["cap"]) == (409, "wip_limit_reached", 1)
+
+
+@contextmanager
+def restarted(database_file: Path, tmp_path: Path, wip_limit: int) -> Iterator[TestClient]:
+    """cdeck started again on the same database, with another WIP limit."""
+    settings = Settings(
+        database_url=f"sqlite:///{database_file}",
+        frontend_dist=tmp_path / "no-dist",
+        wip_limit=wip_limit,
+    )
+    with TestClient(create_app(settings, session_host=FakeSessionHost())) as client:
+        yield client
+
+
+@pytest.mark.parametrize("wip_limit", [3])
+def test_lowering_the_limit_keeps_now_and_refuses_only_new_entries(
+    client: TestClient, tmp_path: Path, database_file: Path
+) -> None:
+    p1, p2 = two_projects(client, tmp_path)
+    a = make_task(client, p1, "a", column="now")
+    b = make_task(client, p2, "b", column="now")
+    make_task(client, p1, "c", column="now")
+    d = make_task(client, p2, "d", column="next")
+
+    with restarted(database_file, tmp_path, wip_limit=1) as lowered:
+        assert titles(board(lowered, p1)["now"]) == ["a", "b", "c"]
+        assert board(lowered, p1)["wip"] == {
+            "count": 3,
+            "target": 1,
+            "cap": 1,
+            "over_target": True,
+        }
+        refusals = [
+            into_now(lowered, d["id"]),
+            into_now(lowered, d["id"], swap_out_task_id=a["id"]),
+            create_in_now(lowered, p1, "e"),
+            lowered.post(f"/api/tasks/{d['id']}/start", json={}),
+        ]
+        for refused in refusals:
+            body = refused.json()
+            assert (refused.status_code, body["reason"]) == (409, "now_over_limit")
+            assert (body["cap"], body["target"]) == (1, 1)
+            assert body["message"] == (
+                "Now holds 3 Tasks, more than the WIP limit of 1. Move Tasks out of Now first."
+            )
+        assert titles(board(lowered, p1)["now"]) == ["a", "b", "c"]
+
+        assert move(lowered, a["id"], "later", 0).status_code == 200
+        assert move(lowered, b["id"], "later", 0).status_code == 200
+        full = into_now(lowered, d["id"])
+        assert full.json()["reason"] == "wip_limit_reached"
+        swap_out = full.json()["now_tasks"][0]["id"]
+        assert into_now(lowered, d["id"], swap_out_task_id=swap_out).status_code == 200
+        assert titles(board(lowered, p2)["now"]) == ["d"]
+
+
+@pytest.mark.parametrize("value", [0, -1, 1.5])
+def test_a_limit_below_one_or_not_whole_is_refused_at_startup(value: float) -> None:
+    with pytest.raises(ValidationError, match="wip_limit"):
+        Settings(wip_limit=value)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "two"])
+def test_the_environment_variable_is_checked_at_startup(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("CDECK_WIP_LIMIT", value)
+    with pytest.raises(ValidationError, match="wip_limit"):
+        Settings()
+
+
+def test_the_environment_variable_sets_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CDECK_WIP_LIMIT", "5")
+    assert Settings().wip_limit == 5

@@ -152,9 +152,16 @@ def app_clock() -> Callable[[], datetime] | None:
 
 
 @pytest.fixture
+def wip_limit() -> int | None:
+    """The app's WIP limit: the default one, until a module or test gives another."""
+    return None
+
+
+@pytest.fixture
 def client(
     tmp_path: Path,
     app_clock: Callable[[], datetime] | None,
+    wip_limit: int | None,
     database_file: Path,
     github: FakeGitHub,
     session_host: FakeSessionHost,
@@ -172,7 +179,9 @@ def client(
     a catch-all route that shadows routes the tests register.
     """
     settings = Settings(
-        database_url=f"sqlite:///{database_file}", frontend_dist=tmp_path / "no-dist"
+        database_url=f"sqlite:///{database_file}",
+        frontend_dist=tmp_path / "no-dist",
+        **({} if wip_limit is None else {"wip_limit": wip_limit}),
     )
     app = create_app(
         settings,

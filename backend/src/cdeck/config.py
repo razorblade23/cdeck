@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     # interrupted. It waits this long between two looks.
     run_observer_enabled: bool = True
     run_observer_interval_seconds: float = Field(default=1, gt=0, le=3600, allow_inf_nan=False)
+    # How many Tasks Now may hold at once, across all Projects. Its heading turns amber above one
+    # fewer, never below 1.
+    wip_limit: int = Field(default=2, ge=1)
     # How many Agent steps that change files may run at once in each Project (Sessions don't
     # count, ADR-0012). The others wait Queued.
     agent_step_limit: int = Field(default=1, ge=1)
