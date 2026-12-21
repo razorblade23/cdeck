@@ -540,6 +540,13 @@ test('after a section folds, the selection moves to the first stop after it, or 
   assert.equal(selectionAfterSectionFold([a, b, c], [false, false, false], 2, 'c', none), null)
   assert.equal(selectionAfterSectionFold([a, b, c], [false, false, false], 1, 'a', none), 'a')
   assert.equal(selectionAfterSectionFold([a, b, c], [false, false, false], 1, null, none), null)
+  // On a shown Child Run, or the line of Child Runs, of a row in the section folded.
+  const parent = [stubRow('p', 5, [6])]
+  const open = new Set([5])
+  const childKey = parent[0].children[0].key
+  const lineKey = parent[0].childrenToggle!.key
+  assert.equal(selectionAfterSectionFold([a, parent, c], [false, false, false], 1, childKey, open), 'c')
+  assert.equal(selectionAfterSectionFold([a, parent, c], [false, false, false], 1, lineKey, open), 'c')
 })
 
 test('rows contain the open Run as a row or as a Child Run', () => {

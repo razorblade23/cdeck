@@ -5081,17 +5081,11 @@ button.run-track-reason[aria-expanded='true'] {
   margin-top: 1.75rem;
 }
 
+/* It holds only the toggle, which lays out the title, count and chevron. */
 .desk-section h2 {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
   margin: 0 0 0.625rem;
   font-size: 1.05rem;
   font-weight: 600;
-}
-
-.desk-section h2 {
-  display: block;
 }
 
 /* A section's heading, pressed to fold it: bare until hovered, the count kept when folded. */
@@ -5571,6 +5565,7 @@ button.run-track-reason[aria-expanded='true'] {
     height: 2.75rem;
   }
 
+  .desk-section-toggle,
   .desk-children-toggle {
     min-height: 2.75rem;
   }
