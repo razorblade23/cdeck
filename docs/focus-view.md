@@ -15,6 +15,6 @@ Start, Resume and Stop keep you in the Focus view. A Session that ends, however 
 
 **Capture idea** in its bar drops an Idea into the Inbox without leaving, with the current Task's Project preselected. So does `i` while neither the Terminal nor an input has the cursor. There is no shortcut for it from inside the Terminal.
 
-**Sessions** in its bar opens the same [list](sessions.md#sessions) as elsewhere, but its count of those [waiting on you](sessions.md#waiting-on-you) leaves out the current Task's own Session. **Open terminal** on the other Task in Now switches to it, staying in the Focus view; on any Task outside Now it opens that Task's [Terminal](terminal.md#terminal) page.
+**Sessions** in its bar opens the same [list](sessions.md#sessions) as elsewhere, but its count of those [waiting on you](sessions.md#waiting-on-you) leaves out the current Task's own Session. **Open terminal** on another Task in Now switches to it, staying in the Focus view; on any Task outside Now it opens that Task's [Terminal](terminal.md#terminal) page.
 
 The cursor goes to the Terminal as you enter, switch Task, **Start** or **Resume**, and closing capture, the Sessions list or the question **Done** asks puts it back there. A Terminal that appears because of a change made elsewhere leaves the keyboard alone, as does any Terminal while you are typing in a field.
