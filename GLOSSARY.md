@@ -256,8 +256,20 @@ The long path for a Task too big for one step: questions that settle the design,
 _Avoid_: Pipeline, decomposition
 
 **Step**:
-One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Model step asks a model for one structured answer with no tools, a Condition step chooses a branch, a Task step sets Labels, adds a Note or creates Child Tasks on the Run's own Task, an Issue step comments on its Issue, a Delegate step begins Child Runs, a Join step waits for them, a Combine step gathers their work onto its own Task's branch, a Merge step Merges its Task's branch, a Notify step sends a Notification, and a Gate waits for you.
+One unit of a Workflow. Its kind says what it does: an Agent step puts the Agent to work, a Model step asks a model for one structured answer with no tools, a Condition step chooses a branch, a Task step sets Labels, adds a Note or creates Child Tasks on the Run's own Task, an Issue step comments on its Issue, a Delegate step begins Child Runs, a Join step waits for them, a Combine step gathers their work onto its own Task's branch, a Merge step Merges its Task's branch, a Notify step sends a Notification, a Gate waits for you, and a Repeat step runs its own Steps again.
 _Avoid_: Block, node, action, merge step for a Combine step (a Merge is of a Pull request)
+
+**Guard**:
+A Step's condition for the Run to carry on after it. When it doesn't match, the Run ends as Completed with the Guard's message as a Notification, and the later Steps are Skipped.
+_Avoid_: Check, assertion, early exit
+
+**Repeat step**:
+The kind of Step that runs its own Steps again and again, at most as many times as its Workflow says, until a condition on their output matches. It holds no Step that writes outside its Task's branch, and no other Repeat step.
+_Avoid_: Loop, cycle
+
+**Pass**:
+One running of a Repeat step's own Steps. Each Pass is new work: an Answer given in one holds only for it.
+_Avoid_: Iteration, loop, round (which is a Verify round), Attempt (which is one go of a single Step)
 
 **Pattern**:
 A few Steps that are often used together, already wired to one another, that you add to a Workflow in one go, such as a Gate with a Condition on its Answer.
@@ -324,8 +336,8 @@ One carrying out of a Workflow, about exactly one Task for its whole life. A Wor
 _Avoid_: Execution, job
 
 **Dispatch**:
-To begin a Run by hand.
-_Avoid_: Start (which opens a Session), launch
+To begin a Run by hand: on one Task, or on several of the Next Column's at once with one confirmation, which begins a Run on each and keeps no record of them as a group.
+_Avoid_: Start (which opens a Session), launch, batch (there is no such thing to open or Cancel)
 
 **Approval**:
 What lets a Run begin: your Dispatch, or, for a Trigger, your own adding of the Label in cdeck's pages, for the title and body cdeck held then, or, for a Child Run, your Answer at the Gate where you saw the list it came from or your confirming of Run children. A Run that sets a Task's first Assessment passes its own Approval on to one Run of its Track's Workflow, unless its own Approval was passed on to it, or the Step that set it had an Attempt on a local Backend; any other change of Track from inside a Run, except to `human`, needs your Answer at a Gate. An Approval covers the Run's Merge step too. What cdeck, an Agent or anyone else does is never one.
