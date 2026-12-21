@@ -4084,10 +4084,16 @@ button.run-track-reason[aria-expanded='true'] {
   line-height: 1.45;
 }
 
-.step-fact {
+.step-fact,
+.step-guard {
   font-size: 0.8125rem;
   line-height: 1.45;
   white-space: pre-wrap;
+}
+
+/* A Guard's line on a card: what lets the Run carry on, then its message. */
+.step-guard code {
+  font-size: inherit;
 }
 
 /* The fields a card folds away, inside it below the rest. Its More is a default button: the

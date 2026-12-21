@@ -12,13 +12,14 @@ import {
   removeTrigger,
   renameGrant,
 } from '../workflows/settings'
+import { fileVersion, guardCount, setVersion, VERSIONS } from '../workflows/guardEdits'
 import { whyNotEditable } from '../workflows/yamlEdit'
 import { ChoicesField, FlagField } from './ChoiceFields'
 import { FileAgentField } from './FileAgentField'
 import { ErrorAt, FieldProblem, ListField, NumberField, type Source, TextField } from './Fields'
 import { McpServersSettings } from './McpServersSettings'
 import { SidePanel } from './SidePanel'
-import { useFieldEdits, useNameField } from './useFieldEdits'
+import { useControl, useFieldEdits, useNameField } from './useFieldEdits'
 
 export function SettingsPanel({ source, onClose }: { source: Source; onClose: () => void }) {
   const { name, description, agent, projects, trigger, grants, mcpServers } = readSettings(
@@ -30,6 +31,7 @@ export function SettingsPanel({ source, onClose }: { source: Source; onClose: ()
   return (
     <SidePanel title="Workflow settings" onClose={onClose}>
       <div className="run-stack">
+        <VersionField source={source} />
         {name.reason === null ? (
           <TextField source={source} path={['name']} label="Name" value={name.value} optional />
         ) : (
@@ -271,6 +273,41 @@ function GrantName({ source, name, names }: { source: Source; name: string; name
       />
       <small className="muted">Steps that name it are not changed.</small>
       <FieldProblem reason={blocked ?? field.reason} />
+    </div>
+  )
+}
+
+/** The file's version: 2 admits Guards, which a version 1 file refuses. */
+function VersionField({ source }: { source: Source }) {
+  const id = useId()
+  const { edits, disabled, problem } = useControl(source, ['version'])
+  const version = fileVersion(source.text)
+  const guards = guardCount(source.text)
+  return (
+    <div className="run-stack">
+      <label htmlFor={id}>Version</label>
+      <select
+        id={id}
+        value={version ?? ''}
+        disabled={disabled}
+        onChange={(e) => edits.make(setVersion(e.target.value))}
+      >
+        {version === null && <option value="">Not 1 or 2</option>}
+        {VERSIONS.map((one) => (
+          <option key={one} value={one}>
+            {one}
+          </option>
+        ))}
+      </select>
+      <small className="muted">Version 2 admits Guards. A version 1 file has none.</small>
+      {version === '1' && guards > 0 && (
+        <small className="warning">
+          {guards === 1 ? 'A Step has a Guard' : `${guards} Steps have Guards`}, which version 1
+          refuses. Set version 2 or remove {guards === 1 ? 'it' : 'them'}.
+        </small>
+      )}
+      <ErrorAt source={source} path={['version']} />
+      <FieldProblem reason={problem} />
     </div>
   )
 }
