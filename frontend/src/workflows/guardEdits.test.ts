@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   addGuard,
+  chooseGuardValue,
+  guardWhenPath,
   fileVersion,
   guardCount,
   guardFields,
@@ -117,4 +119,32 @@ test('the file version is read, changed, and gates the Guard', () => {
   assert.equal(guardOffered('version: 1\nsteps: []\n'), false)
   assert.equal(edited('version: 1\nname: N\nsteps: []\n', setVersion('2')), 'version: 2\nname: N\nsteps: []\n')
   assert.equal(guardCount(FILE), 1)
+})
+
+test('a Guard on a Repeat step tests `met` and is written with booleans', () => {
+  const text = `version: 2
+projects: [a]
+steps:
+  - id: polish
+    type: repeat
+    max: 2
+    until: { value: review.verdict, in: [clean] }
+    steps:
+      - id: review
+        type: model
+        output:
+          type: object
+          required: [verdict]
+          properties:
+            verdict: { type: string, enum: [clean, fix] }
+`
+  const step = stepById(readStepTree(text).tree!, 'polish')!
+  const [field] = guardFields(text, step)
+  assert.deepEqual(field, { name: 'met', values: ['true', 'false'], boolean: true })
+  const added = editYaml(text, addGuard(step, field)).text!
+  const guard = readGuard(stepById(readStepTree(added).tree!, 'polish')!)!
+  assert.deepEqual(guard, { field: 'met', values: ['true'], otherwise: 'The Run stopped at polish.' })
+  assert.match(added, /met:\s*\[true\]|met:\n\s*- true/)
+  const [insert] = chooseGuardValue(guardWhenPath(step, 'met'), ['true'], 'false', true, field)
+  assert.deepEqual(insert, { op: 'insert', path: [...step.path, 'guard', 'when', 'met'], value: false })
 })

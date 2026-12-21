@@ -5,6 +5,7 @@
 import { useId } from 'react'
 import {
   addGuard,
+  chooseGuardValue,
   guardFields,
   guardOffered,
   guardWhenPath,
@@ -71,6 +72,9 @@ export function GuardFields({ source, step }: { source: Source; step: TreeStep }
             label={`Carries on when ${guard.field} is`}
             options={field?.values ?? []}
             chosen={guard.values}
+            edit={(option, ticked) =>
+              chooseGuardValue(guardWhenPath(step, guard.field), guard.values, option, ticked, field)
+            }
             empty="Nothing to choose from."
           />
           <TextField

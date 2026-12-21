@@ -3,13 +3,14 @@
  * add, change and remove it, and the file's version, which says whether a Guard is allowed.
  */
 // The `.ts` extension lets node's test runner load this file.
+import { chooseItem } from './fieldEdits.ts'
 import { conditionView } from './conditionEdits.ts'
 import { mapping, parseCore, texts } from './yamlValues.ts'
 import type { StepKind, TreeStep } from './stepTree.ts'
-import type { Edit, Path } from './yamlEdit.ts'
+import type { Edit, Path, Value } from './yamlEdit.ts'
 
 /** The kinds of Step a Guard may be on. */
-export const GUARDED: readonly StepKind[] = ['agent', 'model', 'condition', 'gate']
+export const GUARDED: readonly StepKind[] = ['agent', 'model', 'condition', 'gate', 'repeat']
 
 /** The versions of the format the editor can write. */
 export const VERSIONS = ['1', '2'] as const
@@ -18,7 +19,8 @@ export const VERSIONS = ['1', '2'] as const
 export type Guard = { field: string; values: string[]; otherwise: string }
 
 /** A field of the Step's output a Guard may name, with the values it takes. */
-export type GuardField = { name: string; values: string[] }
+/** `boolean` is set where the file writes the values as true and false, not as text. */
+export type GuardField = { name: string; values: string[]; boolean?: true }
 
 export const isGuarded = (step: TreeStep): boolean => GUARDED.includes(step.kind)
 
@@ -82,6 +84,9 @@ export function guardFields(text: string, step: TreeStep): GuardField[] {
   switch (step.kind) {
     case 'gate':
       return [{ name: 'answer', values: [...new Set(step.answers.filter(Boolean))] }]
+    case 'repeat':
+      // Whether `until` matched; written as booleans.
+      return [{ name: 'met', values: ['true', 'false'], boolean: true }]
     case 'condition': {
       const choices = conditionView(text, step).choices
       return choices ? [{ name: 'value', values: choices }] : []
@@ -103,11 +108,14 @@ export function guardFields(text: string, step: TreeStep): GuardField[] {
 }
 
 /** Give the Step a Guard on `field` that lets its first value carry on, with a message to edit. */
+const written = (field: GuardField, values: string[]): Value[] =>
+  field.boolean ? values.map((value) => value === 'true') : values
+
 export const addGuard = (step: TreeStep, field: GuardField): Edit => ({
   op: 'set',
   path: [...step.path, 'guard'],
   value: {
-    when: { [field.name]: field.values.slice(0, 1) },
+    when: { [field.name]: written(field, field.values.slice(0, 1)) },
     otherwise: `The Run stopped at ${step.id}.`,
   },
 })
@@ -116,7 +124,7 @@ export const addGuard = (step: TreeStep, field: GuardField): Edit => ({
 export const setGuardField = (step: TreeStep, field: GuardField, otherwise: string): Edit => ({
   op: 'set',
   path: [...step.path, 'guard'],
-  value: { when: { [field.name]: field.values.slice(0, 1) }, otherwise },
+  value: { when: { [field.name]: written(field, field.values.slice(0, 1)) }, otherwise },
 })
 
 export const removeGuard = (step: TreeStep): Edit => ({
@@ -130,3 +138,17 @@ export const guardWhenPath = (step: TreeStep, field: string): Path => [
   'when',
   field,
 ]
+
+/** Tick or untick a value of the Guard's list, writing it as the field's values are written. */
+export function chooseGuardValue(
+  path: Path,
+  chosen: string[],
+  option: string,
+  ticked: boolean,
+  field: GuardField | undefined,
+): Edit[] {
+  if (ticked && field?.boolean) {
+    return chosen.includes(option) ? [] : [{ op: 'insert', path, value: option === 'true' }]
+  }
+  return chooseItem(path, chosen, option, ticked)
+}
