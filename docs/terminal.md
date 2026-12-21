@@ -93,7 +93,7 @@ Images are kept in `$XDG_DATA_HOME/cdeck/images`, or else `~/.local/share/cdeck/
 
 ### Other files
 
-Besides those sent to a Terminal, these are the files attached in the board's [**+** form](board.md#adding-a-task), which are of any type, images too. They need no Session.
+Besides those sent to a Terminal, these are the files attached in the board's [**+** form](board.md#adding-a-task) or a Task's [**Edit** form](board.md#the-task-panel), which are of any type, images too. They need no Session.
 
 Other files are kept in `$XDG_DATA_HOME/cdeck/files`, or else `~/.local/share/cdeck/files`, in a directory for each Task of each database, so a cdeck run with another database leaves them alone. The Agent reads them from disk when it needs them, so they belong to the Task and last across its Sessions and Resumes. They are removed:
 

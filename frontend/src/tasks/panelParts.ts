@@ -77,3 +77,16 @@ export function changedText(
   if (body(draft.body) !== body(from.body)) changes.body = body(draft.body)
   return Object.keys(changes).length > 0 ? changes : null
 }
+
+/**
+ * Save an edit and then upload its files, in that order: the server adds each file's path to the
+ * Body, which a save that came later would overwrite. With no `changes`, only upload.
+ */
+export function saveThenUpload<Changes>(
+  changes: Changes | null,
+  save: (changes: Changes, then: () => void) => void,
+  upload: () => void,
+) {
+  if (changes === null) upload()
+  else save(changes, upload)
+}

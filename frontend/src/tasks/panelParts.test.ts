@@ -8,6 +8,7 @@ import {
   childTasksOpenAtFirst,
   countSummary,
   parentSummary,
+  saveThenUpload,
   splitChildren,
   TIMELINE_LINES,
 } from './panelParts.ts'
@@ -71,4 +72,30 @@ test('an edit sends only what was changed, a blank Body as none', () => {
   assert.deepEqual(changedText(from, { title: 'Title', body: 'New' }), { body: 'New' })
   assert.deepEqual(changedText(from, { title: 'New', body: ' \n' }), { title: 'New', body: null })
   assert.equal(changedText({ title: 'Title', body: '' }, { title: 'Title', body: '  ' }), null)
+})
+
+test('an edit is saved before the files are uploaded, which would else be overwritten', () => {
+  const done: string[] = []
+  let saved = () => {}
+  saveThenUpload(
+    { body: 'new' },
+    (changes, then) => {
+      done.push(`save ${changes.body}`)
+      saved = then
+    },
+    () => done.push('upload'),
+  )
+  assert.deepEqual(done, ['save new']) // nothing is uploaded until the save has succeeded
+  saved()
+  assert.deepEqual(done, ['save new', 'upload'])
+})
+
+test('an edit with no change to the text only uploads the files', () => {
+  const done: string[] = []
+  saveThenUpload(
+    null,
+    () => done.push('save'),
+    () => done.push('upload'),
+  )
+  assert.deepEqual(done, ['upload'])
 })
