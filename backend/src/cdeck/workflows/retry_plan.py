@@ -42,6 +42,7 @@ RUN_STATE = "run_state"
 ISSUE_MOVED = "issue_moved"
 PARENT_ENDED = "parent_ended"
 NO_ENDED_STEP = "no_ended_step"
+IN_REPEAT = "in_repeat"
 COMBINE_NOT_PUT_BACK = "combine_not_put_back"
 CHILDREN_NOT_BROUGHT_BACK = "children_not_brought_back"
 TRACK_CHANGE_GATE = "track_change_gate"
@@ -91,6 +92,11 @@ REASONS = {
             "Its Parent Run has ended, so this Child Run is not retried on its own.",
         ),
         Reason(NO_ENDED_STEP, "run_not_retryable", _NOT_RETRYABLE),
+        Reason(
+            IN_REPEAT,
+            "run_not_retryable",
+            "The Run ended in a Repeat step, whose Steps can't be retried yet.",
+        ),
         Reason(
             COMBINE_NOT_PUT_BACK,
             "run_not_retryable",
@@ -222,6 +228,10 @@ class _Facts:
         return step is not None and step.type == "merge" and merged_record(self.task) is not None
 
 
+def _in_repeat(f: _Facts) -> bool:
+    return f.step is not None and (f.step.pass_number is not None or f.step.type == "repeat")
+
+
 def _parent_gone(f: _Facts) -> bool:
     return f.run.parent_run_id is not None and f.parent is None
 
@@ -312,6 +322,8 @@ _RULES = (
     # A Child Cancelled before it reached a Step has none that ended with it, and goes back to
     # Queued.
     _Rule(NO_ENDED_STEP, lambda f: f.step is None, own_only=True),
+    # A Retry carries on in the Pass that failed (ADR-0063), which is for a later change.
+    _Rule(IN_REPEAT, _in_repeat, own_only=True),
     _Rule(TRACK_CHANGE_GATE, _at_track_gate),
     _Rule(CHILD_RUN, lambda f: f.cancelled and f.run.parent_run_id is not None, own_only=True),
     _Rule(CHILDREN_NOT_BROUGHT_BACK, _began_children_before_its_join, own_only=True),

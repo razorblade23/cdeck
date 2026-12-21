@@ -87,7 +87,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 ### Steps
 
 A tree.
-Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine` or `merge`.
+Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine`, `merge` or, in a version 2 file, `repeat`.
 
 - **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
@@ -146,6 +146,66 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
 - **merge:** no field beyond `id`.
   cdeck, with no Agent, merges the Task's branch through its Pull request if the Project allows it (see [Merging](#merging-adr-0042)).
   The Project says how (its Merge method), and when it is read: as the step begins.
+- **repeat** (version 2 only): `max`, `until` and `steps`, all required.
+  Runs its `steps` as [Passes](#repeat-steps-and-passes-adr-0063).
+  Later Steps read `{{ <repeat>.pass }}` and `{{ <repeat>.met }}`.
+
+### Repeat steps and Passes (ADR-0063)
+
+A Repeat step holds Steps of its own and runs them again and again, each time through a **Pass**, until a value one of them wrote matches `until`, at most `max` times.
+It is for a review and its fix, which then are written once:
+
+```yaml
+version: 2
+projects: [mine]
+steps:
+  - id: implement
+    type: agent
+    prompt: Implement the Task.
+  - id: polish
+    type: repeat
+    max: 2
+    until: { value: review.verdict, in: [clean] }
+    steps:
+      - id: review
+        type: agent
+        changes_files: false
+        prompt: "Review the work (Pass {{ polish.pass }}). The last fix said: {{ fix.note }}"
+        output:
+          type: object
+          required: [verdict, brief]
+          properties:
+            verdict: { type: string, enum: [clean, fix] }
+            brief: { type: string }
+      - id: fix
+        type: agent
+        prompt: "Fix what the review found: {{ review.brief }}"
+        output:
+          type: object
+          required: [note]
+          properties: { note: { type: string } }
+```
+
+- **`max`** is required, a whole number from 1 to 3.
+- **`until`** is `{value: <step>.<field>, in: [<values>]}`, written like a Condition's `value`.
+  `<step>` is a Step directly in `steps`, not one inside a Condition of its body; it is an Agent step, a Model step or a Gate.
+  `<field>` is a field of its output with an `enum` (a Gate's `answer` has the names of its answers), and each value of `in` is one of that `enum`.
+  A value that the output has by its text matches, as a Condition's does.
+- **The body** holds Agent, Model, Condition, Gate and Notify steps and nothing else: a Merge, Issue, Task, Delegate, Join or Combine step, or another Repeat step, is invalid, so that a Pass writes nothing outside the Task's branch and the Repeat is at most `max` times its body.
+  A Condition in the body may nest as elsewhere, and its Steps count as the body's.
+  Step ids are unique across the file, bodies included.
+- **When it ends.** `until` is checked right after the Step it names has succeeded: a match ends the Repeat at once, and the Steps of that Pass not yet reached are recorded as Skipped, with the reason.
+  Otherwise the Pass goes on to its last Step, and the next Pass begins, unless `max` Passes have run: then the Repeat Fails with the reason `repeat_spent` and so does the Run.
+  A Run can't be Retried from a Repeat step or a Step of its body yet.
+- **Records.** Each Step of a Pass is a new record that says its Pass (`pass_number`, from 1; none outside a Repeat), so a later Pass never replaces what an earlier one did: its Attempts, output, Answers and costs stay.
+  The Repeat step itself is one record, running while its Passes go on, with the output `{pass, met}`.
+- **References.** `{{ <id>.<field> }}` of a Step in the body reads its latest Pass that has an output.
+  In the body a Step before the reader is read as of this Pass and one after it as of the Pass before: `fix` above is empty in Pass 1, which is not a problem of the file, and the fix of Pass 1 in Pass 2.
+  After the Repeat the reader gets the last Pass.
+  A Step after the Repeat may name the Steps of the body up to the one `until` names, which have run in every Pass, and the Repeat's own `{{ <repeat>.pass }}` and `{{ <repeat>.met }}`.
+  `pass` is the number of the Pass inside the body, and the number of Passes run after it; `met` is `true` or `false`, whether `until` matched.
+- **Cancel** during a Pass Cancels the Run as anywhere else, the Repeat step and the Step at work with it.
+- A version 1 file with a Repeat step is invalid: it says to use version 2.
 
 ### Verify commands
 

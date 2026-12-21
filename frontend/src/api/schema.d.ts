@@ -4175,6 +4175,10 @@ export interface components {
             accept_note?: string | null;
             /** Skip Reason */
             skip_reason: string | null;
+            /** Pass Number */
+            pass_number?: number | null;
+            /** Max Passes */
+            max_passes?: number | null;
             /** Checks Wait Started At */
             checks_wait_started_at: string | null;
             /** Checks Seen */

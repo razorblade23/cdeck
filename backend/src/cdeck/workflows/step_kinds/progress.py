@@ -68,6 +68,24 @@ class Skipped:
     reason: str
 
 
+@dataclass(frozen=True)
+class Opened:
+    """The Step stays running with Steps of its own (a Repeat step), whose first the Run goes on
+    to begin. `output` is what the Step then has.
+    """
+
+    output: dict[str, Any]
+
+
 Progress = (
-    Done | Failed | AtGate | Asking | AtJoin | CarryOutAtLook | LaunchAttempt | Running | Skipped
+    Done
+    | Failed
+    | AtGate
+    | Asking
+    | AtJoin
+    | CarryOutAtLook
+    | LaunchAttempt
+    | Running
+    | Skipped
+    | Opened
 )

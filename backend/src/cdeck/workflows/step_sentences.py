@@ -35,6 +35,8 @@ def _collect(steps: Any, found: dict[str, str]) -> None:
             for branch in cases.values() if isinstance(cases, dict) else ():
                 _collect(branch, found)
             _collect(step.get("otherwise"), found)
+        elif kind == "repeat":
+            _collect(step.get("steps"), found)
 
 
 def _text(step: dict, key: str) -> str | None:
@@ -147,6 +149,17 @@ def _merge(step: dict) -> str:
     return "Merges the Task's branch through its Pull request."
 
 
+def _repeat(step: dict) -> str:
+    until = step.get("until")
+    value = _text(until, "value") if isinstance(until, dict) else None
+    most = step.get("max")
+    when = f" until {value}" if value else ""
+    times = (
+        f", at most {most} times" if isinstance(most, int) and not isinstance(most, bool) else ""
+    )
+    return f"Runs its Steps again{when}{times}."
+
+
 _KINDS: dict[str, Callable[[dict], str]] = {
     "agent": _agent,
     "model": _model,
@@ -159,4 +172,5 @@ _KINDS: dict[str, Callable[[dict], str]] = {
     "join": _join,
     "combine": _combine,
     "merge": _merge,
+    "repeat": _repeat,
 }

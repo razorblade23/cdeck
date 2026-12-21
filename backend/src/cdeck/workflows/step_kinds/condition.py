@@ -44,6 +44,7 @@ def take_branch(
                 position=len(steps),
                 type=skipped["type"],
                 state="skipped",
+                pass_number=step.pass_number,
                 finished_at=utcnow(),
             )
         )

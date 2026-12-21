@@ -326,6 +326,12 @@ def _version_problem(document: dict) -> _Problem | None:
     return None if found is None else _Problem(*found)
 
 
+def _version_meaning_problem(document: dict) -> _Problem | None:
+    """What is wrong with the file by the rules its own version adds (a Repeat step's)."""
+    found = versions.problem_in(document)
+    return None if found is None else _Problem(*found)
+
+
 def _schema_problem(document: dict) -> _Problem | None:
     """What is wrong with the file by the schema, in the one error that matters most."""
     error = best_match(Draft202012Validator(schema()).iter_errors(document))
@@ -463,6 +469,8 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
     for path, step in steps:
         if "assess" in step and (problem := _assess_problem(step, path, context, document)):
             return problem
+    if problem := _version_meaning_problem(document):
+        return problem
     agents = frozenset(step["id"] for _, step in steps if step["type"] in ("agent", "model"))
     if problem := _reference_problem(document["steps"], ("steps",), {}, agents):
         return problem
@@ -709,6 +717,8 @@ def _placed(steps: list[dict], at: _Path) -> Iterator[tuple[_Path, dict]]:
         if step["type"] == "condition":
             for inside, branch in _branches(step, path):
                 yield from _placed(branch, inside)
+        elif step["type"] == "repeat":
+            yield from _placed(step["steps"], (*path, "steps"))
 
 
 def _branches(step: dict, path: _Path) -> Iterator[tuple[_Path, list[dict]]]:
@@ -744,6 +754,11 @@ def _reference_problem(
             for inside, branch in _branches(step, path):
                 if problem := _reference_problem(branch, inside, known, agents):
                     return problem
+        elif step["type"] == "repeat":
+            from cdeck.workflows import repeat_rules  # here: it reads this module
+
+            if problem := repeat_rules.reference_problem(step, path, known, agents):
+                return problem
         elif step["type"] in ("agent", "model"):
             known[step["id"]] = _output_fields(step)
         elif step["type"] == "gate":
@@ -1030,7 +1045,10 @@ def _any_step(steps: Any, declaring: str | None = None) -> bool:
             return True
         cases = step.get("cases")
         branches = [*cases.values()] if isinstance(cases, dict) else []
-        if any(_any_step(branch, declaring) for branch in (*branches, step.get("otherwise"))):
+        if any(
+            _any_step(branch, declaring)
+            for branch in (*branches, step.get("otherwise"), step.get("steps"))
+        ):
             return True
     return False
 

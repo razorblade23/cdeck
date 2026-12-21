@@ -15,6 +15,7 @@ from cdeck.workflows import (
     merge_step,
     occupancy,
     rendering,
+    repeating,
     task_text,
 )
 from cdeck.workflows.models import Attempt, Run, Step
@@ -79,6 +80,8 @@ def values_of(
     """
     values: dict[str, Any] = {"task.title": run.task_title}
     values["task"] = values["issue"] = task_text.held(run)
+    values.update(repeating.pending_values(run.workflow["steps"]))
+    # In the order the Steps were recorded, so a later Pass's output replaces an earlier one's.
     for step in steps:
         for name, value in (step.output or {}).items():
             values[f"{step.key}.{name}"] = value
@@ -131,6 +134,9 @@ def next_definition(
         step = by_key.get(definition["id"])
         if step is None:
             return definition
+        if definition["type"] == repeating.TYPE and step.state == "running":
+            # Within the Pass it is in: the Run carries on with what follows once it has ended.
+            return next_definition(definition["steps"], repeating.in_pass(step, recorded))
         if definition["type"] == "condition" and step.state == "succeeded":
             if step.took_otherwise:
                 branch = definition["otherwise"]

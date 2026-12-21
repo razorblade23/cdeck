@@ -119,7 +119,11 @@ def _steps(steps: Any) -> Iterator[Mapping]:
     for step in steps:
         if isinstance(step, Mapping):
             yield step
-            for branch in (*_mapping(step, "cases").values(), step.get("otherwise")):
+            for branch in (
+                *_mapping(step, "cases").values(),
+                step.get("otherwise"),
+                step.get("steps"),
+            ):
                 yield from _steps(branch)
 
 

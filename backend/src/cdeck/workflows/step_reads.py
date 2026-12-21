@@ -68,6 +68,8 @@ def _collect(steps: Any, found: list[dict]) -> None:
             for branch in cases.values() if isinstance(cases, dict) else ():
                 _collect(branch, found)
             _collect(step.get("otherwise"), found)
+        elif step.get("type") == "repeat":
+            _collect(step.get("steps"), found)
 
 
 def _ids(steps: list[dict]) -> set[str]:
