@@ -2,7 +2,7 @@
 
 The **Desk** is where cdeck opens, at `/`: one place, across all Projects, for what needs you. The [Board](board.md) is at `/board`; **Desk** and **Board** in the header (in the [phone layout](phone.md#bottom-tabs), at the foot of the screen) switch between them, the one open lit. A path cdeck has no page for shows the Desk too.
 
-The Desk has three sections, **Needs you**, **In progress** and **To review**. They are read together from `GET /api/desk`, and follow [changes](board.md#live-updates) without reloading. Each section's heading carries the number of its items, none at zero.
+The Desk has four sections, **Needs you**, **In progress**, **Queued** and **To review**. They are read together from `GET /api/desk`, and follow [changes](board.md#live-updates) without reloading. Each section's heading carries the number of its items, none at zero. Each section folds from its heading, which is a button: folding hides the items and the line that says there are none, and keeps the heading and its count, so a folded "Queued 7" still says there are seven. **Queued** starts folded and the other three open. The folds last until the page is reloaded: while you open a Run and come back, and when you change the Project. A folded section that holds the Run open beside the Desk, or one of its Child Runs, marks its heading as that Run's item would be and says so to a screen reader, but never opens by itself.
 
 Each item marks its Project with the Project's colour, as its Cards on the Board do, and colours its state: Failed and Cancelled red, At a Gate, Has questions and a Session's Needs input amber, Running and At a Join blue, Completed and a Session's Ready green, and Queued not at all. A Failed or Cancelled item, and one At a Gate or with questions, also has an edge of that colour.
 
@@ -20,7 +20,7 @@ With nothing waiting it says **Nothing needs you.**
 
 ## In progress
 
-Each item is a Task whose latest Run is Queued, Running or At a Join. It names its Project and Task, and shows the Run's state, its Track and its current Step. A Queued Run also says what it waits for, on a line of its own under the item led by an hourglass: a free place (or a free place for read-only steps), its Session ending, its Worktree, the Plan limits, or the Child Run it builds on. A Queued Run with no Step yet waits for the Child Run it builds on, or else for a free place under the Agent step limit. Pressing it opens the Run's page, where **Merge** is; the item has no Merge button of its own, and neither has the Card.
+Each item is a Task whose latest Run is Running or At a Join. It names its Project and Task, and shows the Run's state, its Track and its current Step. Pressing it opens the Run's page, where **Merge** is; the item has no Merge button of its own, and neither has the Card. A Parent Run At a Join is listed here even when all its Child Runs are Queued.
 
 - A Run whose Agent step has an [Activity line](workflows/using.md#activity-lines) shows it under the item, led by a small moving blue icon for the kind of work the line describes. Its first word that names one decides: writing or changing files (writing, editing, fixing, adding…) shows a pencil that writes, running something (running, testing, building, installing…) a terminal whose cursor blinks, and reading (reading, investigating, searching, reviewing…) a magnifier that circles. Any other line shows a pulsing dot. With reduced motion set in the system, the icons hold still.
 - A Run whose own Agent step is running shows, after its Step, how long that step has run against its [Time limit](workflows/using.md#extending-a-running-steps-time), "42 of 60 min", read again every 15 seconds, and only "42 min" where it has none. Near its limit the time left follows in amber, in words: "52 of 60 min · 8 min left". A Parent Run doesn't show its Child Runs' times.
@@ -29,6 +29,10 @@ Each item is a Task whose latest Run is Queued, Running or At a Join. It names i
 - A Child Run is never listed on its own. Its Parent Run's item [nests it](#child-runs). A Child Run that needs you is also listed under Needs you.
 
 With nothing in progress it says **Nothing in progress.**
+
+## Queued
+
+Each item is a Task whose latest Run is Queued, as an item of In progress is otherwise. It says what the Run waits for, on a line of its own under the item led by an hourglass: a free place (or a free place for read-only steps), its Session ending, its Worktree, the Plan limits, or the Child Run it builds on. A Queued Run with no Step yet waits for the Child Run it builds on, or else for a free place under the Agent step limit. The section starts folded. With nothing queued it says **Nothing queued.**
 
 ## To review
 
@@ -48,7 +52,7 @@ A Parent Run's item, in any section, has a line under it that says how many Chil
 
 ## Projects
 
-Items of an archived Project, its Sessions too, are left out of every section. The **Project** list above the sections filters all three to one Project. It shows all Projects until you choose one, and again after a reload.
+Items of an archived Project, its Sessions too, are left out of every section. The **Project** list above the sections filters all four to one Project. It shows all Projects until you choose one, and again after a reload.
 
 The **Desk** button in the header carries the number of Needs you items, across all Projects whatever the filter, and none at zero. The **Sessions** button, an icon of stacked layers in a wider window, lists every live Session and carries no count.
 
@@ -72,11 +76,13 @@ On a desktop, in two or three panes, the Desk works from the keyboard. On a phon
 
 | Key | Does |
 | --- | --- |
-| `j` / `k` | Move the selection down or up the Desk's items, across all three sections (a Parent Run's line of Child Runs is a stop after it, followed by its Child Runs while they are shown; a Run shown in two places, as a Child Run is under its Parent and under Needs you, is one stop in each). It stops at the first and last, and starts at the first. The selected item has an outline and the focus. |
+| `j` / `k` | Move the selection down or up the Desk's items, across all sections, skipping the items of a folded one (a Parent Run's line of Child Runs is a stop after it, followed by its Child Runs while they are shown; a Run shown in two places, as a Child Run is under its Parent and under Needs you, is one stop in each). It stops at the first and last, and starts at the first. The selected item has an outline and the focus. |
 | `Enter` | Opens the selected item, as pressing it does. On a line of Child Runs, shows or hides them. |
 | `1` to `9` | At a Gate, selects the matching Answer (the outlined one). It does not send it. |
 | `Ctrl+Enter` or `Cmd+Enter` | Sends the selected Answer with the note, or the reply of an Asking Run. It works while typing the note or the reply. With no Answer selected at a Gate it says to pick one. |
 | `Esc` | Closes the Run pane, as **Close** does. |
+
+A section's heading is not a stop of `j` and `k`: `Tab` reaches it, and `Enter` or a press folds or opens it. Folding the section that holds the selection moves the selection to the first item after it, or to none.
 
 `Tab` goes from an item to its Task's number, and then to its line of Child Runs. `Enter` on the number opens the Task. `j` and `k` pass the numbers by.
 

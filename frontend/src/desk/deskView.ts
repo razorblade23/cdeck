@@ -13,7 +13,7 @@ export type ToReviewRun = components['schemas']['ToReviewRun']
 export type ChildRunItem = components['schemas']['ChildRunItem']
 export type DeskData = components['schemas']['DeskRead']
 
-/** All three sections for one Project, or for all of them for no Project (`null`). */
+/** All sections for one Project, or for all of them for no Project (`null`). */
 export function filterDesk(desk: DeskData, projectId: number | null): DeskData {
   return {
     needs_you: filterByProject(desk.needs_you, projectId),
@@ -153,7 +153,7 @@ export function activityKind(line: string): ActivityKind {
 }
 
 /** The sections of the Desk, which scope the keys of their rows. */
-type Section = 'needs-you' | 'in-progress' | 'to-review'
+type Section = 'needs-you' | 'in-progress' | 'queued' | 'to-review'
 
 const rowKey = (section: Section, runId: number) => `${section}-run-${runId}`
 
@@ -278,34 +278,46 @@ function activityLead(item: InProgressRun): string | null {
   return item.children.find((child) => child.run_id === item.activity_run_id)?.task_title ?? null
 }
 
+/** The row of an In progress item in the section it is listed under, with its waiting and Activity lines. */
+function progressRow(section: Section, item: InProgressRun, now: number): DeskRow {
+  const row = runRow(section, item, runDetails(item))
+  const waiting = item.state === 'queued' ? queuedShort(item.queued_for, item.held_by) : null
+  const line = activityLine(
+    item.activity_line
+      ? { state: 'running', activity_line: item.activity_line, activity_at: item.activity_at }
+      : undefined,
+    now,
+  )
+  const lead = activityLead(item)
+  // The kind is read from the line alone: a title may name another kind of work.
+  const activity = line && {
+    ...line,
+    line: lead ? `${lead}: ${line.line}` : line.line,
+    kind: activityKind(line.line),
+  }
+  const running = item.attempt_started_at
+    ? runningTime(item.attempt_started_at, item.time_limit_minutes, now)
+    : null
+  const time = running ? { used: running.short, nearLeft: running.near ? running.left : null } : undefined
+  return { ...row, activity, waiting, ...(time && { time }) }
+}
+
 /**
- * Rows of In progress: a Queued one says what it waits for, and one whose Agent step has an
- * Activity line shows it with the kind of work it describes. Each is a line of its own, under the
- * details.
+ * Rows of In progress: the items whose Run is Running or At a Join, in the order given. One whose
+ * Agent step has an Activity line shows it with the kind of work it describes, on a line of its
+ * own under the details. A Parent Run At a Join stays here even when its Child Runs are Queued.
  */
 export function inProgressRows(items: InProgressRun[], now: number = Date.now()): DeskRow[] {
-  return items.map((item) => {
-    const row = runRow('in-progress', item, runDetails(item))
-    const waiting = item.state === 'queued' ? queuedShort(item.queued_for, item.held_by) : null
-    const line = activityLine(
-      item.activity_line
-        ? { state: 'running', activity_line: item.activity_line, activity_at: item.activity_at }
-        : undefined,
-      now,
-    )
-    const lead = activityLead(item)
-    // The kind is read from the line alone: a title may name another kind of work.
-    const activity = line && {
-      ...line,
-      line: lead ? `${lead}: ${line.line}` : line.line,
-      kind: activityKind(line.line),
-    }
-    const running = item.attempt_started_at
-      ? runningTime(item.attempt_started_at, item.time_limit_minutes, now)
-      : null
-    const time = running ? { used: running.short, nearLeft: running.near ? running.left : null } : undefined
-    return { ...row, activity, waiting, ...(time && { time }) }
-  })
+  return items
+    .filter((item) => item.state !== 'queued')
+    .map((item) => progressRow('in-progress', item, now))
+}
+
+/** Rows of Queued: the items whose Run is Queued, each saying what it waits for on a line of its own. */
+export function queuedRows(items: InProgressRun[], now: number = Date.now()): DeskRow[] {
+  return items
+    .filter((item) => item.state === 'queued')
+    .map((item) => progressRow('queued', item, now))
 }
 
 /** Rows of To review: each says whether a Pull request is open. */
@@ -324,13 +336,15 @@ export type Selectable =
 
 /**
  * What the selection moves through, in the order shown: each row, then its toggle, then its Child
- * Runs while the Parent Run is one of the `expanded`.
+ * Runs while the Parent Run is one of the `expanded`. Nothing of a folded section.
  */
 export function selectableRows(
   sections: DeskRow[][],
   expanded: ReadonlySet<number>,
+  /** Whether each section, by position, is folded: its stops are left out. */
+  folded: readonly boolean[] = [],
 ): Selectable[] {
-  return sections.flat().flatMap((row): Selectable[] => {
+  return sections.filter((_, i) => !folded[i]).flat().flatMap((row): Selectable[] => {
     const toggle = row.childrenToggle
     if (!toggle) return [row]
     const stops = [row, { key: toggle.key, togglesChildrenOf: toggle.runId }]
@@ -360,4 +374,34 @@ export function selectionAfterCollapse(
 /** Whether a row opens the Run with this id, as the one shown in the middle pane does. */
 export function opensRun(opens: DeskRow['opens'], runId: number | null): boolean {
   return opens.to === 'run' && opens.runId === runId
+}
+
+/**
+ * The selection once the section at `index` is folded: as it was, unless it was on a stop of that
+ * section, and then the first stop of the open sections after it, or null if there is none.
+ * `folded` says which sections are folded, this one not yet included.
+ */
+export function selectionAfterSectionFold(
+  sections: DeskRow[][],
+  folded: readonly boolean[],
+  index: number,
+  selected: string | null,
+  expanded: ReadonlySet<number>,
+): string | null {
+  if (selected === null) return null
+  const inside = selectableRows([sections[index]], expanded)
+  if (!inside.some((stop) => stop.key === selected)) return selected
+  const after = selectableRows(
+    sections.slice(index + 1),
+    expanded,
+    folded.slice(index + 1),
+  )
+  return after[0]?.key ?? null
+}
+
+/** Whether the Run with this id is open in one of these rows, or in the Child Runs of one. */
+export function rowsContainOpenRun(rows: DeskRow[], runId: number | null): boolean {
+  return rows.some(
+    (row) => opensRun(row.opens, runId) || row.children.some((child) => opensRun(child.opens, runId)),
+  )
 }
