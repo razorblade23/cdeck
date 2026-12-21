@@ -286,6 +286,7 @@ def run(directory: str, adapter_path: str) -> None:
         # /tmp. Recorded at once, so that cdeck can remove it if this process is killed.
         temporary = tempfile.mkdtemp(prefix=TEMPORARY_PREFIX)
         os.chmod(temporary, 0o700)
+        os.mkdir(os.path.join(temporary, "cache"), 0o700)  # the program's XDG_CACHE_HOME
         status["temporary_directory"] = temporary
         _write_json(path("status.json"), status)
         with open(path("request.json"), encoding="utf-8") as file:
@@ -673,6 +674,7 @@ def verify(directory: str, adapter_path: str) -> None:
     try:
         temporary = tempfile.mkdtemp(prefix=TEMPORARY_PREFIX)
         os.chmod(temporary, 0o700)
+        os.mkdir(os.path.join(temporary, "cache"), 0o700)  # the program's XDG_CACHE_HOME
         status["temporary_directory"] = temporary
         _write_json(path("verify-status.json"), status)
         with open(path("verify-request.json"), encoding="utf-8") as file:

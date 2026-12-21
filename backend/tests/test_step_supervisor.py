@@ -333,6 +333,21 @@ def test_the_step_gets_a_private_temporary_directory_that_is_recorded_while_it_r
     assert not temporary.exists()
 
 
+def test_the_step_gets_a_private_cache_directory_in_its_temporary_one(tmp_path: Path) -> None:
+    directory = tmp_path / "attempt"
+    seen = tmp_path / "seen"
+    script = (
+        "import os, pathlib\n"
+        "cache = pathlib.Path(os.environ['STEP_TMP'], 'cache')\n"
+        f"pathlib.Path({str(seen)!r}).write_text(oct(cache.stat().st_mode & 0o777))\n"
+    )
+
+    outcome = supervised(directory, {"argv": python(script)})
+
+    assert outcome["result"] == "succeeded"
+    assert seen.read_text() == "0o700"
+
+
 def test_the_temporary_directory_is_gone_before_the_outcome_is_written(tmp_path: Path) -> None:
     directory = tmp_path / "attempt"
 

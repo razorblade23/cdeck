@@ -183,6 +183,7 @@ def wrap_server(server: dict[str, Any], directory: str, scratch: str) -> dict[st
     temporary = os.path.join(scratch, "tmp")
     home = os.path.join(temporary, "home")
     os.makedirs(home, mode=0o700, exist_ok=True)
+    os.makedirs(os.path.join(temporary, "cache"), mode=0o700, exist_ok=True)
     spec = wrap(reach, scratch, temporary)
     environment = {
         name: value
@@ -337,6 +338,7 @@ def _environment(reach: Reach, temporary: str, command_minutes: float | None) ->
         "PATH": os.pathsep.join(path),
         "TMPDIR": temporary,
         "CLAUDE_CODE_TMPDIR": temporary,
+        "XDG_CACHE_HOME": os.path.join(temporary, "cache"),
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
     }
     if command_minutes:

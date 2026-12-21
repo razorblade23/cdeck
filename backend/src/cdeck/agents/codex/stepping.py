@@ -363,6 +363,8 @@ def _environment(temporary: str, codex: str) -> dict[str, str]:
         "LANG": os.environ.get("LANG", "C.UTF-8"),
         "PATH": os.pathsep.join(path),
         "TMPDIR": temporary,
+        # The supervisor creates this directory with the temporary one.
+        "XDG_CACHE_HOME": os.path.join(temporary, "cache"),
         "CODEX_HOME": os.environ.get("CODEX_HOME", ""),
     }
     return {name: value for name, value in environment.items() if value}
