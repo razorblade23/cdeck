@@ -1092,6 +1092,11 @@ export interface paths {
          * Duplicate Workflow File
          * @description Copy a Workflow file, its Trigger `enabled: false` and its `name:`, if it has one, the
          *     new id. Refused with `unusable_name`, `name_taken`, `not_text` or `trigger_not_switched_off`.
+         *
+         *     With a `project`, the copy's `projects:` holds only that one. Then refused too with
+         *     `unknown_project`, `projects_not_changed`, and, where the file is not a valid Workflow naming
+         *     the Project, with `unconfirmed_widening`, listing the `changes`, where the copy has a Grant or
+         *     a Trigger, unless it says to `confirm_widening`.
          */
         post: operations["duplicate_workflow_file_api_workflow_files__file_id__duplicate_post"];
         delete?: never;
@@ -4866,6 +4871,10 @@ export interface components {
         WorkflowDuplicate: {
             /** New Id */
             new_id: string;
+            /** Project */
+            project?: string | null;
+            /** Confirm Widening */
+            confirm_widening?: boolean | null;
         };
         /** WorkflowFileRead */
         WorkflowFileRead: {

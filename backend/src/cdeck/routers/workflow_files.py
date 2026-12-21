@@ -50,6 +50,9 @@ class WorkflowRename(BaseModel):
 
 class WorkflowDuplicate(BaseModel):
     new_id: str  # the copy's file name without its extension, which is the original's
+    project: str | None = None  # by name: the only one the copy's `projects:` holds
+    # Copy to a `project` the original doesn't name though the copy has a Grant or a Trigger.
+    confirm_widening: bool | None = None
 
 
 class WorkflowDelete(BaseModel):
@@ -195,9 +198,20 @@ def duplicate_workflow_file(
 ):
     """Copy a Workflow file, its Trigger `enabled: false` and its `name:`, if it has one, the
     new id. Refused with `unusable_name`, `name_taken`, `not_text` or `trigger_not_switched_off`.
+
+    With a `project`, the copy's `projects:` holds only that one. Then refused too with
+    `unknown_project`, `projects_not_changed`, and, where the file is not a valid Workflow naming
+    the Project, with `unconfirmed_widening`, listing the `changes`, where the copy has a Grant or
+    a Trigger, unless it says to `confirm_widening`.
     """
     context = workflow_listing.validation_context(session, read_paths)
-    return editing.duplicate(file_id, body.new_id, context)
+    return editing.duplicate(
+        file_id,
+        body.new_id,
+        context,
+        project=body.project,
+        confirm_widening=bool(body.confirm_widening),
+    )
 
 
 @router.delete("/{file_id}", status_code=204, dependencies=[user_only("change Workflow files")])

@@ -65,6 +65,11 @@ The reference pipeline every decision was tested against is the real one: `/tria
     Where the Trigger can't be switched off in place (a Trigger made by an alias or merge key, or shared through an anchor) it is refused with `trigger_not_switched_off`.
     A file that can't be read as YAML, which can't run, is copied as it is.
     One that isn't UTF-8 is refused with `not_text`.
+    With `project`, a Project's name, the copy's `projects:` holds only that Project, written so that it is read back as the same text. Only that value changes besides; a comment inside a block list may go with the list, and every other comment stays. A file that names one Project this way can have Verify commands for its repository ([ADR-0014](../adr/0014-workflow-files-live-only-at-user-level.md#addendum-a-workflow-that-depends-on-a-repository-names-one-project)).
+    A name that is no Project is refused with `unknown_project`.
+    Where the list can't be changed in place (made by or holding an alias, having an anchor or a tag, a list in `[…]` with a comment inside, not a list, no `projects:`, or a file that can't be read as YAML) it is refused with `projects_not_changed`.
+    Where the file on disk is not a valid Workflow, or doesn't name the Project, everything the copy has counts as added: it is refused with `unconfirmed_widening`, listing the `changes`, where the copy has a Grant, an MCP server or a Trigger, unless it says `confirm_widening`. Where the file names the Project, nothing is asked.
+    A refused copy writes nothing.
   - `DELETE /api/workflow-files/{id}` with the `version` read removes the file.
   - Creating, renaming and duplicating are refused with `unusable_name` for a name not allowed above, and with `name_taken` where either extension holds it, so nothing is overwritten or shadowed.
     Renaming and deleting are refused with `file_changed` where the file no longer has the version given.
