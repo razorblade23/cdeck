@@ -4,6 +4,8 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Prepare cdeck for open sourcing ([#635](https://github.com/razorblade23/cdeck/pull/635))
+
 ## 0.1.0 - 2026-12-21
 
 The first public release. What cdeck could do by then:
