@@ -219,7 +219,10 @@ def test_grants_turn_into_no_override_or_flag_of_the_builder(built, tmp_path: Pa
 
     assert overrides(granted["argv"]) == overrides(plain["argv"])
     assert len(granted["argv"]) == len(plain["argv"]) and "--enable" not in granted["argv"]
-    assert granted["env"] | {"TMPDIR": ""} == plain["env"] | {"TMPDIR": ""}
+    assert granted["env"] | {"TMPDIR": "", "XDG_CACHE_HOME": ""} == plain["env"] | {
+        "TMPDIR": "",
+        "XDG_CACHE_HOME": "",
+    }
     assert "example.com" not in json.dumps(granted)
     assert str(tmp_path / "toolchain") not in json.dumps(granted)
 
@@ -323,9 +326,10 @@ def test_the_environment_is_cleaned_and_temporary_space_is_private(
     spec = built()
 
     environment = spec["env"]
-    assert set(environment) <= {"HOME", "USER", "LANG", "PATH", "TMPDIR"}
+    assert set(environment) <= {"HOME", "USER", "LANG", "PATH", "TMPDIR", "XDG_CACHE_HOME"}
     temporary = environment["TMPDIR"]
     assert temporary == str(built.temporary)
+    assert environment["XDG_CACHE_HOME"] == str(built.temporary / "cache")
 
 
 def test_a_step_gets_nothing_that_reports_to_a_session(

@@ -113,7 +113,10 @@ The examples are not self-contained. Before a first Run:
    `breakdown.yaml` and `implement.yaml` is where nvm keeps every Node it installs (`~/.nvm/versions/node`),
    as the [setup wizard](../../scripts/setup-wizard.sh) does. A Node from your distribution, under `/usr`,
    is readable without it; a Node elsewhere needs its directory, such as the one `dirname $(dirname $(which node))` prints.
-5. **Turn on Parallel Sessions** for the Project under **Edit project** if you copy a Workflow that
+5. **Do not grant a cache folder.** Each step gets a [private, writable cache](spec.md#grants-and-values),
+   so `uv` and similar tools work without help. A `read` path such as `~/.cache/uv` mounts your real
+   folder read-only, which makes the tool fail with "Read-only file system".
+6. **Turn on Parallel Sessions** for the Project under **Edit project** if you copy a Workflow that
    changes files, then pick the Workflow for Triage and for each Track in the same form.
 
 The prompts of every Agent step that may ask ask for a recommended answer with every question,

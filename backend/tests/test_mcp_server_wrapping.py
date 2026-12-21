@@ -113,6 +113,18 @@ def test_a_server_is_wrapped_with_its_own_reach_and_the_directory_stays_read_onl
     assert wrapped["env"] == {"TMPDIR": str(scratch / "tmp")}
 
 
+def test_a_server_gets_a_cache_of_its_own_in_its_private_temporary_directory(
+    claude: Path, tmp_path: Path, tree: Path
+) -> None:
+    scratch = tmp_path / "server-0"
+
+    wrapped = sandbox.wrap_server(SERVER, str(tree), str(scratch))
+
+    cache = scratch / "tmp" / "cache"
+    assert cache.is_dir() and cache.stat().st_mode & 0o777 == 0o700
+    assert f"XDG_CACHE_HOME={cache}" in wrapped["argv"]
+
+
 def test_a_servers_env_never_reaches_the_env_of_its_srt(tree: Path, tmp_path: Path) -> None:
     server = {
         **SERVER,

@@ -274,6 +274,8 @@ def _environment(
         "PATH": os.pathsep.join(path),
         "TMPDIR": temporary,
         "CLAUDE_CODE_TMPDIR": temporary,
+        # The supervisor creates this directory with the temporary one.
+        "XDG_CACHE_HOME": os.path.join(temporary, "cache"),
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
         # With the working directory added, its CLAUDE.md and rules load as instructions.
         "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1",

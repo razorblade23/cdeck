@@ -163,6 +163,7 @@ def test_the_environment_is_cleaned_and_temporary_space_is_private(
         "PATH",
         "TMPDIR",
         "CLAUDE_CODE_TMPDIR",
+        "XDG_CACHE_HOME",
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
         "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD",
     } - ({"USER"} if "USER" not in environment else set())
@@ -170,6 +171,7 @@ def test_the_environment_is_cleaned_and_temporary_space_is_private(
     assert environment["CLAUDE_CODE_TMPDIR"] == temporary
     assert environment["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
     assert temporary == str(built.temporary)
+    assert environment["XDG_CACHE_HOME"] == str(built.temporary / "cache")
 
 
 def test_a_step_gets_no_hook_or_status_line_that_reports_to_a_session(

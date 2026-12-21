@@ -92,6 +92,26 @@ def test_the_task_files_are_read_only_and_the_grants_are_the_reach(
         assert denied.index(f"{tree}/.claude/{name}") < denied.index(f"{tree}/.claude")
 
 
+def test_a_program_gets_a_cache_inside_its_private_temporary_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bin_directory = tmp_path / "bin"
+    bin_directory.mkdir()
+    (bin_directory / "srt").write_text("")
+    (bin_directory / "srt").chmod(0o755)
+    stand_in_claude.install_srt_programs(bin_directory)
+    monkeypatch.setenv("PATH", str(bin_directory))
+    monkeypatch.setenv("XDG_CACHE_HOME", "/home/me/.cache")
+    tree, temporary = tmp_path / "tree", tmp_path / "t"
+    (tree / ".git").mkdir(parents=True)
+    temporary.mkdir()
+    reach = sandbox.reach_of({"directory": str(tree), "grants": {}})
+
+    spec = sandbox.wrap(reach, str(tmp_path), str(temporary))
+
+    assert spec["env"]["XDG_CACHE_HOME"] == str(temporary / "cache")
+
+
 def test_an_agents_needs_are_added_to_its_process_alone_and_a_read_only_step_reads_the_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

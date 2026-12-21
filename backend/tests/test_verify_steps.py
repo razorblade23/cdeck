@@ -599,6 +599,33 @@ def verified_for_real(supervisor, stepping, tmp_path: Path) -> dict:
     return json.loads((attempt / "verify-outcome.json").read_text())
 
 
+def test_the_verify_commands_get_a_private_cache_directory_in_their_temporary_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cdeck.agents import supervisor
+
+    attempt = tmp_path / "attempt"
+    attempt.mkdir()
+    (attempt / "verify-request.json").write_text("{}")
+    seen: dict = {}
+
+    def sandbox(request: dict, home: str, temporary: str) -> dict:
+        seen["temporary"] = temporary
+        return {}
+
+    def commands(directory: str, request: dict, spec: dict) -> dict:
+        cache = Path(seen["temporary"]) / "cache"
+        seen["mode"] = cache.stat().st_mode & 0o777
+        return {}
+
+    monkeypatch.setattr(supervisor, "_sandbox", sandbox)
+    monkeypatch.setattr(supervisor, "_verify_commands", commands)
+
+    supervisor.verify(str(attempt), "unused")
+
+    assert seen["mode"] == 0o700
+
+
 def assert_only_the_tree_was_reached(outcome: dict, tmp_path: Path) -> None:
     read, write, inside = outcome["commands"]
     assert read["exit_code"] != 0 and "secret" not in read["output"].split()
