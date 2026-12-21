@@ -4,7 +4,7 @@ Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-
 
 Amended by ADR-0036 for Triggers: a Trigger's Approval is a Label you add in cdeck, not a label GitHub shows your `gh` login added, and the Run gets the title and body as cdeck held them when you added the Label, never Comments or Notes written or edited after. The Run is not begun if the Issue's title or body then differ. The rest holds.
 
-Amended by [ADR-0062](0062-dispatching-the-next-column-is-one-approval-for-many-runs.md) (not built): one confirmation of **▷ Run Next** is your Dispatch of each Task it lists.
+Amended by [ADR-0062](0062-dispatching-the-next-column-is-one-approval-for-many-runs.md): one confirmation of **▷ Run Next** is your Dispatch of each Task it lists.
 
 Amended by ADR-0041: an Agent step may also read, and never write, the files you uploaded for its Run's own Task.
 

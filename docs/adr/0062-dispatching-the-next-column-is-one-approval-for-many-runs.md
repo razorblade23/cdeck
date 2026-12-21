@@ -1,6 +1,6 @@
 # Dispatching the Next Column is one Approval for many Runs
 
-Status: accepted, not built (T-742). Amends [ADR-0013](0013-agent-steps-are-sandboxed-and-only-you-approve-a-run.md).
+Status: accepted, built (T-742). Amends [ADR-0013](0013-agent-steps-are-sandboxed-and-only-you-approve-a-run.md).
 
 You want to leave cdeck working overnight on what you queued, but every Run needs your press on its own Task. Everything after the press is already unattended: Triage sets an Assessment, its Approval carries over once to the Workflow its Track routes to (ADR-0026, ADR-0061), a Blocked Task waits in the Queue (ADR-0039), the step limits and the Plan-limit hold pace the work (ADR-0017, ADR-0035), and a Merge step can merge without you (ADR-0042). So no orchestrating Agent is added. cdeck's supervisor already watches every Run, by rule, and its context never fills. Models work only inside Steps, as before.
 
