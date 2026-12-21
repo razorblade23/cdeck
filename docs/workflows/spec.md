@@ -238,6 +238,8 @@ verify:
 
 The Agent, Grants and limits are always the step's own, so saving a `verify:` block needs no confirmation of its own.
 
+**Missing directories.** For each Project the file names, each command's `dir` is looked for in that Project's working directory, those of Steps in Conditions and Repeats too. Where it is no directory there (a file counts as none), `warnings` gives a plain sentence, one for each Step, `dir` and Project: `Step 'implement' runs a Verify command in 'backend', which VortexTeamMonorepo doesn't have.` `GET /api/workflows` gives each file its `warnings`, the check (`POST /api/workflow-files/{id}/validate` and `/api/workflow-check`) gives them for unsaved text, and `cdeck workflow validate` prints them. It is never an error: the file stays valid and can be saved and Dispatched, as a Task may make the directory. The default `dir` never warns. There is no warning for an invalid file, for a `dir` that leads outside the working directory through a symlink, where the Project's working directory can't be read, or where the path can't be looked at.
+
 The file is invalid when:
 
 - `verify:` is on an Agent step with `changes_files: false` (a read-only step) or on any other kind of Step;

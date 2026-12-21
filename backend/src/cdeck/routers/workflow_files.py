@@ -1,5 +1,6 @@
 """One Workflow file's text, read and written (ADR-0022). Listing the files is in `workflows`."""
 
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Literal
 
@@ -13,7 +14,7 @@ from cdeck.board.errors import InvalidInput
 from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import ReadPathsDep, SessionDep
-from cdeck.workflows import editing, files
+from cdeck.workflows import editing, files, verify_directories
 from cdeck.workflows.validation_context import ValidationContext
 
 router = APIRouter(prefix="/workflow-files", tags=["workflow files"])
@@ -95,6 +96,8 @@ class WorkflowCheckRead(BaseModel):
     # those that take its own. A name that is no Step of the file is left out.
     reads: dict[str, list[str]]
     used_by: dict[str, list[str]]
+    # Of Verify directories a Project of the text doesn't have; none where it has an error.
+    warnings: list[str]
 
 
 @router.post(
@@ -231,11 +234,23 @@ def validate_workflow_file(
     file_id: str, body: WorkflowText, session: SessionDep, read_paths: ReadPathsDep
 ):
     """Check unsaved text as the file with this id would be checked. Nothing is written."""
-    return check_text(file_id, body.text, workflow_listing.validation_context(session, read_paths))
+    return check_text(
+        file_id,
+        body.text,
+        workflow_listing.validation_context(session, read_paths),
+        workflow_listing.working_dirs(session),
+    )
 
 
-def check_text(file_id: str, text: str, context: ValidationContext) -> WorkflowCheckRead:
-    """The check of text as the file with this id, with the description of its Steps."""
+def check_text(
+    file_id: str,
+    text: str,
+    context: ValidationContext,
+    working_dirs: Mapping[str, str] | None = None,
+) -> WorkflowCheckRead:
+    """The check of text as the file with this id, with the description of its Steps, and the
+    warnings for the Projects whose `working_dirs` are given.
+    """
     checked = editing.validate(file_id, text, context)
     location = None if checked.location is None else asdict(checked.location)
     described = editing.describe(text)
@@ -245,4 +260,5 @@ def check_text(file_id: str, text: str, context: ValidationContext) -> WorkflowC
         sentences=described.sentences,
         reads=described.reads,
         used_by=described.used_by,
+        warnings=verify_directories.warnings(checked, working_dirs or {}),
     )

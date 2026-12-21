@@ -12,6 +12,7 @@ const entry = (more: Record<string, unknown> = {}) => ({
   unusable_reason: null,
   trigger_label: null,
   trigger_state: null,
+  warnings: [],
   ...more,
 })
 

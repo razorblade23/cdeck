@@ -4789,6 +4789,8 @@ export interface components {
             used_by: {
                 [key: string]: string[];
             };
+            /** Warnings */
+            warnings: string[];
         };
         /** WorkflowCreate */
         WorkflowCreate: {
@@ -4913,6 +4915,8 @@ export interface components {
             trigger_label: string | null;
             /** Trigger State */
             trigger_state: string | null;
+            /** Warnings */
+            warnings: string[];
         };
         /** WorkflowRead */
         WorkflowRead: {

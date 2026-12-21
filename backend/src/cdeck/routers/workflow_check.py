@@ -30,4 +30,9 @@ def check_workflow_text(body: WorkflowCheck, session: SessionDep, read_paths: Re
     """Check text as the file with this id would be checked, though no such file need exist. It
     answers as `/workflow-files/{id}/validate` does. Nothing is written.
     """
-    return check_text(body.id, body.text, workflow_listing.validation_context(session, read_paths))
+    return check_text(
+        body.id,
+        body.text,
+        workflow_listing.validation_context(session, read_paths),
+        workflow_listing.working_dirs(session),
+    )

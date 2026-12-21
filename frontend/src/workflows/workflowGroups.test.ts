@@ -12,6 +12,7 @@ const entry = (id: string, projects: string[] | null) => ({
   unusable_reason: projects === null ? 'Bad.' : null,
   trigger_label: null,
   trigger_state: null,
+  warnings: [],
 })
 
 const draft = (file_id: string, text: string, is_new = true) => ({

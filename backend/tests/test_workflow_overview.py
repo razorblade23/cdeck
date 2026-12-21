@@ -33,6 +33,7 @@ def test_every_file_is_listed_whatever_project_it_names(
             "unusable_reason": None,
             "trigger_label": None,
             "trigger_state": None,
+            "warnings": [],
         },
         {
             "id": "b-review",
@@ -44,6 +45,7 @@ def test_every_file_is_listed_whatever_project_it_names(
             "unusable_reason": None,
             "trigger_label": None,
             "trigger_state": None,
+            "warnings": [],
         },
     ]
 

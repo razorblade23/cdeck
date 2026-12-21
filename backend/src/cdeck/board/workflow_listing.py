@@ -27,6 +27,11 @@ def project_names(session: Session) -> set[str]:
     return set(session.exec(select(Project.name)).all())
 
 
+def working_dirs(session: Session) -> dict[str, str]:
+    """Every Project's working directory, by the Project's name."""
+    return {project.name: project.working_dir for project in session.exec(select(Project))}
+
+
 def area_names(session: Session) -> dict[str, tuple[str, ...]]:
     """Every Project's Areas, by the Project's name."""
     return {
