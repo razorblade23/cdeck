@@ -37,7 +37,7 @@ import { ClaimSection } from './ClaimSection'
 import { LabelsSection } from './LabelsSection'
 import { MoveButton, type Moving } from './MoveButton'
 import type { NoteDrafts } from './noteDrafts'
-import { changedText, type TaskText } from './panelParts'
+import { changedText, saveThenUpload, type TaskText } from './panelParts'
 import { PublishAsIssue } from './PublishAsIssue'
 import { PullRequestSection } from './PullRequestSection'
 import { askingAboutRuns, deleteQuestion, queuedRunsRefusal } from './queuedRuns'
@@ -45,7 +45,9 @@ import { useRunsConfirmation } from './useRunsConfirmation'
 import { StateMarkers } from './StateMarkers'
 import { TaskPath } from './TaskPath'
 import { SessionControls, type Opening } from './SessionControls'
+import { ChosenFiles, FailedActions, FileButton, UploadOutcome } from './taskFiles'
 import { useReportUnsaved, type UnsavedText } from './unsavedText'
+import { useTaskFiles } from './useTaskFiles'
 
 type Props = {
   task: Task
@@ -379,7 +381,8 @@ function useScrollPadding(inPage: boolean) {
 /**
  * A Local Task's title and body, to edit together. The draft is from the moment this opens, and
  * only what is changed in it is saved, so that a newer title or body is not overwritten. While it
- * is being saved nothing can be typed, as that would be lost when the form closes.
+ * is being saved nothing can be typed, as that would be lost when the form closes. Files can be
+ * attached, except to a Task in Done, and are uploaded once the title and body are saved.
  */
 function TaskTextForm({
   task,
@@ -393,23 +396,31 @@ function TaskTextForm({
   const update = useUpdateTask(task.id)
   const [from] = useState<TaskText>({ title: task.title, body: task.body ?? '' })
   const [draft, setDraft] = useState(from)
-  useReportUnsaved(changedText(from, draft) !== null, reportUnsaved)
+  const changes = changedText(from, draft)
+  const files = useTaskFiles(update.isPending, onDone)
+  const { phase, sending } = files
+  const writing = phase.at === 'writing'
+  useReportUnsaved(changes !== null || files.chosen.length > 0, reportUnsaved)
 
   function save(event: FormEvent) {
     event.preventDefault()
-    const changes = changedText(from, draft)
-    if (changes === null) onDone()
-    else update.mutate(changes, { onSuccess: onDone })
+    if (!writing) return // saved, and on to the files
+    files.clearRefusals()
+    saveThenUpload(
+      changes,
+      (edit, then) => update.mutate(edit, { onSuccess: then }),
+      () => files.uploadTo(task.id),
+    )
   }
 
   return (
-    <form onSubmit={save} className="task-text-form">
+    <form ref={files.form} onSubmit={save} className="task-text-form">
       <label>
         Title
         <input
           value={draft.title}
           onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-          readOnly={update.isPending}
+          readOnly={sending || !writing}
           required
           autoFocus
         />
@@ -419,19 +430,34 @@ function TaskTextForm({
         <textarea
           value={draft.body}
           onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-          readOnly={update.isPending}
+          readOnly={sending || !writing}
           rows={10}
         />
       </label>
+      <ChosenFiles files={files} />
       {update.error && <p role="alert">{update.error.message}</p>}
+      <UploadOutcome
+        files={files}
+        savedNote={changes ? 'The changes were saved, but' : undefined}
+      />
       <div className="form-actions">
-        <button type="submit" data-variant="primary" disabled={update.isPending}>
-          {update.isPending ? 'Saving…' : 'Save'}
-        </button>
-        <button type="button" disabled={update.isPending} onClick={onDone}>
-          Cancel
-        </button>
+        {phase.at === 'failed' ? (
+          <FailedActions files={files} />
+        ) : (
+          <>
+            <button type="submit" data-variant="primary" disabled={sending}>
+              {update.isPending ? 'Saving…' : 'Save'}
+            </button>
+            <FileButton files={files} column={task.column} />
+            {writing && (
+              <button type="button" disabled={sending} onClick={onDone}>
+                Cancel
+              </button>
+            )}
+          </>
+        )}
       </div>
+      {files.picker.input}
     </form>
   )
 }

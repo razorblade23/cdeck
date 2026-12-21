@@ -1683,7 +1683,9 @@ a.panel-primary {
 }
 
 .new-task .board-alert,
-.new-task .board-alert p {
+.new-task .board-alert p,
+.task-text-form .board-alert,
+.task-text-form .board-alert p {
   margin: 0;
 }
 
@@ -1693,18 +1695,19 @@ a.panel-primary {
   gap: 0.5rem;
 }
 
-.new-task-status {
+/* The files of a Task's forms, chosen, on their way or failed. */
+.upload-status {
   margin: 0;
   color: var(--muted);
 }
 
 /* Focused only to be read out and scrolled to, as it is no control. */
-.new-task-status:focus {
+.upload-status:focus {
   outline: none;
 }
 
-/* The files chosen for a new Task, a row each. Many scroll, so that Add stays near. */
-.new-task-files {
+/* The files chosen for a Task, a row each. Many scroll, so that the form's buttons stay near. */
+.chosen-files {
   max-height: 15rem;
   margin: 0;
   padding: 0;
@@ -1713,19 +1716,19 @@ a.panel-primary {
   list-style: none;
 }
 
-.new-task-files li {
+.chosen-files li {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   padding: 0.25rem 0.25rem 0.25rem 0; /* room for a focus ring, which the list would cut off */
 }
 
-.new-task-files li + li {
+.chosen-files li + li {
   border-top: 1px solid var(--line);
 }
 
 /* The size follows the name, and goes under one that fills the line. */
-.new-task-file {
+.chosen-file {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
@@ -1737,41 +1740,42 @@ a.panel-primary {
 }
 
 /* In full, as names that start alike are told apart by their ends. */
-.new-task-file-name {
+.chosen-file-name {
   overflow-wrap: anywhere;
 }
 
-.new-task-file-size {
+.chosen-file-size {
   flex-shrink: 0;
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
-.new-task-failed {
+.failed-files {
   display: grid;
   gap: 0.25rem;
 }
 
-.new-task-failed li {
+.failed-files li {
   flex-direction: column;
   align-items: stretch;
   gap: 0.125rem;
   padding-block: 0.375rem;
 }
 
-.new-task-failed .new-task-file {
+.failed-files .chosen-file {
   color: var(--text);
 }
 
-.new-task-file-why {
+.chosen-file-why {
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
 
 /* These outrank the phone rules for a Card's icons. */
 @media (max-width: 600px) {
-  .phone-column .new-task-files .icon-button {
+  .phone-column .chosen-files .icon-button,
+  .task-panel .chosen-files .icon-button {
     min-width: 2.75rem;
     height: 2.75rem;
     margin: 0;
@@ -2539,7 +2543,7 @@ form.fits-phone,
   max-width: 100%;
 }
 
-.fits-phone :is(input:not([type='checkbox'], [type='radio']), textarea) {
+.fits-phone :is(input:not([type='checkbox'], [type='radio'], [hidden]), textarea) {
   display: block;
   width: 100%;
 }
