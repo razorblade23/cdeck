@@ -20,7 +20,7 @@ from jsonschema.exceptions import best_match
 from cdeck.agents.registry import CLAUDE_CODE_MODELS
 from cdeck.board.routing import EFFORTS
 from cdeck.data_dir import config_directory
-from cdeck.workflows import moved_issue_keys, moved_track_key, versions
+from cdeck.workflows import guard_rules, moved_issue_keys, moved_track_key, versions
 from cdeck.workflows.validation_context import ValidationContext
 
 EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.yaml` is read
@@ -758,7 +758,23 @@ def _reference_problem(
             known[step["id"]] = {
                 name: {} for name in ("pull_request", "head", "merge_commit", "method", "fixes")
             }
+        if "guard" in step and (problem := _guard_problem(step, path, known)) is not None:
+            return problem
     return None
+
+
+def _guard_problem(step: dict, path: _Path, known: dict[str, dict[str, Any]]) -> _Problem | None:
+    """What is wrong with the Guard of a Step (ADR-0063), `known` being what its output and the
+    Steps before it give.
+    """
+    fields = guard_rules.fields_of(step, known)
+    found = guard_rules.problem(step, path, fields, _enum_text)
+    if found is None:
+        references = [m.group(1).strip() for m in REFERENCE.finditer(step["guard"]["otherwise"])]
+        found = guard_rules.reference_problem(
+            step, path, references, lambda reference: _check_reference(reference, step["id"], known)
+        )
+    return None if found is None else _Problem(*found)
 
 
 def _create_problem(

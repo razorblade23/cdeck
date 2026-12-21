@@ -682,6 +682,23 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   The step runs no Agent and takes no place under any step limit.
 - In a Run's Workflow file, only a Run's Merge step and your Merge button merge anything, and always through a Pull request, into the default branch.
 
+### Guards (ADR-0063)
+
+In a `version: 2` file, an Agent, Model, Condition or Gate step may say when the Run carries on after it, shaped like `ask.when`:
+
+```yaml
+guard:
+  when: { outcome: [done] }
+  otherwise: "Stopped at {{ implement.outcome }}: {{ implement.comment }}"
+```
+
+- `when` has one field of the step's own output and the values that let the Run carry on. The field must be an `enum` of the step's `output` (a Gate's is `answer`, whose values are its answers), and each value one of that `enum`. A Condition has no output, so its field is `value`, what its `value:` reads, and the Guard is read before a branch is taken; what the Condition reads must be an `enum`.
+- `otherwise` is the message, with `{{ ... }}` references to the step itself and the Steps before it, as a Notify step's `message` has.
+- The Guard is read when the step has succeeded, by the core, not by its kind: after an Attempt that passed its checks and Verify commands, a Gate's Answer, an Accept, or carrying on unanswered. Where the field has none of the values, the Run **ends Completed**, not Failed, because what it stops for needs you, not a Retry. The Steps it never came to are recorded Skipped, and the message, filled in, is sent as the Run's Notification (the same as a Notify step's). If the message can't be filled in, the step fails as a Notify step does.
+- The Guard is read before the step's `assess`: a Run a Guard stops makes no Track change.
+- A problem with a Guard points at its place in the file, `guard.when.<field>` or `guard.otherwise`. A `version: 1` file with a `guard` is refused with "Use version 2".
+- A Guard on a Repeat step is not part of this.
+
 ### Asking (ADR-0021)
 
 An Agent step, file-changing or not, may say when its output means it has questions that only you can answer, and which field holds them:

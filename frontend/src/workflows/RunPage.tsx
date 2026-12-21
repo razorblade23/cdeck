@@ -51,6 +51,7 @@ import {
   resolvedLines,
   stepLabel,
 } from './stepLines'
+import { guardStop, skippedLine } from './guardStop'
 import {
   attemptFigures,
   attemptLabel,
@@ -1123,6 +1124,7 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
       {step.state === 'skipped' && step.skip_reason && (
         <p className="run-step-note">{step.skip_reason}</p>
       )}
+      {step.guard_message != null && <GuardStopNote run={run} step={step} />}
       {step.failure_message && (
         <div className="run-failure">
           <ProblemText message={step.failure_message} />
@@ -1159,6 +1161,20 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
 }
 
 /** The Child Runs a Delegate step began, each with its state, where its branch starts and its time. */
+/** Where a Guard stopped the Run: its message, where Notify output shows, and what was Skipped. */
+function GuardStopNote({ run, step }: { run: Run; step: RunStep }) {
+  const stop = guardStop(run.steps)
+  if (stop === null || stop.key !== step.key) return null
+  const skipped = skippedLine(stop)
+  return (
+    <div className="run-step-note">
+      <p>The Guard of this step stopped the Run.</p>
+      <p>{stop.message}</p>
+      {skipped && <p className="muted">{skipped}</p>}
+    </div>
+  )
+}
+
 function ChildRuns({ lines }: { lines: ChildLine[] }) {
   return (
     <ol className="run-children" aria-label="Child Runs">

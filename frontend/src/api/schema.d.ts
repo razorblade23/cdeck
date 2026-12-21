@@ -4175,6 +4175,8 @@ export interface components {
             accept_note?: string | null;
             /** Skip Reason */
             skip_reason: string | null;
+            /** Guard Message */
+            guard_message?: string | null;
             /** Checks Wait Started At */
             checks_wait_started_at: string | null;
             /** Checks Seen */

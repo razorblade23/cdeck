@@ -310,6 +310,10 @@ A Parent Run's page lists its Child Runs, each with its state and a link.
 
 What needs you is pinned at the bottom.
 
+### A Run a Guard stopped
+
+A Step of a version 2 Workflow may have a [Guard](spec.md#guards-adr-0063). When it doesn't match, the Run ends **Completed**, not Failed, and the Run page shows it on that Step, where a Notify step's output shows: **The Guard of this step stopped the Run**, the Guard's message, and a line **Skipped:** naming the Steps the Run never came to. The same message is the Run's Notification.
+
 ## Steering a running step
 
 While the current Attempt of an Agent step, or of a Combine step an Agent resolves Conflicts for, is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike.

@@ -63,6 +63,7 @@ from cdeck.workflows import (
     delegating,
     extending,
     files,
+    guards,
     local_steps,
     merge_step,
     occupancy,
@@ -657,6 +658,8 @@ class Runs:
                 step.clear_waiting()
                 step.state, step.finished_at = "succeeded", utcnow()
                 run.state = "running"
+                if guards.stopped_by(self, db, run, step):
+                    return
                 self._after_output(db, run, step, continuing=continuing)
             case Failed(reason, message):
                 self._fail_step(run, step, reason, message)

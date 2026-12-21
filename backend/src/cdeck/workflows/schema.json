@@ -117,6 +117,30 @@
         { "if": { "properties": { "type": { "const": "merge" } } }, "then": { "$ref": "#/$defs/merge" } }
       ]
     },
+    "guard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["when", "otherwise"],
+      "properties": {
+        "when": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" }
+          },
+          "description": "One field of the step's output and the values that let the Run carry on, such as {outcome: [done]}. On a Gate the field is `answer`; on a Condition it is `value`."
+        },
+        "otherwise": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The message sent as the Run's Notification when the Guard does not match. It may name values, such as {{ implement.outcome }}."
+        }
+      },
+      "description": "A condition for the Run to carry on after the step (version 2 only). When it does not match, the Run ends Completed, the message goes out as a Notification and the later steps are Skipped."
+    },
     "agent": {
       "type": "object",
       "additionalProperties": false,
@@ -126,6 +150,7 @@
       "properties": {
         "id": true,
         "type": true,
+        "guard": { "$ref": "#/$defs/guard" },
         "agent": { "enum": ["claude-code", "codex"], "description": "The Agent that runs the step: the file's `agent`, else Claude Code (ADR-0030)." },
         "skill": { "type": "string", "minLength": 1 },
         "prompt": { "type": "string" },
@@ -268,6 +293,7 @@
       "properties": {
         "id": true,
         "type": true,
+        "guard": { "$ref": "#/$defs/guard" },
         "prompt": { "type": "string" },
         "output": { "$ref": "#/$defs/agent/properties/output" },
         "limits": {
@@ -292,6 +318,7 @@
       "properties": {
         "id": true,
         "type": true,
+        "guard": { "$ref": "#/$defs/guard" },
         "value": { "type": "string", "x-names-step": true, "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$" },
         "cases": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/stepList" } },
         "otherwise": { "$ref": "#/$defs/stepList" }
@@ -481,6 +508,7 @@
       "properties": {
         "id": true,
         "type": true,
+        "guard": { "$ref": "#/$defs/guard" },
         "message": { "type": "string", "minLength": 1 },
         "answers": {
           "type": "array",

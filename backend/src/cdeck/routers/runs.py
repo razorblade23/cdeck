@@ -44,6 +44,7 @@ from cdeck.workflows import (
     branch_merging,
     extending,
     files,
+    guards,
     old_branch,
     queue_wait,
     records,
@@ -304,6 +305,9 @@ class StepRead(BaseModel):
     accept_note: str | None = None  # what Accepting does beyond that, where the Step is special
     # Of a Skipped step that says why, as a Merge step does (ADR-0042); the Run page shows it.
     skip_reason: str | None
+    # Of a Step whose Guard stopped the Run (ADR-0063): the Guard's message, as the Run's
+    # Notification said it. None for any other Step.
+    guard_message: str | None = None
     # Of a Merge step waiting for checks: since when, and whether any check has been seen.
     checks_wait_started_at: datetime | None
     checks_seen: bool
@@ -660,7 +664,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         ).all()
         reads.append(
             StepRead(
-                **step.model_dump(),
+                **{**step.model_dump(), **guards.read_fields(step)},
                 can_accept=can_accept(step, attempts[-1] if attempts else None),
                 accept_note=branch_merging.accept_note(step, attempts[-1] if attempts else None),
                 attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],
