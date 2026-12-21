@@ -2,7 +2,7 @@
 
 The Focus view hides the board and shows only the **current Task**, the top one in Now. Enter it with **Focus view** in the header, beside the pages (in its **Menu** in the [phone layout](phone.md#phone-layout)), or by pressing `f` on the board while not typing in an input. **Back to board** leaves it, as does the browser's back button. It has its own address, `/focus`, so a reload or bookmark opens it again; cdeck's own address opens on the [Desk](desk.md).
 
-With two Tasks in Now, the buttons in its bar switch to the other; in the [phone layout](phone.md#the-focus-view-and-the-terminal-page) one button, **Switch Task**, does. The switch is not kept: opening or reloading the Focus view shows the top of Now.
+With more than one Task in Now, its bar has a button for each, which switches to that Task; in the [phone layout](phone.md#the-focus-view-and-the-terminal-page) one button, **Switch Task**, switches to the next one, after the last back to the first. The switch is not kept: opening or reloading the Focus view shows the top of Now.
 
 It shows the Task's number (`T-42`, see [Task numbers](board.md#task-numbers)), title and Project, and its Handoff note with the note's age, which you can edit, clear or write there. What you have typed there stays with its Task while another is shown, until you leave the Focus view. **Show details** reveals the Task's body, a link to its Issue and its [timeline of Notes and Comments](comments.md#comments).
 
