@@ -22,9 +22,11 @@ A wider window shows **Now** across the top and **Next**, **Later** and **Done**
 
 Each Column's heading carries the number of its Tasks, none at zero. **Done**'s counts all of them, also those not shown; **Now**'s carries its WIP status instead, in amber when over the target. In the phone layout the tabs carry the counts. An empty Column shows a dashed outline where a Card can be dropped.
 
+The WIP limit is how many Tasks **Now** holds at most, across all Projects: 2 by default, set by [`CDECK_WIP_LIMIT`](setup.md#settings). The target is one fewer, never below 1, so the status reads **1 of 1** with one Task by default, and is amber with two. A Task entering a full **Now** asks for a **Swap**: another Task leaves it in the same step. If the limit was lowered while **Now** held more Tasks than the new one, those stay, but no single Swap can make room: the entry is refused (reason `now_over_limit`) with **Now holds 3 Tasks, more than the WIP limit of 1. Move Tasks out of Now first.** Once few enough are left, a Swap is offered again.
+
 ## New session
 
-**Now**'s heading carries **New session**, with a chevron for the Agent and model pickers: it makes a Local Task in **Now** and opens a [Session on it with no prompt](sessions.md#new-session). The Task counts towards the WIP limit like any other, so a full Now asks for a Swap.
+**Now**'s heading carries **New session**, with a chevron for the Agent and model pickers: it makes a Local Task in **Now** and opens a [Session on it with no prompt](sessions.md#new-session). The Task counts towards the [WIP limit](#board-layout) like any other, so a full Now asks for a Swap.
 
 ## Adding a Task
 
@@ -32,7 +34,7 @@ The **+** in a Column's heading opens a form right under the heading, above the 
 
 **▷ Run Next** is in **Next**'s heading, before the **+**, in the wide layout and on the phone (at the head of the Next tab, as tall as the other phone buttons), with the number of Tasks it can run: it counts the Cards that have no unfinished Run and whose `▷ Run` would begin a Workflow, other than Parent Tasks, whatever a Label filter shows. It is disabled, with the reason in its tooltip, where Next has no Tasks or none can be run. It is for you only: an Agent can't do it, and `cdeck task` has no command for it. The dialog it opens, the Tasks it leaves out and why, and what happens when a Dispatch fails are in [Run Next](workflows/using.md#run-next).
 
-**Add** makes the Task and only then uploads the files, one after another. Until you press it nothing is on the server, and a full Now asks for a Swap with your files kept. You can still add and remove files while it asks: those listed when the Task is made are uploaded. Each file that arrives is kept for the Task as an [ordinary file](terminal.md#other-files), images too, and its path is added to the Task's body as a paragraph of its own:
+**Add** makes the Task and only then uploads the files, one after another. Until you press it nothing is on the server, and a full Now (at the [WIP limit](#board-layout)) asks for a Swap with your files kept. You can still add and remove files while it asks: those listed when the Task is made are uploaded. Each file that arrives is kept for the Task as an [ordinary file](terminal.md#other-files), images too, and its path is added to the Task's body as a paragraph of its own:
 
 ```
 Attached file: `/home/you/.local/share/cdeck/files/…/screenshot.png`
@@ -126,7 +128,7 @@ A Parent Task is one Card, and its Child Tasks have none of their own, except wh
 
 The Card of a Parent Task also shows what is going on anywhere below it, at any level: how many Tasks have a Session or a Run that needs you, how many have a live Session, and how many have a Run that is Queued, Running or At a Join. These share one row with the Card's other state markers, and each says what it means in its tooltip. Only those with something to count show.
 
-A Child Task in Now is a Card like any other: it has a line `Under T-40` and the Parent Task's title, which opens the Parent Task in the panel, counts towards the WIP limit, and, if it has Child Tasks of its own, is a Parent Card as well. **Start** brings an Open Child Task into Now under the usual WIP limit and Swap rules. Moving it out of Now to Next or Later, or Swapping it out, puts it back inside its Parent Task as Open; moving it to Done leaves it there.
+A Child Task in Now is a Card like any other: it has a line `Under T-40` and the Parent Task's title, which opens the Parent Task in the panel, counts towards the WIP limit, and, if it has Child Tasks of its own, is a Parent Card as well. **Start** brings an Open Child Task into Now under the usual [WIP limit](#board-layout) and Swap rules. Moving it out of Now to Next or Later, or Swapping it out, puts it back inside its Parent Task as Open; moving it to Done leaves it there.
 
 A Child Task that is Open cannot be put in Next or Later by itself, whether by dragging, **Move**, a new Task made there or an Agent: the API refuses with the reason. One that is in Done may be reopened by you with **Move** to Later or Next, where it is Open. Its Parent Task's place decides. Where a Task's parent changes, it moves off or onto the board at a defined place:
 

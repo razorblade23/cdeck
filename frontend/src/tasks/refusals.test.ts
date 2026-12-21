@@ -156,3 +156,8 @@ test('the refusals asked about are no error to show; any other is', async () => 
   const server = api(new ApiError(404, 'gone'))
   await assert.rejects(moving(server, you(), toDone), /gone/)
 })
+
+test('a Now over its limit asks nothing, as no Swap can make room', () => {
+  const overLimit = new ApiError(409, 'Now holds 3 Tasks …', 'now_over_limit', { cap: 1 })
+  assert.equal(isAskedRefusal(overLimit), false)
+})

@@ -25,7 +25,7 @@ Capitalised words such as Task, Project, Session, Run, Workflow and Desk are cde
 
 ### Board and context
 
-- **A small board.** Now, Next, Later and Done for each Project. Now is shared by all Projects and holds two Tasks at most, so only a little is in progress at once. A new Task can take [files](docs/board.md#adding-a-task) with it.
+- **A small board.** Now, Next, Later and Done for each Project. Now is shared by all Projects and holds two Tasks at most by default ([configurable](docs/setup.md#settings)), so only a little is in progress at once. A new Task can take [files](docs/board.md#adding-a-task) with it.
 - **See what is holding things up.** The [Blocked view](docs/board.md#the-blocked-view) maps a Project's blocked Tasks and what blocks them, and shows where to begin.
 - **GitHub Issues.** Syncs a Project's Issues onto its Board and shows their comments.
 - **Ideas.** Capture one in seconds without leaving what you are doing, and sort it later.
@@ -97,7 +97,7 @@ Then open <http://127.0.0.1:8420>. The database (`backend/cdeck.db`) is created 
 
 1. **Create your first Project.** cdeck opens on that form. Give it a name and the absolute path of a checkout on this machine, such as `/home/you/code/my-app`. Add the GitHub repo as `owner/name` to have its open Issues synced onto the Board; leave it empty for a Board of your own Tasks only.
 2. **Add a Task.** On the Board (**Board** in the header), the **+** on a Column adds one. Synced Issues land on the Board by themselves within a few minutes, or at once with **Sync now**.
-3. **Start a Session.** Press **Start** on a Task's Card, which also moves it into **Now** (two Tasks at most, across all Projects). Claude Code opens in a terminal in your browser, in the Project's directory, with the Task as its prompt. You can also join it from any shell with the `tmux attach` command the Task shows.
+3. **Start a Session.** Press **Start** on a Task's Card, which also moves it into **Now** (two Tasks at most by default, across all Projects). Claude Code opens in a terminal in your browser, in the Project's directory, with the Task as its prompt. You can also join it from any shell with the `tmux attach` command the Task shows.
 4. **Get back to it later.** The **Desk** lists every Session that is waiting for you. When a Session ends, its Task keeps a [Handoff note](docs/handoff-notes.md), and **Resume** continues the conversation.
 
 From there: turn on [Parallel Sessions](docs/worktrees.md) to work on several Tasks of one Project at once, each in its own git worktree, and set up [Notifications](docs/notifications.md). [Workflows](docs/workflows/README.md) run Agent steps on a Task for you; they need a little more setup, described there.

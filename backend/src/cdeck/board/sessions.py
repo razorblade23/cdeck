@@ -468,6 +468,8 @@ def start_session(
     starter_skill: str | None = None,
     model: str | None = None,
     agent: str | None = None,
+    *,
+    wip_limit: int,
 ) -> Task:
     """Start: open a Session with a new conversation for a Task, which `starter_skill`, if given,
     opens. See `_open_session`.
@@ -511,7 +513,9 @@ def start_session(
 
         return _Prepared(new_conversation, column)
 
-    return _open_session(db, host, agents, git, changed, task_id, prepare, options)
+    return _open_session(
+        db, host, agents, git, changed, task_id, prepare, options, wip_limit=wip_limit
+    )
 
 
 def new_session(
@@ -524,6 +528,8 @@ def new_session(
     options: OpenOptions = OpenOptions(),
     model: str | None = None,
     agent: str | None = None,
+    *,
+    wip_limit: int,
 ) -> Task:
     """New session: create a Local Task for a Project, titled after the Agent, and open a Session
     on it that is sent no prompt, so the user types the first message. See `_open_session`, whose
@@ -556,7 +562,16 @@ def new_session(
     left = _Left()
     try:
         return _open_session(
-            db, host, agents, git, changed, task_id, lambda _: _Prepared(choose), options, left
+            db,
+            host,
+            agents,
+            git,
+            changed,
+            task_id,
+            lambda _: _Prepared(choose),
+            options,
+            left,
+            wip_limit=wip_limit,
         )
     except BaseException:
         if not left.running:
@@ -594,6 +609,8 @@ def resume_session(
     changed: Callable[[], object],
     task_id: int,
     options: OpenOptions = OpenOptions(),
+    *,
+    wip_limit: int,
 ) -> Task:
     """Resume: open a Session that continues a Task's last conversation, with the model it was
     started with, as the Task keeps it. See `_open_session`.
@@ -607,6 +624,7 @@ def resume_session(
         task_id,
         lambda _: _Prepared(_last_conversation),
         options,
+        wip_limit=wip_limit,
     )
 
 
@@ -638,6 +656,8 @@ def resume_attempt(
     run_id: int,
     attempt_id: int,
     options: OpenOptions = OpenOptions(),
+    *,
+    wip_limit: int,
 ) -> Task:
     """Resume the conversation of an Agent step's Attempt, once its Run has ended (ADR-0011,
     ADR-0013): as for any Resume, in the Task's Worktree or directory, with the Task moving into
@@ -666,7 +686,15 @@ def resume_attempt(
         return _Opening(ResumedConversation(attempt.conversation_id), run.model, attempt.agent)
 
     return _open_session(
-        db, host, agents, git, changed, task_id, lambda _: _Prepared(choose), options
+        db,
+        host,
+        agents,
+        git,
+        changed,
+        task_id,
+        lambda _: _Prepared(choose),
+        options,
+        wip_limit=wip_limit,
     )
 
 
@@ -722,6 +750,8 @@ def _open_session(
     prepare: Callable[[Task], _Prepared],
     options: OpenOptions,
     left: _Left | None = None,
+    *,
+    wip_limit: int,
 ) -> Task:
     """Open a Session for a Task, moving the Task into Now and storing its conversation's id and
     the model it runs with.
@@ -807,6 +837,7 @@ def _open_session(
                     options.swap_out_task_id,
                     options.swap_destination,
                     agent_name=launcher.display_name,
+                    wip_limit=wip_limit,
                     parent_finish=ParentFinish(host, options.finish_children),
                 )
                 ask_about_runs(before, options.runs_answered, swap=swap)
@@ -870,6 +901,7 @@ def _open_session(
                         hold.swap_out_task_id,
                         options.swap_destination,
                         agent_name=launcher.display_name,
+                        wip_limit=wip_limit,
                         parent_finish=ParentFinish(host, options.finish_children),
                     )
                     # Asked again, as Runs may have been Queued while the Session opened.

@@ -77,6 +77,7 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 | `CDECK_FRONTEND_DIST` | `frontend/dist` of this checkout | A directory | The built frontend served at `/`. If it has no `index.html`, cdeck serves only the API. |
 | `CDECK_BACKUP_ENABLED` | `true` | `true` or `false` | Whether the database is [backed up](#backups) once a day. |
 | `CDECK_BACKUP_DIR` | `backups` beside the database file | A directory | The folder the backups go in. It is made if it is missing. |
+| `CDECK_WIP_LIMIT` | `2` | A whole number, 1 or more | The [WIP limit](board.md#board-layout): how many Tasks Now may hold at once, across all Projects. Now's heading turns amber above one fewer, never below 1. Lowering it leaves the Tasks already in Now where they are. |
 
 ### Sync, Sessions and Notifications
 

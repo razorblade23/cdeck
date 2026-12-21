@@ -35,6 +35,7 @@ from cdeck.routers.deps import (
     RunsDep,
     SessionDep,
     SessionHostDep,
+    WipLimitDep,
 )
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
@@ -1047,10 +1048,13 @@ def resume_attempt(
     agents: AgentsDep,
     git: GitDep,
     changed: ChangedDep,
+    wip_limit: WipLimitDep,
 ):
     """Resume an Agent step's conversation in a Session, once its Run has ended."""
     options = sessions.OpenOptions(**body.model_dump())
-    task = sessions.resume_attempt(session, host, agents, git, changed, run_id, attempt_id, options)
+    task = sessions.resume_attempt(
+        session, host, agents, git, changed, run_id, attempt_id, options, wip_limit=wip_limit
+    )
     return _read_task(task, host)
 
 

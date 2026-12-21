@@ -27,15 +27,15 @@ import { CurrentTask } from './CurrentTask'
 
 /**
  * The Focus view, filling the window: only the current Task, which is the top one in Now unless you
- * switch to the other. The switch lasts while that Task stays in Now and is not kept, so a reload
- * shows the top of Now again. With Now empty, it offers the top Next Task of the Project last
- * viewed. Its bar also captures Ideas, counts the other Sessions waiting on you, and says how much
- * is used of the current Task's context and the plan limits. Of the single-key shortcuts only `i`,
- * for quick capture, applies here, and not while typing, as in the Terminal. While the on-screen
- * keyboard is open for that Terminal, the bar and any messages about moves and Sessions are
- * hidden. In the phone layout the bar is one row: the usage figures in short, led by the current
- * Task's Session state, between the way back and the controls as icons, with one that switches to
- * the other Task in Now if there is one.
+ * switch to the next one. The switch lasts while that Task stays in Now and is not kept, so a
+ * reload shows the top of Now again. With Now empty, it offers the top Next Task of the Project
+ * last viewed. Its bar also captures Ideas, counts the other Sessions waiting on you, and says how
+ * much is used of the current Task's context and the plan limits. Of the single-key shortcuts only
+ * `i`, for quick capture, applies here, and not while typing, as in the Terminal. While the
+ * on-screen keyboard is open for that Terminal, the bar and any messages about moves and Sessions
+ * are hidden. In the phone layout the bar is one row: the usage figures in short, led by the
+ * current Task's Session state, between the way back and the controls as icons, with one that
+ * switches to the next Task in Now if there is one.
  */
 export function FocusView() {
   const projects = useProjects()

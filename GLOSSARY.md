@@ -120,7 +120,7 @@ The Column for Tasks you intend to do but not soon.
 The Column for finished Tasks.
 
 **WIP limit**:
-The rule that Now aims for one Task and refuses a third, counted across all Projects.
+The rule that Now aims for one fewer than its cap (2 by default, set by `CDECK_WIP_LIMIT`) and refuses more than the cap, counted across all Projects.
 _Avoid_: Capacity, quota
 
 **Swap**:

@@ -33,7 +33,7 @@ cdeck runs on the user's own machine, next to their repos, tmux and the real Cla
 
 ## Capabilities and Constraints
 
-- Board with a WIP limit across all Projects (Now aims for one Task and refuses a third); one-way GitHub Issue Sync; Ideas kept apart from Tasks.
+- Board with a WIP limit across all Projects (Now aims for one fewer than its cap, 2 by default and set by `CDECK_WIP_LIMIT`, and refuses more than the cap); one-way GitHub Issue Sync; Ideas kept apart from Tasks.
 - Start, stop and resume a Claude Code or Codex Session per Task; the real terminal in the browser, with image and file uploads and a read-only mode.
 - Workflows of Agent steps, with Gates and Asking Runs that only the user answers, Child Runs, Tracks, and a Run page shown as a vertical timeline.
 - Handoff notes, a Focus view, web push Notifications, an installable phone layout, and Desk keyboard shortcuts on desktop.

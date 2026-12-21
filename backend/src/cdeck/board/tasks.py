@@ -62,8 +62,9 @@ def read_task(session: Session, task_id: int) -> Task:
     return task
 
 
-WIP_TARGET = 1
-WIP_CAP = 2
+def _wip_target(wip_limit: int) -> int:
+    """How many Tasks Now aims for: above it, it is over target."""
+    return max(1, wip_limit - 1)
 
 
 def _now_tasks(session: Session) -> list[Task]:
@@ -94,7 +95,12 @@ def _now_strip(session: Session) -> list[dict[str, Any]]:
 
 
 def read_board(
-    session: Session, project_id: int, all_done: bool = False, with_children: bool = False
+    session: Session,
+    project_id: int,
+    all_done: bool = False,
+    with_children: bool = False,
+    *,
+    wip_limit: int,
 ) -> dict[str, Any]:
     """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status.
 
@@ -122,9 +128,9 @@ def read_board(
     board["now"] = strip
     board["wip"] = {
         "count": len(strip),
-        "target": WIP_TARGET,
-        "cap": WIP_CAP,
-        "over_target": len(strip) > WIP_TARGET,
+        "target": _wip_target(wip_limit),
+        "cap": wip_limit,
+        "over_target": len(strip) > _wip_target(wip_limit),
     }
     board["done_total"] = session.exec(
         select(func.count()).select_from(Task).where(*_done_cards(project_id))
@@ -255,9 +261,10 @@ def _make_room_in_now(
     swap_out_task_id: int | None,
     swap_destination: str | None,
     agent_name: str | None,
+    wip_limit: int,
     parent_finish: ParentFinish | None = None,
 ) -> Swap | None:
-    """Enforce the WIP cap for a Task about to enter Now, performing the Swap if one is given.
+    """Enforce the WIP limit for a Task about to enter Now, performing the Swap if one is given.
     A Task sent to Done by it is finished like any other: see `parent_rules.settle_children`.
 
     Slots held for Tasks whose Sessions are still opening count as taken. `entering` is the Task
@@ -276,27 +283,39 @@ def _make_room_in_now(
         leaving = set() if out_id is None else {out_id}
         after = ({t.id for t in now} - leaving) | entering_ids
         taken = now_holds.occupancy(after, moving=leaving | entering_ids)
-        return taken + (entering is None) <= WIP_CAP
+        return taken + (entering is None) <= wip_limit
+
+    def no_room() -> RuleViolation:
+        """Why neither entering nor one Swap gets the Task in."""
+        if len(now) > wip_limit:  # as after the limit was lowered
+            return RuleViolation(
+                "now_over_limit",
+                f"Now holds {len(now)} Tasks, more than the WIP limit of {wip_limit}. "
+                "Move Tasks out of Now first.",
+                target=_wip_target(wip_limit),
+                cap=wip_limit,
+            )
+        return _slot_held(agent_name)
 
     if fits():
         return None  # room in Now: any swap request is moot
     if swap_out_task_id is None:
         # A Swap is only asked for where Now is full and one would get the Task in.
-        if len(now) >= WIP_CAP and any(fits(t.id) for t in now):
+        if len(now) >= wip_limit and any(fits(t.id) for t in now):
             raise RuleViolation(
                 "wip_limit_reached",
                 f"Now already holds {len(now)} Tasks.",
-                target=WIP_TARGET,
-                cap=WIP_CAP,
+                target=_wip_target(wip_limit),
+                cap=wip_limit,
                 now_tasks=[_strip_entry(t, _project_names(session)) for t in now],
             )
-        raise _slot_held(agent_name)
+        raise no_room()
     outgoing = get_task(session, swap_out_task_id)
     if outgoing.column != "now" or outgoing.id in entering_ids:
         raise InvalidInput("swap_out_not_in_now", "The Task to swap out must be in Now.")
     ensure_not_archived(get_project(session, outgoing.project_id))
     if not fits(outgoing.id):
-        raise _slot_held(agent_name)
+        raise no_room()
     destination = swap_destination or "next"
     finished: list[int] = []
     if destination == "done":
@@ -327,14 +346,15 @@ def add_task(
     source_idea_id: int | None = None,
     *,
     agent_name: str | None = None,
+    wip_limit: int | None = None,
     parent_id: int | None = None,
 ) -> Task:
     """Add a Task to a Column (bottom unless `position` is given), under `parent_id` if given and
     already checked by the caller, without committing.
 
-    Now is counted across all Projects, and a full one refuses the Task, naming `agent_name`, the
-    Agent whose Session holds a slot there, which only a Task added to Now needs. Callers own the
-    transaction, so several Tasks can be added all-or-nothing.
+    Now is counted across all Projects, and a full one, at `wip_limit`, refuses the Task, naming
+    `agent_name`, the Agent whose Session holds a slot there. Only a Task added to Now needs those
+    two. Callers own the transaction, so several Tasks can be added all-or-nothing.
     """
     task, _ = _add_task(
         session,
@@ -345,6 +365,7 @@ def add_task(
         position=position,
         source_idea_id=source_idea_id,
         agent_name=agent_name,
+        wip_limit=wip_limit,
         parent_id=parent_id,
     )
     return task
@@ -362,6 +383,7 @@ def _add_task(
     position: int | None = None,
     source_idea_id: int | None = None,
     agent_name: str | None = None,
+    wip_limit: int | None = None,
     parent_id: int | None = None,
     parent_finish: ParentFinish | None = None,
 ) -> tuple[Task, Swap | None]:
@@ -376,8 +398,15 @@ def _add_task(
         raise InvalidInput("position_negative", "Position cannot be negative.")
     swap = None
     if column == "now":
+        assert wip_limit is not None, "a Task added to Now needs the WIP limit"
         swap = _make_room_in_now(
-            session, None, swap_out_task_id, swap_destination, agent_name, parent_finish
+            session,
+            None,
+            swap_out_task_id,
+            swap_destination,
+            agent_name,
+            wip_limit,
+            parent_finish,
         )
     task = Task(
         project_id=project_id,
@@ -533,6 +562,7 @@ def create_task(
     swap_destination: str | None = None,
     *,
     agent_name: str,
+    wip_limit: int,
     parent_id: int | None = None,
     finish_children: ChildrenAnswer | None = None,
     blocked_by: Sequence[int] = (),
@@ -564,6 +594,7 @@ def create_task(
         swap_out_task_id=swap_out_task_id,
         swap_destination=swap_destination,
         agent_name=agent_name,
+        wip_limit=wip_limit,
         parent_id=parent_id,
         parent_finish=ParentFinish(host, finish_children),
     )
@@ -876,6 +907,7 @@ def move_task(
     finish_children: ChildrenAnswer | None = None,
     *,
     agent_name: str,
+    wip_limit: int,
     runs_answered: Collection[int] | None = None,
 ) -> Task:
     """Move a Task to `column` at `position` (past the end means the bottom).
@@ -916,7 +948,13 @@ def move_task(
         before = runs_before(session, task_id, swap_out_task_id)
     if column == "now" and source != "now":
         swap = _make_room_in_now(
-            session, task, swap_out_task_id, swap_destination, agent_name, parent_finish
+            session,
+            task,
+            swap_out_task_id,
+            swap_destination,
+            agent_name,
+            wip_limit,
+            parent_finish,
         )
     finished: list[int] = []
     if to_done:
@@ -962,6 +1000,7 @@ def move_into_now(
     swap_destination: str | None,
     *,
     agent_name: str,
+    wip_limit: int,
     parent_finish: ParentFinish | None = None,
 ) -> Swap | None:
     """Move a Task to the bottom of Now, with a Swap if Now is full and one is given.
@@ -972,7 +1011,7 @@ def move_into_now(
     if task.column == "now":
         return None
     swap = _make_room_in_now(
-        session, task, swap_out_task_id, swap_destination, agent_name, parent_finish
+        session, task, swap_out_task_id, swap_destination, agent_name, wip_limit, parent_finish
     )
     place_task(session, task, "now")
     return swap

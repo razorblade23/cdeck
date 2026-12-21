@@ -8,7 +8,12 @@ from sqlmodel import Session
 from cdeck.board import ideas, sessions
 from cdeck.board.models import ColumnName, Idea, Project
 from cdeck.routers.agent_rules import user_only
-from cdeck.routers.deps import LauncherDep, SessionDep, SessionHostDep
+from cdeck.routers.deps import (
+    LauncherDep,
+    SessionDep,
+    SessionHostDep,
+    WipLimitDep,
+)
 from cdeck.routers.tasks import TaskRead, read_tasks
 
 router = APIRouter(prefix="/ideas", tags=["ideas"])
@@ -98,6 +103,7 @@ def promote_idea(
     session: SessionDep,
     host: SessionHostDep,
     launcher: LauncherDep,
+    wip_limit: WipLimitDep,
 ):
     idea, created = ideas.promote_idea(
         session,
@@ -105,6 +111,7 @@ def promote_idea(
         body.project_id,
         [t.model_dump() for t in body.tasks],
         agent_name=launcher.display_name,
+        wip_limit=wip_limit,
     )
     read = _read_by_id(session, idea)
     return {"idea": read, "tasks": read_tasks(created, sessions.read_states(host))}
