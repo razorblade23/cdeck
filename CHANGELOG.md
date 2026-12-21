@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- stepFields.test.ts fails on the Repeat step of breakdown.yaml ([#636](https://github.com/razorblade23/cdeck/pull/636))
 - Prepare cdeck for open sourcing ([#635](https://github.com/razorblade23/cdeck/pull/635))
 
 ## 0.1.0 - 2026-12-21
