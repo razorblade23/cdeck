@@ -2705,7 +2705,10 @@ export interface components {
             /** Blocker Task Id */
             blocker_task_id?: number | null;
         };
-        /** FailureRead */
+        /**
+         * FailureRead
+         * @description The Task whose Dispatch failed, with the reason's code and the words for it.
+         */
         FailureRead: {
             /** Task Id */
             task_id: number;

@@ -5,9 +5,11 @@ on the Workflow its own `▷ Run` would begin (ADR-0062).
 from pathlib import Path
 
 import pytest
+from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from helpers import moved
+from helpers import moved, sync_later_by_number
 from run_helpers import dispatched, finished, get_run
+from sqlmodel import Session
 from test_projects import make_project
 from test_tasks import make_task
 from test_track_handover import returns, triaging
@@ -16,6 +18,7 @@ from track_helpers import pick, set_track
 from workflow_helpers import CHANGES_FILES, minimal, write_workflow
 
 from cdeck.board.errors import RuleViolation
+from cdeck.workflows.models import Run
 
 AGENT = {"X-Cdeck-Author": "agent"}
 
@@ -244,10 +247,10 @@ def test_a_dispatch_that_fails_part_way_keeps_the_runs_begun_and_names_the_task(
     assert runs_of(client, second["id"]) == [] and runs_of(client, third["id"]) == []
 
 
-def test_a_triage_run_begun_this_way_passes_its_approval_on(
+def test_a_run_begun_this_way_is_on_the_workflow_and_track_its_own_run_would_be_on(
     client: TestClient, project: dict
 ) -> None:
-    """Dispatch is what Run Next does, so the Run records the Track and Assessment as `▷ Run`."""
+    """Dispatch is what Run Next does, so the Run records the Track as `▷ Run` would."""
     [task] = queued(client, project, "one")
     set_track(client, task["id"], "small")
 
@@ -377,3 +380,51 @@ def test_a_triage_run_begun_by_run_next_passes_its_approval_on_once(
     follow = get_run(client, runs[1]["id"])
     assert follow["carried_from"]["run_id"] == ended["id"]
     assert ended["follow_on"]["run_id"] == follow["id"]
+
+
+def test_a_task_becoming_blocked_or_unblocked_since_the_plan_was_shown_is_refused(
+    client: TestClient, project: dict
+) -> None:
+    blocker, blocked = queued(client, project, "blocker", "blocked")
+    plan = plan_of(client, project)
+
+    added = client.post(f"/api/tasks/{blocked['id']}/blockers", json={"blocker_id": blocker["id"]})
+    assert added.status_code in (200, 201), added.text
+    response = begin(client, project, plan)
+    assert response.status_code == 409 and response.json()["reason"] == "plan_changed"
+
+    plan = plan_of(client, project)
+    removed = client.delete(f"/api/tasks/{blocked['id']}/blockers/{blocker['id']}")
+    assert removed.status_code in (200, 204), removed.text
+    response = begin(client, project, plan)
+    assert response.status_code == 409 and response.json()["reason"] == "plan_changed"
+    assert runs_of(client, blocked["id"]) == []
+
+
+def test_a_linked_task_holds_its_issue_as_previewed_and_is_refused_if_it_was_edited(
+    client: TestClient, tmp_path: Path, workflows: Path, github: FakeGitHub
+) -> None:
+    github.open_issue("org/team", 7, "linked piece", body="From the Issue.")
+    found = make_project(client, tmp_path, "mine", github_repo="org/team")
+    minimal(workflows, "tri", "mine", name="Triage flow")
+    assert pick(client, found["id"], triage="tri").is_success
+    linked = sync_later_by_number(client, found["id"])[7]
+    moved(client, linked["id"], "next")
+    plan = plan_of(client, found)
+    assert [t["task_id"] for t in plan["tasks"]] == [linked["id"]]
+
+    github.edit_issue(
+        "org/team", 7, title="edited piece", body="Edited after the preview."
+    )  # after
+
+    response = begin(client, found, plan)
+    assert response.status_code == 409 and response.json()["reason"] == "plan_changed"
+    assert runs_of(client, linked["id"]) == []
+
+    plan = plan_of(client, found)
+    [run] = begin(client, found, plan).json()["runs"]
+    github.edit_issue("org/team", 7, title="edited again", body="Edited once more.")
+    with Session(client.app.state.engine) as db:
+        held = db.get(Run, run["id"])
+        assert held is not None
+        assert (held.issue_title, held.issue_body) == ("edited piece", "Edited after the preview.")

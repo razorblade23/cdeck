@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, RunsDep, SessionDep
+from cdeck.routers.run_children import LeftOutRead
 from cdeck.routers.runs import RunRead, _get_run, read_run
 from cdeck.workflows import run_next
 
@@ -22,13 +23,6 @@ class PlannedTaskRead(BaseModel):
     waits: bool  # its Run waits in the Queue for its blockers
 
 
-class LeftOutRead(BaseModel):
-    task_id: int
-    title: str
-    reason: str  # a code
-    message: str
-
-
 class RunNextPlanRead(BaseModel):
     """What Run Next would do now. `digest` is what beginning it must send back."""
 
@@ -42,11 +36,8 @@ class RunNextBegin(BaseModel):
     digest: str
 
 
-class FailureRead(BaseModel):
-    task_id: int
-    title: str
-    reason: str
-    message: str
+class FailureRead(LeftOutRead):
+    """The Task whose Dispatch failed, with the reason's code and the words for it."""
 
 
 class RunNextBegun(BaseModel):
@@ -59,7 +50,7 @@ def read_plan(project_id: int, session: SessionDep, github: GitHubDep, read_path
     """The Tasks of the Project's Next Column that Run Next would Dispatch, in Card order, each
     with the Workflow its `▷ Run` would begin, and the ones left out and why.
     """
-    _, found = run_next.preview(session, github, read_paths, project_id)
+    _, plan = run_next.preview(session, github, read_paths, project_id)
     return RunNextPlanRead(
         tasks=[
             PlannedTaskRead(
@@ -72,13 +63,13 @@ def read_plan(project_id: int, session: SessionDep, github: GitHubDep, read_path
                 rule_name=t.rule_name,
                 waits=t.waits,
             )
-            for t in found.tasks
+            for t in plan.tasks
         ],
         left_out=[
             LeftOutRead(task_id=o.task_id, title=o.title, reason=o.reason, message=o.message)
-            for o in found.left_out
+            for o in plan.left_out
         ],
-        digest=found.digest,
+        digest=plan.digest,
     )
 
 

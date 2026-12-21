@@ -13,15 +13,20 @@ type PickEntry = { task_id: number; workflow_id: string | null }
 
 /**
  * What the **▷ Run Next** button says before the dialog is opened: how many of Next's Tasks it can
- * run, and, where none, why not. A Task with an unfinished Run, a Parent Task (Run children carries out its Child Tasks), or whose `▷ Run` would begin
- * nothing, doesn't count; the dialog, which reads the plan itself, is what decides.
+ * run, and, where none, why not. A Task with an unfinished Run, a Parent Task (Run children
+ * carries out its Child Tasks), or whose `▷ Run` would begin nothing, doesn't count.
+ *
+ * This is a cheap pre-count from Card data, and may differ from the plan: the dialog reads the
+ * plan itself and is what decides.
  */
 export function nextButton(
   cards: Pick<Task, 'id' | 'has_unfinished_run' | 'child_progress'>[],
   picks: PickEntry[] | undefined,
 ): { count: number; reason: string | null } {
   const refused = new Set(picks?.filter((p) => p.workflow_id === null).map((p) => p.task_id))
-  const count = cards.filter((c) => !c.has_unfinished_run && !c.child_progress && !refused.has(c.id)).length
+  const count = cards.filter(
+    (c) => !c.has_unfinished_run && !c.child_progress && !refused.has(c.id),
+  ).length
   if (count > 0) return { count, reason: null }
   if (cards.length === 0) return { count, reason: 'Next has no Tasks.' }
   return { count, reason: 'No Task in Next can be run now: see each Card for why.' }
@@ -33,7 +38,10 @@ export function nextButtonLabel(count: number): string {
 }
 
 /** The Task ids to send: the listed Tasks that are not unticked, in the plan's order. */
-export function tickedIds(plan: Pick<RunNextPlan, 'tasks'> | undefined, unticked: ReadonlySet<number>) {
+export function tickedIds(
+  plan: Pick<RunNextPlan, 'tasks'> | undefined,
+  unticked: ReadonlySet<number>,
+) {
   return (plan?.tasks ?? []).map((t) => t.task_id).filter((id) => !unticked.has(id))
 }
 
@@ -43,9 +51,12 @@ export function runLabel(count: number): string {
 }
 
 /** A row's Workflow in words, with the Track rule that chose it where there is one. */
-export function workflowLine(task: Pick<RunNextTask, 'workflow_name' | 'rule_name' | 'rule_place'>) {
+export function workflowLine(
+  task: Pick<RunNextTask, 'workflow_name' | 'rule_name' | 'rule_place'>,
+) {
   const rule = matchedRuleText(task.rule_name, task.rule_place)
-  return rule === null ? `${task.workflow_name} (not triaged yet)` : `${task.workflow_name} (${rule})`
+  const how = rule === null ? 'not triaged yet' : rule
+  return `${task.workflow_name} (${how})`
 }
 
 /** What a row says besides its Workflow: that its Run waits for what blocks it. */
@@ -68,14 +79,18 @@ export function failureLine(begun: Pick<RunNextBegun, 'runs' | 'failed'>): strin
   const { failed, runs } = begun
   if (failed === null) return null
   const began = runs.length === 0 ? 'None began' : `${runs.length} began`
-  return `${began}. ${taskNumber(failed.task_id)} ${failed.title} could not begin: ${failed.message} The Tasks after it were not begun.`
+  const task = `${taskNumber(failed.task_id)} ${failed.title}`
+  return `${began}. ${task} could not begin: ${failed.message} The Tasks after it were not begun.`
 }
 
 /** The sentence over the lists. */
 export function planSummary(plan: Pick<RunNextPlan, 'tasks' | 'left_out'>): string {
   const count = plan.tasks.length
   const out = plan.left_out.length
-  const start = `${count} ${count === 1 ? 'Task' : 'Tasks'} in Next, in the order of its Cards. Each begins as its own ▷ Run would, and your confirmation is the Approval of each.`
+  const tasks = `${count} ${count === 1 ? 'Task' : 'Tasks'}`
+  const start =
+    `${tasks} in Next, in the order of its Cards. Each begins as its own ▷ Run would, ` +
+    'and your confirmation is the Approval of each.'
   return out === 0 ? start : `${start} ${out} left out.`
 }
 

@@ -24,6 +24,7 @@ from cdeck.github import GitHub
 from cdeck.workflows import approval, files, task_text
 from cdeck.workflows.occupancy import unfinished_task_ids
 from cdeck.workflows.read_paths import ReadPathPolicy
+from cdeck.workflows.run_children import LeftOut
 from cdeck.workflows.runs import Runs
 
 
@@ -41,14 +42,6 @@ class PlannedTask:
     waits: bool  # its Run waits in the Queue for its blockers
     text: approval.TaskText
     document: dict | None  # the Workflow file's content, as a Dispatch would hold it
-
-
-@dataclass(frozen=True)
-class LeftOut:
-    task_id: int
-    title: str
-    reason: str  # a code
-    message: str
 
 
 @dataclass(frozen=True)
@@ -72,6 +65,10 @@ class Begun:
     failed: Failure | None  # the Task whose Dispatch failed; those after it were not begun
 
 
+# The codes of a Task left out. Those Run children has for the same reason are spelled as it does.
+UNFINISHED_RUN = "unfinished_run"
+PARENT_TASK = "parent_task"
+ISSUE_UNREADABLE = "issue_unreadable"
 # Run Next's own code for a Task on the `human` Track; `▷ Run` itself refuses it `track_human`.
 HUMAN_TRACK = "human_track"
 
@@ -83,6 +80,7 @@ def _digest(planned: list[PlannedTask], left_out: list[LeftOut]) -> str:
                 "task": t.task_id,
                 "place": place,
                 "workflow": t.workflow_id,
+                "waits": t.waits,
                 "document": t.document,
                 "text": task_text.held_text(t.text),
             }
@@ -112,7 +110,7 @@ def preview(
         assert task.id is not None
         if task.id in running:
             left_out.append(
-                LeftOut(task.id, task.title, "unfinished_run", "It has an unfinished Run.")
+                LeftOut(task.id, task.title, UNFINISHED_RUN, "It has an unfinished Run.")
             )
             continue
         if tree.children(task.id):
@@ -120,7 +118,7 @@ def preview(
                 LeftOut(
                     task.id,
                     task.title,
-                    "parent_task",
+                    PARENT_TASK,
                     "It is a Parent Task with Child Tasks: Run children carries those out.",
                 )
             )
@@ -134,9 +132,9 @@ def preview(
         try:
             text = task_text.read(db, github, task)
         except DomainError as error:
-            left_out.append(LeftOut(task.id, task.title, "issue_unreadable", error.message))
+            left_out.append(LeftOut(task.id, task.title, ISSUE_UNREADABLE, error.message))
             continue
-        found = track_workflow.routed(task, project)
+        rule = track_workflow.routed(task, project)
         workflow = cache[pick.workflow_id]
         planned.append(
             PlannedTask(
@@ -145,8 +143,8 @@ def preview(
                 title=task.title,
                 workflow_id=pick.workflow_id,
                 workflow_name=pick.workflow_name or pick.workflow_id,
-                rule_place=found.place if found else None,
-                rule_name=found.track.name if found else None,
+                rule_place=rule.place if rule else None,
+                rule_name=rule.track.name if rule else None,
                 waits=bool(graph.holding(task.id)),
                 text=text,
                 document=workflow.document if workflow else None,
@@ -173,15 +171,15 @@ def begin(
     fails stops the rest: the Runs already begun stay, and the failure names its Task.
     """
     ensure_not_archived(get_project(db, project_id))
-    _, found = preview(db, github, read_paths, project_id)
-    if found.digest != digest:
+    _, plan = preview(db, github, read_paths, project_id)
+    if plan.digest != digest:
         raise RuleViolation(
             "plan_changed",
             "Next, its Tasks or their text changed since you were shown them, so nothing was "
             "started. Look at them again.",
         )
     ticked = set(task_ids)
-    shown = {t.task_id for t in found.tasks}
+    shown = {t.task_id for t in plan.tasks}
     if unknown := sorted(ticked - shown):
         raise InvalidInput(
             "invalid_input", f"T-{unknown[0]} is not among the Tasks that Run Next would run."
@@ -189,7 +187,7 @@ def begin(
     if not ticked:
         raise InvalidInput("invalid_input", "No Task is ticked.")
     begun: list[int] = []
-    for planned in (t for t in found.tasks if t.task_id in ticked):
+    for planned in (t for t in plan.tasks if t.task_id in ticked):
         approved = approval.Approved(
             planned.text.title,
             planned.text.body,
