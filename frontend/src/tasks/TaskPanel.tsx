@@ -396,18 +396,19 @@ function TaskTextForm({
   const update = useUpdateTask(task.id)
   const [from] = useState<TaskText>({ title: task.title, body: task.body ?? '' })
   const [draft, setDraft] = useState(from)
+  const changes = changedText(from, draft)
   const files = useTaskFiles(update.isPending, onDone)
   const { phase, sending } = files
   const writing = phase.at === 'writing'
-  useReportUnsaved(changedText(from, draft) !== null || files.chosen.length > 0, reportUnsaved)
+  useReportUnsaved(changes !== null || files.chosen.length > 0, reportUnsaved)
 
   function save(event: FormEvent) {
     event.preventDefault()
     if (!writing) return // saved, and on to the files
     files.clearRefusals()
     saveThenUpload(
-      changedText(from, draft),
-      (changes, then) => update.mutate(changes, { onSuccess: then }),
+      changes,
+      (edit, then) => update.mutate(edit, { onSuccess: then }),
       () => files.uploadTo(task.id),
     )
   }
@@ -437,7 +438,7 @@ function TaskTextForm({
       {update.error && <p role="alert">{update.error.message}</p>}
       <UploadOutcome
         files={files}
-        savedNote={changedText(from, draft) ? 'The changes were saved, but' : undefined}
+        savedNote={changes ? 'The changes were saved, but' : undefined}
       />
       <div className="form-actions">
         {phase.at === 'failed' ? (
