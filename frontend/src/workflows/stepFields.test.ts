@@ -4,12 +4,10 @@ import { test } from 'node:test'
 import { parse } from 'yaml'
 import { stepCard } from './stepCard.ts'
 import { OPEN_FIELDS, shortValue } from './stepFields.ts'
-import { readStepTree, type StepList, type TreeStep } from './stepTree.ts'
+import { branchesOf, readStepTree, type StepList, type TreeStep } from './stepTree.ts'
 
 const all = (list: StepList): TreeStep[] =>
-  list.steps.flatMap((step) =>
-    step.kind === 'condition' ? [step, ...step.branches.flatMap(all)] : [step],
-  )
+  list.steps.flatMap((step) => [step, ...branchesOf(step).flatMap(all)])
 
 const cardOf = (step: string) => stepCard(readStepTree(`steps:\n  - ${step}\n`).tree!.steps[0])
 
@@ -40,6 +38,13 @@ test('a Model step shows its backend openly and its model under More', () => {
 test('a Condition keeps its cases as branches, not under More', () => {
   assert.deepEqual(
     more('{ id: c, type: condition, value: a.x, cases: { y: [] }, otherwise: [] }'),
+    [],
+  )
+})
+
+test('a Repeat keeps its steps as its branch, not under More', () => {
+  assert.deepEqual(
+    more('{ id: r, type: repeat, max: 2, until: { value: a.x, in: [y] }, steps: [] }'),
     [],
   )
 })
@@ -104,6 +109,7 @@ test('every field each shipped reference file sets is on its card or under More'
           step,
           ...cases.flatMap((c) => written(c as unknown[])),
           ...written((step.otherwise as unknown[]) ?? []),
+          ...(step.type === 'repeat' ? written((step.steps as unknown[]) ?? []) : []),
         ]
       })
     const steps = written((parse(text) as { steps: unknown[] }).steps)
@@ -118,6 +124,7 @@ test('every field each shipped reference file sets is on its card or under More'
         'id',
         'type',
         ...(step.kind === 'condition' ? ['cases', 'otherwise'] : []),
+        ...(step.kind === 'repeat' ? ['steps'] : []),
       ])
       for (const key of Object.keys(raw)) {
         assert.ok(shown.has(key), `${url.pathname} step ${step.id}: ${key} is not on its card`)
