@@ -7,7 +7,7 @@ Docs are written one sentence to a line, so that two edits to one paragraph seld
 
 ## Running it
 
-- [Setup](setup.md): requirements, the settings reference, allowed hosts, Tailscale, systemd and security.
+- [Setup](setup.md): requirements and checking the Sandbox, the settings reference, allowed hosts, Tailscale, systemd and security.
 
 ## Using it
 

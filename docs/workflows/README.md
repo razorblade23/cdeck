@@ -109,9 +109,10 @@ The examples are not self-contained. Before a first Run:
 3. **Labels need no setup.** `bug`, `enhancement`, `needs-triage`, `needs-info` and
    `ready-for-agent` are cdeck's own Labels on the Task: Task steps add and remove them in cdeck,
    so nothing is created in the repository and nothing is written to the Issue's labels.
-4. **Fix the machine-specific paths.** The `node` grant's read path in `trivial.yaml`, `small.yaml`
-   and `implement.yaml` names one machine's Node install (`~/.nvm/versions/node/v24.11.0`). Point
-   it at yours, such as the directory `dirname $(dirname $(which node))` prints.
+4. **Check the machine-specific paths.** The `node` grant's read path in `trivial.yaml`, `small.yaml`,
+   `breakdown.yaml` and `implement.yaml` is where nvm keeps every Node it installs (`~/.nvm/versions/node`),
+   as the [setup wizard](../../scripts/setup-wizard.sh) does. A Node from your distribution, under `/usr`,
+   is readable without it; a Node elsewhere needs its directory, such as the one `dirname $(dirname $(which node))` prints.
 5. **Turn on Parallel Sessions** for the Project under **Edit project** if you copy a Workflow that
    changes files, then pick the Workflow for Triage and for each Track in the same form.
 

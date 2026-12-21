@@ -37,7 +37,7 @@ grants:
   # Machine-specific: point these at what /implement needs on your machine.
   node:
     domains: [registry.npmjs.org]
-    read: [~/.nvm/versions/node/v24.11.0]
+    read: [~/.nvm/versions/node]
   tests:
     unix_sockets: true
     command_minutes: 45

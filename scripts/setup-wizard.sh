@@ -206,12 +206,50 @@ finish() {
 CDECK_REPO_SLUG="razorblade23/cdeck"
 NVM_VERSION="v0.40.3"
 NODE_MAJOR=24
+# The sandbox runtime version cdeck's Sandbox was built and checked against (ADR-0057).
+SRT_VERSION="0.0.84"
+SKILLS_PLUGIN="mattpocock-skills@claude-plugins-official"
 
 # run CMD...: show a command, then run it. Returns its exit status.
 run() { printf '  %s$ %s%s\n' "$DIM" "$*" "$RESET"; "$@"; }
 
-# have CMD: whether CMD is on the PATH.
-have() { command -v "$1" >/dev/null 2>&1; }
+# have CMD: whether CMD is a program on the PATH (not a shell function or alias).
+have() { type -P "$1" >/dev/null 2>&1; }
+
+# npm_global PKG...: npm install -g, with sudo when npm's global prefix isn't writable (a
+# distribution's Node rather than nvm's).
+npm_global() {
+  if [[ -w "$(npm prefix -g 2>/dev/null)" ]]; then run npm install -g "$@"
+  else run sudo npm install -g "$@"; fi
+}
+
+# The package that provides each program, where its name differs.
+pkg_for() {
+  case "$1" in
+    bwrap) echo bubblewrap ;;
+    rg)    echo ripgrep ;;
+    *)     echo "$1" ;;
+  esac
+}
+
+# sandbox_check: whether srt can run a command in its sandbox here. Prints why not.
+sandbox_check() {
+  local settings out rc=0
+  settings=$(mktemp)
+  printf '%s' '{"network":{"allowedDomains":[],"deniedDomains":[]},"filesystem":{"denyRead":[],"allowWrite":[],"denyWrite":[]}}' > "$settings"
+  out=$(cd "$HOME" && timeout 60 srt --settings "$settings" -- echo cdeck-sandbox-ok 2>&1) || rc=$?
+  rm -f "$settings"
+  [[ $rc -eq 0 && "$out" == *cdeck-sandbox-ok* ]] && return 0
+  printf '%s\n' "$out" | tail -n 5 | sed 's/^/    /'
+  return 1
+}
+
+# userns_restricted: whether AppArmor stops unprivileged programs, bwrap among them, from making
+# user namespaces (Ubuntu 23.10 and later), and bwrap fails because of it.
+userns_restricted() {
+  [[ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)" == 1 ]] || return 1
+  ! bwrap --ro-bind / / --dev /dev --unshare-user --unshare-net true >/dev/null 2>&1
+}
 
 # version_ge A B: whether dotted version A >= B.
 version_ge() { [[ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" == "$2" ]]; }
@@ -235,7 +273,7 @@ pkg_install() {
   esac
 }
 
-# Where the checkout is: next to this script if it sits in one, else chosen in stage 8.
+# Where the checkout is: next to this script if it sits in one, else chosen in stage 9.
 REPO_DIR=""
 _script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "$_script_dir/../backend/pyproject.toml" && -f "$_script_dir/../Makefile" ]]; then
@@ -247,7 +285,7 @@ load_nvm
 
 run_wizard() {
 
-TOTAL_STAGES=12
+TOTAL_STAGES=14
 
 banner "cdeck setup (Linux and WSL)"
 
@@ -265,7 +303,7 @@ fi
 if $IS_WSL; then
   say "Windows with WSL detected. cdeck will run inside this Ubuntu, and you"
   say "open it from your Windows browser at http://localhost:8420."
-  note "Keep the Ubuntu window (or the systemd service, stage 11) running while you use it."
+  note "Keep the Ubuntu window (or the systemd service, stage 13) running while you use it."
 else
   say "Linux detected."
 fi
@@ -281,9 +319,12 @@ say "Installing system packages asks for your password (sudo)."
 pause
 
 # ── 2 ─────────────────────────────────────────────────────────────────────
-stage "System packages: git, tmux, make, curl"
+stage "System packages: git, tmux, make, curl, bubblewrap, socat, ripgrep"
+say "git, tmux, make and curl run cdeck and its Sessions."
+say "bubblewrap (bwrap), socat and ripgrep (rg) are what the Sandbox of a Workflow's steps needs."
+note "rg must be a real program: the rg function Claude Code defines in your shell doesn't count."
 missing=()
-for c in git tmux make curl; do have "$c" || missing+=("$c"); done
+for c in git tmux make curl bwrap socat rg; do have "$c" || missing+=("$(pkg_for "$c")"); done
 if (( ${#missing[@]} == 0 )); then
   say "All there: $(git --version), $(tmux -V)."
 elif confirm "Install ${missing[*]} now?" && pkg_install "${missing[@]}"; then
@@ -292,9 +333,14 @@ else
   SKIPPED+=("install ${missing[*]} with your package manager")
   warn "Install ${missing[*]} yourself, then re-run this wizard."
 fi
-if have git && ! version_ge "$(git --version | awk '{print $3}')" 2.31; then
-  warn "git is older than 2.31: Parallel Sessions (worktrees) won't work until you upgrade it."
-  SKIPPED+=("upgrade git to 2.31 or newer")
+if have git; then
+  git_version="$(git --version | awk '{print $3}')"
+  if ! version_ge "$git_version" 2.31; then
+    warn "git is older than 2.31: Parallel Sessions (worktrees) won't work until you upgrade it."
+    SKIPPED+=("upgrade git to 2.38 or newer")
+  elif ! version_ge "$git_version" 2.38; then
+    note "git is older than 2.38: the Run page can't show which Tasks' branches conflict."
+  fi
 fi
 pause
 
@@ -340,6 +386,55 @@ fi
 pause
 
 # ── 5 ─────────────────────────────────────────────────────────────────────
+stage "Sandbox runtime (srt) for Workflows"
+say "Every program of a Workflow's Run (its Agent, Verify commands and MCP servers) runs in"
+say "Anthropic's sandbox runtime, srt, built on bubblewrap. Without it Sessions still work,"
+say "but every Agent step fails."
+srt_version="$(have srt && srt --version 2>/dev/null | head -n1 || true)"
+if [[ "$srt_version" == "$SRT_VERSION" ]]; then
+  say "srt $srt_version is installed."
+elif ! have npm; then
+  warn "npm isn't available: finish stage 4 first."
+else
+  [[ -n "$srt_version" ]] && note "srt $srt_version is installed; cdeck is checked against $SRT_VERSION."
+  if confirm "Install srt $SRT_VERSION (npm install -g @anthropic-ai/sandbox-runtime@$SRT_VERSION)?"; then
+    npm_global "@anthropic-ai/sandbox-runtime@$SRT_VERSION" || warn "Installing srt failed."
+    hash -r
+  fi
+fi
+if have srt && have bwrap && have socat && have rg; then
+  if userns_restricted; then
+    warn "AppArmor stops bwrap from making the namespaces it needs (Ubuntu 23.10 and later)."
+    bwrap_path="$(readlink -f "$(type -P bwrap)")"
+    say "A small AppArmor profile lets $bwrap_path, and only it, make them:"
+    note "    /etc/apparmor.d/cdeck-bwrap"
+    if confirm "Write that profile and load it (sudo)?"; then
+      sudo tee /etc/apparmor.d/cdeck-bwrap >/dev/null <<PROFILE
+abi <abi/4.0>,
+include <tunables/global>
+
+profile cdeck-bwrap $bwrap_path flags=(unconfined) {
+  userns,
+
+  include if exists <local/cdeck-bwrap>
+}
+PROFILE
+      run sudo apparmor_parser -r /etc/apparmor.d/cdeck-bwrap || warn "Loading the profile failed."
+    fi
+  fi
+  say "Trying the sandbox with one echo..."
+  if sandbox_check; then
+    say "The sandbox works."
+  else
+    warn "srt couldn't run a command in its sandbox (its last lines are above)."
+    SKIPPED+=("make srt work: srt --settings FILE -- echo ok (docs/setup.md#requirements)")
+  fi
+else
+  SKIPPED+=("install srt $SRT_VERSION, bwrap, socat and rg for Workflows (docs/setup.md#requirements)")
+fi
+pause
+
+# ── 6 ─────────────────────────────────────────────────────────────────────
 stage "GitHub CLI (gh), logged in"
 say "cdeck uses gh to sync a Project's GitHub issues onto its board."
 if ! have gh && confirm "Install the GitHub CLI now?"; then
@@ -369,7 +464,7 @@ fi
 { have gh && gh auth status >/dev/null 2>&1; } || SKIPPED+=("install gh and run: gh auth login")
 pause
 
-# ── 6 ─────────────────────────────────────────────────────────────────────
+# ── 7 ─────────────────────────────────────────────────────────────────────
 stage "Claude Code"
 say "Each cdeck Session runs Claude Code (claude) in tmux."
 if have claude; then
@@ -389,14 +484,14 @@ else
 fi
 pause
 
-# ── 7 ─────────────────────────────────────────────────────────────────────
+# ── 8 ─────────────────────────────────────────────────────────────────────
 stage "Codex (optional second Agent)"
 say "cdeck can also run OpenAI's Codex in a Session instead of Claude Code."
 say "It's offered once codex is installed and logged in. Skip this if you don't use it."
 if have codex; then
   say "Codex is installed."
 elif confirm "Install Codex (npm install -g @openai/codex)?"; then
-  if have npm; then run npm install -g @openai/codex || warn "Installing Codex failed."
+  if have npm; then npm_global @openai/codex || warn "Installing Codex failed."
   else warn "npm isn't available: finish stage 4 first."; fi
 fi
 if have codex; then
@@ -408,7 +503,7 @@ if have codex; then
 fi
 pause
 
-# ── 8 ─────────────────────────────────────────────────────────────────────
+# ── 9 ─────────────────────────────────────────────────────────────────────
 stage "Get cdeck and install it"
 if [[ -n "$REPO_DIR" ]]; then
   say "Using the checkout this wizard is in: $REPO_DIR"
@@ -422,11 +517,7 @@ else
     say "Already cloned there."
   else
     run mkdir -p "$(dirname "$REPO_DIR")"
-    if have gh && gh auth status >/dev/null 2>&1; then
-      run gh repo clone "$CDECK_REPO_SLUG" "$REPO_DIR" || warn "Clone failed: do you have access to $CDECK_REPO_SLUG?"
-    else
-      run git clone "https://github.com/$CDECK_REPO_SLUG.git" "$REPO_DIR" || warn "Clone failed."
-    fi
+    run git clone "https://github.com/$CDECK_REPO_SLUG.git" "$REPO_DIR" || warn "Clone failed."
   fi
 fi
 if [[ -f "$REPO_DIR/Makefile" ]] && have uv && have npm; then
@@ -438,7 +529,38 @@ else
 fi
 pause
 
-# ── 9 ─────────────────────────────────────────────────────────────────────
+# ── 10 ────────────────────────────────────────────────────────────────────
+stage "Skills for the example Workflows (optional)"
+say "cdeck's example Workflows run skills that don't come with Claude Code:"
+step "the $SKILLS_PLUGIN plugin (triage and implement)"
+step "breakdown-grill, breakdown-spec and breakdown-tickets, from docs/workflows/skills/"
+note "Skip this if you write your own Workflows, or only use Sessions."
+if ! have claude; then
+  warn "Claude Code isn't installed (stage 7), so there's nothing to add them to."
+elif confirm "Install them now?"; then
+  if claude plugin list 2>/dev/null | grep -q "$SKILLS_PLUGIN"; then
+    say "The plugin is installed."
+  else
+    run claude plugin install "$SKILLS_PLUGIN" \
+      || { warn "Installing the plugin failed."; SKIPPED+=("in Claude Code: /plugin install $SKILLS_PLUGIN"); }
+  fi
+  skills_src="$REPO_DIR/docs/workflows/skills"
+  if [[ -d "$skills_src" ]]; then
+    mkdir -p "$HOME/.claude/skills"
+    for skill in "$skills_src"/*/; do
+      name="$(basename "$skill")"
+      if [[ -e "$HOME/.claude/skills/$name" ]]; then
+        note "~/.claude/skills/$name is already there: kept."
+      else
+        run cp -R "${skill%/}" "$HOME/.claude/skills/$name"
+      fi
+    done
+  fi
+  say "Before a first Run, also see docs/workflows/README.md#before-you-start."
+fi
+pause
+
+# ── 11 ────────────────────────────────────────────────────────────────────
 stage "Settings (backend/.env)"
 ENV_FILE="$REPO_DIR/backend/.env"
 if [[ -d "$REPO_DIR/backend" ]]; then
@@ -465,11 +587,11 @@ fi
 CDECK_PORT="$(_existing CDECK_PORT || echo 8420)"
 pause
 
-# ── 10 ────────────────────────────────────────────────────────────────────
+# ── 12 ────────────────────────────────────────────────────────────────────
 stage "Tailscale (optional: use cdeck from your phone)"
 say "tailscale serve gives cdeck an HTTPS address that only your own devices can reach."
 note "Never use tailscale funnel: that puts cdeck, a shell on this machine, on the internet."
-$IS_WSL && note "On WSL, install Tailscale here in Ubuntu (it needs systemd on, see stage 11), not only on Windows."
+$IS_WSL && note "On WSL, install Tailscale here in Ubuntu (it needs systemd on, see stage 13), not only on Windows."
 if confirm "Set up Tailscale now?"; then
   if ! have tailscale && confirm "Install Tailscale with its official installer?"; then
     curl -fsSL https://tailscale.com/install.sh | sh || warn "Tailscale's installer failed."
@@ -494,7 +616,7 @@ if confirm "Set up Tailscale now?"; then
 fi
 pause
 
-# ── 11 ────────────────────────────────────────────────────────────────────
+# ── 13 ────────────────────────────────────────────────────────────────────
 stage "Keep cdeck running (optional systemd service)"
 SERVICE=false
 say "A systemd user service starts cdeck at boot and restarts it if it stops."
@@ -508,7 +630,7 @@ if [[ ! -d /run/systemd/system ]]; then
     say "then run 'wsl --shutdown' in PowerShell, reopen Ubuntu and re-run this wizard."
   fi
 elif [[ ! -x "$REPO_DIR/backend/.venv/bin/cdeck" ]]; then
-  warn "cdeck isn't installed yet (stage 8), so there's nothing to run."
+  warn "cdeck isn't installed yet (stage 9), so there's nothing to run."
 elif confirm "Create and start the cdeck service?"; then
   unit_dir="$HOME/.config/systemd/user"
   node_bin="$(dirname "$(command -v node 2>/dev/null || echo /usr/bin/node)")"
@@ -538,7 +660,7 @@ UNIT
 fi
 pause
 
-# ── 12 ────────────────────────────────────────────────────────────────────
+# ── 14 ────────────────────────────────────────────────────────────────────
 stage "Open cdeck"
 if $SERVICE; then
   say "cdeck is running as a service."
