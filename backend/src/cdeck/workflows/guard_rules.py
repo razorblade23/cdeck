@@ -36,10 +36,10 @@ def problem(
                 at,
             )
         allowed = [enum_text(v) for v in enum]
-        if strays := [v for v in values if v not in allowed]:
+        if strays := [v for v in values if enum_text(v) not in allowed]:
             return (
-                f"Step {step['id']!r}: `guard.when` gives {name!r} the value {strays[0]!r}, "
-                "which is not a value of its `enum`.",
+                f"Step {step['id']!r}: `guard.when` gives {name!r} the value "
+                f"{enum_text(strays[0])!r}, which is not a value of its `enum`.",
                 at,
             )
     return None
@@ -48,6 +48,8 @@ def problem(
 def _what_it_gives(step: dict) -> str:
     if step["type"] == "gate":
         return "a Gate's is `answer`"
+    if step["type"] == "repeat":
+        return "a Repeat's is `met`, with `true` or `false`"
     if step["type"] == "condition":
         return "a Condition's is `value`, and what it reads must be an `enum`"
     return "one of `output.properties`"

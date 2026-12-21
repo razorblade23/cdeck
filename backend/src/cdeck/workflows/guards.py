@@ -9,9 +9,9 @@ A Step has the fields of its own output to name. A Gate's is `answer`. A Conditi
 of its own, so its field is `value`: what its `value:` read, which the Guard may then test before
 a branch is taken.
 
-Where a Guard stopped the Run is kept on the Step it guards, as its `failure_reason` "guard" and
-`failure_message` the message, which the Run page reads as `guard_message` (`read_fields`); the
-Step itself succeeded.
+Where a Guard stopped the Run is kept on the Step it guards, as its `guard_message`; the Step
+itself succeeded. A Guard on a Repeat step reads `met`, whether `until` matched (a Repeat whose
+`max` is spent with a Guard ends, instead of Failing, so that the Guard may stop the Run).
 """
 
 from typing import Any
@@ -20,13 +20,10 @@ from sqlmodel import Session, col, select
 
 from cdeck.board.models import utcnow
 from cdeck.board.task_lookup import get_task
-from cdeck.workflows import files, rendering
+from cdeck.workflows import files, rendering, repeating
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import RunContext
 from cdeck.workflows.run_lookup import step_definition, values_of
-
-# Of the Step a Guard stopped the Run at, its `failure_reason`.
-GUARD_STOP = "guard"
 
 
 def _matches(definition: dict[str, Any], step: Step, values: rendering.Values) -> bool:
@@ -35,7 +32,49 @@ def _matches(definition: dict[str, Any], step: Step, values: rendering.Values) -
         value = values.get(definition["value"])
     else:
         value = (step.output or {}).get(field)
-    return value is not None and rendering.as_text(value) in accepted
+    return value is not None and rendering.as_text(value) in {
+        rendering.as_text(a) for a in accepted
+    }
+
+
+def _not_reached(run: Run, step: Step, steps: list[Step], reason: str) -> list[Step]:
+    """The Skipped records for the Steps of the file not reached when the Guard of `step` stopped
+    the Run. A Guard in the body of a Repeat also ends the Repeat, so its Steps not yet run in the
+    Pass it is in are Skipped there; earlier Passes are left as they are.
+    """
+    holder = repeating.holder_of(step, steps)
+    in_pass: set[str] = set()
+    skipped_in_pass: set[str] = set()
+    if holder is not None:
+        assert holder.definition is not None
+        in_pass = {inner["id"] for inner in files.walk(holder.definition["steps"])}
+        skipped_in_pass = {r.key for r in steps if r.pass_number == step.pass_number}
+        holder.state, holder.finished_at = "succeeded", utcnow()
+    recorded = {s.key for s in steps}
+    rows: list[Step] = []
+    for left in files.walk(run.workflow["steps"]):
+        key = left["id"]
+        if key in in_pass:
+            if key in skipped_in_pass:
+                continue
+            pass_number = step.pass_number
+        elif key in recorded:
+            continue
+        else:
+            pass_number = None
+        rows.append(
+            Step(
+                run_id=step.run_id,
+                key=key,
+                position=len(steps) + len(rows),
+                type=left["type"],
+                state="skipped",
+                pass_number=pass_number,
+                skip_reason=reason,
+                finished_at=utcnow(),
+            )
+        )
+    return rows
 
 
 def stopped_by(ctx: RunContext, db: Session, run: Run, step: Step) -> bool:
@@ -55,34 +94,11 @@ def stopped_by(ctx: RunContext, db: Session, run: Run, step: Step) -> bool:
     except rendering.RenderError as error:
         ctx.fail(run, step, "prompt_not_rendered", str(error))
         return True
-    step.failure_reason, step.failure_message = GUARD_STOP, text
+    step.guard_message = text
     reason = f"The Guard of {step.key!r} stopped the Run."
-    recorded = {s.key for s in steps}
-    for skipped in files.walk(run.workflow["steps"]):
-        if skipped["id"] in recorded:
-            continue
-        db.add(
-            Step(
-                run_id=step.run_id,
-                key=skipped["id"],
-                position=len(recorded),
-                type=skipped["type"],
-                state="skipped",
-                skip_reason=reason,
-                finished_at=utcnow(),
-            )
-        )
-        recorded.add(skipped["id"])
+    for skipped in _not_reached(run, step, steps, reason):
+        db.add(skipped)
     db.flush()
     ctx.notify("notify", run, text)
     ctx.begin_next(db, run, get_task(db, run.task_id))
     return True
-
-
-def read_fields(step: Step) -> dict[str, Any]:
-    """What the Run page reads of a Step a Guard stopped the Run at: its message as
-    `guard_message`, and no failure; `{}` for any other Step.
-    """
-    if step.failure_reason != GUARD_STOP:
-        return {}
-    return {"guard_message": step.failure_message, "failure_reason": None, "failure_message": None}

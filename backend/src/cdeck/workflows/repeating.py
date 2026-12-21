@@ -15,7 +15,7 @@ from sqlmodel import Session
 from cdeck.board.models import utcnow
 from cdeck.workflows import files, rendering
 from cdeck.workflows.models import Step
-from cdeck.workflows.step_kinds.progress import Failed
+from cdeck.workflows.step_kinds.progress import Done, Failed, Progress
 
 TYPE = "repeat"
 
@@ -43,6 +43,40 @@ def in_pass(step: Step, recorded: list[Step]) -> list[Step]:
     assert step.definition is not None
     keys = {inner["id"] for inner in files.walk(step.definition["steps"])}
     return [r for r in recorded if r.pass_number == _number(step) and r.key in keys]
+
+
+def holder_of(step: Step, recorded: list[Step]) -> Step | None:
+    """The running Repeat step whose body the Step ran in; None for a Step outside every Repeat."""
+    if step.pass_number is None:
+        return None
+    return next(
+        (
+            r
+            for r in reversed(recorded)
+            if r.type == TYPE
+            and r.state == "running"
+            and r.definition is not None
+            and step.key in (inner["id"] for inner in files.walk(r.definition["steps"]))
+        ),
+        None,
+    )
+
+
+def reopen(step: Step, recorded: list[Step]) -> None:
+    """A Retry of a Step of a Pass that a Cancel ended: the Repeat step that held it, Cancelled
+    with it, runs again. A Step that Failed left its Repeat step running.
+    """
+    if step.pass_number is None:
+        return
+    for holder in reversed(recorded):
+        if (
+            holder.type == TYPE
+            and holder.state == "cancelled"
+            and holder.definition is not None
+            and step.key in (inner["id"] for inner in files.walk(holder.definition["steps"]))
+        ):
+            holder.state, holder.finished_at = "running", None
+            return
 
 
 def pass_for(workflow_steps: list[dict[str, Any]], key: str, recorded: list[Step]) -> int | None:
@@ -96,11 +130,12 @@ def matched(definition: dict[str, Any], records: list[Step]) -> bool:
     )
 
 
-def settle(db: Session, run_id: int, steps: list[Step]) -> tuple[Step, Failed] | None:
+def settle(db: Session, run_id: int, steps: list[Step]) -> tuple[Step, Progress] | None:
     """Carry on each running Repeat step, as the Run is about to reach its next Step: one whose
     `until` matched ends, with the Steps of the Pass not yet reached Skipped; one whose Pass is
-    done begins the next; one whose Passes are spent Fails (returned, for the core to apply).
-    `steps` takes the Skipped records.
+    done begins the next; one whose Passes are spent Fails. A Repeat with a Guard (which reads
+    `met`) that ends, either way, is returned as Done instead, for the core to apply, and one
+    that Fails is returned as Failed. `steps` takes the Skipped records.
     """
     from cdeck.workflows.run_lookup import next_definition  # here: it imports this module
 
@@ -131,10 +166,14 @@ def settle(db: Session, run_id: int, steps: list[Step]) -> tuple[Step, Failed] |
                 )
                 db.add(steps[-1])
             step.output = output_of(number, met=True)
+            if "guard" in definition:
+                return step, Done()
             step.state, step.finished_at = "succeeded", utcnow()
         elif next_definition(definition["steps"], records) is None:  # the Pass is done
             if number < definition["max"]:
                 step.output = output_of(number + 1, met=False)
+            elif "guard" in definition:
+                return step, Done(output_of(number, met=False))
             else:
                 spent = f"{definition['until']['value']} never matched in {number} Passes."
                 return step, Failed(SPENT, spent)

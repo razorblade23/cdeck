@@ -130,9 +130,9 @@
           "additionalProperties": {
             "type": "array",
             "minItems": 1,
-            "items": { "type": "string" }
+            "items": { "type": ["string", "boolean"] }
           },
-          "description": "One field of the step's output and the values that let the Run carry on, such as {outcome: [done]}. On a Gate the field is `answer`; on a Condition it is `value`."
+          "description": "One field of the step's output and the values that let the Run carry on, such as {outcome: [done]}. On a Gate the field is `answer`; on a Condition it is `value`; on a Repeat it is `met`, with `true` or `false`."
         },
         "otherwise": {
           "type": "string",
@@ -502,13 +502,14 @@
     "repeat": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Version 2 only. Runs its own steps again and again, each time through a Pass, until a value one of them wrote matches `until`, at most `max` Passes. `until` is checked right after the step it names, so a match ends the Repeat at once and skips the rest of that Pass. If `max` is spent with no match, the step fails. A reference to a step inside reads its latest Pass; `{{ <id>.pass }}` is the Pass number (inside it, and after it how many ran) and `{{ <id>.met }}` whether `until` matched. It holds only Agent, Model, Condition, Gate and Notify steps, and no other Repeat step.",
+      "description": "Version 2 only. Runs its own steps again and again, each time through a Pass, until a value one of them wrote matches `until`, at most `max` Passes. `until` is checked right after the step it names, so a match ends the Repeat at once and skips the rest of that Pass. If `max` is spent with no match, the step fails, unless it has a `guard` on `met`, which then ends the Run Completed with its message when it does not match. A reference to a step inside reads its latest Pass; `{{ <id>.pass }}` is the Pass number (inside it, and after it how many ran) and `{{ <id>.met }}` whether `until` matched. It holds only Agent, Model, Condition, Gate and Notify steps, and no other Repeat step.",
       "x-use-when": "A review and its fix should go round until the review is clean, a few times at most.",
       "examples": [{"id": "polish", "type": "repeat", "max": 2, "until": {"value": "review.verdict", "in": ["clean"]}, "steps": [{"id": "review", "type": "model", "prompt": "Is the work clean?", "output": {"type": "object", "required": ["verdict"], "properties": {"verdict": {"type": "string", "enum": ["clean", "fix"]}}}}, {"id": "fix", "type": "agent", "prompt": "Fix what the review found."}]}],
       "required": ["max", "until", "steps"],
       "properties": {
         "id": true,
         "type": true,
+        "guard": { "$ref": "#/$defs/guard" },
         "max": { "type": "integer", "minimum": 1, "maximum": 3, "description": "How many Passes at most, from 1 to 3." },
         "until": {
           "type": "object",

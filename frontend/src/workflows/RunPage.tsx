@@ -8,6 +8,7 @@ import { useAgentName } from '../agents/api'
 import { BOARD_PATH, DESK_PATH, goBackOrHome, navigate, openRun, useRunPageId } from '../navigation'
 import { openProjectTrackPicks } from './overlays'
 import { runTimeline, type ChildLine, type PassView, type TimelineRow } from './runTimeline'
+import { waitingPass } from './repeatPasses'
 import { usePanes } from '../layout'
 import { useDeskKeys } from '../shortcuts'
 import { evidencePlacement, type Panes } from '../panes'
@@ -847,9 +848,11 @@ function GateDockBody({ run, dock }: { run: Run; dock: GateDock }) {
   }
 
   const sheet = gateSheet(dock)
+  const pass = waitingPass(run.steps, dock.stepKey)
   return (
     <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
       <div className="run-gate-sheet">
+        {pass && <p className="muted">{pass}</p>}
         <p className="run-gate-message">{sheet.wants}</p>
         {sheet.effects.length > 0 && (
           <dl className="run-gate-effects" aria-label="What each Answer will do">
@@ -985,11 +988,13 @@ function AskingDockBody({
   const blocked = recommendedBlocked(dock, text)
   const warning = carryOnWarning(dock)
   const warningId = useId()
+  const pass = waitingPass(run.steps, dock.stepKey)
   useDeskKeys((action) => {
     if (action.type === 'send' && sending && !reply.isPending) reply.mutate(sending)
   })
   return (
     <footer className="run-dock" data-kind="asking" aria-label="Asking">
+      {pass && <p className="muted">{pass}</p>}
       <p className="run-gate-message">{dock.questions}</p>
       {change.data?.changed && (
         <p className="run-warning" role="status">

@@ -1076,6 +1076,7 @@ class Runs:
         transaction rolled back.
         """
         verify_rounds.forget(db, step)
+        repeating.reopen(step, steps)
         last = last_attempt(db, step.id)
         # The file's apply where there is no Attempt yet, or none since the last one was answered:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).

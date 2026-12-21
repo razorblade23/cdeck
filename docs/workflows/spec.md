@@ -196,7 +196,9 @@ steps:
   Step ids are unique across the file, bodies included.
 - **When it ends.** `until` is checked right after the Step it names has succeeded: a match ends the Repeat at once, and the Steps of that Pass not yet reached are recorded as Skipped, with the reason.
   Otherwise the Pass goes on to its last Step, and the next Pass begins, unless `max` Passes have run: then the Repeat Fails with the reason `repeat_spent` and so does the Run.
-  A Run can't be Retried from a Repeat step or a Step of its body yet.
+  A Repeat with a [Guard](#guards-adr-0063) on `met` doesn't Fail then: it ends, with `met: false`, and the Guard decides (see below).
+- **Gates and Asking in a body** ask again in each Pass: a Step of a Pass is a new record, so a Gate waits for an Answer of its own in every Pass and never reuses an earlier Pass's, and a Step that asks does so again, with the Answers of the Passes before kept on their records. The Run page names the Pass the Run waits in.
+- **Retry** of a Run that Failed in a Step of the body carries on in the Pass it Failed in: the Step begins a new Attempt as anywhere else, the Steps already succeeded in that Pass and every earlier Pass stay as they are, and the Pass goes on from there. A Run Cancelled in a Pass is Retried the same way, the Repeat step running again with it. Steering, Accept and raised limits on a Retry work for a Step in any Pass. A Run whose Repeat Failed with `repeat_spent` is not Retried: no Pass is left to carry on in.
 - **Records.** Each Step of a Pass is a new record that says its Pass (`pass_number`, from 1; none outside a Repeat), so a later Pass never replaces what an earlier one did: its Attempts, output, Answers and costs stay.
   The Repeat step itself is one record, running while its Passes go on, with the output `{pass, met}`.
 - **References.** `{{ <id>.<field> }}` of a Step in the body reads its latest Pass that has an output.
@@ -757,7 +759,8 @@ guard:
 - The Guard is read when the step has succeeded, by the core, not by its kind: after an Attempt that passed its checks and Verify commands, a Gate's Answer, an Accept, or carrying on unanswered. Where the field has none of the values, the Run **ends Completed**, not Failed, because what it stops for needs you, not a Retry. The Steps it never came to are recorded Skipped, and the message, filled in, is sent as the Run's Notification (the same as a Notify step's). If the message can't be filled in, the step fails as a Notify step does.
 - The Guard is read before the step's `assess`: a Run a Guard stops makes no Track change.
 - A problem with a Guard points at its place in the file, `guard.when.<field>` or `guard.otherwise`. A `version: 1` file with a `guard` is refused with "Use version 2".
-- A Guard on a Repeat step is not part of this.
+- A Guard on a Step in the body of a Repeat ends the Run too: the Repeat step ends with the Pass it was in, the Steps of that Pass not yet run are Skipped in it, the Steps after the Repeat are Skipped, and the Passes before are as they were.
+- A Guard on a **Repeat step** reads its output: the field is `met`, with the values `true` and `false`. It is read when the Repeat has ended, by a match of `until` or by `max` being spent. So `guard: { when: { met: [true] }, otherwise: "Not clean after {{ polish.pass }} Passes." }` lets a Repeat whose `max` is spent end the Run **Completed** with that message, where without a Guard it Fails with `repeat_spent`.
 
 ### Asking (ADR-0021)
 

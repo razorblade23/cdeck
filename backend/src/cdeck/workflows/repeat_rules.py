@@ -11,7 +11,7 @@ from cdeck.workflows import files
 BODY_KINDS = ("agent", "model", "condition", "gate", "notify")
 
 # The fields a Repeat step gives, which a reference may read.
-OWN_FIELDS: dict[str, Any] = {"pass": {}, "met": {}}
+OWN_FIELDS: dict[str, Any] = {"pass": {}, "met": {"enum": [True, False]}}
 
 _Place = tuple[Any, ...]
 

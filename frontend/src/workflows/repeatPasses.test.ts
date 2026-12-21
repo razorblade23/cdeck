@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { passGroups } from './repeatPasses.ts'
+import { passGroups, waitingPass } from './repeatPasses.ts'
 
 const outlined = (key: string, type: string, branches: { name: string; steps: unknown[] }[] = []) => ({
   key,
@@ -94,4 +94,17 @@ test('with no max known the heading is only the Pass number', () => {
   const steps = [{ ...repeat('running'), max_passes: null }, step('review', 'running', 1)]
 
   assert.equal(passGroups(steps, 0, outline)[0].heading, 'Pass 1')
+})
+
+test('the Gate or Asking Step a Run waits at names its Pass, and none outside a Repeat', () => {
+  const steps = [
+    step('implement', 'succeeded'),
+    repeat('running'),
+    step('ask', 'succeeded', 1),
+    step('ask', 'waiting', 2),
+  ]
+
+  assert.equal(waitingPass(steps, 'ask'), 'Pass 2 of 2')
+  assert.equal(waitingPass(steps, 'implement'), null)
+  assert.equal(waitingPass(steps, 'nothing'), null)
 })

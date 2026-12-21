@@ -39,6 +39,28 @@ class RepeatKind(KindBase):
     def look(self, ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
         raise NotImplementedError("a Repeat step is carried on as the Run reaches its next Step")
 
+    def retry(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        task: Task,
+        step: Step,
+        steps: list[Step],
+        last: Attempt | None,
+        limits: dict[str, Any],
+        *,
+        verify_again: bool,
+        recorded: bool,
+    ) -> None:
+        """A Cancel that ended the Repeat step between two of its Steps: it runs again from the
+        Pass it was in, keeping its output, and the Run reaches the Step that follows.
+        """
+        output = step.output
+        ctx.reset_for_retry(db, run, task, step, last, verify_again=verify_again, recorded=recorded)
+        step.output = output
+        ctx.begin_next(db, run, task)
+
     def can_accept(self, step: Step, last: Attempt | None) -> bool:
         return False
 

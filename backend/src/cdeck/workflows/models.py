@@ -241,6 +241,9 @@ class Step(SQLModel, table=True):
     # Repeat step itself has none: its output is {pass, met}, the Pass it is in and whether
     # `until` matched.
     pass_number: int | None = None
+    # Of a Step whose Guard stopped the Run, which it succeeded: the Guard's message, as the Run's
+    # Notification said it (ADR-0063); None for any other Step.
+    guard_message: str | None = None
     # Of a Merge step that recorded a merge: the Task is yet to be finished, which is done once the
     # Run has ended, however it ended (moving a Task to Done cancels its unfinished Run).
     finish_owed: bool = False

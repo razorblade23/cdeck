@@ -44,7 +44,6 @@ from cdeck.workflows import (
     branch_merging,
     extending,
     files,
-    guards,
     old_branch,
     queue_wait,
     records,
@@ -669,7 +668,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         ).all()
         reads.append(
             StepRead(
-                **{**step.model_dump(), **guards.read_fields(step)},
+                **step.model_dump(),
                 max_passes=repeating.max_passes(step),
                 can_accept=can_accept(step, attempts[-1] if attempts else None),
                 accept_note=branch_merging.accept_note(step, attempts[-1] if attempts else None),

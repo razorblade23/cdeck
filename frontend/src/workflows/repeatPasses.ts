@@ -75,3 +75,18 @@ export function passGroups(
   })
 }
 
+
+type DockSource = PassSource & { type?: string }
+
+/**
+ * Which Pass a Gate or Asking Step the Run waits at is in, as "Pass n of max", so that one asked
+ * again in a later Pass is not taken for the Pass before; null for a Step outside a Repeat.
+ */
+export function waitingPass(steps: DockSource[], stepKey: string): string | null {
+  const waiting = steps.findLast((s) => s.key === stepKey && s.pass_number != null)
+  if (!waiting) return null
+  const repeat = steps.findLast((s) => s.type === 'repeat' && s.max_passes != null)
+  return repeat?.max_passes == null
+    ? `Pass ${waiting.pass_number}`
+    : `Pass ${waiting.pass_number} of ${repeat.max_passes}`
+}
