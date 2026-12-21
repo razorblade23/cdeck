@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from test_backends import add as add_backend
 from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import install_unverified, listed
@@ -17,20 +18,32 @@ DOCS = Path(__file__).parents[2] / "docs" / "workflows"
 NAMES = ["breakdown", "implement", "triage", "triage-local"]
 
 
+def walked(steps: list[dict]):
+    """Every Step of the list, those inside a Condition's cases and otherwise or a Repeat too."""
+    for step in steps:
+        yield step
+        for branch in (step.get("cases") or {}).values():
+            yield from walked(branch)
+        yield from walked(step.get("otherwise") or [])
+        yield from walked(step.get("steps") or [])
+
+
 @pytest.mark.parametrize("name", NAMES)
 def test_the_file_is_version_2_and_is_the_starting_point(name: str) -> None:
     text = (DOCS / f"{name}.yaml").read_text()
 
     assert yaml.safe_load(text)["version"] == 2
     assert (starting_points.TEMPLATES / f"{name}.yaml").read_text() == text
-    assert "Guard" not in yaml.dump(yaml.safe_load(text)["steps"])
+    assert [s for s in walked(yaml.safe_load(text)["steps"]) if "guard" in s] == []
+    assert [s for s in walked(yaml.safe_load(text)["steps"]) if s.get("type") == "repeat"] == []
 
 
-@pytest.mark.parametrize("name", ["breakdown", "implement"])
+@pytest.mark.parametrize("name", NAMES)
 def test_a_version_2_file_is_usable_for_a_task(
     client: TestClient, tmp_path: Path, workflows: Path, name: str
 ) -> None:
-    for each in ("breakdown", "implement"):
+    add_backend(client)  # For triage-local.
+    for each in NAMES:
         install_unverified(DOCS / f"{each}.yaml", workflows)
     repository = tmp_path / "repository"
     client.app.state.git.make_repository(repository)

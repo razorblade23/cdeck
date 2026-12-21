@@ -4,11 +4,11 @@
 # A brief, a Gate on it, then /implement in the Task's Worktree. The Gate is what makes
 # this Track "small": pick a Workflow without it to trust the Track more. If the work turns out to
 # be bigger, the Agent returns escalate with a revised Effort (or the human Kind), which its
-# `assess:` declares (ADR-0061). The Agent
-# commits what it changed to the Task's branch, never pushing, so you can open a Pull request.
-# It is unusable where Parallel Sessions are off, because /implement changes files. A Merge step
-# follows a passed full test suite and merges the Task's Pull request, but only where the Project's
-# "Let Runs merge without you" is on: otherwise it is Skipped and the Task waits to be reviewed.
+# `assess:` declares (ADR-0061). The Agent commits what it changed to the Task's branch, never
+# pushing, so you can open a Pull request. It is unusable where Parallel Sessions are off, because
+# /implement changes files. A Merge step follows a passed full test suite and merges the Task's
+# Pull request, but only where the Project's "Let Runs merge without you" is on: otherwise it is
+# Skipped and the Task waits to be reviewed.
 #
 # Before the suite, a fresh orchestrator Agent reviews the work with the skill code-review, as in
 # trivial.yaml (ADR-0045), but against the Task's text and the agent brief you approved at the Gate.
@@ -22,8 +22,12 @@
 # - Answering no at the Gate sends a Notification that nothing was written; it sent none.
 # - A review in Pass 2 that still says fix runs the fixer a second time, as the old recheck did
 #   not. That fix is not reviewed: the Run then ends with the "finish it in a Session" Notification.
-# - The full test suite is not run after a review that did not end clean, and one Notification
-#   says it for every not-clean end (the old file had one per path).
+# - The full test suite is not run after a review that did not end clean (the old `suite-fixed`
+#   ran whatever the recheck said), and one Notification says it for every not-clean end (the old
+#   file had one per path).
+# - The Notifications no longer quote `fix.outcome`, `recheck.verdict` or `suite-fixed.outcome`.
+# - A Pass 2 review that returns needs_info and is carried on unanswered sends "the review waits
+#   on your decisions" where the old file sent its report-fixed-left message.
 version: 2
 name: small
 description: >-
@@ -48,7 +52,6 @@ grants:
     command_minutes: 45
 
 steps:
-
   - id: brief
     type: agent
     skill: mattpocock-skills:triage

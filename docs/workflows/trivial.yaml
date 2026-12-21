@@ -12,9 +12,15 @@
 # Version 2 (ADR-0063): a flat list of Steps. A Guard on implement, the review, the Repeat and
 # suite stops the Run with a Notification where it can't go on, and the review and its fix are one
 # Repeat step of at most two Passes, Pass 2 confirming each item of the brief as the old `recheck`
-# did. One change from the version 1 file: with `max: 2` and `until` on the review's verdict, a
-# `fix` verdict in Pass 2 runs the fixer a second time, where the version 1 file stopped after the
-# recheck. The Run then ends with the Repeat's Guard, nothing merged, since no review follows it.
+# did. It does what the version 1 file did, except:
+# - With `max: 2` and `until` on the review's verdict, a `fix` verdict in Pass 2 runs the fixer a
+#   second time, where the version 1 file stopped after the recheck. The Run then ends with the
+#   Repeat's Guard, nothing merged, since no review follows that fix.
+# - After a Pass 2 review that is not clean, the full test suite no longer runs (the old
+#   `suite-fixed` ran whatever the recheck said).
+# - The Notifications no longer quote `fix.outcome`, `recheck.verdict` or `suite-fixed.outcome`.
+# - A Pass 2 review that returns needs_info and is carried on unanswered sends "the review waits on
+#   your decisions" where the old file sent its report-fixed-left message.
 version: 2
 name: trivial
 description: >-
@@ -133,8 +139,8 @@ steps:
           earlier review's findings: confirm that each item of the brief in "The brief the fixer was
           given" was fixed, read the code behind every finding, new ones and any item not fixed, and
           return verdict clean only if no finding is marked fix and every item was fixed, and fix
-          otherwise. Nothing is fixed after the last Pass, so `brief` is then what is left, and empty
-          when the verdict is clean.
+          otherwise. `brief` is what the next fixer must still do, and empty when the verdict is
+          clean.
 
           ## Task
           {{ task }}
@@ -222,12 +228,10 @@ steps:
       properties:
         outcome: { type: string, enum: [passed, failed, not_run] }
         summary: { type: string, description: "The failed and the flaky tests, or why it was not run" }
-  # Merges the Task's Pull request only where the suite passed, and only if the Project lets
-  # Runs merge without you: otherwise the step is Skipped. Only a Condition or a Notify step
-  # may follow it, which is why the Notify steps are in the branches.
+    # Only a passed suite goes on to the Merge step.
     guard:
       when: { outcome: [passed] }
-      otherwise: "Implement {{ implement.outcome }}, review {{ review.verdict }}, full test suite {{ suite.outcome }}. Nothing was merged: finish it in a Session on this Task."
+      otherwise: "Implement {{ implement.outcome }}, review {{ review.verdict }}, full test suite {{ suite.outcome }}. Nothing was merged: it needs you."
 
   # Merges the Task's Pull request only where the Project lets Runs merge without you: otherwise the
   # step is Skipped. Only a Condition or a Notify step may follow it.

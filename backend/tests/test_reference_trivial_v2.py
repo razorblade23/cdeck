@@ -7,9 +7,12 @@ from pathlib import Path
 
 import pytest
 import stand_in_claude
+import yaml
 from fake_git import FakeGit
+from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
+from reference_helpers import SUITE, a_run_of, fixed, implemented, kinds, reviewed, took
 from run_helpers import dispatched, finished
 from test_asking import reply
 from test_run_notifications import sent
@@ -25,29 +28,6 @@ MERGED = (
     "Implement done, review clean, full test suite passed. Merged, or waiting for your review "
     "if the Project doesn't let Runs merge."
 )
-
-
-def implemented(outcome: str = "done") -> dict:
-    return {"outcome": outcome, "summary": "s", "reason": ""}
-
-
-def review(verdict: str, brief: str = "") -> dict:
-    return {
-        "verdict": verdict,
-        "brief": brief,
-        "judgement": "j",
-        "standards": "st",
-        "spec": "sp",
-        "questions": "",
-    }
-
-
-def fixed(outcome: str = "fixed") -> dict:
-    return {"outcome": outcome, "summary": "did it", "questions": ""}
-
-
-def suite(outcome: str = "passed") -> dict:
-    return {"outcome": outcome, "summary": "ok"}
 
 
 @pytest.fixture
@@ -88,7 +68,7 @@ def shape(run: dict) -> list[tuple[str, int | None, str]]:
 def test_a_clean_review_and_a_passed_suite_reach_the_merge_step_and_its_notification(
     client: TestClient, claude: Path, trivial: dict, push_sender: FakePushSender
 ) -> None:
-    run = run_with(client, claude, trivial, implemented(), review("clean"), suite())
+    run = run_with(client, claude, trivial, implemented(), reviewed(), SUITE)
 
     assert run["state"] == "completed"
     assert shape(run) == [
@@ -111,10 +91,10 @@ def test_a_fix_verdict_is_fixed_and_the_second_pass_confirms_it(
         claude,
         trivial,
         implemented(),
-        review("fix", "change x"),
+        reviewed("fix", brief="change x"),
         fixed(),
-        review("clean"),
-        suite(),
+        reviewed(),
+        SUITE,
     )
 
     assert run["state"] == "completed"
@@ -128,10 +108,8 @@ def test_a_fix_verdict_is_fixed_and_the_second_pass_confirms_it(
     ]
     prompts = [call["stdin"] for call in stand_in_claude.calls(claude)]
     assert "Pass 2 of the review" in prompts[3]
-    assert "change x" in prompts[3] and "did it" in prompts[3]
-    assert [m["text"] for m in sent(push_sender)] == [
-        MERGED.replace("review clean", "review clean")
-    ]
+    assert "change x" in prompts[3] and "Fixed parse()." in prompts[3]
+    assert [m["text"] for m in sent(push_sender)] == [MERGED]
 
 
 def test_a_fix_verdict_in_pass_2_runs_the_fixer_again_and_nothing_is_merged(
@@ -143,9 +121,9 @@ def test_a_fix_verdict_in_pass_2_runs_the_fixer_again_and_nothing_is_merged(
         claude,
         trivial,
         implemented(),
-        review("fix", "a"),
+        reviewed("fix", brief="a"),
         fixed(),
-        review("fix", "b"),
+        reviewed("fix", brief="b"),
         fixed(),
     )
 
@@ -169,7 +147,7 @@ def test_a_fix_verdict_in_pass_2_runs_the_fixer_again_and_nothing_is_merged(
 def test_a_review_waiting_on_decisions_merges_nothing_and_says_so(
     client: TestClient, claude: Path, trivial: dict, push_sender: FakePushSender
 ) -> None:
-    run = run_with(client, claude, trivial, implemented(), review("needs_info"))
+    run = run_with(client, claude, trivial, implemented(), reviewed("needs_info"))
 
     assert run["state"] == "completed"
     assert [(k, s) for k, _, s in shape(run)] == [
@@ -191,7 +169,9 @@ def test_a_review_waiting_on_decisions_merges_nothing_and_says_so(
 def test_a_suite_that_did_not_pass_merges_nothing(
     client: TestClient, claude: Path, trivial: dict, push_sender: FakePushSender, outcome: str
 ) -> None:
-    run = run_with(client, claude, trivial, implemented(), review("clean"), suite(outcome))
+    run = run_with(
+        client, claude, trivial, implemented(), reviewed(), {**SUITE, "outcome": outcome}
+    )
 
     assert run["state"] == "completed"
     assert shape(run)[-3:] == [
@@ -201,7 +181,7 @@ def test_a_suite_that_did_not_pass_merges_nothing(
     ]
     assert [m["text"] for m in sent(push_sender)] == [
         f"Implement done, review clean, full test suite {outcome}. Nothing was merged: "
-        "finish it in a Session on this Task."
+        "it needs you."
     ]
 
 
@@ -236,9 +216,70 @@ def test_an_escalate_that_leaves_the_track_sends_the_guards_notification(
     ]
 
 
-def test_the_shipped_file_is_version_2_and_names_its_one_change_in_its_head_comment() -> None:
-    text = (starting_points.TEMPLATES / "trivial.yaml").read_text()
+def test_a_clean_pass_2_followed_by_a_failed_suite_merges_nothing_and_says_it_needs_you(
+    client: TestClient, claude: Path, trivial: dict, push_sender: FakePushSender
+) -> None:
+    results = [
+        implemented(),
+        reviewed("fix"),
+        fixed(),
+        reviewed(),
+        {**SUITE, "outcome": "failed"},
+    ]
 
-    assert "version: 2\n" in text
-    assert "runs the fixer a second time" in text.split("version: 2")[0]
-    assert "# /implement at once" in text and "Copy it to" in text
+    run = run_with(client, claude, trivial, *results)
+
+    assert run["state"] == "completed"
+    assert shape(run)[-3:] == [
+        ("suite", None, "succeeded"),
+        ("merge", None, "skipped"),
+        ("report-merged", None, "skipped"),
+    ]
+    assert [m["text"] for m in sent(push_sender)] == [
+        "Implement done, review clean, full test suite failed. Nothing was merged: it needs you."
+    ]
+
+
+def test_a_pass_2_review_that_needs_info_carried_on_unanswered_says_it_waits_on_you(
+    client: TestClient, claude: Path, trivial: dict, push_sender: FakePushSender
+) -> None:
+    results = [implemented(), reviewed("fix"), fixed(), reviewed("needs_info")]
+
+    run = run_with(client, claude, trivial, *results)
+
+    assert run["state"] == "completed"
+    assert [(k, p) for k, p, _ in shape(run) if k == "review"] == [("review", 1), ("review", 2)]
+    assert {s for k, _, s in shape(run) if k in ("suite", "merge", "report-merged")} == {"skipped"}
+    assert [m["text"] for m in sent(push_sender)][-1:] == [
+        "Implement done, but the review waits on your decisions. Nothing was merged: "
+        "finish it in a Session on this Task."
+    ]
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_with_the_switch_on_a_passed_suite_merges_the_pull_request(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+) -> None:
+    results = [implemented(), reviewed("fix"), fixed(), reviewed(), SUITE]
+
+    done = a_run_of(
+        "trivial", client, git, github, tmp_path, workflows, claude, results, allowed=True
+    )
+
+    assert done["state"] == "completed", done
+    assert (took(done)["merge"], took(done)["report-merged"]) == ("succeeded", "succeeded")
+    assert kinds(github) == ["create_ready_pull_request", "merge"]
+
+
+def test_the_shipped_file_is_version_2_and_names_its_changes_in_its_head_comment() -> None:
+    text = (starting_points.TEMPLATES / "trivial.yaml").read_text()
+    head = re.sub(r"\s+", " ", re.sub(r"^#", "", text.split("version: 2")[0], flags=re.M))
+
+    assert yaml.safe_load(text)["version"] == 2
+    assert re.search(r"fixer a second time", head)
+    assert "/implement at once" in head and "Copy it to" in head

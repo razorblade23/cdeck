@@ -83,7 +83,14 @@ To move a copy of your own:
 4. Remove the steps that only existed on the branches you flattened, and any Step id your Notify messages or prompts read from them (`recheck`, `suite-fixed`, `merge-fixed`). A message that read `{{ recheck.verdict }}` reads `{{ review.verdict }}`, the review's last Pass.
 5. Check it on the Workflows page: a file that is not valid version 2 says where and why, and a version 1 file that uses a Guard or a Repeat says to use version 2.
 
-What `trivial.yaml` changed in behaviour is named in its head comment and under [trivial.yaml](#trivialyaml): a `fix` verdict in the review's second Pass runs the fixer a second time, where the version 1 file stopped after the recheck.
+What `trivial.yaml` and `small.yaml` changed in behaviour is named in their head comments. For `trivial.yaml`:
+
+- A `fix` verdict in the review's second Pass runs the fixer a second time, where the version 1 file stopped after the recheck.
+- After a Pass 2 review that is not clean, the full test suite no longer runs: the old `suite-fixed` ran whatever the recheck said.
+- Notifications no longer quote `fix.outcome`, `recheck.verdict` or `suite-fixed.outcome`.
+- A Pass 2 review that returns `needs_info` and is carried on unanswered sends "the review waits on your decisions", where the old file sent its report-fixed-left message.
+
+`small.yaml` has the same four, and also sends a Notification when you answer `no` at its Gate, which it did not before.
 
 ## Before you start
 
