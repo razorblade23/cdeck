@@ -711,11 +711,16 @@ def test_a_clean_review_skips_the_merge_step_with_the_switch_off_and_still_notif
     tmp_path: Path,
     workflows: Path,
     claude: Path,
+    push_sender: FakePushSender,
 ) -> None:
+    register(client)
     done = broken_down(client, git, github, tmp_path, workflows, claude, allowed=False)
 
     assert (took(done)["merge"], took(done)["tell-merged"]) == ("skipped", "succeeded")
     assert github.writes == []
+    assert "waiting for your review if the Project doesn't let Runs merge" in the_message(
+        push_sender
+    )
 
 
 @pytest.mark.parametrize("suite", ["failed", "not_run"])
@@ -982,6 +987,8 @@ def test_a_review_that_needs_info_carried_on_unanswered_stops_without_the_suite(
     assert done["state"] == "completed"
     assert_skipped(done, "suite", "merge", "tell-merged")
     assert passes(done, "review") == list(range(1, in_pass + 1))
+    if in_pass == 1:
+        assert_skipped(done, "fix")
     message = the_message(push_sender)
     assert "The review waits on your decisions" in message
     assert "Nothing was merged" in message

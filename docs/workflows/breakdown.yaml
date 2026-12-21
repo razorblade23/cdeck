@@ -27,8 +27,9 @@
 #   ran whatever the recheck said, and `suite-unreviewed` ran after a review that waits on your
 #   decisions), and one Notification says it for every not-clean end (the old file had one per path).
 # - The Notifications no longer quote `fix.outcome`, `recheck.verdict` or `suite-fixed.outcome`.
-# - A Pass 2 review that returns needs_info and is carried on unanswered sends "the review waits
-#   on your decisions" where the old file sent its tell-fixed-left message.
+# - A Pass 2 review that returns needs_info and is carried on unanswered, or escalate that leaves
+#   the Track as it was, sends "the review waits on your decisions" where the old file sent its
+#   tell-fixed-left message.
 version: 2
 name: breakdown
 description: >-

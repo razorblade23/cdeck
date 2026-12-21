@@ -91,7 +91,7 @@ What `trivial.yaml`, `small.yaml` and `breakdown.yaml` changed in behaviour is n
 - A Pass 2 review that returns `needs_info` and is carried on unanswered sends "the review waits on your decisions", where the old file sent its report-fixed-left message.
 
 `small.yaml` has the same four, and also sends a Notification when you answer `no` at its Gate, which it did not before.
-`breakdown.yaml` has the same four, sends a Notification when you answer `no` at either of its Gates, and ends right after its Combine step where a Child Task was Cancelled, with no review and no suite; see [breakdown.yaml](#breakdownyaml).
+`breakdown.yaml` has the same four, sends a Notification when you answer `no` at either of its Gates, runs no suite after a review that waits on your decisions (the old `suite-unreviewed` did), and ends right after its Combine step where a Child Task was Cancelled, with no review and no suite; see [breakdown.yaml](#breakdownyaml).
 
 ## Before you start
 
@@ -374,8 +374,9 @@ What differs from the version 1 file, which you can read in git history:
   and `suite-unreviewed` were), and there is one Notification for each way to stop instead of one
   for each path. The Notifications no longer carry `fix.outcome`, `recheck.verdict` or
   `suite-fixed.outcome`.
-- A Pass 2 review that returns `needs_info` and is carried on unanswered sends "the review waits on
-  your decisions", where the old file sent its tell-fixed-left message.
+- A Pass 2 review that returns `needs_info` and is carried on unanswered, or `escalate` that leaves
+  the Track as it was, sends "the review waits on your decisions", where the old file sent its
+  tell-fixed-left message.
 - The steps `spec-decided`, `plan-decided`, `reviewed`, `tested`, `recheck`, `suite-fixed`,
   `rechecked`, `fixed-tested`, `merge-fixed`, `suite-left-out`, `suite-unreviewed` and the `tell-*`
   steps other than `tell-merged` are gone. `told` stays, as the Condition its Guard is on, and
