@@ -153,6 +153,53 @@ def test_a_command_the_wrapped_claude_code_runs_reaches_a_read_grant_under_the_h
     assert ".claude/marker: No such file or directory" in raw
 
 
+@pytest.mark.heavy
+@pytest.mark.parametrize("granted", [True, False])
+def test_a_command_the_wrapped_claude_code_runs_makes_a_unix_socket_only_with_the_grant(
+    scratch_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, granted: bool
+) -> None:
+    claude, srt = shutil.which("claude"), shutil.which("srt")
+    if claude is None or srt is None:
+        pytest.skip("claude or srt is not installed")
+    with_ripgrep(tmp_path, monkeypatch, claude)
+    tree, attempt = tmp_path / "tree", tmp_path / "attempt"
+    tree.mkdir()
+    attempt.mkdir()
+    make = "import socket; socket.socket(socket.AF_UNIX); print('socket-' + 'made-5d1c3e')"
+    command = f'python3 -c "{make}"; echo ran-to-the-end'
+    request = {
+        "format": 1,
+        "conversation_id": "5e1b2f3c-0000-4000-8000-00000000abcf",
+        "prompt": f"Use the Bash tool once to run exactly this command, then say done: {command}",
+        "skill": None,
+        "directory": str(tree),
+        "changes_files": True,
+        "grants": {"unix_sockets": True} if granted else {},
+        "task_files": None,
+        "output_schema": None,
+        "limits": {"minutes": 4, "usd": 0.5, "turns": 5},
+        "model": "haiku",
+    }
+    (attempt / "request.json").write_text(json.dumps(request))
+
+    supervisor.run(str(attempt), stepping.__file__)
+
+    outcome = json.loads((attempt / "outcome.json").read_text())
+    raw = (attempt / "raw.jsonl").read_text()
+    stderr = (attempt / "stderr.txt").read_text(errors="replace")
+    if outcome["reason"] == "sandbox_unavailable":
+        pytest.skip(f"the Sandbox can't start here: {outcome['message']}")
+    assert outcome["result"] == "succeeded", (outcome, stderr[-500:])
+    assert "ran-to-the-end" in raw
+    if granted:
+        assert "socket-made-5d1c3e" in raw
+        assert "Operation not permitted" not in raw
+    else:
+        # The outer Sandbox is open to sockets for Claude Code, so Claude Code's own refuses. (The
+        # marker can't be checked here: the Agent may quote the command in what it says.)
+        assert "Operation not permitted" in raw
+
+
 @pytest.fixture
 def scratch_codex_home(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A home of its own with a copy of Codex's login and a marker file beside it."""
