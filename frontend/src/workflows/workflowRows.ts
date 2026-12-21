@@ -17,6 +17,8 @@ export type WorkflowRowView = {
   statusLabel: string
   /** Why the file is not usable: its error. */
   problem: string | null
+  /** What is worth knowing of a file that does not stop it being used. */
+  warnings: string[]
   trigger: TriggerView | null
   /** What a Trigger that is not live means, where it is worth saying. */
   triggerNote: string | null
@@ -58,6 +60,7 @@ export function workflowRow(
     usable: entry.usable,
     statusLabel: entry.usable ? 'Usable' : 'Not usable',
     problem: entry.usable ? null : (entry.unusable_reason ?? 'The file is not valid.'),
+    warnings: entry.warnings,
     trigger,
     triggerNote:
       state === 'clashing'
@@ -89,6 +92,7 @@ function draftRow(draft: WorkflowDraft): WorkflowRowView {
     usable: false,
     statusLabel: 'Draft',
     problem: null,
+    warnings: [],
     trigger: null,
     triggerNote: null,
     draft: draftView(draft),

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useArchivedProjects, useProjects } from '../projects/api'
 import { ProblemText } from '../workflows/ProblemText'
+import { WarningList } from '../workflows/WarningList'
 import {
   readWorkflowDraftSummary,
   useAllWorkflows,
@@ -118,6 +119,7 @@ function WorkflowList({
           <ProblemText message={row.problem} />
         </small>
       )}
+      <WarningList warnings={row.warnings} />
       {row.trigger && (
         <small className="workflow-card-meta">
           <span className="muted">Trigger</span> <code>{row.trigger.label}</code>{' '}

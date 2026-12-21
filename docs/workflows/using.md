@@ -703,6 +703,10 @@ Each file and Draft is listed once, and a heading with nothing under it is left 
 A [Draft](spec.md#drafts) for a file that is there stays on that file's card; one for a new file goes by the `projects` its text names, or under **Other** if they can't be read.
 Until the Projects are read, or if they can't be, the files are one list with no headings.
 
+A file with a [Verify command](spec.md#verify-commands) whose `dir` a Project it names doesn't have lists a warning on its card for each such Step, `dir` and Project, in amber.
+It is not an error: the file stays **Usable** and can be Dispatched, since a Task may create the directory.
+A Draft for a new file has no warnings on its row; the check in the editor gives them.
+
 Runs and Queue have a Project switcher, beside the page's title.
 The Project chosen is the one the Board shows next, and the other way round.
 The Agent step limit and the Read-only step limit count each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling.
@@ -720,6 +724,8 @@ Both change when you save, not as you type.
 
 - The text is checked as you type, with the same checks and the same error as the list.
   **Valid** or the error stands above the box; the tree [shows it at its Step](#errors-in-the-tree) where it can.
+- [Warnings of a missing Verify directory](#the-workflows-tab) are listed under **Valid**, in Tree and in YAML, and follow the text as you have it: correct the `dir` and the warning goes.
+  They neither stop a save nor ask about it.
 - **Save** writes the file.
   It stays at the foot of the window while the Steps scroll, with **Unsaved changes** beside it, in amber, until you save.
   A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same.

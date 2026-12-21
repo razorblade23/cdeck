@@ -3806,6 +3806,18 @@ button.run-track-reason[aria-expanded='true'] {
   color: var(--danger);
 }
 
+/* A file's warnings, on its card and under the editor's check. */
+.workflow-warnings {
+  list-style: disc;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.workflow-check + .workflow-warnings {
+  margin-top: 0.35rem;
+}
+
 .workflow-trigger {
   font-weight: 600;
 }

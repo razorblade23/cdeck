@@ -25,6 +25,23 @@ test('a usable file with no Trigger shows no Trigger and no problem', () => {
   assert.equal(row.projects, 'mine, other')
 })
 
+test('a row carries the warnings, and stays usable', () => {
+  const warnings = ["Step 'work' runs a Verify command in 'backend', which mine doesn't have."]
+  const row = workflowRow(entry({ warnings }))
+  assert.deepEqual(row.warnings, warnings)
+  assert.equal(row.usable, true)
+  assert.equal(row.statusLabel, 'Usable')
+  assert.equal(row.problem, null)
+})
+
+test('a Draft with no file has no warnings', () => {
+  const [row] = workflowRows(
+    [],
+    [{ file_id: 'new', reason: 'x', task_id: null, is_new: true, created_at: '', text: '' } as never],
+  )
+  assert.deepEqual(row.warnings, [])
+})
+
 test('a row carries the file name, extension and all, beside the name', () => {
   const row = workflowRow(entry())
   assert.equal(row.name, 'Triage')

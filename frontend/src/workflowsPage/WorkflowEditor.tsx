@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ProblemText } from '../workflows/ProblemText'
+import { WarningList } from '../workflows/WarningList'
 import { mayLeave } from '../leaveGuard'
 import { STAY, useBackToClose } from '../navigation'
 import { placeError } from '../workflows/errorPlace'
@@ -219,24 +220,26 @@ function Draft({
       )}
       {!editable && <p role="alert">{file.unsaveable_reason}</p>}
       {editable && (
-        <div
-          className="workflow-check"
-          aria-live="polite"
-          data-state={checkState}
-        >
-          {check.error ? (
-            <span className="warning">Couldn't check: {check.error.message}</span>
-          ) : placed?.step ? (
-            <span className="workflow-problem">
-              Not valid: see the Step <code>{placed.step.id}</code> below.
-            </span>
-          ) : error ? (
-            <span className="workflow-problem">
-              <ProblemText message={error} />
-            </span>
-          ) : (
-            <span className="muted">{check.checking ? 'Checking…' : 'Valid'}</span>
-          )}
+        <div aria-live="polite">
+          <div
+            className="workflow-check"
+            data-state={checkState}
+          >
+            {check.error ? (
+              <span className="warning">Couldn't check: {check.error.message}</span>
+            ) : placed?.step ? (
+              <span className="workflow-problem">
+                Not valid: see the Step <code>{placed.step.id}</code> below.
+              </span>
+            ) : error ? (
+              <span className="workflow-problem">
+                <ProblemText message={error} />
+              </span>
+            ) : (
+              <span className="muted">{check.checking ? 'Checking…' : 'Valid'}</span>
+            )}
+          </div>
+          <WarningList warnings={check.data?.warnings ?? []} />
         </div>
       )}
       {file.text !== null && (
