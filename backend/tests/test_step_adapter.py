@@ -314,14 +314,13 @@ def test_grants_turn_into_no_setting_of_the_builder_and_the_sandbox_alone_gives_
         "domains": ["pypi.org"],
         "read": [str(tmp_path / "toolchain")],
         "web_tools": True,
-        "unix_sockets": True,
         "command_minutes": 15,
     }
     plain_spec, plain = built()
 
     spec, settings = built(grants=grants)
 
-    assert settings == plain  # Grants of a step change nothing of its settings
+    assert settings == plain  # these Grants of a step change nothing of its settings
     assert "pypi.org" not in json.dumps(settings)
     # What stays the Agent's: its tools, and its commands' time limit and PATH.
     assert option(spec["argv"], "--tools").endswith(",WebFetch,WebSearch")
@@ -332,6 +331,23 @@ def test_grants_turn_into_no_setting_of_the_builder_and_the_sandbox_alone_gives_
     assert "BASH_DEFAULT_TIMEOUT_MS" not in plain_spec["env"]
     assert "WebFetch" not in settings["permissions"]["allow"]
     assert "--max-budget-usd" in spec["argv"]
+
+
+def test_only_a_unix_sockets_grant_opens_unix_sockets_in_claudes_own_sandbox(built) -> None:
+    _, plain = built()
+    _, granted = built(grants={"unix_sockets": True})
+    _, refused = built(grants={"unix_sockets": False})
+
+    assert "allowAllUnixSockets" not in plain["sandbox"]["network"]
+    assert "allowAllUnixSockets" not in refused["sandbox"]["network"]
+    assert granted["sandbox"]["network"] == {
+        "allowedDomains": ["*"],
+        "strictAllowlist": True,
+        "allowAllUnixSockets": True,
+    }
+    # Nothing else of the settings follows the Grant.
+    granted["sandbox"]["network"].pop("allowAllUnixSockets")
+    assert granted == plain
 
 
 @pytest.mark.parametrize("changes_files", [True, False])

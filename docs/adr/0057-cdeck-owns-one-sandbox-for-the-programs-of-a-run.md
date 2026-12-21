@@ -140,3 +140,7 @@ Built against Codex CLI 0.174.0 and `srt` 0.0.84, and tried with real `codex exe
 ## Addendum: no read block in Claude Code's inner profile (T-893)
 
 The inner Claude Code profile has no `permissions.blockReadsOutsideWorkingDirectories`. It hid every path outside the working directories from a step's commands, the `read` Grants among them, so `uv`, `node` and Python under the home were "command not found". The outer Sandbox decides what a command reaches and the inner `denyRead` keeps the login out. The Read tool stays limited to the working directories by `dontAsk` mode. `blockWritesOutsideWorkingDirectories` stays.
+
+## Addendum: the inner profile follows the `unix_sockets` Grant (T-897)
+
+Claude Code's inner profile sets `sandbox.network.allowAllUnixSockets` when, and only when, the step's Grants give `unix_sockets`. The outer layer is always open to Unix sockets for Claude Code (`needs()` declares them, which turns `srt`'s seccomp filter off), so the inner layer's own filter is the only one left to refuse them. Without the setting it refused `socket(AF_UNIX)` with EPERM for every command whatever the Grants said, and tmux failed in a Workflow suite step. T-821 had dropped the setting along with the other Grant-driven ones. Everything else of the inner profile still names no Grant.

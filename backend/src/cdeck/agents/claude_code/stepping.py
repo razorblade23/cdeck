@@ -115,7 +115,14 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
 
     task_files = request.get("task_files")
     servers = _servers(request)
-    settings = _settings(directory, changes_files, _enabled_plugins(), task_files, servers)
+    settings = _settings(
+        directory,
+        changes_files,
+        _enabled_plugins(),
+        task_files,
+        servers,
+        bool(grants.get("unix_sockets")),
+    )
     settings_path = os.path.join(attempt_directory, "settings.json")
     _write_private_json(settings_path, settings, indent=1)
 
@@ -331,10 +338,13 @@ def _settings(
     plugins: dict[str, Any],
     task_files: str | None = None,
     servers: list[dict[str, Any]] | None = None,
+    unix_sockets: bool = False,
 ) -> dict[str, Any]:
-    """The settings of the step: which tools may do what, and Claude Code's own sandbox, fixed. It
-    names no Grant. What the commands reach is cdeck's Sandbox's to decide, from the Grants, so
-    this one lets them reach anything the Sandbox allows, less the login.
+    """The settings of the step: which tools may do what, and Claude Code's own sandbox. What the
+    commands reach is cdeck's Sandbox's to decide, from the Grants, so this one lets them reach
+    anything the Sandbox allows, less the login. `unix_sockets` is the one Grant it follows: the
+    outer Sandbox is always open to Unix sockets for Claude Code (its `needs` declares them), so
+    only this layer's own seccomp filter can refuse them to a step that has no such Grant.
     """
     deny = [
         "Edit(**/.claude/**)",
@@ -349,6 +359,9 @@ def _settings(
             allow.append(f"mcp__{server['name']}__{tool}")
     if changes_files:
         allow.append(f"Edit(/{directory}/**)")
+    network: dict[str, Any] = {"allowedDomains": ["*"], "strictAllowlist": True}
+    if unix_sockets:
+        network["allowAllUnixSockets"] = True
     permissions: dict[str, Any] = {
         "blockWritesOutsideWorkingDirectories": True,
     }
@@ -373,7 +386,7 @@ def _settings(
             "autoAllowBashIfSandboxed": True,
             # Its proxy blocks every host unless one is allowed, so this lets cdeck's Sandbox
             # alone decide the network.
-            "network": {"allowedDomains": ["*"], "strictAllowlist": True},
+            "network": network,
             "filesystem": {"denyRead": list(HIDDEN_FROM_COMMANDS)},
         },
     }
