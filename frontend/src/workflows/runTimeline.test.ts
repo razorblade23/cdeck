@@ -160,3 +160,50 @@ test('no other Step gets an Activity line, nor a Step that is not running', () =
   assert.ok(activityOf({ ...withAttempt('running'), type: 'combine' }))
   assert.equal(activityOf({ ...withAttempt('running'), state: 'succeeded' }), null)
 })
+
+const looped = [
+  outlined('polish', 'repeat'),
+  outlined('wrap_up', 'agent'),
+].map((o) =>
+  o.key === 'polish'
+    ? { ...o, branches: [{ name: 'steps', steps: [outlined('review', 'agent'), outlined('fix', 'agent')] }] }
+    : o,
+)
+const inPass = (key: string, state: string, pass: number) => ({
+  ...step(key, 'agent', state),
+  pass_number: pass,
+})
+
+test('a Repeat is one row with its Passes under it, and its body Steps are not rows of the Run', () => {
+  const { rows, unreached } = runTimeline(
+    {
+      steps: [
+        { ...step('polish', 'repeat', 'running'), max_passes: 2 },
+        inPass('review', 'succeeded', 1),
+        inPass('fix', 'succeeded', 1),
+        inPass('review', 'running', 2),
+      ],
+      outline: looped,
+      children: [],
+    },
+    true,
+    NOW,
+  )
+
+  assert.deepEqual(
+    rows.map((r) => r.key),
+    ['polish'],
+  )
+  assert.deepEqual(
+    rows[0].passes.map((p) => [p.heading, p.open, p.entries.length]),
+    [
+      ['Pass 1 of 2', false, 2],
+      ['Pass 2 of 2', true, 2],
+    ],
+  )
+  // Of the second Pass, the review runs and the fix is yet to come.
+  assert.deepEqual(rows[0].passes[1].entries.map((e) => e.kind), ['step', 'to-come'])
+  assert.equal(rows[0].passes[1].entries[0].kind === 'step' && rows[0].passes[1].entries[0].row.expanded, true)
+  // What the Run has not reached is not what its Passes hold.
+  assert.deepEqual(unreached.map((r) => r.key), ['wrap_up'])
+})

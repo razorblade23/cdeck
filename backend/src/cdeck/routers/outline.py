@@ -4,6 +4,9 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from cdeck.workflows.step_children import child_lists
+from cdeck.workflows.step_sentences import repeat_phrase
+
 
 class OutlineBranch(BaseModel):
     name: str
@@ -25,6 +28,8 @@ def _detail(step: dict[str, Any]) -> str | None:
             return step.get("model")
         case "condition":
             return step["value"]
+        case "repeat":
+            return repeat_phrase(step)
         case "gate" | "notify":
             return step["message"]
         case "issue":
@@ -47,12 +52,10 @@ def _detail(step: dict[str, Any]) -> str | None:
 def outline(steps: list[dict[str, Any]]) -> list[OutlineStep]:
     found = []
     for step in steps:
-        branches = []
-        if step["type"] == "condition":
-            branches = [
-                OutlineBranch(name=name, steps=outline(inner))
-                for name, inner in (*step["cases"].items(), ("otherwise", step["otherwise"]))
-            ]
+        branches = [
+            OutlineBranch(name=str(inside[-1]), steps=outline(inner))
+            for inside, inner in child_lists(step)
+        ]
         found.append(
             OutlineStep(key=step["id"], type=step["type"], detail=_detail(step), branches=branches)
         )

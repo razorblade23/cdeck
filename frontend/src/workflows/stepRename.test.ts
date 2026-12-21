@@ -143,6 +143,7 @@ test('the fields that name a Step are read from the schema, nested ones by their
     delegate: [['tasks'], ['approved_by']],
     join: [['delegate']],
     combine: [['join']],
+    repeat: [['until', 'value']],
   })
   assert.deepEqual(namingFields({ $defs: {} }), {})
 })

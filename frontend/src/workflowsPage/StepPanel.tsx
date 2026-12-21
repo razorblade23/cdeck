@@ -7,6 +7,7 @@ import { stepCard } from '../workflows/stepCard'
 import type { StepReads } from '../workflows/stepMove'
 import type { TreeStep } from '../workflows/stepTree'
 import { FieldProblem, type Source } from './Fields'
+import { GuardFields } from './GuardFields'
 import { SidePanel } from './SidePanel'
 import { type Reshape, StepActions } from './StepActions'
 import { STEP_EDITORS } from './stepEditors'
@@ -47,6 +48,7 @@ export function StepPanel({
           </small>
         )}
         <Fields source={source} step={step} />
+        <GuardFields source={source} step={step} />
         <section className="step-used-by" aria-label="Used by">
           <strong>Used by</strong>
           {usedBy.length === 0 ? (

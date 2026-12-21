@@ -47,6 +47,7 @@ from cdeck.workflows import (
     old_branch,
     queue_wait,
     records,
+    repeating,
     retry_plan,
     task_text,
 )
@@ -304,6 +305,13 @@ class StepRead(BaseModel):
     accept_note: str | None = None  # what Accepting does beyond that, where the Step is special
     # Of a Skipped step that says why, as a Merge step does (ADR-0042); the Run page shows it.
     skip_reason: str | None
+    # Of a Step whose Guard stopped the Run (ADR-0063): the Guard's message, as the Run's
+    # Notification said it. None for any other Step.
+    guard_message: str | None = None
+    # The Pass of a Repeat step the Step ran in, from 1; None outside a Repeat (ADR-0063).
+    pass_number: int | None = None
+    # Of a Repeat step: the most Passes it may run, for the "Pass n of max" headings.
+    max_passes: int | None = None
     # Of a Merge step waiting for checks: since when, and whether any check has been seen.
     checks_wait_started_at: datetime | None
     checks_seen: bool
@@ -661,6 +669,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         reads.append(
             StepRead(
                 **step.model_dump(),
+                max_passes=repeating.max_passes(step),
                 can_accept=can_accept(step, attempts[-1] if attempts else None),
                 accept_note=branch_merging.accept_note(step, attempts[-1] if attempts else None),
                 attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],

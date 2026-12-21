@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from cdeck.workflows import files
+from cdeck.workflows.step_children import child_lists
 
 
 @dataclass(frozen=True)
@@ -77,10 +78,8 @@ def _collect(steps: Any, found: dict[str, Any]) -> None:
             continue
         if isinstance(step.get("id"), str):
             found.setdefault(step["id"], _without_inner_steps(step))
-        cases = step.get("cases")
-        for branch in cases.values() if isinstance(cases, dict) else ():
+        for _, branch in child_lists(step):
             _collect(branch, found)
-        _collect(step.get("otherwise"), found)
 
 
 def _without_inner_steps(step: dict) -> dict:
@@ -98,4 +97,6 @@ def _without_inner_steps(step: dict) -> dict:
         alone["cases"] = {label: ids(branch) for label, branch in step["cases"].items()}
     if "otherwise" in step:
         alone["otherwise"] = ids(step["otherwise"])
+    if "steps" in step:
+        alone["steps"] = ids(step["steps"])
     return alone

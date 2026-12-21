@@ -1,3 +1,4 @@
+import { guardLine, readGuard } from './guardEdits.ts'
 import { moreFields } from './stepFields.ts'
 import type { UsedBy } from './usedBy'
 import type { StepKind, TreeStep, WrittenField } from './stepTree'
@@ -17,6 +18,8 @@ export type StepCardView = {
   /** The ids of the Steps whose output it reads; none when it reads nothing. */
   reads: string[]
   facts: { label: string; value: string }[]
+  /** What the Step's Guard says, or null where it has none. */
+  guard: string | null
   /** The other fields the Step sets, which the card folds under More, each with its shape. */
   more: MoreField[]
 }
@@ -28,6 +31,7 @@ export const KIND_LABELS:Record<StepKind, string> = {
   agent: 'Agent step',
   model: 'Model step',
   condition: 'Condition step',
+  repeat: 'Repeat step',
   issue: 'Issue step',
   task: 'Task step',
   notify: 'Notify step',
@@ -52,6 +56,7 @@ export function stepCard(
     sentence: sentences[step.id] || kind,
     reads: reads[step.id] ?? [],
     facts: essentials(step),
+    guard: ((guard) => (guard ? guardLine(guard) : null))(readGuard(step)),
     more: moreFields(step).map(({ key, ...field }) => ({ label: key, ...field })),
   }
 }
@@ -92,6 +97,9 @@ function essentials(step: TreeStep): StepCardView['facts'] {
       ]
     case 'condition':
       return [fact('Value', step.value || 'Not set')]
+    case 'repeat':
+      // The check's sentence and the heading of the body say how many Passes and what ends it.
+      return []
     case 'issue':
       return [fact('Comments', step.comment ?? '')].filter((f) => f.value)
     case 'task':

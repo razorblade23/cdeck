@@ -1,4 +1,4 @@
-import type { StepList, TreeStep } from './stepTree'
+import { branchesOf, type StepList, type TreeStep } from './stepTree.ts'
 
 /** Step id -> the ids of the Steps that read it, as the workflow check gave them. */
 export type UsedBy = Readonly<Record<string, string[]>>
@@ -6,7 +6,7 @@ export type UsedBy = Readonly<Record<string, string[]>>
 function find(list: StepList, id: string): TreeStep | null {
   for (const step of list.steps) {
     if (step.id === id) return step
-    for (const branch of step.kind === 'condition' ? step.branches : []) {
+    for (const branch of branchesOf(step)) {
       const found = find(branch, id)
       if (found) return found
     }

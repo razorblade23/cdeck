@@ -12,6 +12,7 @@ import {
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { NEWER_DRAFT_NOTICE } from '../workflows/draftSave'
 import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
+import { guardOffered } from '../workflows/guardEdits'
 import { addStep, insertPattern } from '../workflows/stepOps'
 import { isLast, type Path, readStepTree, stepAt, stepById } from '../workflows/stepTree'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
@@ -297,6 +298,7 @@ function Draft({
                       onAddPattern: (list, pattern) =>
                         reshape(insertPattern(text, list.path, list.steps.length, pattern)),
                       readOnly: save.isPending,
+                      version2: guardOffered(text),
                     }
                   : undefined
               }

@@ -1,10 +1,11 @@
-import { Fragment } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { Icon } from '../icons'
-import { branchHeading, stepCountText } from '../workflows/branchHeading'
+import { branchHeading, type HeadingPart, repeatHeading, stepCountText } from '../workflows/branchHeading'
+import { addableKinds } from '../workflows/repeatEdits'
 import { branchHolds, type PlacedError } from '../workflows/errorPlace'
 import type { Reads, Sentences } from '../workflows/stepCard'
-import type { AddableKind, PatternShape } from '../workflows/stepOps'
-import type { Branch, StepList, TreeStep } from '../workflows/stepTree'
+import { ADDABLE, type AddableKind, type PatternShape } from '../workflows/stepOps'
+import { type Branch, branchesOf, type StepList, type TreeStep } from '../workflows/stepTree'
 import { AddStep } from './AddStep'
 import { StepCard } from './StepCard'
 import type { Connection } from '../workflows/connections'
@@ -21,16 +22,21 @@ export type Opening = {
   onAddPattern: (list: StepList, pattern: PatternShape) => string | null
   /** Whether the file is being saved, when nothing is changed. */
   readOnly: boolean
+  /** Whether the file is version 2, which alone has a Repeat. */
+  version2: boolean
 }
 
 /**
- * A list of Steps from top to bottom, a Condition's branches indented below its card. A branch's
- * list is given `condition`, the id of the Condition it belongs to: it says where an empty one
- * goes on, and its Add Step stands back.
+ * A list of Steps from top to bottom, a Condition's branches or a Repeat's body indented below its
+ * card. A branch's list is given `condition`, the id of the Condition or Repeat it belongs to: it
+ * says where an empty one goes on, and its Add Step stands back. `inRepeat` is set on the body of a
+ * Repeat and on whatever stands in it: Add Step there offers only what a body allows.
  */
 export function StepTree({
   list,
   condition,
+  inRepeat = false,
+  emptyNote,
   placed,
   opening,
   sentences,
@@ -39,6 +45,9 @@ export function StepTree({
 }: {
   list: StepList
   condition?: string
+  inRepeat?: boolean
+  /** What an empty list says, where it is not the Condition's: the Repeat's body. */
+  emptyNote?: ReactNode
   placed: PlacedError | null
   opening?: Opening
   sentences?: Sentences
@@ -53,9 +62,11 @@ export function StepTree({
           {condition === undefined ? (
             'No Steps'
           ) : (
-            <>
-              No Steps: the Run goes on after <code>{condition}</code>.
-            </>
+            (emptyNote ?? (
+              <>
+                No Steps: the Run goes on after <code>{condition}</code>.
+              </>
+            ))
           )}
         </p>
       ) : (
@@ -81,14 +92,20 @@ export function StepTree({
                 }
                 canOpenRead={opening && ((id) => opening.find(id) !== null)}
               />
-              {step.kind === 'condition' && step.branches.length > 0 && (
+              {branchesOf(step).length > 0 && (
                 <div className="step-branches">
-                  {step.branches.map((branch) => (
+                  {branchesOf(step).map((branch) => (
                     <StepBranch
                       key={`${branch.otherwise} ${branch.name}`}
                       branch={branch}
                       condition={step.id}
-                      value={step.value}
+                      inRepeat={inRepeat || step.kind === 'repeat'}
+                      repeat={step.kind === 'repeat'}
+                      heading={
+                        step.kind === 'repeat'
+                          ? repeatHeading(step)
+                          : branchHeading(step.kind === 'condition' ? step.value : null, branch)
+                      }
                       placed={placed}
                       opening={opening}
                       sentences={sentences}
@@ -107,6 +124,8 @@ export function StepTree({
           label="Add Step"
           quiet={condition !== undefined}
           disabled={opening.readOnly}
+          kinds={addableKinds(ADDABLE, { version2: opening.version2, inRepeat })}
+          patterns={!inRepeat}
           onAdd={(kind) => opening.onAdd(list, kind)}
           onAddPattern={(pattern) => opening.onAddPattern(list, pattern)}
         />
@@ -122,7 +141,9 @@ export function StepTree({
 function StepBranch({
   branch,
   condition,
-  value,
+  inRepeat,
+  repeat,
+  heading,
   placed,
   opening,
   sentences,
@@ -130,10 +151,14 @@ function StepBranch({
   connections,
 }: {
   branch: Branch
-  /** The id of the Condition it belongs to. */
+  /** The id of the Condition or Repeat it belongs to. */
   condition: string
-  /** What the Condition tests, or null where it is not set. */
-  value: string | null
+  /** Whether it is in a Repeat's body, or is one. */
+  inRepeat: boolean
+  /** Whether it is the body of a Repeat. */
+  repeat: boolean
+  /** What it is, as a sentence: what the Condition tests there, or when the Repeat ends. */
+  heading: HeadingPart[]
   placed: PlacedError | null
   opening?: Opening
   sentences?: Sentences
@@ -146,7 +171,7 @@ function StepBranch({
     <details className="step-branch" open>
       <summary>
         <span className="step-branch-name">
-          {branchHeading(value, branch).map((part, index) =>
+          {heading.map((part, index) =>
             part.code ? <code key={index}>{part.text}</code> : <Fragment key={index}>{part.text}</Fragment>,
           )}
           {holdsError && <span className="step-folded-problem"> (has the error)</span>}
@@ -157,6 +182,14 @@ function StepBranch({
       <StepTree
         list={branch}
         condition={condition}
+        inRepeat={inRepeat}
+        emptyNote={
+          repeat ? (
+            <>
+              No Steps: add the Steps each Pass of <code>{condition}</code> runs.
+            </>
+          ) : undefined
+        }
         placed={placed}
         opening={opening}
         sentences={sentences}

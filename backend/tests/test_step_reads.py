@@ -14,6 +14,7 @@ def test_the_schema_marks_the_fields_that_name_a_step():
         "delegate": [("tasks",), ("approved_by",)],
         "join": [("delegate",)],
         "combine": [("join",)],
+        "repeat": [("until", "value")],
     }
 
 

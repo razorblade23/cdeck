@@ -9,6 +9,7 @@ from typing import Any, NamedTuple
 
 from cdeck.board import labels
 from cdeck.workflows import files
+from cdeck.workflows.step_children import child_lists
 
 _SWITCHES = (("web_tools", "web tools"), ("unix_sockets", "Unix sockets"))
 
@@ -119,7 +120,7 @@ def _steps(steps: Any) -> Iterator[Mapping]:
     for step in steps:
         if isinstance(step, Mapping):
             yield step
-            for branch in (*_mapping(step, "cases").values(), step.get("otherwise")):
+            for _, branch in child_lists(step):
                 yield from _steps(branch)
 
 

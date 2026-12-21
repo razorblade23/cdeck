@@ -7,7 +7,8 @@ import { useModels } from '../tasks/api'
 import { useAgentName } from '../agents/api'
 import { BOARD_PATH, DESK_PATH, goBackOrHome, navigate, openRun, useRunPageId } from '../navigation'
 import { openProjectTrackPicks } from './overlays'
-import { runTimeline, type ChildLine, type TimelineRow } from './runTimeline'
+import { runTimeline, type ChildLine, type PassView, type TimelineRow } from './runTimeline'
+import { waitingPass } from './repeatPasses'
 import { usePanes } from '../layout'
 import { useDeskKeys } from '../shortcuts'
 import { evidencePlacement, type Panes } from '../panes'
@@ -51,6 +52,7 @@ import {
   resolvedLines,
   stepLabel,
 } from './stepLines'
+import { guardStop, skippedLine } from './guardStop'
 import {
   attemptFigures,
   attemptLabel,
@@ -289,7 +291,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
             <StepEntry
               key={row.key}
               run={run}
-              step={run.steps.find((step) => step.key === row.key)!}
+              step={run.steps[row.index]}
               row={row}
             />
           ))}
@@ -846,9 +848,11 @@ function GateDockBody({ run, dock }: { run: Run; dock: GateDock }) {
   }
 
   const sheet = gateSheet(dock)
+  const pass = waitingPass(run.steps, dock.stepKey)
   return (
     <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
       <div className="run-gate-sheet">
+        {pass && <p className="muted">{pass}</p>}
         <p className="run-gate-message">{sheet.wants}</p>
         {sheet.effects.length > 0 && (
           <dl className="run-gate-effects" aria-label="What each Answer will do">
@@ -984,11 +988,13 @@ function AskingDockBody({
   const blocked = recommendedBlocked(dock, text)
   const warning = carryOnWarning(dock)
   const warningId = useId()
+  const pass = waitingPass(run.steps, dock.stepKey)
   useDeskKeys((action) => {
     if (action.type === 'send' && sending && !reply.isPending) reply.mutate(sending)
   })
   return (
     <footer className="run-dock" data-kind="asking" aria-label="Asking">
+      {pass && <p className="muted">{pass}</p>}
       <p className="run-gate-message">{dock.questions}</p>
       {change.data?.changed && (
         <p className="run-warning" role="status">
@@ -1123,12 +1129,14 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
       {step.state === 'skipped' && step.skip_reason && (
         <p className="run-step-note">{step.skip_reason}</p>
       )}
+      {step.guard_message != null && <GuardStopNote run={run} step={step} />}
       {step.failure_message && (
         <div className="run-failure">
           <ProblemText message={step.failure_message} />
         </div>
       )}
       {row.children.length > 0 && <ChildRuns lines={row.children} />}
+      {row.passes.length > 0 && <Passes run={run} passes={row.passes} />}
       {row.activity && (
         <p className="run-activity" title={row.activity.age}>
           {row.activity.line}
@@ -1158,7 +1166,51 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
   )
 }
 
+/** The Passes of a Repeat step, each a fold with its own Steps, the latest open. */
+function Passes({ run, passes }: { run: Run; passes: PassView[] }) {
+  return (
+    <ol className="run-passes" aria-label="Passes">
+      {passes.map((pass) => (
+        <li key={pass.number}>
+          <details className="run-pass" open={pass.open}>
+            <summary>{pass.heading}</summary>
+            <ol className="run-timeline" aria-label={pass.heading}>
+              {pass.entries.map((entry) =>
+                entry.kind === 'step' ? (
+                  <StepEntry key={entry.index} run={run} step={run.steps[entry.index]} row={entry.row} />
+                ) : (
+                  <li key={entry.key} data-state="to-come">
+                    <div className="run-step-head">
+                      <strong className="run-step-key">{entry.key}</strong>
+                      <small className="run-step-type">{entry.type}</small>
+                      <span className="run-state run-step-state">{entry.label}</span>
+                    </div>
+                  </li>
+                ),
+              )}
+            </ol>
+          </details>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 /** The Child Runs a Delegate step began, each with its state, where its branch starts and its time. */
+/** Where a Guard stopped the Run: its message, where Notify output shows, and what was Skipped. */
+function GuardStopNote({ run, step }: { run: Run; step: RunStep }) {
+  const stop = guardStop(run.steps)
+  if (stop === null || stop.key !== step.key) return null
+  const skipped = skippedLine(stop)
+  return (
+    <div className="run-step-note">
+      <p>The Guard of this step stopped the Run.</p>
+      <p>{stop.message}</p>
+      {skipped && <p className="muted">{skipped}</p>}
+    </div>
+  )
+}
+
 function ChildRuns({ lines }: { lines: ChildLine[] }) {
   return (
     <ol className="run-children" aria-label="Child Runs">

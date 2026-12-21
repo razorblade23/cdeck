@@ -2652,7 +2652,7 @@ export interface components {
          */
         ErrorLocationRead: {
             /** Step */
-            step: (number | "otherwise")[] | null;
+            step: (number | ("otherwise" | "steps"))[] | null;
             /** Field */
             field: (number | string)[];
         };
@@ -4260,6 +4260,12 @@ export interface components {
             accept_note?: string | null;
             /** Skip Reason */
             skip_reason: string | null;
+            /** Guard Message */
+            guard_message?: string | null;
+            /** Pass Number */
+            pass_number?: number | null;
+            /** Max Passes */
+            max_passes?: number | null;
             /** Checks Wait Started At */
             checks_wait_started_at: string | null;
             /** Checks Seen */

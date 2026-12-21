@@ -236,6 +236,14 @@ class Step(SQLModel, table=True):
     end_commit: str | None = None
     # Of a Skipped step that has a reason the user is shown, in words; None for any other Step.
     skip_reason: str | None = None
+    # The Pass of a Repeat step the Step ran in, from 1 (ADR-0063); None outside a Repeat. Each
+    # Pass records its Steps anew, so the earlier Passes' Attempts, outputs and Answers stay. A
+    # Repeat step itself has none: its output is {pass, met}, the Pass it is in and whether
+    # `until` matched.
+    pass_number: int | None = None
+    # Of a Step whose Guard stopped the Run, which it succeeded: the Guard's message, as the Run's
+    # Notification said it (ADR-0063); None for any other Step.
+    guard_message: str | None = None
     # Of a Merge step that recorded a merge: the Task is yet to be finished, which is done once the
     # Run has ended, however it ended (moving a Task to Done cancels its unfinished Run).
     finish_owed: bool = False
@@ -247,6 +255,27 @@ class Step(SQLModel, table=True):
     checks_seen: bool = False
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
+
+    @classmethod
+    def skipped(
+        cls,
+        run_id: int,
+        position: int,
+        definition: dict[str, Any],
+        pass_number: int | None = None,
+        skip_reason: str | None = None,
+    ) -> "Step":
+        """The record of a Step of the file that the Run passed by: Skipped."""
+        return cls(
+            run_id=run_id,
+            key=definition["id"],
+            position=position,
+            type=definition["type"],
+            state="skipped",
+            pass_number=pass_number,
+            skip_reason=skip_reason,
+            finished_at=utcnow(),
+        )
 
     def clear_waiting(self) -> None:
         """The Step waits for nothing, and holds no limits for a next Attempt."""

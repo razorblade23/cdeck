@@ -71,9 +71,10 @@ class WorkflowSave(BaseModel):
 class ErrorLocationRead(BaseModel):
     """What of the file an error is about."""
 
-    # The Step, as its index in `steps` and then, for each Condition on the way, the branch (the
-    # place of the case among `cases`, or "otherwise") and the index in it. None for no Step.
-    step: list[int | Literal["otherwise"]] | None
+    # The Step, as its index in `steps` and then, for each Condition or Repeat on the way, the
+    # branch (the place of the case among `cases`, "otherwise", or "steps" for a Repeat body) and
+    # the index in it. None for no Step.
+    step: list[int | Literal["otherwise", "steps"]] | None
     # The field, from the Step or else from the top of the file; empty for the whole of it. Under
     # `cases`, a case is given as its place among them.
     field: list[int | str]

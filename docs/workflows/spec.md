@@ -22,7 +22,10 @@ The reference pipeline every decision was tested against is the real one: `/tria
 - YAML in `$XDG_CONFIG_HOME/cdeck/workflows/` (by default `~/.config/cdeck/workflows/`), `*.yaml` or `*.yml`, never read from a repository; names starting with a dot are ignored.
   The file name without its extension identifies the Workflow (where both `x.yaml` and `x.yml` exist, only `x.yaml` is read).
   It may use only ASCII letters, digits, `.`, `_` and `-`, and must start with a letter or digit; a file named otherwise is invalid, and its error says to rename it.
-  `name` is shown, or else the file name; `version: 1` is required.
+  `name` is shown, or else the file name; `version` is required.
+  `version` is 1 or 2, and picks the rules the file is checked by ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md)).
+  Version 2 admits every key of version 1, so a version 1 file with its `version` changed to 2 runs exactly as before.
+  A version 1 file that uses what only version 2 has (a `guard` on a Step, a Step of `type: repeat`) is invalid, and its error says to use version 2 and where in the file it is. The published schema lists `guard` and `repeat` for either version; the check refuses them in version 1.
 - `projects:` lists Projects by name.
   It is required, there is no "all", and an unknown name is an error.
 - Plain data, described by one JSON Schema that cdeck publishes at `/api/workflow-schema`.
@@ -84,7 +87,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 ### Steps
 
 A tree.
-Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine` or `merge`.
+Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine`, `merge` or, in a version 2 file, `repeat`.
 
 - **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
@@ -143,6 +146,68 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
 - **merge:** no field beyond `id`.
   cdeck, with no Agent, merges the Task's branch through its Pull request if the Project allows it (see [Merging](#merging-adr-0042)).
   The Project says how (its Merge method), and when it is read: as the step begins.
+- **repeat** (version 2 only): `max`, `until` and `steps`, all required.
+  Runs its `steps` as [Passes](#repeat-steps-and-passes-adr-0063).
+  Later Steps read `{{ <repeat>.pass }}` and `{{ <repeat>.met }}`.
+
+### Repeat steps and Passes (ADR-0063)
+
+A Repeat step holds Steps of its own and runs them again and again, each time through a **Pass**, until a value one of them wrote matches `until`, at most `max` times.
+It is for a review and its fix, which then are written once:
+
+```yaml
+version: 2
+projects: [mine]
+steps:
+  - id: implement
+    type: agent
+    prompt: Implement the Task.
+  - id: polish
+    type: repeat
+    max: 2
+    until: { value: review.verdict, in: [clean] }
+    steps:
+      - id: review
+        type: agent
+        changes_files: false
+        prompt: "Review the work (Pass {{ polish.pass }}). The last fix said: {{ fix.note }}"
+        output:
+          type: object
+          required: [verdict, brief]
+          properties:
+            verdict: { type: string, enum: [clean, fix] }
+            brief: { type: string }
+      - id: fix
+        type: agent
+        prompt: "Fix what the review found: {{ review.brief }}"
+        output:
+          type: object
+          required: [note]
+          properties: { note: { type: string } }
+```
+
+- **`max`** is required, a whole number from 1 to 3.
+- **`until`** is `{value: <step>.<field>, in: [<values>]}`, written like a Condition's `value`.
+  `<step>` is a Step directly in `steps`, not one inside a Condition of its body; it is an Agent step, a Model step or a Gate.
+  `<field>` is a field of its output with an `enum` (a Gate's `answer` has the names of its answers), and each value of `in` is one of that `enum`.
+  A value that the output has by its text matches, as a Condition's does.
+- **The body** holds Agent, Model, Condition, Gate and Notify steps and nothing else: a Merge, Issue, Task, Delegate, Join or Combine step, or another Repeat step, is invalid, so that a Pass writes nothing outside the Task's branch and the Repeat is at most `max` times its body.
+  A Condition in the body may nest as elsewhere, and its Steps count as the body's.
+  Step ids are unique across the file, bodies included.
+- **When it ends.** `until` is checked right after the Step it names has succeeded: a match ends the Repeat at once, and the Steps of that Pass not yet reached are recorded as Skipped, with the reason.
+  Otherwise the Pass goes on to its last Step, and the next Pass begins, unless `max` Passes have run: then the Repeat Fails with the reason `repeat_spent` and so does the Run.
+  A Repeat with a [Guard](#guards-adr-0063) on `met` doesn't Fail then: it ends, with `met: false`, and the Guard decides (see below).
+- **Gates and Asking in a body** ask again in each Pass: a Step of a Pass is a new record, so a Gate waits for an Answer of its own in every Pass and never reuses an earlier Pass's, and a Step that asks does so again, with the Answers of the Passes before kept on their records. The Run page names the Pass the Run waits in.
+- **Retry** of a Run that Failed in a Step of the body carries on in the Pass it Failed in: the Step begins a new Attempt as anywhere else, the Steps already succeeded in that Pass and every earlier Pass stay as they are, and the Pass goes on from there. A Run Cancelled in a Pass is Retried the same way, the Repeat step running again with it. Steering, Accept and raised limits on a Retry work for a Step in any Pass. A Run whose Repeat Failed with `repeat_spent` is not Retried: no Pass is left to carry on in.
+- **Records.** Each Step of a Pass is a new record that says its Pass (`pass_number`, from 1; none outside a Repeat), so a later Pass never replaces what an earlier one did: its Attempts, output, Answers and costs stay.
+  The Repeat step itself is one record, running while its Passes go on, with the output `{pass, met}`.
+- **References.** `{{ <id>.<field> }}` of a Step in the body reads its latest Pass that has an output.
+  In the body a Step before the reader is read as of this Pass and one after it as of the Pass before: `fix` above is empty in Pass 1, which is not a problem of the file, and the fix of Pass 1 in Pass 2.
+  After the Repeat the reader gets the last Pass.
+  A Step after the Repeat may name the Steps of the body up to the one `until` names, which have run in every Pass, and the Repeat's own `{{ <repeat>.pass }}` and `{{ <repeat>.met }}`.
+  `pass` is the number of the Pass inside the body, and the number of Passes run after it; `met` is `true` or `false`, whether `until` matched.
+- **Cancel** during a Pass Cancels the Run as anywhere else, the Repeat step and the Step at work with it.
+- A version 1 file with a Repeat step is invalid: it says to use version 2.
 
 ### Verify commands
 
@@ -678,6 +743,25 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
 - **Limits.**
   The step runs no Agent and takes no place under any step limit.
 - In a Run's Workflow file, only a Run's Merge step and your Merge button merge anything, and always through a Pull request, into the default branch.
+
+### Guards (ADR-0063)
+
+In a `version: 2` file, an Agent, Model, Condition or Gate step may say when the Run carries on after it, shaped like `ask.when`:
+
+```yaml
+guard:
+  when: { outcome: [done] }
+  otherwise: "Stopped at {{ implement.outcome }}: {{ implement.comment }}"
+```
+
+- A Guard is allowed on Agent, Model, Condition, Gate and Repeat steps only: the other kinds have no field to test.
+- `when` has one field of the step's own output and the values that let the Run carry on. The field must be an `enum` of the step's `output` (a Gate's is `answer`, whose values are its answers), and each value one of that `enum`. A Condition has no output, so its field is `value`, what its `value:` reads, and the Guard is read before a branch is taken; what the Condition reads must be an `enum`.
+- `otherwise` is the message, with `{{ ... }}` references to the step itself and the Steps before it, as a Notify step's `message` has.
+- The Guard is read when the step has succeeded, by the core, not by its kind: after an Attempt that passed its checks and Verify commands, a Gate's Answer, an Accept, or carrying on unanswered, and after the step's `assess` (below). Where the field has none of the values, the Run **ends Completed**, not Failed, because what it stops for needs you, not a Retry. The Steps it never came to are recorded Skipped, and the message, filled in, is sent as the Run's Notification (the same as a Notify step's). If the message can't be filled in, the step fails as a Notify step does.
+- The step's `assess` is applied first, and the Guard is read only where the Run would go on to the next Step: where the `assess` changes the Track (the Run ends there, or waits At a Gate cdeck adds), the Guard is not read, so an Escalate that moves the Task is not stopped by a Guard on `outcome: [done]`. Where it leaves the Track as it was, or the output doesn't match `assess`, the Guard is read, and the Assessment it saved stays.
+- A problem with a Guard points at its place in the file, `guard.when.<field>` or `guard.otherwise`. A `version: 1` file with a `guard` is refused with "Use version 2".
+- A Guard on a Step in the body of a Repeat ends the Run too: the Repeat step ends with the Pass it was in, the Steps of that Pass not yet run are Skipped in it, the Steps after the Repeat are Skipped, and the Passes before are as they were.
+- A Guard on a **Repeat step** reads its output: the field is `met`, with the values `true` and `false`. It is read when the Repeat has ended, by a match of `until` or by `max` being spent. So `guard: { when: { met: [true] }, otherwise: "Not clean after {{ polish.pass }} Passes." }` lets a Repeat whose `max` is spent end the Run **Completed** with that message, where without a Guard it Fails with `repeat_spent`.
 
 ### Asking (ADR-0021)
 

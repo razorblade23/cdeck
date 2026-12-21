@@ -20,7 +20,8 @@ from jsonschema.exceptions import best_match
 from cdeck.agents.registry import CLAUDE_CODE_MODELS
 from cdeck.board.routing import EFFORTS
 from cdeck.data_dir import config_directory
-from cdeck.workflows import moved_issue_keys, moved_track_key
+from cdeck.workflows import guard_rules, moved_issue_keys, moved_track_key, versions
+from cdeck.workflows.step_children import child_lists
 from cdeck.workflows.validation_context import ValidationContext
 
 EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.yaml` is read
@@ -68,8 +69,9 @@ _Path = tuple[Any, ...]
 class Location:
     """What of a file an error is about, for an editor to show it there."""
 
-    # The Step, as its index in `steps` and then, for each Condition on the way, the branch (the
-    # place of the case among `cases`, or "otherwise") and the index in it. None for no Step.
+    # The Step, as its index in `steps` and then, for each Condition or Repeat on the way, the
+    # branch (the place of the case among `cases`, "otherwise", or "steps" for a Repeat's body) and
+    # the index in it. None for no Step.
     step: tuple[int | str, ...] | None
     # The field, from the Step or else from the top of the file; empty for the whole of it. Under
     # `cases`, a case is given as its place among them.
@@ -192,6 +194,7 @@ def check(file_id: str, text: str, context: ValidationContext) -> WorkflowFile:
         return _invalid(file_id, document, name_problem)
     if problem := (
         _moved_problem(document)
+        or _version_problem(document)
         or _schema_problem(document)
         or _meaning_problem(file_id, document, context)
     ):
@@ -256,7 +259,16 @@ def _locate(document: dict, path: _Path) -> Location:
     if len(path) > 1 and path[0] == "steps" and isinstance(path[1], int):
         step, node, rest = [path[1]], document["steps"][path[1]], path[2:]
     # Down through the branches, for as long as the path goes into a Step of one.
-    while step and rest and rest[0] in ("cases", "otherwise"):
+    while step and rest and rest[0] in ("cases", "otherwise", "steps"):
+        if rest[0] == "steps":
+            # A Repeat's body is its one branch, named "steps".
+            if not (node.get("type") == "repeat" and len(rest) > 1 and isinstance(rest[1], int)):
+                break
+            if not isinstance(node.get("steps"), list):
+                break
+            step += ["steps", rest[1]]
+            node, rest = node["steps"][rest[1]], rest[2:]
+            continue
         if rest[0] == "otherwise":
             branch, key, inside = "otherwise", "otherwise", rest[1:]
             holder = node
@@ -316,6 +328,18 @@ def _moved_problem(document: dict) -> _Problem | None:
     found = moved_issue_keys.first_in(document.get("steps")) or moved_track_key.first_in(
         document.get("steps")
     )
+    return None if found is None else _Problem(*found)
+
+
+def _version_problem(document: dict) -> _Problem | None:
+    """What the file uses that its own version doesn't have, told before the schema."""
+    found = versions.refusal_in(document)
+    return None if found is None else _Problem(*found)
+
+
+def _version_meaning_problem(document: dict) -> _Problem | None:
+    """What is wrong with the file by the rules its own version adds (a Repeat step's)."""
+    found = versions.problem_in(document)
     return None if found is None else _Problem(*found)
 
 
@@ -456,6 +480,8 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
     for path, step in steps:
         if "assess" in step and (problem := _assess_problem(step, path, context, document)):
             return problem
+    if problem := _version_meaning_problem(document):
+        return problem
     agents = frozenset(step["id"] for _, step in steps if step["type"] in ("agent", "model"))
     if problem := _reference_problem(document["steps"], ("steps",), {}, agents):
         return problem
@@ -699,16 +725,16 @@ def _placed(steps: list[dict], at: _Path) -> Iterator[tuple[_Path, dict]]:
     for index, step in enumerate(steps):
         path = (*at, index)
         yield path, step
-        if step["type"] == "condition":
-            for inside, branch in _branches(step, path):
-                yield from _placed(branch, inside)
+        for inside, branch in _branches(step, path):
+            yield from _placed(branch, inside)
 
 
 def _branches(step: dict, path: _Path) -> Iterator[tuple[_Path, list[dict]]]:
-    """The lists of Steps of a Condition at this place, each with its own."""
-    for case, branch in step["cases"].items():
-        yield (*path, "cases", case), branch
-    yield (*path, "otherwise"), step["otherwise"]
+    """The lists of Steps a Step holds at this place, each with its own: a Condition's cases and
+    `otherwise`, a Repeat's `steps`.
+    """
+    for inside, branch in child_lists(step):
+        yield (*path, *inside), branch
 
 
 def _reference_problem(
@@ -737,6 +763,11 @@ def _reference_problem(
             for inside, branch in _branches(step, path):
                 if problem := _reference_problem(branch, inside, known, agents):
                     return problem
+        elif step["type"] == "repeat":
+            from cdeck.workflows import repeat_rules  # here: it reads this module
+
+            if problem := repeat_rules.reference_problem(step, path, known, agents):
+                return problem
         elif step["type"] in ("agent", "model"):
             known[step["id"]] = _output_fields(step)
         elif step["type"] == "gate":
@@ -751,7 +782,23 @@ def _reference_problem(
             known[step["id"]] = {
                 name: {} for name in ("pull_request", "head", "merge_commit", "method", "fixes")
             }
+        if "guard" in step and (problem := _guard_problem(step, path, known)) is not None:
+            return problem
     return None
+
+
+def _guard_problem(step: dict, path: _Path, known: dict[str, dict[str, Any]]) -> _Problem | None:
+    """What is wrong with the Guard of a Step (ADR-0063), `known` being what its output and the
+    Steps before it give.
+    """
+    fields = guard_rules.fields_of(step, known)
+    found = guard_rules.problem(step, path, fields, _enum_text)
+    if found is None:
+        references = [m.group(1).strip() for m in REFERENCE.finditer(step["guard"]["otherwise"])]
+        found = guard_rules.reference_problem(
+            step, path, references, lambda reference: _check_reference(reference, step["id"], known)
+        )
+    return None if found is None else _Problem(*found)
 
 
 def _create_problem(
@@ -1021,9 +1068,7 @@ def _any_step(steps: Any, declaring: str | None = None) -> bool:
             continue
         if (step.get("type") == "delegate") if declaring is None else (declaring in step):
             return True
-        cases = step.get("cases")
-        branches = [*cases.values()] if isinstance(cases, dict) else []
-        if any(_any_step(branch, declaring) for branch in (*branches, step.get("otherwise"))):
+        if any(_any_step(branch, declaring) for _, branch in child_lists(step)):
             return True
     return False
 

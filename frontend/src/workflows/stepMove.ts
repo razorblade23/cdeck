@@ -7,7 +7,8 @@
  */
 import { parseDocument } from 'yaml'
 import { type Reshaped } from './stepOps.ts'
-import { type Path, readStepTree, samePath, stepAt, type StepList, type TreeStep } from './stepTree.ts'
+import { fitsInBody } from './repeatEdits.ts'
+import { branchesOf, type Path, readStepTree, samePath, stepAt, type StepList, type TreeStep } from './stepTree.ts'
 import { commentsIn, type Edit, editYaml, whyNotEditable } from './yamlEdit.ts'
 
 /** Which Steps read which, as the workflow check gives them, by Step id. */
@@ -17,8 +18,10 @@ export type StepReads = { reads: Record<string, string[]> }
 export type MovePosition = {
   list: Path
   index: number
-  /** The Condition and the branch the list is, or null for the Steps at the top. */
-  within: { condition: string; branch: string; otherwise: boolean } | null
+  /** The Condition or Repeat and the branch the list is, or null for the Steps at the top. */
+  within: { condition: string; branch: string; otherwise: boolean; repeat?: true } | null
+  /** Whether the list is in a Repeat's body, a Condition's branch there included. */
+  inRepeat: boolean
   /** The Steps either side of the place, by id. */
   after: string | null
   before: string | null
@@ -28,22 +31,34 @@ export type MovePosition = {
 
 type Place = Omit<MovePosition, 'warning'>
 
-function placesIn(list: StepList, within: Place['within'], skip: TreeStep): Place[] {
+function placesIn(
+  list: StepList,
+  within: Place['within'],
+  skip: TreeStep,
+  inRepeat = false,
+): Place[] {
   const places: Place[] = Array.from({ length: list.steps.length + 1 }, (_, index) => ({
     list: list.path,
     index,
     within,
+    inRepeat,
     after: list.steps[index - 1]?.id ?? null,
     before: list.steps[index]?.id ?? null,
   }))
   const inside = list.steps.flatMap((step) =>
-    step.kind !== 'condition' || step === skip
+    step === skip
       ? []
-      : step.branches.flatMap((branch) =>
+      : branchesOf(step).flatMap((branch) =>
           placesIn(
             branch,
-            { condition: step.id, branch: branch.name, otherwise: branch.otherwise },
+            {
+              condition: step.id,
+              branch: branch.name,
+              otherwise: branch.otherwise,
+              ...(step.kind === 'repeat' && { repeat: true as const }),
+            },
             skip,
+            inRepeat || step.kind === 'repeat',
           ),
         ),
   )
@@ -57,7 +72,9 @@ function places(tree: StepList, step: TreeStep): Place[] {
   const index = own.at(-1) as number
   return placesIn(tree, null, step).filter(
     (place) =>
-      !(samePath(place.list, here) && (place.index === index || place.index === index + 1)),
+      !(samePath(place.list, here) && (place.index === index || place.index === index + 1)) &&
+      // A Repeat's body holds only some kinds of Step, and no other Repeat.
+      (!place.inRepeat || fitsInBody(step)),
   )
 }
 
@@ -66,7 +83,7 @@ function certainBefore(list: StepList, known: Set<string>, out: Map<string, Set<
   const seen = new Set(known)
   for (const step of list.steps) {
     out.set(step.id, new Set(seen))
-    if (step.kind === 'condition') step.branches.forEach((branch) => certainBefore(branch, seen, out))
+    branchesOf(step).forEach((branch) => certainBefore(branch, seen, out))
     seen.add(step.id)
   }
 }

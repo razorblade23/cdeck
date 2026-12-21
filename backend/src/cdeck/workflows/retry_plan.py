@@ -21,7 +21,15 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task
-from cdeck.workflows import branch_merging, cancelling, files, occupancy, run_blockers, task_text
+from cdeck.workflows import (
+    branch_merging,
+    cancelling,
+    files,
+    occupancy,
+    repeating,
+    run_blockers,
+    task_text,
+)
 from cdeck.workflows.models import (
     ATTEMPT_STEP_TYPES,
     UNFINISHED_RUN_STATES,
@@ -42,6 +50,7 @@ RUN_STATE = "run_state"
 ISSUE_MOVED = "issue_moved"
 PARENT_ENDED = "parent_ended"
 NO_ENDED_STEP = "no_ended_step"
+REPEAT_SPENT = "repeat_spent"
 COMBINE_NOT_PUT_BACK = "combine_not_put_back"
 CHILDREN_NOT_BROUGHT_BACK = "children_not_brought_back"
 TRACK_CHANGE_GATE = "track_change_gate"
@@ -91,6 +100,12 @@ REASONS = {
             "Its Parent Run has ended, so this Child Run is not retried on its own.",
         ),
         Reason(NO_ENDED_STEP, "run_not_retryable", _NOT_RETRYABLE),
+        Reason(
+            REPEAT_SPENT,
+            "run_not_retryable",
+            "The Repeat step spent its Passes without `until` matching, and a Retry would only "
+            "spend them again.",
+        ),
         Reason(
             COMBINE_NOT_PUT_BACK,
             "run_not_retryable",
@@ -173,10 +188,9 @@ def ended_step(run: Run, steps: list[Step]) -> Step | None:
     """The Step where the Run ended. A Run Cancelled before it reached a Step, or Given up after
     its Step failed, has none that ended with it.
     """
-    return next(
-        (s for s in steps if s.state == run.state and not branch_merging.is_retried(s, steps)),
-        None,
-    )
+    ended = [s for s in steps if s.state == run.state and not branch_merging.is_retried(s, steps)]
+    # A Cancel ends a Repeat step with the Step of its Pass that was running: that is the one.
+    return next((s for s in ended if s.type != repeating.TYPE), ended[0] if ended else None)
 
 
 class _Facts:
@@ -220,6 +234,10 @@ class _Facts:
         """
         step = self.step
         return step is not None and step.type == "merge" and merged_record(self.task) is not None
+
+
+def _repeat_spent(f: _Facts) -> bool:
+    return f.step is not None and f.step.failure_reason == repeating.SPENT
 
 
 def _parent_gone(f: _Facts) -> bool:
@@ -312,6 +330,9 @@ _RULES = (
     # A Child Cancelled before it reached a Step has none that ended with it, and goes back to
     # Queued.
     _Rule(NO_ENDED_STEP, lambda f: f.step is None, own_only=True),
+    # A Retry carries on in the Pass that failed (ADR-0063); one that ended its Repeat step, by
+    # spending `max`, has no Pass left to carry on in.
+    _Rule(REPEAT_SPENT, _repeat_spent, own_only=True),
     _Rule(TRACK_CHANGE_GATE, _at_track_gate),
     _Rule(CHILD_RUN, lambda f: f.cancelled and f.run.parent_run_id is not None, own_only=True),
     _Rule(CHILDREN_NOT_BROUGHT_BACK, _began_children_before_its_join, own_only=True),

@@ -12,6 +12,7 @@ from typing import Any
 
 from cdeck.workflows import files
 from cdeck.workflows.files import REFERENCE, TEXT_FIELDS
+from cdeck.workflows.step_children import child_lists
 
 
 @cache
@@ -63,11 +64,8 @@ def _collect(steps: Any, found: list[dict]) -> None:
             continue
         if isinstance(step.get("id"), str) and step["id"] and step["id"] not in _ids(found):
             found.append(step)
-        if step.get("type") == "condition":
-            cases = step.get("cases")
-            for branch in cases.values() if isinstance(cases, dict) else ():
-                _collect(branch, found)
-            _collect(step.get("otherwise"), found)
+        for _, branch in child_lists(step):
+            _collect(branch, found)
 
 
 def _ids(steps: list[dict]) -> set[str]:
