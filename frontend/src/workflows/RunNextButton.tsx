@@ -13,7 +13,7 @@ export function RunNextButton({
   cards,
 }: {
   projectId: number
-  cards: Pick<Task, 'id' | 'has_unfinished_run'>[]
+  cards: Pick<Task, 'id' | 'has_unfinished_run' | 'child_progress'>[]
 }) {
   const picks = useTrackPicks(projectId)
   const { count, reason } = nextButton(cards, picks.data)

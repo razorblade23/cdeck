@@ -2700,6 +2700,12 @@ header:has(.phone-sessions-menu) {
   overflow-wrap: anywhere;
 }
 
+/* The Tasks Run Next leaves out: muted and smaller, so they read as apart from the ones it runs. */
+.run-outline.muted {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 :where(.run-plain) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

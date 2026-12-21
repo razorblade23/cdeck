@@ -86,6 +86,30 @@ test('a left-out Task gives its number, title and reason', () => {
   )
 })
 
+test('every reason a Task is left out reads as its own line, in the words of its Card', () => {
+  const messages = [
+    'This Task is on the human Track, which runs no Workflow.',
+    'It is a Parent Task with Child Tasks: Run children carries those out.',
+  ]
+  assert.deepEqual(
+    messages.map((message, i) => leftOutLine({ task_id: i + 1, title: 't', message })),
+    [
+      'T-1 t: This Task is on the human Track, which runs no Workflow.',
+      'T-2 t: It is a Parent Task with Child Tasks: Run children carries those out.',
+    ],
+  )
+})
+
+test('a Parent Task is not counted by the button', () => {
+  const cards = [
+    { id: 1, has_unfinished_run: false, child_progress: { done: 1, total: 2 } },
+    { id: 2, has_unfinished_run: false, child_progress: null },
+    { id: 3, has_unfinished_run: false },
+  ]
+  assert.equal(nextButton(cards, undefined).count, 2)
+  assert.match(nextButton(cards.slice(0, 1), undefined).reason ?? '', /No Task in Next can be run/)
+})
+
 test('the summary counts what is run and what is left out', () => {
   const one = aPlan({ tasks: [planned()] })
   assert.match(planSummary(one), /^1 Task in Next/)

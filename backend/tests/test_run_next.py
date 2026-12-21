@@ -7,11 +7,13 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from helpers import moved
-from run_helpers import dispatched, get_run
+from run_helpers import dispatched, finished, get_run
 from test_projects import make_project
 from test_tasks import make_task
+from test_track_handover import returns, triaging
+from test_track_run import delete_file
 from track_helpers import pick, set_track
-from workflow_helpers import minimal
+from workflow_helpers import CHANGES_FILES, minimal, write_workflow
 
 from cdeck.board.errors import RuleViolation
 
@@ -253,3 +255,125 @@ def test_a_triage_run_begun_this_way_passes_its_approval_on(
 
     [run] = response.json()["runs"]
     assert run["workflow_id"] == "sm" and run["track"] == "small"
+
+
+def left_out_of(client: TestClient, project: dict, task: dict) -> dict:
+    [out] = [o for o in plan_of(client, project)["left_out"] if o["task_id"] == task["id"]]
+    return out
+
+
+def test_a_task_on_the_human_track_is_left_out_as_human_track(
+    client: TestClient, project: dict
+) -> None:
+    [human, free] = queued(client, project, "human", "free")
+    set_track(client, human["id"], "human")
+
+    plan = plan_of(client, project)
+
+    assert [t["task_id"] for t in plan["tasks"]] == [free["id"]]
+    out = left_out_of(client, project, human)
+    assert out["reason"] == "human_track" and "human Track" in out["message"]
+    # `▷ Run` itself keeps its own code for it.
+    refused = client.post(f"/api/tasks/{human['id']}/track-run", json={})
+    assert refused.json()["reason"] == "track_human"
+    assert refused.json()["message"] == out["message"]
+
+
+def test_a_parent_task_is_left_out_with_a_pointer_to_run_children(
+    client: TestClient, project: dict
+) -> None:
+    [parent] = queued(client, project, "parent")
+    make_task(client, project["id"], "child", parent_id=parent["id"])
+
+    plan = plan_of(client, project)
+
+    assert plan["tasks"] == []
+    out = left_out_of(client, project, parent)
+    assert out["reason"] == "parent_task" and "Run children" in out["message"]
+
+
+def test_a_task_whose_track_has_no_pick_is_left_out_in_the_cards_words(
+    client: TestClient, project: dict, workflows: Path
+) -> None:
+    [task] = queued(client, project, "one")
+    set_track(client, task["id"], "small")
+    delete_file(client, "sm")  # the rule stays, with its Workflow emptied
+
+    out = left_out_of(client, project, task)
+
+    assert out["reason"] == "track_no_pick"
+    assert (
+        out["message"]
+        == client.get(f"/api/projects/{project['id']}/track-picks").json()[0]["refusal_reason"]
+    )
+
+
+def test_a_task_whose_workflow_is_unusable_is_left_out_in_the_cards_words(
+    client: TestClient, project: dict, workflows: Path
+) -> None:
+    [task] = queued(client, project, "one")
+    set_track(client, task["id"], "small")
+    (workflows / "sm.yaml").write_text("version: 1\nprojects: [mine]\nsteps: nonsense\n")
+
+    out = left_out_of(client, project, task)
+
+    assert out["reason"] == "track_pick_unusable"
+    [card] = client.get(f"/api/projects/{project['id']}/track-picks").json()
+    assert out["message"] == card["refusal_reason"]
+
+
+def test_a_workflow_needing_parallel_sessions_is_left_out_where_they_are_off(
+    client: TestClient, project: dict, workflows: Path
+) -> None:
+    [task] = queued(client, project, "one")
+    set_track(client, task["id"], "small")
+    write_workflow(workflows, "sm", CHANGES_FILES, projects="mine")
+
+    out = left_out_of(client, project, task)
+
+    assert out["reason"] == "track_pick_unusable" and "Parallel Sessions" in out["message"]
+
+
+def test_a_task_that_becomes_left_out_or_runnable_changes_the_digest(
+    client: TestClient, project: dict
+) -> None:
+    [task] = queued(client, project, "one")
+    before = plan_of(client, project)["digest"]
+
+    set_track(client, task["id"], "human")
+    left = plan_of(client, project)["digest"]
+    set_track(client, task["id"], "small")
+    back = plan_of(client, project)["digest"]
+
+    assert before != left and left != back
+
+
+def test_a_blocked_task_is_begun_queued_with_no_step_reached(
+    client: TestClient, project: dict
+) -> None:
+    blocker, blocked = queued(client, project, "blocker", "blocked")
+    client.post(f"/api/tasks/{blocked['id']}/blockers", json={"blocker_id": blocker["id"]})
+
+    result = begin(client, project, plan_of(client, project), [blocked["id"]])
+
+    [run] = result.json()["runs"]
+    assert (run["task_id"], run["state"], run["steps"]) == (blocked["id"], "queued", [])
+    assert runs_of(client, blocker["id"]) == []
+
+
+def test_a_triage_run_begun_by_run_next_passes_its_approval_on_once(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = triaging(client, tmp_path, workflows)
+    moved(client, task["id"], "next")
+    returns(claude, "small", "One file.")
+
+    result = begin(client, project, plan_of(client, project))
+
+    [started] = result.json()["runs"]
+    ended = finished(client, started["id"])
+    runs = sorted(runs_of(client, task["id"]), key=lambda r: r["id"])
+    assert [r["workflow_id"] for r in runs] == ["triage", "small"]
+    follow = get_run(client, runs[1]["id"])
+    assert follow["carried_from"]["run_id"] == ended["id"]
+    assert ended["follow_on"]["run_id"] == follow["id"]
