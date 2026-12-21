@@ -114,7 +114,11 @@ def test_claudes_own_sandbox_is_on_with_one_fixed_profile_that_hides_the_login(b
     assert sandbox["failIfUnavailable"] is True
     assert sandbox["allowUnsandboxedCommands"] is False
     # In the `~/` form, which Claude Code reads against the home: an absolute path did not hide it.
-    assert sandbox["filesystem"] == {"denyRead": ["~/.claude", "~/.claude.json", "~/.codex"]}
+    # The only write it adds is the cache directory `XDG_CACHE_HOME` points at (T-924).
+    assert sandbox["filesystem"] == {
+        "denyRead": ["~/.claude", "~/.claude.json", "~/.codex"],
+        "allowWrite": [str(built.temporary / "cache")],
+    }
     # cdeck's Sandbox alone decides the network, so this one lets everything through to it.
     assert sandbox["network"] == {"allowedDomains": ["*"], "strictAllowlist": True}
     # No read block: it hid the step's `read` Grants from its commands (T-893).
@@ -322,6 +326,9 @@ def test_grants_turn_into_no_setting_of_the_builder_and_the_sandbox_alone_gives_
 
     spec, settings = built(grants=grants)
 
+    # Only the cache path differs: each build has a temporary directory of its own.
+    for each in (settings, plain):
+        each["sandbox"]["filesystem"].pop("allowWrite")
     assert settings == plain  # these Grants of a step change nothing of its settings
     assert "pypi.org" not in json.dumps(settings)
     # What stays the Agent's: its tools, and its commands' time limit and PATH.
@@ -349,6 +356,8 @@ def test_only_a_unix_sockets_grant_opens_unix_sockets_in_claudes_own_sandbox(bui
     }
     # Nothing else of the settings follows the Grant.
     granted["sandbox"]["network"].pop("allowAllUnixSockets")
+    for each in (granted, plain):  # the cache path follows each build's own temporary directory
+        each["sandbox"]["filesystem"].pop("allowWrite")
     assert granted == plain
 
 

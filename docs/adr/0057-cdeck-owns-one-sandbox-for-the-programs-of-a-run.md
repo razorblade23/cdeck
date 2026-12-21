@@ -144,3 +144,7 @@ The inner Claude Code profile has no `permissions.blockReadsOutsideWorkingDirect
 ## Addendum: the inner profile follows the `unix_sockets` Grant (T-897)
 
 Claude Code's inner profile sets `sandbox.network.allowAllUnixSockets` when, and only when, the step's Grants give `unix_sockets`. The outer layer is always open to Unix sockets for Claude Code (`needs()` declares them, which turns `srt`'s seccomp filter off), so the inner layer's own filter is the only one left to refuse them. Without the setting it refused `socket(AF_UNIX)` with EPERM for every command whatever the Grants said, and tmux failed in a Workflow suite step. T-821 had dropped the setting along with the other Grant-driven ones. Everything else of the inner profile still names no Grant.
+
+## Addendum: the step's cache is writable in Claude Code's inner profile (T-924)
+
+Claude Code's inner profile sets `sandbox.filesystem.allowWrite` to the step's `cache` directory, the one `XDG_CACHE_HOME` names (T-922), and to nothing else. Without it, the inner layer let commands write only in the working directories, its own `<temporary>/claude-<uid>` and `<temporary>/cache/claude-cli-nodejs`, so `uv` could not create its cache and `uv run` failed with "Read-only file system". The path is fixed by the adapter and removed with the step's temporary directory; no Grant names it, and Grants still have no `write` key. Codex needed no change: its `:tmpdir` write already covers the cache.
