@@ -18,6 +18,7 @@ from cdeck.board import tasks, track_workflow
 from cdeck.board.errors import DomainError, InvalidInput, RuleViolation
 from cdeck.board.models import Project
 from cdeck.board.projects import ensure_not_archived, get_project
+from cdeck.board.task_tree import TaskTree
 from cdeck.board.workflow_listing import validation_context
 from cdeck.github import GitHub
 from cdeck.workflows import approval, files, task_text
@@ -71,6 +72,10 @@ class Begun:
     failed: Failure | None  # the Task whose Dispatch failed; those after it were not begun
 
 
+# Run Next's own code for a Task on the `human` Track; `▷ Run` itself refuses it `track_human`.
+HUMAN_TRACK = "human_track"
+
+
 def _digest(planned: list[PlannedTask], left_out: list[LeftOut]) -> str:
     shown = {
         "tasks": [
@@ -99,6 +104,7 @@ def preview(
     running = unfinished_task_ids(db)
     context = validation_context(db, read_paths)
     graph = blocker_rules.Blockers.load(db, [project_id])
+    tree = TaskTree.load(db, [project_id])
     cache: dict[str, files.WorkflowFile | None] = {}
     planned: list[PlannedTask] = []
     left_out: list[LeftOut] = []
@@ -109,10 +115,21 @@ def preview(
                 LeftOut(task.id, task.title, "unfinished_run", "It has an unfinished Run.")
             )
             continue
+        if tree.children(task.id):
+            left_out.append(
+                LeftOut(
+                    task.id,
+                    task.title,
+                    "parent_task",
+                    "It is a Parent Task with Child Tasks: Run children carries those out.",
+                )
+            )
+            continue
         pick = track_workflow.resolve(task, project, context, cache)
         if pick.workflow_id is None:
             assert pick.refusal_code is not None and pick.refusal_reason is not None
-            left_out.append(LeftOut(task.id, task.title, pick.refusal_code, pick.refusal_reason))
+            code = HUMAN_TRACK if pick.refusal_code == "track_human" else pick.refusal_code
+            left_out.append(LeftOut(task.id, task.title, code, pick.refusal_reason))
             continue
         try:
             text = task_text.read(db, github, task)
