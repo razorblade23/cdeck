@@ -6,7 +6,7 @@ repository. Copy one there, set `projects:` to the name of your Project, and it 
 **New Workflow** can [start from](using.md#creating-renaming-duplicating-and-deleting) any of the reference files, `triage.yaml` among them.
 
 Where a Workflow uses [Verify commands](spec.md#verify-commands), keep one file per Project: each command names
-directories and tools of one repository, so a file that names several Projects fails in all but one. Press
+directories and tools of one repository, so a file that names several Projects fails in those that lack them. Press
 [**Copy to Project…**](using.md#creating-renaming-duplicating-and-deleting) on the open file, change the commands and
 directories in the copy to that Project's, and pick the copy in its Tracks. A file that depends on no repository, such
 as `triage.yaml`, can name several Projects.

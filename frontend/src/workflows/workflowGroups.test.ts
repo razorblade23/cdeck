@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { groupWorkflowRows } from './workflowGroups.ts'
+import { workflowRows } from './workflowRows.ts'
 
 const entry = (id: string, projects: string[] | null) => ({
   id,
@@ -27,8 +28,15 @@ const draft = (file_id: string, text: string, is_new = true) => ({
 
 const PROJECTS = ['alpha', 'beta']
 
-const grouped = (...args: Parameters<typeof groupWorkflowRows>) =>
-  groupWorkflowRows(...args).map((g) => [g.title, g.rows.map((r) => r.id)])
+const grouped = (
+  entries: Parameters<typeof workflowRows>[0],
+  drafts: Parameters<typeof workflowRows>[1],
+  names: string[],
+) =>
+  groupWorkflowRows(workflowRows(entries, drafts), names).map((g) => [
+    g.title,
+    g.rows.map((r) => r.id),
+  ])
 
 test('a group for each Project in their order, then Shared, then Other', () => {
   const entries = [
@@ -62,11 +70,8 @@ test('a file that names several Projects is Shared even if some are unknown', ()
 })
 
 test('a Draft for an existing file stays on that file’s row, whatever its text names', () => {
-  const groups = groupWorkflowRows(
-    [entry('a', ['alpha'])],
-    [draft('a', 'projects: [beta]', false)],
-    PROJECTS,
-  )
+  const rows = workflowRows([entry('a', ['alpha'])], [draft('a', 'projects: [beta]', false)])
+  const groups = groupWorkflowRows(rows, PROJECTS)
   assert.deepEqual(
     groups.map((g) => [g.title, g.rows.length]),
     [['alpha', 1]],

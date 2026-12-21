@@ -22,7 +22,7 @@ test('a usable file with no Trigger shows no Trigger and no problem', () => {
   assert.equal(row.statusLabel, 'Usable')
   assert.equal(row.problem, null)
   assert.equal(row.trigger, null)
-  assert.equal(row.projects, 'mine, other')
+  assert.deepEqual(row.projects, ['mine', 'other'])
 })
 
 test('a row carries the warnings, and stays usable', () => {
@@ -42,6 +42,17 @@ test('a Draft with no file has no warnings', () => {
   assert.deepEqual(row.warnings, [])
 })
 
+test('a Draft with no file names the Projects its text does, or none that can be told', () => {
+  const projects = (text: string) =>
+    workflowRows(
+      [],
+      [{ file_id: 'new', reason: 'x', task_id: null, is_new: true, created_at: '', text } as never],
+    )[0].projects
+  assert.deepEqual(projects('projects: [mine, other]\n'), ['mine', 'other'])
+  assert.equal(projects('projects: [mine'), null)
+  assert.equal(projects('projects: mine'), null)
+})
+
 test('a row carries the file name, extension and all, beside the name', () => {
   const row = workflowRow(entry())
   assert.equal(row.name, 'Triage')
@@ -56,7 +67,7 @@ test('an invalid file is not usable and carries its error', () => {
   assert.equal(row.usable, false)
   assert.equal(row.statusLabel, 'Not usable')
   assert.equal(row.problem, 'Bad.')
-  assert.equal(row.projects, 'Unknown')
+  assert.equal(row.projects, null)
   assert.equal(row.description, null)
 })
 

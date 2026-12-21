@@ -52,6 +52,7 @@ class WorkflowRename(BaseModel):
 class WorkflowDuplicate(BaseModel):
     new_id: str  # the copy's file name without its extension, which is the original's
     project: str | None = None  # by name: the only one the copy's `projects:` holds
+    version: str | None = None  # of the file that was read: refused where it has changed since
     # Copy to a `project` the original doesn't name though the copy has a Grant or a Trigger.
     confirm_widening: bool | None = None
 
@@ -200,7 +201,8 @@ def duplicate_workflow_file(
     file_id: str, body: WorkflowDuplicate, session: SessionDep, read_paths: ReadPathsDep
 ):
     """Copy a Workflow file, its Trigger `enabled: false` and its `name:`, if it has one, the
-    new id. Refused with `unusable_name`, `name_taken`, `not_text` or `trigger_not_switched_off`.
+    new id. Refused with `unusable_name`, `name_taken`, `not_text` or `trigger_not_switched_off`,
+    and, with a `version`, with `file_changed` where the file no longer has it.
 
     With a `project`, the copy's `projects:` holds only that one. Then refused too with
     `unknown_project`, `projects_not_changed`, and, where the file is not a valid Workflow naming
@@ -213,6 +215,7 @@ def duplicate_workflow_file(
         body.new_id,
         context,
         project=body.project,
+        version=body.version,
         confirm_widening=bool(body.confirm_widening),
     )
 

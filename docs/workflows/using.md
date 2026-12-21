@@ -691,6 +691,11 @@ In the [phone layout](../phone.md#bottom-tabs) it is the **Workflows** bottom ta
 Each group on the Runs tab carries the number of its Runs.
 A Run waiting on you is edged in amber, a Failed one in red.
 
+Runs and Queue have a Project switcher, beside the page's title.
+The Project chosen is the one the Board shows next, and the other way round.
+The Agent step limit and the Read-only step limit count each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling.
+Pressing a Run opens its page.
+
 ### The Workflows tab
 
 The files stand under headings, each with the number of its files:
@@ -701,16 +706,11 @@ The files stand under headings, each with the number of its files:
 
 Each file and Draft is listed once, and a heading with nothing under it is left out.
 A [Draft](spec.md#drafts) for a file that is there stays on that file's card; one for a new file goes by the `projects` its text names, or under **Other** if they can't be read.
-Until the Projects are read, or if they can't be, the files are one list with no headings.
+The files are listed once the Projects are read too. If they can't be, the files are one list with no headings.
 
 A file with a [Verify command](spec.md#verify-commands) whose `dir` a Project it names doesn't have lists a warning on its card for each such Step, `dir` and Project, in amber.
 It is not an error: the file stays **Usable** and can be Dispatched, since a Task may create the directory.
 A Draft for a new file has no warnings on its row; the check in the editor gives them.
-
-Runs and Queue have a Project switcher, beside the page's title.
-The Project chosen is the one the Board shows next, and the other way round.
-The Agent step limit and the Read-only step limit count each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling.
-Pressing a Run opens its page.
 
 ## Editing a Workflow file
 
@@ -1053,15 +1053,16 @@ What you can start from:
   Use it for a Workflow whose Steps depend on a repository, such as one with [Verify commands](#verify-commands).
   It asks for the Project and the copy's name, filled in as `<name>-<project>`: the Project's name in lower case, with each run of characters a file name may not have made one `-`, none at either end, and `copy` if nothing is left.
   A name you typed yourself stays when you choose another Project.
-  The copy is made as **Duplicate** makes one, with the same refusals, and is refused too where `projects:` can't be changed without rewriting the file (it is made with YAML aliases).
+  The copy is made as **Duplicate** makes one, with the same refusals, and is refused too where `projects:` can't be changed without rewriting the file (it is made with YAML aliases, or is a `[…]` list with a comment inside) or the file can't be read as YAML.
   If the original doesn't name the Project, or isn't a valid Workflow, the Grants, MCP servers and Trigger the copy gives it are listed first, and it is written once you press **Confirm and copy**.
   The copy opens.
+  A copy that is not valid for its one Project, as where `assess` lists by hand the Areas of several, is written all the same and opens with its error.
   The original and the Project's Tracks stay as they are, so [pick the copy in the Project's Tracks](tracks.md).
   An Agent is refused, as for the other three.
 - **Delete** asks first.
   There is no undo.
 - A name that isn't allowed, or is taken by a `.yaml` or `.yml` file, is refused: nothing is written over.
-- A rename or deletion is refused if the file has changed on disk since you opened it; **Reload**, then try again.
+- A rename, deletion or **Copy to Project…** is refused if the file has changed on disk since you opened it; **Reload**, then try again.
 - With unsaved changes you are asked before any of the four loses them.
 - Of a file that is a symlink, the link is renamed or deleted, not the file it points to, and the `name:` in that file is never changed.
 - Runs already begun are not affected.

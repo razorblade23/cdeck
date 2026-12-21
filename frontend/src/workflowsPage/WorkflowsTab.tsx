@@ -50,8 +50,8 @@ function NewWorkflow({ onCreated }: { onCreated: (id: string) => void }) {
 
 /**
  * The files, under a heading for each group of `groupWorkflowRows`. Each is a card, which in the
- * wide layout lies in a row of the grid; an invalid file is listed with its error. Until the
- * Projects are read, or if they can't be, the cards are one list with no headings.
+ * wide layout lies in a row of the grid; an invalid file is listed with its error. If the
+ * Projects can't be read, the cards are one list with no headings.
  */
 function WorkflowList({
   onOpen,
@@ -74,7 +74,11 @@ function WorkflowList({
     onOpenDraft(id, draft)
   }
   const discard = useDiscardWorkflowDraft()
-  if (workflows.isPending) return <p className="workflows-status">Reading…</p>
+  // Nothing is listed until the Projects are in too, or the headings would move the cards. Not
+  // `isPending`, which a later try of a failed request is again.
+  if (workflows.isPending || !projects.isFetched || !archived.isFetched) {
+    return <p className="workflows-status">Reading…</p>
+  }
   if (workflows.error) {
     return (
       <p className="workflows-status" role="alert">
@@ -104,7 +108,7 @@ function WorkflowList({
         <small className="workflow-card-description">{row.description}</small>
       )}
       <small className="workflow-card-meta">
-        <span className="muted">Projects:</span> {row.projects}
+        <span className="muted">Projects:</span> {row.projects?.join(', ') || 'Unknown'}
       </small>
       {row.draft && (
         <small className="workflow-card-meta workflow-draft">
@@ -182,7 +186,7 @@ function WorkflowList({
   }
   return (
     <div className="run-stack">
-      {groupWorkflowRows(workflows.data, drafts.data ?? [], names).map((group) => (
+      {groupWorkflowRows(rows, names).map((group) => (
         <section key={group.key} className="run-group" aria-label={group.title}>
           <h2 className="run-group-title">
             {group.title}

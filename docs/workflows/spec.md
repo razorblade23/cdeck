@@ -69,6 +69,8 @@ The reference pipeline every decision was tested against is the real one: `/tria
     A name that is no Project is refused with `unknown_project`.
     Where the list can't be changed in place (made by or holding an alias, having an anchor or a tag, a list in `[…]` with a comment inside, not a list, no `projects:`, or a file that can't be read as YAML) it is refused with `projects_not_changed`.
     Where the file on disk is not a valid Workflow, or doesn't name the Project, everything the copy has counts as added: it is refused with `unconfirmed_widening`, listing the `changes`, where the copy has a Grant, an MCP server or a Trigger, unless it says `confirm_widening`. Where the file names the Project, nothing is asked.
+    A copy that is not valid for its one Project, as where `assess.areas` lists by hand the Areas of several, is written all the same, with its error.
+    With `version`, that of the file that was read, it is refused with `file_changed` where the file no longer has it.
     A refused copy writes nothing.
   - `DELETE /api/workflow-files/{id}` with the `version` read removes the file.
   - Creating, renaming and duplicating are refused with `unusable_name` for a name not allowed above, and with `name_taken` where either extension holds it, so nothing is overwritten or shadowed.

@@ -283,6 +283,7 @@ export function FileNameDialog({
  */
 export function CopyToProjectDialog({
   file,
+  version,
   dirty,
   confirm,
   onDone,
@@ -290,6 +291,8 @@ export function CopyToProjectDialog({
   onCancel,
 }: {
   file: WorkflowFile
+  /** The version last read or saved: a file changed on disk since is not copied. */
+  version: string
   dirty: boolean
   /** Whether to go on, asking you if there is something to lose. */
   confirm: () => boolean
@@ -327,7 +330,7 @@ export function CopyToProjectDialog({
           if (!confirm()) return
           agreed.current = true
         }
-        send.mutate({ new_id: name, project, confirm_widening: !!widening })
+        send.mutate({ new_id: name, project, version, confirm_widening: !!widening })
       }}
       onCancel={onCancel}
     >

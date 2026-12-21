@@ -212,11 +212,13 @@ def duplicate(
     context: ValidationContext,
     *,
     project: str | None = None,
+    version: str | None = None,
     confirm_widening: bool = False,
 ) -> FileContent:
     """Copy the file as a new one with the same extension, its Trigger switched off so that the
     two don't clash, and its `name:`, if it has one, the new id so that the two are told apart.
-    All else is as written; a `name:` that can't be changed in place is kept.
+    All else is as written; a `name:` that can't be changed in place is kept. With a `version`,
+    refused where the file no longer has it.
 
     With a `project`, the copy's `projects:` holds only that one. Where the file on disk is not
     a valid Workflow naming it, everything the copy has counts as added, and is refused unless
@@ -224,12 +226,15 @@ def duplicate(
     """
     with _writing:
         path = _listed(file_id)
+        data = _bytes(path)
+        if version is not None and _version(data) != version:
+            raise _file_changed()
         new_path = _new_path(new_id, path.suffix)
         if project is not None and project not in context.project_names:
             raise InvalidInput("unknown_project", f"There is no Project {project!r}.")
         # Decoded with its newlines as they are, which the copy keeps.
         try:
-            text = _bytes(path).decode("utf-8")
+            text = data.decode("utf-8")
         except UnicodeDecodeError as error:
             raise InvalidInput(
                 "not_text", "The file isn't UTF-8 text, so it can't be duplicated."
@@ -242,12 +247,10 @@ def duplicate(
             )
         copy = name_splice.renamed(copy, None, new_id)
         if project is not None:
-            if (copy := projects_splice.narrowed(copy, project)) is None:
-                raise InvalidInput(
-                    "projects_not_changed",
-                    "The copy's `projects:` can't be changed without rewriting the file. Write "
-                    "it in the file as a list of names, such as `projects: [name]`, first.",
-                )
+            try:
+                copy = projects_splice.narrowed(copy, project)
+            except projects_splice.NotNarrowed as error:
+                raise InvalidInput("projects_not_changed", str(error)) from error
             if not confirm_widening:
                 # Only a valid file says what a Project is already allowed.
                 original = files.check(file_id, _with_plain_newlines(text), context).document

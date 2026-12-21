@@ -1091,7 +1091,8 @@ export interface paths {
         /**
          * Duplicate Workflow File
          * @description Copy a Workflow file, its Trigger `enabled: false` and its `name:`, if it has one, the
-         *     new id. Refused with `unusable_name`, `name_taken`, `not_text` or `trigger_not_switched_off`.
+         *     new id. Refused with `unusable_name`, `name_taken`, `not_text` or `trigger_not_switched_off`,
+         *     and, with a `version`, with `file_changed` where the file no longer has it.
          *
          *     With a `project`, the copy's `projects:` holds only that one. Then refused too with
          *     `unknown_project`, `projects_not_changed`, and, where the file is not a valid Workflow naming
@@ -4875,6 +4876,8 @@ export interface components {
             new_id: string;
             /** Project */
             project?: string | null;
+            /** Version */
+            version?: string | null;
             /** Confirm Widening */
             confirm_widening?: boolean | null;
         };

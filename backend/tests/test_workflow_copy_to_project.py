@@ -150,6 +150,74 @@ def test_projects_that_cannot_be_changed_in_place_stop_the_copy(
     assert files_in(workflows) == ["flow.yaml"]
 
 
+@pytest.mark.parametrize(
+    ("text", "says"),
+    [
+        ("projects: [web\n", "can't be read as YAML: "),
+        ("projects: [web,  # why\n  api]\n", "Move it out of the list"),
+        ("projects: web\n", "as a list of names"),
+    ],
+)
+def test_the_refusal_says_what_is_in_the_way(
+    client: TestClient, workflows: Path, text: str, says: str
+):
+    write_workflow(workflows, "flow", text)
+
+    body = refused(copy_to(client, "api"), 422, "projects_not_changed")
+
+    assert says in body["message"]
+    assert ("as a list of names" in body["message"]) == (says == "as a list of names")
+
+
+def test_a_file_changed_since_it_was_read_is_not_copied(client: TestClient, workflows: Path):
+    write_workflow(workflows, "flow", text_of(projects="web"))
+    version = read(client, "flow")["version"]
+    write_workflow(workflows, "flow", text_of(projects="web") + GIVES)
+
+    refused(copy_to(client, "api", version=version, confirm_widening=True), 409, "file_changed")
+
+    assert files_in(workflows) == ["flow.yaml"]
+
+    response = copy_to(
+        client, "api", version=read(client, "flow")["version"], confirm_widening=True
+    )
+
+    assert response.status_code == 201, response.text
+
+
+def test_a_copy_not_valid_for_its_one_project_is_written_with_its_error(
+    client: TestClient, workflows: Path
+):
+    for project in client.get("/api/projects").json():
+        areas = [{"name": f"{project['name']}-area", "description": "x"}]
+        response = client.patch(f"/api/projects/{project['id']}", json={"areas": areas})
+        assert response.status_code == 200, response.text
+    text = """\
+version: 1
+projects: [web, api]
+steps:
+  - id: triage
+    type: agent
+    changes_files: false
+    assess: {when: {outcome: [ready]}, areas: areas, reason: why}
+    output:
+      type: object
+      required: [outcome, areas, why]
+      properties:
+        outcome: {type: string, enum: [ready]}
+        areas: {type: array, items: {type: string, enum: [web-area, api-area]}}
+        why: {type: string}
+"""
+    write_workflow(workflows, "flow", text)
+    assert read(client, "flow")["error"] is None
+
+    response = copy_to(client, "api")
+
+    assert response.status_code == 201, response.text
+    assert "'web-area', which is not an Area" in response.json()["error"]
+    assert (workflows / "copy.yaml").read_text() == text.replace("[web, api]", "[api]")
+
+
 @pytest.mark.parametrize("project", ["nowhere", "", "API "])
 def test_a_name_that_is_no_project_is_refused(client: TestClient, workflows: Path, project: str):
     write_workflow(workflows, "flow", text_of(projects="web"))

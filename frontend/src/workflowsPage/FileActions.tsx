@@ -10,8 +10,8 @@ import { CopyToProjectDialog, FileNameDialog } from './FileDialogs'
 import { FileRefusal } from './Refusals'
 
 /**
- * Rename, duplicate, copy to a Project and delete the file open in the editor. Each takes you away from the text
- * you have, so with unsaved changes you are asked first.
+ * Rename, duplicate, copy to a Project and delete the file open in the editor. Each takes you away
+ * from the text you have, so with unsaved changes you are asked first.
  */
 export function FileActions({
   file,
@@ -23,7 +23,7 @@ export function FileActions({
   onReload,
 }: {
   file: WorkflowFile
-  /** The version last read or saved, which a rename or a deletion must give back. */
+  /** The version last read or saved, to give back to rename, delete or copy to a Project. */
   version: string
   dirty: boolean
   disabled: boolean
@@ -108,6 +108,7 @@ export function FileActions({
       {asking === 'copy' && (
         <CopyToProjectDialog
           file={file}
+          version={version}
           dirty={dirty}
           confirm={mayDiscard}
           onDone={onOpen}

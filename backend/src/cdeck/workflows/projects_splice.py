@@ -9,32 +9,49 @@ import yaml
 from cdeck.workflows import files
 from cdeck.workflows.trigger_switch import value_node
 
+_NOT_IN_PLACE = (
+    "The copy's `projects:` can't be changed without rewriting the file. Write it in the file as "
+    "a list of names, such as `projects: [name]`, first."
+)
 
-def narrowed(text: str, project: str) -> str | None:
+
+class NotNarrowed(Exception):
+    """Why the `projects:` of a text can't be narrowed, in words for who asked."""
+
+    def __init__(self, message: str = _NOT_IN_PLACE) -> None:
+        super().__init__(message)
+
+
+def narrowed(text: str, project: str) -> str:
     """The text with its top-level `projects:` holding only `project`, changed in no other way,
     but that the comments inside a block list go with the list.
 
-    None where that can't be done without rewriting more, as with a list made by an alias or
-    holding an anchor of its own, text that can't be read as YAML, or no `projects:`.
+    Raises `NotNarrowed` where that can't be done without rewriting more, as with a list made by
+    an alias or holding an anchor of its own, text that can't be read as YAML, or no `projects:`.
     """
     document, problem = files.load(text)
-    if problem is not None or not isinstance(document, dict) or "projects" not in document:
-        return None
+    if problem is not None:
+        raise NotNarrowed(f"{problem.rstrip('.')}. Fix the file first.")
+    if not isinstance(document, dict) or "projects" not in document:
+        raise NotNarrowed
     try:
         node = value_node(files.compose(text), "projects")
-    except yaml.YAMLError:
-        return None
+    except yaml.YAMLError as error:
+        raise NotNarrowed from error
     if not isinstance(node, yaml.SequenceNode):
-        return None
+        raise NotNarrowed
     start = node.start_mark.index
     # An alias stands where its anchor was written, so both start with the anchor. The items
     # must be written here too, each on its own.
     if text[start] in "&!" or not all(_written_in(item, start) for item in node.value):
-        return None
+        raise NotNarrowed
     if node.flow_style:
         end = node.end_mark.index
         if _has_comment(text, node, end):
-            return None
+            raise NotNarrowed(
+                "A comment inside the `[…]` list of `projects:` is in the way. Move it out of the "
+                "list first."
+            )
     else:
         # The list's own end mark lies past the comments and blank lines that follow it.
         end = node.value[-1].end_mark.index
@@ -44,7 +61,7 @@ def narrowed(text: str, project: str) -> str | None:
         result, _ = files.load(changed)
         if result == {**document, "projects": [project]}:
             return changed
-    return None
+    raise NotNarrowed
 
 
 def _written_in(item: Any, start: int) -> bool:
