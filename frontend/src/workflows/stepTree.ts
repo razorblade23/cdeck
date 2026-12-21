@@ -76,8 +76,21 @@ export type StepContent =
     }
   | { kind: 'merge' }
 
-/** One key a Step sets, with its value as text (a list or mapping as compact JSON). */
-export type WrittenField = { key: string; value: string }
+/** One key and its plain value, as a flat mapping's entry. */
+export type WrittenPair = { key: string; value: string }
+
+/**
+ * One key a Step sets, with its value as text (a list or mapping as compact JSON), and the shape
+ * of that value where it has one: `items` for a list of plain values, `pairs` for a mapping of
+ * plain values, `nested` for a list or mapping that holds another.
+ */
+export type WrittenField = {
+  key: string
+  value: string
+  items?: string[]
+  pairs?: WrittenPair[]
+  nested?: true
+}
 
 export type TreeStep = StepContent & {
   id: string
@@ -281,12 +294,26 @@ function readSteps(document: Document): StepList {
     }
   }
 
-  /** A key's value as text: a single value as it is, a list or mapping as compact JSON. */
-  const valueText = (node: unknown): string => {
+  /**
+   * A key's value as text: a single value as it is, a list or mapping as compact JSON, with its
+   * shape sorted out here, before the text is cut short anywhere.
+   */
+  const valueField = (key: string, node: unknown): WrittenField => {
     const found = meant(node)
-    if (!found) return ''
-    if (isScalar(found)) return textOf(found)
-    return JSON.stringify(found.toJSON(document))
+    if (!found) return { key, value: '' }
+    if (isScalar(found)) return { key, value: textOf(found) }
+    const json: unknown = found.toJSON(document)
+    const value = JSON.stringify(json)
+    if (Array.isArray(json)) {
+      return json.every(isPlain) ? { key, value, items: json.map(plainText) } : { key, value, nested: true }
+    }
+    if (json !== null && typeof json === 'object') {
+      const entries = Object.entries(json)
+      return entries.every(([, item]) => isPlain(item))
+        ? { key, value, pairs: entries.map(([name, item]) => ({ key: name, value: plainText(item) })) }
+        : { key, value, nested: true }
+    }
+    return { key, value }
   }
 
   const written = (kind: StepKind, map: YAMLMap): WrittenField[] =>
@@ -295,7 +322,7 @@ function readSteps(document: Document): StepList {
       const name = textOf(key)
       const branch = kind === 'condition' && (name === 'cases' || name === 'otherwise')
       if (name === 'id' || name === 'type' || branch) return []
-      return [{ key: name, value: valueText(value) }]
+      return [valueField(name, value)]
     })
 
   const content = (kind: StepKind, map: YAMLMap, path: Path, where: string): StepContent => {
@@ -394,3 +421,9 @@ function readSteps(document: Document): StepList {
   if (!isSeq(meant(steps))) throw new Unreadable('`steps` is not a list.')
   return stepList(steps, ['steps'], 'steps')
 }
+
+/** A value that is neither a list nor a mapping. */
+const isPlain = (value: unknown): value is string | number | boolean | null =>
+  value === null || ['string', 'number', 'boolean'].includes(typeof value)
+
+const plainText = (value: unknown): string => (typeof value === 'string' ? value : String(value))

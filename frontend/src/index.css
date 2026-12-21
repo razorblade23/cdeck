@@ -4090,10 +4090,10 @@ button.run-track-reason[aria-expanded='true'] {
   white-space: pre-wrap;
 }
 
-/* The fields a card folds away, inside it below the rest. */
+/* The fields a card folds away, inside it below the rest. Its More is a default button: the
+   word, how many fields it folds in muted, and a chevron that turns over. Never primary. */
 .step-more {
   display: grid;
-  gap: 0.25rem;
 }
 
 .step-more > summary {
@@ -4101,9 +4101,158 @@ button.run-track-reason[aria-expanded='true'] {
   min-height: 2rem;
   display: flex;
   align-items: center;
-  color: var(--muted);
+  gap: 0.375rem;
+  margin-top: 0.25rem;
+  padding: 0 0.5rem 0 0.7rem;
+  border: 1px solid var(--button-border);
+  border-radius: var(--control-radius);
+  background-color: var(--button-bg);
+  color: var(--text);
   font-size: 0.8125rem;
+  font-weight: 600;
+  list-style: none;
   cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 120ms ease-out,
+    border-color 120ms ease-out,
+    transform 120ms var(--ease-out);
+}
+
+.step-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.step-more > summary:active {
+  transform: scale(0.97);
+}
+
+.step-more-count {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.step-more > summary > .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.step-more[open] > summary > .fold-chevron {
+  transform: rotate(180deg);
+}
+
+@media (hover: hover) {
+  .step-more > summary:hover {
+    border-color: var(--accent);
+    background-color: color-mix(in srgb, var(--accent) 12%, var(--button-bg));
+  }
+}
+
+/* The folded fields: each key in muted beside its value, on one baseline. It fades in and comes
+   down a little as it opens, and is gone at once as it closes. */
+.step-more-fields {
+  display: grid;
+  grid-template-columns: fit-content(9rem) minmax(0, 1fr);
+  gap: 0.375rem 0.75rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  animation: step-more-in 160ms var(--ease-out);
+}
+
+.step-more-field {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+
+.step-more-field > dt {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.step-more-field > dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A list's items, one token each: code, so monospace, with an edge and no ground, which tells
+   them from Labels. */
+.step-more-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step-more-items > li {
+  min-width: 0;
+  padding: 0 0.375rem;
+  border: 1px solid var(--button-border);
+  border-radius: var(--control-radius);
+  color: var(--muted);
+  font-family: ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.step-more-pairs {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A value that nests lists or mappings, cut short: code, as the YAML view shows it whole. */
+.step-more-code {
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-family: ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+@keyframes step-more-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes step-more-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .step-more > summary {
+    min-height: 2.25rem;
+  }
+
+  /* The key above its value. */
+  .step-more-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  .step-more-field {
+    gap: 0.125rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-more > summary {
+    transition: none;
+  }
+
+  .step-more-fields {
+    animation-name: step-more-fade;
+  }
 }
 
 /* The Steps a card reads, each a name that opens that Step. */

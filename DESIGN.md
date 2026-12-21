@@ -303,6 +303,10 @@ A part of the Task panel that folds (`FoldRow`, or `FoldHeading` with `FoldConte
 
 A quiet button (`quiet-button`) is an icon and words in pale violet with no edge, for what stands back, as **Show all** and **Add a Child Task**.
 
+The fields a Step's card folds away sit under a small **More** (`step-more` in `frontend/src/workflowsPage/StepCard.tsx`): a default button at Meta size in 600, never primary, with the number of fields in muted, tabular figures and a chevron that turns over; 2.25rem tall in the phone layout, as the Card's Run line. Opened, the fields fade in and come down 4px (opacity only under reduced motion) and close at once, each key in muted beside its value, or above it in the phone layout.
+
+A value token (`step-more-items`) is one item of a list under **More**, such as a Grant: `ui-monospace` at chip size in muted, with a 1px `button-border` edge, no ground and the `control` radius, so it reads as code and is never taken for a Label. A flat mapping is written as `key value` pairs between muted ` · `; a nested value stays cut-short JSON, in muted monospace.
+
 A long text, a Body, a Note or a Comment, is shortened with `ClampedBody` (`frontend/src/tasks/ClampedBody.tsx`): its first lines (8 for a Body, 5 in the timeline), fading out through a 4rem mask so that it fades into whatever is behind it, and a quiet **Show all** under it, whose chevron turns over.
 
 ### Inputs

@@ -44,6 +44,41 @@ test('a Condition keeps its cases as branches, not under More', () => {
   )
 })
 
+const shapes = (step: string) =>
+  cardOf(step).more.map(({ label, items, pairs, nested }) => ({ label, items, pairs, nested }))
+
+test('each value under More is sorted by its shape before it is cut short', () => {
+  assert.deepEqual(
+    shapes(
+      '{ id: a, type: agent, skill: s, model: opus, grants: [python, node, 3], limits: { turns: 30, spend: 2 }, output: { type: object, properties: { x: { type: string } } }, fails_on: [] }',
+    ),
+    [
+      { label: 'model', items: undefined, pairs: undefined, nested: undefined },
+      { label: 'grants', items: ['python', 'node', '3'], pairs: undefined, nested: undefined },
+      {
+        label: 'limits',
+        items: undefined,
+        pairs: [
+          { key: 'turns', value: '30' },
+          { key: 'spend', value: '2' },
+        ],
+        nested: undefined,
+      },
+      { label: 'output', items: undefined, pairs: undefined, nested: true },
+      { label: 'fails_on', items: [], pairs: undefined, nested: undefined },
+    ],
+  )
+})
+
+test('a list that holds a mapping is nested, and an item too long is cut short', () => {
+  const [listed, long] = cardOf(
+    `{ id: a, type: agent, skill: s, ask: [{ q: x }], grants: [${'g'.repeat(200)}] }`,
+  ).more
+  assert.equal(listed.nested, true)
+  assert.equal(listed.items, undefined)
+  assert.deepEqual(long.items, [`${'g'.repeat(120)}…`])
+})
+
 test('a long or many-lined value is cut short under More', () => {
   assert.equal(shortValue('one\ntwo'), 'one…')
   assert.equal(shortValue('x'.repeat(200)), `${'x'.repeat(120)}…`)

@@ -33,5 +33,12 @@ export function moreFields(step: TreeStep): WrittenField[] {
   const open = OPEN_FIELDS[step.kind]
   return step.fields
     .filter((field) => !open.includes(field.key))
-    .map((field) => ({ key: field.key, value: shortValue(field.value) }))
+    .map((field) => ({
+      ...field,
+      value: shortValue(field.value),
+      ...(field.items && { items: field.items.map(shortValue) }),
+      ...(field.pairs && {
+        pairs: field.pairs.map((pair) => ({ key: pair.key, value: shortValue(pair.value) })),
+      }),
+    }))
 }
