@@ -3,6 +3,7 @@ import { apiGet, apiPost } from '../api/client.ts'
 import type { DispatchModel } from '../tasks/modelChoices.ts'
 import type { ApprovedTaskText, AskingReply, Evidence, ParentRetry, Run } from './api'
 import type { RunChildrenPlan } from './runChildren.ts'
+import type { RunNextBegun, RunNextPlan } from './runNext.ts'
 import type { RaisedLimits } from './failureDock'
 
 // The Run requests the Workflow hooks make. Paths are relative to /api, which the client adds.
@@ -93,4 +94,15 @@ export const beginRunChildren = (taskId: number, vars: RunChildrenStart) =>
     digest: vars.digest,
     merge: vars.merge,
     resolve_conflicts: vars.resolveConflicts,
+  })
+
+/** What Run Next would Dispatch on a Project now, with the digest to send back. */
+export const getRunNext = (projectId: number) =>
+  apiGet<RunNextPlan>(`/projects/${projectId}/run-next`)
+
+/** Dispatch the ticked Tasks, approving the plan the digest stands for. */
+export const beginRunNext = (projectId: number, vars: { taskIds: number[]; digest: string }) =>
+  apiPost<RunNextBegun>(`/projects/${projectId}/run-next`, {
+    task_ids: vars.taskIds,
+    digest: vars.digest,
   })
