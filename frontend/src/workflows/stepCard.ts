@@ -1,6 +1,6 @@
 import { moreFields } from './stepFields.ts'
 import type { UsedBy } from './usedBy'
-import type { StepKind, TreeStep } from './stepTree'
+import type { StepKind, TreeStep, WrittenField } from './stepTree'
 
 /** Step id -> the plain sentence the workflow check gave for it. */
 export type Sentences = Readonly<Record<string, string>>
@@ -17,9 +17,12 @@ export type StepCardView = {
   /** The ids of the Steps whose output it reads; none when it reads nothing. */
   reads: string[]
   facts: { label: string; value: string }[]
-  /** The other fields the Step sets, which the card folds under More. */
-  more: { label: string; value: string }[]
+  /** The other fields the Step sets, which the card folds under More, each with its shape. */
+  more: MoreField[]
 }
+
+/** A field under More: its key as written, its value cut short, and the value's shape. */
+export type MoreField = { label: string } & Omit<WrittenField, 'key'>
 
 export const KIND_LABELS:Record<StepKind, string> = {
   agent: 'Agent step',
@@ -49,7 +52,7 @@ export function stepCard(
     sentence: sentences[step.id] || kind,
     reads: reads[step.id] ?? [],
     facts: essentials(step),
-    more: moreFields(step).map((field) => ({ label: field.key, value: field.value })),
+    more: moreFields(step).map(({ key, ...field }) => ({ label: key, ...field })),
   }
 }
 

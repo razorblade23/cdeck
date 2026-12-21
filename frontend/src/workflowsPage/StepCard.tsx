@@ -1,4 +1,5 @@
-import { stepCard, type Reads, type Sentences } from '../workflows/stepCard'
+import { Icon } from '../icons'
+import { stepCard, type MoreField, type Reads, type Sentences } from '../workflows/stepCard'
 import { ProblemText } from '../workflows/ProblemText'
 import type { TreeStep } from '../workflows/stepTree'
 import { CONNECTION_LABELS, type Connection } from '../workflows/connections'
@@ -85,12 +86,24 @@ export function StepCard({
   // More sits in the card beside its button, not inside it. It stays as you left it because the card is kept by the Step's id while the text changes.
   const more = card.more.length > 0 && (
     <details className="step-more">
-      <summary>More</summary>
-      {card.more.map((field) => (
-        <small key={field.label} className="step-fact">
-          <span className="muted">{field.label}:</span> {field.value}
-        </small>
-      ))}
+      <summary>
+        More
+        <span className="step-more-count">
+          <span aria-hidden="true">· </span>
+          {card.more.length}
+        </span>
+        <Icon name="chevronDown" className="fold-chevron" />
+      </summary>
+      <dl className="step-more-fields">
+        {card.more.map((field) => (
+          <div key={field.label} className="step-more-field">
+            <dt>{field.label}</dt>
+            <dd>
+              <MoreValue field={field} />
+            </dd>
+          </div>
+        ))}
+      </dl>
     </details>
   )
   if (!onOpen) {
@@ -119,4 +132,32 @@ export function StepCard({
       {more}
     </div>
   )
+}
+
+/** A folded field's value by its shape: a list as one token an item, a flat mapping as pairs. */
+function MoreValue({ field }: { field: MoreField }) {
+  const { items, pairs } = field
+  if ((items ?? pairs)?.length === 0) return <span className="muted">none</span>
+  if (items) {
+    return (
+      <ul className="step-more-items">
+        {items.map((item, index) => (
+          <li key={index}>{item}</li>
+        ))}
+      </ul>
+    )
+  }
+  if (pairs) {
+    return (
+      <span className="step-more-pairs">
+        {pairs.map((pair, index) => (
+          <span key={pair.key}>
+            {index > 0 && <span className="muted"> · </span>}
+            <span className="muted">{pair.key}</span> {pair.value}
+          </span>
+        ))}
+      </span>
+    )
+  }
+  return field.nested ? <code className="step-more-code">{field.value}</code> : <>{field.value}</>
 }

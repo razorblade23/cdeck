@@ -60,7 +60,7 @@ The phone comes first: design the 390px layout, then give the wide one more room
 
 ### In the Workflow editor
 
-- **A card shows what its kind is for.** Its other fields are folded under **More** on the card, so a long Step is not a long card. Fields you can change are in the Step's panel, not on the card.
+- **A card shows what its kind is for.** Its other fields are folded under **More** on the card, so a long Step is not a long card. There a value shows by its shape (a list as tokens, a flat mapping as pairs), never as raw JSON unless it nests. Fields you can change are in the Step's panel, not on the card.
 - **Connections are shown where you are looking.** The open Step's panel lists the Steps that read it, and each card at the other end of a connection says so (`step-connection`), by a word and a line as well as colour. The words come from the check, kept from the last valid text while you type.
 - **A branch heading says what it tests.** A Condition's branch is a fold whose heading reads as a sentence ("`brief.outcome` is `done`", "Otherwise"), with, folded, its count of Steps in muted at the right. Its branches hang from its card by one rule. The top-level list ends in an **Add Step** button; inside a branch Add Step is a quiet button, so that a deep file is not a column of buttons.
 - **Move to…** lists the places a Step can go, a warning on each that would break a reference, and does the move in the text. It is offered with Add Step, never as a drag.
