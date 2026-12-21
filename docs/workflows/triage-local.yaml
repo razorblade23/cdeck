@@ -6,7 +6,10 @@
 # `local` in cdeck's Settings (docs/setup.md#backends); until it is set the file is invalid. The
 # Track the Project's rules give its Assessment waits for your Dispatch instead of beginning the
 # next Run (ADR-0028).
-version: 1
+#
+# It is version 2 with the shape it had as version 1 (see triage.yaml): only the version number
+# changed.
+version: 2
 name: triage-local
 description: >-
   Triage the Task with a model on a local Backend, which only proposes what it would write. A

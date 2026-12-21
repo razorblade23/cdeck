@@ -6,7 +6,10 @@
 # Assessment (Kind, Effort and Areas), the Project's Tracks decide where it goes, and the Run ends
 # there: cdeck begins the Workflow of the Track that matches (trivial.yaml, small.yaml,
 # breakdown.yaml, or none for human). It changes no files, so it needs no Parallel Sessions.
-version: 1
+#
+# It is version 2 with the shape it had as version 1: its Condition forks on four outcomes with
+# steps of their own, which a Guard cannot replace, so only the version number changed.
+version: 2
 name: triage
 description: >-
   Triage the Task with /triage, which only proposes what it would write. When it routes the Task,

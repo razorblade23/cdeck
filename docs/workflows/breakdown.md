@@ -42,10 +42,10 @@ Triage is its own Workflow, `triage.yaml`. Triage only describes a Task: a small
 
 ## The files
 
-Two files, both in `~/.config/cdeck/workflows/`, and three skills in `~/.claude/skills/`: [`breakdown-grill`](skills/breakdown-grill/SKILL.md), [`breakdown-spec`](skills/breakdown-spec/SKILL.md) and [`breakdown-tickets`](skills/breakdown-tickets/SKILL.md), automation-adapted copies of the `mattpocock-skills` ones (MIT, see [`skills/LICENSE`](skills/LICENSE)). They are read-only: the grill step returns the glossary terms and ADRs it would write in `decisions` rather than writing them, and the spec lists them for the Child Tasks that introduce them. Each Child Run keeps `/implement`. `implement.yaml` is what each Child Run carries out on its Child Task: one `/implement` Agent step whose prompt tells it to commit its work (a Child Run that commits nothing Fails with `nothing_committed`), and a Notify. It has no Delegate step. `breakdown.yaml` is the parent, shown here shortened (the file has the full prompts and outputs):
+Two files, both in `~/.config/cdeck/workflows/`, and three skills in `~/.claude/skills/`: [`breakdown-grill`](skills/breakdown-grill/SKILL.md), [`breakdown-spec`](skills/breakdown-spec/SKILL.md) and [`breakdown-tickets`](skills/breakdown-tickets/SKILL.md), automation-adapted copies of the `mattpocock-skills` ones (MIT, see [`skills/LICENSE`](skills/LICENSE)). They are read-only: the grill step returns the glossary terms and ADRs it would write in `decisions` rather than writing them, and the spec lists them for the Child Tasks that introduce them. Each Child Run keeps `/implement`. `implement.yaml` is what each Child Run carries out on its Child Task: one `/implement` Agent step whose prompt tells it to commit its work (a Child Run that commits nothing Fails with `nothing_committed`), and a Notify. It has no Delegate step. Both files are `version: 2` with the shape they had as version 1: the Guards and the Repeat step are not used, because the review, its fix and its recheck are ids that your own copies and tests may name, and a Repeat would run a second fix where the file stops after the recheck. `breakdown.yaml` is the parent, shown here shortened (the file has the full prompts and outputs):
 
 ```yaml
-version: 1
+version: 2
 name: breakdown
 projects: [cdeck]
 trigger: { label: agent }

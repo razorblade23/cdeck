@@ -3,7 +3,9 @@
 #
 # The Agent step must commit its work: a Child Run whose Agent commits nothing Fails with
 # nothing_committed, and a later Child Task builds on the branch this one ends with.
-version: 1
+# It is version 2 with the shape it had as version 1: it has nothing a Guard or a Repeat would
+# simplify, so only the version number changed.
+version: 2
 name: implement
 description: >-
   Implement one Child Task with /implement and commit it. Run by the Breakdown Workflow, one Child
