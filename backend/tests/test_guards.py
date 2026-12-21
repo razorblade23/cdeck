@@ -15,6 +15,7 @@ from test_gate_steps import answer
 from test_projects import make_project
 from test_run_notifications import sent
 from test_tasks import make_task
+from test_track_gate import WORK, says, working
 from test_web_push import register
 from test_workflow_error_location import validate as validate_text
 from test_workflow_validation import only_entry
@@ -225,3 +226,60 @@ def test_a_guard_on_a_gate_reads_its_answer(
     assert no["steps"][0]["guard_message"] == "You said no"
     assert steps_of(go) == [("ask", "succeeded"), ("last", "succeeded")]
     assert "You said no" in [m["text"] for m in sent(push_sender)]
+
+
+# --- a Guard and assess on one step (ADR-0063): assess is applied first
+
+GUARDED_WORK = WORK.replace("version: 1", "version: 2").replace(
+    "  - id: tell",
+    "    guard: {when: {outcome: [done]}, otherwise: Stopped by the Guard}\n  - id: tell",
+)
+
+
+def test_an_escalate_that_changes_the_track_is_not_stopped_by_the_guard(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
+) -> None:
+    register(client)
+    _, task = working(client, tmp_path, workflows)
+    write_workflow(workflows, "work", GUARDED_WORK)
+    says(claude, effort="large")
+
+    run = finished(client, dispatched(client, task["id"], "work")["id"])
+
+    assert run["state"] == "at_gate"  # the Gate cdeck adds, as without a Guard
+    assert run["gate"]["track_change"]["to_track"] == "large"
+    assert run["steps"][0]["guard_message"] is None
+    assert all(b"Stopped by the Guard" not in payload for _, payload in push_sender.sent)
+
+
+def test_an_escalate_that_leaves_the_track_is_stopped_by_the_guard(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
+) -> None:
+    register(client)
+    _, task = working(client, tmp_path, workflows)
+    write_workflow(workflows, "work", GUARDED_WORK)
+    says(claude, areas=["ui"])
+
+    run = finished(client, dispatched(client, task["id"], "work")["id"])
+
+    assert run["state"] == "completed"
+    assert steps_of(run) == [("work", "succeeded"), ("tell", "skipped")]
+    assert run["steps"][0]["guard_message"] == "Stopped by the Guard"
+    assert run["assessment_changes"][0]["after"]["areas"] == ["ui"]  # the change was made
+    assert [m["text"] for m in sent(push_sender)] == ["Stopped by the Guard"]
+
+
+def test_a_done_that_matches_the_guard_carries_on_without_assessing(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, push_sender: FakePushSender
+) -> None:
+    register(client)
+    _, task = working(client, tmp_path, workflows)
+    write_workflow(workflows, "work", GUARDED_WORK)
+    says(claude, outcome="done")
+
+    run = finished(client, dispatched(client, task["id"], "work")["id"])
+
+    assert run["state"] == "completed"
+    assert steps_of(run) == [("work", "succeeded"), ("tell", "succeeded")]
+    assert run["steps"][0]["guard_message"] is None
+    assert not run["assessment_changes"]
