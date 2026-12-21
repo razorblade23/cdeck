@@ -12,6 +12,7 @@ import re
 import shutil
 import stat
 import tempfile
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -273,3 +274,49 @@ def test_a_command_the_wrapped_codex_runs_cannot_read_the_login(
     assert "ran-to-the-end" in raw
     assert MARKER not in raw
     assert "Permission denied" in raw  # it was refused, not merely absent
+
+
+@pytest.mark.heavy
+def test_a_command_the_wrapped_claude_code_runs_can_write_the_step_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T-924: Claude Code's own sandbox must let a command write to `XDG_CACHE_HOME`."""
+    claude, srt = shutil.which("claude"), shutil.which("srt")
+    if claude is None or srt is None:
+        pytest.skip("claude or srt is not installed")
+    with_ripgrep(tmp_path, monkeypatch, claude)
+    tree, attempt = tmp_path / "tree", tmp_path / "attempt"
+    tree.mkdir()
+    attempt.mkdir()
+    command = (
+        'mkdir -p "$XDG_CACHE_HOME/uv" && touch "$XDG_CACHE_HOME/uv/ok"'
+        " && echo cache-$((40 + 2))-written"
+    )
+    request = {
+        "format": 1,
+        # A fresh id each time: Claude Code refuses one a run before it has used.
+        "conversation_id": str(uuid.uuid4()),
+        "prompt": f"Use the Bash tool once to run exactly this command, then say done: {command}",
+        "skill": None,
+        "directory": str(tree),
+        "changes_files": True,
+        "grants": {},
+        "task_files": None,
+        "output_schema": None,
+        "limits": {"minutes": 4, "usd": 0.5, "turns": 5},
+        "model": "haiku",
+    }
+    (attempt / "request.json").write_text(json.dumps(request))
+
+    supervisor.run(str(attempt), stepping.__file__)
+
+    outcome = json.loads((attempt / "outcome.json").read_text())
+    raw = (attempt / "raw.jsonl").read_text()
+    stderr = (attempt / "stderr.txt").read_text(errors="replace")
+    if outcome["reason"] == "sandbox_unavailable":
+        pytest.skip(f"the Sandbox can't start here: {outcome['message']}")
+    assert outcome["result"] == "succeeded", (outcome, stderr[-500:])
+    assert "Read-only file system" not in raw
+    # The step's temporary directory is removed with the step, so the command's own output is
+    # the proof that the file was made: only running it prints 42, the prompt holds `$((40 + 2))`.
+    assert "cache-42-written" in raw

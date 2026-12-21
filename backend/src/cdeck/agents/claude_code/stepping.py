@@ -117,6 +117,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     servers = _servers(request)
     settings = _settings(
         directory,
+        temporary,
         changes_files,
         _enabled_plugins(),
         task_files,
@@ -256,6 +257,12 @@ def message(text: str, message_id: str | None = None) -> str:
     return json.dumps(line) + "\n"
 
 
+def _cache_directory(temporary: str) -> str:
+    """The step's cache directory (`XDG_CACHE_HOME`), the one place both the environment and the
+    settings take it from."""
+    return os.path.join(temporary, "cache")
+
+
 def _environment(
     temporary: str, grants: dict[str, Any], with_servers: bool = False
 ) -> dict[str, str]:
@@ -275,7 +282,7 @@ def _environment(
         "TMPDIR": temporary,
         "CLAUDE_CODE_TMPDIR": temporary,
         # The supervisor creates this directory with the temporary one.
-        "XDG_CACHE_HOME": os.path.join(temporary, "cache"),
+        "XDG_CACHE_HOME": _cache_directory(temporary),
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
         # With the working directory added, its CLAUDE.md and rules load as instructions.
         "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1",
@@ -336,6 +343,7 @@ def _personal_skill(skill: str, temporary: str) -> str | None:
 
 def _settings(
     directory: str,
+    temporary: str,
     changes_files: bool,
     plugins: dict[str, Any],
     task_files: str | None = None,
@@ -389,7 +397,13 @@ def _settings(
             # Its proxy blocks every host unless one is allowed, so this lets cdeck's Sandbox
             # alone decide the network.
             "network": network,
-            "filesystem": {"denyRead": list(HIDDEN_FROM_COMMANDS)},
+            "filesystem": {
+                "denyRead": list(HIDDEN_FROM_COMMANDS),
+                # `_environment` points XDG_CACHE_HOME here, and Claude Code's own sandbox makes
+                # it read-only otherwise (uv fails). The path is fixed by the adapter, never by a
+                # Grant: Grants have no `write` key.
+                "allowWrite": [_cache_directory(temporary)],
+            },
         },
     }
 
