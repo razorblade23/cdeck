@@ -1,7 +1,10 @@
-"""The shipped Breakdown Workflow and its implement Workflow, on a Local Task: spec, spec Gate,
-Note, decompose, a plan Gate whose go creates the Child Tasks, runs them as a stack, joins and
-reviews (docs/workflows/breakdown.md). Triage is a Workflow of its own; this one is picked for
-`large`."""
+"""The shipped Breakdown Workflow (a flat version 2 file with Guards and a Repeat, T-915, ADR-0063)
+and its implement Workflow, on a Local Task or a Project with a repo: spec, spec Gate, Note,
+decompose, a plan Gate whose go creates the Child Tasks, runs them as a stack, joins, combines,
+reviews and fixes in a Repeat of at most two Passes, runs the full test suite and merges
+(docs/workflows/breakdown.md). Each outcome of the old nested file has a test here: the path
+taken, the Steps Skipped and the Notification sent. Triage is a Workflow of its own; this one is
+picked for `large`."""
 
 import time
 from pathlib import Path
@@ -13,6 +16,7 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender, the_message
 from fastapi.testclient import TestClient
+from reference_helpers import answer, at_a_gate, kinds, reviewed, took
 from run_helpers import dispatched, finished, get_run
 from sqlmodel import Session, select
 from test_join_steps import settle
@@ -50,26 +54,41 @@ GRILLED = {
     "reason": "-",
 }
 SPECCED = {"outcome": "done", "spec": SPEC, "questions": ""}
-CLEAN = {
-    "verdict": "clean",
-    "brief": "",
-    "judgement": "Nothing to fix. Deferred: the README typo, outside this spec.",
-    "standards": "No findings.",
-    "spec": "No findings.",
-    "questions": "",
-    "reason": "-",
-}
-FIX = {
-    **CLEAN,
-    "verdict": "fix",
-    "brief": "Add B, which the spec asks for.",
-    "judgement": "Spec: B is missing (fix).",
-}
+CLEAN = reviewed(
+    reason="-",
+    judgement="Nothing to fix. Deferred: the README typo, outside this spec.",
+    standards="No findings.",
+)
+FIX = reviewed(
+    "fix",
+    reason="-",
+    brief="Add B, which the spec asks for.",
+    judgement="Spec: B is missing (fix).",
+)
 PLANNED = {"outcome": "done", "subtasks": SUBTASKS, "questions": ""}
+FIXED = {"outcome": "fixed", "summary": "Added B.", "questions": ""}
+BODY = ["review", "fix"]
+TOP_LEVEL = [
+    "grill",
+    "spec",
+    "spec-gate",
+    "post-spec",
+    "decompose",
+    "plan-gate",
+    "create-subtasks",
+    "build",
+    "wait",
+    "combine",
+    "told",
+    "polish",
+    "suite",
+    "merge",
+    "tell-merged",
+]
 
 
 def steps_of(text: str) -> dict[str, dict]:
-    """Every step of the file by id, nested ones included."""
+    """Every step of the file by id, those inside a Repeat or a Condition too."""
     found: dict[str, dict] = {}
 
     def walk(steps: list[dict]) -> None:
@@ -78,9 +97,68 @@ def steps_of(text: str) -> dict[str, dict]:
             for branch in (step.get("cases") or {}).values():
                 walk(branch)
             walk(step.get("otherwise") or [])
+            walk(step.get("steps") or [])
 
     walk(yaml.safe_load(text)["steps"])
     return found
+
+
+def test_the_file_is_version_2_and_flat() -> None:
+    file = yaml.safe_load(SHIPPED.read_text())
+    steps = steps_of(SHIPPED.read_text())
+
+    assert file["version"] == 2
+    assert file["name"] == "breakdown"
+    assert [s["id"] for s in file["steps"]] == TOP_LEVEL
+    polish = steps["polish"]
+    assert polish["type"] == "repeat"
+    assert polish["max"] == 2
+    assert polish["until"] == {"value": "review.verdict", "in": ["clean"]}
+    assert [s["id"] for s in polish["steps"]] == BODY
+    # The old nested steps are gone.
+    for gone in (
+        "spec-decided",
+        "plan-decided",
+        "reviewed",
+        "tested",
+        "recheck",
+        "suite-fixed",
+        "merge-fixed",
+        "tell-fixed-merged",
+        "tell-left-out",
+        "suite-left-out",
+        "suite-unreviewed",
+    ):
+        assert gone not in steps
+    assert [s["type"] for s in steps.values()].count("merge") == 1
+
+
+def test_a_guard_replaces_each_notify_and_stop_branch() -> None:
+    steps = steps_of(SHIPPED.read_text())
+
+    guarded = {k: s["guard"]["when"] for k, s in steps.items() if "guard" in s}
+    assert guarded == {
+        "spec-gate": {"answer": ["go"]},
+        "plan-gate": {"answer": ["go"]},
+        "told": {"value": ["completed"]},
+        "polish": {"met": [True]},
+        "review": {"verdict": ["clean", "fix"]},
+        "suite": {"outcome": ["passed"]},
+    }
+    # Only a Cancelled child is left out, and only then does the message name them.
+    assert steps["told"]["value"] == "wait.outcome"
+    assert steps["told"]["cases"] == {"completed": []}
+    left_out = steps["told"]["guard"]["otherwise"]
+    assert "{{ combine.left_out }}" in left_out
+    assert "Nothing was reviewed or merged: it needs you." in left_out
+    # The Notifications no longer quote the steps the Repeat replaced.
+    for step in steps.values():
+        text = yaml.safe_dump(step.get("guard") or {}) + str(step.get("message", ""))
+        for gone in ("fix.outcome", "recheck", "suite-fixed"):
+            assert gone not in text
+    assert "left_out" not in steps["tell-merged"]["message"]
+    # It does not claim a merge: the Project may leave the Pull request waiting for you.
+    assert "waiting for your review" in steps["tell-merged"]["message"]
 
 
 def test_the_file_has_the_shape_it_promises() -> None:
@@ -118,30 +196,33 @@ def test_the_file_has_the_shape_it_promises() -> None:
     assert steps["post-spec"]["type"] == "task"
     assert steps["post-spec"]["note"] == "{{ spec.spec }}"
     assert steps["create-subtasks"]["type"] == "task"
-    # The plan Gate's "go" creates, delegates, joins, combines, reviews read-only, then each path
-    # runs the full test suite once and notifies.
-    go = steps["plan-decided"]["cases"]["go"]
-    assert [s["type"] for s in go] == ["task", "delegate", "join", "combine", "agent", "condition"]
+    assert steps["build"]["type"] == "delegate"
     assert steps["build"]["resolve"] == {}  # Child Runs resolve blockers_conflict, with no Gate
+    assert steps["build"]["workflow"] == "implement"
+    assert steps["build"]["approved_by"] == "plan-gate"
+    assert steps["wait"]["type"] == "join"
     assert steps["combine"]["join"] == "wait"
     assert steps["combine"]["resolve"] == {}  # an Agent may resolve Conflicts, with no Grants
-    assert "{{ combine.resolved }}" in steps["review"]["prompt"]
-    assert "combined branch" in steps["review"]["prompt"]
     # The review is the orchestrator of ADR-0045: the skill, read-only, on Opus, with its limits.
-    for name in ("review", "recheck"):
-        orchestrator = steps[name]
-        assert orchestrator["skill"] == "mattpocock-skills:code-review"
-        assert orchestrator["changes_files"] is False
-        assert orchestrator["model"] == "opus"
-        assert orchestrator["limits"] == {"minutes": 30, "usd": 5}
-        assert "{{ spec.spec }}" in orchestrator["prompt"]
-        assert "{{ wait.summaries }}" in orchestrator["prompt"]
-        assert orchestrator["ask"] == {
-            "when": {"verdict": ["needs_info"]},
-            "questions": "questions",
-        }
-        assert orchestrator["assess"]["when"] == {"verdict": ["escalate"]}
-    assert steps["review"]["output"]["required"] == [
+    review = steps["review"]
+    assert review["skill"] == "mattpocock-skills:code-review"
+    assert review["changes_files"] is False
+    assert review["model"] == "opus"
+    assert review["limits"] == {"minutes": 30, "usd": 5}
+    assert "{{ spec.spec }}" in review["prompt"]
+    assert "{{ wait.summaries }}" in review["prompt"]
+    assert "{{ combine.resolved }}" in review["prompt"]
+    assert "combined branch" in review["prompt"]
+    assert "{{ polish.pass }}" in review["prompt"]
+    assert "{{ review.brief }}" in review["prompt"]
+    assert "{{ fix.summary }}" in review["prompt"]
+    assert review["ask"] == {"when": {"verdict": ["needs_info"]}, "questions": "questions"}
+    assert review["assess"] == {
+        "when": {"verdict": ["escalate"]},
+        "kind": "kind",
+        "reason": "reason",
+    }
+    assert review["output"]["required"] == [
         "verdict",
         "brief",
         "judgement",
@@ -150,77 +231,35 @@ def test_the_file_has_the_shape_it_promises() -> None:
         "questions",
         "reason",
     ]
-    assert steps["review"]["output"]["properties"]["verdict"]["enum"] == [
+    assert review["output"]["properties"]["verdict"]["enum"] == [
         "clean",
         "fix",
         "needs_info",
         "escalate",
     ]
-    # Only a Cancelled child is left out, and only then does the message name them.
-    assert steps["told"]["value"] == "wait.outcome"
-    assert [s["id"] for s in steps["told"]["cases"]["some_cancelled"]] == [
-        "suite-left-out",
-        "tell-left-out",
-    ]
-    left_out = steps["tell-left-out"]["message"]
-    assert "Some Child Tasks were cancelled and are not in it" in left_out
-    assert "Nothing was merged: it needs you." in left_out
-    for name in ("tell-merged", "tell-tests", "tell-done", "tell-fixed-merged"):
-        assert "left_out" not in steps[name]["message"]
-    # Each path runs the full test suite once, with the same prompt.
-    suites = ["suite-left-out", "suite", "suite-fixed", "suite-unreviewed"]
-    assert len({steps[s]["prompt"] for s in suites}) == 1
-    assert "full test suite" in steps["suite"]["prompt"]
-    # A Merge step where nothing was left out, the last review was clean and the suite passed.
-    assert [s["type"] for s in steps.values()].count("merge") == 2
-    assert steps["reviewed"]["value"] == "review.verdict"
-    assert list(steps["reviewed"]["cases"]) == ["clean", "fix"]
-    assert [s["id"] for s in steps["reviewed"]["cases"]["clean"]] == ["suite", "tested"]
-    assert steps["tested"]["value"] == "suite.outcome"
-    assert [s["id"] for s in steps["tested"]["cases"]["passed"]] == ["merge", "tell-merged"]
-    # It does not claim a merge: the Project may leave the Pull request waiting for you.
-    assert "waiting for your review" in steps["tell-merged"]["message"]
-    # Gaps are fixed in one step that changes files, rechecked once, and the suite runs after.
-    assert [s["id"] for s in steps["reviewed"]["cases"]["fix"]] == [
-        "fix",
-        "recheck",
-        "suite-fixed",
-        "rechecked",
-    ]
+    # Gaps are fixed in one step that changes files and the suite runs after the Repeat.
     fix = steps["fix"]
     assert fix["changes_files"] is True
     assert fix["grants"] == ["python", "node", "tests"]
     assert fix["limits"] == {"minutes": 60, "usd": 10}
+    assert fix["verify"]["commands"] == [
+        {"run": "uv run ruff check .", "dir": "backend"},
+        {"run": "uv run ruff format --check .", "dir": "backend"},
+        {"run": "npm run lint", "dir": "frontend"},
+    ]
     assert "fails_on" not in fix
+    assert "guard" not in fix
     assert fix["ask"] == {"when": {"outcome": ["needs_info"]}, "questions": "questions"}
     assert fix["output"]["properties"]["outcome"]["enum"] == ["fixed", "partial", "needs_info"]
-    for reference in "{{ review.brief }}":
-        assert reference in fix["prompt"]
+    assert "{{ review.brief }}" in fix["prompt"]
     assert "Commit" in fix["prompt"]
     assert "Do not push" in fix["prompt"]
     assert "Never run the repository's full test suite" in fix["prompt"]
-    recheck = steps["recheck"]
-    assert recheck["changes_files"] is False
-    assert recheck["output"] == steps["review"]["output"]
-    assert recheck["assess"] == steps["review"]["assess"]
-    assert "{{ fix.summary }}" in recheck["prompt"]
-    assert "{{ review.brief }}" in recheck["prompt"]
-    assert steps["rechecked"]["value"] == "recheck.verdict"
-    assert steps["fixed-tested"]["value"] == "suite-fixed.outcome"
-    assert [s["id"] for s in steps["fixed-tested"]["cases"]["passed"]] == [
-        "merge-fixed",
-        "tell-fixed-merged",
-    ]
-    for name in ("tell-fixed-tests", "tell-fixed-left"):
-        message = steps[name]["message"]
-        for reference in ("fix.outcome", "recheck.verdict"):
-            assert "{{ " + reference + " }}" in message
-        assert "{{ suite-fixed.outcome }}" in message
-        assert "Nothing was merged" in message
-    assert steps["build"]["workflow"] == "implement"
-    assert steps["build"]["approved_by"] == "plan-gate"
-    assert steps["review"]["changes_files"] is False
-    assert "{{ spec.spec }}" in steps["review"]["prompt"]
+    suite = steps["suite"]
+    assert suite["grants"] == ["python", "node", "tests"]
+    assert "full test suite" in suite["prompt"]
+    assert suite["output"]["properties"]["outcome"]["enum"] == ["passed", "failed", "not_run"]
+    assert steps["merge"]["fix_checks"] == {"grants": ["python", "node", "tests"]}
     for step in steps.values():
         if step["type"] == "gate":
             assert "|" not in step["message"]
@@ -269,24 +308,6 @@ def tasks_under(client: TestClient, task: dict) -> list[dict]:
         f"/api/projects/{task['project_id']}/tasks", params={"parent_id": task["id"]}
     )
     return found.json()
-
-
-def at_a_gate(client: TestClient, run_id: int) -> dict:
-    deadline = time.monotonic() + 20
-    while get_run(client, run_id)["state"] != "at_gate":
-        client.app.state.runs.look()
-        assert time.monotonic() < deadline, get_run(client, run_id)
-        time.sleep(0.05)
-    return get_run(client, run_id)
-
-
-def answer(client: TestClient, run_id: int, text: str) -> None:
-    response = client.post(f"/api/runs/{run_id}/answer", json={"answer": text})
-    assert response.status_code == 200, response.text
-
-
-def took(run: dict) -> dict[str, str]:
-    return {s["key"]: s["state"] for s in run["steps"]}
 
 
 def test_the_implement_workflow_commits_and_delegates_nothing() -> None:
@@ -366,7 +387,7 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     assert "built A" in prompt
     assert "built B" in prompt
     assert took(done)["wait"] == "succeeded"
-    assert (took(done)["fix"], took(done)["recheck"]) == ("skipped", "skipped")  # no gaps
+    assert took(done)["fix"] == "skipped"  # no gaps
     assert took(done)["merge"] == "skipped"  # a Local Task has no repo to merge into
     assert took(done)["tell-merged"] == "succeeded"
     # The children's branches were combined onto the Parent Task's branch, in its Worktree.
@@ -411,8 +432,7 @@ def test_a_breakdown_whose_graph_has_several_blockers_runs_to_the_end_and_combin
     ]
     planned = {"outcome": "done", "subtasks": diamond, "questions": ""}
     built = [{"outcome": "done", "summary": f"built {name}"} for name in "ABCD"]
-    review = CLEAN
-    script(claude, GRILLED, SPECCED, planned, *built, review, SUITE)
+    script(claude, GRILLED, SPECCED, planned, *built, CLEAN, SUITE)
     run = dispatched(client, task["id"], "breakdown")
     at_a_gate(client, run["id"])
     answer(client, run["id"], "go")
@@ -495,9 +515,29 @@ def test_a_conflict_is_resolved_shown_at_a_gate_and_pointed_out_to_the_review(
     wait_for_supervisor_to_end(client)
 
 
-def test_a_cancelled_child_is_left_out_and_the_notify_message_says_so(
+def assert_skipped(run: dict, *keys: str) -> None:
+    assert [k for k in keys if took(run).get(k) != "skipped"] == []
+
+
+def at_the_join(client: TestClient, run_id: int, claude: Path) -> dict:
+    """The Run at its join, the first child's Agent hanging: it is cancelled here."""
+    joined = settle(client, run_id, "at_join")
+    # The first child's Agent hangs before it is cancelled: the call after grill, spec, decompose.
+    deadline = time.monotonic() + 30
+    while len(stand_in_claude.calls(claude)) < 4:
+        client.app.state.runs.look()
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    assert client.post(f"/api/runs/{joined['children'][0]['run_id']}/cancel").status_code == 200
+    wait_for_supervisor_to_end(client)
+    return joined
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_cancelled_child_ends_the_run_after_the_combine_and_the_message_names_it(
     client: TestClient,
     git: FakeGit,
+    github: FakeGitHub,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
@@ -505,72 +545,48 @@ def test_a_cancelled_child_is_left_out_and_the_notify_message_says_so(
 ) -> None:
     register(client)
     git.commits_on_add = True
-    task = installed(client, tmp_path, workflows)
-    built = {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(SUMMARY)]}
-    review = FIX
+    task = installed(client, tmp_path, workflows, github, allowed=True)
+    hang = {"lines": [stand_in_claude.init(skills=SKILLS)], "hang": True}
+    unstacked = [{"title": "First", "body": "Do A."}, {"title": "Second", "body": "B."}]
     stand_in_claude.script(
         claude,
-        sequence=[
-            {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(r)]}
-            for r in (
-                GRILLED,
-                SPECCED,
-                {
-                    "outcome": "done",
-                    "questions": "",
-                    "subtasks": [
-                        {"title": "First", "body": "Do A."},
-                        {"title": "Second", "body": "B."},
-                    ],
-                },
-            )
-        ]
-        + [
-            {"lines": [stand_in_claude.init(skills=SKILLS)], "hang": True},
-            built,
-            {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(review)]},
-            {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(SUITE)]},
-        ],
+        sequence=[answering(r) for r in (GRILLED, SPECCED, {**PLANNED, "subtasks": unstacked})]
+        + [hang, answering(SUMMARY)],
     )
     run = dispatched(client, task["id"], "breakdown")
     at_a_gate(client, run["id"])
     answer(client, run["id"], "go")
     at_a_gate(client, run["id"])
     answer(client, run["id"], "go")
-    joined = settle(client, run["id"], "at_join")
-    first = joined["children"][0]
-    # The first child's Agent hangs before it is cancelled: the call after grill, spec, decompose.
-    deadline = time.monotonic() + 30
-    while len(stand_in_claude.calls(claude)) < 4:
-        client.app.state.runs.look()
-        assert time.monotonic() < deadline
-        time.sleep(0.05)
-    assert client.post(f"/api/runs/{first['run_id']}/cancel").status_code == 200
-    wait_for_supervisor_to_end(client)
+    at_the_join(client, run["id"], claude)
 
     done = settle(client, run["id"], "completed")
 
     combine = next(s for s in done["steps"] if s["key"] == "combine")
     assert [c["title"] for c in combine["output"]["left_out"]] == ["First"]
     assert [c["title"] for c in combine["output"]["combined"]] == ["Second"]
-    assert took(done)["tell-left-out"] == "succeeded"
-    # Though the review found gaps, nothing is fixed where a child was Cancelled.
-    assert (took(done)["fix"], took(done)["recheck"]) == ("skipped", "skipped")
+    assert took(done)["told"] == "succeeded"
+    # Nothing is reviewed, fixed or tested, and nothing is merged.
+    assert_skipped(done, "polish", "review", "fix", "suite", "merge", "tell-merged")
+    assert len(stand_in_claude.calls(claude)) == 5  # no review, no suite
     message = the_message(push_sender)
-    assert "Some Child Tasks were cancelled and are not in it" in message
-    assert "Review fix" in message
-    assert "Nothing was merged" in message
+    assert "These Child Tasks were cancelled and are not in it" in message
+    assert "First" in message and "Second" not in message
+    assert "Nothing was reviewed or merged" in message
+    assert github.writes == []
     wait_for_supervisor_to_end(client)
 
 
 @pytest.mark.parametrize("gate", ["spec-gate", "plan-gate"])
-def test_no_at_either_gate_completes_without_going_further(
+def test_no_at_either_gate_completes_without_going_further_and_says_so(
     gate: str,
     client: TestClient,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
+    push_sender: FakePushSender,
 ) -> None:
+    register(client)
     task = installed(client, tmp_path, workflows)
     script(claude, GRILLED, SPECCED, PLANNED)
     run = dispatched(client, task["id"], "breakdown")
@@ -583,14 +599,34 @@ def test_no_at_either_gate_completes_without_going_further(
     done = finished(client, run["id"])
 
     assert done["state"] == "completed"
-    assert took(done).get("create-subtasks", "skipped") == "skipped"
+    assert took(done)[gate] == "succeeded"
+    later = ["post-spec", "decompose", "plan-gate"] if gate == "spec-gate" else []
+    assert_skipped(
+        done,
+        *later,
+        "create-subtasks",
+        "build",
+        "wait",
+        "combine",
+        "told",
+        "polish",
+        "suite",
+        "merge",
+        "tell-merged",
+    )
     assert len(notes_of(client, task)) == (0 if gate == "spec-gate" else 1)
     assert tasks_under(client, task) == []
+    message = the_message(push_sender)
+    assert "You answered no" in message
+    if gate == "spec-gate":
+        assert "nothing was planned" in message
+        assert len(stand_in_claude.calls(claude)) == 2
+    else:
+        assert "no Child Task was created" in message
+        assert len(stand_in_claude.calls(claude)) == 3
 
 
 # --- the Merge step ---------------------------------------------------------------------------
-
-REVIEWED = CLEAN
 
 
 def broken_down(
@@ -602,8 +638,7 @@ def broken_down(
     claude: Path,
     *,
     allowed: bool,
-    review: dict = REVIEWED,
-    suite: dict = SUITE,
+    review: dict = CLEAN,
     after: list[dict] | None = None,
     ends: str = "completed",
 ) -> dict:
@@ -615,7 +650,7 @@ def broken_down(
     stand_in_claude.script(
         claude,
         sequence=[answering(r) for r in (GRILLED, SPECCED, PLANNED, *built, review)]
-        + (after if after is not None else [answering(suite)]),
+        + (after if after is not None else [answering(SUITE)]),
     )
     run = dispatched(client, task["id"], "breakdown")
     at_a_gate(client, run["id"])
@@ -635,30 +670,41 @@ def answering(result: dict, **more: object) -> dict:
     }
 
 
-def merges(github: FakeGitHub) -> list[str]:
-    return [w[0] for w in github.writes]
+def passes(run: dict, key: str) -> list[int | None]:
+    return [s["pass_number"] for s in run["steps"] if s["key"] == key]
 
 
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_a_passing_breakdown_merges_the_combined_branch_with_the_switch_on(
+def test_a_clean_review_in_pass_1_skips_the_fix_and_merges_with_the_switch_on(
     client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
     tmp_path: Path,
     workflows: Path,
     claude: Path,
+    push_sender: FakePushSender,
 ) -> None:
+    register(client)
+
     done = broken_down(client, git, github, tmp_path, workflows, claude, allowed=True)
 
     combine = next(s for s in done["steps"] if s["key"] == "combine")
     merge = next(s for s in done["steps"] if s["key"] == "merge")
     assert merge["state"] == "succeeded"
     assert merge["output"]["head"] == combine["output"]["tip"]
-    assert took(done)["tell-merged"] == "succeeded"
-    assert merges(github) == ["create_ready_pull_request", "merge"]
+    state = took(done)
+    assert [state[k] for k in ("told", "polish", "review", "suite", "tell-merged")] == [
+        "succeeded"
+    ] * 5
+    assert state["fix"] == "skipped"
+    assert passes(done, "review") == [1]
+    assert kinds(github) == ["create_ready_pull_request", "merge"]
+    message = the_message(push_sender)
+    assert "Review clean" in message
+    assert "full test suite passed" in message
 
 
-def test_a_passing_breakdown_skips_the_merge_step_with_the_switch_off(
+def test_a_clean_review_skips_the_merge_step_with_the_switch_off_and_still_notifies(
     client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
@@ -672,18 +718,10 @@ def test_a_passing_breakdown_skips_the_merge_step_with_the_switch_off(
     assert github.writes == []
 
 
-@pytest.mark.parametrize(
-    ("review", "suite", "told"),
-    [
-        (REVIEWED, {"outcome": "failed", "summary": "It broke."}, "tell-tests"),
-        (REVIEWED, {"outcome": "not_run", "summary": "No suite."}, "tell-tests"),
-    ],
-)
+@pytest.mark.parametrize("suite", ["failed", "not_run"])
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_a_suite_that_did_not_pass_merges_nothing(
-    review: dict,
-    suite: dict,
-    told: str,
+def test_a_suite_that_did_not_pass_merges_nothing_and_says_so(
+    suite: str,
     client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
@@ -693,85 +731,30 @@ def test_a_suite_that_did_not_pass_merges_nothing(
     push_sender: FakePushSender,
 ) -> None:
     register(client)
+    after = [answering({"outcome": suite, "summary": "It broke."})]
 
-    done = broken_down(
-        client, git, github, tmp_path, workflows, claude, allowed=True, review=review, suite=suite
-    )
+    done = broken_down(client, git, github, tmp_path, workflows, claude, allowed=True, after=after)
 
-    assert took(done).get("merge", "skipped") == "skipped"
-    assert took(done)[told] == "succeeded"
-    assert "Nothing was merged" in the_message(push_sender)
+    assert done["state"] == "completed"
+    assert_skipped(done, "merge", "tell-merged")
+    message = the_message(push_sender)
+    assert f"Review clean, full test suite {suite}" in message
+    assert "Nothing was merged" in message
     assert github.writes == []
-
-
-@pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_a_cancelled_child_task_keeps_the_branch_from_being_merged(
-    client: TestClient,
-    git: FakeGit,
-    github: FakeGitHub,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
-) -> None:
-    git.commits_on_add = True
-    task = installed(client, tmp_path, workflows, github, allowed=True)
-    hang = {"lines": [stand_in_claude.init(skills=SKILLS)], "hang": True}
-    built = {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(SUMMARY)]}
-    after = [{"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(r)]}
-             for r in (REVIEWED, SUITE)]  # fmt: skip
-    unstacked = [{"title": "First", "body": "Do A."}, {"title": "Second", "body": "B."}]
-    first = [GRILLED, SPECCED, {**PLANNED, "subtasks": unstacked}]
-    stand_in_claude.script(
-        claude,
-        sequence=[
-            {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(r)]}
-            for r in first
-        ]
-        + [hang, built, *after],
-    )
-    run = dispatched(client, task["id"], "breakdown")
-    at_a_gate(client, run["id"])
-    answer(client, run["id"], "go")
-    at_a_gate(client, run["id"])
-    answer(client, run["id"], "go")
-    joined = settle(client, run["id"], "at_join")
-    deadline = time.monotonic() + 30
-    while len(stand_in_claude.calls(claude)) < 4:
-        client.app.state.runs.look()
-        assert time.monotonic() < deadline
-        time.sleep(0.05)
-    assert client.post(f"/api/runs/{joined['children'][0]['run_id']}/cancel").status_code == 200
-    wait_for_supervisor_to_end(client)
-
-    done = settle(client, run["id"], "completed")
-
-    assert took(done)["tell-left-out"] == "succeeded"
-    assert took(done).get("merge", "skipped") == "skipped"
-    assert github.writes == []
-    wait_for_supervisor_to_end(client)
 
 
 # --- fixing what the review found -------------------------------------------------------------
-
-GAPS = FIX
-FIXED = {"outcome": "fixed", "summary": "Added B.", "questions": ""}
-
-
-def agent_steps(run: dict) -> list[str]:
-    """The keys of the Run's Steps from the review on, in the order they ran, Conditions and
-    Skipped Steps left out."""
-    keys = [s["key"] for s in run["steps"] if s["type"] != "condition" and s["state"] != "skipped"]
-    return keys[keys.index("review") :]
 
 
 def end_commit_of(client: TestClient, run_id: int, key: str) -> str | None:
     """Where the Task's branch was as the Run's Step `key` ended, as the Merge step reads it."""
     with Session(client.app.state.engine) as db:
-        return db.exec(select(Step).where(Step.run_id == run_id, Step.key == key)).one().end_commit
+        done = select(Step).where(Step.run_id == run_id, Step.key == key, Step.state == "succeeded")
+        return db.exec(done).one().end_commit
 
 
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_gaps_are_fixed_rechecked_and_the_suite_runs_on_the_fixed_branch(
+def test_gaps_are_fixed_reviewed_again_in_pass_2_and_the_suite_runs_on_the_fixed_branch(
     client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
@@ -781,30 +764,34 @@ def test_gaps_are_fixed_rechecked_and_the_suite_runs_on_the_fixed_branch(
     push_sender: FakePushSender,
 ) -> None:
     register(client)
-    after = [answering(r) for r in (FIXED, REVIEWED, SUITE)]
+    after = [answering(r) for r in (FIXED, CLEAN, SUITE)]
 
     done = broken_down(
-        client, git, github, tmp_path, workflows, claude, allowed=True, review=GAPS, after=after
+        client, git, github, tmp_path, workflows, claude, allowed=True, review=FIX, after=after
     )
 
-    assert agent_steps(done) == [
-        "review",
-        "fix",
-        "recheck",
-        "suite-fixed",
-        "merge-fixed",
-        "tell-fixed-merged",
+    ran = [
+        (s["key"], s["pass_number"])
+        for s in done["steps"]
+        if s["state"] != "skipped" and s["key"] in ("review", "fix", "suite", "merge")
     ]
+    assert ran == [("review", 1), ("fix", 1), ("review", 2), ("suite", None), ("merge", None)]
+    assert took(done)["tell-merged"] == "succeeded"
     calls = stand_in_claude.calls(claude)
-    fix, recheck = (c["stdin"] + " ".join(c["argv"]) for c in calls[-3:-1])
+    review_1, fix, review_2 = (c["stdin"] + " ".join(c["argv"]) for c in calls[-4:-1])
     for seen in ("Add B, which the spec asks for.", "built A", "built B"):
         assert seen in fix
-    assert "Added B." in recheck
+    assert "Pass 1" in review_1
+    assert "Pass 2" in review_2
+    assert "Added B." in review_2
+    assert "Add B, which the spec asks for." in review_2
     # The fix changed files in the Parent Task's Worktree, where the combined branch is.
     [(parent_worktree, _)] = [m for m in git.merged if m[0] == calls[-3]["cwd"]]
     assert Path(parent_worktree).name.startswith(f"{done['task_id']}-")
-    assert "Fix fixed, recheck clean, full test suite passed" in the_message(push_sender)
-    assert merges(github) == ["create_ready_pull_request", "merge"]
+    message = the_message(push_sender)
+    assert "Review clean, full test suite passed" in message
+    assert "fix" not in message.lower().replace("full", "")
+    assert kinds(github) == ["create_ready_pull_request", "merge"]
 
 
 @pytest.mark.parametrize("allowed", [True, False])
@@ -819,20 +806,20 @@ def test_a_commit_by_the_fix_step_is_merged_and_not_taken_for_a_moved_branch(
     claude: Path,
 ) -> None:
     git.agent_commits = True  # each Agent step that changes files commits, the fix step too
-    after = [answering(r) for r in (FIXED, REVIEWED, SUITE)]
+    after = [answering(r) for r in (FIXED, CLEAN, SUITE)]
 
     done = broken_down(
-        client, git, github, tmp_path, workflows, claude, allowed=allowed, review=GAPS, after=after
+        client, git, github, tmp_path, workflows, claude, allowed=allowed, review=FIX, after=after
     )
 
     combine = next(s for s in done["steps"] if s["key"] == "combine")
-    merge = next(s for s in done["steps"] if s["key"] == "merge-fixed")
+    merge = next(s for s in done["steps"] if s["key"] == "merge")
     fixed = end_commit_of(client, done["id"], "fix")
     assert fixed not in (None, combine["output"]["tip"])  # the fix step moved the branch
     if allowed:
         assert merge["state"] == "succeeded"
         assert git.commit_contains("", merge["output"]["head"], fixed)
-        assert merges(github) == ["create_ready_pull_request", "merge"]
+        assert kinds(github) == ["create_ready_pull_request", "merge"]
     else:
         assert merge["state"] == "skipped"
         assert github.writes == []
@@ -847,7 +834,7 @@ def test_work_the_fix_step_left_uncommitted_fails_the_merge_step(
     workflows: Path,
     claude: Path,
 ) -> None:
-    after = [answering(FIXED, leave_files=["fixed.txt"]), answering(REVIEWED), answering(SUITE)]
+    after = [answering(FIXED, leave_files=["fixed.txt"]), answering(CLEAN), answering(SUITE)]
 
     done = broken_down(
         client,
@@ -857,29 +844,18 @@ def test_work_the_fix_step_left_uncommitted_fails_the_merge_step(
         workflows,
         claude,
         allowed=True,
-        review=GAPS,
+        review=FIX,
         after=after,
         ends="failed",
     )
 
-    merge = next(s for s in done["steps"] if s["key"] == "merge-fixed")
+    merge = next(s for s in done["steps"] if s["key"] == "merge")
     assert merge["failure_reason"] == "merge_worktree_dirty"
     assert github.writes == []
 
 
-@pytest.mark.parametrize(
-    ("recheck", "suite", "told"),
-    [
-        ({**GAPS, "brief": "C is still missing."}, SUITE, "tell-fixed-left"),
-        (REVIEWED, {"outcome": "failed", "summary": "It broke."}, "tell-fixed-tests"),
-        (REVIEWED, {"outcome": "not_run", "summary": "No suite."}, "tell-fixed-tests"),
-    ],
-)
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_a_fix_that_left_gaps_or_failed_the_suite_merges_nothing(
-    recheck: dict,
-    suite: dict,
-    told: str,
+def test_a_clean_pass_2_followed_by_a_failed_suite_merges_nothing(
     client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
@@ -889,20 +865,52 @@ def test_a_fix_that_left_gaps_or_failed_the_suite_merges_nothing(
     push_sender: FakePushSender,
 ) -> None:
     register(client)
-    partial = {"outcome": "partial", "summary": "Added half of B."}
-    after = [answering(r) for r in ({**FIXED, **partial}, recheck, suite)]
+    failed = {"outcome": "failed", "summary": "It broke."}
+    after = [answering(r) for r in (FIXED, CLEAN, failed)]
 
     done = broken_down(
-        client, git, github, tmp_path, workflows, claude, allowed=True, review=GAPS, after=after
+        client, git, github, tmp_path, workflows, claude, allowed=True, review=FIX, after=after
     )
 
-    assert took(done).get("merge-fixed", "skipped") == "skipped"
-    assert took(done)[told] == "succeeded"
-    message = the_message(push_sender)
-    assert "Nothing was merged" in message
-    assert (
-        f"Fix partial, recheck {recheck['verdict']}, full test suite {suite['outcome']}" in message
+    assert done["state"] == "completed"
+    assert_skipped(done, "merge", "tell-merged")
+    assert passes(done, "review") == [1, 2]
+    combine = next(s for s in done["steps"] if s["key"] == "combine")
+    assert the_message(push_sender) == (
+        f"Combined into {combine['output']['branch']}. "
+        "Review clean, full test suite failed. Nothing was merged: it needs you."
     )
+    assert github.writes == []
+
+
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_review_still_saying_fix_in_pass_2_runs_the_fixer_again_and_merges_nothing(
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    still = {**FIX, "brief": "C is still missing."}
+    partial = {**FIXED, "outcome": "partial", "summary": "Added half of B."}
+    after = [answering(r) for r in (partial, still, FIXED)]  # no suite after them
+
+    done = broken_down(
+        client, git, github, tmp_path, workflows, claude, allowed=True, review=FIX, after=after
+    )
+
+    assert done["state"] == "completed"
+    assert passes(done, "review") == [1, 2]
+    assert passes(done, "fix") == [1, 2]  # the fix of Pass 2 is not reviewed
+    assert_skipped(done, "suite", "merge", "tell-merged")
+    assert len(stand_in_claude.calls(claude)) == 3 + 2 + 4  # grill, spec, plan, 2 builds, 4 more
+    message = the_message(push_sender)
+    assert "Review fix after 2 Passes" in message
+    assert "finish it in a Session" in message
+    assert "Nothing was merged" in message
     assert github.writes == []
 
 
@@ -914,7 +922,7 @@ def test_a_review_that_needs_info_makes_the_run_asking_with_its_questions(
     workflows: Path,
     claude: Path,
 ) -> None:
-    asked = {**REVIEWED, "verdict": "needs_info", "questions": "Is C in scope? Recommended: yes."}
+    asked = {**CLEAN, "verdict": "needs_info", "questions": "Is C in scope? Recommended: yes."}
 
     asking = broken_down(
         client,
@@ -932,6 +940,54 @@ def test_a_review_that_needs_info_makes_the_run_asking_with_its_questions(
     assert asking["asking"]["step_key"] == "review"
     assert asking["asking"]["questions"] == "Is C in scope? Recommended: yes."
     assert github.writes == []
+
+
+@pytest.mark.parametrize("in_pass", [1, 2])
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_review_that_needs_info_carried_on_unanswered_stops_without_the_suite(
+    in_pass: int,
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    push_sender: FakePushSender,
+) -> None:
+    register(client)
+    questions = "Is C in scope? Recommended: yes."
+    asked = {**CLEAN, "verdict": "needs_info", "questions": questions}
+    review, after = (asked, []) if in_pass == 1 else (FIX, [answering(FIXED), answering(asked)])
+    asking = broken_down(
+        client,
+        git,
+        github,
+        tmp_path,
+        workflows,
+        claude,
+        allowed=True,
+        review=review,
+        after=after,
+        ends="asking",
+    )
+    assert asking["asking"]["step_key"] == "review"
+    response = client.post(
+        f"/api/runs/{asking['id']}/asking",
+        json={"attempt_id": asking["asking"]["attempt_id"], "choice": "carry_on"},
+    )
+    assert response.status_code == 200, response.text
+
+    done = finished(client, asking["id"])
+
+    assert done["state"] == "completed"
+    assert_skipped(done, "suite", "merge", "tell-merged")
+    assert passes(done, "review") == list(range(1, in_pass + 1))
+    message = the_message(push_sender)
+    assert "The review waits on your decisions" in message
+    assert "Nothing was merged" in message
+    assert questions not in message
+    assert github.writes == []
+    wait_for_supervisor_to_end(client)
 
 
 def test_a_fix_step_that_needs_info_asks_its_questions(
@@ -952,7 +1008,7 @@ def test_a_fix_step_that_needs_info_asks_its_questions(
         workflows,
         claude,
         allowed=False,
-        review=GAPS,
+        review=FIX,
         after=[answering(asked)],
         ends="asking",
     )
