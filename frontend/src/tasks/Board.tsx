@@ -637,7 +637,7 @@ function Column(props: {
           )}
         </h2>
         {props.name === 'now' && <NewSession projectId={props.projectId} opening={props.opening} />}
-        {props.runNextCards && !props.phone && (
+        {props.runNextCards && (
           <RunNextButton projectId={props.projectId} cards={props.runNextCards} />
         )}
         <button
