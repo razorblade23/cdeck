@@ -2543,7 +2543,7 @@ form.fits-phone,
   max-width: 100%;
 }
 
-.fits-phone :is(input:not([type='checkbox'], [type='radio']), textarea) {
+.fits-phone :is(input:not([type='checkbox'], [type='radio'], [hidden]), textarea) {
   display: block;
   width: 100%;
 }
