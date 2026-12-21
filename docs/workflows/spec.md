@@ -25,7 +25,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
   `name` is shown, or else the file name; `version` is required.
   `version` is 1 or 2, and picks the rules the file is checked by ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md)).
   Version 2 admits every key of version 1, so a version 1 file with its `version` changed to 2 runs exactly as before.
-  A version 1 file that uses what only version 2 has (a `guard` on a Step, a Step of `type: repeat`) is invalid, and its error says to use version 2 and where in the file it is.
+  A version 1 file that uses what only version 2 has (a `guard` on a Step, a Step of `type: repeat`) is invalid, and its error says to use version 2 and where in the file it is. The published schema lists `guard` and `repeat` for either version; the check refuses them in version 1.
 - `projects:` lists Projects by name.
   It is required, there is no "all", and an unknown name is an error.
 - Plain data, described by one JSON Schema that cdeck publishes at `/api/workflow-schema`.
@@ -754,6 +754,7 @@ guard:
   otherwise: "Stopped at {{ implement.outcome }}: {{ implement.comment }}"
 ```
 
+- A Guard is allowed on Agent, Model, Condition, Gate and Repeat steps only: the other kinds have no field to test.
 - `when` has one field of the step's own output and the values that let the Run carry on. The field must be an `enum` of the step's `output` (a Gate's is `answer`, whose values are its answers), and each value one of that `enum`. A Condition has no output, so its field is `value`, what its `value:` reads, and the Guard is read before a branch is taken; what the Condition reads must be an `enum`.
 - `otherwise` is the message, with `{{ ... }}` references to the step itself and the Steps before it, as a Notify step's `message` has.
 - The Guard is read when the step has succeeded, by the core, not by its kind: after an Attempt that passed its checks and Verify commands, a Gate's Answer, an Accept, or carrying on unanswered, and after the step's `assess` (below). Where the field has none of the values, the Run **ends Completed**, not Failed, because what it stops for needs you, not a Retry. The Steps it never came to are recorded Skipped, and the message, filled in, is sent as the Run's Notification (the same as a Notify step's). If the message can't be filled in, the step fails as a Notify step does.

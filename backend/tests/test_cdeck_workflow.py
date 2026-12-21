@@ -340,3 +340,15 @@ def test_patterns_json_is_the_apis_list(cdeck_cli: CdeckCli, client: TestClient)
     assert as_json.code == 0
     assert as_json.json() == client.get("/api/workflow-patterns").json()
     assert {"id", "name", "sentence", "steps", "empty"} <= set(as_json.json()[0])
+
+
+def test_a_place_in_a_repeat_body_is_named_as_such() -> None:
+    from cdeck.cli.workflow_commands.validate import _place
+
+    in_body = {"step": [1, "steps", 0], "field": ["message"]}
+    in_case = {"step": [1, 0, 2], "field": ["message"]}
+    in_otherwise = {"step": [1, "otherwise", 0], "field": []}
+
+    assert _place(in_body) == "steps[1] > repeat steps[0] > message"
+    assert _place(in_case) == "steps[1] > case 0[2] > message"
+    assert _place(in_otherwise) == "steps[1] > otherwise[0]"

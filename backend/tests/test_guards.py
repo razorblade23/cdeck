@@ -108,6 +108,20 @@ def test_a_guard_value_not_in_the_enum_is_unusable(validate: Callable[[str], dic
     assert found["location"] == {"step": [0], "field": ["guard", "when", "outcome"]}
 
 
+def test_a_guard_value_may_be_a_number_of_an_enum_of_numbers(
+    validate: Callable[[str], dict],
+) -> None:
+    step = (
+        "  - id: rate\n    type: model\n    prompt: Rate it.\n"
+        "    output:\n      type: object\n      required: [score]\n      properties:\n"
+        "        score: {type: integer, enum: [1, 2, 3]}\n"
+        "    guard:\n      when: {score: [2, 3]}\n      otherwise: Too low\n"
+    )
+
+    assert validate(flow(step))["error"] is None
+    assert "'4'" in validate(flow(step.replace("[2, 3]", "[2, 4]")))["error"]
+
+
 def test_a_gate_guard_must_name_the_answer_and_one_it_offers(
     validate: Callable[[str], dict],
 ) -> None:

@@ -130,7 +130,7 @@
           "additionalProperties": {
             "type": "array",
             "minItems": 1,
-            "items": { "type": ["string", "boolean"] }
+            "items": { "type": ["string", "boolean", "number"] }
           },
           "description": "One field of the step's output and the values that let the Run carry on, such as {outcome: [done]}. On a Gate the field is `answer`; on a Condition it is `value`; on a Repeat it is `met`, with `true` or `false`."
         },

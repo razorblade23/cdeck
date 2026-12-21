@@ -29,7 +29,12 @@ def _place(location: dict[str, Any] | None) -> str:
         parts.append(f"steps[{step[0]}]")
         rest = step[1:]
         for branch, index in zip(rest[0::2], rest[1::2], strict=False):
-            name = "otherwise" if branch == "otherwise" else f"case {branch}"
+            if branch == "otherwise":
+                name = "otherwise"
+            elif branch == "steps":  # a Repeat's body
+                name = "repeat steps"
+            else:
+                name = f"case {branch}"
             parts.append(f"{name}[{index}]")
     field = ".".join(str(part) for part in location["field"])
     if field:

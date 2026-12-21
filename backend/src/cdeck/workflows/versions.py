@@ -1,7 +1,7 @@
 """The versions of the Workflow file format (ADR-0063), each with its own rules.
 
 A file says `version:`; that picks the rule set it is checked by. Version 2 admits every version 1
-key and, in later slices, adds `guard` and the `repeat` Step. A version 1 file that uses what only
+key and adds `guard` and the `repeat` Step. A version 1 file that uses what only
 version 2 has is refused with a problem that says to use version 2, told before the schema, which
 would only say that the key or the type is not allowed.
 """
@@ -9,6 +9,8 @@ would only say that the key or the type is not allowed.
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+
+from cdeck.workflows.step_children import child_lists
 
 # What a rule set's `refusal` gives: the problem, and its place in the document.
 Refusal = tuple[str, tuple[Any, ...]]
@@ -50,6 +52,7 @@ def _version_1_refusal(document: dict) -> Refusal | None:
 
 
 def _version_2_refusal(document: dict) -> Refusal | None:
+    # Kept so that each rule set answers both questions, as version 1 does with `_no_problem`.
     return None  # version 2 admits every key there is
 
 
@@ -79,13 +82,8 @@ def _first_use(steps: Any, at: tuple[Any, ...]) -> Refusal | None:
         if step.get("type") == "repeat":
             what = f"Step {step.get('id')!r} is a `repeat` step"
             return f"{what}, which needs `version: 2`. Use version 2.", (*here, "type")
-        if step.get("type") == "condition":
-            cases = step.get("cases")
-            branches = list(cases.items()) if isinstance(cases, dict) else []
-            for case, branch in branches:
-                if found := _first_use(branch, (*here, "cases", case)):
-                    return found
-            if found := _first_use(step.get("otherwise"), (*here, "otherwise")):
+        for inside, branch in child_lists(step):
+            if found := _first_use(branch, (*here, *inside)):
                 return found
     return None
 

@@ -152,18 +152,7 @@ def settle(db: Session, run_id: int, steps: list[Step]) -> tuple[Step, Progress]
             for left in files.walk(definition["steps"]):
                 if left["id"] in reached:
                     continue
-                steps.append(
-                    Step(
-                        run_id=run_id,
-                        key=left["id"],
-                        position=len(steps),
-                        type=left["type"],
-                        state="skipped",
-                        pass_number=number,
-                        skip_reason=reason,
-                        finished_at=utcnow(),
-                    )
-                )
+                steps.append(Step.skipped(run_id, len(steps), left, number, reason))
                 db.add(steps[-1])
             step.output = output_of(number, met=True)
             if "guard" in definition:

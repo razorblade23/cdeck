@@ -6,6 +6,7 @@ import {
   guardWhenPath,
   fileVersion,
   guardCount,
+  version1Warning,
   guardFields,
   guardLine,
   guardOffered,
@@ -147,4 +148,28 @@ steps:
   assert.match(added, /met:\s*\[true\]|met:\n\s*- true/)
   const [insert] = chooseGuardValue(guardWhenPath(step, 'met'), ['true'], 'false', true, field)
   assert.deepEqual(insert, { op: 'insert', path: [...step.path, 'guard', 'when', 'met'], value: false })
+})
+
+test('a version 1 warning counts Guards and Repeat steps', () => {
+  const both = `version: 1
+projects: [a]
+steps:
+  - id: polish
+    type: repeat
+    max: 2
+    until: { value: review.verdict, in: [clean] }
+    steps:
+      - id: review
+        type: model
+        guard: { when: { verdict: [clean] }, otherwise: Stop }
+`
+  assert.equal(version1Warning('version: 1\nsteps: []\n'), null)
+  assert.equal(
+    version1Warning(both),
+    'A Step has a Guard and A Step is a Repeat, which version 1 refuses. Set version 2 or remove them.',
+  )
+  assert.equal(
+    version1Warning(both.replace(/ {2}- id: polish[\s\S]*/, '  - {id: p, type: repeat}\n')),
+    'A Step is a Repeat, which version 1 refuses. Set version 2 or remove it.',
+  )
 })

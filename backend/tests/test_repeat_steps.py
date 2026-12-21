@@ -906,3 +906,23 @@ def test_a_step_in_pass_2_that_failed_for_changed_refs_is_accepted_and_the_run_c
         ("fix", 3),
     ]
     assert run["steps"][-3]["accepted"] is True
+
+
+# --- Keys that moved, inside a Repeat's body --------------------------------------------------
+
+
+def test_a_moved_issue_key_inside_a_repeat_body_gets_the_moved_explanation(check) -> None:
+    stale = {"id": "label", "type": "issue", "add": ["bug"]}
+
+    reason = problem_of(check, [repeat(steps=[REVIEW, stale])])
+
+    assert "only comments" in reason
+    assert "Replace it with:" in reason
+
+
+def test_a_moved_track_key_inside_a_repeat_body_gets_the_moved_explanation(check) -> None:
+    stale = {"id": "triage", "type": "notify", "message": "hi", "track": {}}
+
+    reason = problem_of(check, [repeat(steps=[REVIEW, stale])])
+
+    assert "`track` is now `assess`" in reason
