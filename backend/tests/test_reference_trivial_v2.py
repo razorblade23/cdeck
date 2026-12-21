@@ -12,7 +12,7 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
-from reference_helpers import SUITE, a_run_of, fixed, implemented, kinds, reviewed, took
+from reference_helpers import NOT_RUN, SUITE, a_run_of, fixed, implemented, kinds, reviewed, took
 from run_helpers import dispatched, finished
 from test_asking import reply
 from test_run_notifications import sent
@@ -165,12 +165,11 @@ def test_a_review_waiting_on_decisions_merges_nothing_and_says_so(
     ]
 
 
-@pytest.mark.parametrize("outcome", ["failed", "not_run"])
-def test_a_suite_that_did_not_pass_merges_nothing(
-    client: TestClient, claude: Path, trivial: dict, push_sender: FakePushSender, outcome: str
+def test_a_failed_suite_merges_nothing(
+    client: TestClient, claude: Path, trivial: dict, push_sender: FakePushSender
 ) -> None:
     run = run_with(
-        client, claude, trivial, implemented(), reviewed(), {**SUITE, "outcome": outcome}
+        client, claude, trivial, implemented(), reviewed(), {**SUITE, "outcome": "failed"}
     )
 
     assert run["state"] == "completed"
@@ -180,9 +179,25 @@ def test_a_suite_that_did_not_pass_merges_nothing(
         ("report-merged", None, "skipped"),
     ]
     assert [m["text"] for m in sent(push_sender)] == [
-        f"Implement done, review clean, full test suite {outcome}. Nothing was merged: "
-        "it needs you."
+        "Implement done, review clean, full test suite failed. Nothing was merged: it needs you."
     ]
+
+
+def test_a_suite_that_was_not_run_fails_the_run(
+    client: TestClient,
+    claude: Path,
+    trivial: dict,
+    github: FakeGitHub,
+    push_sender: FakePushSender,
+) -> None:
+    run = run_with(client, claude, trivial, implemented(), reviewed(), NOT_RUN)
+
+    assert run["state"] == "failed"
+    assert shape(run)[-1] == ("suite", None, "failed")
+    assert run["steps"][-1]["failure_reason"] == "fails_on"
+    [message] = sent(push_sender)
+    assert message["body"].startswith("The Run failed: ")
+    assert github.writes == []
 
 
 @pytest.mark.parametrize("outcome", ["blocked", "needs_info"])

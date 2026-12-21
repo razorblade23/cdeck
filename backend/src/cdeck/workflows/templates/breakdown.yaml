@@ -12,7 +12,8 @@
 # unusable where Parallel Sessions are off, because /implement changes files. A Merge step ends it
 # where no child was Cancelled, the last review was clean and the full test suite passed, and merges
 # the one Pull request only where the Project's "Let Runs merge without you" is on: otherwise it is
-# Skipped and the Task waits to be reviewed.
+# Skipped and the Task waits to be reviewed. A suite that could not be run fails the Run, so that
+# you can Retry it; one that failed ends the Run Completed, with a Notification.
 #
 # Version 2 (ADR-0063): each "notify and stop" is a Guard, so the path that merges is one flat list.
 # It does what the version 1 file did, except:
@@ -350,7 +351,7 @@ steps:
       that then passes is flaky, one that fails again has failed. Return passed if none failed
       twice, failed if any did, and not_run if you could not run the suite or the repository
       documents none. In `summary`, name each failed and each flaky test with the line that says
-      why, or say why the suite was not run.
+      why, or say why the suite was not run. not_run fails this step, so that it can be retried.
       Run one `cd` per command and do not override UV_CACHE_DIR. Nobody can answer you.
     output:
       type: object
@@ -358,7 +359,9 @@ steps:
       properties:
         outcome: { type: string, enum: [passed, failed, not_run] }
         summary: { type: string, description: "The failed and the flaky tests, or why it was not run" }
-    # Only a passed suite goes on to the Merge step.
+    # not_run fails the step, so that you can Retry it. Only failed reaches the Guard, which ends
+    # the Run: only a passed suite goes on to the Merge step.
+    fails_on: { outcome: [not_run] }
     guard:
       when: { outcome: [passed] }
       otherwise: "Combined into {{ combine.branch }}. Review {{ review.verdict }}, full test suite {{ suite.outcome }}. Nothing was merged: it needs you."
