@@ -70,6 +70,7 @@ from cdeck.workflows import (
     queue_wait,
     records,
     rendering,
+    repeating,
     retry_plan,
     retrying_children,
     run_blockers,
@@ -126,6 +127,7 @@ from cdeck.workflows.step_kinds import (
     Done,
     Failed,
     LaunchAttempt,
+    Opened,
     Progress,
     Running,
     Skipped,
@@ -174,6 +176,7 @@ FAILURE_TEXT = {
     "output_not_matching_schema": "What the Agent returned does not match the step's output.",
     "fails_on": "The step's outcome is one the Workflow says fails it.",
     "condition_without_value": "The Condition reads a value that there is none of.",
+    "repeat_spent": "The Repeat ran all its Passes without its `until` matching.",
     "prompt_not_rendered": "The step's text names a value that there is none of.",
     "issue_not_writable": "The Task is no longer Linked to the open Issue the Run began with.",
     "task_gone": "The Task is gone.",
@@ -692,6 +695,9 @@ class Runs:
                 self.launch(attempt, continuing=continuing)
             case Running():
                 pass
+            case Opened(output):
+                step.output, run.state = output, "running"
+                self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
             case Skipped(reason):
                 step.state, step.finished_at, step.skip_reason = "skipped", utcnow(), reason
                 self.begin_next(db, run, get_task(db, run.task_id))
@@ -1638,6 +1644,9 @@ class Runs:
         if not steps and queue_wait.waits_for_task(db, run):
             # Queued with no Step, until its Task's blockers are all in Done and merged (ADR-0039)
             return
+        if (spent := repeating.settle(db, run.id, steps)) is not None:
+            self.settle(db, run, *spent)
+            return
         definition = next_definition(run.workflow["steps"], steps)
         if definition is None:
             if run.parent_run_id is None or self._committed_something(db, run, task, steps):
@@ -1651,6 +1660,7 @@ class Runs:
             position=len(steps),
             type=definition["type"],
             definition=definition,
+            pass_number=repeating.pass_for(run.workflow["steps"], definition["id"], steps),
         )
         db.add(step)
         steps.append(step)

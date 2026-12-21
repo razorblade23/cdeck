@@ -24,6 +24,11 @@ they are off the file is listed as unusable and can't be Dispatched. `triage.yam
 `triage-local.yaml` change no files and have no such need. Pick `triage-local.yaml` instead of
 `triage.yaml` only where a [Backend](../setup.md#backends) is set.
 
+## Version 2 files
+
+A file that says `version: 2` may use a [Repeat step](spec.md#repeat-steps-and-passes-adr-0063), and the reference files here are still version 1.
+On the Run page a Repeat is one Step with its Passes under it, each a fold headed "Pass 1 of 2" with its own Steps, Attempts and costs; see [The Run page](using.md#the-run-page).
+
 ## Before you start
 
 The examples are not self-contained. Before a first Run:

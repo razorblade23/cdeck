@@ -82,7 +82,8 @@ def test_every_step_kind_has_a_description_a_use_when_line_and_an_example(
 def test_each_kinds_example_is_valid_in_a_minimal_file(client: TestClient, workflows: Path) -> None:
     for kind, definition in kind_definitions(client).items():
         steps = [*BEFORE.get(kind, []), definition["examples"][0]]
-        text = yaml.safe_dump({"version": 1, "projects": ["web"], "steps": steps})
+        version = 2 if kind == "repeat" else 1
+        text = yaml.safe_dump({"version": version, "projects": ["web"], "steps": steps})
         result = validate(client, workflows, text)
         assert result["error"] is None, f"{kind}: {result['error']}\n{json.dumps(steps)}"
 
@@ -99,6 +100,7 @@ GROUPS = {
     "join": "Child Tasks",
     "combine": "Child Tasks",
     "merge": "Ship",
+    "repeat": "Decide",
 }
 
 

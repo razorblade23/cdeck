@@ -236,6 +236,11 @@ class Step(SQLModel, table=True):
     end_commit: str | None = None
     # Of a Skipped step that has a reason the user is shown, in words; None for any other Step.
     skip_reason: str | None = None
+    # The Pass of a Repeat step the Step ran in, from 1 (ADR-0063); None outside a Repeat. Each
+    # Pass records its Steps anew, so the earlier Passes' Attempts, outputs and Answers stay. A
+    # Repeat step itself has none: its output is {pass, met}, the Pass it is in and whether
+    # `until` matched.
+    pass_number: int | None = None
     # Of a Merge step that recorded a merge: the Task is yet to be finished, which is done once the
     # Run has ended, however it ended (moving a Task to Done cancels its unfinished Run).
     finish_owed: bool = False

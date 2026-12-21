@@ -25,6 +25,8 @@ def _detail(step: dict[str, Any]) -> str | None:
             return step.get("model")
         case "condition":
             return step["value"]
+        case "repeat":
+            return f"until {step['until']['value']}, at most {step['max']} times"
         case "gate" | "notify":
             return step["message"]
         case "issue":
@@ -53,6 +55,8 @@ def outline(steps: list[dict[str, Any]]) -> list[OutlineStep]:
                 OutlineBranch(name=name, steps=outline(inner))
                 for name, inner in (*step["cases"].items(), ("otherwise", step["otherwise"]))
             ]
+        if step["type"] == "repeat":
+            branches = [OutlineBranch(name="steps", steps=outline(step["steps"]))]
         found.append(
             OutlineStep(key=step["id"], type=step["type"], detail=_detail(step), branches=branches)
         )

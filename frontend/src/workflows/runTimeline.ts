@@ -6,6 +6,7 @@ import {
   type OutlineRow,
   type OutlineSource,
 } from './stepLines.ts'
+import { passGroups, type PassEntry } from './repeatPasses.ts'
 import { runStateLabel, type RunState } from './runStates.ts'
 
 type ChildSource = {
@@ -22,6 +23,9 @@ type TimelineSource = {
     key: string
     type: string
     state: string
+    pass_number?: number | null
+    skip_reason?: string | null
+    max_passes?: number | null
     attempts?: { state: string; activity_line?: string | null; activity_at?: string | null }[]
   }[]
   outline: OutlineSource[]
@@ -37,7 +41,17 @@ export type ChildLine = {
   time: string
 }
 
+/** A Pass of a Repeat step: its heading and its Steps, each a row of the Run or one still to come. */
+export type PassView = {
+  number: number
+  heading: string
+  open: boolean
+  entries: ({ kind: 'step'; index: number; row: TimelineRow } | Exclude<PassEntry, { kind: 'step' }>)[]
+}
+
 export type TimelineRow = {
+  /** Where the Step is in the Run's Steps. */
+  index: number
   key: string
   type: string
   state: string
@@ -46,6 +60,8 @@ export type TimelineRow = {
   /** Of the running Agent step: what it is doing, shown above its live log; else null. */
   activity: ActivityLine | null
   children: ChildLine[]
+  /** Of a Repeat step: its Passes, oldest first; empty for any other Step. */
+  passes: PassView[]
 }
 
 /** Server times carry no zone and are UTC. */
@@ -79,9 +95,14 @@ export function runTimeline(
 ): { rows: TimelineRow[]; unreached: OutlineRow[]; hasUnreached: boolean } {
   const children = run.children.map((child) => childLine(child, now))
   const delegate = run.steps.find((step) => step.type === 'delegate')?.key
-  const unreached = stepsNotReached(run.steps, run.outline)
-  return {
-    rows: reachedSteps(run.steps).map((step) => ({
+  // The Steps of a Repeat's body are rows of their Pass, not of the Run's own list.
+  const own = run.steps.filter((step) => step.pass_number == null)
+  const inBody = new Set(run.steps.filter((step) => step.pass_number != null).map((s) => s.key))
+  const unreached = stepsNotReached(own, run.outline).filter((row) => !inBody.has(row.key))
+  const rowOf = (step: TimelineSource['steps'][number]): TimelineRow => {
+    const index = run.steps.indexOf(step)
+    return {
+      index,
       key: step.key,
       type: step.type,
       state: step.state,
@@ -95,7 +116,19 @@ export function runTimeline(
           ? activityLine(step.attempts?.find((a) => a.state === 'running'), now)
           : null,
       children: step.key === delegate ? children : [],
-    })),
+      passes:
+        step.type === 'repeat'
+          ? passGroups(run.steps, index, run.outline).map((group) => ({
+              ...group,
+              entries: group.entries.map((entry) =>
+                entry.kind === 'step' ? { ...entry, row: rowOf(run.steps[entry.index]) } : entry,
+              ),
+            }))
+          : [],
+    }
+  }
+  return {
+    rows: reachedSteps(own).map(rowOf),
     unreached: showUnreached ? unreached : [],
     hasUnreached: unreached.length > 0,
   }

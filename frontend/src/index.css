@@ -2952,8 +2952,8 @@ button.run-track-reason[aria-expanded='true'] {
   --step-tone: var(--danger);
 }
 
-/* Skipped, Cancelled and not reached: a ring, not a dot. */
-.run-timeline > li:is([data-state='skipped'], [data-state='cancelled'], [data-state='not-reached'])::after {
+/* Skipped, Cancelled, not reached and still to come: a ring, not a dot. */
+.run-timeline > li:is([data-state='skipped'], [data-state='cancelled'], [data-state='not-reached'], [data-state='to-come'])::after {
   background: var(--panel-bg);
   border: 2px solid var(--muted);
 }
@@ -3111,6 +3111,34 @@ button.run-track-reason[aria-expanded='true'] {
 .run-verify pre {
   max-height: 20rem;
   overflow: auto;
+}
+
+/* A Repeat step's Passes: each a fold under the step, quiet as Details are, with the Steps of the
+   Pass on a timeline of their own. */
+.run-passes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.run-pass {
+  padding-left: 0.75rem;
+}
+
+.run-pass > summary {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.run-pass[open] > summary {
+  color: var(--text);
+}
+
+.run-pass > .run-timeline {
+  margin-top: 0.6rem;
 }
 
 .run-unreached-toggle {

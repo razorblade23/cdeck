@@ -23,6 +23,7 @@ def kinds() -> dict[str, StepKind]:
     from cdeck.workflows.step_kinds.issue import ISSUE
     from cdeck.workflows.step_kinds.model import MODEL
     from cdeck.workflows.step_kinds.notify import NOTIFY
+    from cdeck.workflows.step_kinds.repeat import REPEAT
     from cdeck.workflows.step_kinds.task import TASK
 
     return {
@@ -40,6 +41,7 @@ def kinds() -> dict[str, StepKind]:
             MERGE,
             COMBINE_KIND,
             BLOCKERS_KIND,
+            REPEAT,
         )
     }
 

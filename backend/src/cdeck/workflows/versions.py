@@ -19,6 +19,9 @@ class RuleSet:
     version: int
     # What the file uses that this version doesn't have, as the first such place; None if none.
     refusal: Callable[[dict], Refusal | None]
+    # What is wrong with the file by this version's own rules, as the first such place, found with
+    # the rest of the file's meaning; None if nothing is.
+    problem: Callable[[dict], Refusal | None]
 
 
 def rule_set_of(document: dict) -> RuleSet | None:
@@ -36,12 +39,28 @@ def refusal_in(document: dict) -> Refusal | None:
     return None if rules is None else rules.refusal(document)
 
 
+def problem_in(document: dict) -> Refusal | None:
+    """The first thing wrong with the document by the rules of its own version, with its place."""
+    rules = rule_set_of(document)
+    return None if rules is None else rules.problem(document)
+
+
 def _version_1_refusal(document: dict) -> Refusal | None:
     return _first_use(document.get("steps"), ("steps",))
 
 
 def _version_2_refusal(document: dict) -> Refusal | None:
     return None  # version 2 admits every key there is
+
+
+def _no_problem(document: dict) -> Refusal | None:
+    return None
+
+
+def _version_2_problem(document: dict) -> Refusal | None:
+    from cdeck.workflows import repeat_rules  # here: it reads `files`, which imports this
+
+    return repeat_rules.problem(document)
 
 
 def _first_use(steps: Any, at: tuple[Any, ...]) -> Refusal | None:
@@ -71,5 +90,8 @@ def _first_use(steps: Any, at: tuple[Any, ...]) -> Refusal | None:
     return None
 
 
-RULE_SETS = (RuleSet(1, _version_1_refusal), RuleSet(2, _version_2_refusal))
+RULE_SETS = (
+    RuleSet(1, _version_1_refusal, _no_problem),
+    RuleSet(2, _version_2_refusal, _version_2_problem),
+)
 VERSIONS = tuple(rules.version for rules in RULE_SETS)

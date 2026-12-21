@@ -4177,6 +4177,10 @@ export interface components {
             skip_reason: string | null;
             /** Guard Message */
             guard_message?: string | null;
+            /** Pass Number */
+            pass_number?: number | null;
+            /** Max Passes */
+            max_passes?: number | null;
             /** Checks Wait Started At */
             checks_wait_started_at: string | null;
             /** Checks Seen */

@@ -81,6 +81,7 @@ def _collect(steps: Any, found: dict[str, Any]) -> None:
         for branch in cases.values() if isinstance(cases, dict) else ():
             _collect(branch, found)
         _collect(step.get("otherwise"), found)
+        _collect(step.get("steps"), found)
 
 
 def _without_inner_steps(step: dict) -> dict:
@@ -98,4 +99,6 @@ def _without_inner_steps(step: dict) -> dict:
         alone["cases"] = {label: ids(branch) for label, branch in step["cases"].items()}
     if "otherwise" in step:
         alone["otherwise"] = ids(step["otherwise"])
+    if "steps" in step:
+        alone["steps"] = ids(step["steps"])
     return alone

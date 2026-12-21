@@ -101,7 +101,7 @@
       "required": ["id", "type"],
       "properties": {
         "id": { "$ref": "#/$defs/name" },
-        "type": { "enum": ["agent", "model", "condition", "issue", "task", "notify", "gate", "delegate", "join", "combine", "merge"] }
+        "type": { "enum": ["agent", "model", "condition", "issue", "task", "notify", "gate", "delegate", "join", "combine", "merge", "repeat"] }
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "agent" } } }, "then": { "$ref": "#/$defs/agent" } },
@@ -114,7 +114,8 @@
         { "if": { "properties": { "type": { "const": "delegate" } } }, "then": { "$ref": "#/$defs/delegate" } },
         { "if": { "properties": { "type": { "const": "join" } } }, "then": { "$ref": "#/$defs/join" } },
         { "if": { "properties": { "type": { "const": "combine" } } }, "then": { "$ref": "#/$defs/combine" } },
-        { "if": { "properties": { "type": { "const": "merge" } } }, "then": { "$ref": "#/$defs/merge" } }
+        { "if": { "properties": { "type": { "const": "merge" } } }, "then": { "$ref": "#/$defs/merge" } },
+        { "if": { "properties": { "type": { "const": "repeat" } } }, "then": { "$ref": "#/$defs/repeat" } }
       ]
     },
     "guard": {
@@ -496,6 +497,30 @@
           },
           "description": "Lets an Agent fix the checks that failed (ADR-0048). cdeck builds the prompt, so there is no `prompt`. With no settings it is written `{}`. Left out, a failed check fails the step."
         }
+      }
+    },
+    "repeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Version 2 only. Runs its own steps again and again, each time through a Pass, until a value one of them wrote matches `until`, at most `max` Passes. `until` is checked right after the step it names, so a match ends the Repeat at once and skips the rest of that Pass. If `max` is spent with no match, the step fails. A reference to a step inside reads its latest Pass; `{{ <id>.pass }}` is the Pass number (inside it, and after it how many ran) and `{{ <id>.met }}` whether `until` matched. It holds only Agent, Model, Condition, Gate and Notify steps, and no other Repeat step.",
+      "x-use-when": "A review and its fix should go round until the review is clean, a few times at most.",
+      "examples": [{"id": "polish", "type": "repeat", "max": 2, "until": {"value": "review.verdict", "in": ["clean"]}, "steps": [{"id": "review", "type": "model", "prompt": "Is the work clean?", "output": {"type": "object", "required": ["verdict"], "properties": {"verdict": {"type": "string", "enum": ["clean", "fix"]}}}}, {"id": "fix", "type": "agent", "prompt": "Fix what the review found."}]}],
+      "required": ["max", "until", "steps"],
+      "properties": {
+        "id": true,
+        "type": true,
+        "max": { "type": "integer", "minimum": 1, "maximum": 3, "description": "How many Passes at most, from 1 to 3." },
+        "until": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["value", "in"],
+          "properties": {
+            "value": { "type": "string", "x-names-step": true, "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$", "description": "A field of the output of a step directly in `steps`, which must be an `enum`." },
+            "in": { "type": "array", "minItems": 1, "items": { "type": ["string", "boolean", "number"] }, "description": "The values that end the Repeat, each one of the `enum`." }
+          },
+          "description": "When the Repeat ends: checked right after the step `value` names has succeeded."
+        },
+        "steps": { "$ref": "#/$defs/stepList", "description": "The steps of one Pass, in order." }
       }
     },
     "gate": {

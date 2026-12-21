@@ -225,6 +225,10 @@ Once the Run has an Attempt, the page shows its total cost: the estimated cost o
 The timeline is a vertical list of the Steps the Run reached, in order, with no graph.
 Each Step is a dot on a line down the left, in the colour of its state: green Succeeded, blue Running, amber Waiting and red Failed; a Skipped or Cancelled Step, and one not reached, is a ring.
 A Condition says which branch it took.
+A [Repeat step](spec.md#repeat-steps-and-passes-adr-0063) is one Step with its Passes under it, each a fold headed "Pass 1 of 2", the latest open and the earlier ones folded.
+A Pass lists its Steps as the Run list does, each with its own Attempts, Result, cost and Verify rounds, which stay when the next Pass runs.
+A Step the Pass has not yet reached is a ring marked "to come", and a Step the Repeat's `until` Skipped by ending early is a ring marked Skipped, with the reason.
+When the Repeat ends with its Passes spent, it is Failed with the reason "The Repeat ran all its Passes without its `until` matching", and the Run can't be Retried from there yet.
 The running Step is open, with its live activity and, for an Agent step, its [time against its Time limit](#extending-a-running-steps-time) and the Steering composer, which says that the Agent acts on a message after its current tool call; the other Steps keep their detail folded under **Details**.
 **Show Steps not reached** adds the rest, which stay hidden otherwise.
 A Step with structured output has it under **Result**.
