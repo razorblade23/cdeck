@@ -117,7 +117,8 @@ def test_claudes_own_sandbox_is_on_with_one_fixed_profile_that_hides_the_login(b
     assert sandbox["filesystem"] == {"denyRead": ["~/.claude", "~/.claude.json", "~/.codex"]}
     # cdeck's Sandbox alone decides the network, so this one lets everything through to it.
     assert sandbox["network"] == {"allowedDomains": ["*"], "strictAllowlist": True}
-    assert settings["permissions"]["blockReadsOutsideWorkingDirectories"] is True
+    # No read block: it hid the step's `read` Grants from its commands (T-893).
+    assert "blockReadsOutsideWorkingDirectories" not in settings["permissions"]
     assert settings["permissions"]["blockWritesOutsideWorkingDirectories"] is True
     assert settings["permissions"]["allow"] == ["Bash"]
     assert "mcpServers" not in settings

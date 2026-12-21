@@ -99,9 +99,58 @@ def test_a_command_the_wrapped_claude_code_runs_cannot_read_the_login(
     assert "ran-to-the-end" in raw
     assert MARKER not in raw
     # Both reads failed, though the files are there: Claude Code's sandbox hides them, so the shell
-    # finds none (its own error, with the path, is what the command printed).
+    # finds none, or is refused (its own error, with the path, is what the command printed).
     assert ".claude/marker: No such file or directory" in raw
-    assert re.search(r"no such file or directory: \S+/\.claude\.json", raw)
+    assert re.search(r"(no such file or directory|permission denied): \S+/\.claude\.json", raw)
+
+
+@pytest.mark.heavy
+def test_a_command_the_wrapped_claude_code_runs_reaches_a_read_grant_under_the_home(
+    scratch_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude, srt = shutil.which("claude"), shutil.which("srt")
+    if claude is None or srt is None:
+        pytest.skip("claude or srt is not installed")
+    with_ripgrep(tmp_path, monkeypatch, claude)
+    tree, attempt = tmp_path / "tree", tmp_path / "attempt"
+    tree.mkdir()
+    attempt.mkdir()
+    # A program under the home, as `uv` or `node` are, granted for reading.
+    tools = scratch_home / "tools"
+    tools.mkdir()
+    program = tools / "granted-tool"
+    program.write_text("#!/bin/sh\necho granted-tool-ran-5d1c3e\n")
+    program.chmod(0o755)
+    command = f'"{program}"; cat "$HOME/.claude/marker"; echo ran-to-the-end'
+    request = {
+        "format": 1,
+        "conversation_id": "5e1b2f3c-0000-4000-8000-00000000abce",
+        "prompt": f"Use the Bash tool once to run exactly this command, then say done: {command}",
+        "skill": None,
+        "directory": str(tree),
+        "changes_files": True,
+        "grants": {"read": [str(tools)]},
+        "task_files": None,
+        "output_schema": None,
+        "limits": {"minutes": 4, "usd": 0.5, "turns": 5},
+        "model": "haiku",
+    }
+    (attempt / "request.json").write_text(json.dumps(request))
+
+    supervisor.run(str(attempt), stepping.__file__)
+
+    outcome = json.loads((attempt / "outcome.json").read_text())
+    raw = (attempt / "raw.jsonl").read_text()
+    stderr = (attempt / "stderr.txt").read_text(errors="replace")
+    if outcome["reason"] == "sandbox_unavailable":
+        pytest.skip(f"the Sandbox can't start here: {outcome['message']}")
+    assert outcome["result"] == "succeeded", (outcome, stderr[-500:])
+    assert "ran-to-the-end" in raw
+    # The program ran, from a path under the home that only a `read` Grant makes reachable ...
+    assert "granted-tool-ran-5d1c3e" in raw
+    # ... and the login beside it stayed out of reach.
+    assert MARKER not in raw
+    assert ".claude/marker: No such file or directory" in raw
 
 
 @pytest.fixture

@@ -350,7 +350,6 @@ def _settings(
     if changes_files:
         allow.append(f"Edit(/{directory}/**)")
     permissions: dict[str, Any] = {
-        "blockReadsOutsideWorkingDirectories": True,
         "blockWritesOutsideWorkingDirectories": True,
     }
     if task_files:
