@@ -1,28 +1,51 @@
 # cdeck
 
-A self-hosted personal kanban board that runs a [Claude Code](https://claude.com/claude-code) session behind each task. It lives on your own dev machine, is built for a single user, and can be reached from your other devices over Tailscale.
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab.svg)
+![Node 24+](https://img.shields.io/badge/node-24%2B-5fa04e.svg)
+![Linux and WSL2](https://img.shields.io/badge/runs%20on-Linux%20%7C%20WSL2-555.svg)
 
-It is for staying focused across several projects: the board makes the next task obvious, limits how much is in progress at once, and shows which Claude session is waiting on you.
+A self-hosted personal kanban board that runs a [Claude Code](https://claude.com/claude-code) Session behind each Task. It lives on your own dev machine, is built for a single user, and can be reached from your other devices over Tailscale.
+
+It is for staying focused across several Projects: the Board makes the next Task obvious, limits how much is in progress at once, and shows which Session is waiting on you.
+
+**The idea in one line:** every Card can get its own git worktree and its own Claude Code Session in tmux, Workflows run their Agents inside an `srt` Sandbox, and you reach all of it from your laptop or phone over Tailscale.
+
+<p align="center">
+  <img src="docs/images/board.png" alt="The Board of a Project: one Task in Now, and Next, Later and Done below it" width="74%">
+  &nbsp;
+  <img src="docs/images/board-phone.png" alt="The same Board in the phone layout" width="22%">
+</p>
 
 > **Security:** cdeck has no login, and its terminal is effectively a shell on your machine. Bind it to localhost or a Tailscale address only, and never expose it publicly.
 
+Capitalised words such as Task, Project, Session, Run, Workflow and Desk are cdeck's own terms, defined in [`GLOSSARY.md`](GLOSSARY.md).
+
 ## What it does
 
-- **A small board.** Now, Next, Later and Done for each project, with a limit on how many tasks can be in Now. A new task can take [files](docs/board.md#adding-a-task) with it.
-- **See what is holding things up.** The [Blocked view](docs/board.md#the-blocked-view) maps a project's blocked tasks and what blocks them, and shows where to begin.
-- **GitHub Issues.** Syncs a project's issues onto its board and shows their comments.
+### Board and context
+
+- **A small board.** Now, Next, Later and Done for each Project. Now is shared by all Projects and holds two Tasks at most, so only a little is in progress at once. A new Task can take [files](docs/board.md#adding-a-task) with it.
+- **See what is holding things up.** The [Blocked view](docs/board.md#the-blocked-view) maps a Project's blocked Tasks and what blocks them, and shows where to begin.
+- **GitHub Issues.** Syncs a Project's Issues onto its Board and shows their comments.
 - **Ideas.** Capture one in seconds without leaving what you are doing, and sort it later.
-- **Claude Code per task.** [Start, stop and resume a session](docs/sessions.md) from a card, [open one with no prompt](docs/sessions.md#new-session) for a task made on the spot, or attach to it with `tmux`. [Choose the model](docs/sessions.md#choosing-a-model) when you start a session or a workflow.
+- **Pick up where you left off** with automatic [Handoff notes](docs/handoff-notes.md) and a [Focus view](docs/focus-view.md) of the current Task.
+
+### Sessions and the terminal
+
+- **Claude Code per Task.** [Start, stop and resume a Session](docs/sessions.md) from a Card, [open one with no prompt](docs/sessions.md#new-session) for a Task made on the spot, or attach to it with `tmux`. [Choose the model](docs/sessions.md#choosing-a-model) when you start a Session or a Workflow.
 - **The real terminal in your browser**, with [image and file uploads](docs/terminal.md#images-and-files) and a read-only mode.
-- **Know when you are needed.** Each session shows whether it is working, ready or needs input, and can [notify you](docs/notifications.md).
-- **Pick up where you left off** with automatic [handoff notes](docs/handoff-notes.md) and a [Focus view](docs/focus-view.md) of the current task.
-- **Several tasks at once** in one project, each in its own [git worktree](docs/worktrees.md), from which you can [open a draft Pull request](docs/worktrees.md#opening-a-pull-request) and [merge it](docs/worktrees.md#merging-a-task), by your press or, if you allow it, by a Run.
-- **What needs you, in one place.** The [Desk](docs/desk.md) lists every Session and Run waiting for you, across all Projects.
-- **Workflows.** Run a pipeline of [agent steps on a task](docs/workflows/README.md), such as triage and then implement, with Gates where you approve, and [create and edit it in the browser](docs/workflows/using.md#editing-a-workflow-file) as a tree of Steps. Every program of a Run, the Agent, its checks and its [MCP servers](docs/workflows/spec.md#mcp-servers-adr-0058), runs in a [Sandbox](docs/workflows/spec.md#the-sandbox-around-the-whole-agent-process-adr-0057) that reaches only what the Workflow file grants.
+- **Several Tasks at once** in one Project, each in its own [git worktree](docs/worktrees.md), from which you can [open a draft Pull request](docs/worktrees.md#opening-a-pull-request) and [merge it](docs/worktrees.md#merging-a-task), by your press or, if you allow it, by a Run.
+- **Know when you are needed.** Each Session shows whether it is working, ready or needs input, and can [notify you](docs/notifications.md). The [Desk](docs/desk.md) lists every Session and Run waiting for you, across all Projects.
+- **Phone friendly.** A [phone layout](docs/phone.md), installable to your home screen.
+
+### Workflows and automation
+
+- **Workflows.** Run a pipeline of [Agent steps on a Task](docs/workflows/README.md), such as triage and then implement, with Gates where you approve, and [create and edit it in the browser](docs/workflows/using.md#editing-a-workflow-file) as a tree of Steps.
+- **Sandboxed.** Every program of a Run, the Agent, its checks and its [MCP servers](docs/workflows/spec.md#mcp-servers-adr-0058), runs in a [Sandbox](docs/workflows/spec.md#the-sandbox-around-the-whole-agent-process-adr-0057) that reaches only what the Workflow file grants.
 - **Triage and Tracks.** Triage [assesses a Task](docs/workflows/tracks.md) (its Kind, Effort and Areas) and each Project's Tracks say which Workflow runs for it. [Run Next](docs/workflows/using.md#run-next) starts the whole Next Column with one confirmation, and a big Task can be [broken down](docs/workflows/breakdown.md) into Child Tasks whose Runs are combined into one branch.
 - **Local models too.** A Model step can run on a [Backend](docs/setup.md#backends) such as Ollama instead of Claude, and falls back to Claude if it fails.
-- **An issue tracker for your Agents.** A [`cdeck task`](docs/task-command.md) command lets an Agent in a session create, read and finish Tasks, and `cdeck task guide` is the tracker document for a repository that tracks its work in cdeck, with GitHub Issues as one way work comes in.
-- **Phone friendly.** A [phone layout](docs/phone.md), installable to your home screen.
+- **An issue tracker for your Agents.** A [`cdeck task`](docs/task-command.md) command lets an Agent in a Session create, read and finish Tasks, and `cdeck task guide` is the tracker document for a repository that tracks its work in cdeck, with GitHub Issues as one way work comes in.
 
 ## What it is not
 
@@ -35,10 +58,10 @@ It is for staying focused across several projects: the board makes the next task
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12+ for you if needed
 - Node 24+ with npm
 - tmux
-- Claude Code (`claude`), for sessions; or Codex (`codex`, logged in), which [Start can run instead](docs/sessions.md#codex)
-- The [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`, for syncing issues
+- Claude Code (`claude`), for Sessions; or Codex (`codex`, logged in), which [Start can run instead](docs/sessions.md#codex)
+- The [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`, for syncing Issues
 - git 2.31 or newer, for worktrees; 2.38 or newer to see which Tasks' branches conflict
-- For Workflows: Anthropic's [sandbox runtime](https://github.com/anthropic-experimental/sandbox-runtime) (`srt`, `npm install -g @anthropic-ai/sandbox-runtime@0.0.84`), with bubblewrap (`bwrap`), `socat` and ripgrep (`rg`) as real programs on cdeck's `PATH`. Sessions work without them, but every Agent step fails. [Setup](docs/setup.md#requirements) has the details, including Ubuntu's AppArmor rule for bubblewrap.
+- For Workflows: Anthropic's [sandbox runtime](https://github.com/anthropic-experimental/sandbox-runtime) (`srt`, `npm install -g @anthropic-ai/sandbox-runtime@0.0.84`), with bubblewrap (`bwrap`), `socat` and ripgrep (`rg`) installed as executables on cdeck's `PATH`, not shell aliases or functions. Sessions work without them, but every Agent step fails. [Setup](docs/setup.md#requirements) has the details, including Ubuntu's AppArmor rule for bubblewrap.
 
 ## Run it
 
@@ -46,7 +69,7 @@ cdeck runs on Linux. On Windows it runs inside [WSL2](https://learn.microsoft.co
 
 ### With the setup wizard
 
-[`scripts/setup-wizard.sh`](scripts/setup-wizard.sh) walks you through the whole setup, one step at a time: it checks what is already installed, offers to install what is missing (git, tmux, uv, Node, the Workflow Sandbox with `srt`, bubblewrap, `socat` and ripgrep, the GitHub CLI, Claude Code and, if you want it, Codex), checks that the Sandbox runs, logs you in, installs and builds cdeck, adds the skills the example Workflows use, writes `backend/.env`, and can set up Tailscale and a systemd service. It asks before each install and can be run again at any time.
+[`scripts/setup-wizard.sh`](scripts/setup-wizard.sh) walks you through the whole setup, one step at a time: it checks what is already installed, offers to install what is missing (git, tmux, uv, Node, the Workflow Sandbox with `srt`, bubblewrap, `socat` and ripgrep, the GitHub CLI, Claude Code and, if you want it, Codex), checks that the Sandbox runs, logs you in, installs and builds cdeck, adds the skills the example Workflows use, writes `backend/.env`, and can set up Tailscale and a systemd service. It asks before each install and can be run again at any time. It works on a fresh machine with apt (Debian, Ubuntu, Ubuntu on WSL2), dnf, pacman or zypper; with none of those it tells you what to install by hand.
 
 ```sh
 bash scripts/setup-wizard.sh
@@ -72,12 +95,12 @@ Then open <http://127.0.0.1:8420>. The database (`backend/cdeck.db`) is created 
 
 ## First steps
 
-1. **Create your first Project.** cdeck opens on that form. Give it a name and the absolute path of a checkout on this machine, such as `/home/you/code/my-app`. Add the GitHub repo as `owner/name` to have its open issues synced onto the board; leave it empty for a board of your own Tasks only.
-2. **Add a Task.** On the Board (**Board** in the header), the **+** on a Column adds one. Synced issues land on the board by themselves within a few minutes, or at once with **Sync now**.
+1. **Create your first Project.** cdeck opens on that form. Give it a name and the absolute path of a checkout on this machine, such as `/home/you/code/my-app`. Add the GitHub repo as `owner/name` to have its open Issues synced onto the Board; leave it empty for a Board of your own Tasks only.
+2. **Add a Task.** On the Board (**Board** in the header), the **+** on a Column adds one. Synced Issues land on the Board by themselves within a few minutes, or at once with **Sync now**.
 3. **Start a Session.** Press **Start** on a Task's Card, which also moves it into **Now** (two Tasks at most, across all Projects). Claude Code opens in a terminal in your browser, in the Project's directory, with the Task as its prompt. You can also join it from any shell with the `tmux attach` command the Task shows.
 4. **Get back to it later.** The **Desk** lists every Session that is waiting for you. When a Session ends, its Task keeps a [Handoff note](docs/handoff-notes.md), and **Resume** continues the conversation.
 
-From there: turn on [Parallel Sessions](docs/worktrees.md) to work on several Tasks of one Project at once, each in its own git worktree, and set up [Notifications](docs/notifications.md). [Workflows](docs/workflows/README.md) run agent steps on a Task for you; they need a little more setup, described there.
+From there: turn on [Parallel Sessions](docs/worktrees.md) to work on several Tasks of one Project at once, each in its own git worktree, and set up [Notifications](docs/notifications.md). [Workflows](docs/workflows/README.md) run Agent steps on a Task for you; they need a little more setup, described there.
 
 To reach it from your phone or another machine, use [`tailscale serve`](docs/setup.md#over-tailscale-with-https), never `tailscale funnel`. To keep it running, see [running it under systemd](docs/setup.md#under-systemd).
 
