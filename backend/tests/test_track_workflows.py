@@ -312,7 +312,7 @@ def the_passing_path(name: str) -> list[dict]:
     return [brief(), implemented(), reviewed(), SUITE]
 
 
-@pytest.mark.parametrize("name", ["trivial", "small"])
+@pytest.mark.parametrize("name", ["trivial"])
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
 def test_a_passing_run_merges_with_the_switch_on(
     name: str,
@@ -360,7 +360,7 @@ def test_a_passing_run_skips_the_merge_step_with_the_switch_off(
     assert github.writes == []
 
 
-@pytest.mark.parametrize("name", ["trivial", "small"])
+@pytest.mark.parametrize("name", ["trivial"])
 @pytest.mark.parametrize("suite", ["failed", "not_run"])
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
 def test_a_suite_that_did_not_pass_merges_nothing_and_the_report_says_so(
@@ -414,7 +414,7 @@ def test_work_that_is_not_done_never_reaches_the_merge_step(
     assert github.writes == []
 
 
-@pytest.mark.parametrize("name", ["trivial", "small"])
+@pytest.mark.parametrize("name", ["trivial"])
 def test_nothing_but_a_condition_or_a_notify_step_follows_the_merge_step(name: str) -> None:
     steps = steps_of(name)
     [tested] = [s for s in steps.values() if s["id"] == "tested"]
@@ -833,157 +833,7 @@ def test_the_agent_that_implements_is_told_not_to_run_the_review() -> None:
     assert "Do not run `code-review`" in steps_of("trivial")["implement"]["prompt"]
 
 
-# --- the review, fix and recheck of small (T-686): checked against the Task and the brief ------
-
-
-def a_small_run(*args, results: list[dict], allowed: bool = True) -> dict:
-    client, git, github, tmp_path, workflows, claude = args
-    return a_run_of(
-        "small", client, git, github, tmp_path, workflows, claude, results, allowed=allowed
-    )
-
-
-@pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_small_review_is_given_the_task_and_the_brief_and_a_clean_one_merges(
-    client: TestClient,
-    git: FakeGit,
-    github: FakeGitHub,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
-) -> None:
-    done = a_small_run(
-        client, git, github, tmp_path, workflows, claude, results=the_passing_path("small")
-    )
-
-    assert done["state"] == "completed", done
-    state = took(done)
-    assert (state["review"], state["suite"], state["merge"]) == ("succeeded",) * 3
-    assert all(state[k] == "skipped" for k in FIX_PATH)
-    assert kinds(github) == ["create_ready_pull_request", "merge"]
-    _, implement, review, _suite = stand_in_claude.calls(claude)
-    assert "code-review" in prompt_of(review)
-    assert "It crashes" in prompt_of(review)
-    assert BRIEF in prompt_of(review)
-    assert "{{" not in prompt_of(review)
-    assert "Do not run `code-review`" in prompt_of(implement)
-
-
-@pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_small_fix_review_fixes_on_the_brief_rechecks_against_the_same_spec_and_merges(
-    client: TestClient,
-    git: FakeGit,
-    github: FakeGitHub,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
-    push_sender: FakePushSender,
-) -> None:
-    register(client)
-    fix_brief = "Fix the off-by-one in parse()."
-    results = [
-        brief(),
-        implemented(),
-        reviewed("fix", brief=fix_brief),
-        fixed(),
-        reviewed("clean"),
-        SUITE,
-    ]
-
-    done = a_small_run(client, git, github, tmp_path, workflows, claude, results=results)
-
-    assert done["state"] == "completed", done
-    assert took(done)["merge-fixed"] == "succeeded"
-    assert (took(done)["suite"], took(done)["merge"]) == ("skipped", "skipped")
-    assert kinds(github) == ["create_ready_pull_request", "merge"]
-    _, _implement, _review, fix, recheck, _suite = stand_in_claude.calls(claude)
-    assert fix_brief in prompt_of(fix)
-    assert BRIEF not in prompt_of(fix)
-    assert fix_brief in prompt_of(recheck)
-    assert BRIEF in prompt_of(recheck)
-    assert "It crashes" in prompt_of(recheck)
-    message = the_message(push_sender)
-    assert "full test suite passed" in message
-    assert "reject, tooling" not in message
-
-
-@pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_small_recheck_that_still_says_fix_merges_nothing_and_says_what_is_left(
-    client: TestClient,
-    git: FakeGit,
-    github: FakeGitHub,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
-    push_sender: FakePushSender,
-) -> None:
-    register(client)
-    results = [
-        brief(),
-        implemented(),
-        reviewed("fix"),
-        fixed("partial"),
-        reviewed("fix", brief="The second item is still wrong."),
-        SUITE,
-    ]
-
-    done = a_small_run(client, git, github, tmp_path, workflows, claude, results=results)
-
-    assert took(done)["report-fixed-left"] == "succeeded"
-    assert took(done)["merge-fixed"] == "skipped"
-    assert github.writes == []
-    assert "recheck fix" in the_message(push_sender)
-
-
-@pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_small_failed_suite_after_a_clean_review_merges_nothing(
-    client: TestClient,
-    git: FakeGit,
-    github: FakeGitHub,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
-) -> None:
-    results = [brief(), implemented(), reviewed(), {"outcome": "failed", "summary": "Broke."}]
-
-    done = a_small_run(client, git, github, tmp_path, workflows, claude, results=results)
-
-    assert took(done)["report-tested"] == "succeeded"
-    assert github.writes == []
-
-
-def test_small_review_that_needs_info_makes_the_run_asking(
-    client: TestClient,
-    git: FakeGit,
-    github: FakeGitHub,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
-) -> None:
-    asking = reviewed("needs_info", questions="Is 0 valid? Recommended: yes.")
-
-    done = a_small_run(
-        client, git, github, tmp_path, workflows, claude, results=[brief(), implemented(), asking]
-    )
-
-    assert done["state"] == "asking"
-    assert done["asking"]["step_key"] == "review"
-    assert "Is 0 valid?" in json.dumps(done["asking"])
-
-
-def test_small_review_and_recheck_match_the_trivial_ones_and_take_the_brief_as_well() -> None:
-    small, trivial = steps_of("small"), steps_of("trivial")
-
-    for key in ("review", "recheck"):
-        step = small[key]
-        assert step["skill"] == "mattpocock-skills:code-review"
-        assert step["changes_files"] is False
-        assert step["limits"] == {"minutes": 30, "usd": 5}
-        assert step["output"] == trivial[key]["output"]
-        assert step["ask"] == trivial[key]["ask"]
-        assert re.findall(r"{{ *([^}]*?) *}}", step["prompt"]).count("brief.brief") >= 1
-        assert "task" in re.findall(r"{{ *([^}]*?) *}}", step["prompt"])
-    assert re.findall(r"{{ *([^}]*?) *}}", small["fix"]["prompt"]) == ["review.brief"]
+# The review, fix and Guards of small are checked in test_reference_small_v2.py (T-911).
 
 
 def test_the_small_agent_that_implements_is_told_not_to_run_the_review() -> None:

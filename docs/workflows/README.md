@@ -194,15 +194,34 @@ the outcome, and never pushes. Its prompt says not to run `code-review`.
 `needs_info`, so the Run is Asking (carry on without answering and the Notify step only reports
 it), or `escalate` to `large` or `human`.
 
-When `/implement` is `done`, the review, fix and recheck are those of
+`small.yaml` is a `version: 2` file ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md)),
+a flat list: `brief`, `approve`, the Label and Note steps, `implement`, the Repeat `polish`
+(`review`, `fix`), `suite`, `merge` and `report-merged`. Each "tell you and stop" is a Guard on the
+step before it: the brief's questions, a `no` at the Gate, an `/implement` that is not `done` (its
+`assess:` is applied first, so an escalate still changes the Track), a review waiting on your
+decisions, a review still `fix` after both Passes, and a suite that did not pass. A Gate's two
+answers are no fork here, so `no` is a Guard too.
+
+When `/implement` is `done`, the review and the fix are those of
 [`trivial.yaml`](#trivialyaml) ([ADR-0045](../adr/0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md)),
-with the same prompts and output, the same limits, and the same `suite`, Merge and Notify steps. The
-one difference is the spec: the `review` and the `recheck` check the work against the Task's text
+with the same prompts and output and the same limits, as a Repeat of at most two Passes. The
+one difference is the spec: the `review` checks the work against the Task's text
 and the agent brief you approved at the Gate (`{{ brief.brief }}`), so what you approved is checked
-against what was built. The `fix` step still sees only the review's `brief`. A merge needs the last
-review `clean` and the suite `passed`; every Notify step lists the findings, with the rejected and
-deferred ones and their reasons. A review left at `needs_info` after carrying on without answering
-merges nothing and only notifies, with the questions, as in `trivial`.
+against what was built. The `fix` step still sees only the review's `brief`. In Pass 2 the same
+`review` also confirms each item of the brief the fixer was given. A merge needs the last
+review `clean` and the suite `passed`.
+
+What differs from the version 1 file, which you can read in git history:
+
+- Answering `no` at the Gate sends a Notification, "nothing was noted or implemented"; it sent none.
+- A review in Pass 2 that still says `fix` runs the fixer a second time, which the old `recheck`
+  never did. That second fix is not reviewed: the Run ends with "finish it in a Session on this
+  Task".
+- The full test suite is not run after a review that did not end `clean`, and there is one
+  Notification for each way to stop instead of one for each path. The Notification no longer
+  carries `fix.outcome` or `recheck.verdict`.
+- The steps `ready`, `decide`, `implemented`, `reviewed`, `recheck`, `suite-fixed`, `rechecked`,
+  `tested`, `merge-fixed` and the `report-*` steps other than `report-merged` are gone.
 
 ## breakdown.yaml
 

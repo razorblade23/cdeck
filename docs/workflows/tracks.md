@@ -298,7 +298,7 @@ pick for a Project's Tracks:
   `routed` outcome, and handles `needs_info`, `wontfix` and `blocked`. Its prompt lists the
   values with `{{ kinds }}` and `{{ areas }}`.
 - `trivial.yaml`: `/implement` at once, with no Gate.
-- `small.yaml`: a brief, a Gate on it, then `/implement`.
+- `small.yaml`: a brief, a Gate on it, then `/implement`, a review and its fix as a Repeat, the suite and the Merge step, with Guards where the old file only notified (version 2).
 - `breakdown.yaml`, for large work: the grilling, the spec, the plan Gate, Child Tasks, Child Runs,
   the Join, the Combine step and the review, without the triage part.
 - `implement.yaml`: the Child Runs' Workflow. It declares no `assess:`.
