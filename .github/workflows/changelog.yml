@@ -1,0 +1,55 @@
+name: Changelog
+
+# Adds the title of each merged Pull request under "Unreleased" in CHANGELOG.md and pushes the
+# commit to main (docs/testing.md#changelog). A Pull request labelled skip-changelog is left out.
+# The branch protection rule on main must let github-actions push, or this job fails.
+# It runs on pull_request_target, so it checks out main, never the Pull request's head, and passes
+# the title (untrusted input) through env:, never into the shell script.
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+# Two merges at once take turns.
+concurrency:
+  group: changelog
+  cancel-in-progress: false
+
+jobs:
+  changelog:
+    if: github.event.pull_request.merged == true && !contains(github.event.pull_request.labels.*.name, 'skip-changelog')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Add the Pull request to CHANGELOG.md
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          add() {
+            python3 scripts/changelog.py --title "$PR_TITLE" --number "$PR_NUMBER" --url "$PR_URL"
+          }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            # Each try starts from the newest main, so another merge's entry is kept.
+            git fetch origin main
+            git reset --hard origin/main
+            add
+            if git diff --quiet; then
+              exit 0  # already in the changelog
+            fi
+            git commit -am "Changelog: #$PR_NUMBER"
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+          done
+          echo "Could not push the changelog after 3 tries" >&2
+          exit 1

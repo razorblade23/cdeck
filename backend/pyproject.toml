@@ -2,6 +2,7 @@
 name = "cdeck"
 version = "0.1.0"
 description = "Personal dev dashboard: kanban board with a Claude Code session behind each task."
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.1",

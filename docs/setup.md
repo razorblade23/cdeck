@@ -4,6 +4,32 @@
 
 Python 3.12+, uv, Node 24+, tmux. [Parallel Sessions](worktrees.md#parallel-sessions) needs git 2.31 or newer, and the Run page's check for [conflicts between Tasks](workflows/using.md#evidence) needs 2.38 or newer. Sessions need [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](sessions.md#codex) (`codex`, logged in). An [Agent step](workflows/spec.md#the-sandbox-around-the-whole-agent-process-adr-0057), whichever Agent, and the [Verify commands](workflows/spec.md) of one need [Anthropic's sandbox runtime](https://github.com/anthropic-experimental/sandbox-runtime) (`npm install -g @anthropic-ai/sandbox-runtime@0.0.84`, then `srt` on cdeck's `PATH`), with `bwrap`, `socat` and [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`), which must be a real program on `PATH`: a shell function, such as the `rg` Claude Code defines in your shell, doesn't count (a script that runs Claude Code's own binary as `rg`, `ARGV0=rg exec /path/to/claude "$@"`, does). A Codex step also needs `node` beside `codex`, as its launcher is a script. An Agent step that names an [MCP server](workflows/spec.md#mcp-servers-adr-0058) runs the server in a second `srt` inside the first, so that `srt`, its `node` and the real `rg` must be readable from there too (cdeck allows them), and the server's own command (`uv`, say) must be found on `PATH` or in a directory its Grants let it read. Syncing Issues needs the [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`.
 
+The [setup wizard](../scripts/setup-wizard.sh) installs all of these and checks each; it can be run again at any time.
+
+### Checking the Sandbox
+
+`srt` is cdeck's only way to run a Run's programs, and nothing turns it off: without it Sessions still work, but every Agent step fails with what is missing. With bubblewrap, `socat` and ripgrep from your distribution (`bubblewrap`, `socat` and `ripgrep` on apt, dnf, pacman and zypper), check it with one command in a settings file of its own:
+
+```sh
+echo '{"network":{"allowedDomains":[],"deniedDomains":[]},"filesystem":{"denyRead":[],"allowWrite":[],"denyWrite":[]}}' > /tmp/srt-check.json
+srt --settings /tmp/srt-check.json -- echo ok
+```
+
+Ubuntu 23.10 and later stop unprivileged programs from making user namespaces (`kernel.apparmor_restrict_unprivileged_userns=1`), and bubblewrap needs them. Recent Ubuntu releases ship an AppArmor profile for `bwrap` that allows it; where the check above fails for want of one, the wizard offers to add one for the `bwrap` program alone, `/etc/apparmor.d/cdeck-bwrap`:
+
+```text
+abi <abi/4.0>,
+include <tunables/global>
+
+profile cdeck-bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+
+  include if exists <local/cdeck-bwrap>
+}
+```
+
+Load it with `sudo apparmor_parser -r /etc/apparmor.d/cdeck-bwrap`. Don't turn the restriction off for the whole machine instead.
+
 ## Running it for real
 
 ```sh

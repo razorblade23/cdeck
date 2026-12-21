@@ -17,7 +17,10 @@ It is for staying focused across several projects: the board makes the next task
 - **Know when you are needed.** Each session shows whether it is working, ready or needs input, and can [notify you](docs/notifications.md).
 - **Pick up where you left off** with automatic [handoff notes](docs/handoff-notes.md) and a [Focus view](docs/focus-view.md) of the current task.
 - **Several tasks at once** in one project, each in its own [git worktree](docs/worktrees.md), from which you can [open a draft Pull request](docs/worktrees.md#opening-a-pull-request) and [merge it](docs/worktrees.md#merging-a-task), by your press or, if you allow it, by a Run.
-- **Workflows.** Run a pipeline of [agent steps on a task](docs/workflows/README.md), such as triage and then implement, and [create and edit it in the browser](docs/workflows/using.md#editing-a-workflow-file).
+- **What needs you, in one place.** The [Desk](docs/desk.md) lists every Session and Run waiting for you, across all Projects.
+- **Workflows.** Run a pipeline of [agent steps on a task](docs/workflows/README.md), such as triage and then implement, with Gates where you approve, and [create and edit it in the browser](docs/workflows/using.md#editing-a-workflow-file) as a tree of Steps. Every program of a Run, the Agent, its checks and its [MCP servers](docs/workflows/spec.md#mcp-servers-adr-0058), runs in a [Sandbox](docs/workflows/spec.md#the-sandbox-around-the-whole-agent-process-adr-0057) that reaches only what the Workflow file grants.
+- **Triage and Tracks.** Triage [assesses a Task](docs/workflows/tracks.md) (its Kind, Effort and Areas) and each Project's Tracks say which Workflow runs for it. [Run Next](docs/workflows/using.md#run-next) starts the whole Next Column with one confirmation, and a big Task can be [broken down](docs/workflows/breakdown.md) into Child Tasks whose Runs are combined into one branch.
+- **Local models too.** A Model step can run on a [Backend](docs/setup.md#backends) such as Ollama instead of Claude, and falls back to Claude if it fails.
 - **An issue tracker for your Agents.** A [`cdeck task`](docs/task-command.md) command lets an Agent in a session create, read and finish Tasks, and `cdeck task guide` is the tracker document for a repository that tracks its work in cdeck, with GitHub Issues as one way work comes in.
 - **Phone friendly.** A [phone layout](docs/phone.md), installable to your home screen.
 
@@ -35,6 +38,7 @@ It is for staying focused across several projects: the board makes the next task
 - Claude Code (`claude`), for sessions; or Codex (`codex`, logged in), which [Start can run instead](docs/sessions.md#codex)
 - The [GitHub CLI](https://cli.github.com/) (`gh`), logged in with `gh auth login`, for syncing issues
 - git 2.31 or newer, for worktrees; 2.38 or newer to see which Tasks' branches conflict
+- For Workflows: Anthropic's [sandbox runtime](https://github.com/anthropic-experimental/sandbox-runtime) (`srt`, `npm install -g @anthropic-ai/sandbox-runtime@0.0.84`), with bubblewrap (`bwrap`), `socat` and ripgrep (`rg`) as real programs on cdeck's `PATH`. Sessions work without them, but every Agent step fails. [Setup](docs/setup.md#requirements) has the details, including Ubuntu's AppArmor rule for bubblewrap.
 
 ## Run it
 
@@ -42,13 +46,18 @@ cdeck runs on Linux. On Windows it runs inside [WSL2](https://learn.microsoft.co
 
 ### With the setup wizard
 
-[`scripts/setup-wizard.sh`](scripts/setup-wizard.sh) walks you through the whole setup, one step at a time: it checks what is already installed, offers to install what is missing (git, tmux, uv, Node, the GitHub CLI, Claude Code and, if you want it, Codex), logs you in, installs and builds cdeck, writes `backend/.env`, and can set up Tailscale and a systemd service. It asks before each install and can be run again at any time.
+[`scripts/setup-wizard.sh`](scripts/setup-wizard.sh) walks you through the whole setup, one step at a time: it checks what is already installed, offers to install what is missing (git, tmux, uv, Node, the Workflow Sandbox with `srt`, bubblewrap, `socat` and ripgrep, the GitHub CLI, Claude Code and, if you want it, Codex), checks that the Sandbox runs, logs you in, installs and builds cdeck, adds the skills the example Workflows use, writes `backend/.env`, and can set up Tailscale and a systemd service. It asks before each install and can be run again at any time.
 
 ```sh
 bash scripts/setup-wizard.sh
 ```
 
-Run from outside a checkout, it clones cdeck for you once the GitHub CLI is logged in.
+Run on its own, outside a checkout, it clones cdeck for you:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/razorblade23/cdeck/main/scripts/setup-wizard.sh
+bash setup-wizard.sh
+```
 
 ### By hand
 
@@ -102,7 +111,11 @@ make test-full      # all tests: run once before a Pull request
 
 ## Documentation
 
-[`docs/`](docs/README.md) describes in detail how cdeck behaves and works. Terms such as Task, Session and Handoff note are defined in [`GLOSSARY.md`](GLOSSARY.md).
+[`docs/`](docs/README.md) describes in detail how cdeck behaves and works. Terms such as Task, Session and Handoff note are defined in [`GLOSSARY.md`](GLOSSARY.md). What changed, Pull request by Pull request, is in the [`CHANGELOG`](CHANGELOG.md).
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md). Report a security problem privately, as [`SECURITY.md`](SECURITY.md) says, not in a public Issue.
 
 ## License
 
