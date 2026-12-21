@@ -244,9 +244,9 @@ Agent reviews the work, as an interactive Session's orchestrator would
 4. A [Merge step](spec.md#merging-adr-0042) follows only where the last review was `clean` and the
    suite `passed`, and a Notify step after it. The step merges the Task's Pull request if the
    Project's **Let Runs merge without you** is on, and is Skipped (the Task waits To review as
-   before) if it is off, so a copy of the file merges nothing until you turn it on. Otherwise, but for a
-   `not_run` suite, a Guard's Notification says that nothing was merged and you finish it in a Session
-   on the Task.
+   before) if it is off, so a copy of the file merges nothing until you turn it on. Where the Run stops
+   before the Merge step, as after a `failed` suite, a Guard's Notification says that nothing was
+   merged and you finish it in a Session on the Task. A `not_run` suite fails the Run instead (item 3).
 
    The Merge step turns on [fixing failed checks](spec.md#merging-adr-0042) (`fix_checks:`, ADR-0048)
    with the default rounds and the `fix` step's grants. See [Fixing failed checks](#fixing-failed-checks).

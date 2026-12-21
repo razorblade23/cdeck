@@ -286,7 +286,8 @@ def test_a_suite_that_was_not_run_fails_the_run(
     done = a_run_of(name, client, git, github, tmp_path, workflows, claude, results, allowed=True)
 
     assert done["state"] == "failed", done
-    assert took(done)["suite"] == "failed"
+    suite = next(s for s in done["steps"] if s["key"] == "suite")
+    assert (suite["state"], suite["failure_reason"]) == ("failed", "fails_on")
     assert not {"merge", "report-merged"} & set(took(done))
     assert github.writes == []
 
