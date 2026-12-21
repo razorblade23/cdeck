@@ -52,7 +52,7 @@ def test_the_reference_pipeline_is_valid(
     ("text", "complaint"),
     [
         ("projects: [mine]\nsteps:\n" + GATE, "version"),
-        ("version: 2\nprojects: [mine]\nsteps:\n" + GATE, "1"),
+        ("version: 3\nprojects: [mine]\nsteps:\n" + GATE, "version"),
         ("version: 1\nsteps:\n" + GATE, "projects"),
         ("version: 1\nprojects: []\nsteps:\n" + GATE, "projects"),
         ("version: 1\nprojects: all\nsteps:\n" + GATE, "projects"),

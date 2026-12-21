@@ -457,3 +457,11 @@ def test_a_discard_that_names_the_draft_as_listed_discards_it(client: TestClient
 
     assert response.status_code == 204
     assert stored(client) == []
+
+
+def test_a_version_2_draft_is_accepted(client: TestClient, workflows: Path):
+    headers, _ = agent_for(client)
+
+    response = submit(client, "fresh", text_of().replace("version: 1", "version: 2"), headers)
+
+    assert response.status_code == 201, response.text

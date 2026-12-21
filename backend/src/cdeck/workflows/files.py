@@ -20,7 +20,7 @@ from jsonschema.exceptions import best_match
 from cdeck.agents.registry import CLAUDE_CODE_MODELS
 from cdeck.board.routing import EFFORTS
 from cdeck.data_dir import config_directory
-from cdeck.workflows import moved_issue_keys, moved_track_key
+from cdeck.workflows import moved_issue_keys, moved_track_key, versions
 from cdeck.workflows.validation_context import ValidationContext
 
 EXTENSIONS = (".yaml", ".yml")  # in order of preference: where both exist, `.yaml` is read
@@ -192,6 +192,7 @@ def check(file_id: str, text: str, context: ValidationContext) -> WorkflowFile:
         return _invalid(file_id, document, name_problem)
     if problem := (
         _moved_problem(document)
+        or _version_problem(document)
         or _schema_problem(document)
         or _meaning_problem(file_id, document, context)
     ):
@@ -316,6 +317,12 @@ def _moved_problem(document: dict) -> _Problem | None:
     found = moved_issue_keys.first_in(document.get("steps")) or moved_track_key.first_in(
         document.get("steps")
     )
+    return None if found is None else _Problem(*found)
+
+
+def _version_problem(document: dict) -> _Problem | None:
+    """What the file uses that its own version doesn't have, told before the schema."""
+    found = versions.refusal_in(document)
     return None if found is None else _Problem(*found)
 
 

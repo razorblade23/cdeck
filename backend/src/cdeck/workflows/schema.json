@@ -7,7 +7,7 @@
   "additionalProperties": false,
   "required": ["version", "projects", "steps"],
   "properties": {
-    "version": { "const": 1, "description": "The version of this format." },
+    "version": { "enum": [1, 2], "description": "The version of this format. Version 2 admits every key of version 1." },
     "name": { "type": "string", "minLength": 1, "description": "Shown in place of the file name." },
     "description": { "type": "string", "description": "Anything worth keeping about the Workflow." },
     "agent": { "enum": ["claude-code", "codex"], "description": "The Agent that runs each Agent step that names none: Claude Code unless said (ADR-0030)." },

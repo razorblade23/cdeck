@@ -22,7 +22,10 @@ The reference pipeline every decision was tested against is the real one: `/tria
 - YAML in `$XDG_CONFIG_HOME/cdeck/workflows/` (by default `~/.config/cdeck/workflows/`), `*.yaml` or `*.yml`, never read from a repository; names starting with a dot are ignored.
   The file name without its extension identifies the Workflow (where both `x.yaml` and `x.yml` exist, only `x.yaml` is read).
   It may use only ASCII letters, digits, `.`, `_` and `-`, and must start with a letter or digit; a file named otherwise is invalid, and its error says to rename it.
-  `name` is shown, or else the file name; `version: 1` is required.
+  `name` is shown, or else the file name; `version` is required.
+  `version` is 1 or 2, and picks the rules the file is checked by ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md)).
+  Version 2 admits every key of version 1, so a version 1 file with its `version` changed to 2 runs exactly as before.
+  A version 1 file that uses what only version 2 has (a `guard` on a Step, a Step of `type: repeat`) is invalid, and its error says to use version 2 and where in the file it is.
 - `projects:` lists Projects by name.
   It is required, there is no "all", and an unknown name is an error.
 - Plain data, described by one JSON Schema that cdeck publishes at `/api/workflow-schema`.
