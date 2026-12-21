@@ -32,6 +32,7 @@ import {
 import { CardRunLine } from '../workflows/CardRunLine'
 import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
 import { RunChildrenButton } from '../workflows/RunChildrenButton'
+import { RunNextButton } from '../workflows/RunNextButton'
 import { WorkflowMenu } from '../workflows/WorkflowMenu'
 import { offersWorkflow } from '../workflows/workflowButton'
 import { BlockedMap } from './BlockedMap'
@@ -442,6 +443,7 @@ export function Board(props: {
               tasks={shown[column.name]}
               fixedIds={fixedIds}
               count={countOf(column.name)}
+              runNextCards={column.name === 'next' ? cards.next : undefined}
               onOpen={openTask}
               onOpenParent={openParent}
               onRefusal={handleRefusal}
@@ -593,6 +595,8 @@ function Column(props: {
   openedTaskId: number | undefined
   /** In Done, when it holds more than the last Cards: how many of them show. */
   doneRange?: ReactNode
+  /** In Next in the wide layout: all its Cards, which **▷ Run Next** runs whatever is filtered. */
+  runNextCards?: CardTask[]
   /** Only the Now strip carries the WIP status. */
   wip?: { count: number; target: number; cap: number; over_target: boolean }
   /** In the phone layout, where its controls are big enough to tap and its Cards have **Move**. */
@@ -633,6 +637,9 @@ function Column(props: {
           )}
         </h2>
         {props.name === 'now' && <NewSession projectId={props.projectId} opening={props.opening} />}
+        {props.runNextCards && (
+          <RunNextButton projectId={props.projectId} cards={props.runNextCards} />
+        )}
         <button
           className="column-add"
           aria-label={`Add task to ${props.label}`}

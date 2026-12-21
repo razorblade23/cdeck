@@ -6,12 +6,14 @@ import {
   acceptRun,
   answerRun,
   beginRunChildren,
+  beginRunNext,
   dispatchRun,
   extendRun,
   getEvidence,
   getIssueChange,
   getOldBranch,
   getRunChildren,
+  getRunNext,
   getRunText,
   replyToAsking,
   resumeAttempt,
@@ -177,6 +179,29 @@ export function useBeginRunChildren(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (vars: RunChildrenStart) => beginRunChildren(taskId, vars),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/**
+ * What Run Next would Dispatch on a Project now, read once as the dialog opens and not again behind
+ * the user's back: the plan on screen is what a confirmation approves.
+ */
+export function useRunNextPlan(projectId: number) {
+  return useQuery({
+    queryKey: [SHEET_KEY, 'run-next', projectId],
+    queryFn: () => getRunNext(projectId),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  })
+}
+
+/** Run Next on the Tasks ticked, approving the plan the digest stands for. */
+export function useBeginRunNext(projectId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (vars: { taskIds: number[]; digest: string }) => beginRunNext(projectId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }

@@ -44,6 +44,23 @@ With Default, each Agent step uses its own `model:`, or else its Agent's [Defaul
 A Run keeps its own copy of the Workflow file and of the Task's text, so editing either, or adding a Note, doesn't change a Run already begun.
 Only a [Retry or an Accept](#a-run-that-failed-or-was-cancelled) takes in the Task's text again.
 
+### Run Next
+
+**▷ Run Next** at the head of the [Next Column](../board.md) Dispatches its Tasks with one confirmation, so that a night's work is lined up by one press (ADR-0062).
+It is a Dispatch for each ticked Task, exactly as `▷ Run` on its Card would do it: the Workflow is the Task's [Track](tracks.md) pick, or the Project's Triage Workflow while the Task is untriaged, and a Triage Run passes its Approval on once to the Track's Workflow as ever.
+Your confirmation is the Approval of each Run, for the text the dialog read: the Task's title, body, Notes and, for a Linked Task, the Issue's title, body and Comments as GitHub had them.
+The Runs begin in the Column's Card order, so the [Queue](#queued-runs) takes them in the order you set; a Blocked Task's Run waits in it for its blockers.
+The dialog lists each Task of Next in Card order with the Workflow its own `▷ Run` would begin (the Project's Triage Workflow for an untriaged Task, otherwise the Track's, with the rule that matched), all ticked, each of which you can untick; a Blocked Task says it will wait for its blockers. A Task left out is listed apart, muted, with its reason (below). It says that Gates and questions will wait for you. **Run n Tasks** Dispatches the ticked Tasks one after another in Card order. Each Run shows on its Card at once; a Task added to Next afterwards is not in it.
+If Next, any listed Task's text or Workflow file, whether a Task waits for blockers, or a reason for leaving one out changed since the dialog was read, nothing begins and the dialog reads the list again and says so. If a Dispatch fails part-way, the Runs already begun stay, the rest are not begun, and the dialog names the Task that failed and why.
+Nothing else is new: no Run of a new kind, no group of Runs to open or Cancel, and no start time. Each Run is Cancelled on its own, and the step limits and the Plan-limit hold pace them as any others. A Gate or an Asking in any of them waits for you.
+
+The API has `GET /api/projects/{id}/run-next`, which lists `tasks` (in Card order, each with its Workflow, the rule that matched and whether its Run will wait for blockers) and `left_out` (Task, reason code and message) with a `digest`, and `POST` of the same path, with `task_ids` and that `digest`.
+A Task is left out, with a reason code and message, where `▷ Run` on its Card could not run it or it is not Run Next's to run: `unfinished_run`, `human_track` (the Track is `human`), `parent_task` (a Parent Task with Child Tasks: use Run children), `track_no_pick`, `track_pick_unusable` (these two with the words the Card shows, among them a Workflow that needs Parallel Sessions where they are off) and `issue_unreadable`. A Blocked Task is listed, with `waits` set, and its Run begins Queued with no Step reached. A Task that becomes runnable or left out changes the digest.
+The digest covers each listed Task's place in Card order, its Workflow and that file's content as a Dispatch would hold it, whether its Run waits for blockers, the text its Run would hold, and the left-out list.
+A POST whose digest is not that of a fresh list is refused `plan_changed`, and a Task id that was not listed `invalid_input`; nothing begins in either case.
+The POST answers with the Runs begun and, if a Dispatch failed after some had begun, `failed` naming that Task, the reason and its message; the Runs begun stay and the Tasks after it are not begun.
+The POST is for you only: a request marked as an Agent's is refused, and `cdeck task` has no command for it.
+
 ## Following a Run
 
 ### On the Card
