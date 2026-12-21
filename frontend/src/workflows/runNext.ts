@@ -13,15 +13,15 @@ type PickEntry = { task_id: number; workflow_id: string | null }
 
 /**
  * What the **▷ Run Next** button says before the dialog is opened: how many of Next's Tasks it can
- * run, and, where none, why not. A Task with an unfinished Run, or whose `▷ Run` would begin
+ * run, and, where none, why not. A Task with an unfinished Run, a Parent Task (Run children carries out its Child Tasks), or whose `▷ Run` would begin
  * nothing, doesn't count; the dialog, which reads the plan itself, is what decides.
  */
 export function nextButton(
-  cards: Pick<Task, 'id' | 'has_unfinished_run'>[],
+  cards: Pick<Task, 'id' | 'has_unfinished_run' | 'child_progress'>[],
   picks: PickEntry[] | undefined,
 ): { count: number; reason: string | null } {
   const refused = new Set(picks?.filter((p) => p.workflow_id === null).map((p) => p.task_id))
-  const count = cards.filter((c) => !c.has_unfinished_run && !refused.has(c.id)).length
+  const count = cards.filter((c) => !c.has_unfinished_run && !c.child_progress && !refused.has(c.id)).length
   if (count > 0) return { count, reason: null }
   if (cards.length === 0) return { count, reason: 'Next has no Tasks.' }
   return { count, reason: 'No Task in Next can be run now: see each Card for why.' }
