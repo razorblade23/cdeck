@@ -34,7 +34,7 @@ def short_temporary() -> Iterator[Path]:
 
 def require_sandbox(probe: subprocess.CompletedProcess[str]) -> None:
     """Fails the test if the probe shows that the real Sandbox can't start, or skips it inside
-    another Sandbox, where none can.
+    another Sandbox, where a second one may not be able to.
     """
     if probe.returncode == 0:
         return
