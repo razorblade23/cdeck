@@ -122,3 +122,9 @@ Outcome:
 ```
 
 Options: `temperature` 0 and `num_ctx` 16384, with the triage step's output schema passed as `format`. gemma gave a different Track for #360 on two calls with the same prompt, so temperature 0 doesn't make its answers repeatable.
+
+## Changed since: the prompt fits any Project (2026-12-22)
+
+The prompt above describes cdeck, and its examples are cdeck's own Issues, so `triage-local.yaml` told the model that every Project was cdeck (T-940). The file now opens with "You triage the Tasks of one software project" and leaves it to the Areas, open Issues and commits it lists to show what the project is. Its examples are Tasks that any software project could have. The outcomes and the rest of its wording are as they were.
+
+**The new wording has not been measured.** The figures above are for the prompt as printed here, `gemma4:e4b` and cdeck's Issues. They say little about another Project or a larger model.

@@ -12,6 +12,8 @@ from test_backends import add
 from test_triage_pipeline import a_triaged_issue
 from workflow_helpers import listed
 
+from cdeck.workflows import starting_points
+
 DOCS = Path(__file__).parents[2] / "docs"
 LOCAL = DOCS / "workflows" / "triage-local.yaml"
 REFERENCE = DOCS / "workflows" / "triage.yaml"
@@ -34,45 +36,49 @@ def researched_prompt() -> str:
 
 
 def without_context(prompt: str) -> str:
-    """The prompt as researched: without the local context section ADR-0032 adds before the
-    Task, and with the line about what the model can read as it was.
-    """
-    prompt = prompt.replace(
-        "judge from the Task text and the context below.", "judge from the Task text alone."
-    )
+    """The prompt without the local context section ADR-0032 adds before the Task."""
     return re.sub(r"Open Issues of this Project.*?(?=\{\{ task \}\})", "", prompt, flags=re.S)
 
 
-def without_values(prompt: str) -> str:
-    """The prompt without its account of what the model may say of the Task (the Kinds, the Areas
-    and the Efforts, with examples), up to the line `Outcome:`, and with the one word that
-    ADR-0061 changed in the opening put back as the research had it.
+def outcomes(prompt: str) -> str:
+    """The prompt from the line `Outcome:` on, with the words ADR-0061 changed there put back as
+    the research had them.
     """
     for new, old in (
-        ("to pick a bigger Effort", "to pick a bigger Track"),
         ("Set `kind`, `effort` and `areas` and say", "Set `track` and say"),
         ("never pick a Kind, an Effort or an outcome", "never pick a Track or an outcome"),
     ):
         prompt = prompt.replace(new, old)
-    return re.sub(
-        r"\n\n(?:Pick the SMALLEST|You only describe the Task|The Tracks you may).*?(?=\nOutcome:)",
-        "",
-        prompt,
-        flags=re.S,
-    ).strip()
+    return prompt[prompt.index("\nOutcome:") :].strip()
 
 
-def test_it_has_one_model_step_on_the_local_backend_with_the_researched_prompt() -> None:
+def test_it_has_one_model_step_on_the_local_backend_with_the_researched_outcomes() -> None:
     first = steps(LOCAL)[0]
 
     assert first["type"] == "model"
     assert first["backend"] == "local"
-    # The researched prompt listed the four Tracks by hand; the file offers `{{ kinds }}` and
-    # `{{ areas }}` instead (ADR-0061), so only the part between the opening and the outcomes is
-    # left out of the comparison.
+    # What comes before the outcomes is no longer the research's: the file offers `{{ kinds }}`
+    # and `{{ areas }}` (ADR-0061), and its opening and examples fit any Project.
     assert "{{ kinds }}" in first["prompt"] and "{{ areas }}" in first["prompt"]
     assert "{{ tracks }}" not in first["prompt"]
-    assert without_values(without_context(first["prompt"])) == without_values(researched_prompt())
+    assert outcomes(without_context(first["prompt"])) == outcomes(researched_prompt())
+
+
+def test_its_prompt_describes_no_project_of_its_own() -> None:
+    """The model has no tools, so it believes what the prompt says of the Project."""
+    prompt = steps(LOCAL)[0]["prompt"]
+
+    assert "one software project" in prompt
+    for of_cdeck in ("cdeck", "kanban", "Claude Code", "Session", "Workflow", "Gate", "Sync"):
+        assert of_cdeck.lower() not in prompt.lower(), of_cdeck
+    for example in ("- trivial: ", "- small: ", "- large: ", "- the human Kind: "):
+        assert example in prompt
+
+
+def test_the_template_shipped_is_the_documented_file() -> None:
+    shipped = starting_points.TEMPLATES / "triage-local.yaml"
+
+    assert shipped.read_bytes() == LOCAL.read_bytes()
 
 
 def test_its_prompt_names_only_the_open_issues_and_the_commits_as_context() -> None:
