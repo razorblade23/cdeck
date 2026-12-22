@@ -9,6 +9,7 @@ import {
   addTrigger,
   flagEdit,
   grantNameProblem,
+  grantServerWarnings,
   minutesEdit,
   readSettings,
   mcpServerNameProblem,
@@ -17,6 +18,9 @@ import {
   removeTrigger,
   renameGrant,
   renameMcpServer,
+  serverGrantChoices,
+  serverGrantNote,
+  serverRefuses,
   setFileAgent,
 } from './settings.ts'
 import { type Edit, editYaml, whyNotEditable } from './yamlEdit.ts'
@@ -442,4 +446,104 @@ test('an anchored file agent is refused with a pointer to the YAML view', () => 
   const result = editYaml(text, setFileAgent('claude-code'))
   assert.equal(result.text, null)
   assert.match(result.reason!, /YAML view/)
+})
+
+/** A file whose server `kodi` takes `ticked`, with one Grant of each kind. */
+const served = (ticked: string[], more = '') =>
+  readSettings(`grants:
+  nothing: {}
+  allowed: {domains: [a.example], read: [/srv], unix_sockets: true}
+  empty-caches: {caches: {}}
+  no-web: {web_tools: false}
+  cached: {caches: {CARGO_HOME: cargo}}
+  web: {web_tools: true}
+  timed: {command_minutes: 5}
+  all: {caches: {CARGO_HOME: cargo}, web_tools: true, command_minutes: 0}
+mcp_servers:
+  kodi: {command: [kodi], grants: [${ticked.join(', ')}]}
+${more}`)
+
+const fine = ['nothing', 'allowed', 'empty-caches', 'no-web']
+
+test('a server can’t have caches, web tools or a command timeout of a Grant', () => {
+  assert.deepEqual(
+    served([]).grants.value!.map((grant) => [grant.name, serverRefuses(grant)]),
+    [
+      ...fine.map((name) => [name, []]),
+      ['cached', ['caches']],
+      ['web', ['web_tools']],
+      ['timed', ['command_minutes']],
+      ['all', ['caches', 'web_tools', 'command_minutes']],
+    ],
+  )
+})
+
+/** The Grants of a file whose Grants section can't be read. */
+const unreadableGrants = readSettings('grants: [a]\n').grants.value
+
+const leftOut =
+  "Grants with caches, web tools or a command timeout are not listed: a server can't have those."
+
+test('a server is offered the Grants it can have, and told that others are left out', () => {
+  const { grants } = served([])
+  assert.deepEqual(serverGrantChoices(grants.value, []), {
+    options: fine,
+    leftOut,
+    empty: 'The file defines no Grant a server can take.',
+  })
+  // Ticked ones stay listed by being chosen, so only an unticked one counts as left out.
+  const some = serverGrantChoices(grants.value, ['cached', 'web', 'timed'])
+  assert.deepEqual([some.options, some.leftOut], [fine, leftOut])
+  const every = serverGrantChoices(grants.value, ['cached', 'web', 'timed', 'all'])
+  assert.deepEqual([every.options, every.leftOut], [fine, null])
+  assert.deepEqual(serverGrantChoices([], ['gone']), {
+    options: [],
+    leftOut: null,
+    empty: 'The file defines no Grants.',
+  })
+  // An unreadable Grants section is not an empty one.
+  assert.deepEqual(serverGrantChoices(unreadableGrants, []), {
+    options: [],
+    leftOut: null,
+    empty: undefined,
+  })
+})
+
+test('a ticked Grant says why a server can’t take it', () => {
+  const { grants } = served([])
+  const note = (name: string) => serverGrantNote(grants.value, name)
+  for (const name of fine) assert.equal(note(name), null)
+  assert.equal(note('cached'), "a server can't have its caches")
+  assert.equal(note('web'), "a server can't have its web tools")
+  assert.equal(note('timed'), "a server can't have its command timeout")
+  assert.equal(note('all'), "a server can't have its caches, web tools and command timeout")
+  assert.equal(note('gone'), 'not defined in the file')
+  assert.equal(serverGrantNote(unreadableGrants, 'gone'), null)
+})
+
+test('a Grant’s field warns where a server that uses it can’t have it', () => {
+  const warnings = (name: string, ticked: string[], more = '') => {
+    const { grants, mcpServers } = served(ticked, more)
+    return grantServerWarnings(
+      grants.value!.find((grant) => grant.name === name)!,
+      mcpServers.value,
+    )
+  }
+  assert.deepEqual(warnings('cached', []), {})
+  assert.deepEqual(warnings('allowed', ['allowed']), {})
+  assert.deepEqual(warnings('cached', ['cached']), {
+    caches:
+      "MCP server `kodi` uses this Grant and can't have caches. Remove them, or untick the Grant on the server.",
+  })
+  assert.deepEqual(warnings('all', ['all'], '  git: {command: [git], grants: [all]}\n'), {
+    caches:
+      "MCP servers `kodi` and `git` use this Grant and can't have caches. Remove them, or untick the Grant on each server.",
+    web_tools:
+      "MCP servers `kodi` and `git` use this Grant and can't have web tools. Untick them, or untick the Grant on each server.",
+    command_minutes:
+      "MCP servers `kodi` and `git` use this Grant and can't have a command timeout. Clear it, or untick the Grant on each server.",
+  })
+  // With an unreadable MCP servers section there is nothing to say.
+  const unreadable = readSettings('mcp_servers: [a]\n').mcpServers.value
+  assert.deepEqual(grantServerWarnings(served([]).grants.value![4], unreadable), {})
 })

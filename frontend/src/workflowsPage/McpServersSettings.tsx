@@ -2,11 +2,14 @@
 import { useId, useState } from 'react'
 import {
   addMcpServer,
+  type Grant,
   mcpServerNameProblem,
   type McpServer,
   type Section,
   removeMcpServer,
   renameMcpServer,
+  serverGrantChoices,
+  serverGrantNote,
 } from '../workflows/settings'
 import { whyNotEditable } from '../workflows/yamlEdit'
 import { ChoicesField } from './ChoiceFields'
@@ -17,8 +20,8 @@ import { VariablesField } from './VariablesField'
 type Props = {
   source: Source
   servers: Section<McpServer[]>
-  /** The names of the Grants the file defines, which a server may take. */
-  grants: string[]
+  /** The Grants the file defines, or null where they can't be read. */
+  grants: Grant[] | null
 }
 
 export function McpServersSettings({ source, servers, grants }: Props) {
@@ -46,7 +49,7 @@ function Servers({
 }: {
   source: Source
   servers: McpServer[]
-  grants: string[]
+  grants: Grant[] | null
 }) {
   const names = servers.map((server) => server.name)
   const edits = useFieldEdits(source)
@@ -104,10 +107,11 @@ function ServerFields({
   source: Source
   server: McpServer
   names: string[]
-  grants: string[]
+  grants: Grant[] | null
 }) {
   const edits = useFieldEdits(source)
   const path = ['mcp_servers', server.name]
+  const choices = serverGrantChoices(grants, server.grants)
   return (
     <fieldset className="side-panel-grant">
       <legend>
@@ -132,10 +136,12 @@ function ServerFields({
         source={source}
         path={[...path, 'grants']}
         label="Grants of the server"
-        options={grants}
+        options={choices.options}
         chosen={server.grants}
-        empty="The file defines no Grants."
+        note={(name) => serverGrantNote(grants, name)}
+        empty={choices.empty}
       />
+      {choices.leftOut && <small className="muted">{choices.leftOut}</small>}
       <ListField
         source={source}
         path={[...path, 'tools']}
