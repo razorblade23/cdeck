@@ -5,7 +5,9 @@ repository. Copy one there, set `projects:` to the name of your Project, and it 
 **Run another Workflow…** on a Task of that Project. The format is in [`spec.md`](spec.md). In the browser,
 **New Workflow** can [start from](using.md#creating-renaming-duplicating-and-deleting) any of the reference files, `triage.yaml` among them.
 
-Where a Workflow uses [Verify commands](spec.md#verify-commands), keep one file per Project: each command names
+The reference files have no active [Verify commands](spec.md#verify-commands): where an Agent changes files they hold
+a commented `verify:` example to fill in with your Project's own checks, and until you do, cdeck itself runs no check
+after the Agent. Where a Workflow uses Verify commands, keep one file per Project: each command names
 directories and tools of one repository, so a file that names several Projects fails in those that lack them. Press
 [**Copy to Project…**](using.md#creating-renaming-duplicating-and-deleting) on the open file, change the commands and
 directories in the copy to that Project's, and pick the copy in its Tracks. A file that depends on no repository, such
@@ -115,14 +117,18 @@ The examples are not self-contained. Before a first Run:
 3. **Labels need no setup.** `bug`, `enhancement`, `needs-triage`, `needs-info` and
    `ready-for-agent` are cdeck's own Labels on the Task: Task steps add and remove them in cdeck,
    so nothing is created in the repository and nothing is written to the Issue's labels.
-4. **Check the machine-specific paths.** The `node` grant's read path in `trivial.yaml`, `small.yaml`,
+4. **Fill in your checks and toolchain.** In `trivial.yaml`, `small.yaml`, `breakdown.yaml` and `implement.yaml`,
+   replace the placeholders of each commented `verify:` block with your Project's lint and format checks and the folders
+   they run in, and uncomment it. Without it cdeck itself runs no check after the Agent. Their `python` and `node`
+   Grants are examples for those toolchains: replace them with what your Project needs, in the steps' `grants:` too.
+5. **Check the machine-specific paths.** The `node` grant's read path in `trivial.yaml`, `small.yaml`,
    `breakdown.yaml` and `implement.yaml` is where nvm keeps every Node it installs (`~/.nvm/versions/node`),
    as the [setup wizard](../../scripts/setup-wizard.sh) does. A Node from your distribution, under `/usr`,
    is readable without it; a Node elsewhere needs its directory, such as the one `dirname $(dirname $(which node))` prints.
-5. **Do not grant a cache folder.** Each step gets a [private, writable cache](spec.md#grants-and-values),
+6. **Do not grant a cache folder.** Each step gets a [private, writable cache](spec.md#grants-and-values),
    so `uv` and similar tools work without help. A `read` path such as `~/.cache/uv` mounts your real
    folder read-only, which makes the tool fail with "Read-only file system".
-6. **Turn on Parallel Sessions** for the Project under **Edit project** if you copy a Workflow that
+7. **Turn on Parallel Sessions** for the Project under **Edit project** if you copy a Workflow that
    changes files, then pick the Workflow for Triage and for each Track in the same form.
 
 The prompts of every Agent step that may ask ask for a recommended answer with every question,

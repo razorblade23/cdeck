@@ -36,6 +36,7 @@ from reference_helpers import (
 )
 from run_helpers import approved_text, dispatched, finished, get_run
 from test_backends import add as add_backend
+from test_projects import make_project
 from test_sync import sync
 from test_tasks import board, make_task
 from test_triage_pipeline import REPO, a_project
@@ -88,32 +89,52 @@ def agent_steps_with_verify(value: object) -> list[dict]:
     return found + [s for item in value.values() for s in agent_steps_with_verify(item)]
 
 
-def test_the_shipped_workflows_verify_lint_where_an_agent_changes_the_work() -> None:
-    lint = {
-        "rounds": 2,
-        "commands": [
-            {"run": "uv run ruff check .", "dir": "backend"},
-            {"run": "uv run ruff format --check .", "dir": "backend"},
-            {"run": "npm run lint", "dir": "frontend"},
-        ],
-    }
+def test_no_shipped_workflow_carries_checks_of_one_repository() -> None:
+    for path in WORKFLOWS.glob("*.yaml"):
+        text = path.read_text()
 
-    found = {
-        (path.stem, step["id"]): step["verify"]
-        for path in WORKFLOWS.glob("*.yaml")
-        for step in agent_steps_with_verify(yaml.safe_load(path.read_text()))
-    }
+        assert agent_steps_with_verify(yaml.safe_load(text)) == [], path.name
+        assert "UV_CACHE_DIR" not in text, path.name
 
-    assert found == {
-        key: lint
-        for key in [
-            ("implement", "build"),
-            ("small", "implement"),
-            ("small", "fix"),
-            ("trivial", "implement"),
-            ("breakdown", "fix"),
-        ]
-    }
+
+def with_examples_uncommented(text: str) -> str:
+    """The text with each commented `verify:` example made part of the file."""
+    return re.sub(
+        r"(?m)^( *)# verify:\n(?:\1#   .*\n)+",
+        lambda block: re.sub(r"(?m)^( *)# ", r"\1", block[0]),
+        text,
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "steps"),
+    [
+        ("small", ["implement", "fix"]),
+        ("trivial", ["implement"]),
+        ("implement", ["build"]),
+        ("breakdown", ["fix"]),
+    ],
+)
+def test_the_commented_verify_examples_are_valid_once_uncommented(
+    client: TestClient, tmp_path: Path, name: str, steps: list[str]
+) -> None:
+    make_project(client, tmp_path, "cdeck")
+    text = with_examples_uncommented((WORKFLOWS / f"{name}.yaml").read_text())
+
+    response = client.post("/api/workflow-check", json={"id": name, "text": text})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["error"] is None
+    found = agent_steps_with_verify(yaml.safe_load(text))
+    assert [s["id"] for s in found] == steps
+    for step in found:
+        assert step["verify"] == {
+            "rounds": 2,
+            "commands": [
+                {"run": "your-lint-command", "dir": "your-directory"},
+                {"run": "your-format-check-command", "dir": "your-directory"},
+            ],
+        }
 
 
 def test_the_implement_workflow_declares_no_assessment() -> None:

@@ -671,8 +671,10 @@ verify:
 - The commands run in cdeck's Sandbox with the step's own Grants, so grant what they read.
   Without a network Grant nothing can be downloaded: dependencies such as `.venv` and `node_modules` must already be in the Worktree.
 
-The shipped Workflows use it for backend and frontend lint: the build step of [`implement.yaml`](implement.yaml), the implement and fix steps of [`small.yaml`](small.yaml), the implement step of [`trivial.yaml`](trivial.yaml) and the fix step of [`breakdown.yaml`](breakdown.yaml).
-Their commands and directories are those of cdeck's own repository, so change them in your copy to your Project's.
+The shipped Workflows have no active `verify:` block, as the commands and folders are those of one repository.
+The build step of [`implement.yaml`](implement.yaml), the implement and fix steps of [`small.yaml`](small.yaml), the implement step of [`trivial.yaml`](trivial.yaml) and the fix step of [`breakdown.yaml`](breakdown.yaml) hold a commented example instead.
+Fill in your Project's own commands in your copy and uncomment it.
+Without it, cdeck itself runs no check after the Agent: only the prompt asks the Agent to run them.
 
 Every field and rule is in the [file format](spec.md#verify-commands).
 

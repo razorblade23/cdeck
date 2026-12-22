@@ -2,6 +2,7 @@
 (T-912), and each is the Starting point shipped. implement, triage and triage-local keep the shape
 they had as version 1; breakdown is flat, with Guards and a Repeat (T-915)."""
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 from test_backends import add as add_backend
 from test_projects import make_project
 from test_tasks import make_task
-from workflow_helpers import install_unverified, listed
+from workflow_helpers import listed
 from worktree_helpers import updated
 
 from cdeck.workflows import starting_points
@@ -52,7 +53,7 @@ def test_a_version_2_file_is_usable_for_a_task(
 ) -> None:
     add_backend(client)  # For triage-local.
     for each in NAMES:
-        install_unverified(DOCS / f"{each}.yaml", workflows)
+        shutil.copy(DOCS / f"{each}.yaml", workflows)
     repository = tmp_path / "repository"
     client.app.state.git.make_repository(repository)
     project = make_project(client, repository, "cdeck")

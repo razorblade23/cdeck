@@ -31,11 +31,12 @@ description: >-
 # Projects are named, never "all". Change this to the name of your Project.
 projects: [cdeck]
 
+# The `python` and `node` Grants are examples for those toolchains: replace them with what your
+# Project needs, in the steps' `grants:` too. Their paths are machine-specific.
 grants:
   python:
     domains: [pypi.org, files.pythonhosted.org]
     read: [~/.local/bin, ~/.local/share/uv/python]
-  # Machine-specific: point these at what /implement needs on your machine.
   node:
     domains: [registry.npmjs.org]
     read: [~/.nvm/versions/node]
@@ -50,18 +51,20 @@ steps:
     model: sonnet
     grants: [python, node, tests]
     limits: { minutes: 60, usd: 10 }
-    verify:
-      rounds: 2
-      commands:
-        - { run: uv run ruff check ., dir: backend }
-        - { run: uv run ruff format --check ., dir: backend }
-        - { run: npm run lint, dir: frontend }
+    # Verify commands: cdeck itself runs these once the Agent has finished. Fill in your
+    # Project's own checks, each with its `dir` from the root of the Worktree, and uncomment
+    # the block. Without it, cdeck runs no check after the Agent.
+    # verify:
+    #   rounds: 2
+    #   commands:
+    #     - { run: your-lint-command, dir: your-directory }
+    #     - { run: your-format-check-command, dir: your-directory }
     prompt: |
       Implement the Task below.
       Commit as soon as the tests your change affects pass, before any review, and commit again
       after each round of fixes. Before you return, whatever the outcome, commit every change you
       made to the branch you are on, so that a Pull request can be opened from it. Do not push.
-      Run one `cd` per command and do not override UV_CACHE_DIR.
+      Run one `cd` per command.
       Before you return, run the lint and format checks that the repository itself defines, in its CI
       under `.github/workflows` or in its documentation, fix what they find, and commit the fixes.
       Never run the repository's full test suite, though the skill says to at the end: it is run
@@ -134,7 +137,7 @@ steps:
           each with a recommended answer. When this prompt carries the user's Answers to earlier rounds
           (including "Go with recommended"), follow them and end with verdict clean or fix.
           `questions` is empty if you have none.
-          Run one `cd` per command and do not override UV_CACHE_DIR.
+          Run one `cd` per command.
           This is Pass {{ polish.pass }} of the review. In Pass 1 nothing has been fixed yet, so ignore
           the last two sections below, which are empty. In any later Pass the branch holds a fix of an
           earlier review's findings: confirm that each item of the brief in "The brief the fixer was
@@ -178,7 +181,7 @@ steps:
           every item of it on this branch, and nothing else.
           Commit your work to the branch you are on when it is done: work left uncommitted keeps
           the branch from being merged. Do not push.
-          Run one `cd` per command and do not override UV_CACHE_DIR.
+          Run one `cd` per command.
           Before you return, run the lint and format checks that the repository itself defines, in its CI
           under `.github/workflows` or in its documentation, fix what they find, and commit the fixes.
           Never run the repository's full test suite: it is run once after you, not by you. Run
@@ -222,7 +225,7 @@ steps:
       twice, failed if any did, and not_run if you could not run the suite or the repository
       documents none. In `summary`, name each failed and each flaky test with the line that says
       why, or say why the suite was not run. not_run fails this step, so that it can be retried.
-      Run one `cd` per command and do not override UV_CACHE_DIR. Nobody can answer you.
+      Run one `cd` per command. Nobody can answer you.
     output:
       type: object
       required: [outcome, summary]

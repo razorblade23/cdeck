@@ -39,8 +39,6 @@ def trivial(
     project = switched_on(client, git, tmp_path)
     text = (starting_points.TEMPLATES / "trivial.yaml").read_text()
     text = text.replace("projects: [cdeck]", f"projects: [{project['name']}]")
-    # Its Verify commands would run the repository's own linters in a repository that has none.
-    text = re.sub(r"    verify:\n(?:      .*\n)+", "", text)
     write_workflow(workflows, "trivial", text)
     return make_task(client, project["id"])
 
