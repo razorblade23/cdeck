@@ -1,7 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useMounted } from '../useMounted'
 import { takeProjectDraft, useProjectDraftTarget } from '../workflows/overlays'
 import type { Project } from './api'
 import {
+  isStale,
   listsChanged,
   openedLists,
   openQuestion,
@@ -29,13 +31,7 @@ export function useProjectDraftInForm(
   useEffect(() => {
     latest.current = lists
   })
-  const mounted = useRef(true)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
+  const mounted = useMounted()
 
   /** With `again` false, the Draft the lists are already opened from is left alone. */
   async function open({ again = true } = {}) {
@@ -48,7 +44,7 @@ export function useProjectDraftInForm(
       if (!read || !mounted.current) return
       if (!again && read.draft.created_at === opened?.draft.created_at) return
       const question = openQuestion(project.name, {
-        stale: read.summary?.stale ?? false,
+        stale: isStale(read, project),
         replaces: listsChanged(latest.current, project),
       })
       if (question && !window.confirm(question)) return
@@ -75,8 +71,11 @@ export function useProjectDraftInForm(
     opening,
     failure,
     open: () => open(),
-    /** The Draft was discarded: the lists keep what they hold. */
-    forget: () => setOpened(null),
+    /** The opened Draft was discarded: the lists go back to the saved ones, lest they be saved. */
+    discarded: () => {
+      if (project) replace(openedLists(project, latest.current))
+      setOpened(null)
+    },
     /** The form was saved with the Draft of this `created_at` opened. */
     saved: (createdAt: string) =>
       setOpened((now) => (now?.draft.created_at === createdAt ? null : now)),

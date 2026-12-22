@@ -139,7 +139,7 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
 
   return (
     <form onSubmit={handleSubmit} className={narrow ? 'page-form fits-phone' : 'page-form'}>
-      {project && <ProjectDraftPanel project={project} draft={draft} />}
+      {project && <ProjectDraftPanel project={project} draft={draft} saving={pending} />}
       <Panel
         id="project-basics"
         icon="folder"
@@ -225,7 +225,7 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
         </Callout>
       ))}
       <div className="form-actions">
-        <button type="submit" data-variant="primary" disabled={pending}>
+        <button type="submit" data-variant="primary" disabled={pending || draft.opening}>
           <Icon name={project ? 'check' : 'plus'} />
           {submitLabel}
         </button>

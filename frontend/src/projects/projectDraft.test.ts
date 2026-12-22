@@ -3,6 +3,7 @@ import { test } from 'node:test'
 
 import {
   discardQuestion,
+  isStale,
   draftSummaryView,
   listsChanged,
   openedLists,
@@ -155,9 +156,16 @@ test('opening asks only where stale or where it replaces unsaved lists, once for
 
 test('discarding asks by the Project and says what is lost and kept', () => {
   assert.equal(
-    discardQuestion('mine'),
+    discardQuestion('mine', false),
     'Discard the Draft of the Kinds, Areas and Tracks of "mine"? The Draft can\'t be brought back. The Project is left as it is.',
   )
+  assert.match(discardQuestion('mine', true), /go back to the saved ones/)
+})
+
+test('a Draft is stale by its version even where its summary could not be read', () => {
+  const read = { draft: { ...DRAFT, version: 'old' }, summary: null, summaryFailure: 'down' }
+  assert.equal(isStale(read, { lists_version: 'new' }), true)
+  assert.equal(isStale(read, { lists_version: 'old' }), false)
 })
 
 test('the opened lists take keys no row has, and count as changed', () => {

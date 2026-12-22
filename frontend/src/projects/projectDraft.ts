@@ -65,8 +65,17 @@ export function openQuestion(
   return parts.length === 0 ? null : `${parts.join(' ')} Open it anyway?`
 }
 
-export const discardQuestion = (projectName: string) =>
-  `Discard the Draft of the Kinds, Areas and Tracks of "${projectName}"? The Draft can't be brought back. The Project is left as it is.`
+/**
+ * Whether the lists changed since the Draft was written. Its version tells even where the summary
+ * couldn't be read; the summary, where the Project here is not up to date.
+ */
+export const isStale = (read: ReadDraft, saved: { lists_version: string }) =>
+  read.draft.version !== saved.lists_version || (read.summary?.stale ?? false)
+
+/** `opened`: the form's lists were opened from this Draft, and go back to the saved ones. */
+export const discardQuestion = (projectName: string, opened: boolean) =>
+  `Discard the Draft of the Kinds, Areas and Tracks of "${projectName}"? The Draft can't be brought back. The Project is left as it is.` +
+  (opened ? ' The three lists in this form go back to the saved ones, with your changes to them lost.' : '')
 
 export type ListView = {
   list: 'Kinds' | 'Areas' | 'Tracks'

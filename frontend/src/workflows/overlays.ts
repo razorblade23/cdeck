@@ -16,7 +16,7 @@ function openState<T>() {
       },
       () => value,
     )
-  return { open: (next: T) => set(next), close: () => set(null), get: () => value, use }
+  return { open: (next: T) => set(next), close: () => set(null), get: () => value, watched: () => listeners.size > 0, use }
 }
 
 /** The Dispatch sheet of a Workflow on a Task. */
@@ -47,6 +47,8 @@ const projectDraft = openState<{ projectId: number }>()
 export const openProjectDraft = (projectId: number) => projectDraft.open({ projectId })
 export const closeProjectDraft = projectDraft.close
 export const useProjectDraftTarget = projectDraft.use
+/** Whether the app's page that answers this is on screen; a Terminal's or a Run's own is not it. */
+export const isProjectDraftWatched = projectDraft.watched
 
 /** Whether this asking is still to be answered; true once. */
 export function takeProjectDraft(target: { projectId: number }): boolean {

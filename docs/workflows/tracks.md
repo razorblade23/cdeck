@@ -207,7 +207,8 @@ There a panel at the top gives its reason, its Task and the summary, with two bu
 - **Open draft** loads the three lists into the form as unsaved changes, which you can adjust; the
   other settings stay as they are in the form. It asks first where the Draft is stale, or where it
   would replace changes to the lists that you have not saved.
-- **Discard** asks first, and leaves the Project as it is.
+- **Discard** asks first, and leaves the Project as it is. If the Draft was opened, the three lists
+  in the form go back to the saved ones.
 
 **Save** then saves the form as always, and only once that has succeeded is the opened Draft
 discarded. A newer one that arrived meanwhile is kept, and the page says so. While you still have

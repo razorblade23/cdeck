@@ -50,6 +50,7 @@ import { BottomTabs } from './BottomTabs'
 import { openPlace, type Place, type Screen } from './navPlace'
 import { Settings } from './settings/Settings'
 import { Page, PageHead } from './page'
+import { useMounted } from './useMounted'
 import {
   closeProjectDraft,
   closeProjectTrackPicks,
@@ -415,13 +416,7 @@ function EditProject({ project, onDone }: { project: Project; onDone: () => void
   const [notices, setNotices] = useState<string[]>([])
   const [saving, setSaving] = useState(false)
   // A save that ends after you have left must not close what is open by then.
-  const mounted = useRef(true)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
+  const mounted = useMounted()
 
   /** Saves, and discards the opened Draft. Returns whether the save went through. */
   async function save(values: ProjectFormValues, openedDraft: string | null): Promise<boolean> {

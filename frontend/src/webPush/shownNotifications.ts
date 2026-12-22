@@ -8,7 +8,7 @@ import { useEffect, useEffectEvent } from 'react'
 import { BOARD_PATH, navigate, openRun, openTerminal, WORKFLOWS_PATH } from '../navigation'
 import { isOpenRunMessage } from './runNotifications'
 import { focusTimeLimitOf } from '../workflows/timeLimitFocus'
-import { openProjectDraft } from '../workflows/overlays'
+import { isProjectDraftWatched, openProjectDraft } from '../workflows/overlays'
 import { projectIdOfDraftHash } from '../projects/projectDraft'
 
 /** What the service worker sends the page it picked for a tapped Notification of a Session. */
@@ -72,7 +72,9 @@ export function handleShownNotifications() {
       return
     }
     if (isOpenProjectDraftMessage(event.data)) {
-      if (navigate(BOARD_PATH)) openProjectDraft(event.data.projectId)
+      // Where the page that answers is on screen it goes there itself, so that an Edit project
+      // already open keeps what you typed.
+      if (isProjectDraftWatched() || navigate(BOARD_PATH)) openProjectDraft(event.data.projectId)
       return
     }
     if (isOpenWorkflowsMessage(event.data)) {

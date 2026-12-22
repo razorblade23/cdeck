@@ -267,33 +267,32 @@ def checked_lists(project: Project, changes: dict[str, Any]) -> Lists:
     one it has, checked against each other. Raises for a list that can't be saved. Whether a
     dropped Kind or Area is in use is not asked here.
     """
-    kept_kinds = kinds.checked(changes["kinds"]) if "kinds" in changes else project.stored_kinds
-    kept_areas = areas.checked(changes["areas"]) if "areas" in changes else project.areas
+    kept_kinds, kept_areas = _kinds_after(project, changes), _areas_after(project, changes)
     rules = (
         routing.rules_from_json(changes["tracks"]) if "tracks" in changes else project.track_rules
     )
-    routing.validate_tracks(
-        rules,
-        [kind["name"] for kind in with_built_ins(kept_kinds)],
-        [area["name"] for area in kept_areas],
-    )
+    routing.validate_tracks(rules, _kind_names(kept_kinds), _area_names(kept_areas))
     return Lists(kept_kinds, kept_areas, rules)
 
 
-def _kinds_after(project: Project, changes: dict[str, Any]) -> list[str]:
-    """The names of the Kinds the Project will have once `changes` is saved. Raises for a list
-    that can't be saved.
+def _kinds_after(project: Project, changes: dict[str, Any]) -> list[dict[str, Any]]:
+    """The Kinds, as they are stored, that the Project will have once `changes` is saved. Raises
+    for a list that can't be saved.
     """
-    if "kinds" not in changes:
-        return kinds.names(project)
-    return [str(kind["name"]) for kind in kinds.checked(changes["kinds"])]
+    return kinds.checked(changes["kinds"]) if "kinds" in changes else project.stored_kinds
 
 
-def _areas_after(project: Project, changes: dict[str, Any]) -> list[str]:
+def _areas_after(project: Project, changes: dict[str, Any]) -> list[dict[str, str]]:
     """As `_kinds_after`, for the Areas."""
-    if "areas" not in changes:
-        return areas.names(project)
-    return [area["name"] for area in areas.checked(changes["areas"])]
+    return areas.checked(changes["areas"]) if "areas" in changes else project.areas
+
+
+def _kind_names(stored: list[dict[str, Any]]) -> tuple[str, ...]:
+    return tuple(kind["name"] for kind in with_built_ins(stored))
+
+
+def _area_names(kept: list[dict[str, str]]) -> tuple[str, ...]:
+    return tuple(area["name"] for area in kept)
 
 
 def check_picks(
@@ -318,8 +317,14 @@ def pick_refusals(
     context = validation_context(session, read_paths)
     context = replace(
         context,
-        kind_names={**context.kind_names, project.name: tuple(_kinds_after(project, changes))},
-        area_names={**context.area_names, project.name: tuple(_areas_after(project, changes))},
+        kind_names={
+            **context.kind_names,
+            project.name: _kind_names(_kinds_after(project, changes)),
+        },
+        area_names={
+            **context.area_names,
+            project.name: _area_names(_areas_after(project, changes)),
+        },
     )
     for key, workflow_id in picks.items():
         if workflow_id is None or workflow_id == routing.HUMAN:

@@ -21,9 +21,12 @@ const FOLD_MOVES = 5
 export function ProjectDraftPanel({
   project,
   draft,
+  saving,
 }: {
   project: Project
   draft: ProjectDraftInForm
+  /** The form is being saved, which must not have its lists replaced meanwhile. */
+  saving: boolean
 }) {
   const drafts = useProjectDrafts()
   const current = drafts.data?.find((d) => d.project_id === project.id)
@@ -36,9 +39,17 @@ export function ProjectDraftPanel({
       </Callout>
     )
   }
-  if (!current) return null
-
   const { opened } = draft
+  if (!current) {
+    if (!opened || saving || discard.isPending || !drafts.data) return null
+    return (
+      <Callout tone="warning" role="status">
+        The Draft you opened has been discarded elsewhere. The lists below still hold it as unsaved
+        changes.
+      </Callout>
+    )
+  }
+
   const shown: ProjectDraft = opened?.draft ?? current
   const newer = opened !== null && opened.draft.created_at !== current.created_at
   // The summary of the Draft shown, and never of another.
@@ -88,7 +99,7 @@ export function ProjectDraftPanel({
           <button
             type="button"
             data-variant={opened && !newer ? undefined : 'primary'}
-            disabled={draft.opening}
+            disabled={draft.opening || saving}
             onClick={() => void draft.open()}
           >
             {draft.opening ? 'Opening…' : newer ? 'Open newer draft' : 'Open draft'}
@@ -96,17 +107,17 @@ export function ProjectDraftPanel({
           <button
             type="button"
             data-variant="danger"
-            disabled={discard.isPending}
+            disabled={discard.isPending || draft.opening || saving}
             onClick={() => {
-              if (!window.confirm(discardQuestion(project.name))) return
+              if (!window.confirm(discardQuestion(project.name, opened !== null && !newer))) return
               discard.mutate(current.created_at, {
                 onSuccess: () => {
-                  if (!newer) draft.forget()
+                  if (opened && !newer) draft.discarded()
                 },
               })
             }}
           >
-            {newer ? 'Discard newer draft' : 'Discard'}
+            {discard.isPending ? 'Discarding…' : newer ? 'Discard newer draft' : 'Discard'}
           </button>
         </div>
         {draft.failure && (
