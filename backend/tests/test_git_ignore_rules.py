@@ -1,11 +1,14 @@
 """What git ignores and the files that say so, against real repositories."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from git_repository import GitRepositories, git
 
 from cdeck.git import GitCli, GitError
+from cdeck.workflows import checks
+from cdeck.workflows.runs import Runs
 
 pytestmark = pytest.mark.heavy
 
@@ -174,8 +177,80 @@ def test_the_exclude_file_goes_by_the_name_the_rules_give_it(
     assert "info/exclude" in GitCli().ignore_rules(str(directory))
 
 
-def test_no_ignored_folder_that_a_pattern_matches_decides_nothing(repository: Path) -> None:
+def test_a_folder_no_pattern_matches_has_no_deciding_file(repository: Path) -> None:
     write(repository, "tool/.gitignore", "*\n")
 
     assert deciding(repository) == {}
     assert GitCli().deciding_rules(str(repository), []) == {}
+
+
+def test_a_folder_named_like_a_pathspec_is_taken_literally(repository: Path) -> None:
+    write(repository, ".gitignore", "/build/\n")
+    write(repository, "build/x")
+    write(repository, ":/keep")
+    write(repository, ":/build/.gitignore", "*\n")
+    write(repository, ":/build/.claude/s.json")
+    assert ":/build/" in GitCli().ignored_paths(str(repository))
+
+    sources = deciding(repository)
+    rules = GitCli().ignore_rules(str(repository))
+
+    assert ":/build/" not in sources
+    assert sources["build/"] == ".gitignore"
+    assert ":/build/.gitignore" in rules
+
+
+@pytest.mark.parametrize(
+    ("at_start", "rules_file", "pattern", "planted", "reported"),
+    [
+        pytest.param(
+            None,
+            ".git/info/exclude",
+            "foo/\n",
+            ["foo/.claude/settings.json"],
+            ["foo/.claude/settings.json"],
+            id="hidden by an added exclude file",
+        ),
+        pytest.param(
+            None,
+            "d/.gitignore",
+            "*\n",
+            ["d/.claude/settings.json", "d/sub/.claude/settings.json"],
+            ["d/.claude/settings.json", "d/sub/.claude/settings.json"],
+            id="hidden by an added gitignore beside it",
+        ),
+        pytest.param(
+            ".venv/\n",
+            "cache/.gitignore",
+            "*\n",
+            [".venv/lib/.agents/x"],
+            [],
+            id="ignored by an older gitignore",
+        ),
+    ],
+)
+def test_an_added_rules_file_neither_hides_planted_configuration_nor_ends_older_exemptions(
+    repository: Path,
+    at_start: str | None,
+    rules_file: str,
+    pattern: str,
+    planted: list[str],
+    reported: list[str],
+) -> None:
+    (repository / ".git/info/exclude").unlink(missing_ok=True)  # `git init` may make one
+    if at_start is not None:
+        write(repository, ".gitignore", at_start)
+    adapter = GitCli()
+    attempt = SimpleNamespace(
+        configuration_before=checks.nested_configuration(repository),
+        ignore_rules_before={"rules": adapter.ignore_rules(str(repository)), "tracked": []},
+    )
+
+    write(repository, rules_file, pattern)
+    for path in planted:
+        write(repository, path)
+    before, after = Runs._configuration_after(
+        SimpleNamespace(_git=adapter), str(repository), attempt
+    )
+
+    assert checks.configuration_changes(before, after) == reported

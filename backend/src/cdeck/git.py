@@ -1290,7 +1290,9 @@ def _ignoring_sources(directory: str, folders: list[str]) -> dict[str, str]:
     """
     sources: dict[str, str] = {}
     for start in range(0, len(folders), 100):
-        batch = {folder.rstrip("/"): folder for folder in folders[start : start + 100]}
+        # git reads each path as a pathspec, where `:/build` is `build` at the top; the `./` has it
+        # taken literally (`check-ignore` refuses `--literal-pathspecs`). git gives it back as is.
+        batch = {"./" + folder.rstrip("/"): folder for folder in folders[start : start + 100]}
         with tempfile.TemporaryFile() as stdin:
             stdin.write(b"".join(os.fsencode(path) + b"\0" for path in batch))
             stdin.seek(0)
