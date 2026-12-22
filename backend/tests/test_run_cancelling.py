@@ -23,6 +23,7 @@ from sqlmodel import Session, select
 from test_gate_steps import at_a_gate
 from test_projects import make_project
 from test_run_notifications import sent
+from test_stopping_steps import running, running_approved, stopping_of
 from test_sync import REPO, make_synced_project, sync
 from test_tasks import make_task
 from test_web_push import register
@@ -245,7 +246,12 @@ def test_a_task_in_done_takes_no_run(
 def test_deleting_a_task_cancels_its_run_and_removes_it(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    _, task, run = hanging_run(client, tmp_path, workflows, claude)
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "triage", TRIAGE_LOCAL, projects="mine")
+    task = make_task(client, project["id"], "Fix the thing")
+    # Its supervisor has to outlive the deletion, or the deletion removes the Attempt's directory.
+    run, release = running(client, claude, tmp_path, task["id"])
+    stopping = stopping_of(client, run, release)
     directory = attempt_directory(run)
 
     assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
@@ -254,7 +260,7 @@ def test_deleting_a_task_cancels_its_run_and_removes_it(
     assert client.get(f"/api/tasks/{task['id']}/runs").status_code == 404
     # The step is still ending, and is told to by the file it looks for.
     assert (directory / "cancel").exists()
-    wait_for_supervisor_to_end(client)
+    stopping.stop()
 
 
 def test_deleting_a_task_removes_the_records_of_its_runs_that_ended(
@@ -279,13 +285,14 @@ def test_dismissing_a_linked_task_cancels_and_removes_its_run(
     project = make_synced_project(client, tmp_path)
     [task] = open_and_sync(client, github, project, 1)
     write_workflow(workflows, "triage", TRIAGE, projects="alpha")
-    stand_in_claude.script(claude, lines=[stand_in_claude.init()], hang=True)
-    run = dispatched(client, task["id"], "triage", approved_text("issue 1", ""))
+    run, release = running_approved(client, claude, tmp_path, task["id"])
+    stopping = stopping_of(client, run, release)
 
     assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
 
     assert client.get(f"/api/runs/{run['id']}").status_code == 404
     assert (attempt_directory(run) / "cancel").exists()
+    stopping.stop()
 
 
 def test_an_issue_closing_moves_the_task_to_done_and_cancels_its_run_as_not_the_users_doing(
