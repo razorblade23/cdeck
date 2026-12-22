@@ -206,6 +206,91 @@ export const renameGrant = (name: string, to: string): Edit => ({
 export const removeGrant = (name: string, count: number): Edit =>
   removeItem(['grants'], name, count, true)
 
+/** A Grant's key that no MCP server may have. */
+export type ServerRefusal = 'caches' | 'web_tools' | 'command_minutes'
+
+/**
+ * Which of a Grant's keys a server can't have, as the file check `_mcp_server_problem`
+ * (backend, `workflows/files.py`) refuses them.
+ */
+export function serverRefuses(grant: Grant): ServerRefusal[] {
+  const refused: ServerRefusal[] = []
+  if (grant.caches.length > 0) refused.push('caches')
+  if (grant.webTools) refused.push('web_tools')
+  if (grant.commandMinutes !== null) refused.push('command_minutes')
+  return refused
+}
+
+/** `a`, `a and b` or `a, b and c`. */
+const listed = (items: string[]): string =>
+  items.length < 2 ? items.join() : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+
+/**
+ * What a server's list of Grants offers, where `grants` is null if the file's can't be read,
+ * and what it says of those it leaves out.
+ */
+export function serverGrantChoices(grants: Grant[] | null, chosen: string[]) {
+  const options = (grants ?? [])
+    .filter((grant) => serverRefuses(grant).length === 0)
+    .map((grant) => grant.name)
+  const leftOut = (grants ?? []).some(
+    (grant) => !options.includes(grant.name) && !chosen.includes(grant.name),
+  )
+  return {
+    options,
+    leftOut: leftOut
+      ? "Grants with caches, web tools or a command timeout are not listed: a server can't have those."
+      : null,
+    empty:
+      grants === null
+        ? undefined
+        : grants.length > 0
+          ? 'The file defines no Grant a server can take.'
+          : 'The file defines no Grants.',
+  }
+}
+
+const REFUSED: Record<ServerRefusal, string> = {
+  caches: 'caches',
+  web_tools: 'web tools',
+  command_minutes: 'command timeout',
+}
+
+/** What is said beside a Grant a server has ticked, or null where nothing is wrong with it. */
+export function serverGrantNote(grants: Grant[] | null, name: string): string | null {
+  if (grants === null) return null
+  const grant = grants.find((one) => one.name === name)
+  if (!grant) return 'not defined in the file'
+  const refused = serverRefuses(grant).map((key) => REFUSED[key])
+  return refused.length > 0 ? `a server can't have its ${listed(refused)}` : null
+}
+
+const WARNED: Record<ServerRefusal, { what: string; undo: string }> = {
+  caches: { what: 'caches', undo: 'Remove them' },
+  web_tools: { what: 'web tools', undo: 'Untick them' },
+  command_minutes: { what: 'a command timeout', undo: 'Clear it' },
+}
+
+/** What is said under each of a Grant's fields that a server using it can't have. */
+export function grantServerWarnings(
+  grant: Grant,
+  servers: McpServer[] | null,
+): Partial<Record<ServerRefusal, string>> {
+  const users = (servers ?? [])
+    .filter((server) => server.grants.includes(grant.name))
+    .map((server) => `\`${server.name}\``)
+  if (users.length === 0) return {}
+  const one = users.length === 1
+  const who = `MCP server${one ? '' : 's'} ${listed(users)} ${one ? 'uses' : 'use'} this Grant`
+  const where = one ? 'the server' : 'each server'
+  return Object.fromEntries(
+    serverRefuses(grant).map((key) => [
+      key,
+      `${who} and can't have ${WARNED[key].what}. ${WARNED[key].undo}, or untick the Grant on ${where}.`,
+    ]),
+  )
+}
+
 /** Why an MCP server can't be called `name`, beside those there are, or null where it can. */
 export function mcpServerNameProblem(name: string, taken: string[]): string | null {
   if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name)) {

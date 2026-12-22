@@ -953,7 +953,7 @@ What you change there is written to the text as [a Step's fields](#editing-a-ste
 | Workflow | its name, description and Projects, which are ticked among your Projects; and its Agent, Claude Code or Codex, for each Agent step that names none (`agent:` at the top of the file; "Not set" removes it, and Claude Code is used) |
 | Trigger | add or remove it, its label, and whether it is enabled |
 | Grants | define, rename and remove them; each one's domains, read paths, caches (each a variable's name and its path inside the step's [private cache](spec.md#grants-and-values)), web tools, Unix sockets and command timeout in minutes |
-| MCP servers | define, rename and remove them; each one's command (one argument to a box), environment variables, Grants of the server (ticked among the file's) and tools |
+| MCP servers | define, rename and remove them; each one's command (one argument to a box), environment variables, Grants of the server (ticked among [those a server can have](#grants-of-a-server)) and tools |
 
 - A Project the file names that isn't in the list, such as an archived one, is shown ticked after the others.
   To name it again once unticked, use the YAML view.
@@ -976,6 +976,9 @@ What you change there is written to the text as [a Step's fields](#editing-a-ste
   Removing the last tool removes `tools`, so the Step gets all of the server's again; removing the last variable removes `env`.
   A key `mcp_servers` the file didn't have is put after `grants`, before the Steps.
   Saving a file that adds a server, changes any field of one, or has a Step name a server it didn't ask for [asks you to confirm](#confirming-a-save-that-widens).
+- <a id="grants-of-a-server"></a>**Grants of the server** lists only the file's Grants [a server can have](spec.md#mcp-servers-adr-0058): none with caches, web tools or a command timeout, and a line under the list says when some are left out.
+  A ticked Grant stays listed until you untick it, saying why it can't stay (or that the file doesn't define it).
+  Where you give a Grant that a server uses one of those three, a warning under that field names the server; the edit is still written, and nothing is unticked for you.
 - A part of the wrong shape, such as `projects` that is not a list, says so in the panel: edit it in the YAML view.
   The same goes for what an anchor or alias has a part in.
 

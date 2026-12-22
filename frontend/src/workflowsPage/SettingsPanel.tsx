@@ -6,6 +6,8 @@ import {
   addTrigger,
   type Grant,
   grantNameProblem,
+  grantServerWarnings,
+  type McpServer,
   minutesEdit,
   readSettings,
   removeGrant,
@@ -112,7 +114,7 @@ export function SettingsPanel({ source, onClose }: { source: Source; onClose: ()
         <h3>Grants</h3>
         <ErrorAt source={source} path={['grants']} />
         {grants.reason === null ? (
-          <Grants source={source} grants={grants.value} />
+          <Grants source={source} grants={grants.value} servers={mcpServers.value} />
         ) : (
           <FieldProblem reason={grants.reason} />
         )}
@@ -120,14 +122,23 @@ export function SettingsPanel({ source, onClose }: { source: Source; onClose: ()
         <McpServersSettings
           source={source}
           servers={mcpServers}
-          grants={grants.value?.map((grant) => grant.name) ?? []}
+          grants={grants.value}
         />
       </div>
     </SidePanel>
   )
 }
 
-function Grants({ source, grants }: { source: Source; grants: Grant[] }) {
+function Grants({
+  source,
+  grants,
+  servers,
+}: {
+  source: Source
+  grants: Grant[]
+  /** The file's MCP servers, or null where they can't be read. */
+  servers: McpServer[] | null
+}) {
   const names = grants.map((grant) => grant.name)
   const edits = useFieldEdits(source)
   const [added, setAdded] = useState('')
@@ -143,6 +154,7 @@ function Grants({ source, grants }: { source: Source; grants: Grant[] }) {
           source={source}
           grant={grant}
           names={names}
+          servers={servers}
         />
       ))}
       <form
@@ -180,13 +192,16 @@ function GrantFields({
   source,
   grant,
   names,
+  servers,
 }: {
   source: Source
   grant: Grant
   names: string[]
+  servers: McpServer[] | null
 }) {
   const edits = useFieldEdits(source)
   const path = ['grants', grant.name]
+  const warnings = grantServerWarnings(grant, servers)
   return (
     <fieldset className="side-panel-grant">
       <legend>
@@ -216,6 +231,7 @@ function GrantFields({
         hint="Folders in the step's private cache, for tools that need their own variable, such as CARGO_HOME. npm and uv need none."
         entries={grant.caches}
       />
+      <FieldProblem reason={warnings.caches ?? null} />
       <FlagField
         source={source}
         path={[...path, 'web_tools']}
@@ -223,6 +239,7 @@ function GrantFields({
         checked={grant.webTools}
         standard={false}
       />
+      <FieldProblem reason={warnings.web_tools ?? null} />
       <FlagField
         source={source}
         path={[...path, 'unix_sockets']}
@@ -239,6 +256,7 @@ function GrantFields({
         refusal="Not a number, so not in the file."
         keep
       />
+      <FieldProblem reason={warnings.command_minutes ?? null} />
       <button
         type="button"
         disabled={source.readOnly}
