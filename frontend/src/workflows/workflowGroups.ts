@@ -2,6 +2,8 @@ import type { WorkflowRowView } from './workflowRows'
 
 export type WorkflowGroup = { key: string; title: string; rows: WorkflowRowView[] }
 
+const projectKey = (name: string) => `project:${name}`
+
 /**
  * The rows of the Workflows tab by Project: a group for each Project, in the order of
  * `projectNames`, with the files that name only it, then Shared for those that name several, then
@@ -12,7 +14,7 @@ export function groupWorkflowRows(
   projectNames: string[],
 ): WorkflowGroup[] {
   const projects = projectNames.map((name) => ({
-    key: `project:${name}`,
+    key: projectKey(name),
     title: name,
     rows: [] as WorkflowRowView[],
   }))
@@ -35,7 +37,7 @@ export function isGroupOpen(
   currentProject: string | null,
   choices: ReadonlyMap<string, boolean>,
 ): boolean {
-  return choices.get(key) ?? (currentProject !== null && key === `project:${currentProject}`)
+  return choices.get(key) ?? (currentProject !== null && key === projectKey(currentProject))
 }
 
 /** What a folded group says it hides: the files that need attention, or nothing. */

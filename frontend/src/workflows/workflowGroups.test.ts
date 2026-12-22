@@ -119,6 +119,21 @@ test('at first only the current Project’s group is open', () => {
   assert.deepEqual(open('beta'), ['project:beta'])
 })
 
+test('the key a Project’s group gets is the one that opens it by default', () => {
+  const entries = [
+    entry('a', ['alpha']),
+    entry('b', ['beta']),
+    entry('both', ['alpha', 'beta']),
+    entry('broken', null),
+  ]
+  const groups = groupWorkflowRows(workflowRows(entries, []), PROJECTS)
+  assert.equal(groups.length, 4)
+  assert.deepEqual(
+    groups.filter((group) => isGroupOpen(group.key, 'alpha', new Map())).map((g) => g.title),
+    ['alpha'],
+  )
+})
+
 test('all are folded, Shared and Other too, with no group for the current Project', () => {
   assert.deepEqual(open('gamma'), [])
   assert.deepEqual(open(null), [])
