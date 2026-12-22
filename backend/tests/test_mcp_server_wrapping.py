@@ -123,6 +123,9 @@ def test_a_server_gets_a_cache_of_its_own_in_its_private_temporary_directory(
     cache = scratch / "tmp" / "cache"
     assert cache.is_dir() and cache.stat().st_mode & 0o777 == 0o700
     assert f"XDG_CACHE_HOME={cache}" in wrapped["argv"]
+    npm = cache / "npm"
+    assert npm.is_dir() and npm.stat().st_mode & 0o777 == 0o700
+    assert f"npm_config_cache={npm}" in wrapped["argv"]
 
 
 def test_a_servers_env_never_reaches_the_env_of_its_srt(tree: Path, tmp_path: Path) -> None:

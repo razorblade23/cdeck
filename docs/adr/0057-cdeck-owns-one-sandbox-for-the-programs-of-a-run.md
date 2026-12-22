@@ -148,3 +148,12 @@ Claude Code's inner profile sets `sandbox.network.allowAllUnixSockets` when, and
 ## Addendum: the step's cache is writable in Claude Code's inner profile (T-924)
 
 Claude Code's inner profile sets `sandbox.filesystem.allowWrite` to the step's `cache` directory, the one `XDG_CACHE_HOME` names (T-922), and to nothing else. Without it, the inner layer let commands write only in the working directories, its own `<temporary>/claude-<uid>` and `<temporary>/cache/claude-cli-nodejs`, so `uv` could not create its cache and `uv run` failed with "Read-only file system". The path is fixed by the adapter and removed with the step's temporary directory; no Grant names it, and Grants still have no `write` key. Codex needed no change: its `:tmpdir` write already covers the cache.
+
+## Addendum: a Grant may point variables into the step's cache (T-941)
+
+`XDG_CACHE_HOME` helps only tools that follow XDG: `npm install` failed in a Claude Code step (`~/.npm` can't be made there) and `~/.cargo` is read-only. cdeck now sets `npm_config_cache` to `npm` in the step's cache wherever it sets `XDG_CACHE_HOME`, as npm is common and that variable moves only the cache. For any other tool a Grant may have `caches`, a mapping of variable name to a relative path inside the step's cache; the directories are made before the program starts. No path that can be written is added, and Grants still have no `write` key. Names that decide what code runs, or that cdeck, the Agent or the Sandbox rely on, are refused: the Agent could write what such a variable points at, and `srt` and the Agent's own process, outside the inner sandbox, would load it. An MCP server's Grants may not have `caches`, as it has `env` and a private home.
+
+Turned down:
+
+- **A Grant that sets arbitrary variables.** A cache is what is needed, and a file has no way to name a directory that differs for every step.
+- **A list of tools built into cdeck** (`CARGO_HOME`, `GOMODCACHE` and so on). It is a list to maintain that never covers every Project's tools, and some of these variables also move configuration and installed programs, which the Project should choose.

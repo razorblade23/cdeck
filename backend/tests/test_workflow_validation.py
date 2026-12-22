@@ -355,3 +355,137 @@ def test_a_verify_block_that_says_little_takes_the_defaults() -> None:
     assert (verify.rounds, verify.minutes, verify.model) == (2, 10, None)
     assert [(c.run, c.dir) for c in verify.commands] == [("ruff check", "."), ("ls", "web")]
     assert files.verify_of({}) is None
+
+
+def cached(caches: str, more: str = "", names: str = "rust") -> str:
+    """A file whose one Agent step names these Grants, of which `rust` has these `caches`."""
+    return (
+        HEAD
+        + f"grants:\n  rust: {{caches: {caches}}}\n"
+        + more
+        + f"steps:\n  - {{id: build, type: agent, grants: [{names}]}}\n"
+    )
+
+
+def checked(client: TestClient, workflows: Path, text: str) -> str | None:
+    make_project(client, workflows.parent, "mine")
+    return validate(client, workflows, text)["error"]
+
+
+def test_a_grant_may_point_variables_into_the_steps_cache(
+    client: TestClient, workflows: Path
+) -> None:
+    text = cached(
+        "{CARGO_HOME: cargo, _gomodcache2: go/mod}",
+        "  modules: {caches: {CARGO_HOME: ./cargo/, GRADLE_USER_HOME: gradle}}\n",
+        "rust, modules",
+    )
+
+    assert checked(client, workflows, text) is None
+
+
+@pytest.mark.parametrize("name", ["'2GO'", "'GO-HOME'", "'GO HOME'", "'A=B'", "''", "'GÖ'"])
+def test_a_caches_entry_that_is_no_variable_name_is_refused(
+    client: TestClient, workflows: Path, name: str
+) -> None:
+    error = checked(client, workflows, cached(f"{{{name}: a}}"))
+
+    assert error is not None
+    assert f"Grant 'rust': the `caches` entry {name} is no variable name" in error
+
+
+@pytest.mark.parametrize(
+    "path", ["''", "/abs", "..", "../out", "a/../b", "'~'", "~/a", "a/$HOME", "'${X}'", "'{{a.b}}'"]
+)
+def test_a_caches_path_that_is_not_plain_and_relative_is_refused(
+    client: TestClient, workflows: Path, path: str
+) -> None:
+    error = checked(client, workflows, cached(f"{{CARGO_HOME: {path}}}"))
+
+    assert error is not None
+    assert "Grant 'rust': the `caches` entry 'CARGO_HOME' has the path" in error
+
+
+def test_a_caches_path_that_is_no_text_is_refused(client: TestClient, workflows: Path) -> None:
+    error = checked(client, workflows, cached("{CARGO_HOME: 5}"))
+
+    assert error is not None
+    assert "grants.rust.caches.CARGO_HOME" in error
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *[
+            "PATH",
+            "HOME",
+            "USER",
+            "LANG",
+            "TMPDIR",
+            "ENV",
+            "BASH_ENV",
+            "SHELL",
+            "ZDOTDIR",
+            "GCONV_PATH",
+            "LOCPATH",
+        ],
+        *[
+            "MCP_TIMEOUT",
+            "npm_config_cache",
+            "NPM_CONFIG_CACHE",
+            "Npm_Config_Cache",
+            "path",
+            "Home",
+        ],
+        *["HTTP_PROXY", "https_proxy", "ALL_PROXY", "no_proxy", "FTP_PROXY", "GRPC_PROXY"],
+        *[
+            "LD_PRELOAD",
+            "DYLD_INSERT_LIBRARIES",
+            "XDG_CACHE_HOME",
+            "BASH_FUNC",
+            "GIT_DIR",
+            "NODE_OPTIONS",
+        ],
+        *[
+            "NODE_PATH",
+            "OPENSSL_CONF",
+            "PERL5LIB",
+            "PERL5OPT",
+            "RUBYOPT",
+            "RUBYLIB",
+            "PYTHONPATH",
+            "pythonhome",
+        ],
+        *["CLAUDE_CODE_TMPDIR", "ANTHROPIC_API_KEY", "CODEX_HOME", "OPENAI_BASE_URL", "CDECK_PORT"],
+    ],
+)
+def test_a_caches_entry_cdeck_or_a_program_relies_on_is_refused(
+    client: TestClient, workflows: Path, name: str
+) -> None:
+    error = checked(client, workflows, cached(f"{{{name}: a}}"))
+
+    assert error is not None
+    assert f"Grant 'rust': the `caches` entry '{name}' may not be set by a Grant" in error
+
+
+def test_two_grants_of_a_step_may_not_give_a_variable_different_paths(
+    client: TestClient, workflows: Path
+) -> None:
+    more = "  crates: {caches: {CARGO_HOME: other}}\n"
+
+    error = checked(client, workflows, cached("{CARGO_HOME: cargo}", more, "rust, crates"))
+
+    assert error is not None
+    assert (
+        "Step 'build': Grants 'rust' and 'crates' give the `caches` entry 'CARGO_HOME' "
+        "different paths, 'cargo' and 'other'." in error
+    )
+
+
+def test_grants_of_different_steps_may_give_a_variable_different_paths(
+    client: TestClient, workflows: Path
+) -> None:
+    text = cached("{CARGO_HOME: cargo}", "  crates: {caches: {CARGO_HOME: other}}\n")
+    text += "  - {id: again, type: agent, grants: [crates]}\n"
+
+    assert checked(client, workflows, text) is None

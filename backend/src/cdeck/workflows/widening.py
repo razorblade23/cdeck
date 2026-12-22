@@ -48,11 +48,17 @@ class _Reach(NamedTuple):
     listed: list[tuple[str, str]]  # each domain and read path, with which of the two it is
     switches: list[str]  # those that are on
     minutes: float | None  # the command timeout
+    caches: dict[str, str]  # variable name to path
 
 
 def _reach(grant: Any) -> _Reach:
     given = grant if isinstance(grant, Mapping) else {}
     minutes = given.get("command_minutes")
+    caches = {
+        name: path
+        for name, path in _mapping(given, "caches").items()
+        if isinstance(name, str) and isinstance(path, str)
+    }
     return _Reach(
         [
             (kind, value)
@@ -62,6 +68,7 @@ def _reach(grant: Any) -> _Reach:
         # On if true of anything, as a Run adds Grants up.
         [name for key, name in _SWITCHES if given.get(key)],
         minutes if type(minutes) in (int, float) else None,
+        caches,
     )
 
 
@@ -72,6 +79,7 @@ def _grant_changes(before: Mapping, after: Mapping) -> Iterator[str]:
             whole = [f"{kind} {value!r}" for kind, value in new.listed] + new.switches
             if new.minutes is not None:
                 whole.append(f"command timeout of {_minutes(new.minutes)}")
+            whole += [f"cache {cache!r} at {path!r}" for cache, path in new.caches.items()]
             given = f": {', '.join(whole)}" if whole else ""
             yield f"Grant {name!r} is added{given}."
             continue
@@ -82,6 +90,11 @@ def _grant_changes(before: Mapping, after: Mapping) -> Iterator[str]:
         for switch in new.switches:
             if switch not in old.switches:
                 yield f"Grant {name!r} gains {switch}."
+        for cache, path in new.caches.items():
+            if cache not in old.caches:
+                yield f"Grant {name!r} gains the cache {cache!r} at {path!r}."
+            elif old.caches[cache] != path:
+                yield f"Grant {name!r} moves the cache {cache!r} to {path!r}."
         # Without one the Agent's own default holds, so giving one counts as a longer one.
         if new.minutes is not None and (old.minutes is None or new.minutes > old.minutes):
             yield f"Grant {name!r} gets a longer command timeout: {_minutes(new.minutes)}."

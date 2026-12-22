@@ -92,6 +92,14 @@ def test_a_server_grant_with_web_tools_or_command_minutes_is_refused(
     assert given.split(":")[0] in error
 
 
+def test_a_server_grant_with_caches_is_refused(client: TestClient, workflows: Path) -> None:
+    grants = "grants: {net: {caches: {CARGO_HOME: cargo}}}\n"
+
+    error = error_of(client, workflows, file("{command: [a], grants: [net]}", grants=grants))
+
+    assert "MCP server 'kodi': Grant 'net' gives the `caches` entry 'CARGO_HOME'" in error
+
+
 def test_a_step_may_use_such_a_grant_that_no_server_does(
     client: TestClient, workflows: Path
 ) -> None:

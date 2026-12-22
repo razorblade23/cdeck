@@ -60,7 +60,12 @@
         },
         "web_tools": { "type": "boolean" },
         "unix_sockets": { "type": "boolean" },
-        "command_minutes": { "type": "number", "exclusiveMinimum": 0 }
+        "command_minutes": { "type": "number", "exclusiveMinimum": 0 },
+        "caches": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Environment variables that point into the step's private cache: the name of each, and a relative path inside the cache. Names that decide what code runs, or that cdeck, the Agent or the Sandbox rely on, are refused."
+        }
       }
     },
     "mcp_server": {

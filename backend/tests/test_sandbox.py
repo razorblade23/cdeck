@@ -110,6 +110,28 @@ def test_a_program_gets_a_cache_inside_its_private_temporary_directory(
     spec = sandbox.wrap(reach, str(tmp_path), str(temporary))
 
     assert spec["env"]["XDG_CACHE_HOME"] == str(temporary / "cache")
+    assert spec["env"]["npm_config_cache"] == str(temporary / "cache" / "npm")
+
+    cached = sandbox.wrap(
+        reach, str(tmp_path), str(temporary), caches={"CARGO_HOME": "cargo", "GOMODCACHE": "go/mod"}
+    )
+
+    assert cached["env"] == spec["env"] | {
+        "CARGO_HOME": str(temporary / "cache" / "cargo"),
+        "GOMODCACHE": str(temporary / "cache" / "go" / "mod"),
+    }
+    # Without `caches`, npm's is the one variable beside those a program always had.
+    assert set(spec["env"]) <= {
+        "HOME",
+        "USER",
+        "LANG",
+        "PATH",
+        "TMPDIR",
+        "CLAUDE_CODE_TMPDIR",
+        "XDG_CACHE_HOME",
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
+        "npm_config_cache",
+    }
 
 
 def test_an_agents_needs_are_added_to_its_process_alone_and_a_read_only_step_reads_the_directory(

@@ -297,8 +297,8 @@ _CARRIED_OUT_STEP_TYPES = carried_out_types()
 
 
 def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
-    """The grants a Step names, added up: domains and paths together, a switch on if any is,
-    and the longest command timeout.
+    """The grants a Step names, added up: domains, paths and caches together, a switch on if any
+    is, and the longest command timeout.
     """
     merged: dict[str, Any] = {
         "domains": [],
@@ -306,6 +306,7 @@ def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
         "web_tools": False,
         "unix_sockets": False,
         "command_minutes": None,
+        "caches": {},
     }
     for name in names:
         grant = document.get("grants", {}).get(name, {})
@@ -313,6 +314,7 @@ def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
             merged[key] += [item for item in grant.get(key, []) if item not in merged[key]]
         merged["web_tools"] = merged["web_tools"] or bool(grant.get("web_tools"))
         merged["unix_sockets"] = merged["unix_sockets"] or bool(grant.get("unix_sockets"))
+        merged["caches"].update(grant.get("caches", {}))  # validation refuses two paths
         minutes = grant.get("command_minutes")
         if minutes is not None:
             merged["command_minutes"] = max(minutes, merged["command_minutes"] or 0)

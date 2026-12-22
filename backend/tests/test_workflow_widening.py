@@ -399,3 +399,38 @@ def test_adding_or_changing_verify_commands_is_not_asked_about(client: TestClien
 
     written_unasked(client, workflows, workflow(), added)
     written_unasked(client, workflows, added, workflow(steps=step.format(run="make fmt")))
+
+
+def test_an_added_grant_is_listed_with_its_caches(client: TestClient, workflows: Path):
+    after = workflow(grants="{rust: {caches: {CARGO_HOME: cargo}}}")
+
+    assert asked(client, workflows, workflow(), after) == [
+        "Grant 'rust' is added: cache 'CARGO_HOME' at 'cargo'."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("new", "change"),
+    [
+        (
+            "{CARGO_HOME: cargo, GOMODCACHE: go}",
+            "Grant 'g' gains the cache 'GOMODCACHE' at 'go'.",
+        ),
+        ("{CARGO_HOME: crates}", "Grant 'g' moves the cache 'CARGO_HOME' to 'crates'."),
+    ],
+)
+def test_adding_or_changing_a_cache_is_refused_until_confirmed(
+    client: TestClient, workflows: Path, new: str, change: str
+):
+    before = workflow(grants="{g: {caches: {CARGO_HOME: cargo}}}")
+    after = workflow(grants=f"{{g: {{caches: {new}}}}}")
+
+    assert asked(client, workflows, before, after) == [change]
+    written_unasked(client, workflows, before, after, confirm_widening=True)
+
+
+def test_removing_a_cache_widens_nothing(client: TestClient, workflows: Path):
+    before = workflow(grants="{g: {caches: {CARGO_HOME: cargo, GOMODCACHE: go}}}")
+
+    for after in ("{g: {caches: {CARGO_HOME: cargo}}}", "{g: {}}"):
+        written_unasked(client, workflows, before, workflow(grants=after))

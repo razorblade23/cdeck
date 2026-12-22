@@ -18,6 +18,7 @@ def test_a_step_with_no_grants_gets_nothing() -> None:
         "web_tools": False,
         "unix_sockets": False,
         "command_minutes": None,
+        "caches": {},
     }
 
 
@@ -29,6 +30,22 @@ def test_several_grants_add_up() -> None:
     assert merged["web_tools"] is True
     assert merged["unix_sockets"] is True
     assert merged["command_minutes"] == 30
+
+
+def test_the_caches_of_several_grants_add_up() -> None:
+    document = {
+        "grants": {
+            "crates": {"caches": {"CARGO_HOME": "cargo"}},
+            "modules": {"caches": {"GOMODCACHE": "go/mod", "CARGO_HOME": "cargo"}},
+            "web": {"web_tools": True},
+        }
+    }
+
+    assert merged_grants(document, ["crates", "modules", "web"])["caches"] == {
+        "CARGO_HOME": "cargo",
+        "GOMODCACHE": "go/mod",
+    }
+    assert merged_grants(document, ["web"])["caches"] == {}
 
 
 def test_a_grant_widens_only_the_step_that_names_it() -> None:

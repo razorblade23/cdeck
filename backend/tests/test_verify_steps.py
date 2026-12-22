@@ -606,7 +606,8 @@ def test_the_verify_commands_get_a_private_cache_directory_in_their_temporary_on
 
     attempt = tmp_path / "attempt"
     attempt.mkdir()
-    (attempt / "verify-request.json").write_text("{}")
+    request = {"grants": {"caches": {"CARGO_HOME": "crates/home"}}}
+    (attempt / "verify-request.json").write_text(json.dumps(request))
     seen: dict = {}
 
     def sandbox(request: dict, home: str, temporary: str) -> dict:
@@ -616,6 +617,7 @@ def test_the_verify_commands_get_a_private_cache_directory_in_their_temporary_on
     def commands(directory: str, request: dict, spec: dict) -> dict:
         cache = Path(seen["temporary"]) / "cache"
         seen["mode"] = cache.stat().st_mode & 0o777
+        seen["made"] = [(cache / "npm").is_dir(), (cache / "crates" / "home").is_dir()]
         return {}
 
     monkeypatch.setattr(supervisor, "_sandbox", sandbox)
@@ -624,6 +626,7 @@ def test_the_verify_commands_get_a_private_cache_directory_in_their_temporary_on
     supervisor.verify(str(attempt), "unused")
 
     assert seen["mode"] == 0o700
+    assert seen["made"] == [True, True]
 
 
 def assert_only_the_tree_was_reached(outcome: dict, tmp_path: Path) -> None:
