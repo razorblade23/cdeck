@@ -23,6 +23,7 @@ import {
   navigate,
   useCurrentPath,
 } from './navigation'
+import { runIdOfPath } from './routes'
 import { ApiError } from './api/client'
 import { projectColourStyle } from './projects/colour'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
@@ -43,7 +44,7 @@ import { IdeaBadge } from './ideas/IdeaBadge'
 import { Inbox } from './ideas/Inbox'
 import { QuickCapture } from './ideas/QuickCapture'
 import { useShortcut } from './shortcuts'
-import { mayLeave } from './leaveGuard'
+import { leaveUnasked, mayLeave } from './leaveGuard'
 import { usePanes, useNarrowScreen } from './layout'
 import { AppHeader } from './AppHeader'
 import { BottomTabs } from './BottomTabs'
@@ -53,7 +54,7 @@ import { Page, PageHead } from './page'
 import { useMounted } from './useMounted'
 import {
   closeProjectDraft,
-  closeProjectTrackPicks,
+  takeProjectTrackPicks,
   useProjectDraftTarget,
   useProjectTrackPicksTarget,
 } from './workflows/overlays'
@@ -97,18 +98,6 @@ export default function App() {
     if (current) rememberProject(current.id)
   }, [current])
 
-  // A Run page's header may ask for a Project's Track picks, which are in its edit form.
-  const picksTarget = useProjectTrackPicksTarget()
-  const [picksTaken, setPicksTaken] = useState<number | null>(null)
-  if (picksTarget !== picksTaken) {
-    setPicksTaken(picksTarget)
-    if (picksTarget !== null) {
-      setLastId(picksTarget)
-      setOpened({ screen: 'editProject', path: BOARD_PATH })
-    }
-  }
-  useEffect(closeProjectTrackPicks, [picksTarget])
-
   const [capturing, setCapturing] = useState(false)
 
   // `i` opens quick capture from anywhere, except while typing in an input.
@@ -120,10 +109,16 @@ export default function App() {
 
   const closeScreen = () => setOpened(null)
 
+  /** Close the screen that is open, unless you choose to stay with its unsaved changes. */
+  const leaveScreen = () => {
+    if (mayLeave()) closeScreen()
+  }
+
   /** Go to the Desk, the Board or the Workflows page, from whichever screen is open. */
   function go(to: string) {
     if (to === BOARD_PATH) board.current?.closePage()
-    if (navigate(to)) closeScreen()
+    // A screen may be open at the very address `to`, and closes even so.
+    if (screen ? leaveFor(to) : navigate(to)) closeScreen()
   }
 
   /**
@@ -135,23 +130,42 @@ export default function App() {
     return path !== to || mayLeave()
   }
 
+  /**
+   * Open a Project's Edit project over the Board, unless you choose to stay with what is on
+   * screen. Returns whether it is open now.
+   */
+  function editProject(projectId: number): boolean {
+    if (screen === 'editProject' && current?.id === projectId) return true
+    if (!leaveFor(BOARD_PATH)) return false
+    // Archived or gone: there is only the Board to go to.
+    if (!list.some((p) => p.id === projectId)) {
+      closeScreen()
+      return false
+    }
+    setLastId(projectId)
+    setOpened({ screen: 'editProject', path: BOARD_PATH })
+    return true
+  }
+  const projectsLoaded = projects.data !== undefined
+
+  // A Run page may ask for a Project's Track picks, which are in its Edit project.
+  const picksTarget = useProjectTrackPicksTarget()
+  const showTrackPicks = useEffectEvent(() => {
+    const projectId = takeProjectTrackPicks()
+    if (projectId !== null) editProject(projectId)
+  })
+  useEffect(() => {
+    // After the effect, as opening it changes state.
+    if (picksTarget !== null && projectsLoaded) queueMicrotask(showTrackPicks)
+  }, [picksTarget, projectsLoaded])
+
   // A tapped Notification of a Project Draft asks for that Project's Edit project, whose form
   // then opens the Draft.
   const draftTarget = useProjectDraftTarget()
   const takenDraftTarget = useRef<object | null>(null)
   const showDraftedProject = useEffectEvent((projectId: number) => {
-    if (screen === 'editProject' && current?.id === projectId) return
-    if (!leaveFor(BOARD_PATH)) return closeProjectDraft()
-    // Archived or gone: there is only the Board to go to.
-    if (!list.some((p) => p.id === projectId)) {
-      closeProjectDraft()
-      closeScreen()
-      return
-    }
-    setLastId(projectId)
-    setOpened({ screen: 'editProject', path: BOARD_PATH })
+    if (!editProject(projectId)) closeProjectDraft()
   })
-  const projectsLoaded = projects.data !== undefined
   useEffect(() => {
     if (!draftTarget || !projectsLoaded || takenDraftTarget.current === draftTarget) return
     takenDraftTarget.current = draftTarget
@@ -160,10 +174,12 @@ export default function App() {
 
   /**
    * Show one of the screens with no address, which takes the Board and what it holds off the page.
-   * Over the Workflows page it opens at the Board's address, so that back returns to Workflows.
+   * Over the Workflows page or a Run it opens at the Board's address, so that back returns there,
+   * and so that a narrower window, which gives a Run the whole page, doesn't take it away.
    */
   function show(other: Screen) {
-    const at = place === 'workflows' ? BOARD_PATH : path
+    if (screen === other) return // it is open, with what you typed in it
+    const at = place === 'workflows' || runIdOfPath(path) !== null ? BOARD_PATH : path
     if (leaveFor(at)) setOpened({ screen: other, path: at })
   }
 
@@ -209,20 +225,27 @@ export default function App() {
     body = (
       <CreateProject
         heading="Create your first Project"
-        onDone={(p) => select(p.id)}
-        onCancel={undefined}
+        onDone={(p) => leaveUnasked(() => select(p.id))}
       />
     )
   } else if (screen === 'newProject') {
     body = (
       <CreateProject
         heading="New Project"
-        onDone={(p) => select(p.id)}
+        onDone={(p) => leaveUnasked(() => select(p.id))}
+        onBack={leaveScreen}
         onCancel={closeScreen}
       />
     )
   } else if (screen === 'editProject' && current) {
-    body = <EditProject key={current.id} project={current} onDone={closeScreen} />
+    body = (
+      <EditProject
+        key={current.id}
+        project={current}
+        onBack={leaveScreen}
+        onDone={closeScreen}
+      />
+    )
   } else if (place !== 'board') {
     body =
       panes === 1 ? (
@@ -389,27 +412,51 @@ function ArchivedRow({ project }: { project: Project }) {
 function CreateProject(props: {
   heading: string
   onDone: (project: Project) => void
-  onCancel: (() => void) | undefined
+  /** The way back, which asks about what was typed, and Cancel, which doesn't: none on first run. */
+  onBack?: () => void
+  onCancel?: () => void
 }) {
   const create = useCreateProject()
+  const mounted = useMounted()
+
+  async function save(values: ProjectFormValues): Promise<boolean> {
+    try {
+      const project = await create.mutateAsync(values)
+      if (mounted.current) props.onDone(project)
+      return true
+    } catch {
+      return false // refused: the mutation holds why, and the form shows it
+    }
+  }
+
   return (
     <Page>
       <PageHead
         title={props.heading}
-        back={props.onCancel && { label: 'Back to board', onClick: props.onCancel }}
+        back={props.onBack && { label: 'Back to board', onClick: props.onBack }}
       />
       <ProjectForm
         submitLabel="Create"
         pending={create.isPending}
         error={create.error?.message ?? null}
-        onSubmit={(values) => create.mutate(values, { onSuccess: props.onDone })}
+        onSubmit={save}
         onCancel={props.onCancel}
       />
     </Page>
   )
 }
 
-function EditProject({ project, onDone }: { project: Project; onDone: () => void }) {
+function EditProject({
+  project,
+  onBack,
+  onDone,
+}: {
+  project: Project
+  /** Leaves the page, asking about unsaved changes first. */
+  onBack: () => void
+  /** Closes the page without asking, once saved or by Cancel. */
+  onDone: () => void
+}) {
   const update = useUpdateProject(project.id)
   const queryClient = useQueryClient()
   // Set when a save went through but left something to say: the page stays open.
@@ -452,7 +499,7 @@ function EditProject({ project, onDone }: { project: Project; onDone: () => void
             </span>
           </>
         }
-        back={{ label: 'Back to board', onClick: onDone }}
+        back={{ label: 'Back to board', onClick: onBack }}
       />
       <ProjectForm
         project={project}

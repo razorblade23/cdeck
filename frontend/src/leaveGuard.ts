@@ -15,9 +15,25 @@ export function setLeaveGuard(ask: () => boolean): () => void {
   }
 }
 
+// Whether `leaveUnasked` is under way.
+let unasked = false
+
 /** Whether to go on and leave, asking you about each thing there is to lose until you stay. */
 export function mayLeave(): boolean {
-  return [...guards].every((ask) => ask())
+  return unasked || [...guards].every((ask) => ask())
+}
+
+/**
+ * Do `leave`, which goes elsewhere at once, without asking: for a form that has just been saved,
+ * whose guard still stands until it is off the screen.
+ */
+export function leaveUnasked(leave: () => void) {
+  unasked = true
+  try {
+    leave()
+  } finally {
+    unasked = false
+  }
 }
 
 /**

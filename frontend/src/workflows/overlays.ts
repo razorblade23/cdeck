@@ -36,8 +36,14 @@ export const useDispatchSheetTarget = sheet.use
 /** The Project whose Track picks the Run page asked to show: the board opens its form. */
 const trackPicks = openState<number>()
 export const openProjectTrackPicks = trackPicks.open
-export const closeProjectTrackPicks = trackPicks.close
 export const useProjectTrackPicksTarget = trackPicks.use
+
+/** The Project asked for, which is then no longer asked for; null where none is. */
+export function takeProjectTrackPicks(): number | null {
+  const projectId = trackPicks.get()
+  trackPicks.close()
+  return projectId
+}
 
 /**
  * The Project whose Draft a tapped Notification asked to have opened: the board shows its Edit

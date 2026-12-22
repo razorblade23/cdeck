@@ -12,6 +12,7 @@ import { AreasEditor } from './AreasEditor'
 import { areasBody, areasChanged, draftsFromAreas, type AreaDraft } from './areas'
 import { ColourField } from './ColourField'
 import { projectColour } from './colour'
+import { formContents, isUnsaved, savedContents } from './formContents'
 import { entryNames } from './namedDrafts'
 import { KindsEditor } from './KindsEditor'
 import { draftsFromKinds, kindsBody, kindsChanged, type KindDraft } from './kinds'
@@ -21,6 +22,7 @@ import { useProjectDraftInForm } from './useProjectDraftInForm'
 import { refusalPlace, refusedKey, type RefusalField } from './refusalPlace'
 import { TracksEditor } from './TracksEditor'
 import { draftsFromTracks, tracksBody, tracksChanged, type RuleDraft } from './tracksEditor'
+import { useLeaveGuard } from '../workflows/useLeaveGuard'
 
 export type ProjectFormValues = {
   name: string
@@ -56,29 +58,51 @@ type Props = {
   errorData?: Record<string, unknown>
   /** Lines near Save about what the last save did, if it needs saying. */
   notices?: string[]
-  /** `openedDraft` is the `created_at` of the Draft the lists were opened from, if one was. */
-  onSubmit: (values: ProjectFormValues, openedDraft: string | null) => void | Promise<boolean>
+  /**
+   * Resolves to whether it was saved. `openedDraft` is the `created_at` of the Draft the lists
+   * were opened from, if one was.
+   */
+  onSubmit: (values: ProjectFormValues, openedDraft: string | null) => Promise<boolean>
   /** The three lists were replaced by a Draft's: what was said of the old ones is out of date. */
   onListsReplaced?: () => void
+  /** Drops what was typed, without asking. */
   onCancel?: () => void
 }
 
 export function ProjectForm({ project, submitLabel, pending, error, errorData, notices = [], onSubmit, onListsReplaced, onCancel }: Props) {
-  const [name, setName] = useState(project?.name ?? '')
-  const [workingDir, setWorkingDir] = useState(project?.working_dir ?? '')
-  const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
-  const [parallelSessions, setParallelSessions] = useState(project?.parallel_sessions ?? false)
-  const [mergeMethod, setMergeMethod] = useState(project?.merge_method ?? 'merge')
-  const [mergeWithoutYou, setMergeWithoutYou] = useState(project?.merge_without_you ?? false)
-  const [waitForChecks, setWaitForChecks] = useState(project?.wait_for_checks ?? true)
-  const [triagePick, setTriagePick] = useState(project?.triage_workflow ?? '')
+  // What the form opened with, and then what it last saved.
+  const [start, setStart] = useState(() => savedContents(project))
+  const [name, setName] = useState(start.name)
+  const [workingDir, setWorkingDir] = useState(start.workingDir)
+  const [githubRepo, setGithubRepo] = useState(start.githubRepo)
+  const [parallelSessions, setParallelSessions] = useState(start.parallelSessions)
+  const [mergeMethod, setMergeMethod] = useState(start.mergeMethod)
+  const [mergeWithoutYou, setMergeWithoutYou] = useState(start.mergeWithoutYou)
+  const [waitForChecks, setWaitForChecks] = useState(start.waitForChecks)
+  const [triagePick, setTriagePick] = useState(start.triageWorkflow)
   const [kinds, setKinds] = useState<KindDraft[]>(draftsFromKinds(project?.kinds ?? []))
   const [areas, setAreas] = useState<AreaDraft[]>(draftsFromAreas(project?.areas ?? []))
   const [rules, setRules] = useState<RuleDraft[]>(draftsFromTracks(project?.tracks ?? []))
   // The colour the form opened with; one never chosen stays automatic unless it is changed here.
   const openedColour = project ? projectColour(project) : ''
-  const [colour, setColour] = useState(openedColour)
+  const [colour, setColour] = useState(start.colour)
   const narrow = useNarrowScreen()
+
+  const contents = formContents({
+    name,
+    workingDir,
+    githubRepo,
+    colour,
+    parallelSessions,
+    mergeMethod,
+    mergeWithoutYou,
+    waitForChecks,
+    triageWorkflow: triagePick,
+    kinds,
+    areas,
+    rules,
+  })
+  useLeaveGuard(isUnsaved(contents, start, project))
 
   // The repo being given up on save, if any. Capitalisation alone is not a change.
   const oldRepo = project?.github_repo
@@ -134,7 +158,9 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
       kinds: project && kindsChanged(kinds, project.kinds) ? kindsBody(kinds) : undefined,
       areas: project && areasChanged(areas, project.areas) ? areasBody(areas) : undefined,
     }, openedDraft)
-    if (saved && openedDraft !== null) draft.saved(openedDraft)
+    if (!saved) return
+    setStart(contents) // as sent: what you typed while it was saving is still unsaved
+    if (openedDraft !== null) draft.saved(openedDraft)
   }
 
   return (
