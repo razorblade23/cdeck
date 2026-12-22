@@ -20,6 +20,7 @@ import { ErrorAt, FieldProblem, ListField, NumberField, type Source, TextField }
 import { McpServersSettings } from './McpServersSettings'
 import { SidePanel } from './SidePanel'
 import { useControl, useFieldEdits, useNameField } from './useFieldEdits'
+import { VariablesField } from './VariablesField'
 
 export function SettingsPanel({ source, onClose }: { source: Source; onClose: () => void }) {
   const { name, description, agent, projects, trigger, grants, mcpServers } = readSettings(
@@ -207,6 +208,13 @@ function GrantFields({
         item="Read path"
         values={grant.read}
         optional
+      />
+      <VariablesField
+        source={source}
+        path={[...path, 'caches']}
+        label="Caches"
+        hint="Folders in the step's private cache, for tools that need their own variable, such as CARGO_HOME. npm and uv need none."
+        entries={grant.caches}
       />
       <FlagField
         source={source}

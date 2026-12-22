@@ -1,7 +1,6 @@
 /** The MCP servers of the Workflow file (ADR-0058), defined in its settings as Grants are. */
 import { useId, useState } from 'react'
 import {
-  addEnv,
   addMcpServer,
   mcpServerNameProblem,
   type McpServer,
@@ -9,11 +8,11 @@ import {
   removeMcpServer,
   renameMcpServer,
 } from '../workflows/settings'
-import { removeItem } from '../workflows/fieldEdits'
 import { whyNotEditable } from '../workflows/yamlEdit'
 import { ChoicesField } from './ChoiceFields'
-import { ErrorAt, FieldProblem, ListField, type Source, TextField } from './Fields'
+import { ErrorAt, FieldProblem, ListField, type Source } from './Fields'
 import { useFieldEdits, useNameField } from './useFieldEdits'
+import { VariablesField } from './VariablesField'
 
 type Props = {
   source: Source
@@ -122,7 +121,13 @@ function ServerFields({
         item="Argument"
         values={server.command}
       />
-      <Env source={source} server={server} />
+      <VariablesField
+        source={source}
+        path={[...path, 'env']}
+        label="Environment"
+        hint="Literal values, not secret. No real credential reaches a Run."
+        entries={server.env}
+      />
       <ChoicesField
         source={source}
         path={[...path, 'grants']}
@@ -181,60 +186,5 @@ function ServerName({ source, name, names }: { source: Source; name: string; nam
       <small className="muted">Steps that name it are not changed.</small>
       <FieldProblem reason={blocked ?? field.reason} />
     </div>
-  )
-}
-
-/** The literal values a server is given. They are not secret. */
-function Env({ source, server }: { source: Source; server: McpServer }) {
-  const edits = useFieldEdits(source)
-  const at = ['mcp_servers', server.name, 'env']
-  const [added, setAdded] = useState('')
-  const id = useId()
-  const taken = server.env.some((entry) => entry.key === added)
-  return (
-    <fieldset className="side-panel-list">
-      <legend>Environment</legend>
-      <small className="muted">Literal values, not secret. No real credential reaches a Run.</small>
-      {server.env.map((entry) => (
-        <div key={entry.key} className="side-panel-item">
-          <TextField
-            source={source}
-            path={[...at, entry.key]}
-            label={entry.key}
-            value={entry.value}
-          />
-          <button
-            type="button"
-            aria-label={`Remove ${entry.key}`}
-            disabled={source.readOnly || whyNotEditable(source.text, at) !== null}
-            onClick={() => edits.make(removeItem(at, entry.key, server.env.length, true))}
-          >
-            ✕
-          </button>
-        </div>
-      ))}
-      <label htmlFor={id}>New variable&apos;s name</label>
-      <div className="side-panel-item">
-        <input
-          id={id}
-          type="text"
-          autoCapitalize="off"
-          autoCorrect="off"
-          value={added}
-          readOnly={source.readOnly}
-          onChange={(e) => setAdded(e.target.value)}
-        />
-        <button
-          type="button"
-          disabled={source.readOnly || added === '' || taken}
-          onClick={() => {
-            if (edits.make(addEnv(server.name, added))) setAdded('')
-          }}
-        >
-          Add variable
-        </button>
-      </div>
-      <FieldProblem reason={taken ? `There is already \`${added}\`.` : edits.reason} />
-    </fieldset>
   )
 }

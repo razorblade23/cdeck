@@ -17,6 +17,8 @@ export type Grant = {
   name: string
   domains: string[]
   read: string[]
+  /** Variables and their paths inside the step's private cache, in the order the file has them. */
+  caches: { key: string; value: string }[]
   webTools: boolean
   unixSockets: boolean
   /** As it is written, or null. */
@@ -94,6 +96,13 @@ const trigger = (value: unknown): Trigger | null => {
   )
 }
 
+/** A mapping of names to single values. */
+const entries = (value: unknown, where: string): { key: string; value: string }[] =>
+  Object.entries(asMapping(value, where) ?? {}).map(([key, held]) => ({
+    key,
+    value: asText(held, `${where}.${key}`) ?? '',
+  }))
+
 const grants = (value: unknown): Grant[] =>
   Object.entries(asMapping(value, 'grants') ?? {}).map(([name, written]) => {
     const where = `grants.${name}`
@@ -102,6 +111,7 @@ const grants = (value: unknown): Grant[] =>
       name,
       domains: asTexts(grant.domains, `${where}.domains`),
       read: asTexts(grant.read, `${where}.read`),
+      caches: entries(grant.caches, `${where}.caches`),
       webTools: flag(grant.web_tools, `${where}.web_tools`, false),
       unixSockets: flag(grant.unix_sockets, `${where}.unix_sockets`, false),
       commandMinutes: asText(grant.command_minutes, `${where}.command_minutes`),
@@ -112,14 +122,10 @@ const mcpServers = (value: unknown): McpServer[] =>
   Object.entries(asMapping(value, 'mcp_servers') ?? {}).map(([name, written]) => {
     const where = `mcp_servers.${name}`
     const server = asMapping(written, where) ?? {}
-    const env = asMapping(server.env, `${where}.env`) ?? {}
     return {
       name,
       command: asTexts(server.command, `${where}.command`),
-      env: Object.entries(env).map(([key, held]) => ({
-        key,
-        value: asText(held, `${where}.env.${key}`) ?? '',
-      })),
+      env: entries(server.env, `${where}.env`),
       grants: asTexts(server.grants, `${where}.grants`),
       tools: asTexts(server.tools, `${where}.tools`),
     }
@@ -226,10 +232,10 @@ export const renameMcpServer = (name: string, to: string): Edit => ({
 export const removeMcpServer = (name: string, count: number): Edit =>
   removeItem(['mcp_servers'], name, count, true)
 
-/** Add a variable, to be given its value, to an MCP server's `env`. */
-export const addEnv = (server: string, key: string): Edit => ({
+/** Add a variable, to be given its value, to a mapping such as a Grant's `caches`. */
+export const addVariable = (at: Path, key: string): Edit => ({
   op: 'set',
-  path: ['mcp_servers', server, 'env', key],
+  path: [...at, key],
   value: '',
 })
 

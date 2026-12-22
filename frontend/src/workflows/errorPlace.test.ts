@@ -96,6 +96,23 @@ test('an error about the name, Projects, Trigger or a Grant is shown at that set
   assert.deepEqual(setting('grants', 'g', 'env'), [['grants', 'g'], 'env'])
 })
 
+test("an error about one of a Grant's caches is shown at its field, and only there", () => {
+  const list = ['grants', 'rust', 'caches']
+  const entry = [...list, 'CARGO_HOME']
+  assert.deepEqual(setting(...entry), [entry, null])
+  assert.deepEqual(setting(...list), [list, null])
+
+  const one = place(null, ...entry)
+  assert.deepEqual(errorAt(one, entry), { item: null })
+  for (const other of [list, ['grants', 'rust'], ['grants'], [...list, 'GOPATH']]) {
+    assert.equal(errorAt(one, other), null)
+  }
+  const whole = place(null, ...list)
+  assert.deepEqual(errorAt(whole, list), { item: null })
+  assert.equal(errorAt(whole, entry), null)
+  assert.equal(errorAt(whole, ['grants', 'rust']), null)
+})
+
 test('an error about the file or its list of Steps is at no setting', () => {
   assert.equal(setting(), null)
   assert.equal(setting('steps'), null)
