@@ -7,6 +7,7 @@ taken, the Steps Skipped and the Notification sent. Triage is a Workflow of its 
 picked for `large`."""
 
 import json
+import re
 import shutil
 import time
 from pathlib import Path
@@ -103,6 +104,37 @@ def steps_of(text: str) -> dict[str, dict]:
 
     walk(yaml.safe_load(text)["steps"])
     return found
+
+
+def skill_of(step: dict) -> str:
+    return (WORKFLOWS / "skills" / step["skill"] / "SKILL.md").read_text()
+
+
+def names_in(text: str) -> set[str]:
+    return set(re.findall(r"`([a-z_]+)`", text))
+
+
+@pytest.mark.parametrize("step_id", ["grill", "spec", "decompose"])
+def test_a_skill_names_only_what_its_steps_output_has(step_id: str) -> None:
+    step = steps_of(SHIPPED.read_text())[step_id]
+    known: set[str] = set()
+    for name, schema in step["output"]["properties"].items():
+        items = schema.get("items", {}).get("properties", {})
+        known |= {name, *items, *schema.get("enum", [])}
+    # The "Adapted from" line names other skills, not output fields.
+    lines = [n for n in skill_of(step).splitlines() if not n.startswith("Adapted from")]
+
+    assert names_in("\n".join(lines)) - known == set()
+
+
+def test_the_grill_skill_names_what_an_escalation_is_assessed_by() -> None:
+    step = steps_of(SHIPPED.read_text())["grill"]
+    read = {field for part, field in step["assess"].items() if part != "when"}
+    bullet = next(n for n in skill_of(step).splitlines() if n.startswith("- `escalate`"))
+
+    assert read == {"effort", "kind", "reason"}
+    assert read <= set(step["output"]["properties"])
+    assert read <= names_in(bullet)
 
 
 def test_the_file_is_version_2_and_flat() -> None:

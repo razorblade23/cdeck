@@ -43,6 +43,6 @@ You cannot write `GLOSSARY.md` or ADRs. Record them in `decisions` instead:
 
 - `needs_info`: the frontier is not empty. Put the round in `questions`.
 - `done`: the frontier is empty: every branch of the design tree visited, nothing left silently assumed.
-- `escalate`: the Task is not large after all. Put the Track it needs in `track` (trivial, small, or human if it is the user's to do) and why in `reason`.
+- `escalate`: the Task is not large after all. Put the Effort it needs in `effort` (`trivial` or `small`), or `human` in `kind` if the work is the user's to do, and why in `reason`.
 
-Fill `questions` only for `needs_info`, and `track` and `reason` only for `escalate`.
+Fill `questions` only for `needs_info`, and `effort`, `kind` and `reason` only for `escalate`. For other outcomes, leave `effort` and `kind` out, because they don't allow empty text, and return `reason` as empty text.
