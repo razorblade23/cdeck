@@ -24,6 +24,15 @@ from cdeck.workflows import files
 router = APIRouter(prefix="/projects", tags=["projects"])
 
 
+class KindBody(BaseModel):
+    name: str
+    description: str  # what it is for, which Triage reads
+
+
+class KindRead(KindBody):
+    built_in: bool  # technical or human: only the description can change
+
+
 class AreaBody(BaseModel):
     name: str
     description: str
@@ -62,6 +71,7 @@ class ProjectRead(BaseModel):
     wait_for_checks: bool
     colour: str | None
     triage_workflow: str | None  # the Workflow picked for Triage
+    kinds: list[KindRead]  # the Project's own, in order: the built-in ones first
     areas: list[AreaBody]  # the Project's own, in order
     tracks: list[TrackBody]  # the rules, in order: the first match is a Task's Track
     tracks_never_match: list[NeverMatchesRead]
@@ -92,6 +102,9 @@ class ProjectUpdate(BaseModel):
     triage_workflow: str | None = None
     # The Project's Tracks, saved whole in the given order; null leaves them as they are.
     tracks: list[TrackBody] | None = None
+    # The Project's Kinds, saved whole in the given order, the built-in ones put first; null
+    # leaves them as they are.
+    kinds: list[KindBody] | None = None
     # The Project's Areas, saved whole in the given order; null leaves them as they are.
     areas: list[AreaBody] | None = None
 
@@ -182,8 +195,7 @@ def update_project(
     changes = {
         k: v for k, v in changes.items() if v is not None or k in ("github_repo", "triage_workflow")
     }
-    picks = projects.changed_picks(projects.get_project(session, project_id), changes)
-    projects.check_picks(session, project_id, picks, read_paths)
+    projects.check_picks(session, project_id, changes, read_paths)
     return projects.update_project(session, git, project_id, changes, on_new_repo=first_sync)
 
 

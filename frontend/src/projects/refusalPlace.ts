@@ -1,5 +1,5 @@
 /** The lists of Edit project that a refusal can be about one item of. */
-export type RefusalField = "tracks" | "areas";
+export type RefusalField = "tracks" | "kinds" | "areas";
 
 /** Which item of which list a refusal is about: the index in the list as it was sent. */
 export type RefusalPlace = { field: RefusalField; place: number };
@@ -13,7 +13,8 @@ export function refusalPlace(
 ): RefusalPlace | null {
   if (!data) return null;
   const { field, place } = data;
-  if (field !== "tracks" && field !== "areas") return null;
+  if (field !== "tracks" && field !== "kinds" && field !== "areas")
+    return null;
   if (typeof place !== "number" || !Number.isInteger(place) || place < 0)
     return null;
   return { field, place };

@@ -2030,51 +2030,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/kinds": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Kinds
-         * @description Every Kind: the built-in ones first, then those you added.
-         */
-        get: operations["list_kinds_api_kinds_get"];
-        put?: never;
-        /** Add Kind */
-        post: operations["add_kind_api_kinds_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/kinds/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Edit Kind
-         * @description Change the description.
-         */
-        put: operations["edit_kind_api_kinds__name__put"];
-        post?: never;
-        /**
-         * Remove Kind
-         * @description Refused while anything uses it.
-         */
-        delete: operations["remove_kind_api_kinds__name__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/backups/status": {
         parameters: {
             query?: never;
@@ -2921,15 +2876,10 @@ export interface components {
             /** Changed */
             changed: boolean | null;
         };
-        /** KindAdd */
-        KindAdd: {
+        /** KindBody */
+        KindBody: {
             /** Name */
             name: string;
-            /** Description */
-            description: string;
-        };
-        /** KindEdit */
-        KindEdit: {
             /** Description */
             description: string;
         };
@@ -3593,6 +3543,8 @@ export interface components {
             colour: string | null;
             /** Triage Workflow */
             triage_workflow: string | null;
+            /** Kinds */
+            kinds: components["schemas"]["KindRead"][];
             /** Areas */
             areas: components["schemas"]["AreaBody"][];
             /** Tracks */
@@ -3669,6 +3621,8 @@ export interface components {
             triage_workflow?: string | null;
             /** Tracks */
             tracks?: components["schemas"]["TrackBody"][] | null;
+            /** Kinds */
+            kinds?: components["schemas"]["KindBody"][] | null;
             /** Areas */
             areas?: components["schemas"]["AreaBody"][] | null;
         };
@@ -8970,129 +8924,6 @@ export interface operations {
         };
     };
     remove_backend_api_backends__name__delete: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-cdeck-author"?: components["schemas"]["Author"];
-            };
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_kinds_api_kinds_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KindRead"][];
-                };
-            };
-        };
-    };
-    add_kind_api_kinds_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-cdeck-author"?: components["schemas"]["Author"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["KindAdd"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KindRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    edit_kind_api_kinds__name__put: {
-        parameters: {
-            query?: never;
-            header?: {
-                "x-cdeck-author"?: components["schemas"]["Author"];
-            };
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["KindEdit"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["KindRead"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_kind_api_kinds__name__delete: {
         parameters: {
             query?: never;
             header?: {

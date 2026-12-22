@@ -1,6 +1,6 @@
 """Setting up a Project's Tracks and a Task's Assessment in tests, in the terms the tests think in:
 a Workflow picked for Triage and for `trivial`, `small` and `large` (Effort rules on the Kind
-`technical`'s work), or for a Kind added in Settings, and a Task on one of those Tracks.
+`technical`'s work), or for a Kind added to the Project, and a Task on one of those Tracks.
 """
 
 from fastapi.testclient import TestClient
@@ -81,3 +81,12 @@ def set_track(client: TestClient, task_id: int, track: str | None, reason: str |
     else:
         response = assess(client, task_id, track, "small", reason=reason)
     assert response.status_code == 200, response.text
+
+
+def add_kinds(client: TestClient, project_id: int, **added: str):
+    """Add Kinds to the Project's, each given as `name="what it is for"`."""
+    kinds = project_of(client, project_id)["kinds"]
+    kinds += [{"name": name, "description": text} for name, text in added.items()]
+    response = client.patch(f"/api/projects/{project_id}", json={"kinds": kinds})
+    assert response.status_code == 200, response.text
+    return response

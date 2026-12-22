@@ -16,7 +16,7 @@ class ValidationContext:
     project_names: frozenset[str]
     backend_names: frozenset[str]
     read_paths: ReadPathPolicy
-    # Every Kind that a hand-written `enum` of an `assess.kind` may name, and, by Project name,
+    # By Project name, every Kind that a hand-written `enum` of an `assess.kind` may name, and
     # every Area that one of an `assess.areas` may.
-    kind_names: tuple[str, ...] = ("technical", "human")
+    kind_names: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     area_names: Mapping[str, tuple[str, ...]] = field(default_factory=dict)

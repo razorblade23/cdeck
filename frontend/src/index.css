@@ -7692,20 +7692,17 @@ input.switch:disabled {
   white-space: normal;
 }
 
-/* Kinds in Settings: a built-in Kind's chip, and its description under the name. */
-.kind-built-in {
-  margin-left: 0.5rem;
-}
-
-.kind-description {
-  color: var(--muted);
-  font-size: 0.8125rem;
-  overflow-wrap: anywhere;
-}
-
-/* Edit project, Areas: a name and a description, then Move up, Move down and Remove. */
-.area-row {
+/* Edit project, Kinds and Areas: a name and a description, then Move up, Move down and Remove. A
+   built-in Kind has its name and chip in place of the field. */
+.named-row {
   display: grid;
+  gap: 0.5rem;
+}
+
+.named-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
 }
 

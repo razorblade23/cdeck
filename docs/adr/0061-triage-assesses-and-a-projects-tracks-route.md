@@ -1,6 +1,6 @@
 # Triage assesses a Task, and a Project's Tracks route it
 
-Status: accepted, all built. Supersedes ADR-0043. Amends ADR-0026 and ADR-0036.
+Status: accepted, all built. Supersedes ADR-0043. Amends ADR-0026 and ADR-0036. Amended by [ADR-0064](0064-each-project-has-its-own-kinds.md): Kinds are each Project's own list, in Edit project, not one global list in Settings.
 
 A Track used to be both what the model said about a Task and the path it took, from one global list. That cannot express "anything touching `finance` needs you, a typo in `docs` can run alone", which differs per Project and cuts across size. So the model now only describes, and each Project decides.
 
@@ -36,3 +36,7 @@ Triage setting the first Assessment passes its Approval on once, as before, and 
 - Anything that keyed on the `trivial` Track keys on Effort `trivial`, such as the Desk leaving those Runs out of In progress.
 - Kinds are edited in Settings, Areas and Tracks on Edit project, by you alone. A Kind or Area cannot be removed while any Task's Assessment (in Done and archived Projects too) or any rule has it; Workflow files naming a removed value become invalid.
 - The Card shows the Assessment with its Track. Every Run shows its Track, the rule that matched and the reason; the Carry-over Note's "why the Track changed" holds the Assessment before and after.
+
+## Addendum: Kinds are each Project's own
+
+Above, Kinds are a global list in Settings, held by any Project that uses one. [ADR-0064](0064-each-project-has-its-own-kinds.md) changed that: each Project has its own Kinds, edited on Edit project beside its Areas and Tracks, and only that Project's Tasks and Tracks keep one from being removed.

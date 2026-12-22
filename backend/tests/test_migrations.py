@@ -1192,7 +1192,8 @@ def test_the_assessments_migration_moves_tracks_and_picks_over_so_that_every_tas
         assert by_title["t-small"]["assessment_source"] == "you"
         assert by_title["t-trivial"]["assessment_reason"] == "why"
 
-        kinds = {k["name"]: k["description"] for k in client.get("/api/kinds").json()}
+        [listed] = client.get("/api/projects").json()
+        kinds = {k["name"]: k["description"] for k in listed["kinds"]}
         assert list(kinds) == ["technical", "human", "research", "design"]
         assert kinds["design"] == "Interface design."
         assert kinds["human"] == "Mine to do."
@@ -1305,7 +1306,8 @@ def test_an_added_track_named_like_a_built_in_kind_or_the_catch_all_keeps_its_ow
             "small",
         )
 
-        kinds = {k["name"]: k["description"] for k in client.get("/api/kinds").json()}
+        [listed] = client.get("/api/projects").json()
+        kinds = {k["name"]: k["description"] for k in listed["kinds"]}
         assert list(kinds) == ["technical", "human", "technical-track", "default-track"]
         assert kinds["technical-track"] == "Deep tech."
         assert kinds["default-track"] == "A default of mine."
@@ -1324,4 +1326,126 @@ def test_an_added_track_named_like_a_built_in_kind_or_the_catch_all_keeps_its_ow
         runs = {task_id: client.get(f"/api/tasks/{task_id}/runs").json()[0] for task_id in (5, 6)}
         assert runs[5]["track_place"] == 1  # looked up under the renamed Track
         assert runs[6]["track_place"] == 2
+    engine.dispose()
+
+
+def _database_before_project_kinds(engine: Engine, setting: list[dict] | None) -> None:
+    """Revision 0080 with a Project, an archived one, triaged Tasks on added Kinds, and the Kinds
+    setting, if any.
+    """
+    _migrate(engine, "0080")
+    with engine.begin() as conn:
+        conn.execute(text("delete from appsetting where key = 'kinds'"))  # 0077 seeds one
+        if setting is not None:
+            conn.execute(
+                text("insert into appsetting (key, value) values ('kinds', :v)"),
+                {"v": json.dumps(setting)},
+            )
+        tracks = [
+            {"name": "human", "workflow": "human", "kinds": ["human"]},
+            {"name": "looks", "workflow": "design-flow", "kinds": ["design"]},
+            {"name": "default", "workflow": "human"},
+        ]
+        for number, archived in ((1, False), (2, True)):
+            _insert(
+                conn,
+                "project",
+                id=number,
+                name=f"p{number}",
+                working_dir="/x",
+                archived=archived,
+                tracks=json.dumps(tracks if setting else [tracks[0], tracks[2]]),
+            )
+        for task_id, project_id, kind in (
+            (1, 1, "design" if setting else "technical"),
+            (2, 1, "human"),
+            (3, 2, "research" if setting else "technical"),
+        ):
+            _insert(conn, "task", id=task_id, project_id=project_id, kind=kind, effort="small")
+
+
+def _tasks_of(client: TestClient) -> dict[int, tuple]:
+    found = [t for p in (1, 2) for t in client.get(f"/api/projects/{p}/tasks").json()]
+    return {t["id"]: (t["kind"], t["effort"], t["areas"], t["track"]) for t in found}
+
+
+def test_every_project_gets_a_copy_of_the_kinds_and_no_task_changes(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    engine = make_engine(url)
+    setting = [
+        {"name": "technical", "description": None},
+        {"name": "human", "description": "Mine to do."},
+        {"name": "research", "description": "Reading."},
+        {"name": "design", "description": "Looks."},
+    ]
+    _database_before_project_kinds(engine, setting)
+
+    _migrate(engine, "0081")
+    with engine.connect() as conn:
+        stored = [json.loads(k) for (k,) in conn.execute(text("select kinds from project"))]
+        settings = conn.execute(text("select count(*) from appsetting where key = 'kinds'"))
+        assert settings.scalar() == 0
+    assert stored == [setting, setting]  # in order, the shipped description still left out
+    engine.dispose()
+
+    with TestClient(
+        create_app(Settings(database_url=url), github=FakeGitHub(), session_host=FakeSessionHost())
+    ) as client:
+        projects = [
+            *client.get("/api/projects").json(),
+            *client.get("/api/projects", params={"archived": True}).json(),
+        ]
+        for project in projects:
+            assert [k["name"] for k in project["kinds"]] == [k["name"] for k in setting]
+            assert project["kinds"][1]["description"] == "Mine to do."
+        # An archived Project's Tasks are read once it is back, which changes none of them.
+        assert client.post("/api/projects/2/unarchive").is_success
+        assert _tasks_of(client) == {
+            1: ("design", "small", [], "looks"),
+            2: ("human", "small", [], "human"),
+            3: ("research", "small", [], "default"),
+        }
+
+    engine = make_engine(url)
+    with engine.begin() as conn:  # the Projects go their own ways before going back
+        conn.execute(
+            text("update project set kinds = :v where id = 2"),
+            {
+                "v": json.dumps(
+                    [
+                        {"name": "technical", "description": "Theirs."},
+                        {"name": "design", "description": "Theirs."},
+                        {"name": "sales", "description": "Selling."},
+                    ]
+                )
+            },
+        )
+    _migrate(engine, "0080", down=True)
+    with engine.connect() as conn:
+        value = conn.execute(text("select value from appsetting where key = 'kinds'")).scalar()
+    assert json.loads(value) == [*setting, {"name": "sales", "description": "Selling."}]
+    assert "kinds" not in _columns(engine, "project")
+    engine.dispose()
+
+
+def test_without_the_kinds_setting_the_projects_have_the_built_in_ones(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    engine = make_engine(url)
+    _database_before_project_kinds(engine, None)
+
+    _migrate(engine, "0081")
+    with engine.connect() as conn:
+        assert [k for (k,) in conn.execute(text("select kinds from project"))] == ["[]", "[]"]
+    engine.dispose()
+    with TestClient(
+        create_app(Settings(database_url=url), github=FakeGitHub(), session_host=FakeSessionHost())
+    ) as client:
+        [project] = client.get("/api/projects").json()
+        assert [k["name"] for k in project["kinds"]] == ["technical", "human"]
+
+    engine = make_engine(url)
+    _migrate(engine, "0080", down=True)
+    with engine.connect() as conn:
+        found = conn.execute(text("select count(*) from appsetting where key = 'kinds'"))
+        assert found.scalar() == 0
     engine.dispose()

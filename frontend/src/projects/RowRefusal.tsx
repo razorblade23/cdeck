@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Callout } from "../page";
 
-/** The message of a refusal about one rule or Area, under it, scrolled into view once it shows. */
+/** The message of a refusal about one rule, Kind or Area, under it, scrolled into view once it shows. */
 export function RowRefusal({ message }: { message: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

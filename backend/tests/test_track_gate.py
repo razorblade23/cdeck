@@ -9,12 +9,12 @@ import stand_in_claude
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, finished, get_run, models_given, retry_run
-from test_assessment_offering import add_kind
+from test_projects import make_project
 from test_run_notifications import sent
 from test_track_handover import TRIAGE, returns, runs_of, task_of, triaging
 from test_track_run import track_run
 from test_web_push import register
-from track_helpers import pick, project_of, set_track
+from track_helpers import add_kinds, pick, project_of, set_track
 from workflow_helpers import minimal, write_workflow
 
 # A step that revises only what its output gives: any of kind, effort and areas.
@@ -357,12 +357,12 @@ def test_the_areas_an_escalate_gives_replace_the_list(
 def test_a_kind_removed_while_an_escalate_worked_fails_the_step(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    add_kind(client, "design", "How the interface looks.")
-    _, task = working(client, tmp_path, workflows)
+    project, task = working(client, tmp_path, workflows)
+    add_kinds(client, project["id"], design="How the interface looks.")
     says(claude, kind="design")
     run = dispatched(client, task["id"], "work")
     with client.app.state.engine.connect() as connection:
-        connection.exec_driver_sql("UPDATE appsetting SET value = NULL WHERE key = 'kinds'")
+        connection.exec_driver_sql("UPDATE project SET kinds = '[]'")
         connection.commit()
 
     ended = finished(client, run["id"])
@@ -596,3 +596,17 @@ def test_an_escalate_that_keeps_the_runs_track_carries_on_whatever_workflow_the_
     assert run["state"] == "completed"
     assert run["gate"] is None
     assert run["follow_on"] is None
+
+
+def test_an_escalate_cannot_set_a_kind_only_another_project_has(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    _, task = working(client, tmp_path, workflows)
+    other = make_project(client, tmp_path, "other")
+    add_kinds(client, other["id"], research="Reading.")
+    says(claude, kind="research")
+
+    run = finished(client, dispatched(client, task["id"], "work")["id"])
+
+    assert run["state"] == "failed"
+    assert task_of(client, task)["kind"] == "technical"

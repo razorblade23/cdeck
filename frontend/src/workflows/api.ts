@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPost } from '../api/client'
-import { discardWorkflowDraft } from './fileRequests'
+import { discardWorkflowDraft, FILE_KEY } from './fileRequests'
 import type { DispatchModel } from '../tasks/modelChoices'
 import {
   acceptRun,
@@ -48,6 +48,12 @@ export type ProjectRun = components['schemas']['ProjectRun']
 
 /** Queries under this key are not read again when the server says something changed. */
 export const SHEET_KEY = 'dispatch-sheet'
+
+/**
+ * What to read again after a change that can make a Workflow file valid or invalid, such as to the
+ * Backends or to a Project's Kinds.
+ */
+export const WORKFLOW_VALIDITY_KEYS = [['workflows'], ['tasks'], ['projects'], [FILE_KEY], [SHEET_KEY]]
 
 /**
  * The Workflows a Task's `▷ Workflow` menu lists, read from their files when asked. Pass `false`

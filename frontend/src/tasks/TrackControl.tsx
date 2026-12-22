@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { IconButton } from '../IconButton'
 import { PartPicker } from '../projects/TracksEditor'
 import { useProjects } from '../projects/api'
-import { useKinds } from '../settings/api'
+import { choicesWith } from '../projects/tracksEditor'
 import { useTrackPicks } from '../workflows/api'
 import { trackRunButton } from '../workflows/trackRun'
 import { useClearAssessment, useSetAssessment, type Task } from './api'
@@ -31,9 +31,9 @@ export function TrackControl({ task }: { task: Task }) {
   const [draft, setDraft] = useState<AssessmentDraft>(() => assessmentDraft(task))
   const set = useSetAssessment(task.id)
   const clear = useClearAssessment(task.id)
-  const kinds = useKinds()
   const picks = useTrackPicks(task.project_id)
   const project = useProjects().data?.find((p) => p.id === task.project_id)
+  const kindNames = (project?.kinds ?? []).map((kind) => kind.name)
   const areaNames = (project?.areas ?? []).map((area) => area.name)
   const refusal = overrideRefusal(task)
   const source = trackSourceText(task)
@@ -68,12 +68,12 @@ export function TrackControl({ task }: { task: Task }) {
           <span className="field-label">Kind</span>
           <select
             value={draft.kind}
-            disabled={kinds.data === undefined}
+            disabled={project === undefined}
             onChange={(event) => edit({ kind: event.target.value })}
           >
-            {(kinds.data ?? [{ name: draft.kind }]).map((choice) => (
-              <option key={choice.name} value={choice.name}>
-                {choice.name}
+            {choicesWith(kindNames, [draft.kind]).map((choice) => (
+              <option key={choice} value={choice}>
+                {choice}
               </option>
             ))}
           </select>

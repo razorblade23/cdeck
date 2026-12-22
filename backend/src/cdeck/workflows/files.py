@@ -8,7 +8,7 @@ import ipaddress
 import json
 import posixpath
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path, PurePosixPath
@@ -1279,7 +1279,14 @@ def _assess_problem(
                 at,
             )
     if "kind" in assess and (
-        problem := _assess_text_problem(step, path, "kind", fields, context.kind_names, "Kind")
+        problem := _assess_text_problem(
+            step,
+            path,
+            "kind",
+            fields,
+            _of_named_projects(document, context.kind_names),
+            "Kind of the Projects the file names",
+        )
     ):
         return problem
     if "effort" in assess:
@@ -1312,7 +1319,7 @@ def _assess_problem(
                 "text (`type: array` with `items: {type: string}`) of the step's `output`.",
                 at,
             )
-        known = _areas_of(document, context)
+        known = _of_named_projects(document, context.area_names)
         enum = items.get("enum")
         if isinstance(enum, list) and (
             strays := [v for v in map(_enum_text, enum) if v not in known]
@@ -1376,13 +1383,15 @@ def _assess_text_problem(
     return None
 
 
-def _areas_of(document: dict, context: ValidationContext) -> set[str]:
-    """The Areas of the Projects the file names, together."""
-    return {
-        area
-        for project in document.get("projects", [])
-        for area in context.area_names.get(project, ())
-    }
+def _of_named_projects(
+    document: dict, by_project: Mapping[str, tuple[str, ...]]
+) -> tuple[str, ...]:
+    """The Kinds, or the Areas, of the Projects the file names, together, each once."""
+    return tuple(
+        dict.fromkeys(
+            name for project in document.get("projects", []) for name in by_project.get(project, ())
+        )
+    )
 
 
 def _texts(step: dict) -> Iterator[tuple[str, str]]:

@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import Index, text
 from sqlmodel import JSON, AutoString, Column, Field, SQLModel
 
+from cdeck.board.built_in_kinds import with_built_ins
 from cdeck.board.routing import (
     Assessment,
     TrackRule,
@@ -57,6 +58,12 @@ class Project(SQLModel, table=True):
     areas: list[dict[str, str]] = Field(
         default_factory=list, sa_column=Column(JSON, nullable=False, server_default="[]")
     )
+    # The Project's Kinds (ADR-0064) as saved (`board.kinds`): `{"name", "description"}` each, the
+    # description of a built-in one null while it is the shipped one. Read them as `kinds`.
+    stored_kinds: list[dict[str, Any]] = Field(
+        default_factory=list,
+        sa_column=Column("kinds", JSON, nullable=False, server_default="[]"),
+    )
     # Left when a Workflow file renamed or deleted through the web emptied a pick; it stays until
     # the Tracks or the Triage pick are next saved.
     track_pick_warning: str | None = None
@@ -68,6 +75,11 @@ class Project(SQLModel, table=True):
     last_sync_error: str | None = None
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
+
+    @property
+    def kinds(self) -> list[dict[str, Any]]:
+        """The Project's Kinds, in order: `name`, `description` and `built_in` each."""
+        return with_built_ins(self.stored_kinds)
 
     @property
     def track_rules(self) -> list[TrackRule]:

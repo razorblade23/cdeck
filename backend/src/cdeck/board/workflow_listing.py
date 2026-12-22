@@ -2,8 +2,8 @@
 
 from sqlmodel import Session, select
 
+from cdeck.board import areas, kinds
 from cdeck.board.backends import backend_names
-from cdeck.board.kinds import kind_names
 from cdeck.board.models import Project, Task
 from cdeck.workflows import files
 from cdeck.workflows.files import WorkflowFile
@@ -23,33 +23,22 @@ def unusable_reason(workflow: WorkflowFile, task: Task, project: Project) -> str
     return " ".join(reasons) or None
 
 
-def project_names(session: Session) -> set[str]:
-    return set(session.exec(select(Project.name)).all())
-
-
 def working_dirs(session: Session) -> dict[str, str]:
     """Every Project's working directory, by the Project's name."""
     return {project.name: project.working_dir for project in session.exec(select(Project))}
-
-
-def area_names(session: Session) -> dict[str, tuple[str, ...]]:
-    """Every Project's Areas, by the Project's name."""
-    return {
-        project.name: tuple(area["name"] for area in project.areas)
-        for project in session.exec(select(Project))
-    }
 
 
 def validation_context(session: Session, read_paths: ReadPathPolicy) -> ValidationContext:
     """What a Workflow file is checked against, read from the session now. Build one for each
     operation and don't keep it, so that a Project or Backend added since counts at once.
     """
+    projects = session.exec(select(Project)).all()
     return ValidationContext(
-        project_names=frozenset(project_names(session)),
+        project_names=frozenset(project.name for project in projects),
         backend_names=frozenset(backend_names(session)),
         read_paths=read_paths,
-        kind_names=kind_names(session),
-        area_names=area_names(session),
+        kind_names={project.name: tuple(kinds.names(project)) for project in projects},
+        area_names={project.name: tuple(areas.names(project)) for project in projects},
     )
 
 

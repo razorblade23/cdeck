@@ -12,6 +12,7 @@ from test_delegate_validation import DELEGATE, entry_of
 from test_projects import make_project
 from test_tasks import make_task
 from test_workflow_validation import only_entry
+from track_helpers import add_kinds
 from workflow_helpers import listed, write_workflow
 
 from cdeck.workflows import files
@@ -108,7 +109,7 @@ def test_an_overlaps_naming_a_required_list_of_integers_is_valid(
         (
             assessing(ASSESS, kind="{type: string, enum: [technical, poetry]}"),
             "`assess.kind` names 'kind', whose `enum` has 'poetry', which is not a Kind "
-            "(technical, human)",
+            "of the Projects the file names (technical, human)",
         ),
         (
             assessing("{" + WHEN + ", effort: nope, reason: why}"),
@@ -217,10 +218,36 @@ def test_a_hand_written_enum_of_a_kind_added_later_is_valid_once_it_is_added(
     [entry] = listed(client, task["id"])
     assert "'design', which is not a Kind" in entry["unusable_reason"]
 
-    assert client.post("/api/kinds", json={"name": "design", "description": "Looks."}).is_success
+    add_kinds(client, project["id"], design="Looks.")
 
     [entry] = listed(client, task["id"])
     assert entry["unusable_reason"] is None
+
+
+def test_a_hand_written_enum_may_mix_the_kinds_of_the_projects_the_file_names(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    mine = make_project(client, tmp_path, "mine")
+    other = make_project(client, tmp_path, "other")
+    outside = make_project(client, tmp_path, "outside")
+    add_kinds(client, mine["id"], design="Looks.")
+    add_kinds(client, other["id"], research="Reading.")
+    add_kinds(client, outside["id"], sales="Selling.")
+    task = make_task(client, mine["id"])
+    text = assessing(ASSESS, kind="{type: string, enum: [design, research]}").replace(
+        "projects: [mine]", "projects: [mine, other]"
+    )
+    write_workflow(workflows, "flow", text)
+
+    [entry] = listed(client, task["id"])
+    assert entry["unusable_reason"] is None
+
+    write_workflow(workflows, "flow", text.replace("[design, research]", "[design, sales]"))
+    [entry] = listed(client, task["id"])
+    assert (
+        "'sales', which is not a Kind of the Projects the file names "
+        "(technical, human, design, research)" in entry["unusable_reason"]
+    )
 
 
 def test_a_hand_written_enum_of_areas_must_name_areas_of_the_projects_the_file_names(
@@ -262,3 +289,32 @@ def test_a_delegate_step_may_not_name_a_workflow_that_declares_assess(
     assert entry["usable"] is False
     assert "'child'" in entry["unusable_reason"]
     assert "declares `assess`" in entry["unusable_reason"]
+
+
+def test_a_workflow_naming_a_new_kind_and_area_can_be_picked_in_the_request_that_adds_them(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    text = assessing(ASSESS, kind="{type: string, enum: [design, technical]}").replace(
+        "areas: {type: array, items: {type: string}}",
+        "areas: {type: array, items: {type: string, enum: [ui]}}",
+    )
+    assert "enum: [ui]" in text
+    write_workflow(workflows, "looks", text)
+    url = f"/api/projects/{project['id']}"
+    kinds = [*project["kinds"], {"name": "design", "description": "Looks."}]
+    areas = [{"name": "ui", "description": "Pages."}]
+    first, last = project["tracks"]
+    tracks = [first, {"name": "looks", "workflow": "looks", "kinds": ["design"]}, last]
+
+    without = client.patch(url, json={"tracks": [first, last], "triage_workflow": "looks"})
+    added = client.patch(url, json={"kinds": kinds, "areas": areas, "tracks": tracks})
+    dropped = client.patch(
+        url,
+        json={"kinds": project["kinds"], "tracks": [first, last], "triage_workflow": "looks"},
+    )
+
+    assert (without.status_code, without.json()["reason"]) == (422, "track_pick_invalid")
+    assert added.status_code == 200, added.text
+    # Picked anew in the request that takes away the Kind it names.
+    assert (dropped.status_code, dropped.json()["reason"]) == (422, "track_pick_invalid")

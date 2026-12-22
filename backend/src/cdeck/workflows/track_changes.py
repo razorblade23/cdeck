@@ -149,10 +149,10 @@ def change_assessment(
     effort = change.effort or (before.effort if before else "")
     areas = list(dict.fromkeys(change.areas if change.areas is not None else task.areas))
     removed = [f"the Area {a}" for a in areas if a not in known_areas]
-    if kind not in kinds.kind_names(db):
+    if kind not in kinds.names(project):
         removed.insert(0, f"the Kind {kind}")
     if removed:
-        # Removed from Settings or the Project while the step worked: the step can be retried.
+        # Removed from the Project while the step worked: the step can be retried.
         assert step.id is not None
         if (last := last_attempt(db, step.id)) is not None:
             last.state, last.reason = "failed", "assessment_value_removed"

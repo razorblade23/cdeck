@@ -21,10 +21,10 @@ There is one reference Workflow for each way of working a Task, and a local vari
 them in the Project's settings: `triage.yaml` for Triage, and `trivial.yaml`, `small.yaml` and
 `breakdown.yaml` for the [Tracks](tracks.md) you write, such as one for Effort `trivial`, one for
 `small` and one for `large`. `implement.yaml` is the Workflow of the Child Runs of
-`breakdown.yaml` and is not picked. cdeck ships no Workflow for a Kind you add in Settings, such as
+`breakdown.yaml` and is not picked. cdeck ships no Workflow for a Kind you add to a Project, such as
 `design`: write or copy one and pick it for the Track you write for it. `triage.yaml` offers the
 Kinds and Areas with `{{ kinds }}` and `{{ areas }}` and leaves the `kind` field and the `items` of
-the `areas` field without an `enum`, so it is offered every Kind you add and every Area of the
+the `areas` field without an `enum`, so it is offered every Kind and every Area of the
 Project.
 Copies you made before keep their long Notify messages, which Notifications cut to one line, until you copy the files again or edit them. A copy you made before declares `track:`, which is invalid now: [move it to `assess:`](tracks.md#setting-and-changing-an-assessment) by hand, as there is no automatic rewrite. The `trivial`, `small` and `breakdown` files need Parallel
 Sessions on for the Project, because `/implement` changes files in the Task's Worktree. Where
@@ -176,7 +176,7 @@ proposes. It declares `assess:` on the `routed` outcome, so a routed Task is ass
 Completed, and the Workflow of the Track the Project's rules give the Assessment begins as a new Run,
 approved by your original Dispatch or label (see [Tracks](tracks.md#what-approves-the-next-run)). A
 Track whose Workflow is `human` begins no Run, sets `ready-for-human` and notifies you. Its prompt
-lists the Kinds and the Project's Areas with `{{ kinds }}` and `{{ areas }}`; it only describes the
+lists the Project's Kinds and Areas with `{{ kinds }}` and `{{ areas }}`; it only describes the
 Task, and the Project's Tracks decide where it goes.
 
 Its other outcomes:
@@ -200,7 +200,7 @@ free for it.
 `/triage` skill, so it reads the Task's text, plus a little local context: the Project's other open Issues (those of Linked Tasks only: Local Tasks are not listed) and its latest commits (`{{ open_issues }}` and `{{ commits }}`, see [Context for Model steps](spec.md#context-for-model-steps)). The model may list the numbers of open Issues that look like duplicates in an `overlaps` field, which the Notify messages of wontfix, blocked and other outcomes show, and which a routed Task adds to the reason as `Overlaps open #12, #34.` (the `overlaps` key of `assess:`); it is advisory and never picks a Kind, an Effort or an outcome. Its prompt comes from
 [Local models for triage](../research/local-triage.md), reworded to fit any Project, and its output schema, `ask:` and
 `assess:` rules and branches are the same as `triage.yaml`'s: its prompt uses `{{ kinds }}` and
-`{{ areas }}` and its `kind` field has no `enum`, so it is offered every Kind from Settings. Set up a Backend named `local` first
+`{{ areas }}` and its `kind` field has no `enum`, so it is offered every Kind of the Project. Set up a Backend named `local` first
 ([Backends](../setup.md#backends), and Ollama at `Nice=10`); until then the file is invalid and
 the Workflows page says so.
 

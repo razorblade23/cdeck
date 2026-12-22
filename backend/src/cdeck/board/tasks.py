@@ -8,6 +8,7 @@ from sqlmodel import Session, col, delete, func, select
 from cdeck.board import (
     blockers,
     claims,
+    kinds,
     labels,
     notes,
     now_holds,
@@ -17,7 +18,6 @@ from cdeck.board import (
     task_tree,
 )
 from cdeck.board.errors import InvalidInput, RuleViolation
-from cdeck.board.kinds import kind_names
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
 from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting, ParentFinish
@@ -700,10 +700,10 @@ def set_assessment(
     task = get_task(session, task_id)
     _ensure_no_unfinished_run(session, task)
     project = get_project(session, task.project_id)
-    if kind not in kind_names(session):
+    if kind not in kinds.names(project):
         raise InvalidInput(
             "kind_unknown",
-            f"There is no Kind {kind}. The Kinds are {', '.join(kind_names(session))}.",
+            f"{project.name} has no Kind {kind}. Its Kinds are {', '.join(kinds.names(project))}.",
         )
     if effort not in routing.EFFORTS:
         raise InvalidInput(

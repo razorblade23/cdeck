@@ -2031,7 +2031,7 @@ class Runs:
             "output_schema": track_changes.offering(
                 step.get("output"),
                 step.get("assess"),
-                kinds.kind_names(db),
+                kinds.names(project),
                 [area["name"] for area in project.areas],
             ),
             "limits": {

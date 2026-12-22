@@ -9,9 +9,7 @@ from typing import Any
 from sqlmodel import Session
 
 from cdeck.board import tracks
-from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.models import Project
-from cdeck.board.tracks import MAX_DESCRIPTION
 from cdeck.board.users import users_of
 
 
@@ -19,27 +17,19 @@ def checked(areas: list[dict[str, Any]]) -> list[dict[str, str]]:
     """The list as it is kept: names lowercased, descriptions on one line. Raises InvalidInput
     with the reason for a name or description that can't be accepted, or a name used twice.
     """
-    kept: list[dict[str, str]] = []
-    for place, area in enumerate(areas):
-        try:
-            kept.append(_checked_one(area, kept))
-        except InvalidInput as refusal:
-            raise refusal.at("areas", place) from None
-    return kept
-
-
-def _checked_one(area: dict[str, Any], kept: list[dict[str, str]]) -> dict[str, str]:
-    name = str(area.get("name", "")).strip().lower()
-    tracks.check_name(name, "Area", "area", f" ({name!r} does not)")
-    if any(a["name"] == name for a in kept):
-        raise InvalidInput("area_name_taken", f"There is an Area called {name} already.")
-    description = tracks.check_description(
-        str(area.get("description", "")),
-        f"Say what the {name} Area covers.",
-        f"What the {name} Area covers has at most {MAX_DESCRIPTION} characters.",
+    return tracks.checked_entries(
+        areas,
+        "Area",
         "area",
+        "areas",
+        "Say what the {name} Area covers.",
+        "What the {name} Area covers has at most {most} characters.",
     )
-    return {"name": name, "description": description}
+
+
+def names(project: Project) -> list[str]:
+    """The names of the Project's Areas, in order."""
+    return [area["name"] for area in project.areas]
 
 
 def offered_text(areas: list[dict[str, str]]) -> str:
@@ -56,18 +46,10 @@ def save(session: Session, project: Project, areas: list[dict[str, Any]]) -> Non
     """
     kept = checked(areas)
     still = {a["name"] for a in kept}
-    for old in project.areas:
-        if old["name"] in still:
-            continue
-        users = users_of(session, "areas", old["name"], project)
-        if users:
-            raise RuleViolation(
-                "area_in_use",
-                tracks.in_use_message(
-                    users,
-                    "it",
-                    f"Can't remove the {old['name']} Area",
-                    "Change {them} to another Area first.",
-                ),
-            )
+    tracks.ensure_unused(
+        [name for name in names(project) if name not in still],
+        lambda name: users_of(session, "areas", name, project),
+        "Area",
+        "area",
+    )
     project.areas = kept

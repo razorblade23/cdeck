@@ -1,15 +1,15 @@
 import re
 from collections.abc import Callable
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
-from cdeck.board import areas, routing
+from cdeck.board import areas, kinds, routing
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.kinds import kind_names
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
 from cdeck.board.turns import project_turn
@@ -156,9 +156,10 @@ def update_project(
 ) -> Project:
     """Apply only the fields present in `changes` (name, working_dir, github_repo,
     parallel_sessions, colour, merge_method, merge_without_you,
-    wait_for_checks, areas, tracks, triage_workflow). `areas` is the whole list of the
-    Project's Areas, as `{name, description}`, replacing the old. `tracks` is the whole list of the
-    Project's Tracks (`board.routing`), checked against the Kinds and Areas that exist.
+    wait_for_checks, kinds, areas, tracks, triage_workflow). `kinds` and `areas` are each the
+    whole list of the Project's Kinds or Areas, as `{name, description}`, replacing the old.
+    `tracks` is the whole list of the Project's Tracks (`board.routing`), checked against the
+    Kinds and Areas the Project will have once the change is saved.
     `triage_workflow` is the Workflow file's id picked for Triage, or None to clear it.
 
     Parallel Sessions can be on only with a working directory in a git repository, which is looked
@@ -224,12 +225,15 @@ def update_project(
                 raise InvalidInput("project_without_repo", NO_REPO_FOR_MERGING)
             project.wait_for_checks = changes["wait_for_checks"]
         if "tracks" in changes:
-            # Checked against the Areas the Project will have once this change is saved.
-            kept = areas.checked(changes["areas"]) if "areas" in changes else project.areas
+            # Checked against what the Project will have once this change is saved.
             rules = routing.rules_from_json(changes["tracks"])
-            routing.validate_tracks(rules, kind_names(session), [area["name"] for area in kept])
+            routing.validate_tracks(
+                rules, _kinds_after(project, changes), _areas_after(project, changes)
+            )
             project.tracks = routing.rules_to_json(rules)
             project.track_pick_warning = None  # the picks were looked at again
+        if "kinds" in changes:
+            kinds.save(session, project, changes["kinds"])
         if "areas" in changes:
             areas.save(session, project, changes["areas"])
         if "triage_workflow" in changes:
@@ -252,15 +256,39 @@ def update_project(
     return project
 
 
+def _kinds_after(project: Project, changes: dict[str, Any]) -> list[str]:
+    """The names of the Kinds the Project will have once `changes` is saved. Raises for a list
+    that can't be saved.
+    """
+    if "kinds" not in changes:
+        return kinds.names(project)
+    return [str(kind["name"]) for kind in kinds.checked(changes["kinds"])]
+
+
+def _areas_after(project: Project, changes: dict[str, Any]) -> list[str]:
+    """As `_kinds_after`, for the Areas."""
+    if "areas" not in changes:
+        return areas.names(project)
+    return [area["name"] for area in areas.checked(changes["areas"])]
+
+
 def check_picks(
-    session: Session, project_id: int, picks: dict[str, str | None], read_paths: ReadPathPolicy
+    session: Session, project_id: int, changes: dict[str, Any], read_paths: ReadPathPolicy
 ) -> None:
-    """Refuse a pick that is no Workflow file naming the Project, as it stands now. `picks` is by
-    `triage` or a Track's name. (A pick is read again whenever a Run would begin, as the file may
-    change after it is saved.)
+    """Refuse a Workflow that `changes` picks anew (`changed_picks`) and that is no valid file
+    naming the Project, as the file stands now and with the Kinds and Areas the Project will have.
+    (A pick is read again whenever a Run would begin, as the file may change after it is saved.)
     """
     project = get_project(session, project_id)
+    picks = changed_picks(project, changes)
+    if not picks:
+        return
     context = validation_context(session, read_paths)
+    context = replace(
+        context,
+        kind_names={**context.kind_names, project.name: tuple(_kinds_after(project, changes))},
+        area_names={**context.area_names, project.name: tuple(_areas_after(project, changes))},
+    )
     for key, workflow_id in picks.items():
         if workflow_id is None or workflow_id == routing.HUMAN:
             continue

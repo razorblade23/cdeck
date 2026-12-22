@@ -3,7 +3,6 @@ import { Icon } from '../icons'
 import { Callout, Panel } from '../page'
 import { useAllWorkflows } from '../workflows/api'
 import { pickerChoices } from '../workflows/trackRun'
-import { useKinds } from '../settings/api'
 import type { Project } from './api'
 import { RowRefusal } from './RowRefusal'
 import {
@@ -34,6 +33,8 @@ export function TracksEditor(props: {
   onTriage: (workflow: string) => void
   rules: RuleDraft[]
   onChange: (rules: RuleDraft[]) => void
+  /** The names of the Kinds the form now has, which a rule may name. */
+  kindNames: string[]
   /** The names of the Areas the form now has, which a rule may name. */
   areaNames: string[]
   /** A refusal about the rule of this key, shown under it. */
@@ -41,7 +42,6 @@ export function TracksEditor(props: {
 }) {
   const { project, rules, onChange } = props
   const all = useAllWorkflows()
-  const kinds = useKinds()
   const loading = all.data === undefined
   const workflowSelect = (
     current: string,
@@ -180,10 +180,7 @@ export function TracksEditor(props: {
                 <>
                   <PartPicker
                     legend="Kinds"
-                    choices={choicesWith(
-                      (kinds.data ?? []).map((k) => k.name),
-                      rule.kinds,
-                    )}
+                    choices={choicesWith(props.kindNames, rule.kinds)}
                     selected={rule.kinds}
                     onToggle={(value) =>
                       onChange(

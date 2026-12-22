@@ -38,7 +38,7 @@ def context_value(name: str, db: Session, git: Git, run: Run, project: Project) 
     if name == "glossary":
         return glossary(project.working_dir)
     if name == "kinds":
-        return kinds.offered_text(kinds.list_kinds(db))
+        return kinds.offered_text(project.kinds)
     if name == "areas":
         return areas.offered_text(project.areas)
     raise ValueError(f"{name!r} is not a context reference.")

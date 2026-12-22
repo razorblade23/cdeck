@@ -13,6 +13,13 @@ describe("where a refusal belongs", () => {
     );
   });
 
+  it("reads a refusal about a Kind", () => {
+    assert.deepEqual(refusalPlace({ field: "kinds", place: 2 }), {
+      field: "kinds",
+      place: 2,
+    });
+  });
+
   it("has none for a refusal about the whole list or something else", () => {
     assert.equal(refusalPlace(undefined), null);
     assert.equal(refusalPlace({ reason: "x", message: "y" }), null);
