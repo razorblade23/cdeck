@@ -17,7 +17,15 @@ from typing import Any
 import yaml
 
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.workflows import files, name_splice, step_reads, step_sentences, trigger_switch, widening
+from cdeck.workflows import (
+    files,
+    name_splice,
+    projects_splice,
+    step_reads,
+    step_sentences,
+    trigger_switch,
+    widening,
+)
 from cdeck.workflows.validation_context import ValidationContext
 
 NOT_TEXT = "The file isn't UTF-8 text, so it can't be edited here."
@@ -202,17 +210,31 @@ def duplicate(
     file_id: str,
     new_id: str,
     context: ValidationContext,
+    *,
+    project: str | None = None,
+    version: str | None = None,
+    confirm_widening: bool = False,
 ) -> FileContent:
     """Copy the file as a new one with the same extension, its Trigger switched off so that the
     two don't clash, and its `name:`, if it has one, the new id so that the two are told apart.
-    All else is as written; a `name:` that can't be changed in place is kept.
+    All else is as written; a `name:` that can't be changed in place is kept. With a `version`,
+    refused where the file no longer has it.
+
+    With a `project`, the copy's `projects:` holds only that one. Where the file on disk is not
+    a valid Workflow naming it, everything the copy has counts as added, and is refused unless
+    told to `confirm_widening`.
     """
     with _writing:
         path = _listed(file_id)
+        data = _bytes(path)
+        if version is not None and _version(data) != version:
+            raise _file_changed()
         new_path = _new_path(new_id, path.suffix)
+        if project is not None and project not in context.project_names:
+            raise InvalidInput("unknown_project", f"There is no Project {project!r}.")
         # Decoded with its newlines as they are, which the copy keeps.
         try:
-            text = _bytes(path).decode("utf-8")
+            text = data.decode("utf-8")
         except UnicodeDecodeError as error:
             raise InvalidInput(
                 "not_text", "The file isn't UTF-8 text, so it can't be duplicated."
@@ -224,6 +246,20 @@ def duplicate(
                 "Trigger `enabled: false` in the file first.",
             )
         copy = name_splice.renamed(copy, None, new_id)
+        if project is not None:
+            try:
+                copy = projects_splice.narrowed(copy, project)
+            except projects_splice.NotNarrowed as error:
+                raise InvalidInput("projects_not_changed", str(error)) from error
+            if not confirm_widening:
+                # Only a valid file says what a Project is already allowed.
+                original = files.check(file_id, _with_plain_newlines(text), context).document
+                if original is None or project not in original["projects"]:
+                    _refuse_widening(
+                        None,
+                        _with_plain_newlines(copy),
+                        "The copy gives a Grant or a Trigger to a new Project.",
+                    )
         with _reporting_failure():
             mode = path.stat().st_mode & 0o7777
         _make(new_path, copy.encode("utf-8"), mode)

@@ -13,6 +13,7 @@
 #   $IMPECCABLE_BROWSER   Chromium, for a page that only a press reaches
 #   $BLOCKED $PARENT $CHILD $LONG   the numbers of sample Tasks in those states; $URL/runs/1 is a
 #            Run waiting At a Gate
+#   $URL/workflows has `checked`, a file with a warning of a missing Verify directory
 #   $URL/workflows has `polish`, a version 2 file with a Repeat; $URL/runs/4 is a Run of it in
 #            its second Pass
 #   $ASSESSED $UNTRIAGED   a Task with an Assessment, and one without; $URL/runs/2 is a Run of an
@@ -92,6 +93,18 @@ steps:
         otherwise: []
       - { id: fix, type: agent, changes_files: false, prompt: "Fix what the review found." }
   - { id: done, type: notify, message: "Polished in {{ polish.pass }} Passes" }
+YAML
+# A file whose Verify command names a directory the Sample Project doesn't have, so it has a warning.
+cat > "$S/config/cdeck/workflows/checked.yaml" <<'YAML'
+version: 1
+projects: [Sample]
+steps:
+  - id: build
+    type: agent
+    prompt: Build it.
+    verify:
+      commands:
+        - { run: npm test, dir: frontend }
 YAML
 git -C "$S/project" init -q
 

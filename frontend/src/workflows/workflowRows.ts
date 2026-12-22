@@ -1,4 +1,5 @@
 import type { WorkflowDraft, WorkflowOverview } from './api'
+import { isMapping, parseCore } from './yamlValues.ts'
 
 export type TriggerView = { label: string; state: string; stateLabel: string }
 
@@ -12,11 +13,14 @@ export type WorkflowRowView = {
   /** The file's name with its extension, which the id comes from. */
   fileName: string
   description: string | null
-  projects: string
+  /** The Projects it names, or null where they can't be told. */
+  projects: string[] | null
   usable: boolean
   statusLabel: string
   /** Why the file is not usable: its error. */
   problem: string | null
+  /** What is worth knowing of a file that does not stop it being used. */
+  warnings: string[]
   trigger: TriggerView | null
   /** What a Trigger that is not live means, where it is worth saying. */
   triggerNote: string | null
@@ -54,10 +58,11 @@ export function workflowRow(
     name: entry.name,
     fileName: entry.file_name,
     description: entry.description,
-    projects: entry.projects?.join(', ') || 'Unknown',
+    projects: entry.projects,
     usable: entry.usable,
     statusLabel: entry.usable ? 'Usable' : 'Not usable',
     problem: entry.usable ? null : (entry.unusable_reason ?? 'The file is not valid.'),
+    warnings: entry.warnings,
     trigger,
     triggerNote:
       state === 'clashing'
@@ -78,6 +83,22 @@ function draftView(draft: WorkflowDraft): DraftView {
   return { reason: draft.reason, taskId: draft.task_id, isNew: draft.is_new }
 }
 
+/** The Projects a Draft's text names, or null where they can't be told. */
+function textProjects(text: string): string[] | null {
+  try {
+    const document = parseCore(text)
+    if (document.errors.length > 0) return null
+    const value: unknown = document.toJS()
+    const listed = isMapping(value) ? value.projects : null
+    return Array.isArray(listed) && listed.every((name) => typeof name === 'string')
+      ? listed
+      : null
+  } catch {
+    // An alias of nothing, or too many of them, only shows when the value is built.
+    return null
+  }
+}
+
 /** The row of a Draft whose file is not there. It is no Workflow: nothing to Trigger or edit. */
 function draftRow(draft: WorkflowDraft): WorkflowRowView {
   return {
@@ -85,10 +106,11 @@ function draftRow(draft: WorkflowDraft): WorkflowRowView {
     name: draft.file_id,
     fileName: draft.file_id,
     description: null,
-    projects: 'Unknown',
+    projects: textProjects(draft.text),
     usable: false,
     statusLabel: 'Draft',
     problem: null,
+    warnings: [],
     trigger: null,
     triggerNote: null,
     draft: draftView(draft),

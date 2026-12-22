@@ -686,7 +686,7 @@ In the [phone layout](../phone.md#bottom-tabs) it is the **Workflows** bottom ta
 | --- | --- |
 | **Runs** | One Project's Runs, grouped: At a Gate, Has questions (the Asking ones), At a Join, Running, Queued and Finished, the last holding the 20 begun most recently. Each shows its Task, Workflow, latest Step, state and the time since it began, or that it took. |
 | **Queue** | One Project's Queued Runs, oldest first, each with its place, what it waits for and how long since the Run began. |
-| **Workflows** | Every Workflow file, whatever its Project: its name (the file's `name:`, or else its id) with the file name under it, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
+| **Workflows** | Every Workflow file, whatever its Project, [grouped by Project](#the-workflows-tab): its name (the file's `name:`, or else its id) with the file name under it, description, Projects, whether it is usable (and the error if not), its [Trigger](#triggers) and **Edit**. **New Workflow** [makes a file](#creating-renaming-duplicating-and-deleting). |
 
 Each group on the Runs tab carries the number of its Runs.
 A Run waiting on you is edged in amber, a Failed one in red.
@@ -695,6 +695,22 @@ Runs and Queue have a Project switcher, beside the page's title.
 The Project chosen is the one the Board shows next, and the other way round.
 The Agent step limit and the Read-only step limit count each Project alone, but the ceiling counts all, so a Project's Queue can wait on another's Run only through the ceiling.
 Pressing a Run opens its page.
+
+### The Workflows tab
+
+The files stand under headings, each with the number of its files:
+
+- one for each Project, in the order of the Project switcher, with the files that name only it (an archived Project's after the others);
+- **Shared**, with the files that name several Projects;
+- **Other**, with the files whose Projects can't be read and those whose only Project is none of cdeck's.
+
+Each file and Draft is listed once, and a heading with nothing under it is left out.
+A [Draft](spec.md#drafts) for a file that is there stays on that file's card; one for a new file goes by the `projects` its text names, or under **Other** if they can't be read.
+The files are listed once the Projects are read too. If they can't be, the files are one list with no headings.
+
+A file with a [Verify command](spec.md#verify-commands) whose `dir` a Project it names doesn't have lists a warning on its card for each such Step, `dir` and Project, in amber.
+It is not an error: the file stays **Usable** and can be Dispatched, since a Task may create the directory.
+A Draft for a new file has no warnings on its row; the check in the editor gives them.
 
 ## Editing a Workflow file
 
@@ -708,6 +724,8 @@ Both change when you save, not as you type.
 
 - The text is checked as you type, with the same checks and the same error as the list.
   **Valid** or the error stands above the box; the tree [shows it at its Step](#errors-in-the-tree) where it can.
+- [Warnings of a missing Verify directory](#the-workflows-tab) are listed under **Valid**, in Tree and in YAML, and follow the text as you have it: correct the `dir` and the warning goes.
+  They neither stop a save nor ask about it.
 - **Save** writes the file.
   It stays at the foot of the window while the Steps scroll, with **Unsaved changes** beside it, in amber, until you save.
   A text with an error is not saved; **Save anyway**, shown with the error, saves it all the same.
@@ -1008,7 +1026,7 @@ It is no defence against a request to the API, which can confirm itself.
 
 **New Workflow** on the **Workflows** tab asks for a file name, without `.yaml`, what to start from and the Projects.
 It writes the file and opens it.
-**Rename**, **Duplicate** and **Delete** are on an open file.
+**Rename**, **Duplicate**, **Copy to Project…** and **Delete** are on an open file.
 
 What you can start from:
 
@@ -1031,11 +1049,21 @@ What you can start from:
   A file without `name:` is shown by its file name anyway.
   A `name:` that can't be changed without rewriting the file (it is made with YAML aliases) is kept as it is.
   Where the Trigger can't be switched off without rewriting the file (it is made with YAML aliases or merge keys), the copy is refused: give it `enabled: false` in the original first.
+- **Copy to Project…** makes a copy for one Project: its `projects:` holds only the Project you choose.
+  Use it for a Workflow whose Steps depend on a repository, such as one with [Verify commands](#verify-commands).
+  It asks for the Project and the copy's name, filled in as `<name>-<project>`: the Project's name in lower case, with each run of characters a file name may not have made one `-`, none at either end, and `copy` if nothing is left.
+  A name you typed yourself stays when you choose another Project.
+  The copy is made as **Duplicate** makes one, with the same refusals, and is refused too where `projects:` can't be changed without rewriting the file (it is made with YAML aliases, or is a `[…]` list with a comment inside) or the file can't be read as YAML.
+  If the original doesn't name the Project, or isn't a valid Workflow, the Grants, MCP servers and Trigger the copy gives it are listed first, and it is written once you press **Confirm and copy**.
+  The copy opens.
+  A copy that is not valid for its one Project, as where `assess` lists by hand the Areas of several, is written all the same and opens with its error.
+  The original and the Project's Tracks stay as they are, so [pick the copy in the Project's Tracks](tracks.md).
+  An Agent is refused, as for the other three.
 - **Delete** asks first.
   There is no undo.
 - A name that isn't allowed, or is taken by a `.yaml` or `.yml` file, is refused: nothing is written over.
-- A rename or deletion is refused if the file has changed on disk since you opened it; **Reload**, then try again.
-- With unsaved changes you are asked before any of the three loses them.
+- A rename, deletion or **Copy to Project…** is refused if the file has changed on disk since you opened it; **Reload**, then try again.
+- With unsaved changes you are asked before any of the four loses them.
 - Of a file that is a symlink, the link is renamed or deleted, not the file it points to, and the `name:` in that file is never changed.
 - Runs already begun are not affected.
 
@@ -1133,7 +1161,7 @@ An invalid file's Trigger doesn't fire, and fixing the file doesn't fire it for 
 
 A [Draft](../../GLOSSARY.md) an Agent submitted shows on its file's row, marked **Draft** with the Task and the reason.
 A Draft for a new file is a row of its own, marked as a Draft, with no Edit.
-**Open draft**, on the row of a file that has a Draft or of a Draft for a new file, opens the file in the editor with the Draft's text as unsaved changes: the file on disk and its version are untouched, and nothing is written until you save, so you can look it over and adjust it with the usual tools. Above the tree, a summary of the Draft says the Steps it adds, removes and changes, the Projects it adds and removes, and, set apart as a warning, what it widens: the Grants, MCP servers and Triggers it adds. It is of the Draft as submitted, and does not follow your edits. **Reload** brings the file as it is, without the Draft's text and summary. On a phone it is the same, in the same editor. A Draft for a new file opens as an empty file with the Draft's text as unsaved changes, with no file actions (rename, duplicate, delete) until it is saved.
+**Open draft**, on the row of a file that has a Draft or of a Draft for a new file, opens the file in the editor with the Draft's text as unsaved changes: the file on disk and its version are untouched, and nothing is written until you save, so you can look it over and adjust it with the usual tools. Above the tree, a summary of the Draft says the Steps it adds, removes and changes, the Projects it adds and removes, and, set apart as a warning, what it widens: the Grants, MCP servers and Triggers it adds. It is of the Draft as submitted, and does not follow your edits. **Reload** brings the file as it is, without the Draft's text and summary. On a phone it is the same, in the same editor. A Draft for a new file opens as an empty file with the Draft's text as unsaved changes, with no file actions (rename, duplicate, copy to a Project, delete) until it is saved.
 A Draft is **stale** when the file has changed since it was written. **Open draft** then asks first, naming the file: saving the Draft would replace the changes made to the file since. If you open it anyway, the summary compares the Draft with the file as it is now, and says the file has changed. A fresh Draft opens without the question.
 **Save** of an opened Draft is the usual save: the version check, the validity check and the widening confirmation all apply, and a new file's Draft is made as a new file by the same checks as **New Workflow** (a name already taken refuses it). Only once the save has succeeded is the Draft discarded, and its summary goes. A refused save keeps both the Draft and the text in the editor. Leaving the editor without saving keeps the Draft, to open again.
 **Discard**, on any row with a Draft (a new file's too), asks first, with a confirmation that names the file and says the Draft cannot be brought back and the file is left as it is. Confirming drops the Draft and its marker from the row; cancelling keeps it.

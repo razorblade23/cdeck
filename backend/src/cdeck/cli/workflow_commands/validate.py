@@ -63,6 +63,7 @@ def run(ctx: Context, args: argparse.Namespace) -> int:
         lines = [f"Invalid: {args.path}", f"Error at {place}: {checked['error']}"]
     else:
         lines = [f"Valid: {args.path}"]
+        lines += [f"Warning: {warning}" for warning in checked["warnings"]]
     lines += ["", "Steps:"]
     for step_id, sentence in checked["sentences"].items():
         lines.append(f"  {step_id}  {sentence}")

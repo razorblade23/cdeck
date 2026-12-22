@@ -91,13 +91,23 @@ test('renaming posts the new name and the version read', async () => {
 })
 
 test('duplicating posts the name of the copy', async () => {
-  const calls = await requested(() => duplicateWorkflowFile('triage', 'triage-copy'))
+  const calls = await requested(() =>
+    duplicateWorkflowFile('triage', { new_id: 'triage-copy' }),
+  )
   assert.deepEqual(calls, [
     {
       method: 'POST',
       url: '/api/workflow-files/triage/duplicate',
       body: { new_id: 'triage-copy' },
     },
+  ])
+})
+
+test('copying to a Project posts which, and the confirmation of what it widens', async () => {
+  const vars = { new_id: 'triage-web', project: 'web', confirm_widening: true }
+  const calls = await requested(() => duplicateWorkflowFile('triage', vars))
+  assert.deepEqual(calls, [
+    { method: 'POST', url: '/api/workflow-files/triage/duplicate', body: vars },
   ])
 })
 

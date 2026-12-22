@@ -1,5 +1,6 @@
 """One Workflow file's text, read and written (ADR-0022). Listing the files is in `workflows`."""
 
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Literal
 
@@ -13,7 +14,7 @@ from cdeck.board.errors import InvalidInput
 from cdeck.changes import publishes_itself
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import ReadPathsDep, SessionDep
-from cdeck.workflows import editing, files
+from cdeck.workflows import editing, files, verify_directories
 from cdeck.workflows.validation_context import ValidationContext
 
 router = APIRouter(prefix="/workflow-files", tags=["workflow files"])
@@ -50,6 +51,10 @@ class WorkflowRename(BaseModel):
 
 class WorkflowDuplicate(BaseModel):
     new_id: str  # the copy's file name without its extension, which is the original's
+    project: str | None = None  # by name: the only one the copy's `projects:` holds
+    version: str | None = None  # of the file that was read: refused where it has changed since
+    # Copy to a `project` the original doesn't name though the copy has a Grant or a Trigger.
+    confirm_widening: bool | None = None
 
 
 class WorkflowDelete(BaseModel):
@@ -92,6 +97,8 @@ class WorkflowCheckRead(BaseModel):
     # those that take its own. A name that is no Step of the file is left out.
     reads: dict[str, list[str]]
     used_by: dict[str, list[str]]
+    # Of Verify directories a Project of the text doesn't have; none where it has an error.
+    warnings: list[str]
 
 
 @router.post(
@@ -194,10 +201,23 @@ def duplicate_workflow_file(
     file_id: str, body: WorkflowDuplicate, session: SessionDep, read_paths: ReadPathsDep
 ):
     """Copy a Workflow file, its Trigger `enabled: false` and its `name:`, if it has one, the
-    new id. Refused with `unusable_name`, `name_taken`, `not_text` or `trigger_not_switched_off`.
+    new id. Refused with `unusable_name`, `name_taken`, `not_text` or `trigger_not_switched_off`,
+    and, with a `version`, with `file_changed` where the file no longer has it.
+
+    With a `project`, the copy's `projects:` holds only that one. Then refused too with
+    `unknown_project`, `projects_not_changed`, and, where the file is not a valid Workflow naming
+    the Project, with `unconfirmed_widening`, listing the `changes`, where the copy has a Grant or
+    a Trigger, unless it says to `confirm_widening`.
     """
     context = workflow_listing.validation_context(session, read_paths)
-    return editing.duplicate(file_id, body.new_id, context)
+    return editing.duplicate(
+        file_id,
+        body.new_id,
+        context,
+        project=body.project,
+        version=body.version,
+        confirm_widening=bool(body.confirm_widening),
+    )
 
 
 @router.delete("/{file_id}", status_code=204, dependencies=[user_only("change Workflow files")])
@@ -217,11 +237,23 @@ def validate_workflow_file(
     file_id: str, body: WorkflowText, session: SessionDep, read_paths: ReadPathsDep
 ):
     """Check unsaved text as the file with this id would be checked. Nothing is written."""
-    return check_text(file_id, body.text, workflow_listing.validation_context(session, read_paths))
+    return check_text(
+        file_id,
+        body.text,
+        workflow_listing.validation_context(session, read_paths),
+        workflow_listing.working_dirs(session),
+    )
 
 
-def check_text(file_id: str, text: str, context: ValidationContext) -> WorkflowCheckRead:
-    """The check of text as the file with this id, with the description of its Steps."""
+def check_text(
+    file_id: str,
+    text: str,
+    context: ValidationContext,
+    working_dirs: Mapping[str, str] | None = None,
+) -> WorkflowCheckRead:
+    """The check of text as the file with this id, with the description of its Steps, and the
+    warnings for the Projects whose `working_dirs` are given.
+    """
     checked = editing.validate(file_id, text, context)
     location = None if checked.location is None else asdict(checked.location)
     described = editing.describe(text)
@@ -231,4 +263,5 @@ def check_text(file_id: str, text: str, context: ValidationContext) -> WorkflowC
         sentences=described.sentences,
         reads=described.reads,
         used_by=described.used_by,
+        warnings=verify_directories.warnings(checked, working_dirs or {}),
     )

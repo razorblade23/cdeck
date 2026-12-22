@@ -7,7 +7,7 @@ from cdeck.board import task_lookup, workflow_listing
 from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.caller_session import CallerSession
 from cdeck.routers.deps import ReadPathsDep, SessionDep
-from cdeck.workflows import files, patterns, triggers
+from cdeck.workflows import files, patterns, triggers, verify_directories
 
 router = APIRouter(tags=["workflows"])
 
@@ -54,6 +54,7 @@ class WorkflowOverviewRead(BaseModel):
     unusable_reason: str | None  # the file's error
     trigger_label: str | None
     trigger_state: str | None  # "live", "disabled" or "clashing"; None without a usable Trigger
+    warnings: list[str]  # of Verify directories a Project of the file doesn't have
 
 
 @router.get("/workflows", response_model=list[WorkflowOverviewRead])
@@ -72,6 +73,7 @@ def list_all_workflows(
         project_name = workflow_listing.agent_project_name(session, caller_session)
         found = [w for w in found if workflow_listing.visible_to_agent(w, project_name)]
     trigger_states = triggers.states_across_projects(found, context.project_names)
+    working_dirs = workflow_listing.working_dirs(session)
     return [
         WorkflowOverviewRead(
             id=workflow.id,
@@ -83,6 +85,7 @@ def list_all_workflows(
             unusable_reason=workflow.error,
             trigger_label=workflow.trigger_label,
             trigger_state=trigger_states.get(workflow.id),
+            warnings=verify_directories.warnings(workflow, working_dirs),
         )
         for workflow in found
     ]

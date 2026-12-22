@@ -33,7 +33,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
   Unknown keys are errors.
   `description:` holds anything worth keeping.
 - An invalid file is listed with its error and can't be Dispatched, with no fallback to an older version.
-  The Workflows tab lists every file (`GET /api/workflows`, each with its `name` and its `file_name`, extension and all); a Task's **Run another Workflow…** lists those that name its Project or whose `projects` can't be read.
+  The Workflows tab lists every file (`GET /api/workflows`, each with its `name` and its `file_name`, extension and all), [grouped by Project](using.md#the-workflows-tab); a Task's **Run another Workflow…** lists those that name its Project or whose `projects` can't be read.
   Files are read afresh whenever they are needed, and a Run keeps the copy it began with.
 - A file whose YAML can't be made into data, such as one with an impossible date, a value that contains itself through an anchor, or nesting too deep, is invalid like any other, with an error saying so.
 - The web may write these files ([ADR-0022](../adr/0022-the-web-may-write-workflow-files.md)), only in this directory and only under names allowed above:
@@ -65,6 +65,13 @@ The reference pipeline every decision was tested against is the real one: `/tria
     Where the Trigger can't be switched off in place (a Trigger made by an alias or merge key, or shared through an anchor) it is refused with `trigger_not_switched_off`.
     A file that can't be read as YAML, which can't run, is copied as it is.
     One that isn't UTF-8 is refused with `not_text`.
+    With `project`, a Project's name, the copy's `projects:` holds only that Project, written so that it is read back as the same text. Only that value changes besides; a comment inside a block list may go with the list, and every other comment stays. A file that names one Project this way can have Verify commands for its repository ([ADR-0014](../adr/0014-workflow-files-live-only-at-user-level.md#addendum-a-workflow-that-depends-on-a-repository-names-one-project)).
+    A name that is no Project is refused with `unknown_project`.
+    Where the list can't be changed in place (made by or holding an alias, having an anchor or a tag, a list in `[…]` with a comment inside, not a list, no `projects:`, or a file that can't be read as YAML) it is refused with `projects_not_changed`.
+    Where the file on disk is not a valid Workflow, or doesn't name the Project, everything the copy has counts as added: it is refused with `unconfirmed_widening`, listing the `changes`, where the copy has a Grant, an MCP server or a Trigger, unless it says `confirm_widening`. Where the file names the Project, nothing is asked.
+    A copy that is not valid for its one Project, as where `assess.areas` lists by hand the Areas of several, is written all the same, with its error.
+    With `version`, that of the file that was read, it is refused with `file_changed` where the file no longer has it.
+    A refused copy writes nothing.
   - `DELETE /api/workflow-files/{id}` with the `version` read removes the file.
   - Creating, renaming and duplicating are refused with `unusable_name` for a name not allowed above, and with `name_taken` where either extension holds it, so nothing is overwritten or shadowed.
     Renaming and deleting are refused with `file_changed` where the file no longer has the version given.
@@ -232,6 +239,8 @@ verify:
 | `model` | a model the step's Agent offers (ADR-0033), the step's model by default |
 
 The Agent, Grants and limits are always the step's own, so saving a `verify:` block needs no confirmation of its own.
+
+**Missing directories.** For each Project the file names, each command's `dir` is looked for in that Project's working directory, those of Steps in Conditions and Repeats too. Where it is no directory there (a file counts as none), `warnings` gives a plain sentence, one for each Step, `dir` and Project: `Step 'implement' runs a Verify command in 'backend', which VortexTeamMonorepo doesn't have.` `GET /api/workflows` gives each file its `warnings`, the check (`POST /api/workflow-files/{id}/validate` and `/api/workflow-check`) gives them for unsaved text, and `cdeck workflow validate` prints them. It is never an error: the file stays valid and can be saved and Dispatched, as a Task may make the directory. The default `dir` never warns. There is no warning for an invalid file, for a `dir` that leads outside the working directory through a symlink, where the Project's working directory can't be read, or where the path can't be looked at.
 
 The file is invalid when:
 
@@ -1219,7 +1228,7 @@ These values are sent only to the Backend or to Claude.
 - **Card:** one line that begins with the Run's state: tinted amber At a Gate or, reading "Has questions", Asking, tinted rose when Failed, "Running" and the Step's name while Running, "Queued", the Step's name and what it waits for while Queued (and **At a Join** while it waits for its Child Runs), a quiet "Last Run" line otherwise.
   **Header:** **Desk**, with the number of items that need you.
   **Workflows** is beside it (a bottom tab on a phone).
-- **Workflows page:** tabs for **Runs** (one Project's, grouped At a Gate, Has questions (Asking), At a Join, Running, Queued and the 20 finished ones begun most recently), **Queue** (one Project's Queued Runs, oldest first, which is the [order they start in](using.md#queued-runs)) and **Workflows** (every file, with its error and its Trigger as Live, Disabled or Clashing; each opens, whatever Project it names, as a [Step tree](using.md#the-step-tree), where Steps can be [added, moved and deleted](using.md#adding-moving-and-deleting-steps) and [edited](using.md#editing-a-step), as can the [settings and Grants](using.md#editing-settings-and-grants), or as [editable YAML](using.md#editing-a-workflow-file), with one switch between them, and files can be [created, renamed, duplicated and deleted](using.md#creating-renaming-duplicating-and-deleting)).
+- **Workflows page:** tabs for **Runs** (one Project's, grouped At a Gate, Has questions (Asking), At a Join, Running, Queued and the 20 finished ones begun most recently), **Queue** (one Project's Queued Runs, oldest first, which is the [order they start in](using.md#queued-runs)) and **Workflows** (every file, [grouped by Project](using.md#the-workflows-tab), with its error and its Trigger as Live, Disabled or Clashing; each opens, whatever Project it names, as a [Step tree](using.md#the-step-tree), where Steps can be [added, moved and deleted](using.md#adding-moving-and-deleting-steps) and [edited](using.md#editing-a-step), as can the [settings and Grants](using.md#editing-settings-and-grants), or as [editable YAML](using.md#editing-a-workflow-file), with one switch between them, and files can be [created, renamed, duplicated and deleted](using.md#creating-renaming-duplicating-and-deleting)).
 
 ## The reference pipeline
 

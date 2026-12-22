@@ -36,8 +36,11 @@ export const discardWorkflowDraft = (fileId: string, submitted?: string) =>
 export const renameWorkflowFile = (id: string, vars: components['schemas']['WorkflowRename']) =>
   apiPost<WorkflowFile>(`${filePath(id)}/rename`, vars)
 
-export const duplicateWorkflowFile = (id: string, newId: string) =>
-  apiPost<WorkflowFile>(`${filePath(id)}/duplicate`, { new_id: newId })
+/** With a `project`, the copy is for that one Project only. */
+export const duplicateWorkflowFile = (
+  id: string,
+  vars: components['schemas']['WorkflowDuplicate'],
+) => apiPost<WorkflowFile>(`${filePath(id)}/duplicate`, vars)
 
 export const deleteWorkflowFile = (id: string, version: string) =>
   apiDelete(filePath(id), { version })
