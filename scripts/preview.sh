@@ -23,6 +23,9 @@
 #            adds the Kind docs, the Area api and a Track using both, whose Workflow docs-flow does
 #            not exist (so it blocks the save), puts small above gated and so moves the waiting
 #            Task $MOVED, and rewords the Area ui. `submit_draft REASON` sends it again, replacing it
+#   needs_you_ages   adds a Task under Needs you for each thing its time counts from, with a time of
+#            minutes, hours or days, one in the future, one unknown and long names to wrap, and two
+#            Sessions, in tmux without an Agent
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # It needs `uv sync` in backend. The pages also need `npm ci && npm run build` in frontend, again
@@ -38,6 +41,7 @@ S=$(mktemp -d "${TMPDIR:-/tmp}/cdeck-preview.XXXXXX")
 P=
 stop() {
   [ -z "$P" ] || { kill "$P" 2>/dev/null || true; wait "$P" 2>/dev/null || true; }
+  [ ! -d "$S/tmux" ] || env -u TMUX TMUX_TMPDIR="$S/tmux" tmux kill-server 2>/dev/null || true
   rm -rf "$S"
 }
 trap stop EXIT
@@ -222,6 +226,66 @@ submit_draft() {
 SH
 . "$S/api.sh"
 export DRAFTER MOVED
+
+# What needs you, by how long it has: the Runs of the sample file are put in the other states in the
+# sample's own database, and a Session is a tmux pane marked as cdeck marks an Agent's.
+cat >> "$S/api.sh" <<SH
+needs_you_ages() { "$PY" "$S/ages.py" "$S/cdeck.db"; }
+SH
+cat > "$S/ages.py" <<'PYTHON'
+import json, os, sqlite3, subprocess, sys, time, urllib.request
+from datetime import UTC, datetime, timedelta
+
+def post(path, body):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+def make(title, **fields):
+    return post("projects/1/tasks", {"title": title, "column": "next"} | fields)["id"]
+
+def run(title, **fields):
+    task = make(title, **fields)
+    return post(f"tasks/{task}/runs", {"workflow_id": "sample", "approved": {"title": title, "body": ""}})["id"]
+
+def ago(**length):
+    return (datetime.now(UTC) - timedelta(**length)).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+long = "Long name of a Parent Task that has to wrap between the parts of the line on a phone"
+gate, second, ahead = run("At a Gate for minutes"), run("At a Gate for hours"), run("This device's clock is behind")
+asking = run("Has questions, with a title long enough to wrap before the number of its Task", parent_id=make(long), column="later")
+failed, cancelled, unknown = run("Failed weeks ago"), run("Cancelled a day ago"), run("Failed at a time not known")
+child = run("Child Run on its own and nested")
+db = sqlite3.connect(sys.argv[1])
+for of, length in ((gate, {"minutes": 12}), (second, {"hours": 2, "minutes": 3}), (ahead, {"minutes": -5})):
+    db.execute("update step set started_at = ? where run_id = ?", (ago(**length), of))
+db.execute("update run set state = 'asking' where id = ?", (asking,))
+db.execute("update step set type = 'agent' where run_id = ?", (asking,))
+[step] = db.execute("select id from step where run_id = ?", (asking,)).fetchone()
+db.execute(
+    "insert into attempt (step_id, number, state, agent, directory, limits, started_at, finished_at, questions) "
+    "values (?, 1, 'succeeded', 'claude-code', '', '{}', ?, ?, 'Which one?')",
+    (step, ago(minutes=59), ago(minutes=48)),
+)
+ends = ((failed, "failed", ago(days=23, hours=4)), (cancelled, "cancelled", ago(days=1, hours=4)),
+        (unknown, "failed", None), (child, "failed", ago(minutes=7)))
+for of, state, ended in ends:
+    by = "other" if state == "cancelled" else None
+    db.execute("update run set state = ?, finished_at = ?, cancelled_by = ? where id = ?", (state, ended, by, of))
+    db.execute("update step set state = 'failed' where run_id = ?", (of,))
+db.execute("update run set parent_run_id = ? where id = ?", (failed, child))
+db.commit()
+for title, state, seconds in (("Session that needs input", "needs_input", 250), ("Session that is ready", "ready", 11100)):
+    task = make(title)
+    name, since = f"task-{task}", int(time.time()) - seconds
+    subprocess.run(["tmux", "-f", "/dev/null", "new-session", "-d", "-s", name, "sleep 600"], check=True)
+    subprocess.run(["tmux", "set-option", "-t", name, "@cdeck_task", str(task)], check=True)
+    marks = {"@cdeck_claude": str(task), "@cdeck_started": str(since), "@cdeck_state": f"{state}:{since}", "@cdeck_key": name}
+    for option, value in marks.items():
+        subprocess.run(["tmux", "set-option", "-p", "-t", name, option, value], check=True)
+PYTHON
 submit_draft 'The API has documents of its own, which need a Workflow that checks them.'
 
 mkdir -p "$SHOTS"

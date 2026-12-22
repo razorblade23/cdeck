@@ -3269,6 +3269,8 @@ export interface components {
             dropped_blocker_id?: number | null;
             /** Dropped Blocker Title */
             dropped_blocker_title?: string | null;
+            /** Needs You Since */
+            needs_you_since?: string | null;
         };
         /**
          * NeedsYouSession
@@ -3296,6 +3298,8 @@ export interface components {
              * @enum {string}
              */
             session_state: "working" | "ready" | "needs_input";
+            /** Needs You Since */
+            needs_you_since?: string | null;
         };
         /**
          * NeverMatchesRead

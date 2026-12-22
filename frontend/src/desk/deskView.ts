@@ -2,6 +2,7 @@ import type { components } from '../api/schema'
 import { activityLine, type ActivityLine } from '../workflows/attemptLines.ts'
 import { queuedShort, runningTime } from '../workflows/runSummary.ts'
 import { runListLabel, type RunState } from '../workflows/runStates.ts'
+import { duration } from '../duration.ts'
 import { taskNumber } from '../tasks/taskNumber.ts'
 
 /** An item of Needs you as the server lists it: it alone decides what needs you. */
@@ -127,6 +128,11 @@ export type DeskRow = {
    * min", and the time left only once it is near; else absent.
    */
   time?: { used: string; nearLeft: string | null }
+  /**
+   * Of a Needs you item: how long ago it began to need you, "12 min ago", and that moment as ISO
+   * text; absent where that is not known.
+   */
+  since?: { ago: string; at: string }
 }
 
 /**
@@ -238,8 +244,15 @@ function runRow(
   }
 }
 
-export function deskRows(items: NeedsYouItem[]): DeskRow[] {
+/** How long ago an item began to need you, as a row shows it; nothing where that is not known. */
+function sinceField(at: string | null | undefined, now: number): Pick<DeskRow, 'since'> {
+  return at ? { since: { ago: `${duration(now - Date.parse(at))} ago`, at } } : {}
+}
+
+/** Rows of Needs you, in the order given, each saying how long ago it began to need you. */
+export function deskRows(items: NeedsYouItem[], now: number = Date.now()): DeskRow[] {
   return items.map((item): DeskRow => {
+    const since = sinceField(item.needs_you_since, now)
     if (item.kind === 'session') {
       return {
         key: `needs-you-session-${item.task_id}`,
@@ -255,6 +268,7 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
         childrenToggle: null,
         activity: null,
         waiting: null,
+        ...since,
       }
     }
     const details = runDetails(item)
@@ -264,7 +278,7 @@ export function deskRows(items: NeedsYouItem[]): DeskRow[] {
     if (item.dropped_blocker_id != null) {
       details.push(`Blocker ${taskNumber(item.dropped_blocker_id)} ${item.dropped_blocker_title ?? ''} dropped`)
     }
-    const row = runRow('needs-you', item, details)
+    const row = { ...runRow('needs-you', item, details), ...since }
     return item.has_questions ? { ...row, stateLabel: 'Has questions' } : row
   })
 }

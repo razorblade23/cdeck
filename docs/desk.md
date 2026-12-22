@@ -16,6 +16,15 @@ Each item names its Project and Task, and opens when pressed:
 - **A Child Run** that needs you is listed on its own, labelled **Child of** its Parent's Task. A Parent Run that needs you nests [its Child Runs](#child-runs), as under In progress, whether or not they need you.
 - **A Session** that is [Needs input or Ready](sessions.md#waiting-on-you). It opens its [Terminal](terminal.md#terminal). Sessions in any other state are not listed.
 
+Straight after its state, each item says how long ago it began to need you: "At a Gate · 12 min ago", then "2 h 3 min ago" or "1 d 4 h ago", and "<1 min ago" at first. It is read again every 15 seconds and looks the same however old it is. It counts from:
+
+- **At a Gate:** when the Run reached the Gate it waits at.
+- **Has questions:** when the Attempt that asked them ended.
+- **Failed or Cancelled:** when the Run ended, also after its Task has left Done.
+- **A Session:** when it became Needs input or Ready.
+
+A Run that is Retried and fails again, or reaches a second Gate, counts from the latest one. An item whose time cdeck doesn't know leaves it out, and so do Child Runs nested under a Parent Run. The items are not sorted by it: Runs come first, then Sessions.
+
 With nothing waiting it says **Nothing needs you.**
 
 ## In progress

@@ -5714,6 +5714,11 @@ button.run-track-reason[aria-expanded='true'] {
   font-variant-numeric: tabular-nums;
 }
 
+/* How long ago an item began to need you: muted whatever its age. */
+.desk-meta-parts .time-since {
+  font-variant-numeric: tabular-nums;
+}
+
 .desk-meta-parts .time-near {
   color: var(--warning);
   font-variant-numeric: tabular-nums;
