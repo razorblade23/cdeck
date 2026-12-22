@@ -3646,6 +3646,35 @@ button.run-track-reason[aria-expanded='true'] {
   margin-top: 1.75rem;
 }
 
+/* A group of the Workflows tab folds from its heading, with the Desk's section toggle. A long
+   Project name and what needs attention wrap beside the chevron, never widening the page. */
+.workflow-group-toggle {
+  min-width: 0;
+}
+
+.workflow-group-toggle .desk-section-chevron {
+  flex: none;
+}
+
+.workflow-group-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.5rem;
+  min-width: 0;
+}
+
+.workflow-group-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.workflow-group-attention {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
 /* Cards in a grid; on a phone, one full-width column, as a column cannot be narrower than 100%. */
 .run-list {
   list-style: none;

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
+import { Icon } from '../icons'
 import { useArchivedProjects, useProjects } from '../projects/api'
 import { ProblemText } from '../workflows/ProblemText'
 import { WarningList } from '../workflows/WarningList'
@@ -10,13 +11,19 @@ import {
   type WorkflowDraft,
 } from '../workflows/api'
 import { staleDraftQuestion } from '../workflows/draftSummary'
-import { groupWorkflowRows } from '../workflows/workflowGroups'
+import {
+  attentionSummary,
+  groupWorkflowRows,
+  isGroupOpen,
+  type WorkflowGroup,
+} from '../workflows/workflowGroups'
 import { discardQuestion, workflowRows, type WorkflowRowView } from '../workflows/workflowRows'
 import { NewWorkflowDialog } from './FileDialogs'
+import { chooseGroupOpen, useGroupChoices } from './groupFolds'
 import { WorkflowEditor } from './WorkflowEditor'
 
 /** Every Workflow file, whatever the Project, or the one of them opened to be edited. */
-export function WorkflowsTab() {
+export function WorkflowsTab({ currentProject }: { currentProject: string | null }) {
   const [open, setOpen] = useState<{ id: string; draft: WorkflowDraft | null } | null>(null)
   const openFile = (id: string) => setOpen({ id, draft: null })
   if (open !== null) {
@@ -33,7 +40,11 @@ export function WorkflowsTab() {
   return (
     <div className="workflow-list">
       <NewWorkflow onCreated={openFile} />
-      <WorkflowList onOpen={openFile} onOpenDraft={(id, draft) => setOpen({ id, draft })} />
+      <WorkflowList
+        currentProject={currentProject}
+        onOpen={openFile}
+        onOpenDraft={(id, draft) => setOpen({ id, draft })}
+      />
     </div>
   )
 }
@@ -49,14 +60,16 @@ function NewWorkflow({ onCreated }: { onCreated: (id: string) => void }) {
 }
 
 /**
- * The files, under a heading for each group of `groupWorkflowRows`. Each is a card, which in the
+ * The files, under a heading for each group of `groupWorkflowRows`, which folds it. Each is a card, which in the
  * wide layout lies in a row of the grid; an invalid file is listed with its error. If the
  * Projects can't be read, the cards are one list with no headings.
  */
 function WorkflowList({
+  currentProject,
   onOpen,
   onOpenDraft,
 }: {
+  currentProject: string | null
   onOpen: (id: string) => void
   onOpenDraft: (id: string, draft: WorkflowDraft) => void
 }) {
@@ -74,6 +87,7 @@ function WorkflowList({
     onOpenDraft(id, draft)
   }
   const discard = useDiscardWorkflowDraft()
+  const choices = useGroupChoices()
   // Nothing is listed until the Projects are in too, or the headings would move the cards. Not
   // `isPending`, which a later try of a failed request is again.
   if (workflows.isPending || !projects.isFetched || !archived.isFetched) {
@@ -186,15 +200,53 @@ function WorkflowList({
   }
   return (
     <div className="run-stack">
-      {groupWorkflowRows(rows, names).map((group) => (
-        <section key={group.key} className="run-group" aria-label={group.title}>
-          <h2 className="run-group-title">
-            {group.title}
-            <span className="desk-count">{group.rows.length}</span>
-          </h2>
-          <ul className="run-list">{group.rows.map(card)}</ul>
-        </section>
-      ))}
+      {groupWorkflowRows(rows, names).map((group) => {
+        const open = isGroupOpen(group.key, currentProject, choices)
+        return (
+          <Group key={group.key} group={group} open={open}>
+            {group.rows.map(card)}
+          </Group>
+        )
+      })}
     </div>
+  )
+}
+
+/** A group under its heading, which is pressed to fold it. Folded, it says what needs attention. */
+function Group({
+  group,
+  open,
+  children,
+}: {
+  group: WorkflowGroup
+  open: boolean
+  children: ReactNode
+}) {
+  const listId = useId()
+  const attention = open ? '' : attentionSummary(group.rows)
+  return (
+    <section className="run-group" aria-label={group.title}>
+      <h2 className="run-group-title">
+        <button
+          type="button"
+          className="desk-section-toggle workflow-group-toggle"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          onClick={() => chooseGroupOpen(group.key, !open)}
+        >
+          <Icon name="chevronRight" className="desk-section-chevron" />
+          <span className="workflow-group-label">
+            <span className="workflow-group-name">{group.title}</span>
+            <span className="desk-count">{group.rows.length}</span>
+            {attention && <span className="workflow-group-attention">{attention}</span>}
+          </span>
+        </button>
+      </h2>
+      {open && (
+        <ul id={listId} className="run-list">
+          {children}
+        </ul>
+      )}
+    </section>
   )
 }
