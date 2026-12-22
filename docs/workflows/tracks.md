@@ -6,6 +6,7 @@ which Workflow each kind of Assessment runs. Decisions and their reasons are in
 [ADR-0061](../adr/0061-triage-assesses-and-a-projects-tracks-route.md), which supersedes ADR-0043
 and amends [ADR-0026](../adr/0026-a-track-picks-the-workflow-and-one-approval-carries-over.md), and
 [ADR-0064](../adr/0064-each-project-has-its-own-kinds.md), which gives each Project its own Kinds.
+[ADR-0065](../adr/0065-agents-may-draft-a-projects-kinds-areas-and-tracks.md) lets an Agent draft them.
 Terms are those of `GLOSSARY.md`.
 
 ## The Assessment
@@ -158,6 +159,61 @@ Project (Triage's, and the Workflow of each Track), and each Project shows a war
 were cleared and why, until its Tracks or Triage pick are next saved. A Track with its Workflow
 emptied blocks its Tasks until you pick another. A file removed or renamed outside cdeck is not
 noticed until a Run would begin: its pick stays, and the Card shows the reason.
+
+## Drafts of the lists
+
+An Agent in a Session may propose its Project's Kinds, Areas and Tracks, all together, as a
+**Draft** ([ADR-0065](../adr/0065-agents-may-draft-a-projects-kinds-areas-and-tracks.md)). It reads
+the lists and submits them with [`cdeck project`](../task-command.md#a-projects-lists-cdeck-project).
+A Project has one Draft; a new one replaces it. Until you save it, routing, Triage and the Cards
+use the saved lists.
+
+`POST /api/project-drafts` takes `project_id`, a `reason`, whole `kinds`, `areas` and `tracks` (one
+left out is kept as it is; at least one is needed, or `project_draft_empty`) and the `version` they
+were written against, which the Project API gives as `lists_version`; without it, the current one. It
+is refused:
+
+- with `agent_forbidden` for anyone but an Agent in a Session, and for another Project than that of
+  the Session's Task;
+- with the reason a save gives, for lists that aren't valid by themselves or against each other;
+- for a field it doesn't know, such as `area` in a Track, which would otherwise make a wider rule;
+- with `draft_reason_empty` for an empty reason, and `project_archived` for an archived Project.
+
+Two things a save refuses don't refuse a Draft: a picked Workflow that is missing, invalid or
+doesn't name the Project, and a dropped Kind or Area that is in use. They show in its summary as
+blocking the save.
+
+`GET /api/project-drafts` lists the Drafts, newest first, and `GET /api/project-drafts/{project_id}`
+gives one, or `no_project_draft`. `GET /api/project-drafts/{project_id}/summary` compares it with the
+Project as it is now:
+
+- `kinds`, `areas` and `tracks`: the names `added`, `removed`, `changed` and `moved` in each. Only
+  the fewest entries that explain the new order count as moved.
+- `blocks_save`: each reason a save would be refused now, in its words.
+- `never_match`: the Draft's Tracks that can never match, as for the saved list.
+- `moves`: each waiting Task whose Track or Workflow would change, with both before and after. A
+  Task is waiting when it is assessed, not in Done and has no Unfinished Run.
+- `stale`: one of the three lists has changed since the `version` it was written against. Another
+  setting of the Project doesn't count.
+
+Saving is the usual `PATCH /api/projects/{id}`, which refuses an Agent. `DELETE
+/api/project-drafts/{project_id}` discards the Draft, for you alone; with `submitted`, the
+`created_at` of the Draft you read, a newer one is kept (`draft_replaced`). A Draft also goes when
+the Task whose Session wrote it is deleted.
+
+The Board's heading shows **Draft** while the Project shown has one, which leads to Edit project.
+There a panel at the top gives its reason, its Task and the summary, with two buttons:
+
+- **Open draft** loads the three lists into the form as unsaved changes, which you can adjust; the
+  other settings stay as they are in the form. It asks first where the Draft is stale, or where it
+  would replace changes to the lists that you have not saved.
+- **Discard** asks first, and leaves the Project as it is.
+
+**Save** then saves the form as always, and only once that has succeeded is the opened Draft
+discarded. A newer one that arrived meanwhile is kept, and the page says so. While you still have
+the older one open, the panel stays with it, says that a newer one is there, and offers **Open newer
+draft** and **Discard newer draft**; the form doesn't change by itself. A refused save keeps
+the Draft and the form. A save without having opened the Draft leaves it waiting.
 
 ## Setting and changing an Assessment
 

@@ -16,7 +16,7 @@ function openState<T>() {
       },
       () => value,
     )
-  return { open: (next: T) => set(next), close: () => set(null), use }
+  return { open: (next: T) => set(next), close: () => set(null), get: () => value, use }
 }
 
 /** The Dispatch sheet of a Workflow on a Task. */
@@ -38,6 +38,22 @@ const trackPicks = openState<number>()
 export const openProjectTrackPicks = trackPicks.open
 export const closeProjectTrackPicks = trackPicks.close
 export const useProjectTrackPicksTarget = trackPicks.use
+
+/**
+ * The Project whose Draft a tapped Notification asked to have opened: the board shows its Edit
+ * project, whose form opens it. Each asking is an object of its own, so that a second tap is one.
+ */
+const projectDraft = openState<{ projectId: number }>()
+export const openProjectDraft = (projectId: number) => projectDraft.open({ projectId })
+export const closeProjectDraft = projectDraft.close
+export const useProjectDraftTarget = projectDraft.use
+
+/** Whether this asking is still to be answered; true once. */
+export function takeProjectDraft(target: { projectId: number }): boolean {
+  if (projectDraft.get() !== target) return false
+  projectDraft.close()
+  return true
+}
 
 /** The Run children dialog of a Parent Task. */
 export type RunChildrenTarget = { taskId: number; taskTitle: string }

@@ -39,7 +39,7 @@ class Example:
 
 
 def examples() -> list[Example]:
-    """The `cdeck task ...`, `cdeck run ...` and `cdeck workflow ...` commands in the guide's
+    """The `cdeck task ...`, `run ...`, `workflow ...` and `project ...` commands in the guide's
     ```sh blocks, a heredoc as its stdin.
     """
     found: list[Example] = []
@@ -57,7 +57,7 @@ def examples() -> list[Example]:
                     body.append(text)
                 stdin = "\n".join(body) + "\n"
             words = shlex.split(line)
-            assert words[:2] in (["cdeck", "task"], ["cdeck", "run"], ["cdeck", "workflow"]), line
+            assert words[0] == "cdeck" and words[1] in ("task", "run", "workflow", "project"), line
             found.append(Example(words[2:], stdin, words[1]))
     return found
 
@@ -228,3 +228,24 @@ def test_the_workflow_commands_that_read_cdeck_run_as_in_the_guide(
 
     assert (result.code, result.err) == (0, "")
     assert result.out
+
+
+def test_every_project_command_in_the_guide_runs_as_the_guide_says(
+    cdeck_cli: CdeckCli, client: TestClient, project: dict
+) -> None:
+    examples = [e for e in EXAMPLES if e.group == "project"]
+    assert "## Proposing Kinds, Areas and Tracks" in GUIDE
+    assert [e.verb for e in examples] == ["show", "draft"]
+    task = make_task(client, project["id"], "the Session")["id"]
+    env = {**DEFAULT_ENV, "CDECK_SESSION_TASK": str(task)}
+    cwd = project["working_dir"]
+    lists = cdeck_cli.group("project", "show", "--json", env=env, cwd=cwd).out
+    for example in examples:
+        for word in example.argv:
+            if word.endswith(".json"):
+                (Path(cwd) / word).write_text(lists)
+
+        result = cdeck_cli.group("project", *example.argv, env=env, cwd=cwd)
+
+        assert (result.code, result.err) == (0, "")
+        assert result.out

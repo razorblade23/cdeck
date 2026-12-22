@@ -120,7 +120,7 @@ def test_dropping_an_area_in_use_is_refused_naming_three_users(
     project = make_project(client, tmp_path)
     save(client, project["id"], [area("finance"), area("auth")])
     users = {"finance": ["T-1", "T-2", "T-3", "T-4"], "auth": []}
-    monkeypatch.setattr(areas, "users_of", lambda session, part, name, project: users[name])
+    monkeypatch.setattr(areas, "users_of", lambda session, part, name, *_: users[name])
 
     refused = save(client, project["id"], [area("auth")])
     reordered = save(client, project["id"], [area("auth"), area("finance")])

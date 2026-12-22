@@ -24,7 +24,7 @@ The API refuses an Agent some actions, with "An Agent may not ..." and the reaso
   - `cdeck task label` adding `wontfix` to a Task in Done, which would Cancel them too
 
   A plain `cdeck task finish` is never refused for this: Runs waiting for the Task start at once if it has no branch of its own, otherwise once its work is merged.
-- Project settings, Ideas, syncing, changing Workflow files (propose a change with `cdeck workflow draft PATH [--workflow ID] --reason TEXT`; nothing runs until the user saves it)
+- Project settings (except that you may propose Kinds, Areas and Tracks with `cdeck project draft`, see **Proposing Kinds, Areas and Tracks**), Ideas, syncing, changing Workflow files (propose a change with `cdeck workflow draft PATH [--workflow ID] --reason TEXT`; nothing runs until the user saves it)
 - reading Workflow files that do not name the Project of its Session (outside a Session there is no filter): the list leaves them out and reading one answers "not found", as for an unknown id
 
 ## Closing work
@@ -70,6 +70,23 @@ cdeck workflow draft draft.yaml --workflow triage --reason "Add a review Step af
 - `patterns` lists the Steps that go together, with the fields you fill in. `templates` lists the Starting points and `templates NAME` prints one's text.
 - `validate PATH` checks a file anywhere, with the same check the editor uses; it exits 1 for an invalid file and says where. Fix it until it is valid.
 - `draft PATH --reason TEXT` submits the file. Without `--workflow ID` it is a new file named by the file's name; with it, a change to that file. A later Draft of the same file replaces the earlier. Tell the user it is in the Workflows tab.
+
+## Proposing Kinds, Areas and Tracks
+
+A Project's Kinds, Areas and Tracks decide which Workflow a Task gets. You may read them and submit a Draft; only the user saves it, in Edit project, and until then nothing changes. Print them, edit the file, then submit it.
+
+```sh
+cdeck project show --json
+cdeck project draft lists.json --reason "Add a Track for documentation work"
+```
+
+- Write what `show --json` prints to a file and edit that. Without `--json` it prints a version to read.
+- Each list is whole, not a set of changes. A list you leave out of the file is kept as it is.
+- Order decides: the first Track that matches a Task wins. The first Track is fixed, and the last is the catch-all, of which only the Workflow can change.
+- Keep `version` as you read it: it tells the user if the lists changed since.
+- A Track may name a Workflow that isn't there yet (propose it with `cdeck workflow draft`). The user can save once it is there.
+- A Project has one Draft: a later one replaces it.
+- The command says what would block the save, such as a Kind or Area still in use, and which Tracks can never match. Fix those or tell the user.
 
 ## Conventions
 

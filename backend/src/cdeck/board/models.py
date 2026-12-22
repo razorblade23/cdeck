@@ -1,3 +1,5 @@
+import hashlib
+import json
 from datetime import UTC, datetime
 from typing import Any, Literal, get_args
 
@@ -85,6 +87,15 @@ class Project(SQLModel, table=True):
     def track_rules(self) -> list[TrackRule]:
         """The Project's Tracks as rules."""
         return rules_from_json(self.tracks)
+
+    @property
+    def lists_version(self) -> str:
+        """A short hash of the Project's Kinds, Areas and Tracks as read, which no other setting
+        changes: a Draft of the lists written against another one is stale.
+        """
+        read = [self.kinds, self.areas, rules_to_json(self.track_rules)]
+        text = json.dumps(read, sort_keys=True, ensure_ascii=False)
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
 
     @property
     def tracks_never_match(self) -> list[dict[str, int]]:

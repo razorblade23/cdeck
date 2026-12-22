@@ -27,6 +27,8 @@ cdeck workflow draft PATH [--workflow ID] --reason TEXT
 cdeck workflow kinds
 cdeck workflow kind NAME
 cdeck workflow templates [NAME]
+cdeck project show
+cdeck project draft PATH --reason TEXT
 ```
 
 Every subcommand but `guide` takes `--project NAME` and `--json`.
@@ -92,12 +94,27 @@ These commands always count as an Agent's (ADR-0036). Inside a Session (`CDECK_S
 
 The API gives an Agent only the Workflow files whose `projects:` names the Project of its Session (that of the Task in `X-Cdeck-Session`): the list leaves the others out, and reading one answers 404 exactly as an unknown id does. A file `projects:` can't be read from is not shown. An Agent with no Session, or whose Session's Task is gone, has no Project to filter by and sees every file. You are not filtered.
 
+## A Project's lists: `cdeck project`
+
+A fourth group, for the Kinds, Areas and Tracks of a Project ([Assessments and Tracks](workflows/tracks.md)). Both take `--project` and `--json`.
+
+- `cdeck project show`: the three lists, in order, each Track with its condition and Workflow, and a warning for one that can never match. `--json` prints an object with `version`, `kinds`, `areas` and `tracks`, which can be edited and submitted as it is.
+- `cdeck project draft PATH --reason TEXT`: submits the JSON file at PATH, in that form, as the Project's [Draft](workflows/tracks.md#drafts-of-the-lists). A list left out of the file is kept as it is. Keep `version`: it lets cdeck tell whether you changed the lists after the Agent read them. The command says that nothing changes until the person saves the Draft in Edit project, and lists what would block that save and the Tracks that can never match. Invalid lists, a field cdeck doesn't know, a Project other than that of the Session, and running it outside a Session are refused with a one-line failure on standard error. `--json` prints the Draft as the API answers it.
+
+For example, to have `finance` work reviewed:
+
+```sh
+cdeck project show --json > lists.json
+# edit lists.json: add the Area `finance`, and a Track naming it above the wider ones
+cdeck project draft lists.json --reason "Finance work needs a Workflow with a Gate"
+```
+
 ## Letting an Agent run it
 
 The command has to run without asking each time, and, in a sandbox, to reach cdeck on this machine. cdeck sets up neither by itself: it changes no settings of either Agent and passes no permission flags. Add the rule yourself.
 
-- **Claude Code**: the allow rules `Bash(cdeck task *)`, `Bash(cdeck run *)` and `Bash(cdeck workflow *)`, in `.claude/settings.json` of the repository or in your own settings.
-- **Codex**: a `.codex/rules/cdeck.rules` file in a trusted project, or in your own rules, holding `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")` `prefix_rule(pattern = ["cdeck", "run"], decision = "allow")` and `prefix_rule(pattern = ["cdeck", "workflow"], decision = "allow")`. Without them the sandbox blocks the command. They match `cdeck task`, `cdeck run` and `cdeck workflow` only, not the server.
+- **Claude Code**: the allow rules `Bash(cdeck task *)`, `Bash(cdeck run *)`, `Bash(cdeck workflow *)` and `Bash(cdeck project *)`, in `.claude/settings.json` of the repository or in your own settings.
+- **Codex**: a `.codex/rules/cdeck.rules` file in a trusted project, or in your own rules, holding `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")` `prefix_rule(pattern = ["cdeck", "run"], decision = "allow")` `prefix_rule(pattern = ["cdeck", "workflow"], decision = "allow")` and `prefix_rule(pattern = ["cdeck", "project"], decision = "allow")`. Without them the sandbox blocks the command. They match `cdeck task`, `cdeck run`, `cdeck workflow` and `cdeck project` only, not the server.
 
 ## Export
 
@@ -135,7 +152,7 @@ The refusal is the API's own, so it holds for any caller that sends the header, 
 
 ## Output and errors
 
-Text by default, JSON with `--json`. A failure prints one line to standard error that says what to do, writes nothing to standard output and exits with 1, also when cdeck isn't running. When the connection is refused by a sandbox rather than by nobody listening, it says that the sandbox blocks it and gives the rules that allow it. For Codex, put these in `.codex/rules/cdeck.rules` of a trusted project (they match `cdeck task`, `cdeck run` and `cdeck workflow` only, not the server): `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")`, `prefix_rule(pattern = ["cdeck", "run"], decision = "allow")` and `prefix_rule(pattern = ["cdeck", "workflow"], decision = "allow")`. For Claude Code, the rules are `Bash(cdeck task *)`, `Bash(cdeck run *)` and `Bash(cdeck workflow *)`. A command line it doesn't understand exits with 2.
+Text by default, JSON with `--json`. A failure prints one line to standard error that says what to do, writes nothing to standard output and exits with 1, also when cdeck isn't running. When the connection is refused by a sandbox rather than by nobody listening, it says that the sandbox blocks it and gives the rules that allow it. For Codex, put these in `.codex/rules/cdeck.rules` of a trusted project (they match `cdeck task`, `cdeck run` and `cdeck workflow` only, not the server): `prefix_rule(pattern = ["cdeck", "task"], decision = "allow")`, `prefix_rule(pattern = ["cdeck", "run"], decision = "allow")` `prefix_rule(pattern = ["cdeck", "workflow"], decision = "allow")` and `prefix_rule(pattern = ["cdeck", "project"], decision = "allow")`. For Claude Code, the rules are `Bash(cdeck task *)`, `Bash(cdeck run *)` and `Bash(cdeck workflow *)`. A command line it doesn't understand exits with 2.
 
 ## How a Session finds it
 

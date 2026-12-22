@@ -4,12 +4,15 @@ description each, kept on the Project and saved whole. Areas differ from Project
 An Area's name follows the rules of a Track's name; its description has at most 300 characters.
 """
 
+from collections.abc import Iterator
 from typing import Any
 
 from sqlmodel import Session
 
 from cdeck.board import tracks
+from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project
+from cdeck.board.routing import TrackRule
 from cdeck.board.users import users_of
 
 
@@ -45,11 +48,22 @@ def save(session: Session, project: Project, areas: list[dict[str, Any]]) -> Non
     and RuleViolation for one that drops an Area in use, naming up to three of its users.
     """
     kept = checked(areas)
+    for refusal in in_use_refusals(session, project, kept):
+        raise refusal
+    project.areas = kept
+
+
+def in_use_refusals(
+    session: Session,
+    project: Project,
+    kept: list[dict[str, str]],
+    rules: list[TrackRule] | None = None,
+) -> Iterator[RuleViolation]:
+    """As `kinds.in_use_refusals`, for the Areas."""
     still = {a["name"] for a in kept}
-    tracks.ensure_unused(
+    return tracks.in_use_refusals(
         [name for name in names(project) if name not in still],
-        lambda name: users_of(session, "areas", name, project),
+        lambda name: users_of(session, "areas", name, project, rules),
         "Area",
         "area",
     )
-    project.areas = kept

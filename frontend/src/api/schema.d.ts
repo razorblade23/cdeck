@@ -167,6 +167,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/project-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Drafts
+         * @description The Drafts, newest first.
+         */
+        get: operations["list_project_drafts_api_project_drafts_get"];
+        put?: never;
+        /**
+         * Submit Project Draft
+         * @description Keep the lists as the Draft of the Project, replacing the one it had; the Project is not
+         *     changed. Only an Agent in a Session may, for the Project of its Session's Task
+         *     (`agent_forbidden`). Lists that could not be saved together are refused as a save refuses
+         *     them. A Track's Workflow that can't be picked, and a dropped Kind or Area that Tasks use, are
+         *     not refused here: the summary says that they block the save.
+         */
+        post: operations["submit_project_draft_api_project_drafts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project-drafts/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Project Draft
+         * @description The Draft of the Project's lists, or `no_project_draft` (404).
+         */
+        get: operations["read_project_draft_api_project_drafts__project_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Discard Project Draft
+         * @description Discard the Draft. Only you can; `no_project_draft` (404) if there is none. With
+         *     `submitted`, the `created_at` of the Draft as it was read, a Draft that is newer is kept and
+         *     `draft_replaced` (409) says so.
+         */
+        delete: operations["discard_project_draft_api_project_drafts__project_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/project-drafts/{project_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Summarise Project Draft
+         * @description What the Draft changes in the Project as it is now, what blocks its save, and the waiting
+         *     Tasks it would move. `no_project_draft` (404) if there is none.
+         */
+        get: operations["summarise_project_draft_api_project_drafts__project_id__summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/board": {
         parameters: {
             query?: never;
@@ -2597,6 +2672,35 @@ export interface components {
             /** Lines Left Out */
             lines_left_out: number;
         };
+        /** DraftArea */
+        DraftArea: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+        };
+        /** DraftKind */
+        DraftKind: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Built In */
+            built_in?: boolean | null;
+        };
+        /** DraftTrack */
+        DraftTrack: {
+            /** Name */
+            name: string;
+            /** Workflow */
+            workflow: string;
+            /** Kinds */
+            kinds?: string[] | null;
+            /** Efforts */
+            efforts?: string[] | null;
+            /** Areas */
+            areas?: string[] | null;
+        };
         /**
          * EmptyField
          * @description A required field the Pattern leaves out. A dotted `field` is a path into the Step.
@@ -2951,6 +3055,21 @@ export interface components {
              * Format: date-time
              */
             reported_at: string;
+        };
+        /**
+         * ListChangesRead
+         * @description Names of entries. `moved` is the fewest, among those in both lists, whose move explains the
+         *     new order.
+         */
+        ListChangesRead: {
+            /** Added */
+            added: string[];
+            /** Removed */
+            removed: string[];
+            /** Changed */
+            changed: string[];
+            /** Moved */
+            moved: string[];
         };
         /** LiveSessionRead */
         LiveSessionRead: {
@@ -3519,6 +3638,57 @@ export interface components {
             /** Github Repo */
             github_repo?: string | null;
         };
+        /** ProjectDraftRead */
+        ProjectDraftRead: {
+            /** Project Id */
+            project_id: number;
+            /** Kinds */
+            kinds: components["schemas"]["KindRead"][];
+            /** Areas */
+            areas: components["schemas"]["AreaBody"][];
+            /** Tracks */
+            tracks: components["schemas"]["TrackBody"][];
+            /** Version */
+            version: string;
+            /** Task Id */
+            task_id: number | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** ProjectDraftSubmit */
+        ProjectDraftSubmit: {
+            /** Project Id */
+            project_id: number;
+            /** Kinds */
+            kinds?: components["schemas"]["DraftKind"][] | null;
+            /** Areas */
+            areas?: components["schemas"]["DraftArea"][] | null;
+            /** Tracks */
+            tracks?: components["schemas"]["DraftTrack"][] | null;
+            /** Version */
+            version?: string | null;
+            /** Reason */
+            reason: string;
+        };
+        /** ProjectDraftSummaryRead */
+        ProjectDraftSummaryRead: {
+            kinds: components["schemas"]["ListChangesRead"];
+            areas: components["schemas"]["ListChangesRead"];
+            tracks: components["schemas"]["ListChangesRead"];
+            /** Blocks Save */
+            blocks_save: string[];
+            /** Never Match */
+            never_match: components["schemas"]["NeverMatchesRead"][];
+            /** Moves */
+            moves: components["schemas"]["TaskMoveRead"][];
+            /** Stale */
+            stale: boolean;
+        };
         /** ProjectRead */
         ProjectRead: {
             /** Id */
@@ -3551,6 +3721,8 @@ export interface components {
             tracks: components["schemas"]["TrackBody"][];
             /** Tracks Never Match */
             tracks_never_match: components["schemas"]["NeverMatchesRead"][];
+            /** Lists Version */
+            lists_version: string;
             /** Track Pick Warning */
             track_pick_warning: string | null;
             /**
@@ -4327,6 +4499,21 @@ export interface components {
             finish_children?: "wontfix" | null;
             /** Runs Answered */
             runs_answered?: number[] | null;
+        };
+        /** TaskMoveRead */
+        TaskMoveRead: {
+            /** Task Id */
+            task_id: number;
+            /** Title */
+            title: string;
+            /** From Track */
+            from_track: string;
+            /** From Workflow */
+            from_workflow: string;
+            /** To Track */
+            to_track: string;
+            /** To Workflow */
+            to_workflow: string;
         };
         /**
          * TaskOpenSession
@@ -5239,6 +5426,157 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyncStatusRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_drafts_api_project_drafts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDraftRead"][];
+                };
+            };
+        };
+    };
+    submit_project_draft_api_project_drafts_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+                "x-cdeck-session"?: number | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectDraftSubmit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDraftRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_project_draft_api_project_drafts__project_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDraftRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discard_project_draft_api_project_drafts__project_id__delete: {
+        parameters: {
+            query?: {
+                submitted?: string | null;
+            };
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    summarise_project_draft_api_project_drafts__project_id__summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDraftSummaryRead"];
                 };
             };
             /** @description Validation Error */

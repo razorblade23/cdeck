@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   useArchivedProjects,
   useCreateProject,
@@ -25,9 +26,14 @@ import {
 import { ApiError } from './api/client'
 import { projectColourStyle } from './projects/colour'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
-import { ProjectForm } from './projects/ProjectForm'
+import { ProjectForm, type ProjectFormValues } from './projects/ProjectForm'
 import { ProjectSwitcher } from './projects/ProjectSwitcher'
-import { afterSave } from './projects/tracksEditor'
+import { savedOutcome, saveOpened } from './projects/projectDraft'
+import {
+  discardProjectDraft,
+  PROJECT_DRAFTS_KEY,
+  useProjectDrafts,
+} from './projects/projectDraftApi'
 import { Board, type BoardHandle } from './tasks/Board'
 import { SyncNow } from './tasks/SyncNow'
 import { LabelFilter } from './tasks/LabelFilter'
@@ -44,7 +50,12 @@ import { BottomTabs } from './BottomTabs'
 import { openPlace, type Place, type Screen } from './navPlace'
 import { Settings } from './settings/Settings'
 import { Page, PageHead } from './page'
-import { closeProjectTrackPicks, useProjectTrackPicksTarget } from './workflows/overlays'
+import {
+  closeProjectDraft,
+  closeProjectTrackPicks,
+  useProjectDraftTarget,
+  useProjectTrackPicksTarget,
+} from './workflows/overlays'
 import { Desk } from './desk/Desk'
 import { EvidencePane, RunPane } from './workflows/RunPage'
 import { onTaskOpening } from './tasks/taskOpening'
@@ -122,6 +133,29 @@ export default function App() {
     if (window.location.pathname !== to) return navigate(to)
     return path !== to || mayLeave()
   }
+
+  // A tapped Notification of a Project Draft asks for that Project's Edit project, whose form
+  // then opens the Draft.
+  const draftTarget = useProjectDraftTarget()
+  const takenDraftTarget = useRef<object | null>(null)
+  const showDraftedProject = useEffectEvent((projectId: number) => {
+    if (screen === 'editProject' && current?.id === projectId) return
+    if (!leaveFor(BOARD_PATH)) return closeProjectDraft()
+    // Archived or gone: there is only the Board to go to.
+    if (!list.some((p) => p.id === projectId)) {
+      closeProjectDraft()
+      closeScreen()
+      return
+    }
+    setLastId(projectId)
+    setOpened({ screen: 'editProject', path: BOARD_PATH })
+  })
+  const projectsLoaded = projects.data !== undefined
+  useEffect(() => {
+    if (!draftTarget || !projectsLoaded || takenDraftTarget.current === draftTarget) return
+    takenDraftTarget.current = draftTarget
+    showDraftedProject(draftTarget.projectId)
+  }, [draftTarget, projectsLoaded])
 
   /**
    * Show one of the screens with no address, which takes the Board and what it holds off the page.
@@ -208,7 +242,9 @@ export default function App() {
       <>
         <div className="board-head">
           <h1>
-            {current.name} <IdeaBadge projectId={current.id} onOpen={() => show('inbox')} />
+            {current.name}{' '}
+            <DraftChip project={current} onOpen={() => show('editProject')} />{' '}
+            <IdeaBadge projectId={current.id} onOpen={() => show('inbox')} />
           </h1>
           <div className="board-actions">
             <BoardViewSwitch
@@ -281,6 +317,22 @@ export default function App() {
       )}
       <BottomTabs place={place} onSelect={go} />
     </>
+  )
+}
+
+/** Shown beside a Project's name while it has a Draft; it leads to Edit project. */
+function DraftChip({ project, onOpen }: { project: Project; onOpen: () => void }) {
+  const drafts = useProjectDrafts()
+  if (!drafts.data?.some((draft) => draft.project_id === project.id)) return null
+  return (
+    <button
+      type="button"
+      className="project-draft-chip"
+      aria-label={`Draft of ${project.name}'s Kinds, Areas and Tracks: edit the Project`}
+      onClick={onOpen}
+    >
+      <span className="workflow-draft-mark">Draft</span>
+    </button>
   )
 }
 
@@ -358,8 +410,42 @@ function CreateProject(props: {
 
 function EditProject({ project, onDone }: { project: Project; onDone: () => void }) {
   const update = useUpdateProject(project.id)
-  // Set when a save went through but left a Track that can never match: the page stays open.
-  const [keptOpen, setKeptOpen] = useState(false)
+  const queryClient = useQueryClient()
+  // Set when a save went through but left something to say: the page stays open.
+  const [notices, setNotices] = useState<string[]>([])
+  const [saving, setSaving] = useState(false)
+  // A save that ends after you have left must not close what is open by then.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  /** Saves, and discards the opened Draft. Returns whether the save went through. */
+  async function save(values: ProjectFormValues, openedDraft: string | null): Promise<boolean> {
+    setNotices([])
+    setSaving(true)
+    try {
+      const outcome = await saveOpened(
+        () => update.mutateAsync(values),
+        openedDraft === null ? null : () => discardProjectDraft(project.id, openedDraft),
+      )
+      void queryClient.invalidateQueries({ queryKey: PROJECT_DRAFTS_KEY })
+      const kept = savedOutcome(outcome)
+      if (mounted.current) {
+        if (kept.length === 0) onDone()
+        else setNotices(kept)
+      }
+      return true
+    } catch {
+      return false // refused: the mutation holds why, and the form shows it
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <Page>
       <PageHead
@@ -376,20 +462,15 @@ function EditProject({ project, onDone }: { project: Project; onDone: () => void
       <ProjectForm
         project={project}
         submitLabel="Save"
-        pending={update.isPending}
+        pending={saving}
         error={update.error?.message ?? null}
         errorData={update.error instanceof ApiError ? update.error.data : undefined}
-        notice={
-          keptOpen && !update.isPending && !update.error
-            ? 'Saved, but some Tracks can never match. See the warning under Tracks.'
-            : null
-        }
-        onSubmit={(values) => {
-          setKeptOpen(false)
-          update.mutate(values, {
-            onSuccess: (saved) => (afterSave(saved) === 'close' ? onDone() : setKeptOpen(true)),
-          })
+        notices={saving || update.error ? [] : notices}
+        onListsReplaced={() => {
+          update.reset()
+          setNotices([])
         }}
+        onSubmit={save}
         onCancel={onDone}
       />
     </Page>

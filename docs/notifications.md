@@ -1,6 +1,6 @@
 # Notifications
 
-cdeck can send a **Notification** to a browser by web push, which arrives even with no cdeck page or installed app open. It sends one when a Session starts [waiting on you](sessions.md#waiting-on-you), about a [Run of a Workflow](workflows/using.md#notifications), when a [Draft of a Workflow file arrives](#a-draft-arrives), and a test one when you ask.
+cdeck can send a **Notification** to a browser by web push, which arrives even with no cdeck page or installed app open. It sends one when a Session starts [waiting on you](sessions.md#waiting-on-you), about a [Run of a Workflow](workflows/using.md#notifications), when a [Draft arrives](#a-draft-arrives), and a test one when you ask.
 
 ## Enabling
 
@@ -34,6 +34,8 @@ A [Run](workflows/using.md#notifications) notifies at once when it reaches a Gat
 ## A Draft arrives
 
 Submitting a [Draft](../GLOSSARY.md) of a Workflow file notifies at once, including a Draft that replaces an earlier one of the same file. The title is **Draft: ** and the file's id. The first line of the body says whether it is a new file or a change, and the reason, at most 200 characters; the second is the Task whose Session wrote it and that Task's Project, left out for a Draft you submitted yourself. A submit that is refused sends nothing. A newer Notification about the same file replaces an older one. It is never settled and holds no text of the Draft. What is said above about Sessions, the delay and staying quiet does not apply to it.
+
+Submitting a [Draft of a Project's Kinds, Areas and Tracks](workflows/tracks.md#drafts-of-the-lists) does the same. The title is **Draft: ** and the Project's name, the first line of the body the reason, and the second the Task whose Session wrote it. A newer Draft of that Project replaces the Notification. Tapping it takes an open cdeck window to that Project's Edit project with the Draft opened, or opens a window there; where the Draft is stale you are asked first, as with **Open draft**.
 
 ## Answering from a Notification
 

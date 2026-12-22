@@ -75,6 +75,8 @@ class ProjectRead(BaseModel):
     areas: list[AreaBody]  # the Project's own, in order
     tracks: list[TrackBody]  # the rules, in order: the first match is a Task's Track
     tracks_never_match: list[NeverMatchesRead]
+    # Of the Kinds, Areas and Tracks: a Draft of them written against another one is stale.
+    lists_version: str
     # Why a pick was emptied (a Workflow file renamed or deleted); until the picks are next saved.
     track_pick_warning: str | None
     created_at: datetime

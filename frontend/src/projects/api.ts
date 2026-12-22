@@ -3,6 +3,7 @@ import { apiGet, apiPatch, apiPost } from '../api/client'
 import type { components } from '../api/schema'
 import { WORKFLOW_VALIDITY_KEYS } from '../workflows/api'
 import { projectColourStyle } from './colour'
+import { PROJECT_DRAFTS_KEY } from './projectDraftApi'
 
 export type Project = components['schemas']['ProjectRead']
 export type ProjectCreate = components['schemas']['ProjectCreate']
@@ -87,7 +88,13 @@ export function useUpdateProject(id: number) {
     // Areas decide whether a Workflow file is valid, and with the Tracks what a Task runs.
     onSuccess: (_saved, body) => {
       const routing = body.kinds || body.areas || body.tracks
-      const keys = [PROJECTS_KEY, ['board'], ...(routing ? WORKFLOW_VALIDITY_KEYS : [])]
+      // A Draft's summary compares it with the Project as saved.
+      const keys = [
+        PROJECTS_KEY,
+        PROJECT_DRAFTS_KEY,
+        ['board'],
+        ...(routing ? WORKFLOW_VALIDITY_KEYS : []),
+      ]
       return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
     },
   })

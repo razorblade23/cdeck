@@ -203,3 +203,43 @@ test('a Draft message is shown with its title and body, and a tap opens the Work
   await click(options.data)
   assert.deepEqual(opened, ['/workflows'])
 })
+
+const PROJECT_DRAFT = {
+  kind: 'project-draft',
+  project_id: 4,
+  task_id: 12,
+  reason: 'why',
+  title: 'Draft: mine',
+  body: 'Kinds, Areas and Tracks: why',
+}
+
+test('a Project Draft message is shown in place of the one the Project has', async () => {
+  await push(PROJECT_DRAFT)
+  const [{ title, options }] = shown
+  assert.equal(title, 'Draft: mine')
+  assert.equal(options.body, 'Kinds, Areas and Tracks: why')
+  assert.equal(options.tag, 'project-draft-4')
+  assert.equal(options.renotify, true)
+  assert.deepEqual(options.data, { draftProject: 4 })
+})
+
+test('a tap on a Project Draft opens a window at its address', async () => {
+  const opened: string[] = []
+  openWindow = async (path) => void opened.push(path)
+  await click({ draftProject: 4 })
+  assert.deepEqual(opened, ['/board#project-draft-4'])
+})
+
+test('a tap on a Project Draft asks an open window to go there', async () => {
+  const posted: unknown[] = []
+  windows = [
+    {
+      url: 'http://cdeck/',
+      focused: true,
+      postMessage: (message: unknown) => posted.push(message),
+      focus: async () => {},
+    },
+  ]
+  await click({ draftProject: 4 })
+  assert.deepEqual(posted, [{ type: 'open-project-draft', projectId: 4 }])
+})

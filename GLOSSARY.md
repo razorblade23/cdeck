@@ -280,7 +280,7 @@ A whole Workflow that cdeck ships, which a new Workflow file can begin as a copy
 _Avoid_: Template, preset, example (when it is offered to start from)
 
 **Draft**:
-A new Workflow, or a change to one, that an Agent or you submit for you to look over. It never runs and is not a Workflow until you open it and save it.
+What is submitted for you to look over and takes no effect until you open it and save it. A Workflow Draft, from an Agent or you, is a new Workflow or a change to one. A Project Draft, from an Agent, is a Project's Kinds, Areas and Tracks as they would become.
 _Avoid_: Proposal, suggestion, pending change
 
 **Verify command**:

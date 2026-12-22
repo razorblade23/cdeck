@@ -1,7 +1,7 @@
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from cdeck.board import areas, kinds, routing
+from cdeck.board.built_in_kinds import with_built_ins
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
@@ -225,11 +226,7 @@ def update_project(
                 raise InvalidInput("project_without_repo", NO_REPO_FOR_MERGING)
             project.wait_for_checks = changes["wait_for_checks"]
         if "tracks" in changes:
-            # Checked against what the Project will have once this change is saved.
-            rules = routing.rules_from_json(changes["tracks"])
-            routing.validate_tracks(
-                rules, _kinds_after(project, changes), _areas_after(project, changes)
-            )
+            rules = checked_lists(project, changes).tracks
             project.tracks = routing.rules_to_json(rules)
             project.track_pick_warning = None  # the picks were looked at again
         if "kinds" in changes:
@@ -256,6 +253,33 @@ def update_project(
     return project
 
 
+@dataclass(frozen=True)
+class Lists:
+    """A Project's Kinds (in their stored form), Areas and Tracks."""
+
+    kinds: list[dict[str, Any]]
+    areas: list[dict[str, str]]
+    tracks: list[routing.TrackRule]
+
+
+def checked_lists(project: Project, changes: dict[str, Any]) -> Lists:
+    """The three lists the Project will have once `changes` is saved, a list left out being the
+    one it has, checked against each other. Raises for a list that can't be saved. Whether a
+    dropped Kind or Area is in use is not asked here.
+    """
+    kept_kinds = kinds.checked(changes["kinds"]) if "kinds" in changes else project.stored_kinds
+    kept_areas = areas.checked(changes["areas"]) if "areas" in changes else project.areas
+    rules = (
+        routing.rules_from_json(changes["tracks"]) if "tracks" in changes else project.track_rules
+    )
+    routing.validate_tracks(
+        rules,
+        [kind["name"] for kind in with_built_ins(kept_kinds)],
+        [area["name"] for area in kept_areas],
+    )
+    return Lists(kept_kinds, kept_areas, rules)
+
+
 def _kinds_after(project: Project, changes: dict[str, Any]) -> list[str]:
     """The names of the Kinds the Project will have once `changes` is saved. Raises for a list
     that can't be saved.
@@ -280,6 +304,14 @@ def check_picks(
     (A pick is read again whenever a Run would begin, as the file may change after it is saved.)
     """
     project = get_project(session, project_id)
+    for refusal in pick_refusals(session, project, changes, read_paths):
+        raise refusal
+
+
+def pick_refusals(
+    session: Session, project: Project, changes: dict[str, Any], read_paths: ReadPathPolicy
+) -> Iterator[InvalidInput]:
+    """A refusal for each pick that `check_picks` would refuse."""
     picks = changed_picks(project, changes)
     if not picks:
         return
@@ -294,7 +326,7 @@ def check_picks(
             continue
         workflow = files.read(workflow_id, context)
         if workflow is None or not workflow.names_project(project.name) or workflow.error:
-            raise InvalidInput(
+            yield InvalidInput(
                 "track_pick_invalid",
                 f"{workflow_id!r} is not a valid Workflow that names {project.name}, "
                 f"so it can't be picked for {pick_label(key)}.",

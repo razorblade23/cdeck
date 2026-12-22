@@ -38,6 +38,7 @@ from cdeck.routers import (
     events,
     ideas,
     models,
+    project_drafts,
     project_runs,
     projects,
     pull_requests,
@@ -81,6 +82,7 @@ def health() -> dict[str, str]:
 
 
 api.include_router(projects.router)
+api.include_router(project_drafts.router)
 api.include_router(tasks.router)
 api.include_router(ideas.router)
 api.include_router(sessions.router)

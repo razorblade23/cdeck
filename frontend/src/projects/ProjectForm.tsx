@@ -16,6 +16,8 @@ import { entryNames } from './namedDrafts'
 import { KindsEditor } from './KindsEditor'
 import { draftsFromKinds, kindsBody, kindsChanged, type KindDraft } from './kinds'
 import { methodChoice } from './merging'
+import { ProjectDraftPanel } from './ProjectDraftPanel'
+import { useProjectDraftInForm } from './useProjectDraftInForm'
 import { refusalPlace, refusedKey, type RefusalField } from './refusalPlace'
 import { TracksEditor } from './TracksEditor'
 import { draftsFromTracks, tracksBody, tracksChanged, type RuleDraft } from './tracksEditor'
@@ -52,13 +54,16 @@ type Props = {
   error: string | null
   /** The body of the error, which may say which rule, Kind or Area it is about. */
   errorData?: Record<string, unknown>
-  /** A line near Save about what the last save did, if it needs saying. */
-  notice?: string | null
-  onSubmit: (values: ProjectFormValues) => void
+  /** Lines near Save about what the last save did, if it needs saying. */
+  notices?: string[]
+  /** `openedDraft` is the `created_at` of the Draft the lists were opened from, if one was. */
+  onSubmit: (values: ProjectFormValues, openedDraft: string | null) => void | Promise<boolean>
+  /** The three lists were replaced by a Draft's: what was said of the old ones is out of date. */
+  onListsReplaced?: () => void
   onCancel?: () => void
 }
 
-export function ProjectForm({ project, submitLabel, pending, error, errorData, notice, onSubmit, onCancel }: Props) {
+export function ProjectForm({ project, submitLabel, pending, error, errorData, notices = [], onSubmit, onListsReplaced, onCancel }: Props) {
   const [name, setName] = useState(project?.name ?? '')
   const [workingDir, setWorkingDir] = useState(project?.working_dir ?? '')
   const [githubRepo, setGithubRepo] = useState(project?.github_repo ?? '')
@@ -101,10 +106,18 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
   const refusedTrackRow = refusedAt('tracks')
   const placed = [refusedKindRow, refusedAreaRow, refusedTrackRow].some((row) => row !== null)
 
-  function handleSubmit(event: FormEvent) {
+  const draft = useProjectDraftInForm(project, { kinds, areas, rules }, (lists) => {
+    setKinds(lists.kinds)
+    setAreas(lists.areas)
+    setRules(lists.rules)
+    onListsReplaced?.()
+  })
+
+  async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     setSent(keysNow)
-    onSubmit({
+    const openedDraft = draft.opened?.draft.created_at ?? null
+    const saved = await onSubmit({
       name,
       working_dir: workingDir,
       github_repo: githubRepo.trim() === '' ? null : githubRepo.trim(),
@@ -120,11 +133,13 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
       tracks: project && tracksChanged(rules, project.tracks) ? tracksBody(rules) : undefined,
       kinds: project && kindsChanged(kinds, project.kinds) ? kindsBody(kinds) : undefined,
       areas: project && areasChanged(areas, project.areas) ? areasBody(areas) : undefined,
-    })
+    }, openedDraft)
+    if (saved && openedDraft !== null) draft.saved(openedDraft)
   }
 
   return (
     <form onSubmit={handleSubmit} className={narrow ? 'page-form fits-phone' : 'page-form'}>
+      {project && <ProjectDraftPanel project={project} draft={draft} />}
       <Panel
         id="project-basics"
         icon="folder"
@@ -204,11 +219,11 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
           {error}
         </Callout>
       )}
-      {notice && (
-        <Callout tone="warning" role="status">
+      {notices.map((notice) => (
+        <Callout key={notice} tone="warning" role="status">
           {notice}
         </Callout>
-      )}
+      ))}
       <div className="form-actions">
         <button type="submit" data-variant="primary" disabled={pending}>
           <Icon name={project ? 'check' : 'plus'} />

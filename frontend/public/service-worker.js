@@ -51,6 +51,9 @@ function receive(message) {
   if (message?.kind === 'draft') {
     return showDraft(message)
   }
+  if (message?.kind === 'project-draft') {
+    return showProjectDraft(message)
+  }
   if (message?.kind === 'test') {
     // Shown even with a cdeck window focused, so that the check tells something.
     return show('Test Notification', { body: 'Notifications from cdeck reach this browser.' })
@@ -121,6 +124,17 @@ async function showDraft({ file_id, title, body }) {
   await closeNotifications(tag)
   const [shownTitle, shownBody] = wordedBy(title, body) ?? [`Draft: ${file_id}`, '']
   await show(shownTitle, { body: shownBody, tag, renotify: true, data: { draftFile: file_id } })
+}
+
+/**
+ * Shows the Notification of a Draft of a Project's Kinds, Areas and Tracks, in place of one the
+ * Project has. Tapping it opens the Draft in Edit project.
+ */
+async function showProjectDraft({ project_id, title, body }) {
+  const tag = `project-draft-${project_id}`
+  await closeNotifications(tag)
+  const [shownTitle, shownBody] = wordedBy(title, body) ?? ['Draft', '']
+  await show(shownTitle, { body: shownBody, tag, renotify: true, data: { draftProject: project_id } })
 }
 
 /** The buttons for a Gate's two answers, or none if `answers` is not two strings. */
@@ -265,7 +279,7 @@ async function isLookingAtCdeck() {
  * navigating it from here, does not reload it. Browsers allow focusing and opening only shortly
  * after the tap.
  */
-async function follow({ taskId, runId, focus, draftFile }) {
+async function follow({ taskId, runId, focus, draftFile, draftProject }) {
   const windows = await cdeckWindows()
   const target =
     windows.find((client) => client.focused) ??
@@ -274,6 +288,8 @@ async function follow({ taskId, runId, focus, draftFile }) {
   if (!target) {
     let path = '/'
     if (draftFile !== undefined) path = '/workflows'
+    // Read by the page as it loads: see src/projects/projectDraft.ts.
+    else if (draftProject !== undefined) path = `/board#project-draft-${draftProject}`
     else if (runId !== undefined) path = `/runs/${runId}${focus === 'time-limit' ? '#time-limit' : ''}`
     else if (taskId !== undefined) path = `/tasks/${taskId}/terminal`
     await self.clients.openWindow(path)
@@ -281,6 +297,8 @@ async function follow({ taskId, runId, focus, draftFile }) {
   }
   // The page listens for this: see src/webPush/shownNotifications.ts.
   if (draftFile !== undefined) target.postMessage({ type: 'open-workflows', fileId: draftFile })
+  else if (draftProject !== undefined)
+    target.postMessage({ type: 'open-project-draft', projectId: draftProject })
   else if (runId !== undefined) target.postMessage({ type: 'open-run', runId, focus })
   else if (taskId !== undefined) target.postMessage({ type: 'open-terminal', taskId })
   await target.focus()
