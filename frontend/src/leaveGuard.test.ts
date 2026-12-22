@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { departure, mayLeave, setLeaveGuard } from './leaveGuard.ts'
+import { departure, leaveUnasked, mayLeave, setLeaveGuard } from './leaveGuard.ts'
 
 test('with nothing unsaved one may leave', () => {
   assert.equal(mayLeave(), true)
@@ -57,5 +57,23 @@ test('you are asked only where the address changes, and may stay', () => {
   answer = true
   assert.equal(departure('/workflows', '/'), 'leave')
   assert.equal(asked, 2)
+  release()
+})
+
+test('leaving once all is saved asks nothing, and only then', () => {
+  let asked = 0
+  const release = setLeaveGuard(() => {
+    asked++
+    return false
+  })
+  leaveUnasked(() => assert.equal(departure('/', '/board'), 'leave'))
+  assert.equal(asked, 0)
+  assert.throws(() =>
+    leaveUnasked(() => {
+      throw new Error('failed')
+    }),
+  )
+  assert.equal(mayLeave(), false)
+  assert.equal(asked, 1)
   release()
 })
