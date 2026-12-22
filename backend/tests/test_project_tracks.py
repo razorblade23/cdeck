@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from helpers import moved
 from test_projects import make_project
 from test_tasks import make_task
-from track_helpers import assess, rule
+from track_helpers import add_kinds, assess, project_of, rule
 from workflow_helpers import minimal
 
 AGENT = {"X-Cdeck-Author": "agent"}
@@ -252,23 +252,27 @@ def test_a_kind_a_tasks_assessment_has_cannot_be_removed_and_one_a_rule_names_ei
     client: TestClient, tmp_path: Path, workflows: Path
 ) -> None:
     project = a_project(client, tmp_path, workflows)
-    for name in ("design", "research"):
-        assert client.post("/api/kinds", json={"name": name, "description": f"{name}."}).is_success
+    add_kinds(client, project["id"], design="design.", research="research.")
+    built_in = project_of(client, project["id"])["kinds"][:2]
+
+    def keeping(*names: str):
+        kinds = [*built_in, *({"name": n, "description": f"{n}."} for n in names)]
+        return client.patch(f"/api/projects/{project['id']}", json={"kinds": kinds})
+
     task = make_task(client, project["id"])
     assert assess(client, task["id"], "design", "small").is_success
     save(client, project["id"], [HUMAN_RULE, rule("r", "quick", kinds=["research"]), CATCH_ALL])
 
-    by_task = client.delete("/api/kinds/design")
-    by_rule = client.delete("/api/kinds/research")
+    by_task = keeping("research")
+    by_rule = keeping("design")
 
     assert (by_task.status_code, by_task.json()["reason"]) == (409, "kind_in_use")
     assert f"T-{task['id']}" in by_task.json()["message"]
     assert (by_rule.status_code, by_rule.json()["reason"]) == (409, "kind_in_use")
-    assert "the r Track of mine" in by_rule.json()["message"]
+    assert "the r Track" in by_rule.json()["message"]
     client.delete(f"/api/tasks/{task['id']}/assessment")
     save(client, project["id"], [HUMAN_RULE, CATCH_ALL])
-    assert client.delete("/api/kinds/design").status_code == 204
-    assert client.delete("/api/kinds/research").status_code == 204
+    assert keeping().status_code == 200
 
 
 def test_an_agent_may_not_change_a_projects_tracks_or_a_tasks_assessment(

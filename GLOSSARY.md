@@ -232,7 +232,7 @@ What Triage says about a Task: one Kind, one Effort and any number of Areas. Tri
 _Avoid_: Classification, triage result, labels
 
 **Kind**:
-What sort of work a Task is, such as interface design, technical work or research. One list for all Projects, in cdeck's Settings: the built-in `technical` and `human`, which is work only you can do and always goes to the `human` Track, and any you add, each with a description.
+What sort of work a Task is, such as interface design, technical work or research. Each Project lists its own, each with a description that Triage reads: the built-in `technical` and `human`, which is work only you can do and always goes to the `human` Track, and any you add.
 _Avoid_: Type, category, Track
 
 **Effort**:

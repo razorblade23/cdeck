@@ -81,3 +81,12 @@ def set_track(client: TestClient, task_id: int, track: str | None, reason: str |
     else:
         response = assess(client, task_id, track, "small", reason=reason)
     assert response.status_code == 200, response.text
+
+
+def add_kinds(client: TestClient, project_id: int, **added: str):
+    """Add Kinds to the Project's, each given as `name="what it is for"`."""
+    kinds = project_of(client, project_id)["kinds"]
+    kinds += [{"name": name, "description": text} for name, text in added.items()]
+    response = client.patch(f"/api/projects/{project_id}", json={"kinds": kinds})
+    assert response.status_code == 200, response.text
+    return response

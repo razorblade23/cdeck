@@ -4,15 +4,16 @@ How much process a Task gets is set once per Project, not per Run. Triage descri
 sets the Task's **Assessment**. Each Project has an ordered list of **Tracks**, rules that say
 which Workflow each kind of Assessment runs. Decisions and their reasons are in
 [ADR-0061](../adr/0061-triage-assesses-and-a-projects-tracks-route.md), which supersedes ADR-0043
-and amends [ADR-0026](../adr/0026-a-track-picks-the-workflow-and-one-approval-carries-over.md).
+and amends [ADR-0026](../adr/0026-a-track-picks-the-workflow-and-one-approval-carries-over.md), and
+[ADR-0064](../adr/0064-each-project-has-its-own-kinds.md), which gives each Project its own Kinds.
 Terms are those of `GLOSSARY.md`.
 
 ## The Assessment
 
 A Task's Assessment is:
 
-- one **Kind** from the list in Settings (all Projects share it): `technical` and `human` are
-  built in, and you add more, such as `design` or `research`;
+- one **Kind** from the Project's own list: `technical` and `human` are built in, and you add more,
+  such as `design` or `research`;
 - one **Effort**: `trivial`, `small` or `large`, fixed, in that order;
 - any number of **Areas** from the Project's own list: the parts of that repository that differ in
   how much care they need, such as `finance`, `auth` or `docs`.
@@ -24,21 +25,28 @@ own, not Labels, so an Agent can't drop `finance` to slip past a gated Workflow.
 
 ### Kinds
 
-One list for all Projects, in **Settings**, at `/api/kinds`. It starts as `technical` and `human`,
-each with a default description; their names stay and they can't be removed, but their
-descriptions can change. You may add more, each with a name and a description. A name has
-lowercase letters, digits and hyphens, starts with a letter, has at most 24 characters, and is not
-`triage` or `untriaged`. A description has at most 300 characters. An Agent's request to add, edit
-or remove one is refused (`agent_forbidden`).
+Each Project has its own ordered list of Kinds, a name and a description each
+([ADR-0064](../adr/0064-each-project-has-its-own-kinds.md)). `technical` and `human` are built in:
+they are first in every Project and can't be removed or renamed, but their descriptions can change,
+per Project. One you never changed follows the default cdeck ships. A new Project has just these
+two; you may add more. A name has lowercase letters, digits and hyphens, starts with a letter, has
+at most 24 characters, is not `triage` or `untriaged`, and is once in the Project. A description
+has at most 300 characters. Two Projects may have a Kind of the same name with different
+descriptions.
 
-Removing a Kind is refused (`kind_in_use`) while any Task's Assessment has it, in Done and in
-archived Projects too, or any Project's Track names it. The refusal names up to three of them. A
-Workflow file that names a removed Kind by hand in an `enum` becomes invalid, with the reason.
+The Project API reads them as `kinds` (each with `built_in`) and saves them whole, in the given
+order, with `PATCH /api/projects/{id}`; the built-in ones are put first wherever they were sent. An
+invalid list is refused with its reason (`kind_name_invalid`, `kind_name_taken`,
+`kind_description_empty`, `kind_description_too_long`), and so is one without a built-in Kind
+(`kind_built_in`). Only you may save them; an Agent is refused with `agent_forbidden`.
 
-In Settings, under **Kinds**, each Kind is listed with its description. **Add a Kind** takes a name
-and a description, **Edit description** changes either kind's description (the built-in ones too),
-and **Remove** is offered for a Kind that is not built in. The page shows the backend's refusal
-as it is, under the row, such as the Tasks and Tracks that use it.
+A list that drops a Kind something uses is refused (`kind_in_use`) naming up to three users: a Task
+of the Project whose Assessment has it, in Done too and in an archived Project, or a Track of the
+Project that names it. Its use in another Project doesn't matter. A Workflow file that names, by
+hand in an `enum`, a Kind that none of its Projects has any more becomes invalid, with the reason.
+
+In **Edit project**, the **Kinds** section works like **Areas** below. The built-in ones are marked
+**Built in**: only their description can be changed, and they have no Move or Remove.
 
 ### Areas
 
@@ -51,8 +59,8 @@ The Project API reads them as `areas` and saves them whole, in the given order, 
 `area_name_taken`, `area_description_empty`, `area_description_too_long`). Only you may save them.
 A list that drops an Area something uses is refused (`area_in_use`) naming up to three users: a
 Task of the Project whose Assessment has it, in Done too, or a Track of the Project that names it.
-When one request saves both the Areas and the Tracks, the Tracks are checked against the Areas the
-Project will have.
+When one request saves the Kinds, the Areas and the Tracks, or some of them, the Tracks are checked
+against the Kinds and Areas the Project will have.
 
 In **Edit project**, the **Areas** section lists them in order, each a name and a description, with
 **Add an Area**, Move up, Move down and Remove. It is saved whole with the form. A refusal about
@@ -113,19 +121,19 @@ rule that can never match, because a rule above it catches all it would, is save
 Workflow is a pick of its own (`triage_workflow`), for Tasks that have no Assessment yet. Only you
 may save any of it; an Agent is refused with `agent_forbidden`.
 
-A refusal of the Tracks list or the Areas list that is about one item carries the item's place in
-the error body, beside `reason` and `message`: `field` (`tracks` or `areas`) and `place` (its index
+A refusal of the Kinds, Areas or Tracks list that is about one item carries the item's place in
+the error body, beside `reason` and `message`: `field` (`kinds`, `areas` or `tracks`) and `place` (its index
 in the list as sent, the fixed first rule being 0). A bad name, a name taken, an empty part, an
-unknown value, no condition and a missing description carry one; an Area in use does not, as the
-Area may be gone from the list.
+unknown value, no condition and a missing description carry one; a Kind or an Area in use does not, as
+it may be gone from the list, and neither does a missing built-in Kind.
 
 In **Edit project**, the **Tracks** section is the Triage Workflow pick, then the rules in order.
 The fixed `human` rule and the catch-all `default` are marked **Fixed**: they have no Move or
 Remove, the first has no fields, and the catch-all has only its Workflow. Each of your own rules
 has a name, ticks for Kinds, Efforts and Areas (nothing ticked matches anything), a Workflow pick
 (none, `human` or a Workflow that names the Project), and Move up, Move down and Remove;
-**Add a Track** adds one just above the catch-all. The Areas offered are those in the form as it is
-now. The list is saved whole with the form. A rule that can never match shows a warning, "As saved:
+**Add a Track** adds one just above the catch-all. The Kinds and Areas offered are those in the form
+as it is now. The list is saved whole with the form. A rule that can never match shows a warning, "As saved:
 …", that the screen takes from the API's `tracks_never_match` for the saved list and never works
 out itself. A save that leaves such a rule keeps Edit project open, so the warning shows at once,
 with "Saved, but some Tracks can never match." beside Save; any other save closes the page. A

@@ -5,8 +5,10 @@ rules of a Track's name.
 """
 
 import re
+from collections.abc import Callable
+from typing import Any
 
-from cdeck.board.errors import InvalidInput
+from cdeck.board.errors import InvalidInput, RuleViolation
 
 # A name: lowercase letters, digits and hyphens, starting with a letter.
 NAME = re.compile(r"[a-z][a-z0-9-]*")
@@ -46,6 +48,55 @@ def check_description(description: str, empty: str, too_long: str, code: str) ->
     if len(description) > MAX_DESCRIPTION:
         raise InvalidInput(f"{code}_description_too_long", too_long)
     return description
+
+
+def checked_entries(
+    entries: list[dict[str, Any]], noun: str, code: str, field: str, empty: str, too_long: str
+) -> list[dict[str, str]]:
+    """A Project's list of Kinds or Areas as it is kept: names lowercased, descriptions on one
+    line. Raises InvalidInput, at the entry's place in the request's `field`, for a name or
+    description that can't be accepted, or a name used twice. `empty` and `too_long` are the
+    messages about a description, in which `{name}` and `{most}` are filled in.
+    """
+    article = "an" if noun[0] in "AEIOU" else "a"
+    kept: list[dict[str, str]] = []
+    for place, entry in enumerate(entries):
+        try:
+            name = str(entry.get("name", "")).strip().lower()
+            check_name(name, noun, code, f" ({name!r} does not)")
+            if any(other["name"] == name for other in kept):
+                raise InvalidInput(
+                    f"{code}_name_taken", f"There is {article} {noun} called {name} already."
+                )
+            description = check_description(
+                str(entry.get("description") or ""),
+                empty.format(name=name),
+                too_long.format(name=name, most=MAX_DESCRIPTION),
+                code,
+            )
+        except InvalidInput as refusal:
+            raise refusal.at(field, place) from None
+        kept.append({"name": name, "description": description})
+    return kept
+
+
+def ensure_unused(
+    dropped: list[str], users_of: Callable[[str], list[str]], noun: str, code: str
+) -> None:
+    """Raise RuleViolation(`<code>_in_use`) for the first of the dropped Kinds or Areas that
+    something uses, naming up to MAX_NAMED of its users.
+    """
+    for name in dropped:
+        if users := users_of(name):
+            raise RuleViolation(
+                f"{code}_in_use",
+                in_use_message(
+                    users,
+                    "it",
+                    f"Can't remove the {name} {noun}",
+                    f"Change {{them}} to another {noun} first.",
+                ),
+            )
 
 
 def in_use_message(users: list[str], noun: str, remove: str, fix: str) -> str:

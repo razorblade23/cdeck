@@ -9,10 +9,12 @@ from pathlib import Path
 import stand_in_claude
 from fastapi.testclient import TestClient
 from run_helpers import attempt_directory, dispatched, finished, get_run, retry_run
+from test_projects import make_project
+from test_tasks import make_task
 from test_track_handover import TRIAGE, returns, task_of, triaging
 from test_track_run import track_run
 from test_workflow_validation import only_entry
-from track_helpers import pick, set_track
+from track_helpers import add_kinds, pick, set_track
 from workflow_helpers import write_workflow
 
 from cdeck.workflows import records
@@ -23,10 +25,6 @@ PROMPTED = TRIAGE.replace("prompt: Triage it.", "prompt: 'Kinds: {{ kinds }} Are
 
 def request_of(run: dict) -> dict:
     return records.read_json(attempt_directory(run), "request.json")
-
-
-def add_kind(client: TestClient, name: str, description: str) -> None:
-    assert client.post("/api/kinds", json={"name": name, "description": description}).is_success
 
 
 def test_the_attempt_is_given_every_kind_and_every_area_in_the_fields_assess_names() -> None:
@@ -87,8 +85,8 @@ def test_a_step_without_assess_is_given_its_schema_as_it_is() -> None:
 def test_triage_is_told_the_kinds_and_areas_and_its_attempt_is_given_their_names(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    add_kind(client, "design", "How the interface looks.")
-    _, task = triaging(client, tmp_path, workflows)
+    project, task = triaging(client, tmp_path, workflows)
+    add_kinds(client, project["id"], design="How the interface looks.")
     write_workflow(workflows, "triage", PROMPTED)
     returns(claude, "design", "About the look.", areas=["ui"])
 
@@ -104,11 +102,52 @@ def test_triage_is_told_the_kinds_and_areas_and_its_attempt_is_given_their_names
     assert task_of(client, task)["kind"] == "design"
 
 
+def test_triage_is_neither_offered_nor_can_set_a_kind_only_another_project_has(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, task = triaging(client, tmp_path, workflows)
+    other = make_project(client, tmp_path, "other")
+    add_kinds(client, other["id"], research="Looking things up.")
+    write_workflow(workflows, "triage", PROMPTED)
+    returns(claude, "research", "Needs reading.")
+
+    ended = finished(client, track_run(client, task["id"]).json()["id"])
+
+    assert ended["state"] == "failed"
+    assert "research" not in json.dumps(stand_in_claude.calls(claude))
+    schema = request_of(get_run(client, ended["id"]))["output_schema"]["properties"]
+    assert schema["kind"]["enum"] == ["technical", "human"]
+    assert task_of(client, task)["kind"] is None
+
+
+def test_a_file_of_two_projects_is_offered_each_runs_own_kinds_of_its_enum(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    mine, task = triaging(client, tmp_path, workflows)
+    other = make_project(client, tmp_path, "other")
+    add_kinds(client, mine["id"], design="Looks.")
+    add_kinds(client, other["id"], research="Reading.")
+    shared = TRIAGE.replace("projects: [mine]", "projects: [mine, other]").replace(
+        "kind: {type: string}", "kind: {type: string, enum: [design, research, technical]}"
+    )
+    write_workflow(workflows, "shared", shared)
+    returns(claude, "small")
+
+    offered = {}
+    for project, each in ((mine, task), (other, make_task(client, other["id"]))):
+        run = dispatched(client, each["id"], "shared")
+        finished(client, run["id"])
+        schema = request_of(get_run(client, run["id"]))["output_schema"]["properties"]
+        offered[project["name"]] = schema["kind"]["enum"]
+
+    assert offered == {"mine": ["design", "technical"], "other": ["research", "technical"]}
+
+
 def test_a_kind_not_in_a_rule_is_still_offered_and_the_catch_all_handles_it(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    add_kind(client, "design", "How the interface looks.")
     project, task = triaging(client, tmp_path, workflows)
+    add_kinds(client, project["id"], design="How the interface looks.")
     pick(client, project["id"], trivial=None, small=None, large=None)  # only the fixed rules left
     returns(claude, "design", "About the look.")
 
@@ -121,8 +160,8 @@ def test_a_kind_not_in_a_rule_is_still_offered_and_the_catch_all_handles_it(
 def test_a_hand_written_enum_narrows_what_the_attempt_is_offered(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    add_kind(client, "design", "How the interface looks.")
-    _, task = triaging(client, tmp_path, workflows)
+    project, task = triaging(client, tmp_path, workflows)
+    add_kinds(client, project["id"], design="How the interface looks.")
     narrow = TRIAGE.replace("kind: {type: string}", "kind: {type: string, enum: [technical]}")
     write_workflow(workflows, "triage", narrow)
     returns(claude, "small")
@@ -136,13 +175,13 @@ def test_a_hand_written_enum_narrows_what_the_attempt_is_offered(
 def test_a_kind_removed_while_the_step_worked_fails_the_step_and_it_can_be_retried(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
-    add_kind(client, "design", "How the interface looks.")
-    _, task = triaging(client, tmp_path, workflows)
+    project, task = triaging(client, tmp_path, workflows)
+    add_kinds(client, project["id"], design="How the interface looks.")
     returns(claude, "design", "About the look.")
     run = track_run(client, task["id"]).json()
     # Removed behind the API's back, which would refuse nothing here: no Task has it yet.
     with client.app.state.engine.connect() as connection:
-        connection.exec_driver_sql("UPDATE appsetting SET value = NULL WHERE key = 'kinds'")
+        connection.exec_driver_sql("UPDATE project SET kinds = '[]'")
         connection.commit()
 
     ended = finished(client, run["id"])

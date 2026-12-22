@@ -142,7 +142,7 @@ api POST "tasks/$RUN/runs" '{"workflow_id":"sample","approved":{"title":"Sample 
 export LONG BLOCKED PARENT CHILD
 
 # The Assessment, the Project's Areas and Tracks, and Runs that show them.
-api PATCH projects/1 '{"areas":[{"name":"ui","description":"The interface"},{"name":"auth","description":"Sign-in"}],"tracks":[{"name":"human","workflow":"human","kinds":["human"]},{"name":"gated","workflow":"sample","areas":["auth"]},{"name":"small","workflow":"sample","efforts":["trivial","small"]},{"name":"default","workflow":"human"}]}' > /dev/null
+api PATCH projects/1 '{"kinds":[{"name":"technical","description":"Fixes and features"},{"name":"human","description":"Work for you"},{"name":"design","description":"Interface design and layout"}],"areas":[{"name":"ui","description":"The interface"},{"name":"auth","description":"Sign-in"}],"tracks":[{"name":"human","workflow":"human","kinds":["human"]},{"name":"gated","workflow":"sample","areas":["auth"]},{"name":"small","workflow":"sample","efforts":["trivial","small"]},{"name":"default","workflow":"human"}]}' > /dev/null
 ASSESSED=$(task '{"title":"Assessed sample Task","column":"next"}')
 api PUT "tasks/$ASSESSED/assessment" '{"kind":"technical","effort":"small","areas":["ui"],"reason":"A small interface change"}' > /dev/null
 UNTRIAGED=$(task '{"title":"Untriaged sample Task","column":"next"}')

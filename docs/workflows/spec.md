@@ -812,14 +812,14 @@ See [Tracks](tracks.md) for using them, and [Example Workflows](README.md) for t
 It replaces `track:` (ADR-0026, ADR-0043): a Step no longer names the Track.
 It describes the Task, and the Project's Tracks decide where it goes.
 
-- A Task's Assessment is a Kind (from the list in Settings), an Effort (`trivial`, `small` or `large`) and any number of the Project's Areas, or none (untriaged).
+- A Task's Assessment is a Kind from its Project's own list ([ADR-0064](../adr/0064-each-project-has-its-own-kinds.md)), an Effort (`trivial`, `small` or `large`) and any number of the Project's Areas, or none (untriaged).
   A Project has an ordered list of Tracks, and the first rule that matches the Assessment is the Task's Track; its Workflow is a file id or `human`.
   A Project's Triage Workflow is a pick of its own.
 - An Agent or Model step may declare `assess: { when: { outcome: [routed] }, kind: kind, effort: effort, areas: areas, reason: reason }`.
   `when` and `reason` are required, and at least one of `kind`, `effort` and `areas`.
   An optional `overlaps: <field>` names a required field of the `output` with `type: array` and `items: {type: integer}`.
   `when` has the shape of `fails_on`, and each value in it must be one of the `enum` of a required field of the `output`.
-  `kind` names a text field (`type: string`) of the `output`, or one with an `enum` whose values are all Kinds.
+  `kind` names a text field (`type: string`) of the `output`, or one with an `enum` whose values are Kinds of the Projects the file names.
   `effort` names a text field with an `enum` whose values are all Efforts.
   `areas` names an array whose `items` are text (`type: string`), or have an `enum` whose values are Areas of the Projects the file names.
   `reason` names a required text field.
@@ -827,9 +827,9 @@ It describes the Task, and the Project's Tracks decide where it goes.
 - **`track:` is invalid**, and its message says to use `assess:`.
   There is no automatic rewrite of your own Workflow files.
 - **What cdeck offers.**
-  `{{ kinds }}` and `{{ areas }}` give one `name: description` line for each Kind, and each Area of the Run's Project (a note says so where it has none).
-  As each Attempt starts cdeck fills in the `enum` of the `kind` field and of the `items` of the `areas` field, with every Kind and every Area, where the file gives none, whether or not a rule uses it.
-  A hand-written `enum` keeps working and keeps its order, less any value removed since; a value that is no Kind, or no Area of any Project the file names, makes the file invalid with the reason.
+  `{{ kinds }}` and `{{ areas }}` give one `name: description` line for each Kind and each Area of the Run's Project (a note says so where it has no Areas).
+  As each Attempt starts cdeck fills in the `enum` of the `kind` field and of the `items` of the `areas` field, with every Kind and every Area of the Run's Project, where the file gives none, whether or not a rule uses it.
+  A hand-written `enum` keeps working and keeps its order, less any value the Run's Project doesn't have, so that a file shared by several Projects may name the Kinds and Areas of all of them; a value that is no Kind, or no Area, of any Project the file names makes the file invalid with the reason.
   A Project with no Areas is offered an empty list only.
   A Kind or Area that was removed while the Step worked fails the Step, which can be retried: "the Kind design was removed while this Run worked. Retry the step."
 - After an Attempt succeeds and `ask` does not hold it, an output matching `when` assesses the Task.

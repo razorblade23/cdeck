@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPatch, apiPost } from '../api/client'
 import type { components } from '../api/schema'
+import { WORKFLOW_VALIDITY_KEYS } from '../workflows/api'
 import { projectColourStyle } from './colour'
 
 export type Project = components['schemas']['ProjectRead']
@@ -82,10 +83,12 @@ export function useUpdateProject(id: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: ProjectUpdate) => apiPatch<Project>(`/projects/${id}`, body),
-    // A repo change alters the board too: its Linked Tasks become Local Tasks.
-    onSuccess: () =>
-      Promise.all(
-        [PROJECTS_KEY, ['board']].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-      ),
+    // A repo change alters the board too: its Linked Tasks become Local Tasks. The Kinds and
+    // Areas decide whether a Workflow file is valid, and with the Tracks what a Task runs.
+    onSuccess: (_saved, body) => {
+      const routing = body.kinds || body.areas || body.tracks
+      const keys = [PROJECTS_KEY, ['board'], ...(routing ? WORKFLOW_VALIDITY_KEYS : [])]
+      return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+    },
   })
 }

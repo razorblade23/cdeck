@@ -1,143 +1,75 @@
-"""The Kinds (ADR-0061): one list for all Projects, kept in cdeck's settings. What Triage says a
-Task is, `technical` or `human` or one you add, each with a name and a description. The two
-built-in ones can't be removed or renamed, and only their descriptions can be changed.
+"""Kinds (ADR-0064): what sort of work a Task is, as an ordered list of a name and a description
+each, kept on the Project and saved whole. Kinds differ from Project to Project, but every one has
+the built-in `technical` and `human`, first, which can't be removed or renamed; their descriptions
+can be changed.
 
-The list is one AppSetting, read as a whole. Without the setting it is the two built-in Kinds as
-shipped.
+A Kind's name follows the rules of a Track's name; its description has at most 300 characters. A
+built-in one whose description is the shipped one is stored without it, so that a better default
+reaches it.
 """
 
-import json
-from dataclasses import asdict, dataclass
+from typing import Any
 
 from sqlmodel import Session
 
 from cdeck.board import tracks
-from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.models import AppSetting
-from cdeck.board.tracks import MAX_DESCRIPTION
+from cdeck.board.built_in_kinds import BUILT_IN, DEFAULT_DESCRIPTIONS
+from cdeck.board.errors import RuleViolation
+from cdeck.board.models import Project
 from cdeck.board.users import users_of
-from cdeck.db import lock_out_other_changes
-
-KINDS_KEY = "kinds"  # its key among the AppSettings
-BUILT_IN = ("technical", "human")
-# What each built-in Kind is for until you write your own description.
-DEFAULT_DESCRIPTIONS = {
-    "technical": "Work an Agent can do: a fix, a feature, a refactor.",
-    "human": "Work for you, not an Agent.",
-}
 
 
-@dataclass(frozen=True)
-class KindEntry:
-    name: str
-    description: str
+def checked(kinds: list[dict[str, Any]]) -> list[dict[str, str | None]]:
+    """The list as it is stored: names lowercased, descriptions on one line, the built-in Kinds
+    first. Raises InvalidInput with the reason for a name or description that can't be accepted,
+    or a name used twice, and RuleViolation for a list that lacks a built-in Kind.
+    """
+    kept = tracks.checked_entries(
+        kinds,
+        "Kind",
+        "kind",
+        "kinds",
+        "Say what the {name} Kind is for.",
+        "What the {name} Kind is for has at most {most} characters.",
+    )
+    by_name = {kind["name"]: kind["description"] for kind in kept}
+    for name in BUILT_IN:
+        if name not in by_name:
+            raise RuleViolation(
+                "kind_built_in", f"The {name} Kind is built in: it can't be removed or renamed."
+            )
+    built_in = [
+        {
+            "name": name,
+            "description": None if by_name[name] == DEFAULT_DESCRIPTIONS[name] else by_name[name],
+        }
+        for name in BUILT_IN
+    ]
+    return built_in + [kind for kind in kept if kind["name"] not in BUILT_IN]
 
-    @property
-    def built_in(self) -> bool:
-        return self.name in BUILT_IN
+
+def names(project: Project) -> list[str]:
+    """The names of the Project's Kinds, in order."""
+    return [kind["name"] for kind in project.kinds]
 
 
-def _default() -> list[KindEntry]:
-    return [KindEntry(name, DEFAULT_DESCRIPTIONS[name]) for name in BUILT_IN]
-
-
-def list_kinds(session: Session) -> list[KindEntry]:
-    """Every Kind: the built-in ones first, then those you added, in the order added."""
-    setting = session.get(AppSetting, KINDS_KEY)
-    if setting is None or not setting.value:
-        return _default()
-    found = []
-    for item in json.loads(setting.value):
-        description = item.get("description") or DEFAULT_DESCRIPTIONS.get(item["name"], "")
-        found.append(KindEntry(item["name"], description))
-    return _arranged(found)
-
-
-def kind_names(session: Session) -> tuple[str, ...]:
-    return tuple(kind.name for kind in list_kinds(session))
-
-
-def offered_text(kinds: list[KindEntry]) -> str:
+def offered_text(kinds: list[dict[str, Any]]) -> str:
     """What `{{ kinds }}` stands for: one `name: description` line per Kind."""
-    return "\n".join(f"{kind.name}: {kind.description}" for kind in kinds)
+    return "\n".join(f"{kind['name']}: {kind['description']}" for kind in kinds)
 
 
-def add_kind(session: Session, kind: KindEntry) -> KindEntry:
-    """Add a Kind. Raises InvalidInput for a name or description that can't be accepted."""
-    name = kind.name.strip().lower()
-    tracks.check_name(name, "Kind", "kind")
-    kind = KindEntry(name, _checked_description(kind.description))
-    lock_out_other_changes(session)
-    found = list_kinds(session)
-    if any(k.name == name for k in found):
-        raise InvalidInput("kind_name_taken", f"There is a Kind called {name} already.")
-    _save(session, [*found, kind])
-    session.commit()
-    return kind
-
-
-def edit_kind(session: Session, name: str, description: str) -> KindEntry:
-    """Change a Kind's description. Raises NotFound."""
-    description = _checked_description(description)
-    lock_out_other_changes(session)
-    found = list_kinds(session)
-    _find(found, name)
-    kind = KindEntry(name, description)
-    _save(session, [kind if k.name == name else k for k in found])
-    session.commit()
-    return kind
-
-
-def remove_kind(session: Session, name: str) -> None:
-    """Remove an added Kind. Refused while anything uses it. Raises NotFound."""
-    lock_out_other_changes(session)
-    found = list_kinds(session)
-    kind = _find(found, name)
-    if kind.built_in:
-        raise RuleViolation("kind_built_in", f"The {name} Kind is built in, so it stays.")
-    users = users_of(session, "kinds", name)
-    if users:
-        raise RuleViolation(
-            "kind_in_use",
-            tracks.in_use_message(users, "this Kind", "Can't remove it", "Change {them} first."),
-        )
-    _save(session, [k for k in found if k.name != name])
-    session.commit()
-
-
-def _checked_description(description: str) -> str:
-    return tracks.check_description(
-        description,
-        "Say what the Kind is for.",
-        f"What a Kind is for has at most {MAX_DESCRIPTION} characters.",
+def save(session: Session, project: Project, kinds: list[dict[str, Any]]) -> None:
+    """Replace the Project's Kinds, in the given order. It doesn't commit: it is a step of
+    `update_project`, which saves the Project whole. Raises InvalidInput for an invalid list,
+    and RuleViolation for one that drops a built-in Kind or a Kind in use, naming up to three of
+    its users.
+    """
+    kept = checked(kinds)
+    still = {kind["name"] for kind in kept}
+    tracks.ensure_unused(
+        [name for name in names(project) if name not in still],
+        lambda name: users_of(session, "kinds", name, project),
+        "Kind",
         "kind",
     )
-
-
-def _find(found: list[KindEntry], name: str) -> KindEntry:
-    kind = next((k for k in found if k.name == name), None)
-    if kind is None:
-        raise NotFound("kind_not_found", f"There is no Kind {name}.")
-    return kind
-
-
-def _arranged(found: list[KindEntry]) -> list[KindEntry]:
-    """The built-in Kinds first, then the added ones as they stand."""
-    built_in = [next((k for k in found if k.name == n), None) for n in BUILT_IN]
-    return [k for k in built_in if k is not None] + [k for k in found if not k.built_in]
-
-
-def _save(session: Session, found: list[KindEntry]) -> None:
-    items = []
-    for kind in found:
-        item = asdict(kind)
-        if DEFAULT_DESCRIPTIONS.get(kind.name) == kind.description:
-            item["description"] = None  # as shipped, so that a better default reaches it
-        items.append(item)
-    setting = session.get(AppSetting, KINDS_KEY)
-    value = json.dumps(items)
-    if setting is None:
-        session.add(AppSetting(key=KINDS_KEY, value=value))
-    else:
-        setting.value = value
-        session.add(setting)
+    project.stored_kinds = kept

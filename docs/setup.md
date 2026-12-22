@@ -107,11 +107,11 @@ cdeck reads them when it starts, so restart it after a change. A value it can't 
 
 ### Kinds, Areas and Tracks
 
-Settings has one list of Kinds for all Projects: the built-in `technical` and `human`, and any you
-add, such as `design`, each with what it is for (Settings, Kinds). A Task's Assessment is a Kind, an Effort
-(`trivial`, `small` or `large`) and the Areas of its Project it touches. Each Project has its own
-Areas, and its own ordered list of Tracks, rules that say which Workflow each kind of Assessment
-runs, in Edit project (Areas and Tracks sections, on the phone too). See [Tracks](workflows/tracks.md).
+A Task's Assessment is a Kind, an Effort (`trivial`, `small` or `large`) and the Areas it touches.
+Each Project has its own Kinds (the built-in `technical` and `human`, and any you add, such as
+`design`, each with what it is for), its own Areas, and its own ordered list of Tracks, rules that
+say which Workflow each kind of Assessment runs. All three are in Edit project (Kinds, Areas and
+Tracks sections, on the phone too). See [Tracks](workflows/tracks.md).
 
 ### Backends
 

@@ -7,9 +7,8 @@ from typing import Any
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
-from cdeck.board import areas, routing
+from cdeck.board import areas, kinds, routing
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation
-from cdeck.board.kinds import kind_names
 from cdeck.board.models import Project, Task, utcnow
 from cdeck.board.session_guards import holder_data, live_task_ids, session_holders
 from cdeck.board.turns import project_turn
@@ -156,9 +155,10 @@ def update_project(
 ) -> Project:
     """Apply only the fields present in `changes` (name, working_dir, github_repo,
     parallel_sessions, colour, merge_method, merge_without_you,
-    wait_for_checks, areas, tracks, triage_workflow). `areas` is the whole list of the
-    Project's Areas, as `{name, description}`, replacing the old. `tracks` is the whole list of the
-    Project's Tracks (`board.routing`), checked against the Kinds and Areas that exist.
+    wait_for_checks, kinds, areas, tracks, triage_workflow). `kinds` and `areas` are each the
+    whole list of the Project's Kinds or Areas, as `{name, description}`, replacing the old.
+    `tracks` is the whole list of the Project's Tracks (`board.routing`), checked against the
+    Kinds and Areas the Project will have once the change is saved.
     `triage_workflow` is the Workflow file's id picked for Triage, or None to clear it.
 
     Parallel Sessions can be on only with a working directory in a git repository, which is looked
@@ -224,12 +224,19 @@ def update_project(
                 raise InvalidInput("project_without_repo", NO_REPO_FOR_MERGING)
             project.wait_for_checks = changes["wait_for_checks"]
         if "tracks" in changes:
-            # Checked against the Areas the Project will have once this change is saved.
-            kept = areas.checked(changes["areas"]) if "areas" in changes else project.areas
+            # Checked against what the Project will have once this change is saved.
+            will_have = [
+                [entry["name"] for entry in part.checked(changes[key])]
+                if key in changes
+                else [entry["name"] for entry in getattr(project, key)]
+                for key, part in (("kinds", kinds), ("areas", areas))
+            ]
             rules = routing.rules_from_json(changes["tracks"])
-            routing.validate_tracks(rules, kind_names(session), [area["name"] for area in kept])
+            routing.validate_tracks(rules, *will_have)
             project.tracks = routing.rules_to_json(rules)
             project.track_pick_warning = None  # the picks were looked at again
+        if "kinds" in changes:
+            kinds.save(session, project, changes["kinds"])
         if "areas" in changes:
             areas.save(session, project, changes["areas"])
         if "triage_workflow" in changes:

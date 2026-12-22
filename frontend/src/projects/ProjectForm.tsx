@@ -12,8 +12,10 @@ import { AreasEditor } from './AreasEditor'
 import { areasBody, areasChanged, draftsFromAreas, type AreaDraft } from './areas'
 import { ColourField } from './ColourField'
 import { projectColour } from './colour'
+import { KindsEditor } from './KindsEditor'
+import { draftsFromKinds, kindsBody, kindsChanged, type KindDraft } from './kinds'
 import { methodChoice } from './merging'
-import { refusalPlace, refusedKey } from './refusalPlace'
+import { refusalPlace, refusedKey, type RefusalField } from './refusalPlace'
 import { TracksEditor } from './TracksEditor'
 import { draftsFromTracks, tracksBody, tracksChanged, type RuleDraft } from './tracksEditor'
 
@@ -29,6 +31,8 @@ export type ProjectFormValues = {
   triage_workflow?: string | null
   /** Only when editing, and only if they were changed: the Project's Tracks, whole. */
   tracks?: Project['tracks']
+  /** Only when editing, and only if they were changed: the Project's Kinds, whole. */
+  kinds?: ReturnType<typeof kindsBody>
   /** Only when editing, and only if they were changed: the Project's Areas, whole. */
   areas?: Project['areas']
   /** Only when editing, and only if it was changed: merge, squash or rebase. */
@@ -45,7 +49,7 @@ type Props = {
   submitLabel: string
   pending: boolean
   error: string | null
-  /** The body of the error, which may say which rule or Area it is about. */
+  /** The body of the error, which may say which rule, Kind or Area it is about. */
   errorData?: Record<string, unknown>
   /** A line near Save about what the last save did, if it needs saying. */
   notice?: string | null
@@ -62,6 +66,7 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
   const [mergeWithoutYou, setMergeWithoutYou] = useState(project?.merge_without_you ?? false)
   const [waitForChecks, setWaitForChecks] = useState(project?.wait_for_checks ?? true)
   const [triagePick, setTriagePick] = useState(project?.triage_workflow ?? '')
+  const [kinds, setKinds] = useState<KindDraft[]>(draftsFromKinds(project?.kinds ?? []))
   const [areas, setAreas] = useState<AreaDraft[]>(draftsFromAreas(project?.areas ?? []))
   const [rules, setRules] = useState<RuleDraft[]>(draftsFromTracks(project?.tracks ?? []))
   // The colour the form opened with; one never chosen stays automatic unless it is changed here.
@@ -74,21 +79,30 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
   const droppedRepo =
     oldRepo && oldRepo.toLowerCase() !== githubRepo.trim().toLowerCase() ? oldRepo : null
 
-  // The keys of the two lists as they were sent, so that a refusal's place still finds its item.
-  const [sent, setSent] = useState({ tracks: [] as number[], areas: [] as number[] })
+  // The keys of the lists as they were sent, so that a refusal's place still finds its item.
+  const [sent, setSent] = useState({
+    tracks: [] as number[],
+    kinds: [] as number[],
+    areas: [] as number[],
+  })
   const refusal = refusalPlace(errorData)
-  const keysNow = { tracks: rules.map((r) => r.key), areas: areas.map((a) => a.key) }
-  const refusedAt = (field: 'tracks' | 'areas') => {
+  const keysNow = {
+    tracks: rules.map((r) => r.key),
+    kinds: kinds.map((k) => k.key),
+    areas: areas.map((a) => a.key),
+  }
+  const refusedAt = (field: RefusalField) => {
     const key = refusedKey(refusal, field, sent[field], keysNow[field])
     return key !== null && error ? { key, message: error } : null
   }
+  const refusedKindRow = refusedAt('kinds')
   const refusedAreaRow = refusedAt('areas')
   const refusedTrackRow = refusedAt('tracks')
-  const placed = refusedAreaRow !== null || refusedTrackRow !== null
+  const placed = [refusedKindRow, refusedAreaRow, refusedTrackRow].some((row) => row !== null)
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    setSent({ tracks: keysNow.tracks, areas: keysNow.areas })
+    setSent(keysNow)
     onSubmit({
       name,
       working_dir: workingDir,
@@ -103,6 +117,7 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
       triage_workflow:
         project && triagePick !== (project.triage_workflow ?? '') ? triagePick || null : undefined,
       tracks: project && tracksChanged(rules, project.tracks) ? tracksBody(rules) : undefined,
+      kinds: project && kindsChanged(kinds, project.kinds) ? kindsBody(kinds) : undefined,
       areas: project && areasChanged(areas, project.areas) ? areasBody(areas) : undefined,
     })
   }
@@ -158,6 +173,7 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
           onChange={setParallelSessions}
         />
       )}
+      {project && <KindsEditor kinds={kinds} onChange={setKinds} refused={refusedKindRow} />}
       {project && <AreasEditor areas={areas} onChange={setAreas} refused={refusedAreaRow} />}
       {project && (
         <TracksEditor
@@ -167,6 +183,7 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
           rules={rules}
           onChange={setRules}
           refused={refusedTrackRow}
+          kindNames={kinds.map((kind) => kind.name.trim()).filter((name) => name !== '')}
           areaNames={areas.map((area) => area.name.trim()).filter((name) => name !== '')}
         />
       )}

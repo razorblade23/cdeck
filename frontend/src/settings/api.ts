@@ -2,8 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { apiDelete, apiGet, apiPost, apiPut } from '../api/client'
 import type { components } from '../api/schema'
 import { MODELS_KEY } from '../tasks/api'
-import { SHEET_KEY } from '../workflows/api'
-import { FILE_KEY } from '../workflows/fileRequests'
+import { WORKFLOW_VALIDITY_KEYS } from '../workflows/api'
 
 export type Skill = components['schemas']['SkillRead']
 export type StarterSkill = components['schemas']['StarterSkillRead']
@@ -15,8 +14,6 @@ export type BackendWrite = components['schemas']['BackendWrite']
 export type Backends = components['schemas']['BackendsRead']
 
 export const BACKENDS_KEY = ['backends']
-// The Workflows page shows a file as invalid or valid by the Backends set, so it is read again.
-const WORKFLOWS_KEYS = [['workflows'], ['tasks'], ['projects'], [FILE_KEY], [SHEET_KEY]]
 
 export const SKILL_LISTING_KEY = 'skill-listing'
 const STARTER_SKILLS_KEY = ['starter-skills']
@@ -103,7 +100,7 @@ function useChangedBackends<T>(mutationFn: (variables: T) => Promise<unknown>) {
     mutationFn,
     onSuccess: () =>
       Promise.all(
-        [BACKENDS_KEY, ...WORKFLOWS_KEYS].map((queryKey) =>
+        [BACKENDS_KEY, ...WORKFLOW_VALIDITY_KEYS].map((queryKey) =>
           queryClient.invalidateQueries({ queryKey }),
         ),
       ),
@@ -118,37 +115,6 @@ export const useEditBackend = () =>
   useChangedBackends((v: { name: string; body: BackendWrite }) =>
     apiPut<Backend>(`/backends/${encodeURIComponent(v.name)}`, v.body),
   )
-
-export type Kind = components['schemas']['KindRead']
-export const KINDS_KEY = ['kinds']
-
-/** Every Kind, the built-in ones first (ADR-0061). */
-export function useKinds() {
-  return useQuery({
-    queryKey: KINDS_KEY,
-    queryFn: () => apiGet<Kind[]>('/kinds'),
-  })
-}
-
-function useChangedKinds<T>(mutationFn: (variables: T) => Promise<unknown>) {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: KINDS_KEY }),
-  })
-}
-
-export const useAddKind = () =>
-  useChangedKinds((body: components['schemas']['KindAdd']) => apiPost<Kind>('/kinds', body))
-
-/** Replaces the description of the Kind called `name`; its name stays. */
-export const useEditKind = () =>
-  useChangedKinds((v: { name: string; description: string }) =>
-    apiPut<Kind>(`/kinds/${encodeURIComponent(v.name)}`, { description: v.description }),
-  )
-
-export const useRemoveKind = () =>
-  useChangedKinds((name: string) => apiDelete(`/kinds/${encodeURIComponent(name)}`))
 
 export const useRemoveBackend = () =>
   useChangedBackends((name: string) => apiDelete(`/backends/${encodeURIComponent(name)}`))
