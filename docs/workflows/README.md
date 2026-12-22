@@ -197,8 +197,8 @@ free for it.
 
 [`triage-local.yaml`](triage-local.yaml) is `triage.yaml` with the Agent step replaced by one
 [Model step](spec.md) on `backend: local`: one call to a small local model, with no tools and no
-`/triage` skill, so it reads the Task's text, plus a little local context: the Project's other open Issues (those of Linked Tasks only: Local Tasks are not listed) and its latest commits (`{{ open_issues }}` and `{{ commits }}`, see [Context for Model steps](spec.md#context-for-model-steps)). The model may list the numbers of open Issues that look like duplicates in an `overlaps` field, which the Notify messages of wontfix, blocked and other outcomes show, and which a routed Task adds to the reason as `Overlaps open #12, #34.` (the `overlaps` key of `assess:`); it is advisory and never picks a Kind, an Effort or an outcome. Its prompt is the revised one from
-[Local models for triage](../research/local-triage.md), and its output schema, `ask:` and
+`/triage` skill, so it reads the Task's text, plus a little local context: the Project's other open Issues (those of Linked Tasks only: Local Tasks are not listed) and its latest commits (`{{ open_issues }}` and `{{ commits }}`, see [Context for Model steps](spec.md#context-for-model-steps)). The model may list the numbers of open Issues that look like duplicates in an `overlaps` field, which the Notify messages of wontfix, blocked and other outcomes show, and which a routed Task adds to the reason as `Overlaps open #12, #34.` (the `overlaps` key of `assess:`); it is advisory and never picks a Kind, an Effort or an outcome. Its prompt comes from
+[Local models for triage](../research/local-triage.md), reworded to fit any Project, and its output schema, `ask:` and
 `assess:` rules and branches are the same as `triage.yaml`'s: its prompt uses `{{ kinds }}` and
 `{{ areas }}` and its `kind` field has no `enum`, so it is offered every Kind from Settings. Set up a Backend named `local` first
 ([Backends](../setup.md#backends), and Ollama at `Nice=10`); until then the file is invalid and
@@ -214,8 +214,9 @@ What differs from `triage.yaml` in use:
   is Completed, and no follow-on Run begins, even when your Dispatch of Triage was the Approval. That
   holds for an Assessment given by the Claude fallback as well. `▷ Run` on the Card then begins the
   Workflow of the Task's Track ([Tracks](tracks.md#what-approves-the-next-run)).
-- It cannot tell that a Task is a duplicate or already built, and the research found it right on
-  about 80% of Issues, sending the rest to a bigger Effort, so read its Assessment before you Dispatch it.
+- It cannot tell that a Task is a duplicate or already built, and how often it is right depends on
+  the model you run. The research found `gemma4:e4b` right on 80% of 15 of cdeck's own Issues, with
+  an earlier wording of the prompt, so read its Assessment before you Dispatch it.
 
 ## trivial.yaml
 

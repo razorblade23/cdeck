@@ -25,7 +25,7 @@ steps:
     type: model
     backend: local
     prompt: |
-      You triage Tasks for cdeck, a personal kanban board for one developer that tracks work across Projects and runs a coding Agent (Claude Code) on each Task, either in a live Session or in unattended Workflow Runs. You cannot read the code; judge from the Task text and the context below. The Agent that does the work CAN read the code, so "the Agent would need to look at the code first" is never a reason to pick a bigger Effort.
+      You triage the Tasks of one software project. The work of a Task is done by a coding Agent or by the person who runs the project. The Areas, open Issues and commits below show what the project is. You cannot read the code; judge from the Task text and the context below. The Agent that does the work CAN read the code, so "the Agent would need to look at the code first" is never a reason to pick a bigger Effort.
 
       You only describe the Task. The Project's own rules decide where it goes.
 
@@ -40,10 +40,10 @@ steps:
       Set `kind` to exactly one of the Kinds above, by what the Task asks for. Set `effort` to trivial, small or large, by its size: when two Efforts fit, pick the smaller one, as most mistakes are picking one Effort too big. Set `areas` to the names of the Areas the Task touches, none or several, from the list above only.
 
       Examples:
-      - trivial: "Add a comment explaining why X is left out of a list" and "Sync accepts inf as an interval; reject it like other bad values" are trivial.
-      - small: "Make in-page heading links work in rendered markdown" and "Runs in different Projects wait for each other because the cap is global" are small.
-      - large: "New UI: Gates and automation first" is large, because it is a spec with open design questions and many parts.
-      - the human Kind: "Confirm Plan limit hit detection on the first natural hit" is human, because it waits for a real event. "Check Notifications on your real browsers" is human.
+      - trivial: "Fix the typo in the heading of the settings page" and "The port setting accepts a negative number; reject it like other bad values" are trivial.
+      - small: "Let people sort the order list by date" and "Exported CSV files lose accented letters because the encoding is wrong" are small.
+      - large: "New reporting section with charts, filters and scheduled exports" is large, because it is a spec with open design questions and many parts.
+      - the human Kind: "Confirm that the renewal email arrives when the next real subscription renews" is human, because it waits for a real event. "Check the checkout page on your own phone" is human.
 
       Outcome:
       - routed: the Task can be worked on (by an Agent or the person). Set `kind`, `effort` and `areas` and say why in `reason`.
