@@ -636,3 +636,114 @@ def test_configuration_in_a_folder_the_repository_ignores_by_name_is_still_check
     assert step["failure_reason"] == "nested_configuration_changed"
     assert "packages/app/.claude/settings.json" in step["failure_message"]
     assert ".venv" not in step["failure_message"]
+
+
+# --- ignore rules that were only added (ADR-0013) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "installed",
+    [
+        ".venv/lib/python3.13/site-packages/fastapi/.agents/skills/fastapi/SKILL.md",
+        "node_modules/pkg/.claude/settings.json",
+        ".ruff_cache/0.1/.mcp.json",
+    ],
+)
+def test_a_new_gitignore_does_not_stop_older_rules_leaving_folders_out(
+    client: TestClient,
+    parallel: dict,
+    workflows: Path,
+    claude: Path,
+    tmp_path: Path,
+    installed: str,
+) -> None:
+    task, top = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+    (top / ".gitignore").write_text(".venv/\nnode_modules/\n.ruff_cache/\n")
+
+    run = second_run(
+        client,
+        task,
+        claude,
+        tmp_path,
+        write_files={installed: "x", "apps/x/.pytest_cache/.gitignore": "*\n"},
+    )
+
+    assert run["state"] == "completed"
+
+
+def test_configuration_outside_the_older_rules_still_fails_where_a_gitignore_is_new(
+    client: TestClient, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    task, top = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+    (top / ".gitignore").write_text(".venv/\n")
+
+    run = second_run(
+        client,
+        task,
+        claude,
+        tmp_path,
+        write_files={
+            ".venv/lib/.agents/x": "x",
+            "apps/x/.pytest_cache/.gitignore": "*\n",
+            "pkg/.claude/settings.json": "{}",
+        },
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert "pkg/.claude/settings.json" in step["failure_message"]
+    assert ".venv" not in step["failure_message"]
+
+
+@pytest.mark.parametrize("planted", ["d/.claude/settings.json", "d/sub/.claude/settings.json"])
+def test_a_new_gitignore_cannot_hide_what_is_planted_beside_it(
+    client: TestClient,
+    parallel: dict,
+    workflows: Path,
+    claude: Path,
+    tmp_path: Path,
+    planted: str,
+) -> None:
+    task, _ = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+
+    run = second_run(
+        client, task, claude, tmp_path, write_files={"d/.gitignore": "*\n", planted: "{}"}
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert planted in step["failure_message"]
+
+
+@pytest.mark.parametrize("edit", ["changed", "removed"])
+def test_a_rules_file_that_was_changed_or_removed_has_everything_checked(
+    client: TestClient,
+    parallel: dict,
+    workflows: Path,
+    claude: Path,
+    tmp_path: Path,
+    edit: str,
+) -> None:
+    task, top = worktree_after_a_first_run(client, workflows, parallel, claude, tmp_path)
+    (top / ".gitignore").write_text(".venv/\n")
+    (top / "pkg").mkdir()
+    (top / "pkg/.gitignore").write_text("one\n")
+
+    def touch_the_rules() -> None:
+        if edit == "removed":
+            (top / "pkg/.gitignore").unlink()
+        else:
+            (top / "pkg/.gitignore").write_text("two\n")
+
+    run = second_run(
+        client,
+        task,
+        claude,
+        tmp_path,
+        touch_the_rules,
+        write_files={".venv/lib/.agents/x": "x"},
+    )
+
+    step = failed_step(run)
+    assert step["failure_reason"] == "nested_configuration_changed"
+    assert ".venv/lib/.agents/x" in step["failure_message"]

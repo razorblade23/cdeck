@@ -251,6 +251,12 @@ class FakeGit:
                     found.append(path)
         return found
 
+    def deciding_rules(self, directory: str, ignored: list[str]) -> dict[str, str]:
+        """`ignored_paths` reads the top `.gitignore` alone, so it decides every folder."""
+        if self.ignore_failure is not None:
+            raise GitError(self.ignore_failure)
+        return {path: ".gitignore" for path in ignored if path.endswith("/")}
+
     def recent_commits(self, directory: str, count: int) -> list[str]:
         return GitCli().recent_commits(directory, count)
 

@@ -1,11 +1,14 @@
 """What git ignores and the files that say so, against real repositories."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from git_repository import GitRepositories, git
 
 from cdeck.git import GitCli, GitError
+from cdeck.workflows import checks
+from cdeck.workflows.runs import Runs
 
 pytestmark = pytest.mark.heavy
 
@@ -123,3 +126,131 @@ def test_a_folder_that_was_not_ignored_once_it_was_untracked_is_listed_whole(
 
     assert "vendor/" in adapter.ignored_paths(str(repository))
     assert "vendor/sub/.claude/settings.json" not in adapter.tracked_files(str(repository))
+
+
+def deciding(directory: Path) -> dict[str, str]:
+    adapter = GitCli()
+    return adapter.deciding_rules(str(directory), adapter.ignored_paths(str(directory)))
+
+
+def test_each_ignored_folder_is_decided_by_the_file_whose_pattern_matches_it(
+    repository: Path,
+) -> None:
+    write(repository, ".gitignore", ".venv/\nmy cache é/\n")
+    write(repository, "pkg/.gitignore", "build/\n")
+    write(repository, "pkg/build/x")
+    write(repository, "pkg/.venv/x")
+    write(repository, "my cache é/x")
+    write(repository, "loose.log")
+    write(repository, "tool/.gitignore", "*\n")  # ignores all in `tool/`, but not `tool/` itself
+
+    sources = deciding(repository)
+
+    assert sources == {
+        "pkg/build/": "pkg/.gitignore",
+        "pkg/.venv/": ".gitignore",
+        "my cache é/": ".gitignore",
+    }
+    assert "tool/" in GitCli().ignored_paths(str(repository))
+
+
+def test_a_folder_a_pattern_keeps_is_not_decided_by_that_pattern(repository: Path) -> None:
+    write(repository, ".gitignore", "!d/\n")
+    write(repository, "d/.gitignore", "*\n")
+    write(repository, "d/x")
+
+    assert deciding(repository) == {}
+
+
+@pytest.mark.parametrize("checkout", ["main", "linked"])
+def test_the_exclude_file_goes_by_the_name_the_rules_give_it(
+    repository: Path, tmp_path: Path, checkout: str
+) -> None:
+    directory = repository
+    if checkout == "linked":
+        directory = tmp_path / "linked"
+        git(repository, "worktree", "add", "--quiet", str(directory))
+    write(repository, ".git/info/exclude", "vendor/\n")
+    write(directory, "vendor/x")
+
+    assert deciding(directory) == {"vendor/": "info/exclude"}
+    assert "info/exclude" in GitCli().ignore_rules(str(directory))
+
+
+def test_a_folder_no_pattern_matches_has_no_deciding_file(repository: Path) -> None:
+    write(repository, "tool/.gitignore", "*\n")
+
+    assert deciding(repository) == {}
+    assert GitCli().deciding_rules(str(repository), []) == {}
+
+
+def test_a_folder_named_like_a_pathspec_is_taken_literally(repository: Path) -> None:
+    write(repository, ".gitignore", "/build/\n")
+    write(repository, "build/x")
+    write(repository, ":/keep")
+    write(repository, ":/build/.gitignore", "*\n")
+    write(repository, ":/build/.claude/s.json")
+    assert ":/build/" in GitCli().ignored_paths(str(repository))
+
+    sources = deciding(repository)
+    rules = GitCli().ignore_rules(str(repository))
+
+    assert ":/build/" not in sources
+    assert sources["build/"] == ".gitignore"
+    assert ":/build/.gitignore" in rules
+
+
+@pytest.mark.parametrize(
+    ("at_start", "rules_file", "pattern", "planted", "reported"),
+    [
+        pytest.param(
+            None,
+            ".git/info/exclude",
+            "foo/\n",
+            ["foo/.claude/settings.json"],
+            ["foo/.claude/settings.json"],
+            id="hidden by an added exclude file",
+        ),
+        pytest.param(
+            None,
+            "d/.gitignore",
+            "*\n",
+            ["d/.claude/settings.json", "d/sub/.claude/settings.json"],
+            ["d/.claude/settings.json", "d/sub/.claude/settings.json"],
+            id="hidden by an added gitignore beside it",
+        ),
+        pytest.param(
+            ".venv/\n",
+            "cache/.gitignore",
+            "*\n",
+            [".venv/lib/.agents/x"],
+            [],
+            id="ignored by an older gitignore",
+        ),
+    ],
+)
+def test_an_added_rules_file_neither_hides_planted_configuration_nor_ends_older_exemptions(
+    repository: Path,
+    at_start: str | None,
+    rules_file: str,
+    pattern: str,
+    planted: list[str],
+    reported: list[str],
+) -> None:
+    (repository / ".git/info/exclude").unlink(missing_ok=True)  # `git init` may make one
+    if at_start is not None:
+        write(repository, ".gitignore", at_start)
+    adapter = GitCli()
+    attempt = SimpleNamespace(
+        configuration_before=checks.nested_configuration(repository),
+        ignore_rules_before={"rules": adapter.ignore_rules(str(repository)), "tracked": []},
+    )
+
+    write(repository, rules_file, pattern)
+    for path in planted:
+        write(repository, path)
+    before, after = Runs._configuration_after(
+        SimpleNamespace(_git=adapter), str(repository), attempt
+    )
+
+    assert checks.configuration_changes(before, after) == reported

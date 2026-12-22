@@ -1052,7 +1052,9 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   Nested configuration that is new, changed or gone fails the Step as `nested_configuration_changed`.
   Folders git ignores under the ignore rules in force when the step began are left out and not walked, so a `.venv` or `node_modules` made by an install is not a change.
   Never left out: a folder named `.claude`, `.codex` or `.agents` or a `.mcp.json`, however it is ignored, and a folder that held configuration git tracked at the start.
-  If the step created, changed or removed any ignore-rules file, nothing is left out, so a step can't hide a planted folder by ignoring it.
+  If the step only added ignore-rules files, as a tool does with the `.gitignore` in its cache folder, the older files still leave folders out, but a folder decided by an added file's pattern, or matched by no pattern itself, is checked.
+  If the step changed or removed any ignore-rules file, nothing is left out.
+  Either way a step can't hide a planted folder by ignoring it.
   Those files are the repository's `info/exclude` and every `.gitignore` except those in a folder that the rules of the folders above it ignore (a `.gitignore` that ignores itself counts, a file that can't be read counts as its own state).
   An Attempt made before cdeck kept the rules is checked in full.
   If git can't be read the Step fails as `checks_unavailable`.
