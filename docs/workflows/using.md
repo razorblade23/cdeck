@@ -708,6 +708,11 @@ Each file and Draft is listed once, and a heading with nothing under it is left 
 A [Draft](spec.md#drafts) for a file that is there stays on that file's card; one for a new file goes by the `projects` its text names, or under **Other** if they can't be read.
 The files are listed once the Projects are read too. If they can't be, the files are one list with no headings.
 
+Each heading, **Shared** and **Other** included, folds and opens its group, and keeps its title and number when folded.
+At first only the group of the current Project is open, the one the Board and the **Runs** and **Queue** tabs show; with no group for it, all are folded.
+A group you folded or opened stays so until you reload the page, and the others follow the current Project when you change it.
+A folded heading also says how many of its files are not usable, have a Draft or have warnings, as "1 not usable · 1 Draft".
+
 A file with a [Verify command](spec.md#verify-commands) whose `dir` a Project it names doesn't have lists a warning on its card for each such Step, `dir` and Project, in amber.
 It is not an error: the file stays **Usable** and can be Dispatched, since a Task may create the directory.
 A Draft for a new file has no warnings on its row; the check in the editor gives them.

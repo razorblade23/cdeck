@@ -46,7 +46,7 @@ export function WorkflowsPage({
         Backend unreachable.
       </p>
     )
-  } else if (tab === 'workflows') body = <WorkflowsTab />
+  } else if (tab === 'workflows') body = <WorkflowsTab currentProject={current?.name ?? null} />
   else if (!current) body = <p className="workflows-status">There are no Projects yet.</p>
   else if (tab === 'runs') body = <RunsTab key={current.id} projectId={current.id} />
   else body = <QueueTab key={current.id} projectId={current.id} />

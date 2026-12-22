@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { groupWorkflowRows } from './workflowGroups.ts'
+import { attentionSummary, groupWorkflowRows, isGroupOpen } from './workflowGroups.ts'
 import { workflowRows } from './workflowRows.ts'
 
 const entry = (id: string, projects: string[] | null) => ({
@@ -107,4 +107,58 @@ test('a Draft for a new file whose Projects can’t be told is in Other', () => 
   ]
   const drafts = texts.map((text, i) => draft(`d${i}`, text))
   assert.deepEqual(grouped([], drafts, PROJECTS), [['Other', drafts.map((d) => d.file_id)]])
+})
+
+const open = (current: string | null, choices: [string, boolean][] = []) =>
+  ['project:alpha', 'project:beta', 'shared', 'other'].filter((key) =>
+    isGroupOpen(key, current, new Map(choices)),
+  )
+
+test('at first only the current Project’s group is open', () => {
+  assert.deepEqual(open('alpha'), ['project:alpha'])
+  assert.deepEqual(open('beta'), ['project:beta'])
+})
+
+test('all are folded, Shared and Other too, with no group for the current Project', () => {
+  assert.deepEqual(open('gamma'), [])
+  assert.deepEqual(open(null), [])
+  assert.deepEqual(open('Shared'), [])
+  assert.deepEqual(open('Other'), [])
+})
+
+test('your choice wins over the default, also after the current Project changes', () => {
+  const choices: [string, boolean][] = [
+    ['project:alpha', false],
+    ['shared', true],
+  ]
+  assert.deepEqual(open('alpha', choices), ['shared'])
+  assert.deepEqual(open('beta', choices), ['project:beta', 'shared'])
+  assert.deepEqual(open('beta', [['project:alpha', true]]), ['project:alpha', 'project:beta'])
+})
+
+const summary = (
+  entries: Parameters<typeof workflowRows>[0],
+  drafts: Parameters<typeof workflowRows>[1] = [],
+) => attentionSummary(workflowRows(entries, drafts))
+
+const warned = (id: string) => ({ ...entry(id, ['alpha']), warnings: ['A warning.'] })
+
+test('the summary counts the files of each kind that needs attention', () => {
+  assert.equal(summary([entry('a', null), entry('b', null)]), '2 not usable')
+  assert.equal(summary([entry('a', ['alpha'])], [draft('a', '', false)]), '1 Draft')
+  assert.equal(summary([], [draft('a', ''), draft('b', '')]), '2 Drafts')
+  assert.equal(summary([warned('a'), warned('b')]), '2 with warnings')
+})
+
+test('the summary joins several kinds, and a file can count in more than one', () => {
+  const broken = { ...entry('a', null), warnings: ['One.', 'Two.'] }
+  assert.equal(
+    summary([broken], [draft('a', '', false), draft('new', '')]),
+    '1 not usable · 2 Drafts · 1 with warnings',
+  )
+})
+
+test('there is no summary when nothing needs attention', () => {
+  assert.equal(summary([entry('a', ['alpha'])]), '')
+  assert.equal(summary([]), '')
 })

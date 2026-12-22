@@ -25,3 +25,30 @@ export function groupWorkflowRows(
   }
   return [...projects, shared, other].filter((group) => group.rows.length > 0)
 }
+
+/**
+ * Whether a group of `groupWorkflowRows` is open: as you last left it, or else only if it is the
+ * current Project's. `choices` holds only the groups you folded or opened, by their key.
+ */
+export function isGroupOpen(
+  key: string,
+  currentProject: string | null,
+  choices: ReadonlyMap<string, boolean>,
+): boolean {
+  return choices.get(key) ?? (currentProject !== null && key === `project:${currentProject}`)
+}
+
+/** What a folded group says it hides: the files that need attention, or nothing. */
+export function attentionSummary(rows: WorkflowRowView[]): string {
+  // A Draft for a new file is no file yet, so it is not an unusable one.
+  const unusable = rows.filter((row) => !row.usable && !row.draftOnly).length
+  const drafts = rows.filter((row) => row.draft !== null).length
+  const warned = rows.filter((row) => row.warnings.length > 0).length
+  return [
+    unusable && `${unusable} not usable`,
+    drafts && `${drafts} ${drafts === 1 ? 'Draft' : 'Drafts'}`,
+    warned && `${warned} with warnings`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
