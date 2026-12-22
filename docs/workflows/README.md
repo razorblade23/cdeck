@@ -126,8 +126,11 @@ The examples are not self-contained. Before a first Run:
    as the [setup wizard](../../scripts/setup-wizard.sh) does. A Node from your distribution, under `/usr`,
    is readable without it; a Node elsewhere needs its directory, such as the one `dirname $(dirname $(which node))` prints.
 6. **Do not grant a cache folder.** Each step gets a [private, writable cache](spec.md#grants-and-values),
-   so `uv` and similar tools work without help. A `read` path such as `~/.cache/uv` mounts your real
-   folder read-only, which makes the tool fail with "Read-only file system".
+   so tools that follow XDG, such as `uv`, and npm work without help. A `read` path such as
+   `~/.cache/uv` mounts your real folder read-only, which makes the tool fail with "Read-only file
+   system". Point any other tool into the step's cache with a Grant's `caches`, such as
+   `caches: { CARGO_HOME: cargo }`. `CARGO_HOME` also moves cargo's configuration and installed
+   programs, so the toolchain's `bin` still needs a `read` path.
 7. **Turn on Parallel Sessions** for the Project under **Edit project** if you copy a Workflow that
    changes files, then pick the Workflow for Triage and for each Track in the same form.
 

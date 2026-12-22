@@ -6,6 +6,7 @@ with its error: nothing is kept of an earlier version that was.
 
 import ipaddress
 import json
+import posixpath
 import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
@@ -430,6 +431,8 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
                     "IP:port, such as 172.18.0.5:8080.",
                     ("grants", name, "domains", index),
                 )
+    if problem := _caches_problem(grants, agent_settings):
+        return problem
     if (refused := context.read_paths.refused_grant(grants, grants)) is not None:
         return _Problem(refused.message, ("grants", refused.grant, "read", refused.index))
     if problem := _mcp_server_problem(document, steps):
@@ -504,6 +507,103 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
     return None
 
 
+_CACHE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Names a `caches` entry may not set, in upper case: they decide what code runs, or cdeck, the
+# Agent or the Sandbox rely on them. What they point at the Agent could write, and a program
+# outside its inner sandbox would load it.
+_REFUSED_CACHE_NAMES = frozenset(
+    [
+        "PATH",
+        "HOME",
+        "USER",
+        "LANG",
+        "TMPDIR",
+        "ENV",
+        "BASH_ENV",
+        "SHELL",
+        "ZDOTDIR",
+        "GCONV_PATH",
+        "LOCPATH",
+        "PAGER",
+        "EDITOR",
+        "VISUAL",
+        "MCP_TIMEOUT",
+        "NPM_CONFIG_CACHE",
+    ]
+)
+_REFUSED_CACHE_PREFIXES = (
+    "LD_",
+    "DYLD_",
+    "XDG_",
+    "BASH_",
+    "GIT_",
+    "NODE_",
+    "OPENSSL_",
+    "RIPGREP_",
+    "PERL5",
+    "RUBY",
+    "PYTHON",
+    "CLAUDE_",
+    "ANTHROPIC_",
+    "CODEX_",
+    "OPENAI_",
+    "CDECK_",
+)
+
+
+def _cache_entry_problem(name: str, path: str) -> str | None:
+    """What is wrong with one entry of a Grant's `caches`, in words that follow its name."""
+    if not isinstance(name, str) or not _CACHE_NAME.fullmatch(name):
+        return (
+            "is no variable name: one has only letters, digits and `_`, and does not start "
+            "with a digit."
+        )
+    folded = name.upper()
+    if (
+        folded in _REFUSED_CACHE_NAMES
+        or folded.startswith(_REFUSED_CACHE_PREFIXES)
+        or folded.endswith("_PROXY")  # those `srt` and programs read, `GRPC_PROXY` among them
+    ):
+        return "may not be set by a Grant: cdeck or a program of the step relies on it."
+    if (
+        not path
+        or path.startswith("/")
+        or ".." in path.split("/")
+        or any(part in path for part in ("~", "$", "{{", "}}", "\0"))
+    ):
+        return (
+            f"has the path {path!r}: it must be a relative path inside the step's cache, with no "
+            "`..`, `~`, `$` or `{{ }}`."
+        )
+    return None
+
+
+def _caches_problem(
+    grants: dict, agent_settings: list[tuple[_Path, dict, dict]]
+) -> _Problem | None:
+    """What is wrong with the `caches` of the file's Grants, each alone and those of one Step."""
+    # Every Grant, whether a Step uses it or not.
+    for grant_name, grant in grants.items():
+        for name, path in grant.get("caches", {}).items():
+            if problem := _cache_entry_problem(name, path):
+                return _Problem(
+                    f"Grant {grant_name!r}: the `caches` entry {name!r} {problem}",
+                    ("grants", grant_name, "caches", name),
+                )
+    for path, step, settings in agent_settings:
+        given: dict[str, tuple[str, str]] = {}  # each variable's first Grant, and its path
+        for index, grant_name in enumerate(settings.get("grants", [])):
+            for name, where in grants[grant_name].get("caches", {}).items():
+                first, earlier = given.setdefault(name, (grant_name, where))
+                if posixpath.normpath(earlier) != posixpath.normpath(where):
+                    return _Problem(
+                        f"Step {step['id']!r}: Grants {first!r} and {grant_name!r} give the "
+                        f"`caches` entry {name!r} different paths, {earlier!r} and {where!r}.",
+                        (*path, "grants", index),
+                    )
+    return None
+
+
 def _mcp_server_problem(document: dict, steps: list[tuple[_Path, dict]]) -> _Problem | None:
     """What is wrong with the `mcp_servers` of the file and of its Agent steps (ADR-0058)."""
     grants = document.get("grants", {})
@@ -514,6 +614,13 @@ def _mcp_server_problem(document: dict, steps: list[tuple[_Path, dict]]) -> _Pro
             if name not in grants:
                 return _Problem(
                     f"MCP server {server!r} uses grants {name!r}, which the file doesn't define.",
+                    where,
+                )
+            if caches := grants[name].get("caches"):
+                return _Problem(
+                    f"MCP server {server!r}: Grant {name!r} gives the `caches` entry "
+                    f"{next(iter(caches))!r}, which means nothing for a server: it has `env` and "
+                    "a private home. Only `domains`, `read` and `unix_sockets` do.",
                     where,
                 )
             for key in ("web_tools", "command_minutes"):

@@ -5,6 +5,8 @@ Agent's outer Sandbox. Fast tests with the stand-in `claude` and `srt`; the real
 """
 
 import json
+import os
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -123,6 +125,32 @@ def test_a_server_gets_a_cache_of_its_own_in_its_private_temporary_directory(
     cache = scratch / "tmp" / "cache"
     assert cache.is_dir() and cache.stat().st_mode & 0o777 == 0o700
     assert f"XDG_CACHE_HOME={cache}" in wrapped["argv"]
+    npm = cache / "npm"
+    assert npm.is_dir() and npm.stat().st_mode & 0o777 == 0o700
+    assert f"npm_config_cache={npm}" in wrapped["argv"]
+
+
+def test_a_server_does_not_inherit_the_variables_of_the_steps_caches(
+    claude: Path, tmp_path: Path, tree: Path
+) -> None:
+    server = {**SERVER, "env": {"GOMODCACHE": "/srv/go"}}
+    request = {
+        "directory": str(tree),
+        "mcp_servers": [server],
+        "grants": {"caches": {"CARGO_HOME": "cargo", "GOMODCACHE": "go"}},
+    }
+    adapter = SimpleNamespace(TAKES_MCP_SERVERS=True)
+
+    wrapped = supervisor._with_wrapped_servers(adapter, request, str(tmp_path), str(tmp_path))
+
+    argv = wrapped["mcp_servers"][0]["wrapped"]["argv"]
+    started = argv[argv.index("cdeck-sandbox") + 1 : -len(SERVER["command"])]
+    inherited = {"PATH": os.environ["PATH"], "CARGO_HOME": "/step/cargo", "GOMODCACHE": "/step/go"}
+    seen = subprocess.run(
+        [*started, "env"], env=inherited, capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+    assert not [line for line in seen if line.startswith("CARGO_HOME=")]
+    assert "GOMODCACHE=/srv/go" in seen  # the server's own `env` still counts
 
 
 def test_a_servers_env_never_reaches_the_env_of_its_srt(tree: Path, tmp_path: Path) -> None:

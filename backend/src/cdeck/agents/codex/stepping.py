@@ -180,7 +180,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     return {
         "argv": argv,
         "cwd": directory,
-        "env": _environment(temporary, codex),
+        "env": _environment(temporary, codex, grants.get("caches") or {}),
         "stdin": request["prompt"],
         "close_stdin_on": None,  # closed once the prompt is in
         "gentle_signal": "SIGINT",  # Codex interrupts its turn, and exits
@@ -351,7 +351,19 @@ def _vendor_directories(codex: str) -> list[str]:
     return found or [str(real.parent)]
 
 
-def _environment(temporary: str, codex: str) -> dict[str, str]:
+def _cache_variables(cache: str, caches: dict[str, str]) -> dict[str, str]:
+    """The variables that point into the step's private cache: `XDG_CACHE_HOME`, npm's, and those
+    of its Grants' `caches`. Copied from the Sandbox, as `FALLBACK_PATH` is.
+    """
+    return {
+        "XDG_CACHE_HOME": cache,
+        # npm keeps its cache in `~/.npm` and does not follow XDG.
+        "npm_config_cache": os.path.join(cache, "npm"),
+        **{name: os.path.join(cache, path) for name, path in caches.items()},
+    }
+
+
+def _environment(temporary: str, codex: str, caches: dict[str, str]) -> dict[str, str]:
     """All the Agent inherits: no `TMUX`, no API keys, no tokens, nothing that was in cdeck's own
     environment but what Codex needs to find its login and its own interpreter.
     """
@@ -363,8 +375,8 @@ def _environment(temporary: str, codex: str) -> dict[str, str]:
         "LANG": os.environ.get("LANG", "C.UTF-8"),
         "PATH": os.pathsep.join(path),
         "TMPDIR": temporary,
-        # The supervisor creates this directory with the temporary one.
-        "XDG_CACHE_HOME": os.path.join(temporary, "cache"),
+        # The supervisor creates these directories.
+        **_cache_variables(os.path.join(temporary, "cache"), caches),
         "CODEX_HOME": os.environ.get("CODEX_HOME", ""),
     }
     return {name: value for name, value in environment.items() if value}

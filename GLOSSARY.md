@@ -292,7 +292,7 @@ One Attempt of the Agent, started by cdeck because a Verify command failed, to f
 _Avoid_: fix loop, retry, Resolution
 
 **Grant**:
-A named block in a Workflow file that widens what the Agent steps naming it may reach. A Step's Grants add up, and none may read a place known to hold credentials, cdeck's own files or a runtime directory.
+A named block in a Workflow file that widens what the Agent steps naming it may reach. It may also point a tool's variables into the step's private cache, for the Agent and the Verify commands. A Step's Grants add up, and none may read a place known to hold credentials, cdeck's own files or a runtime directory.
 _Avoid_: Permission, scope
 
 **Sandbox**:

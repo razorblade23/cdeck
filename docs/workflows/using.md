@@ -952,13 +952,13 @@ What you change there is written to the text as [a Step's fields](#editing-a-ste
 | --- | --- |
 | Workflow | its name, description and Projects, which are ticked among your Projects; and its Agent, Claude Code or Codex, for each Agent step that names none (`agent:` at the top of the file; "Not set" removes it, and Claude Code is used) |
 | Trigger | add or remove it, its label, and whether it is enabled |
-| Grants | define, rename and remove them; each one's domains, read paths, web tools, Unix sockets and command timeout in minutes |
+| Grants | define, rename and remove them; each one's domains, read paths, caches (each a variable's name and its path inside the step's [private cache](spec.md#grants-and-values)), web tools, Unix sockets and command timeout in minutes |
 | MCP servers | define, rename and remove them; each one's command (one argument to a box), environment variables, Grants of the server (ticked among the file's) and tools |
 
 - A Project the file names that isn't in the list, such as an archived one, is shown ticked after the others.
   To name it again once unticked, use the YAML view.
 - A key the file didn't have is put where the [format](spec.md#workflow-files-adr-0014) lists it, so a new name or Trigger doesn't land below the Steps.
-- Emptying the name or description removes the key, as does emptying the command timeout, removing a Grant's last domain or read path, or unticking web tools or Unix sockets.
+- Emptying the name or description removes the key, as does emptying the command timeout, removing a Grant's last domain, read path or cache variable, or unticking web tools or Unix sockets.
   Enabling a Trigger removes `enabled: false`.
   Removing the last Grant removes `grants`.
 - A command timeout that isn't a number stays in its field and out of the file.
@@ -1011,7 +1011,7 @@ The panels show it at the field too, down to the item of a list or the case of a
 
 cdeck compares the file on disk with what you save, and asks you to confirm a save that:
 
-- adds a [Grant](spec.md#grants-and-values), or gives one another domain or read path, web tools, Unix sockets or a longer command timeout (giving a command timeout where there was none counts);
+- adds a [Grant](spec.md#grants-and-values), or gives one another domain or read path, web tools, Unix sockets, a longer command timeout (giving a command timeout where there was none counts) or another or a changed entry of `caches`;
 - takes from a Grant a command timeout of less than 10 minutes.
   Without one, Claude Code gives a command 2 minutes unless the Agent asks for longer, and lets it ask for up to 10;
 - makes an Agent step, or a Combine step's `resolve:`, name a Grant it did not before, a Step with a new id included;

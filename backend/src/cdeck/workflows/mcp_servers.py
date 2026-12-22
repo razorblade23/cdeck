@@ -2,7 +2,8 @@
 
 from typing import Any
 
-# What a server's Grants may give it: `web_tools` and `command_minutes` mean nothing to a server.
+# What a server's Grants may give it: `web_tools`, `command_minutes` and `caches` mean nothing to
+# a server.
 REACH_KEYS = ("domains", "read")
 
 

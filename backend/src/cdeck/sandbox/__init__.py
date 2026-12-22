@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -111,12 +112,15 @@ def wrap(
     temporary: str,
     needs: Needs | None = None,
     command_minutes: float | None = None,
+    caches: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """What to run a program with: `argv` to put before it, `cleanup_empty_files` and, for a
     program with no `needs`, `env`. The backend's settings are written in `home`. `needs` is the
     Agent's, for its process alone, and its environment is its adapter's, so none is given for
-    it. `command_minutes` is how long a command of Claude Code may run. Raises `SandboxError` if
-    it can't be started: `srt`, `node` for it, or a program of `REQUIRED_PROGRAMS` is missing.
+    it. `command_minutes` is how long a command of Claude Code may run, and `caches` names the
+    variables that point into the program's private cache (of a step's Grants). Raises
+    `SandboxError` if it can't be started: `srt`, `node` for it, or a program of
+    `REQUIRED_PROGRAMS` is missing.
     """
     srt = shutil.which("srt")
     if srt is None:
@@ -154,11 +158,13 @@ def wrap(
         "cleanup_empty_files": _left_behind(reach),
     }
     if needs is None:
-        spec["env"] = _environment(reach, temporary, command_minutes)
+        spec["env"] = _environment(reach, temporary, command_minutes, caches or {})
     return spec
 
 
-def wrap_server(server: dict[str, Any], directory: str, scratch: str) -> dict[str, Any]:
+def wrap_server(
+    server: dict[str, Any], directory: str, scratch: str, unset: Iterable[str] = ()
+) -> dict[str, Any]:
     """An MCP server's command, wrapped with the server's own Grants (ADR-0058): `argv` to run,
     and `env` for whoever starts it: only a `TMPDIR` of its own, for `srt` itself. The server's
     own `env` (literal) is set after `srt`, inside its Sandbox, never on `srt`, a node process
@@ -167,7 +173,9 @@ def wrap_server(server: dict[str, Any], directory: str, scratch: str) -> dict[st
     `command`, `env` and `grants` (of which `domains`, `read` and `unix_sockets` count).
     The directory is read only to the server, whether or not its step changes files, and it runs
     there. `scratch` is a directory of its own, in the step's private one, that holds its
-    settings and its private temporary directory and home. Raises `SandboxError` as `wrap` does.
+    settings and its private temporary directory and home. `unset` names the variables of the
+    step's own `caches`, which the Agent would pass on: they point into the step's cache, which the
+    server can't write. Raises `SandboxError` as `wrap` does.
     """
     grants = server.get("grants") or {}
     directory = os.path.abspath(directory)
@@ -183,7 +191,8 @@ def wrap_server(server: dict[str, Any], directory: str, scratch: str) -> dict[st
     temporary = os.path.join(scratch, "tmp")
     home = os.path.join(temporary, "home")
     os.makedirs(home, mode=0o700, exist_ok=True)
-    os.makedirs(os.path.join(temporary, "cache"), mode=0o700, exist_ok=True)
+    for cache in ("cache", os.path.join("cache", "npm")):  # each gets the mode, as a leaf
+        os.makedirs(os.path.join(temporary, cache), mode=0o700, exist_ok=True)
     spec = wrap(reach, scratch, temporary)
     environment = {
         name: value
@@ -198,6 +207,7 @@ def wrap_server(server: dict[str, Any], directory: str, scratch: str) -> dict[st
             "env",
             "-C",  # the server runs in the directory, as the file says
             directory,
+            *(f"--unset={name}" for name in unset),
             *(f"{name}={value}" for name, value in environment.items()),
             *server["command"],
         ],
@@ -324,7 +334,21 @@ def _settings(
     return settings
 
 
-def _environment(reach: Reach, temporary: str, command_minutes: float | None) -> dict[str, str]:
+def _cache_variables(cache: str, caches: dict[str, str]) -> dict[str, str]:
+    """The variables that point into a program's private cache: `XDG_CACHE_HOME`, npm's, and
+    those of its Grants' `caches`. Copied in each adapter, as `FALLBACK_PATH` is.
+    """
+    return {
+        "XDG_CACHE_HOME": cache,
+        # npm keeps its cache in `~/.npm` and does not follow XDG.
+        "npm_config_cache": os.path.join(cache, "npm"),
+        **{name: os.path.join(cache, path) for name, path in caches.items()},
+    }
+
+
+def _environment(
+    reach: Reach, temporary: str, command_minutes: float | None, caches: dict[str, str]
+) -> dict[str, str]:
     """All a program inherits: no `TMUX`, no `ANTHROPIC_API_KEY`, no tokens, nothing that was in
     cdeck's own environment.
     """
@@ -338,7 +362,7 @@ def _environment(reach: Reach, temporary: str, command_minutes: float | None) ->
         "PATH": os.pathsep.join(path),
         "TMPDIR": temporary,
         "CLAUDE_CODE_TMPDIR": temporary,
-        "XDG_CACHE_HOME": os.path.join(temporary, "cache"),
+        **_cache_variables(os.path.join(temporary, "cache"), caches),
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
     }
     if command_minutes:

@@ -280,7 +280,9 @@ def test_a_command_the_wrapped_codex_runs_cannot_read_the_login(
 def test_a_command_the_wrapped_claude_code_runs_can_write_the_step_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """T-924: Claude Code's own sandbox must let a command write to `XDG_CACHE_HOME`."""
+    """T-924, T-941: Claude Code's own sandbox must let a command write to `XDG_CACHE_HOME`, to
+    npm's cache and to a directory that a Grant's `caches` gives.
+    """
     claude, srt = shutil.which("claude"), shutil.which("srt")
     if claude is None or srt is None:
         pytest.skip("claude or srt is not installed")
@@ -290,6 +292,8 @@ def test_a_command_the_wrapped_claude_code_runs_can_write_the_step_cache(
     attempt.mkdir()
     command = (
         'mkdir -p "$XDG_CACHE_HOME/uv" && touch "$XDG_CACHE_HOME/uv/ok"'
+        # Both directories are there before the program starts: nothing makes them here.
+        ' && touch "$npm_config_cache/ok" "$CARGO_HOME/ok"'
         " && echo cache-$((40 + 2))-written"
     )
     request = {
@@ -300,7 +304,7 @@ def test_a_command_the_wrapped_claude_code_runs_can_write_the_step_cache(
         "skill": None,
         "directory": str(tree),
         "changes_files": True,
-        "grants": {},
+        "grants": {"caches": {"CARGO_HOME": "crates/home"}},
         "task_files": None,
         "output_schema": None,
         "limits": {"minutes": 4, "usd": 0.5, "turns": 5},

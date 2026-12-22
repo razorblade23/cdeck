@@ -263,6 +263,18 @@ def _cache_directory(temporary: str) -> str:
     return os.path.join(temporary, "cache")
 
 
+def _cache_variables(cache: str, caches: dict[str, str]) -> dict[str, str]:
+    """The variables that point into the step's private cache: `XDG_CACHE_HOME`, npm's, and those
+    of its Grants' `caches`. Copied from the Sandbox, as `FALLBACK_PATH` is.
+    """
+    return {
+        "XDG_CACHE_HOME": cache,
+        # npm keeps its cache in `~/.npm` and does not follow XDG.
+        "npm_config_cache": os.path.join(cache, "npm"),
+        **{name: os.path.join(cache, path) for name, path in caches.items()},
+    }
+
+
 def _environment(
     temporary: str, grants: dict[str, Any], with_servers: bool = False
 ) -> dict[str, str]:
@@ -281,8 +293,8 @@ def _environment(
         "PATH": os.pathsep.join(path),
         "TMPDIR": temporary,
         "CLAUDE_CODE_TMPDIR": temporary,
-        # The supervisor creates this directory with the temporary one.
-        "XDG_CACHE_HOME": _cache_directory(temporary),
+        # The supervisor creates these directories.
+        **_cache_variables(_cache_directory(temporary), grants.get("caches") or {}),
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
         # With the working directory added, its CLAUDE.md and rules load as instructions.
         "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD": "1",

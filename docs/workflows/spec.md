@@ -858,12 +858,15 @@ It describes the Task, and the Project's Tracks decide where it goes.
 
 **A step's environment.** Every program cdeck starts for a step (the Agent, its commands, [Verify commands](#verify-commands) and MCP servers) gets a cleaned environment: `HOME`, `USER`, `LANG`, a `PATH` of the usual directories and the `read` paths of its Grants, and a private temporary directory in `TMPDIR`.
 It also gets `XDG_CACHE_HOME`, set to a `cache` directory inside that temporary directory, so `uv run` and other tools that follow XDG have a cache they can write, and an empty one at the start of each step.
+npm keeps its cache in `~/.npm` and does not follow XDG, so every program that gets `XDG_CACHE_HOME` also gets `npm_config_cache`, set to an `npm` directory inside it.
+For any other tool that doesn't follow XDG, a Grant may have `caches`: variables that point into the step's cache (below).
 Claude Code's own sandbox lets the Agent's commands write only in the working directories and its own temporary directory, so the adapter adds this `cache` directory to what it may write, and nothing else.
 The cache is never your own `~/.cache`, and never shared between steps or Runs: an Agent that could write there could plant packages that your own `uv` would later run outside any Sandbox.
 For the same reason Grants have no `write` key.
 An Ollama step runs no commands, so it needs no cache.
 
 - Everything that widens what an Agent step may reach sits in a named `grants:` block in the same file: domains, read paths, web tools, Unix sockets and the command timeout, machine-specific paths included.
+  A Grant also holds the step's `caches`.
   Its limits are set on the Step.
   A Step's grants add up.
   Nothing can turn the sandbox off, hand over credentials or remove the time or spend limit (ADR-0013).
@@ -874,6 +877,23 @@ An Ollama step runs no commands, so it needs no cache.
   Reaching a container this way needs its address to be fixed, as a compose file does with a static `ipv4_address` on a network with a set subnet; a name or an address Docker picks at start can't be granted.
   The bridge gateway (such as `172.17.0.1`) counts as a host address and is denied by `srt`, so grant the container's own address.
   A Codex step's own commands reach it too, through the same proxy (see [below](#codex-agent-steps-adr-0030)).
+- `caches` is a mapping of variable name to a path inside the step's private cache:
+
+  ```yaml
+  grants:
+    rust:
+      domains: [index.crates.io, static.crates.io]
+      read: [~/.cargo/bin, ~/.rustup]
+      caches: { CARGO_HOME: cargo }
+  ```
+
+  The Agent of a step with this Grant, its commands and its Verify commands get `CARGO_HOME` set to the `cargo` directory in the step's cache, which exists before they start.
+  It widens no path that can be written, as the cache is writable already.
+  The file is refused, naming the Grant and the entry, where:
+  - a name is not letters, digits and `_`, or starts with a digit;
+  - a path is empty or not relative, or has `..`, `~`, a `$` variable or a `{{ }}` reference;
+  - a name is one that decides what code runs, or that cdeck, the Agent or the Sandbox rely on, whatever its case, as the Agent could write what it points at and have it loaded outside its inner sandbox: `PATH`, `HOME`, `USER`, `LANG`, `TMPDIR`, `ENV`, `BASH_ENV`, `SHELL`, `ZDOTDIR`, `GCONV_PATH`, `LOCPATH`, `PAGER`, `EDITOR`, `VISUAL`, `MCP_TIMEOUT`, `npm_config_cache` (cdeck sets it), the proxy variables (everything ending in `_PROXY`), and everything beginning with `LD_`, `DYLD_`, `XDG_`, `BASH_`, `GIT_`, `NODE_`, `OPENSSL_`, `RIPGREP_`, `PERL5`, `RUBY`, `PYTHON`, `CLAUDE_`, `ANTHROPIC_`, `CODEX_`, `OPENAI_` or `CDECK_`;
+  - two Grants of one Step give a name different paths.
 - A path under `read:` is absolute, `~` or starts with `~/`, and has none of `* ? [ ] { }`.
   It is refused where it is a protected location, is inside one or contains one, so `~`, `/`, `~/.config` and `~/.local` are all refused.
   It is judged both as written and with symlinks resolved, against each location as written and resolved, whether or not the location exists.
@@ -910,7 +930,7 @@ Each server is `{command, env, grants, tools}` and no other key:
 - `command` is an argv list of strings, required and not empty; there is no shell string.
 - `env` is a mapping of string to string, optional: literal values, not secrets.
 - `grants` is a list of names of the file's own Grants, optional, apart from the step's.
-  A server's Grant that holds `web_tools` or `command_minutes` is refused, naming the server and the Grant; only `domains`, `read` and `unix_sockets` mean anything for a server.
+  A server's Grant that holds `web_tools`, `command_minutes` or `caches` is refused, naming the server and the Grant; only `domains`, `read` and `unix_sockets` mean anything for a server, which has its own `env` and private home.
   Its read paths are refused as any Grant's are (above).
   A name that is not a Grant of the file is an error.
 - `tools` is a list of strings, optional.
@@ -926,7 +946,7 @@ The Agent starts each server it is given already wrapped by the Sandbox, inside 
 Its reach is the server's Grants alone (`domains`, `read`, `unix_sockets`), not the step's: the step's directory is read only to it even in a step that changes files, and it runs there.
 It gets a private temporary directory and home of its own, in the step's.
 Its `env` is set after `srt`, inside its Sandbox, and never on `srt` itself (a process outside it, with the Agent's reach, where `NODE_OPTIONS` or `LD_PRELOAD` would run code): the `env` of its entry in `mcp.json` holds only the `TMPDIR` of that private directory.
-What the server sees is what `env -C` passes on: whatever `srt` was started with (the environment Claude Code starts its servers with, which cdeck does not choose, and the proxy settings `srt` adds), over which cdeck sets `HOME` (the private home), `USER`, `LANG`, a `PATH` of the usual directories and the `read` paths of its Grants, `TMPDIR`, and `XDG_CACHE_HOME` (the `cache` directory beside the private home, in its private temporary directory), and over those the server's own `env`. `env` removes nothing, and the Agent's own `CLAUDE_CODE_*` and `BASH_*` settings and cdeck's environment are not added.
+What the server sees is what `env -C` passes on: whatever `srt` was started with (the environment Claude Code starts its servers with, which cdeck does not choose, and the proxy settings `srt` adds), over which cdeck sets `HOME` (the private home), `USER`, `LANG`, a `PATH` of the usual directories and the `read` paths of its Grants, `TMPDIR`, `XDG_CACHE_HOME` (the `cache` directory beside the private home, in its private temporary directory) and `npm_config_cache` (the `npm` directory in it), and over those the server's own `env`. The variables of the step's `caches` are unset, as they point into the step's cache, which the server can't write; `env` removes nothing else, and the Agent's own `CLAUDE_CODE_*` and `BASH_*` settings and cdeck's environment are not added.
 A file cannot name the private temporary directory in a literal `env`: cdeck expands no variables.
 A server that needs a path in it, such as uv's `UV_PROJECT_ENVIRONMENT`, takes it from `$TMPDIR` in a shell command, and uv's cache lands in the server's own private `cache` directory (`XDG_CACHE_HOME`):
 
@@ -1122,7 +1142,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
     A granted public domain answers; another is refused.
     A granted container `IP:port` is reached by a plain `curl`, with no `NO_PROXY` of the command's own (cdeck narrows it), and another port at that address is refused.
     Codex's own proxy (`network_proxy`) is not used: with `domains` of `*` it refused a private address and got no answer for a public host.
-  - The environment holds only `HOME`, `USER`, `LANG`, `PATH`, `TMPDIR`, `XDG_CACHE_HOME` (a `cache` directory in `TMPDIR`) and `CODEX_HOME` where you set it: no `TMUX`, API key or token.
+  - The environment holds only `HOME`, `USER`, `LANG`, `PATH`, `TMPDIR`, `XDG_CACHE_HOME` (a `cache` directory in `TMPDIR`), `npm_config_cache` (in that directory), the variables of the step's `caches` and `CODEX_HOME` where you set it: no `TMUX`, API key or token.
 - The profile covers the patch tool as well as shell commands.
   A patch the sandbox refuses is not in the stream, so it is read from Codex's conversation file (`~/.codex/sessions/**/rollout-*-<id>.jsonl`, which a step keeps) and shown as a permission denial; it fails nothing.
 - Codex makes its own conversation id and reports it first thing in the stream.

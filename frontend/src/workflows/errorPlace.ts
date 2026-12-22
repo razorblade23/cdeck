@@ -89,12 +89,14 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
 
 /** The same for the panel of settings and Grants, whose fields are from the top of the file. */
 const SETTINGS_FIELDS = ['name', 'description', 'projects', 'trigger', 'grants']
-const GRANT_FIELDS = ['domains', 'read', 'web_tools', 'unix_sockets', 'command_minutes']
+const GRANT_FIELDS = ['domains', 'read', 'caches', 'web_tools', 'unix_sockets', 'command_minutes']
 
 /** How much of an error's field names a setting: a Grant and its fields are inside `grants`. */
-function settingLength([key, second, third]: (string | number)[]): number {
+function settingLength([key, second, third, fourth]: (string | number)[]): number {
   if (key === 'trigger') return second === 'label' || second === 'enabled' ? 2 : 1
   if (key !== 'grants' || second === undefined) return 1
+  // Each of `caches` has a field of its own.
+  if (third === 'caches' && fourth !== undefined) return 4
   return GRANT_FIELDS.includes(String(third)) ? 3 : 2
 }
 

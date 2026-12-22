@@ -219,10 +219,8 @@ def test_grants_turn_into_no_override_or_flag_of_the_builder(built, tmp_path: Pa
 
     assert overrides(granted["argv"]) == overrides(plain["argv"])
     assert len(granted["argv"]) == len(plain["argv"]) and "--enable" not in granted["argv"]
-    assert granted["env"] | {"TMPDIR": "", "XDG_CACHE_HOME": ""} == plain["env"] | {
-        "TMPDIR": "",
-        "XDG_CACHE_HOME": "",
-    }
+    no_places = {"TMPDIR": "", "XDG_CACHE_HOME": "", "npm_config_cache": ""}
+    assert granted["env"] | no_places == plain["env"] | no_places
     assert "example.com" not in json.dumps(granted)
     assert str(tmp_path / "toolchain") not in json.dumps(granted)
 
@@ -326,10 +324,29 @@ def test_the_environment_is_cleaned_and_temporary_space_is_private(
     spec = built()
 
     environment = spec["env"]
-    assert set(environment) <= {"HOME", "USER", "LANG", "PATH", "TMPDIR", "XDG_CACHE_HOME"}
+    assert set(environment) <= {
+        "HOME",
+        "USER",
+        "LANG",
+        "PATH",
+        "TMPDIR",
+        "XDG_CACHE_HOME",
+        "npm_config_cache",
+    }
     temporary = environment["TMPDIR"]
     assert temporary == str(built.temporary)
     assert environment["XDG_CACHE_HOME"] == str(built.temporary / "cache")
+    assert environment["npm_config_cache"] == str(built.temporary / "cache" / "npm")
+
+
+def test_a_grants_caches_point_into_the_private_cache(built) -> None:
+    plain = built()["env"]
+
+    spec = built(grants={"caches": {"CARGO_HOME": "cargo"}})
+
+    cache = built.temporary / "cache"
+    assert spec["env"]["CARGO_HOME"] == str(cache / "cargo")
+    assert set(spec["env"]) == {*plain, "CARGO_HOME"}
 
 
 def test_a_step_gets_nothing_that_reports_to_a_session(

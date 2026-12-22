@@ -143,8 +143,24 @@ def _sandbox(
     """
     sandbox = _load_sandbox()
     declared = None if needs is None else sandbox.needs_of(needs)
-    minutes = (request.get("grants") or {}).get("command_minutes")
-    return sandbox.wrap(sandbox.reach_of(request), home, temporary, declared, minutes)
+    grants = request.get("grants") or {}
+    return sandbox.wrap(
+        sandbox.reach_of(request),
+        home,
+        temporary,
+        declared,
+        grants.get("command_minutes"),
+        grants.get("caches"),
+    )
+
+
+def _make_caches(temporary: str, request: dict[str, Any]) -> None:
+    """The directories in the private cache that the program's variables name, npm's and those of
+    its Grants' `caches`, so that they exist before it starts.
+    """
+    caches = (request.get("grants") or {}).get("caches") or {}
+    for path in ("npm", *caches.values()):
+        os.makedirs(os.path.join(temporary, "cache", path), mode=0o700, exist_ok=True)
 
 
 class McpUnavailable(Exception):
@@ -170,12 +186,13 @@ def _with_wrapped_servers(
         why = getattr(adapter, "MCP_UNSUPPORTED", None) or f"the {agent} Agent cannot start them"
         raise McpUnavailable(f"The MCP server {names} cannot be used: {why}.")
     sandbox = _load_sandbox()
+    caches = (request.get("grants") or {}).get("caches") or {}
     wrapped = []
     for index, server in enumerate(servers):
         scratch = os.path.join(temporary, f"server-{index}")
         os.makedirs(scratch, mode=0o700, exist_ok=True)
         try:
-            wrapped_server = sandbox.wrap_server(server, request["directory"], scratch)
+            wrapped_server = sandbox.wrap_server(server, request["directory"], scratch, caches)
         except Exception as error:
             raise McpUnavailable(
                 f"The MCP server {server.get('name')!r} could not be wrapped by the Sandbox: "
@@ -291,6 +308,7 @@ def run(directory: str, adapter_path: str) -> None:
         _write_json(path("status.json"), status)
         with open(path("request.json"), encoding="utf-8") as file:
             request = json.load(file)
+        _make_caches(temporary, request)
         adapter = _load(adapter_path)
         try:
             request = _with_wrapped_servers(adapter, request, directory, temporary)
@@ -679,6 +697,7 @@ def verify(directory: str, adapter_path: str) -> None:
         _write_json(path("verify-status.json"), status)
         with open(path("verify-request.json"), encoding="utf-8") as file:
             request = json.load(file)
+        _make_caches(temporary, request)
         home = path("verify-home")
         os.makedirs(home, mode=0o700, exist_ok=True)
         spec = _sandbox(request, home, temporary)

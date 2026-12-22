@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { addItem, removeItem, setText, chooseItem } from './fieldEdits.ts'
 import {
-  addEnv,
+  addVariable,
   addGrant,
   addMcpServer,
   addTrigger,
@@ -151,6 +151,7 @@ test("the reference Workflow's Grants are read", () => {
       name: 'python',
       domains: ['pypi.org', 'files.pythonhosted.org'],
       read: ['~/.local/bin', '~/.local/share/uv/python'],
+      caches: [],
       webTools: false,
       unixSockets: false,
       commandMinutes: null,
@@ -159,6 +160,7 @@ test("the reference Workflow's Grants are read", () => {
       name: 'node',
       domains: ['registry.npmjs.org'],
       read: ['~/.nvm/versions/node/v24.11.0'],
+      caches: [],
       webTools: false,
       unixSockets: false,
       commandMinutes: null,
@@ -167,13 +169,14 @@ test("the reference Workflow's Grants are read", () => {
       name: 'tests',
       domains: [],
       read: [],
+      caches: [],
       webTools: false,
       unixSockets: true,
       commandMinutes: '15',
     },
   ])
   assert.deepEqual(readSettings('steps: []\n').grants.value, [])
-  for (const grants of ['[a]', '{ a: 1 }', '{ a: { domains: x } }', '{ a: { web_tools: 1 } }']) {
+  for (const grants of ['[a]', '{ a: 1 }', '{ a: { domains: x } }', '{ a: { web_tools: 1 } }', '{ a: { caches: [x] } }']) {
     assert.match(readSettings(`grants: ${grants}\n`).grants.reason!, /YAML view/, grants)
   }
 })
@@ -207,6 +210,41 @@ test("a Grant's lists, switches and timeout are edited", () => {
   )
   assert.equal(minutesEdit(minutes, 'soon'), null)
   assert.equal(minutesEdit(minutes, '0.0000001'), null)
+})
+
+test("a Grant's caches are read, added, changed and removed", () => {
+  const text = [
+    'grants:',
+    '  rust:',
+    '    caches:',
+    '      # where cargo keeps what it fetches',
+    '      CARGO_HOME: cargo',
+    '      RUSTUP_HOME: toolchains/rustup',
+    '  golang: {}',
+    'steps: []',
+    '',
+  ].join('\n')
+  const read = readSettings(text).grants.value!
+  assert.deepEqual(read[0].caches, [
+    { key: 'CARGO_HOME', value: 'cargo' },
+    { key: 'RUSTUP_HOME', value: 'toolchains/rustup' },
+  ])
+  assert.deepEqual(read[1].caches, [])
+
+  const rust = ['grants', 'rust', 'caches']
+  const golang = ['grants', 'golang', 'caches']
+  const added = edited(text, addVariable(golang, 'GOPATH'))
+  assert.equal(added, text.replace('golang: {}', 'golang: { caches: { GOPATH: "" } }'))
+  assert.deepEqual(readSettings(added).grants.value![1].caches, [{ key: 'GOPATH', value: '' }])
+  const changed = edited(text, setText([...rust, 'CARGO_HOME'], 'crates', false))
+  assert.equal(readSettings(changed).grants.value![0].caches[0].value, 'crates')
+  assert.match(changed, /# where cargo keeps what it fetches/)
+
+  const one = edited(text, removeItem(rust, 'RUSTUP_HOME', 2, true))
+  assert.equal(one, text.replace('      RUSTUP_HOME: toolchains/rustup\n', ''))
+  const none = edited(one, removeItem(rust, 'CARGO_HOME', 1, true))
+  assert.doesNotMatch(none, /caches/)
+  assert.deepEqual(readSettings(none).grants.value![0].caches, [])
 })
 
 test('a Grant is defined, and given what it widens', () => {
@@ -347,9 +385,12 @@ test("an MCP server's command, env, Grants and tools are edited, comments kept",
     edited(SERVERS, ...chooseItem([...kodi, 'grants'], ['net'], 'other', true)),
     SERVERS.replace('grants: [net]\n    tools', 'grants: [net, other]\n    tools'),
   )
-  assert.equal(edited(SERVERS, addEnv('kodi', 'A')), SERVERS.replace('N: 3}', 'N: 3, A: ""}'))
   assert.equal(
-    edited(SERVERS, addEnv('bare', 'A')),
+    edited(SERVERS, addVariable([...kodi, 'env'], 'A')),
+    SERVERS.replace('N: 3}', 'N: 3, A: ""}'),
+  )
+  assert.equal(
+    edited(SERVERS, addVariable(['mcp_servers', 'bare', 'env'], 'A')),
     SERVERS.replace('{ command: [x] }', '{ command: [x], env: { A: "" } }'),
   )
   assert.equal(

@@ -168,6 +168,7 @@ def test_the_environment_is_cleaned_and_temporary_space_is_private(
         "TMPDIR",
         "CLAUDE_CODE_TMPDIR",
         "XDG_CACHE_HOME",
+        "npm_config_cache",
         "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
         "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD",
     } - ({"USER"} if "USER" not in environment else set())
@@ -176,6 +177,18 @@ def test_the_environment_is_cleaned_and_temporary_space_is_private(
     assert environment["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
     assert temporary == str(built.temporary)
     assert environment["XDG_CACHE_HOME"] == str(built.temporary / "cache")
+    assert environment["npm_config_cache"] == str(built.temporary / "cache" / "npm")
+
+
+def test_a_grants_caches_point_into_the_private_cache(built) -> None:
+    plain, _ = built()
+
+    spec, settings = built(grants={"caches": {"CARGO_HOME": "cargo"}})
+
+    cache = built.temporary / "cache"
+    assert set(spec["env"]) == {*plain["env"], "CARGO_HOME"}
+    assert spec["env"]["CARGO_HOME"] == str(cache / "cargo")
+    assert settings["sandbox"]["filesystem"]["allowWrite"] == [str(cache)]
 
 
 def test_a_step_gets_no_hook_or_status_line_that_reports_to_a_session(
