@@ -3,6 +3,7 @@
  * fields of the editor's settings panel make.
  */
 // The `.ts` extension lets node's test runner load this file.
+import { inWords } from '../inWords.ts'
 import { typedNumber } from './agentStep.ts'
 import { removeItem, setText } from './fieldEdits.ts'
 import type { Edit, Path } from './yamlEdit.ts'
@@ -221,10 +222,6 @@ export function serverRefuses(grant: Grant): ServerRefusal[] {
   return refused
 }
 
-/** `a`, `a and b` or `a, b and c`. */
-const listed = (items: string[]): string =>
-  items.length < 2 ? items.join() : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
-
 /**
  * What a server's list of Grants offers, where `grants` is null if the file's can't be read,
  * and what it says of those it leaves out.
@@ -262,7 +259,7 @@ export function serverGrantNote(grants: Grant[] | null, name: string): string | 
   const grant = grants.find((one) => one.name === name)
   if (!grant) return 'not defined in the file'
   const refused = serverRefuses(grant).map((key) => REFUSED[key])
-  return refused.length > 0 ? `a server can't have its ${listed(refused)}` : null
+  return refused.length > 0 ? `a server can't have its ${inWords(refused)}` : null
 }
 
 const WARNED: Record<ServerRefusal, { what: string; undo: string }> = {
@@ -281,7 +278,7 @@ export function grantServerWarnings(
     .map((server) => `\`${server.name}\``)
   if (users.length === 0) return {}
   const one = users.length === 1
-  const who = `MCP server${one ? '' : 's'} ${listed(users)} ${one ? 'uses' : 'use'} this Grant`
+  const who = `MCP server${one ? '' : 's'} ${inWords(users)} ${one ? 'uses' : 'use'} this Grant`
   const where = one ? 'the server' : 'each server'
   return Object.fromEntries(
     serverRefuses(grant).map((key) => [

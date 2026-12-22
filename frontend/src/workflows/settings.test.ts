@@ -478,6 +478,9 @@ test('a server can’t have caches, web tools or a command timeout of a Grant', 
   )
 })
 
+/** The Grants of a file whose Grants section can't be read. */
+const unreadableGrants = readSettings('grants: [a]\n').grants.value
+
 const leftOut =
   "Grants with caches, web tools or a command timeout are not listed: a server can't have those."
 
@@ -499,7 +502,7 @@ test('a server is offered the Grants it can have, and told that others are left 
     empty: 'The file defines no Grants.',
   })
   // An unreadable Grants section is not an empty one.
-  assert.deepEqual(serverGrantChoices(null, []), {
+  assert.deepEqual(serverGrantChoices(unreadableGrants, []), {
     options: [],
     leftOut: null,
     empty: undefined,
@@ -515,7 +518,7 @@ test('a ticked Grant says why a server can’t take it', () => {
   assert.equal(note('timed'), "a server can't have its command timeout")
   assert.equal(note('all'), "a server can't have its caches, web tools and command timeout")
   assert.equal(note('gone'), 'not defined in the file')
-  assert.equal(serverGrantNote(null, 'gone'), null)
+  assert.equal(serverGrantNote(unreadableGrants, 'gone'), null)
 })
 
 test('a Grant’s field warns where a server that uses it can’t have it', () => {
@@ -541,5 +544,6 @@ test('a Grant’s field warns where a server that uses it can’t have it', () =
       "MCP servers `kodi` and `git` use this Grant and can't have a command timeout. Clear it, or untick the Grant on each server.",
   })
   // With an unreadable MCP servers section there is nothing to say.
-  assert.deepEqual(grantServerWarnings(served([]).grants.value![4], null), {})
+  const unreadable = readSettings('mcp_servers: [a]\n').mcpServers.value
+  assert.deepEqual(grantServerWarnings(served([]).grants.value![4], unreadable), {})
 })

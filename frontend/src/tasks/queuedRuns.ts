@@ -4,6 +4,8 @@
  * which then begins, or Cancel it. The server refuses such a request with `queued_runs`, naming the
  * Runs; the page asks you, then sends the same request again with them in `runs_answered`.
  */
+// The `.ts` extension lets node's test runner load this file.
+import { inWords } from '../inWords.ts'
 
 /** A Queued Run the act would start or Cancel, on the blocked Task it is Queued on. */
 export type QueuedRun = {
@@ -26,12 +28,6 @@ export function refusedFor(error: unknown, reason: string): Refused | null {
 export function queuedRunsRefusal(error: unknown): QueuedRun[] | null {
   const refused = refusedFor(error, 'queued_runs')
   return refused && ((refused.data?.runs as QueuedRun[] | undefined) ?? [])
-}
-
-/** "a", "a and b", "a, b and c". */
-function inWords(items: string[]): string {
-  if (items.length < 2) return items.join('')
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 }
 
 /** "Run 114 on T-690" for one, "Runs 114 and 116" for several. */
