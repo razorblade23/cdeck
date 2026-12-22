@@ -84,6 +84,22 @@ def test_a_template_that_there_is_not_is_refused(client: TestClient, workflows: 
     assert files_in(workflows) == []
 
 
+@pytest.mark.parametrize("starting_point", ["trivial", "small", "implement", "breakdown"])
+def test_a_file_from_a_starting_point_suits_a_project_of_any_layout(
+    client: TestClient, workflows: Path, tmp_path: Path, starting_point: str
+):
+    # The working directory of `web` has no `backend` or `frontend`.
+    assert not (tmp_path / "backend").exists() and not (tmp_path / "frontend").exists()
+    body = {"id": "mine", "projects": ["web"], "template": starting_point, "confirm_widening": True}
+
+    response = client.post("/api/workflow-files", json=body)
+
+    assert response.status_code == 201, response.text
+    made = {"id": "mine", "text": (workflows / "mine.yaml").read_text()}
+    checked = client.post("/api/workflow-check", json=made).json()
+    assert (checked["error"], checked["warnings"]) == (None, [])
+
+
 @pytest.mark.parametrize("starting_point", starting_points.IDS)
 def test_every_starting_point_creates_a_file_for_the_projects_chosen(
     client: TestClient, workflows: Path, starting_point: str

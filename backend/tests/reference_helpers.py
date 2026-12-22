@@ -3,6 +3,7 @@ files' directory, the outputs the stand-in Agent returns for each of their Steps
 of them to its end.
 """
 
+import shutil
 import time
 from pathlib import Path
 
@@ -15,7 +16,6 @@ from test_sync import sync
 from test_tasks import board
 from test_triage_pipeline import REPO, a_project
 from track_helpers import pick
-from workflow_helpers import install_unverified
 from worktree_helpers import updated
 
 WORKFLOWS = Path(__file__).parents[2] / "docs" / "workflows"
@@ -34,7 +34,7 @@ def installed(
     """Project `cdeck` with the shipped `files` installed, all picked for their Tracks, and a Task
     of Issue 1."""
     for name in files:
-        install_unverified(WORKFLOWS / f"{name}.yaml", workflows)
+        shutil.copy(WORKFLOWS / f"{name}.yaml", workflows)
     github.open_issue(REPO, 1, "It crashes", "Help.", labels=("needs-triage",))
     project = a_project(client, tmp_path, parallel=True)
     sync(client, project["id"])

@@ -7,6 +7,7 @@ taken, the Steps Skipped and the Notification sent. Triage is a Workflow of its 
 picked for `large`."""
 
 import json
+import shutil
 import time
 from pathlib import Path
 
@@ -26,7 +27,7 @@ from test_run_cancelling import wait_for_supervisor_to_end
 from test_sync import REPO
 from test_tasks import make_task
 from test_web_push import register
-from workflow_helpers import install_unverified, listed
+from workflow_helpers import listed
 from worktree_helpers import updated
 
 from cdeck.workflows.models import Step
@@ -243,11 +244,7 @@ def test_the_file_has_the_shape_it_promises() -> None:
     assert fix["changes_files"] is True
     assert fix["grants"] == ["python", "node", "tests"]
     assert fix["limits"] == {"minutes": 60, "usd": 10}
-    assert fix["verify"]["commands"] == [
-        {"run": "uv run ruff check .", "dir": "backend"},
-        {"run": "uv run ruff format --check .", "dir": "backend"},
-        {"run": "npm run lint", "dir": "frontend"},
-    ]
+    assert "verify" not in fix
     assert "fails_on" not in fix
     assert "guard" not in fix
     assert fix["ask"] == {"when": {"outcome": ["needs_info"]}, "questions": "questions"}
@@ -276,8 +273,8 @@ def installed(
 ) -> dict:
     """The shipped files and a Local Task `Big thing` in Project `cdeck`. With `github`, the
     Project has a repo there, and `allowed` turns on its switch to let Runs merge."""
-    install_unverified(SHIPPED, workflows)
-    install_unverified(IMPLEMENT, workflows)
+    shutil.copy(SHIPPED, workflows)
+    shutil.copy(IMPLEMENT, workflows)
     repository = tmp_path / "repository"
     client.app.state.git.make_repository(repository)
     if github is None:
