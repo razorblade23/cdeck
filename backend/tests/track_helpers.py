@@ -1,6 +1,6 @@
 """Setting up a Project's Tracks and a Task's Assessment in tests, in the terms the tests think in:
 a Workflow picked for Triage and for `trivial`, `small` and `large` (Effort rules on the Kind
-`technical`'s work), or for a Kind added in Settings, and a Task on one of those Tracks.
+`technical`'s work), or for a Kind added to the Project, and a Task on one of those Tracks.
 """
 
 from fastapi.testclient import TestClient

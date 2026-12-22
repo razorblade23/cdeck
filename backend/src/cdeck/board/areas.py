@@ -27,6 +27,11 @@ def checked(areas: list[dict[str, Any]]) -> list[dict[str, str]]:
     )
 
 
+def names(project: Project) -> list[str]:
+    """The names of the Project's Areas, in order."""
+    return [area["name"] for area in project.areas]
+
+
 def offered_text(areas: list[dict[str, str]]) -> str:
     """What `{{ areas }}` stands for: one `name: description` line per Area."""
     if not areas:
@@ -42,7 +47,7 @@ def save(session: Session, project: Project, areas: list[dict[str, Any]]) -> Non
     kept = checked(areas)
     still = {a["name"] for a in kept}
     tracks.ensure_unused(
-        [area["name"] for area in project.areas if area["name"] not in still],
+        [name for name in names(project) if name not in still],
         lambda name: users_of(session, "areas", name, project),
         "Area",
         "area",

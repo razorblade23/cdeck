@@ -12,6 +12,7 @@ import { AreasEditor } from './AreasEditor'
 import { areasBody, areasChanged, draftsFromAreas, type AreaDraft } from './areas'
 import { ColourField } from './ColourField'
 import { projectColour } from './colour'
+import { entryNames } from './namedDrafts'
 import { KindsEditor } from './KindsEditor'
 import { draftsFromKinds, kindsBody, kindsChanged, type KindDraft } from './kinds'
 import { methodChoice } from './merging'
@@ -183,8 +184,8 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
           rules={rules}
           onChange={setRules}
           refused={refusedTrackRow}
-          kindNames={kinds.map((kind) => kind.name.trim()).filter((name) => name !== '')}
-          areaNames={areas.map((area) => area.name.trim()).filter((name) => name !== '')}
+          kindNames={entryNames(kinds)}
+          areaNames={entryNames(areas)}
         />
       )}
       {project && (

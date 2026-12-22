@@ -2,7 +2,7 @@
 
 from sqlmodel import Session, select
 
-from cdeck.board import kinds
+from cdeck.board import areas, kinds
 from cdeck.board.backends import backend_names
 from cdeck.board.models import Project, Task
 from cdeck.workflows import files
@@ -38,9 +38,7 @@ def validation_context(session: Session, read_paths: ReadPathPolicy) -> Validati
         backend_names=frozenset(backend_names(session)),
         read_paths=read_paths,
         kind_names={project.name: tuple(kinds.names(project)) for project in projects},
-        area_names={
-            project.name: tuple(area["name"] for area in project.areas) for project in projects
-        },
+        area_names={project.name: tuple(areas.names(project)) for project in projects},
     )
 
 

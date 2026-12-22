@@ -10,6 +10,7 @@ import {
   moveKind,
   removeKind,
 } from './kinds.ts'
+import { entryNames } from './namedDrafts.ts'
 
 const saved = [
   { name: 'technical', description: 'Code', built_in: true },
@@ -31,6 +32,13 @@ describe('Kinds of a Project', () => {
     const once = addKind(draftsFromKinds(saved))
     assert.equal(names(once).at(-1), 'new-kind')
     assert.equal(names(addKind(once)).at(-1), 'new-kind-2')
+  })
+
+  it('gives a Track the names as they will be saved: lowercase, and none still empty', () => {
+    const typed = editKind(addKind(draftsFromKinds(saved)), 4, { name: ' Fancy ' })
+    assert.deepEqual(entryNames(typed), ['technical', 'human', 'design', 'docs', 'fancy'])
+    assert.equal(kindsBody(typed)[4].name, 'fancy')
+    assert.equal(entryNames(editKind(typed, 4, { name: ' ' })).length, 4)
   })
 
   it('changes only the description of a built-in Kind', () => {

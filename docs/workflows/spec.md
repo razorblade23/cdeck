@@ -830,6 +830,7 @@ It describes the Task, and the Project's Tracks decide where it goes.
   `{{ kinds }}` and `{{ areas }}` give one `name: description` line for each Kind and each Area of the Run's Project (a note says so where it has no Areas).
   As each Attempt starts cdeck fills in the `enum` of the `kind` field and of the `items` of the `areas` field, with every Kind and every Area of the Run's Project, where the file gives none, whether or not a rule uses it.
   A hand-written `enum` keeps working and keeps its order, less any value the Run's Project doesn't have, so that a file shared by several Projects may name the Kinds and Areas of all of them; a value that is no Kind, or no Area, of any Project the file names makes the file invalid with the reason.
+  Where the Run's Project has none of the values written, it is offered all of its own.
   A Project with no Areas is offered an empty list only.
   A Kind or Area that was removed while the Step worked fails the Step, which can be retried: "the Kind design was removed while this Run worked. Retry the step."
 - After an Attempt succeeds and `ask` does not hold it, an output matching `when` assesses the Task.

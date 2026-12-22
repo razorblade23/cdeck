@@ -289,3 +289,32 @@ def test_a_delegate_step_may_not_name_a_workflow_that_declares_assess(
     assert entry["usable"] is False
     assert "'child'" in entry["unusable_reason"]
     assert "declares `assess`" in entry["unusable_reason"]
+
+
+def test_a_workflow_naming_a_new_kind_and_area_can_be_picked_in_the_request_that_adds_them(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    text = assessing(ASSESS, kind="{type: string, enum: [design, technical]}").replace(
+        "areas: {type: array, items: {type: string}}",
+        "areas: {type: array, items: {type: string, enum: [ui]}}",
+    )
+    assert "enum: [ui]" in text
+    write_workflow(workflows, "looks", text)
+    url = f"/api/projects/{project['id']}"
+    kinds = [*project["kinds"], {"name": "design", "description": "Looks."}]
+    areas = [{"name": "ui", "description": "Pages."}]
+    first, last = project["tracks"]
+    tracks = [first, {"name": "looks", "workflow": "looks", "kinds": ["design"]}, last]
+
+    without = client.patch(url, json={"tracks": [first, last], "triage_workflow": "looks"})
+    added = client.patch(url, json={"kinds": kinds, "areas": areas, "tracks": tracks})
+    dropped = client.patch(
+        url,
+        json={"kinds": project["kinds"], "tracks": [first, last], "triage_workflow": "looks"},
+    )
+
+    assert (without.status_code, without.json()["reason"]) == (422, "track_pick_invalid")
+    assert added.status_code == 200, added.text
+    # Picked anew in the request that takes away the Kind it names.
+    assert (dropped.status_code, dropped.json()["reason"]) == (422, "track_pick_invalid")

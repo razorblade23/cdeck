@@ -195,8 +195,7 @@ def update_project(
     changes = {
         k: v for k, v in changes.items() if v is not None or k in ("github_repo", "triage_workflow")
     }
-    picks = projects.changed_picks(projects.get_project(session, project_id), changes)
-    projects.check_picks(session, project_id, picks, read_paths)
+    projects.check_picks(session, project_id, changes, read_paths)
     return projects.update_project(session, git, project_id, changes, on_new_repo=first_sync)
 
 

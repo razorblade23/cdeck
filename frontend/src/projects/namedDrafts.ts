@@ -16,12 +16,21 @@ export const draftsFrom = (entries: NamedEntry[]): NamedDraft[] =>
     description: entry.description,
   }))
 
-/** The list as the Project API takes it. Whether it is valid is the backend's to say. */
+/**
+ * The list as the Project API takes it, the names in lowercase as the backend keeps them. Whether
+ * it is valid is the backend's to say.
+ */
 export const entriesBody = (drafts: NamedDraft[]): NamedEntry[] =>
   drafts.map((entry) => ({
-    name: entry.name.trim(),
+    name: entry.name.trim().toLowerCase(),
     description: entry.description.trim(),
   }))
+
+/** The names a Track of the same form may use: as they will be saved, those still empty left out. */
+export const entryNames = (drafts: NamedDraft[]): string[] =>
+  entriesBody(drafts)
+    .map((entry) => entry.name)
+    .filter((name) => name !== '')
 
 /** Whether the list is not what the Project has saved. Only a changed list is sent. */
 export function entriesChanged(drafts: NamedDraft[], saved: NamedEntry[]): boolean {

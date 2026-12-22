@@ -1,6 +1,7 @@
 import re
 from collections.abc import Callable
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -225,14 +226,10 @@ def update_project(
             project.wait_for_checks = changes["wait_for_checks"]
         if "tracks" in changes:
             # Checked against what the Project will have once this change is saved.
-            will_have = [
-                [entry["name"] for entry in part.checked(changes[key])]
-                if key in changes
-                else [entry["name"] for entry in getattr(project, key)]
-                for key, part in (("kinds", kinds), ("areas", areas))
-            ]
             rules = routing.rules_from_json(changes["tracks"])
-            routing.validate_tracks(rules, *will_have)
+            routing.validate_tracks(
+                rules, _kinds_after(project, changes), _areas_after(project, changes)
+            )
             project.tracks = routing.rules_to_json(rules)
             project.track_pick_warning = None  # the picks were looked at again
         if "kinds" in changes:
@@ -259,15 +256,39 @@ def update_project(
     return project
 
 
+def _kinds_after(project: Project, changes: dict[str, Any]) -> list[str]:
+    """The names of the Kinds the Project will have once `changes` is saved. Raises for a list
+    that can't be saved.
+    """
+    if "kinds" not in changes:
+        return kinds.names(project)
+    return [str(kind["name"]) for kind in kinds.checked(changes["kinds"])]
+
+
+def _areas_after(project: Project, changes: dict[str, Any]) -> list[str]:
+    """As `_kinds_after`, for the Areas."""
+    if "areas" not in changes:
+        return areas.names(project)
+    return [area["name"] for area in areas.checked(changes["areas"])]
+
+
 def check_picks(
-    session: Session, project_id: int, picks: dict[str, str | None], read_paths: ReadPathPolicy
+    session: Session, project_id: int, changes: dict[str, Any], read_paths: ReadPathPolicy
 ) -> None:
-    """Refuse a pick that is no Workflow file naming the Project, as it stands now. `picks` is by
-    `triage` or a Track's name. (A pick is read again whenever a Run would begin, as the file may
-    change after it is saved.)
+    """Refuse a Workflow that `changes` picks anew (`changed_picks`) and that is no valid file
+    naming the Project, as the file stands now and with the Kinds and Areas the Project will have.
+    (A pick is read again whenever a Run would begin, as the file may change after it is saved.)
     """
     project = get_project(session, project_id)
+    picks = changed_picks(project, changes)
+    if not picks:
+        return
     context = validation_context(session, read_paths)
+    context = replace(
+        context,
+        kind_names={**context.kind_names, project.name: tuple(_kinds_after(project, changes))},
+        area_names={**context.area_names, project.name: tuple(_areas_after(project, changes))},
+    )
     for key, workflow_id in picks.items():
         if workflow_id is None or workflow_id == routing.HUMAN:
             continue

@@ -236,7 +236,7 @@
             "kind": {
               "type": "string",
               "minLength": 1,
-              "description": "The field of `output` that names the Task's Kind: a text field (`type: string`) without an `enum`, which cdeck fills in with every Kind as the step starts, or an `enum` whose every value is a Kind. Triage must give it."
+              "description": "The field of `output` that names the Task's Kind: a text field (`type: string`) without an `enum`, which cdeck fills in with every Kind of the Run's Project as the step starts, or an `enum` whose every value is a Kind of a Project the file names. Triage must give it."
             },
             "effort": {
               "type": "string",

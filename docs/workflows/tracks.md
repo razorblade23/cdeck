@@ -60,7 +60,7 @@ The Project API reads them as `areas` and saves them whole, in the given order, 
 A list that drops an Area something uses is refused (`area_in_use`) naming up to three users: a
 Task of the Project whose Assessment has it, in Done too, or a Track of the Project that names it.
 When one request saves the Kinds, the Areas and the Tracks, or some of them, the Tracks are checked
-against the Kinds and Areas the Project will have.
+against the Kinds and Areas the Project will have, and so is a Workflow picked in that request.
 
 In **Edit project**, the **Areas** section lists them in order, each a name and a description, with
 **Add an Area**, Move up, Move down and Remove. It is saved whole with the form. A refusal about
