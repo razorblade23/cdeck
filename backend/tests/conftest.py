@@ -22,6 +22,8 @@ os.environ.pop("TMUX", None)
 os.environ["TMUX_TMPDIR"] = os.devnull  # no directory, so tmux can make no socket in it
 # Nor the user's data directory, where the real Session host keeps the exchanges Sessions save.
 os.environ["XDG_DATA_HOME"] = os.devnull
+# Nor the user's Workflow files. A test that needs some asks for the `workflows` fixture.
+os.environ["XDG_CONFIG_HOME"] = os.devnull
 
 import shutil
 import tempfile
