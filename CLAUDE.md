@@ -1,5 +1,13 @@
 # CLAUDE.md
 
+## cdeck serves many Projects
+
+cdeck is meant to be used for multiple Projects, and this repository is only one of them. A fix or feature in cdeck SHOULD NOT solve something for cdeck's own repository alone: it must work for any other Project too, including future ones.
+
+- Assume nothing about a Project that is true only of this repository: its directories (`backend`, `frontend`), its tools (`uv`, `ruff`, `npm`), its name or its documents. This goes for the code, and for the Workflows, prompts and skills cdeck ships.
+- When a problem shows up in one Project, find the general cause and fix that. What really differs between Projects is for each Project to set, not for cdeck to hard-code.
+- Test it with a Project that isn't laid out like this repository.
+
 ## Shell
 
 The shell is zsh. Arrays are indexed from 1, not 0.
