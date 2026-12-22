@@ -19,6 +19,10 @@
 #   $ASSESSED $UNTRIAGED   a Task with an Assessment, and one without; $URL/runs/2 is a Run of an
 #            assessed Task whose Escalate kept the Track, and $URL/runs/3 waits At the Gate for a
 #            Track change
+#   The Sample Project has a Draft of its Kinds, Areas and Tracks from the Session of $DRAFTER: it
+#            adds the Kind docs, the Area api and a Track using both, whose Workflow docs-flow does
+#            not exist (so it blocks the save), puts small above gated and so moves the waiting
+#            Task $MOVED, and rewords the Area ui. `submit_draft REASON` sends it again, replacing it
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # It needs `uv sync` in backend. The pages also need `npm ci && npm run build` in frontend, again
@@ -205,6 +209,20 @@ db.execute(
 )
 db.commit()
 PYTHON
+
+# A Draft of the Project's lists, as an Agent in a Session submits it, and a waiting Task it moves.
+MOVED=$(task '{"title":"Task a Draft would move","column":"next"}')
+api PUT "tasks/$MOVED/assessment" '{"kind":"technical","effort":"small","areas":["auth"]}' > /dev/null
+DRAFTER=$(task '{"title":"Set up Workflows for the docs","column":"now"}')
+cat >> "$S/api.sh" <<'SH'
+submit_draft() {
+  curl -sS --fail-with-body -X POST "$URL/api/project-drafts" -H 'Content-Type: application/json' \
+    -H 'X-Cdeck-Author: agent' -H "X-Cdeck-Session: $DRAFTER" -d '{"project_id":1,"reason":"'"$1"'","kinds":[{"name":"technical","description":"Fixes and features"},{"name":"human","description":"Work for you"},{"name":"design","description":"Interface design and layout"},{"name":"docs","description":"Writing and keeping the documents"}],"areas":[{"name":"ui","description":"Pages and components"},{"name":"auth","description":"Sign-in"},{"name":"api","description":"The HTTP API"}],"tracks":[{"name":"human","workflow":"human","kinds":["human"]},{"name":"small","workflow":"sample","efforts":["trivial","small"]},{"name":"gated","workflow":"sample","areas":["auth"]},{"name":"api-docs","workflow":"docs-flow","kinds":["docs"],"areas":["api"]},{"name":"default","workflow":"human"}]}' > /dev/null
+}
+SH
+. "$S/api.sh"
+export DRAFTER MOVED
+submit_draft 'The API has documents of its own, which need a Workflow that checks them.'
 
 mkdir -p "$SHOTS"
 sh -c ". \"$S/api.sh\"; $1"

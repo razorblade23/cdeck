@@ -23,7 +23,7 @@ Docs are written one sentence to a line, so that two edits to one paragraph seld
 ## Sessions
 
 - [Sessions](sessions.md): start and resume, Starter skills, session state, context use and plan limits.
-- [The `cdeck task` command](task-command.md): how an Agent creates, reads and lists Tasks from a Session and reads a Task's Runs (their Steps, output and Attempt logs) with `cdeck run` and the Workflow files with `cdeck workflow`, the guide that makes cdeck a repository's issue tracker and the permission rules for it, and how Tasks are exported as Markdown.
+- [The `cdeck task` command](task-command.md): how an Agent creates, reads and lists Tasks from a Session and reads a Task's Runs (their Steps, output and Attempt logs) with `cdeck run` and the Workflow files with `cdeck workflow`, how it drafts a Project's Kinds, Areas and Tracks with `cdeck project`, the guide that makes cdeck a repository's issue tracker and the permission rules for it, and how Tasks are exported as Markdown.
 - [Terminal](terminal.md): keys, images and files, the key bar, scrolling and several viewers.
 - [Parallel Sessions and Worktrees](worktrees.md), with [opening a Pull request](worktrees.md#opening-a-pull-request) and [merging a Task](worktrees.md#merging-a-task).
 

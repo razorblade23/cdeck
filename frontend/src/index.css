@@ -4050,6 +4050,44 @@ button.run-track-reason[aria-expanded='true'] {
   color: var(--warning);
 }
 
+/* The Draft of a Project's lists: the chip beside its name, which is a button, and the panel of
+   Edit project, which shares the lines of a Workflow Draft's summary. */
+.project-draft-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  background: none;
+  border-color: transparent;
+  vertical-align: middle;
+}
+
+.project-draft {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.project-draft p,
+.project-draft-changes h3 {
+  margin: 0;
+}
+
+.project-draft-changes {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.project-draft-changes h3 {
+  font-size: 0.875rem;
+}
+
+.project-draft-list {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
 /* The YAML as plain text, whose long lines wrap. */
 .workflow-source {
   width: 100%;

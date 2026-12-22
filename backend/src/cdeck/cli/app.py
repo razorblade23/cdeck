@@ -1,5 +1,5 @@
-"""The `cdeck` command of a Session: `cdeck task ...` and, to read a Run `cdeck run ...` or the
-Workflow files `cdeck workflow ...`.
+"""The `cdeck` command of a Session: `cdeck task ...` and, to read a Run `cdeck run ...`, the
+Workflow files `cdeck workflow ...` or a Project's lists `cdeck project ...`.
 
 It starts fast, so it imports nothing of the server.
 """
@@ -15,6 +15,7 @@ from cdeck.cli.api import Api, RequestsTransport, Transport
 from cdeck.cli.commands import COMMANDS
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
+from cdeck.cli.project_commands import PROJECT_COMMANDS
 from cdeck.cli.run_commands import RUN_COMMANDS
 from cdeck.cli.workflow_commands import WORKFLOW_COMMANDS
 
@@ -22,10 +23,11 @@ from cdeck.cli.workflow_commands import WORKFLOW_COMMANDS
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="cdeck",
-        description="Work with cdeck's Tasks (`task`) and read their Runs (`run`) and the Workflow "
-        "files (`workflow`) from a Session.",
+        description="Work with cdeck's Tasks (`task`), read their Runs (`run`) and the Workflow "
+        "files (`workflow`), and read or propose a Project's Kinds, Areas and Tracks (`project`) "
+        "from a Session.",
     )
-    groups = parser.add_subparsers(dest="group", metavar="task|run|workflow", required=True)
+    groups = parser.add_subparsers(dest="group", metavar="task|run|workflow|project", required=True)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--project",
@@ -37,6 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add_group(groups, common, "task", "create, show, list and change Tasks", COMMANDS)
     _add_group(groups, common, "run", "read a Task's Runs, Steps, output and logs", RUN_COMMANDS)
     _add_group(groups, common, "workflow", "read the Workflow files", WORKFLOW_COMMANDS)
+    _add_group(
+        groups, common, "project", "read and propose Kinds, Areas and Tracks", PROJECT_COMMANDS
+    )
     return parser
 
 

@@ -5,9 +5,11 @@
  */
 
 import { useEffect, useEffectEvent } from 'react'
-import { navigate, openRun, openTerminal, WORKFLOWS_PATH } from '../navigation'
+import { BOARD_PATH, navigate, openRun, openTerminal, WORKFLOWS_PATH } from '../navigation'
 import { isOpenRunMessage } from './runNotifications'
 import { focusTimeLimitOf } from '../workflows/timeLimitFocus'
+import { isProjectDraftWatched, openProjectDraft } from '../workflows/overlays'
+import { projectIdOfDraftHash } from '../projects/projectDraft'
 
 /** What the service worker sends the page it picked for a tapped Notification of a Session. */
 type OpenTerminalMessage = { type: 'open-terminal'; taskId: number }
@@ -23,6 +25,23 @@ function isOpenWorkflowsMessage(data: unknown): boolean {
   return (
     typeof data === 'object' && data !== null && (data as { type?: unknown }).type === 'open-workflows'
   )
+}
+
+/** What the service worker sends the page it picked for a tapped Notification of a Project Draft. */
+type OpenProjectDraftMessage = { type: 'open-project-draft'; projectId: number }
+
+function isOpenProjectDraftMessage(data: unknown): data is OpenProjectDraftMessage {
+  if (typeof data !== 'object' || data === null) return false
+  const { type, projectId } = data as Partial<Record<keyof OpenProjectDraftMessage, unknown>>
+  return type === 'open-project-draft' && Number.isSafeInteger(projectId)
+}
+
+/** A window opened by such a tap has the Project in its address, which is taken off it. */
+function takeDraftAddress() {
+  const projectId = projectIdOfDraftHash(window.location.hash)
+  if (projectId === null) return
+  window.history.replaceState(window.history.state, '', window.location.pathname)
+  openProjectDraft(projectId)
 }
 
 const tapListeners = new Set<(taskId: number) => void>()
@@ -42,6 +61,7 @@ export function useNotificationTap(onTap: (taskId: number) => void) {
 
 /** Call once, as the page loads, so that no tap is missed. */
 export function handleShownNotifications() {
+  takeDraftAddress()
   // Missing over plain HTTP to another machine, and in some browsers and private windows.
   const worker = navigator.serviceWorker
   if (!worker) return
@@ -49,6 +69,12 @@ export function handleShownNotifications() {
     if (isOpenRunMessage(event.data)) {
       if (event.data.focus === 'time-limit') focusTimeLimitOf(event.data.runId)
       openRun(event.data.runId)
+      return
+    }
+    if (isOpenProjectDraftMessage(event.data)) {
+      // Where the page that answers is on screen it goes there itself, so that an Edit project
+      // already open keeps what you typed.
+      if (isProjectDraftWatched() || navigate(BOARD_PATH)) openProjectDraft(event.data.projectId)
       return
     }
     if (isOpenWorkflowsMessage(event.data)) {

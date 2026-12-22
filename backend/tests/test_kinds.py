@@ -182,7 +182,7 @@ def test_dropping_a_kind_in_use_is_refused_naming_three_users(
     project = make_project(client, tmp_path)
     save(client, project["id"], [*BUILT_IN, kind("design")])
     users = ["T-1", "T-2", "T-3", "T-4"]
-    monkeypatch.setattr(kinds, "users_of", lambda session, part, name, project: users)
+    monkeypatch.setattr(kinds, "users_of", lambda *_: users)
 
     refused = save(client, project["id"], BUILT_IN)
 

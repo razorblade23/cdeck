@@ -5,7 +5,7 @@ rules of a Track's name.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from cdeck.board.errors import InvalidInput, RuleViolation
@@ -80,15 +80,15 @@ def checked_entries(
     return kept
 
 
-def ensure_unused(
+def in_use_refusals(
     dropped: list[str], users_of: Callable[[str], list[str]], noun: str, code: str
-) -> None:
-    """Raise RuleViolation(`<code>_in_use`) for the first of the dropped Kinds or Areas that
-    something uses, naming up to MAX_NAMED of its users.
+) -> Iterator[RuleViolation]:
+    """A RuleViolation(`<code>_in_use`) for each of the dropped Kinds or Areas that something
+    uses, naming up to MAX_NAMED of its users. A save raises the first.
     """
     for name in dropped:
         if users := users_of(name):
-            raise RuleViolation(
+            yield RuleViolation(
                 f"{code}_in_use",
                 in_use_message(
                     users,

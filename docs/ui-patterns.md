@@ -69,6 +69,10 @@ The phone comes first: design the 390px layout, then give the wide one more room
 - **A kind is chosen from groups.** Add Step lists the kinds under group headings from the Workflow schema, each with what it does and when to use it. Nothing of that text is written in the editor.
 - **New Workflow says what a Starting point needs.** Under each Starting point, "Needs: …" in `muted`; and once chosen, those the Projects don't yet meet are listed above the buttons, with "The file is created anyway; set these up afterwards." A need is never a reason to refuse.
 
+### A Draft of a Project's lists
+
+The words and rules of a Workflow Draft hold in Edit project too: the **Draft** chip, the summary, **Open draft**, which asks first where the Draft is stale, and **Discard**, which always does. Opening replaces only the three lists in the form. What would block the save is said in the summary, before you press Save.
+
 ### Empty, loading and failed
 
 Every list and panel has all three:

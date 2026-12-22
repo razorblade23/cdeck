@@ -8,6 +8,7 @@ built-in one whose description is the shipped one is stored without it, so that 
 reaches it.
 """
 
+from collections.abc import Iterator
 from typing import Any
 
 from sqlmodel import Session
@@ -16,6 +17,7 @@ from cdeck.board import tracks
 from cdeck.board.built_in_kinds import BUILT_IN, DEFAULT_DESCRIPTIONS
 from cdeck.board.errors import RuleViolation
 from cdeck.board.models import Project
+from cdeck.board.routing import TrackRule
 from cdeck.board.users import users_of
 
 
@@ -65,11 +67,24 @@ def save(session: Session, project: Project, kinds: list[dict[str, Any]]) -> Non
     its users.
     """
     kept = checked(kinds)
+    for refusal in in_use_refusals(session, project, kept):
+        raise refusal
+    project.stored_kinds = kept
+
+
+def in_use_refusals(
+    session: Session,
+    project: Project,
+    kept: list[dict[str, Any]],
+    rules: list[TrackRule] | None = None,
+) -> Iterator[RuleViolation]:
+    """A refusal for each of the Project's Kinds that the list `kept` drops while it is in use:
+    by a Task, or by one of the Tracks `rules` (the Project's own where None).
+    """
     still = {kind["name"] for kind in kept}
-    tracks.ensure_unused(
+    return tracks.in_use_refusals(
         [name for name in names(project) if name not in still],
-        lambda name: users_of(session, "kinds", name, project),
+        lambda name: users_of(session, "kinds", name, project, rules),
         "Kind",
         "kind",
     )
-    project.stored_kinds = kept

@@ -14,6 +14,7 @@ from cdeck.board import (
     now_holds,
     parent_rules,
     pending_links,
+    project_drafts,
     routing,
     task_tree,
 )
@@ -545,6 +546,7 @@ def _delete_rows(session: Session, task: Task) -> None:
     claims.delete_for(session, task.id)
     created_tasks.forget(session, task.id)
     drafts.forget_task(session, task.id)
+    project_drafts.forget_task(session, task.id)
     session.exec(delete(TriggerNote).where(col(TriggerNote.task_id) == task.id))  # type: ignore[call-overload]
     session.delete(task)
 

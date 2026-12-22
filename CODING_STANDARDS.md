@@ -42,7 +42,7 @@ Requests, the run observer, the Session watch and Sync all write.
 
 ## Untrusted text
 
-- **What an Agent or an Issue wrote is shown as such.** It stays out of push Notifications, except where a Notify step's message or an eligible Gate's message (ADR-0051) brings it in through references. It is then sent as plain text, one line of up to 200 characters, encrypted for the browser.
+- **What an Agent or an Issue wrote is shown as such.** It stays out of push Notifications, except where a Notify step's message or an eligible Gate's message (ADR-0051) brings it in through references, and for the reason an Agent gives for a Draft (ADR-0060, ADR-0065). It is then sent as plain text, one line of up to 200 characters, encrypted for the browser.
 
 ## Words and documents
 

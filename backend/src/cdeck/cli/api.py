@@ -15,6 +15,7 @@ SANDBOX_RULES = (
     'prefix_rule(pattern = ["cdeck", "task"], decision = "allow")',
     'prefix_rule(pattern = ["cdeck", "run"], decision = "allow")',
     'prefix_rule(pattern = ["cdeck", "workflow"], decision = "allow")',
+    'prefix_rule(pattern = ["cdeck", "project"], decision = "allow")',
 )
 TIMEOUT_SECONDS = 30
 
@@ -145,8 +146,8 @@ class Api:
                     f"The sandbox blocks this command from reaching cdeck at {self._base_url}; "
                     "cdeck is probably running. Allow it outside the sandbox. For Codex, put "
                     f"these rules in `.codex/rules/cdeck.rules` of the project: {rules}. "
-                    "For Claude Code, allow `Bash(cdeck task *)`, `Bash(cdeck run *)` and "
-                    "`Bash(cdeck workflow *)`."
+                    "For Claude Code, allow `Bash(cdeck task *)`, `Bash(cdeck run *)`, "
+                    "`Bash(cdeck workflow *)` and `Bash(cdeck project *)`."
                 ) from error
             raise CliError(
                 f"cdeck is not answering at {self._base_url}. Start it with `cdeck`, "
@@ -155,6 +156,15 @@ class Api:
         if reply.status >= 400:
             raise CliError(_what_went_wrong(reply))
         return reply.text if as_text else reply.body
+
+
+def _field_error(error: dict) -> str:
+    """One of FastAPI's validation errors, with the field it is about: `tracks.1.area: ...`."""
+    message = str(error.get("msg", error))
+    place = list(error.get("loc") or ())
+    if place[:1] in (["body"], ["query"], ["path"], ["header"]):
+        place = place[1:]
+    return f"{'.'.join(map(str, place))}: {message}" if place else message
 
 
 def _what_went_wrong(reply: Reply) -> str:
@@ -166,7 +176,5 @@ def _what_went_wrong(reply: Reply) -> str:
         if isinstance(detail, str):
             return detail
         if isinstance(detail, list):  # FastAPI's validation errors
-            return "; ".join(
-                str(d.get("msg", d)) if isinstance(d, dict) else str(d) for d in detail
-            )
+            return "; ".join(_field_error(d) if isinstance(d, dict) else str(d) for d in detail)
     return f"cdeck answered {reply.status}, which the command does not understand."
