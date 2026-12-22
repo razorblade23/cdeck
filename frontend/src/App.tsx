@@ -23,6 +23,7 @@ import {
   navigate,
   useCurrentPath,
 } from './navigation'
+import { runIdOfPath } from './routes'
 import { ApiError } from './api/client'
 import { projectColourStyle } from './projects/colour'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
@@ -173,11 +174,12 @@ export default function App() {
 
   /**
    * Show one of the screens with no address, which takes the Board and what it holds off the page.
-   * Over the Workflows page it opens at the Board's address, so that back returns to Workflows.
+   * Over the Workflows page or a Run it opens at the Board's address, so that back returns there,
+   * and so that a narrower window, which gives a Run the whole page, doesn't take it away.
    */
   function show(other: Screen) {
     if (screen === other) return // it is open, with what you typed in it
-    const at = place === 'workflows' ? BOARD_PATH : path
+    const at = place === 'workflows' || runIdOfPath(path) !== null ? BOARD_PATH : path
     if (leaveFor(at)) setOpened({ screen: other, path: at })
   }
 
