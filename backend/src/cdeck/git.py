@@ -207,6 +207,15 @@ class Git(Protocol):
         """
         ...
 
+    def deciding_rules(self, directory: str, ignored: list[str]) -> dict[str, str]:
+        """Which file's pattern ignores each folder of `ignored`, a list as `ignored_paths` gives
+        for the directory: the file's name as `ignore_rules` has it, or git's own name for one
+        that is none of those (the user's global excludes), by the folder as listed. A file, and a
+        folder no pattern matches itself, is left out. Raises GitError, saying why, if git can't
+        tell.
+        """
+        ...
+
     def recent_commits(self, directory: str, count: int) -> list[str]:
         """The newest `count` commits at the HEAD of the directory's checkout, newest first, each
         as its short hash and subject. Raises GitError, saying why, if they can't be read.
@@ -643,9 +652,8 @@ class GitCli:
             ]
             if os.path.lexists(os.path.join(folder, ".gitignore")):
                 names.add(prefix + ".gitignore")
-        exclude = _query(top, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
         files = {name: os.path.join(top, name) for name in sorted(names)}
-        files["info/exclude"] = exclude.strip()
+        files["info/exclude"] = _exclude_file(top)
         return {name: _hash_of(path) for name, path in files.items() if os.path.lexists(path)}
 
     def ignored_paths(self, directory: str) -> list[str]:
@@ -654,6 +662,17 @@ class GitCli:
             *("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"),
         )
         return [path for path in listed.split("\0") if path]
+
+    def deciding_rules(self, directory: str, ignored: list[str]) -> dict[str, str]:
+        top = _places(directory).top
+        sources = _ignoring_sources(directory, [path for path in ignored if path.endswith("/")])
+        exclude = os.path.realpath(_exclude_file(top))
+        return {
+            folder: "info/exclude"
+            if os.path.realpath(os.path.join(top, source)) == exclude
+            else source
+            for folder, source in sources.items()
+        }
 
     def recent_commits(self, directory: str, count: int) -> list[str]:
         listed = _query(directory, "log", f"--max-count={count}", "--format=%h %s")
@@ -1260,17 +1279,44 @@ def _ignored_by_ancestors(top: str, listed: list[str]) -> set[str]:
     ignore. It also lists a folder whose every file is ignored, by the folder's own `.gitignore`
     perhaps, and such a folder has to be looked in.
     """
-    folders = [path.rstrip("/") for path in listed if path.endswith("/")]
-    ignored: set[str] = set()
+    folders = [path for path in listed if path.endswith("/")]
+    return {folder.rstrip("/") for folder in _ignoring_sources(top, folders)}
+
+
+def _ignoring_sources(directory: str, folders: list[str]) -> dict[str, str]:
+    """The file whose pattern ignores each folder (a path from the directory, ending in `/`), by
+    the folder: the path `git check-ignore -v` gives, relative to the checkout's top unless it is
+    absolute. A folder that no pattern ignores is left out.
+    """
+    sources: dict[str, str] = {}
     for start in range(0, len(folders), 100):
-        try:
-            found = _query(top, "check-ignore", "--", *folders[start : start + 100])
-        except _Refused as error:
-            if str(error) != "git exited with status 1.":
-                raise
-            continue  # none of these is ignored
-        ignored.update(found.splitlines())
-    return ignored
+        batch = {folder.rstrip("/"): folder for folder in folders[start : start + 100]}
+        with tempfile.TemporaryFile() as stdin:
+            stdin.write(b"".join(os.fsencode(path) + b"\0" for path in batch))
+            stdin.seek(0)
+            try:
+                found = _run(
+                    directory,
+                    *("check-ignore", "-v", "-z", "--stdin"),  # `-z` leaves names unquoted
+                    timeout_seconds=QUERY_TIMEOUT_SECONDS,
+                    stdin=stdin,
+                )
+            except _Refused as error:
+                if str(error) != "git exited with status 1.":
+                    raise
+                continue  # none of these is ignored
+        fields = found.split("\0")
+        # Each match is its source, line number, pattern and path. A `!` pattern ignores nothing.
+        for source, pattern, path in zip(fields[0::4], fields[2::4], fields[3::4], strict=False):
+            if not pattern.startswith("!"):
+                sources[batch[path]] = source
+    return sources
+
+
+def _exclude_file(top: str) -> str:
+    """The path of the repository's `info/exclude`, whether or not it is there."""
+    path = _query(top, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+    return path.strip()
 
 
 def _hash_of(path: str) -> str:

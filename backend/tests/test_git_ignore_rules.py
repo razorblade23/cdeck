@@ -123,3 +123,59 @@ def test_a_folder_that_was_not_ignored_once_it_was_untracked_is_listed_whole(
 
     assert "vendor/" in adapter.ignored_paths(str(repository))
     assert "vendor/sub/.claude/settings.json" not in adapter.tracked_files(str(repository))
+
+
+def deciding(directory: Path) -> dict[str, str]:
+    adapter = GitCli()
+    return adapter.deciding_rules(str(directory), adapter.ignored_paths(str(directory)))
+
+
+def test_each_ignored_folder_is_decided_by_the_file_whose_pattern_matches_it(
+    repository: Path,
+) -> None:
+    write(repository, ".gitignore", ".venv/\nmy cache é/\n")
+    write(repository, "pkg/.gitignore", "build/\n")
+    write(repository, "pkg/build/x")
+    write(repository, "pkg/.venv/x")
+    write(repository, "my cache é/x")
+    write(repository, "loose.log")
+    write(repository, "tool/.gitignore", "*\n")  # ignores all in `tool/`, but not `tool/` itself
+
+    sources = deciding(repository)
+
+    assert sources == {
+        "pkg/build/": "pkg/.gitignore",
+        "pkg/.venv/": ".gitignore",
+        "my cache é/": ".gitignore",
+    }
+    assert "tool/" in GitCli().ignored_paths(str(repository))
+
+
+def test_a_folder_a_pattern_keeps_is_not_decided_by_that_pattern(repository: Path) -> None:
+    write(repository, ".gitignore", "!d/\n")
+    write(repository, "d/.gitignore", "*\n")
+    write(repository, "d/x")
+
+    assert deciding(repository) == {}
+
+
+@pytest.mark.parametrize("checkout", ["main", "linked"])
+def test_the_exclude_file_goes_by_the_name_the_rules_give_it(
+    repository: Path, tmp_path: Path, checkout: str
+) -> None:
+    directory = repository
+    if checkout == "linked":
+        directory = tmp_path / "linked"
+        git(repository, "worktree", "add", "--quiet", str(directory))
+    write(repository, ".git/info/exclude", "vendor/\n")
+    write(directory, "vendor/x")
+
+    assert deciding(directory) == {"vendor/": "info/exclude"}
+    assert "info/exclude" in GitCli().ignore_rules(str(directory))
+
+
+def test_no_ignored_folder_that_a_pattern_matches_decides_nothing(repository: Path) -> None:
+    write(repository, "tool/.gitignore", "*\n")
+
+    assert deciding(repository) == {}
+    assert GitCli().deciding_rules(str(repository), []) == {}

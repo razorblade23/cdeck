@@ -2267,18 +2267,24 @@ class Runs:
     def _configuration_after(
         self, directory: str, attempt: Attempt
     ) -> tuple[dict[str, str], dict[str, str]]:
-        """The nested Agent configuration before and after the step. Where no ignore rules
-        changed since it began, both leave out what git ignores now, so that what a step's
-        installs put in a `.venv` or `node_modules` is not a change; otherwise, or for an
+        """The nested Agent configuration before and after the step. Both leave out what git
+        ignores now, so that what a step's installs put in a `.venv` or `node_modules` is not a
+        change. Where files of ignore rules were only added since it began, they leave out only
+        the folders that the older files ignore. Where one was changed or removed, or for an
         Attempt that kept no rules, both are all there is. Neither leaves out a folder named for
         configuration or one that held tracked configuration as the step began. Raises GitError
         or OSError.
         """
         before = attempt.configuration_before or {}
         kept = attempt.ignore_rules_before
-        if kept is None or self._git.ignore_rules(directory) != kept["rules"]:
+        rules = None if kept is None else self._git.ignore_rules(directory)
+        if rules is None or not kept["rules"].items() <= rules.items():
             return before, checks.nested_configuration(Path(directory))
         ignored = self._git.ignored_paths(directory)
+        added = rules.keys() - kept["rules"].keys()
+        if added:  # a file the step added grants no exemption (a tool's cache has its own)
+            deciding = self._git.deciding_rules(directory, ignored)
+            ignored = [path for path in ignored if path in deciding and deciding[path] not in added]
         return checks.without_ignored(before, ignored, kept["tracked"]), (
             checks.nested_configuration(Path(directory), ignored, kept["tracked"])
         )
