@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -161,7 +162,9 @@ def wrap(
     return spec
 
 
-def wrap_server(server: dict[str, Any], directory: str, scratch: str) -> dict[str, Any]:
+def wrap_server(
+    server: dict[str, Any], directory: str, scratch: str, unset: Iterable[str] = ()
+) -> dict[str, Any]:
     """An MCP server's command, wrapped with the server's own Grants (ADR-0058): `argv` to run,
     and `env` for whoever starts it: only a `TMPDIR` of its own, for `srt` itself. The server's
     own `env` (literal) is set after `srt`, inside its Sandbox, never on `srt`, a node process
@@ -170,7 +173,9 @@ def wrap_server(server: dict[str, Any], directory: str, scratch: str) -> dict[st
     `command`, `env` and `grants` (of which `domains`, `read` and `unix_sockets` count).
     The directory is read only to the server, whether or not its step changes files, and it runs
     there. `scratch` is a directory of its own, in the step's private one, that holds its
-    settings and its private temporary directory and home. Raises `SandboxError` as `wrap` does.
+    settings and its private temporary directory and home. `unset` names the variables of the
+    step's own `caches`, which the Agent would pass on: they point into the step's cache, which the
+    server can't write. Raises `SandboxError` as `wrap` does.
     """
     grants = server.get("grants") or {}
     directory = os.path.abspath(directory)
@@ -202,6 +207,7 @@ def wrap_server(server: dict[str, Any], directory: str, scratch: str) -> dict[st
             "env",
             "-C",  # the server runs in the directory, as the file says
             directory,
+            *(f"--unset={name}" for name in unset),
             *(f"{name}={value}" for name, value in environment.items()),
             *server["command"],
         ],

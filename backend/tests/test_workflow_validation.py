@@ -428,6 +428,10 @@ def test_a_caches_path_that_is_no_text_is_refused(client: TestClient, workflows:
             "ZDOTDIR",
             "GCONV_PATH",
             "LOCPATH",
+            "PAGER",
+            "EDITOR",
+            "VISUAL",
+            "RIPGREP_CONFIG_PATH",
         ],
         *[
             "MCP_TIMEOUT",

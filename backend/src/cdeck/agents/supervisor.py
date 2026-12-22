@@ -186,12 +186,13 @@ def _with_wrapped_servers(
         why = getattr(adapter, "MCP_UNSUPPORTED", None) or f"the {agent} Agent cannot start them"
         raise McpUnavailable(f"The MCP server {names} cannot be used: {why}.")
     sandbox = _load_sandbox()
+    caches = (request.get("grants") or {}).get("caches") or {}
     wrapped = []
     for index, server in enumerate(servers):
         scratch = os.path.join(temporary, f"server-{index}")
         os.makedirs(scratch, mode=0o700, exist_ok=True)
         try:
-            wrapped_server = sandbox.wrap_server(server, request["directory"], scratch)
+            wrapped_server = sandbox.wrap_server(server, request["directory"], scratch, caches)
         except Exception as error:
             raise McpUnavailable(
                 f"The MCP server {server.get('name')!r} could not be wrapped by the Sandbox: "

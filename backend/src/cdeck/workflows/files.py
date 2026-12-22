@@ -524,6 +524,9 @@ _REFUSED_CACHE_NAMES = frozenset(
         "ZDOTDIR",
         "GCONV_PATH",
         "LOCPATH",
+        "PAGER",
+        "EDITOR",
+        "VISUAL",
         "MCP_TIMEOUT",
         "NPM_CONFIG_CACHE",
     ]
@@ -536,6 +539,7 @@ _REFUSED_CACHE_PREFIXES = (
     "GIT_",
     "NODE_",
     "OPENSSL_",
+    "RIPGREP_",
     "PERL5",
     "RUBY",
     "PYTHON",
