@@ -11,14 +11,14 @@ from sqlmodel import Session as Db
 from sqlmodel import col, select
 
 from cdeck.board import blockers, sessions
-from cdeck.board.models import Project, Task, Track
+from cdeck.board.models import Project, Task, Track, as_utc
 from cdeck.routers.deps import SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
 from cdeck.workflows import activity, cancelling, extending, queue_wait
 from cdeck.workflows.models import AGENT_STEP_TYPES, Attempt, Run, RunState, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.run_lookup import TRACK_GATE_KEY
-from cdeck.workflows.runs import asking_attempt, reached_file_changing_step
+from cdeck.workflows.runs import asking_attempt, reached_file_changing_step, waiting_gate
 
 router = APIRouter(tags=["desk"])
 
@@ -35,6 +35,7 @@ class NeedsYouSession(BaseModel):
     task_title: str
     parent_title: str | None = None  # the title of the Task's Parent Task, if it has one
     session_state: SessionState
+    needs_you_since: datetime | None = None  # when that state began (UTC)
 
 
 class ChildRunItem(BaseModel):
@@ -78,6 +79,9 @@ class NeedsYouRun(RunItem):
     # Of a Run Cancelled because a blocker was dropped: that blocker's Task and title.
     dropped_blocker_id: int | None = None
     dropped_blocker_title: str | None = None
+    # When it began to need you (UTC): the Gate was reached, the questions were asked, or the Run
+    # ended. None where that is not known.
+    needs_you_since: datetime | None = None
 
 
 class InProgressRun(RunItem):
@@ -179,20 +183,33 @@ def _runs_needing_you(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[N
         steps = _steps(db, run)
         parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
         change = _track_change(run, steps)
+        asking = asking_attempt(db, run)
         items.append(
             NeedsYouRun(
                 **_run_fields(run, task, project, steps),
                 children=_children(db, run),
-                has_questions=asking_attempt(db, run) is not None,
+                has_questions=asking is not None,
                 parent_run_id=run.parent_run_id,
                 parent_task_title=parent.task_title if parent else None,
                 track_from=change["from_track"] if change else None,
                 track_to=change["to_track"] if change else None,
                 dropped_blocker_id=run.dropped_blocker_id,
                 dropped_blocker_title=run.dropped_blocker_title,
+                needs_you_since=_needs_you_since(db, run, asking),
             )
         )
     return items
+
+
+def _needs_you_since(db: Db, run: Run, asking: tuple[Step, Attempt] | None) -> datetime | None:
+    """When a Run that needs you began to. `asking` is the Step and Attempt of an Asking one."""
+    if asking is not None:
+        since = asking[1].finished_at
+    elif gate := waiting_gate(db, run):
+        since = gate[0].started_at
+    else:
+        since = run.finished_at
+    return None if since is None else as_utc(since)
 
 
 def _track_change(run: Run, steps: list[Step]) -> dict | None:
@@ -341,6 +358,9 @@ def read_desk(session: SessionDep, host: SessionHostDep):
             task_id=live.task_id,
             task_title=live.task_title,
             session_state=live.session_state,
+            needs_you_since=(
+                None if live.session_state_since is None else as_utc(live.session_state_since)
+            ),
         )
         for live in sessions.list_live(session, host)
         if live.session_state in WAITING_SESSION_STATES and live.project_id not in archived

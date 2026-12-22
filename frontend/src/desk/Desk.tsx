@@ -47,11 +47,11 @@ export function Desk({ projects }: { projects: Project[] }) {
   // A Project that has since gone (archived) is no filter at all.
   const chosen = projects.some((p) => p.id === projectId) ? projectId : null
   const shown = desk.data ? filterDesk(desk.data, chosen) : undefined
-  // Read again every 15 s, for the time of the steps that run.
+  // Read again every 15 s, for how long each item has needed you and the time of the steps that run.
   const now = useNow(15_000)
   const sections = shown
     ? [
-        deskRows(shown.needs_you),
+        deskRows(shown.needs_you, now),
         inProgressRows(shown.in_progress, now),
         queuedRows(shown.in_progress, now),
         toReviewRows(shown.to_review),
@@ -387,9 +387,12 @@ function WaitingLine({ waiting }: { waiting: string | null }) {
 
 function RowMeta({ lead, row }: { lead: ReactNode; row: DeskRow | ChildRow }) {
   const time = 'time' in row ? row.time : undefined
+  const since = 'since' in row ? row.since : undefined
   const parts = [
     lead,
     <span key="state" className="desk-state">{row.stateLabel}</span>,
+    // Straight after the state, so that it reads as that state's age.
+    ...(since ? [<time key="since" className="time-since" dateTime={since.at}>{since.ago}</time>] : []),
     ...row.details,
     ...(time ? [<span key="time" className="time-used">{time.used}</span>] : []),
     // Near the limit, the time left in amber, in words.

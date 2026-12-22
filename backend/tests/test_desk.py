@@ -1,6 +1,6 @@
 """The Desk's Needs you section: what waits on you, across all Projects."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -213,6 +213,90 @@ def test_a_session_in_needs_input_or_ready_is_listed_and_a_working_one_is_not(
         ("mine", "a"),
         ("mine", "b"),
     }
+
+
+LONG_AGO = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+
+def since_of(item: dict) -> datetime:
+    """When the item began to need you, which must be sent with its zone."""
+    since = datetime.fromisoformat(item["needs_you_since"])
+    assert since.utcoffset() == timedelta(0)
+    return since
+
+
+def test_a_run_at_a_gate_needs_you_since_it_reached_the_gate_it_waits_at(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    write_workflow(workflows, "gated", GATE)
+    run = dispatched(client, make_task(client, project["id"])["id"], "gated")
+    with Session(client.app.state.engine) as db:
+        gate = db.exec(select(Step).where(Step.run_id == run["id"])).one()
+        gate.started_at = LONG_AGO + timedelta(hours=1)
+        # A Gate passed before it, which doesn't count.
+        passed = Step(run_id=run["id"], key="first", position=-1, type="gate", state="succeeded")
+        passed.started_at = LONG_AGO
+        db.add(passed)
+        db.commit()
+
+    [item] = needing(client)
+
+    assert since_of(item) == LONG_AGO + timedelta(hours=1)
+
+
+def test_a_run_with_questions_needs_you_since_the_attempt_that_asked_ended(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    asking_run(client, tmp_path, workflows, claude)
+    with Session(client.app.state.engine) as db:
+        db.exec(select(Attempt)).one().finished_at = LONG_AGO
+        db.commit()
+
+    [item] = needing(client)
+
+    assert item["has_questions"] is True
+    assert since_of(item) == LONG_AGO
+
+
+@pytest.mark.parametrize("state", ["failed", "cancelled"])
+def test_a_failed_or_cancelled_run_needs_you_since_it_ended_also_once_its_task_leaves_done(
+    client: TestClient, tmp_path: Path, state: str
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    add_run(client, task, state, ("build", "agent"), finished_at=LONG_AGO, cancelled_by="other")
+    [item] = needing(client)
+    assert since_of(item) == LONG_AGO
+
+    moved(client, task["id"], "done")
+    moved(client, task["id"], "now")
+
+    [item] = needing(client)
+    assert since_of(item) == LONG_AGO
+
+
+def test_a_run_whose_end_is_not_known_says_no_time(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path, "mine")
+    add_run(client, make_task(client, project["id"]), "failed", ("build", "agent"))
+
+    [item] = needing(client)
+
+    assert item["needs_you_since"] is None
+
+
+@pytest.mark.parametrize("state", ["needs_input", "ready"])
+def test_a_session_needs_you_since_its_state_began(
+    client: TestClient, tmp_path: Path, session_host: FakeSessionHost, state: str
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    session_host.open(task["id"])
+    session_host.report(task["id"], state, since=LONG_AGO)
+
+    [item] = desk(client)
+
+    assert since_of(item) == LONG_AGO
 
 
 def test_the_old_endpoint_for_runs_needing_you_is_gone(client: TestClient) -> None:

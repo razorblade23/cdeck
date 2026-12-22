@@ -216,6 +216,42 @@ test('a Child Run is labelled with its Parent', () => {
   assert.ok(row.details.includes('Child of The big one'))
 })
 
+const READ_AT = Date.parse('2026-03-10T12:00:00Z')
+const agoOf = (needs_you_since: string | null) =>
+  deskRows([run(1, { needs_you_since }), { ...session(2), needs_you_since }], READ_AT).map((row) => row.since?.ago)
+
+test('a Needs you row says how long ago it began to need you, and when', () => {
+  for (const [since, ago] of [
+    ['2026-03-10T11:59:01Z', '<1 min ago'],
+    ['2026-03-10T11:48:00Z', '12 min ago'],
+    ['2026-03-10T09:57:00Z', '2 h 3 min ago'],
+    ['2026-03-09T08:00:00Z', '1 d 4 h ago'],
+    ['2026-02-15T08:00:00Z', '23 d 4 h ago'],
+    ['2026-03-10T12:05:00Z', '<1 min ago'], // this device's clock is behind
+  ]) {
+    assert.deepEqual(agoOf(since), [ago, ago], since)
+  }
+  const [row] = deskRows([run(1, { needs_you_since: '2026-03-10T11:48:00Z' })], READ_AT)
+  assert.equal(row.since?.at, '2026-03-10T11:48:00Z')
+})
+
+test('a Needs you row whose time is not known has none', () => {
+  const rows = deskRows([run(1, { needs_you_since: null }), run(2), session(3)], READ_AT)
+  assert.ok(rows.every((row) => !('since' in row)))
+})
+
+test('no row of another section, or of a nested Child Run, says how long ago it began to need you', () => {
+  const [parent] = deskRows([run(1, { needs_you_since: '2026-03-10T11:48:00Z', children: [child(2)] })], READ_AT)
+  const rows = [
+    ...inProgressRows([progress(3)], READ_AT),
+    ...queuedRows([progress(4, { state: 'queued' })], READ_AT),
+    ...toReviewRows([review(5)]),
+    ...parent.children,
+  ]
+  assert.equal(rows.length, 4)
+  assert.ok(rows.every((row) => !('since' in row)))
+})
+
 test('a Run with no Track or Step yet leaves them out', () => {
   const [row] = deskRows([run(1, { track: null, step_key: null })])
   assert.deepEqual(row.details, [])
