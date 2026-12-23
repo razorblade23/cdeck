@@ -6208,6 +6208,11 @@ button.run-track-reason[aria-expanded='true'] {
   justify-items: start;
 }
 
+/* Scrolled to as it appears, clear of the edge. */
+.run-page.fits-phone .run-refusal {
+  scroll-margin-block: 0.75rem;
+}
+
 /* Two lines, growing with the text to six. */
 .run-page.fits-phone .run-dock[data-kind='asking'] textarea:not([readonly]) {
   field-sizing: content;

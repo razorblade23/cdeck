@@ -79,7 +79,7 @@ import {
 } from './runSummary'
 import { runPage } from './runPage'
 import { forgetRunDrafts, useRunDraft } from './runDrafts'
-import { PhoneRunBar, PhoneTabs, PhoneWaitingBar } from './phoneRun'
+import { PhoneRunBar, PhoneTabs, PhoneWaitingBar, Refusal } from './phoneRun'
 import { phonePanelId, phoneTabId, RunTabContext, type PhoneTab } from './phoneTabs'
 import { TrackPicksButton } from './TrackPicksButton'
 import { limitsToSend, type FailureDock, type LimitFields } from './failureDock'
@@ -768,13 +768,13 @@ function FailureDockBody({
             Retry from {dock.stepKey}
           </button>
         </form>
-        {problem && <p role="alert">{problem}</p>}
+        {problem && <Refusal>{problem}</Refusal>}
         {retry.error && (
-          <p role="alert">
+          <Refusal>
             {changed
               ? 'Some of the text changed. The list above is read again: look it over, then Retry.'
               : retry.error.message}
-          </p>
+          </Refusal>
         )}
       </div>
       <AcceptOffer run={run} waiting={waiting} approved={approved} />
@@ -859,7 +859,7 @@ function AcceptOffer({
       >
         Accept these changes and carry on
       </button>
-      {accept.error && <p role="alert">{accept.error.message}</p>}
+      {accept.error && <Refusal>{accept.error.message}</Refusal>}
     </section>
   )
 }
@@ -975,8 +975,8 @@ function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock; draft
           ))}
         </div>
         <p className="muted">Your Answer is final.</p>
-        {problem && <p role="alert">{problem}</p>}
-        {answer.error && <p role="alert">{answer.error.message}</p>}
+        {problem && <Refusal>{problem}</Refusal>}
+        {answer.error && <Refusal>{answer.error.message}</Refusal>}
       </div>
     </footer>
   )
@@ -1010,7 +1010,7 @@ function AskingDockHost({
   const refused = lastRefused && refusedReply(dock, lastRefused, drafts)
   const refusal = refused && (
     <>
-      <p role="alert">{refused.message}</p>
+      <Refusal>{refused.message}</Refusal>
       {refused.kept !== null && (
         <label className="run-limit">
           What you typed, which was not sent

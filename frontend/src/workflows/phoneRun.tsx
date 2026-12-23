@@ -1,5 +1,6 @@
 /** The parts only the phone layout of a Run's page has: its compact top, and its two tabs. */
 import {
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -9,13 +10,15 @@ import {
 } from 'react'
 import { Icon } from '../icons'
 import { IconButton } from '../IconButton'
+import { usePanes } from '../layout'
 import type { RunPage } from './runPage'
 import { PHONE_TABS, phonePanelId, phoneTabId, type PhoneTab } from './phoneTabs'
 import { TrackPicksButton } from './TrackPicksButton'
 
 /**
  * The top of the page: the Task's title and **Close**, then a line of the Workflow and the state with
- * **Details**, which opens the rest in place: the Track and why, and **Cancel Run**.
+ * **Details**, which opens the rest in place: the whole Workflow, the Track and why, and
+ * **Cancel Run**.
  */
 export function PhoneRunBar({
   header,
@@ -57,6 +60,8 @@ export function PhoneRunBar({
         </button>
       </div>
       <div id={detailsId} className="run-phone-details" hidden={!open}>
+        {/* Whole here, as the line above may cut it. */}
+        <p>Workflow: {header.workflow}</p>
         <div className="run-phone-track">
           <span>
             Track: {track.track}
@@ -77,9 +82,26 @@ export function PhoneRunBar({
             Cancel Run
           </button>
         )}
-        {cancel.error && <p role="alert">{cancel.error.message}</p>}
+        {cancel.error && <Refusal>{cancel.error.message}</Refusal>}
       </div>
     </header>
+  )
+}
+
+/**
+ * Why what you pressed was not done, said by the button. In the phone layout that may be past the
+ * edge of what scrolls, so it is brought into view as it appears, without moving the focus.
+ */
+export function Refusal({ children }: { children: ReactNode }) {
+  const text = useRef<HTMLParagraphElement>(null)
+  const phone = usePanes() === 1
+  useEffect(() => {
+    if (phone) text.current?.scrollIntoView({ block: 'nearest' })
+  }, [phone, children])
+  return (
+    <p ref={text} className="run-refusal" role="alert">
+      {children}
+    </p>
   )
 }
 
