@@ -77,7 +77,7 @@ How the Desk and a Run share the window depends on its width, and changes as the
 
 In two or three panes the address of a Run, `/runs/<id>`, shows the Desk with that Run in the middle: opening an item, a Run's link and a tapped Run [Notification](notifications.md#notifications) all land there, and the item is marked on the Desk. With no Run open the pane says to pick one. **Close** on the Run goes back to the Desk with no Run in the pane. The evidence is the [same](workflows/using.md#the-run-page) as in the phone layout, but in a pane or tab rather than folded.
 
-**Retry** and **Accept** of a Failed Run, like the Gate's Answers and the Asking reply, stay pinned at the foot of the Run pane in every layout. The evidence shows a Failed Run's reason and limits, and does not repeat them.
+**Retry** and **Accept** of a Failed Run, like the Gate's Answers and the Asking reply, stay pinned at the foot of the Run pane. In the [phone layout](phone.md#bottom-tabs) they are at the foot of a tab of their own, and a Failed Run that offers both Retry and Accept pins neither there: they follow each other in one page that scrolls. The evidence shows a Failed Run's reason and limits, and does not repeat them.
 
 ## Keyboard
 

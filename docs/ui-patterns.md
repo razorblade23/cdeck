@@ -37,7 +37,7 @@ The phone comes first: design the 390px layout, then give the wide one more room
 | Main navigation | Bottom tabs, an icon over a word, and **Menu** for the rest | One group in the header, an icon and a word each, and **More** for the rare ones. Notifications, Sessions and **More** are icons alone |
 | The page open | Its tab is lit, or **Menu** and its row | Its button is lit, or **More** and its row |
 | Task panel | Full screen | Over the Board's edge up to 900px, and above that in the Board's place |
-| Run | Full screen | Beside the list it came from |
+| Run | Full screen: a compact header with **Details**, and, while it needs you, a tab for what waits and one for the Run | Beside the list it came from, with what waits pinned under the timeline |
 | The editor's side panel | A sheet from the bottom | Down the right side |
 | Columns | Now pinned, the others as tabs | All in view |
 | The Blocked view | One indented column, read downwards | A map from left to right, with lines |
@@ -156,7 +156,7 @@ Where the app doesn't follow its own rules, as measured on 2026-12-17. New work 
 **On the phone, at 390px:**
 
 - **Labels** and **Archive project** on the Board are 27px tall.
-- A Run page's **Cancel Run** and **Close** are 40px tall. The icons in the bars over a Terminal are too, and a Card's icons are 34px wide, both on purpose, to save room. So is a Card's Run line, 36px tall at its own 0.8125rem size: it is a line of the Card, not a field.
+- The icons in the bars over a Terminal are 40px tall, and a Card's icons are 34px wide, both on purpose, to save room. So is a Card's Run line, 36px tall at its own 0.8125rem size: it is a line of the Card, not a field.
 
 **Contrast:**
 

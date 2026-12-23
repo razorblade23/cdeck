@@ -1,16 +1,16 @@
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ProblemText } from './ProblemText'
 import { ApiError } from '../api/client'
 import { PullRequestSection } from '../tasks/PullRequestSection'
 import { noteByWhom } from '../tasks/timeline'
 import { useModels } from '../tasks/api'
 import { useAgentName } from '../agents/api'
-import { BOARD_PATH, DESK_PATH, goBackOrHome, navigate, openRun, useRunPageId } from '../navigation'
-import { openProjectTrackPicks } from './overlays'
+import { DESK_PATH, goBackOrHome, navigate, openRun, useRunPageId } from '../navigation'
+import { runIdOfPath } from '../routes'
 import { runTimeline, type ChildLine, type PassView, type TimelineRow } from './runTimeline'
 import { waitingPass } from './repeatPasses'
 import { usePanes } from '../layout'
-import { useDeskKeys } from '../shortcuts'
+import { isTextField, useDeskKeys } from '../shortcuts'
 import { evidencePlacement, type Panes } from '../panes'
 import {
   useAccept,
@@ -41,7 +41,7 @@ import { assessmentChangeLines, trackHandover } from './trackRun'
 import { gateSheet, resolutionsAfterGate } from './gateSheet'
 import { Resolutions } from './Resolutions'
 import { useNow } from '../useNow'
-import { onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
+import { isTimeLimitWanted, onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
   acceptOffer,
   checksWaitLine,
@@ -78,6 +78,10 @@ import {
   waitingKey,
 } from './runSummary'
 import { runPage } from './runPage'
+import { forgetRunDrafts, useRunDraft } from './runDrafts'
+import { PhoneRunBar, PhoneTabs, PhoneWaitingBar, Refusal } from './phoneRun'
+import { phonePanelId, phoneTabId, RunTabContext, type PhoneTab } from './phoneTabs'
+import { TrackPicksButton } from './TrackPicksButton'
 import { limitsToSend, type FailureDock, type LimitFields } from './failureDock'
 import { answerToSend, type GateDock } from './gateDock'
 import {
@@ -149,11 +153,23 @@ function RunPage({ runId, inPane = false }: { runId: number; inPane?: boolean })
   useDeskKeys((action) => {
     if (action.type === 'close') navigate(DESK_PATH)
   })
+  // Not on a resize, which mounts the page anew at the same address.
+  useEffect(
+    () => () => {
+      if (runIdOfPath(window.location.pathname) !== runId) forgetRunDrafts(runId)
+    },
+    [runId],
+  )
   const run = useRun(runId)
   const classes = ['run-page', panes === 1 && 'fits-phone', inPane && 'in-pane']
   return (
     <main aria-label="Run" className={classes.filter(Boolean).join(' ')}>
-      {run.isPending && <p className="run-pad">Reading…</p>}
+      {run.isPending &&
+        (panes === 1 ? (
+          <PhoneWaitingBar onClose={goBackOrHome}>Reading…</PhoneWaitingBar>
+        ) : (
+          <p className="run-pad">Reading…</p>
+        ))}
       {run.error && (
         <div className="run-pad run-stack">
           <p role="alert">
@@ -183,11 +199,49 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
   const now = useNow(1000)
   const timeline = runTimeline(run, showUnreached, now)
   const models = useModels()
-  const { header, notes, dock } = runPage(run, { models: models.data })
+  const { header, notes, dock, waits } = runPage(run, { models: models.data })
   const { track } = header
   const parentRunId = notes.cancelled?.parentRunId ?? null
+  const phone = panes === 1
+  const id = useId()
+  const [tab, setTab] = useState<PhoneTab>('waiting')
+  // What newly waits is shown first. The same thing read again leaves the tab as it is.
+  const [shownKey, setShownKey] = useState(waits?.key)
+  if (waits?.key !== shownKey) {
+    setShownKey(waits?.key)
+    setTab('waiting')
+  }
+  const tabbed = phone && waits !== null
+  // The on-screen keyboard shrinks the page: the field being typed in stays in view.
+  useEffect(() => {
+    if (!phone) return
+    const keepInView = () => {
+      const field = document.activeElement
+      if (isTextField(field)) field?.scrollIntoView({ block: 'nearest' })
+    }
+    window.addEventListener('resize', keepInView)
+    return () => window.removeEventListener('resize', keepInView)
+  }, [phone])
+  const panel = (of: PhoneTab) =>
+    tabbed
+      ? {
+          id: phonePanelId(id, of),
+          role: 'tabpanel',
+          'aria-labelledby': phoneTabId(id, of),
+          tabIndex: 0,
+          hidden: tab !== of,
+        }
+      : {}
   return (
-    <>
+    <RunTabContext value={{ hidden: tabbed && tab !== 'run', show: () => setTab('run') }}>
+      {phone ? (
+        <PhoneRunBar
+          header={header}
+          projectId={run.project_id}
+          cancel={cancel}
+          onClose={goBackOrHome}
+        />
+      ) : (
       <header className="run-bar">
         <div className="run-title">
           <strong className="run-page-title">{header.taskTitle}</strong>
@@ -215,10 +269,12 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
             Cancel Run
           </button>
         )}
-        <button type="button" onClick={panes === 1 ? goBackOrHome : () => navigate(DESK_PATH)}>
+        <button type="button" onClick={() => navigate(DESK_PATH)}>
           Close
         </button>
       </header>
+      )}
+      {tabbed && <PhoneTabs id={id} waiting={waits.label} selected={tab} onSelect={setTab} />}
       {placement === 'tab' && (
         <div className="run-tabs" role="tablist" aria-label="Run pane">
           {(['run', 'evidence'] as const).map((tab) => (
@@ -239,7 +295,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
           <EvidenceBlocks run={run} />
         </div>
       ) : (
-      <div className="run-body run-stack">
+      <div className="run-body run-stack" {...panel('run')}>
         {notes.review && (
           <p className="run-warning" role="note">
             {notes.review}
@@ -252,7 +308,8 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
             unfinishedRun={isUnfinished(run.state)}
           />
         )}
-        {cancel.error && <p role="alert">{cancel.error.message}</p>}
+        {/* The phone layout says it under the button. */}
+        {cancel.error && !phone && <p role="alert">{cancel.error.message}</p>}
         {notes.cancelled && (
           <p className="muted">
             {notes.cancelled.text}
@@ -322,10 +379,16 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
         )}
       </div>
       )}
-      {dock?.kind === 'failure' && <FailureDockBody run={run} dock={dock} />}
-      {dock?.kind === 'gate' && <GateDockBody run={run} dock={dock} />}
-      <AskingDockHost run={run} dock={dock?.kind === 'asking' ? dock : null} />
-    </>
+      <div className="run-waiting" {...panel('waiting')}>
+        {dock?.kind === 'failure' && waits && (
+          <FailureDockBody key={waits.key} run={run} dock={dock} draftKey={waits.key} />
+        )}
+        {dock?.kind === 'gate' && waits && (
+          <GateDockBody key={waits.key} run={run} dock={dock} draftKey={waits.key} />
+        )}
+        <AskingDockHost run={run} dock={dock?.kind === 'asking' ? dock : null} phone={phone} />
+      </div>
+    </RunTabContext>
   )
 }
 
@@ -627,9 +690,17 @@ function RunLinksSection({ run }: { run: Run }) {
  * it ended, with its limits to raise. Retrying is an Approval, so for a Linked Task it shows the Issue text as it
  * is now and sends it back, as Dispatch does. Nothing is retried but by this button.
  */
-function FailureDockBody({ run, dock }: { run: Run; dock: FailureDock }) {
+function FailureDockBody({
+  run,
+  dock,
+  draftKey,
+}: {
+  run: Run
+  dock: FailureDock
+  draftKey: string
+}) {
   const retry = useRetry(run.id)
-  const [edited, setEdited] = useState<Partial<LimitFields>>({})
+  const [edited, setEdited] = useRunDraft<Partial<LimitFields>>(run.id, draftKey, {})
   const [problem, setProblem] = useState<string | null>(null)
   const issue = useRunText(run.id)
   const fields = { ...dock.fields, ...edited }
@@ -656,51 +727,56 @@ function FailureDockBody({ run, dock }: { run: Run; dock: FailureDock }) {
   }
 
   return (
-    <footer className="run-dock" aria-label={dock.outcome}>
-      <p className="run-failure" role="alert">
-        <strong>
-          {dock.outcome} at {dock.stepKey}.
-        </strong>{' '}
-        {dock.reason}
-      </p>
-      <details>
-        <summary>Text you approve by retrying</summary>
-        {issue.isPending && <p>Reading…</p>}
-        {issue.data && <ApprovedText approved={issue.data} />}
-      </details>
-      {issue.error && <p role="alert">{issue.error.message}</p>}
-      {plan && <ParentRetryList plan={plan} />}
-      <form
-        className="run-row"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
-        }}
-      >
-        {dock.names.some((name) => dock.fields[name] !== '') &&
-          dock.names.map((name) => (
-            <label key={name} className="run-limit">
-              {name}
-              <input
-                inputMode="decimal"
-                value={fields[name]}
-                placeholder={name === 'turns' ? 'no limit' : ''}
-                onChange={(e) => setEdited({ ...edited, [name]: e.target.value })}
-              />
-            </label>
-          ))}
-        <button type="submit" data-variant="primary" disabled={waiting || retry.isPending}>
-          Retry from {dock.stepKey}
-        </button>
-      </form>
-      {problem && <p role="alert">{problem}</p>}
-      {retry.error && (
-        <p role="alert">
-          {changed
-            ? 'Some of the text changed. The list above is read again: look it over, then Retry.'
-            : retry.error.message}
+    // With a second choice after Retry nothing is pinned in the phone layout: it would hide it.
+    <footer className="run-dock" aria-label={dock.outcome} data-pins={!acceptOffer(run) || undefined}>
+      <div className="run-dock-sheet">
+        <p className="run-failure" role="alert">
+          <strong>
+            {dock.outcome} at {dock.stepKey}.
+          </strong>{' '}
+          {dock.reason}
         </p>
-      )}
+        <details>
+          <summary>Text you approve by retrying</summary>
+          {issue.isPending && <p>Reading…</p>}
+          {issue.data && <ApprovedText approved={issue.data} />}
+        </details>
+        {issue.error && <p role="alert">{issue.error.message}</p>}
+        {plan && <ParentRetryList plan={plan} />}
+      </div>
+      <div className="run-dock-foot">
+        <form
+          className="run-row"
+          onSubmit={(e) => {
+            e.preventDefault()
+            submit()
+          }}
+        >
+          {dock.names.some((name) => dock.fields[name] !== '') &&
+            dock.names.map((name) => (
+              <label key={name} className="run-limit">
+                {name}
+                <input
+                  inputMode="decimal"
+                  value={fields[name]}
+                  placeholder={name === 'turns' ? 'no limit' : ''}
+                  onChange={(e) => setEdited({ ...edited, [name]: e.target.value })}
+                />
+              </label>
+            ))}
+          <button type="submit" data-variant="primary" disabled={waiting || retry.isPending}>
+            Retry from {dock.stepKey}
+          </button>
+        </form>
+        {problem && <Refusal>{problem}</Refusal>}
+        {retry.error && (
+          <Refusal>
+            {changed
+              ? 'Some of the text changed. The list above is read again: look it over, then Retry.'
+              : retry.error.message}
+          </Refusal>
+        )}
+      </div>
       <AcceptOffer run={run} waiting={waiting} approved={approved} />
     </footer>
   )
@@ -783,7 +859,7 @@ function AcceptOffer({
       >
         Accept these changes and carry on
       </button>
-      {accept.error && <p role="alert">{accept.error.message}</p>}
+      {accept.error && <Refusal>{accept.error.message}</Refusal>}
     </section>
   )
 }
@@ -810,28 +886,14 @@ function TrackReason({ why }: { why: string }) {
   )
 }
 
-/** Opens the Project's Tracks, which are in its edit form on the board. */
-function TrackPicksButton({ projectId }: { projectId: number }) {
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        if (navigate(BOARD_PATH)) openProjectTrackPicks(projectId)
-      }}
-    >
-      Tracks
-    </button>
-  )
-}
-
 /**
  * Pinned at the bottom of a Run At a Gate: the message, the answers, an optional note and, if the
  * Issue changed since you approved it, a warning that does not stop you. Your Answer is final.
  */
-function GateDockBody({ run, dock }: { run: Run; dock: GateDock }) {
+function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock; draftKey: string }) {
   const answer = useAnswer(run.id)
   const change = useIssueChange(run.id, run.issue_number !== null)
-  const [note, setNote] = useState('')
+  const [note, setNote] = useRunDraft(run.id, draftKey, '')
   const [problem, setProblem] = useState<string | null>(null)
   // Chosen by key, and sent only by Ctrl/Cmd+Enter.
   const [picked, setPicked] = useState<string | null>(null)
@@ -913,23 +975,42 @@ function GateDockBody({ run, dock }: { run: Run; dock: GateDock }) {
           ))}
         </div>
         <p className="muted">Your Answer is final.</p>
-        {problem && <p role="alert">{problem}</p>}
-        {answer.error && <p role="alert">{answer.error.message}</p>}
+        {problem && <Refusal>{problem}</Refusal>}
+        {answer.error && <Refusal>{answer.error.message}</Refusal>}
       </div>
     </footer>
   )
 }
 
 /** The Asking dock, and the refusal of a reply, which stays on the page where the dock goes. */
-function AskingDockHost({ run, dock }: { run: Run; dock: AskingDock | null }) {
+function AskingDockHost({
+  run,
+  dock,
+  phone,
+}: {
+  run: Run
+  dock: AskingDock | null
+  phone: boolean
+}) {
   // Held here, as a refused reply reads the Run afresh, which may replace or remove the dock.
   const reply = useReplyToAsking(run.id)
   // By round, so that what was typed for one is never sent for the next.
-  const [drafts, setDrafts] = useState<Record<number, string>>({})
-  const refused = refusedReply(dock, reply, drafts)
+  const [drafts, setDrafts] = useRunDraft<Record<number, string>>(run.id, 'answers', {})
+  // The last reply that was refused, as a resize that mounts the page anew forgets the reply.
+  const [lastRefused, setLastRefused] = useRunDraft<Parameters<typeof refusedReply>[1] | null>(
+    run.id,
+    'refused',
+    null,
+  )
+  const { mutate } = reply
+  const send: typeof mutate = (sending) => {
+    setLastRefused(null)
+    mutate(sending, { onError: (error) => setLastRefused({ error, variables: sending }) })
+  }
+  const refused = lastRefused && refusedReply(dock, lastRefused, drafts)
   const refusal = refused && (
     <>
-      <p role="alert">{refused.message}</p>
+      <Refusal>{refused.message}</Refusal>
       {refused.kept !== null && (
         <label className="run-limit">
           What you typed, which was not sent
@@ -944,7 +1025,9 @@ function AskingDockHost({ run, dock }: { run: Run; dock: AskingDock | null }) {
         key={dock.attemptId}
         run={run}
         dock={dock}
-        reply={reply}
+        sending={reply.isPending}
+        onSend={send}
+        phone={phone}
         text={drafts[dock.attemptId] ?? ''}
         setText={(text) => setDrafts({ ...drafts, [dock.attemptId]: text })}
         refusal={refusal}
@@ -953,7 +1036,7 @@ function AskingDockHost({ run, dock }: { run: Run; dock: AskingDock | null }) {
   }
   return (
     refusal && (
-      <footer className="run-dock" data-kind="asking" aria-label="Reply refused">
+      <footer className="run-dock" data-kind="asking" data-refusal aria-label="Reply refused">
         {refusal}
       </footer>
     )
@@ -969,83 +1052,93 @@ function AskingDockHost({ run, dock }: { run: Run; dock: AskingDock | null }) {
 function AskingDockBody({
   run,
   dock,
-  reply,
+  sending,
+  onSend,
+  phone,
   text,
   setText,
   refusal,
 }: {
   run: Run
   dock: AskingDock
-  reply: ReturnType<typeof useReplyToAsking>
+  /** Whether a reply is on its way. */
+  sending: boolean
+  onSend: (reply: Parameters<ReturnType<typeof useReplyToAsking>['mutate']>[0]) => void
+  phone: boolean
   text: string
   setText: (text: string) => void
   refusal: ReactNode
 }) {
   // Read afresh for each round.
   const change = useIssueChange(run.id, run.issue_number !== null, dock.attemptId)
-  const sending = answerReply(dock, text)
+  const answer = answerReply(dock, text)
   const recommended = recommendedReply(dock, text)
   const blocked = recommendedBlocked(dock, text)
   const warning = carryOnWarning(dock)
   const warningId = useId()
   const pass = waitingPass(run.steps, dock.stepKey)
   useDeskKeys((action) => {
-    if (action.type === 'send' && sending && !reply.isPending) reply.mutate(sending)
+    if (action.type === 'send' && answer && !sending) onSend(answer)
   })
   return (
-    <footer className="run-dock" data-kind="asking" aria-label="Asking">
-      {pass && <p className="muted">{pass}</p>}
-      <p className="run-gate-message">{dock.questions}</p>
-      {change.data?.changed && (
-        <p className="run-warning" role="status">
-          The Task’s text has changed since you approved it. You can still answer.
-        </p>
-      )}
-      <form
-        className="run-stack"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (sending) reply.mutate(sending)
-        }}
-      >
-        <label className="run-limit">
-          Your Answer
-          <textarea
-            rows={6}
-            maxLength={ANSWER_MAX_LENGTH}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
-        </label>
-        <div className="run-row">
-          <button type="submit" data-variant="primary" disabled={!sending || reply.isPending}>
-            Answer
-          </button>
-          <button
-            type="button"
-            disabled={!recommended || reply.isPending}
-            onClick={() => recommended && reply.mutate(recommended)}
-          >
-            Go with recommended
-          </button>
-          <button
-            type="button"
-            disabled={reply.isPending}
-            aria-describedby={warning ? warningId : undefined}
-            onClick={() => reply.mutate(carryOnReply(dock))}
-          >
-            Carry on without answering
-          </button>
-        </div>
-        {warning && (
-          <p id={warningId} className="muted">
-            {warning}
+    <footer className="run-dock" data-kind="asking" data-pins aria-label="Asking">
+      <div className="run-dock-sheet">
+        {pass && <p className="muted">{pass}</p>}
+        <p className="run-gate-message">{dock.questions}</p>
+        {change.data?.changed && (
+          <p className="run-warning" role="status">
+            The Task’s text has changed since you approved it. You can still answer.
           </p>
         )}
-      </form>
-      {blocked && <p className="muted">{blocked}</p>}
-      <p className="muted">Your choice is final.</p>
-      {refusal}
+      </div>
+      <div className="run-dock-foot">
+        <form
+          className="run-stack"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (answer) onSend(answer)
+          }}
+        >
+          <label className="run-limit">
+            Your Answer
+            <textarea
+              // Where the phone's box can't grow with its text, it is two lines and scrolls.
+              rows={phone ? 2 : 6}
+              maxLength={ANSWER_MAX_LENGTH}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+          </label>
+          <div className="run-row">
+            <button type="submit" data-variant="primary" disabled={!answer || sending}>
+              Answer
+            </button>
+            <button
+              type="button"
+              disabled={!recommended || sending}
+              onClick={() => recommended && onSend(recommended)}
+            >
+              Go with recommended
+            </button>
+            <button
+              type="button"
+              disabled={sending}
+              aria-describedby={warning ? warningId : undefined}
+              onClick={() => onSend(carryOnReply(dock))}
+            >
+              Carry on without answering
+            </button>
+          </div>
+          {warning && (
+            <p id={warningId} className="muted">
+              {warning}
+            </p>
+          )}
+        </form>
+        {blocked && <p className="muted">{blocked}</p>}
+        <p className="muted">Your choice is final.</p>
+        {refusal}
+      </div>
     </footer>
   )
 }
@@ -1239,11 +1332,14 @@ function TimeLimit({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const extend = useExtendTime(run.id)
   const [pressed, setPressed] = useState<number | null>(null)
   const ref = useRef<HTMLDivElement>(null)
+  const runTab = useContext(RunTabContext)
   const reached = time?.left === 'time limit reached'
   const offered = !reached && (attempt.can_extend || Boolean(attempt.extend_blocked))
   useEffect(() => {
     // Where a near-limit Notification was tapped: bring the buttons into view, and focus them.
     const land = () => {
+      // Out of sight in the phone's other tab: shown first, and then landed on.
+      if (runTab.hidden && ref.current && isTimeLimitWanted(run.id)) return runTab.show()
       if (!takeTimeLimitFocus(run.id) || !ref.current) return
       ref.current.scrollIntoView({ block: 'center' })
       const button = ref.current.querySelector<HTMLButtonElement>('button:not(:disabled)')
@@ -1251,7 +1347,8 @@ function TimeLimit({ run, attempt }: { run: Run; attempt: RunAttempt }) {
     }
     land()
     return onTimeLimitFocus(land)
-  }, [run.id])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run.id, runTab.hidden])
   if (!time) return null
   return (
     <div className="run-time" id="time-limit" ref={ref} tabIndex={-1}>
@@ -1338,7 +1435,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const resume = useResumeAttempt(runId)
   const agentName = useAgentName(attempt.agent)
   const steer = useSteer(runId)
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useRunDraft(runId, `steer:${attempt.id}`, '')
   const [open, setOpen] = useState(attempt.state === 'running')
   const watching = attempt.state === 'running' && attempt.steering === 'pending'
   const log = useAttemptLog(runId, attempt.id, open, watching)
