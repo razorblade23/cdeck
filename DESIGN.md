@@ -348,6 +348,8 @@ Steps down a 2px line, each a dot in its state's colour: a ring if it was skippe
 
 What a Run needs of you is pinned under its timeline: a 2px amber or rose line on top, a 6% tint of the same colour, then the question and its Answers. It stays in reach however far the timeline scrolls.
 
+In the phone layout it has a tab to itself instead, beside **Run**, in the look of the Column tabs (`column-tab`), with no state colour on the tabs. It keeps its line and tint and takes all the height left: what is read scrolls, and under a 1px line what you answer with is pinned at the foot, in controls at least 44px tall. Where two choices follow each other, as Retry and Accept, nothing is pinned.
+
 ### Motion
 
 Colour changes take 120ms `ease-out`. What opens or moves uses `--ease-out` (`cubic-bezier(0.16, 1, 0.3, 1)`) for 140 to 360ms and travels at most 8px. The one exception is the light of the main navigation, which glides the whole way to the next button in 200ms; it doesn't glide when its button only moves or changes width. What opens from the header slides 4px in 140ms and closes at once. The only looping motion is a Desk item's small activity icon and a loading ring. Everything that moves has a `prefers-reduced-motion` version that stays still, or for the loading ring turns slowly. Hover styles sit in `@media (hover: hover)`, or they stick after a tap.

@@ -20,10 +20,14 @@ export function onTimeLimitFocus(listener: () => void): () => void {
   return () => void listeners.delete(listener)
 }
 
+/** Whether a Notification asks for the time line of this Run, which has yet to take the focus. */
+export const isTimeLimitWanted = (runId: number): boolean =>
+  wanted === runId || window.location.hash === HASH
+
 /** Whether the time line of this Run is to take the focus now; asked by that line. */
 export function takeTimeLimitFocus(runId: number): boolean {
+  if (!isTimeLimitWanted(runId)) return false
   const fromAddress = window.location.hash === HASH
-  if (wanted !== runId && !fromAddress) return false
   wanted = null
   if (fromAddress) {
     window.history.replaceState(window.history.state, '', window.location.pathname)

@@ -77,6 +77,7 @@ test('a Failed Run offered a Retry shows its header, the cost and the failure do
       names: ['minutes'],
       fields: { minutes: '30', usd: '', turns: '', tokens: '' },
     },
+    waits: { label: 'Failed', key: 'failure:1:1:' },
   })
 })
 
@@ -114,6 +115,7 @@ test('a Cancelled Run with its Parent says so and points to the Parent, with no 
       },
     },
     dock: null,
+    waits: null,
   })
 })
 
@@ -163,6 +165,7 @@ test('a Run At a Gate pins its Gate and can be cancelled', () => {
       trackChange: null,
       resolutions: null,
     },
+    waits: { label: 'Gate', key: 'gate:ask' },
   })
 })
 
@@ -190,6 +193,7 @@ test('an Asking Run pins its questions', () => {
       questions: 'What version?',
       carryOnFails: true,
     },
+    waits: { label: 'Questions', key: 'asking:4' },
   })
 })
 
@@ -314,4 +318,44 @@ test('a Failed Child Run whose Parent has ended points to the Parent, and one wh
     assert.equal(notes.cancelled?.parentRunId, 7)
   }
   assert.equal(page(aRun({ state: 'failed', parent: parent('running') })).notes.cancelled, null)
+})
+
+const askingRun = (attemptId: number): Run =>
+  aRun({
+    state: 'asking',
+    asking: { step_key: 'implement', attempt_id: attemptId, questions: 'Which one?', carry_on_fails: false },
+  })
+
+const gateRun = (stepId: number): Run =>
+  aRun({
+    state: 'at_gate',
+    gate: { step_key: 'ok', message: 'Build it?', answers: ['go'] } as unknown as Run['gate'],
+    steps: [
+      aStep({ id: 1, key: 'ok', type: 'gate', state: 'succeeded' }),
+      aStep({ id: stepId, key: 'ok', type: 'gate', state: 'waiting' }),
+    ],
+  })
+
+test('what waits is named by what it is, and nothing waits without a dock', () => {
+  assert.equal(page(askingRun(3)).waits?.label, 'Questions')
+  assert.equal(page(gateRun(2)).waits?.label, 'Gate')
+  assert.equal(page(failedRun()).waits?.label, 'Failed')
+  const cancelled = failedRun({ state: 'cancelled', steps: [aStep({ state: 'cancelled' })] })
+  assert.equal(page(cancelled).waits?.label, 'Cancelled')
+  assert.equal(page(aRun({ state: 'running' })).waits, null)
+})
+
+test('what waits keeps its key when the Run is read again, and the next thing has another', () => {
+  const key = (run: Run) => page(run).waits?.key
+  assert.equal(key(askingRun(3)), key(askingRun(3)))
+  assert.notEqual(key(askingRun(3)), key(askingRun(4)))
+  // The same Gate in the next Pass of a Repeat is another Step.
+  assert.equal(key(gateRun(2)), key(gateRun(2)))
+  assert.notEqual(key(gateRun(2)), key(gateRun(5)))
+  // The same Step failing again after a Retry has one Attempt more.
+  const again = failedRun({
+    steps: [aStep({ state: 'failed', attempts: [anAttempt(), anAttempt({ id: 2, number: 2 })] })],
+  })
+  assert.equal(key(failedRun()), key(failedRun()))
+  assert.notEqual(key(failedRun()), key(again))
 })

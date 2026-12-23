@@ -26,6 +26,10 @@
 #   needs_you_ages   adds a Task under Needs you for each thing its time counts from, with a time of
 #            minutes, hours or days, one in the future, one unknown and long names to wrap, and two
 #            Sessions, in tmux without an Agent
+#   run_states   adds a Run in each state its page shows something else for, and sets the numbers of
+#            their pages: $ASKING (long questions) $ASKING_SHORT (its second Pass) $ASKING_COMBINE
+#            $GATE_MANY (long Answers, after a timeline) $FAILED (with limits) $FAILED_ACCEPT
+#            $PARENT_CANCELLED (many Child Runs) $CANCELLED $RUNNING (can be steered) $COMPLETED
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # It needs `uv sync` in backend. The pages also need `npm ci && npm run build` in frontend, again
@@ -286,6 +290,168 @@ for title, state, seconds in (("Session that needs input", "needs_input", 250), 
     for option, value in marks.items():
         subprocess.run(["tmux", "set-option", "-p", "-t", name, option, value], check=True)
 PYTHON
+
+# A Run in each state of its page, made as the ones above are.
+cat >> "$S/api.sh" <<SH
+run_states() {
+  "$PY" "$S/states.py" "$S/cdeck.db" "$S/attempts" > "$S/states" && . "$S/states"
+}
+SH
+cat > "$S/states.py" <<'PYTHON'
+import json, os, pathlib, sqlite3, subprocess, sys, urllib.request
+from datetime import UTC, datetime, timedelta
+
+def post(path, body):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+def run(title, **fields):
+    task = post("projects/1/tasks", {"title": title, "column": "next"} | fields)["id"]
+    return post(f"tasks/{task}/runs", {"workflow_id": "sample", "approved": {"title": title, "body": ""}})["id"]
+
+def ago(minutes):
+    return (datetime.now(UTC) - timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S.%f")
+
+QUESTIONS = """How should the merge be completed, given that the sandbox does not let me write `.claude/agents/implementer.md` and `.codex/agents/implementer.toml`?
+
+Recommended: run it yourself in a normal terminal, after reviewing those two files with `git diff fe3eb419 origin/main -- .claude .codex`:
+  cd /home/someone/.local/share/cdeck/worktrees/179-wizard-settings-not-accepted-after-installing-11169efb
+  git fetch origin main
+  git merge --no-ff origin/main
+  git merge-base --is-ancestor origin/main HEAD
+  git diff origin/main...HEAD --stat   (should list the same 11 files)
+There are no conflicts with 5478e176. If the fetch brings newer commits, rerun the suites.
+
+2. Should the old setting still be read?
+Recommended: yes, for one version, with a warning in the log that names the new setting.
+
+3. The build takes its list of languages from a file of its own. Which of these is meant to win?
+  a) the file, as it is today
+  b) the setting, with the file as what it falls back to
+Recommended: b, as the setting is what the user chose last."""
+REASON = (
+    "It touches the installer and the contract between the wizard and the settings it writes, but the change "
+    "itself is small: one name is out of date, and the tests that cover it are next to it. Nothing is deleted "
+    "and no data moves, so it does not need a review of its own before it is built."
+)
+TITLE = 'Wizard: "Settings were not accepted: subtitles.languages" after installing the Plitvice build on a clean device'
+
+db = sqlite3.connect(sys.argv[1])
+db.execute("pragma busy_timeout = 10000")
+directories = pathlib.Path(sys.argv[2])
+
+def change(table, of, **fields):
+    names = ", ".join(f"{name} = ?" for name in fields)
+    values = [json.dumps(v) if isinstance(v, dict | list) else v for v in fields.values()]
+    db.execute(f"update {table} set {names} where id = ?", (*values, of))
+
+def step_of(run_id):
+    return db.execute("select id from step where run_id = ? order by position desc", (run_id,)).fetchone()[0]
+
+def attempt(step, state="succeeded", limits=None, **fields):
+    directory = directories / str(step)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "status.json").write_text(json.dumps({"steering": True, "extending": True}))
+    row = {"step_id": step, "number": 1, "state": state, "agent": "claude-code", "directory": str(directory),
+           "limits": json.dumps(limits or {"minutes": 30, "usd": 5, "turns": 80}), "started_at": ago(24),
+           "finished_at": None if state == "running" else ago(3)} | fields
+    db.execute(f"insert into attempt ({', '.join(row)}) values ({', '.join('?' * len(row))})", tuple(row.values()))
+
+def before(run_id, count=9):
+    """Steps that Succeeded before the last one, for a timeline that scrolls."""
+    db.execute("update step set position = ? where run_id = ?", (count, run_id))
+    for position in range(count):
+        db.execute(
+            "insert into step (run_id, key, position, type, state, took_otherwise, accepted, finish_owed, checks_seen, started_at, finished_at) "
+            "values (?, ?, ?, 'agent', 'succeeded', 0, 0, 0, 0, ?, ?)",
+            (run_id, f"part-{position + 1}", position, ago(90), ago(80)),
+        )
+        attempt(db.execute("select last_insert_rowid()").fetchone()[0], cost_usd=0.4, turns=12)
+
+GATES = {}
+
+def write_workflow(run_id):
+    """The Run's copy of its Workflow, of the Steps it was given here, which cdeck looks each up in."""
+    steps = []
+    for key, kind in db.execute("select key, type from step where run_id = ? order by position", (run_id,)):
+        more = {"gate": GATES.get(run_id, {"message": "Build it?", "answers": ["go", "no"]}),
+                "agent": {"prompt": "Build it."}}
+        steps.append({"id": key, "type": kind} | more.get(kind, {}))
+    workflow = json.loads(db.execute("select workflow from run where id = ?", (run_id,)).fetchone()[0])
+    change("run", run_id, workflow=workflow | {"steps": steps})
+
+# Every Run first, through the API, so that no write here holds the database while cdeck writes.
+asking, short, combine = run(TITLE), run("Short question"), run("Combine the Child Tasks of the settings page")
+gate = run("Task whose Gate has many Answers")
+failed = run("Task whose Run failed at its limit")
+accept, cancelled = run("Task whose Run changed a branch"), run("Task whose Run you cancelled")
+parent = run("Parent Task whose Child Runs were cancelled with it")
+children = [run(f"Child Task {n} with a title long enough to wrap on a phone") for n in range(1, 13)]
+running, completed = run("Task whose Run is being steered"), run("Task whose Run completed")
+
+for of, kind, questions in ((asking, "agent", QUESTIONS), (short, "agent", "Which one?"), (combine, "combine", QUESTIONS)):
+    change("run", of, state="asking")
+    step = step_of(of)
+    change("step", step, type=kind, key="build")
+    attempt(step, questions=questions, cost_usd=0.8, turns=20)
+change("run", asking, track="small", track_place=2, assessment_source="triage", assessment_reason=REASON,
+       assessment={"kind": "technical", "effort": "small", "areas": ["ui", "auth"]},
+       workflow_name="Small change with a Workflow name that is long")
+before(asking)
+change("step", step_of(short), pass_number=2)
+
+answers = ["build it as it stands", "build it, but leave the installer out of this change", "write the brief again",
+           "split it into Child Tasks", "stop"]
+GATES[gate] = {"answers": answers,
+               "message": "The brief is ready.\n\n" + "It covers the installer, the settings it writes and the tests. " * 14}
+before(gate)
+
+for of in (failed, accept, cancelled, completed, parent):
+    change("run", of, finished_at=ago(3))
+change("run", failed, state="failed")
+change("step", step_of(failed), type="agent", key="build", state="failed", failure_reason="time_limit",
+       failure_message="The step reached its time limit of 30 minutes, and was stopped. " * 6)
+attempt(step_of(failed), state="failed", reason="time_limit", cost_usd=2.1, turns=61)
+before(failed)
+change("run", accept, state="failed")
+change("step", step_of(accept), type="agent", key="build", state="failed", failure_reason="refs_changed",
+       failure_message="Branches or tags changed while the step ran.",
+       ref_changes=[{"ref": f"refs/heads/topic-{n}", "old": None, "new": "5478e176"} for n in range(6)])
+attempt(step_of(accept), state="failed", reason="refs_changed")
+change("run", cancelled, state="cancelled", cancelled_by="user")
+change("step", step_of(cancelled), type="agent", key="build", state="cancelled")
+attempt(step_of(cancelled), state="cancelled")
+change("run", parent, state="cancelled", cancelled_by="user")
+change("step", step_of(parent), type="join", key="join", state="cancelled")
+for child in children:
+    change("run", child, state="cancelled", cancelled_by="parent_cancelled", parent_run_id=parent, finished_at=ago(3))
+    change("step", step_of(child), type="agent", key="build", state="cancelled")
+change("run", completed, state="completed")
+change("step", step_of(completed), state="succeeded", output={"answer": "go"}, finished_at=ago(3))
+before(completed)
+change("run", running, state="running")
+change("step", step_of(running), type="agent", key="build", state="running")
+# In place of its supervisor: a process named by its directory, which ends when the preview deletes it.
+kept = str(directories / str(step_of(running)))
+WAIT = "import pathlib, sys, time\nwhile pathlib.Path(sys.argv[1]).exists(): time.sleep(1)"
+directories.joinpath(str(step_of(running))).mkdir(parents=True)
+supervisor = subprocess.Popen([sys.executable, "-c", WAIT, kept], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+attempt(step_of(running), state="running", supervisor_pid=supervisor.pid)
+before(running)
+for of in (asking, short, combine, gate, failed, accept, cancelled, parent, *children, running, completed):
+    write_workflow(of)
+change("step", step_of(gate), definition=GATES[gate] | {"id": "ok", "type": "gate"})
+db.commit()
+for name, of in (("ASKING", asking), ("ASKING_SHORT", short), ("ASKING_COMBINE", combine), ("GATE_MANY", gate),
+                 ("FAILED", failed), ("FAILED_ACCEPT", accept), ("PARENT_CANCELLED", parent), ("CANCELLED", cancelled),
+                 ("RUNNING", running), ("COMPLETED", completed)):
+    print(f"export {name}={of}")
+PYTHON
+
 submit_draft 'The API has documents of its own, which need a Workflow that checks them.'
 
 mkdir -p "$SHOTS"

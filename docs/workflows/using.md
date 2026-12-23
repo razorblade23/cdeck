@@ -230,6 +230,7 @@ Everything that shows a Run opens it: the Card's Run line, the Desk, the Workflo
 Its top names the Task, the Workflow it picked with its number of Gates ("Small change · 2 Gates") and the Run's state, and the Track with the rule that matched ("Track: small · rule 3"), the Assessment the Run began with (Kind · Effort · Areas) and why it is so: Triage's reason, the Escalate's, or "You changed the Assessment". A long reason shows its first two lines, and all of it when pressed, as the top stays in place while the timeline scrolls. An Escalate that revised the Assessment but kept the Track is listed under the header, one line each, with the Assessment before and after and its reason.
 **Tracks** beside the Track opens the edit form of the Run's Project, where its Tracks are.
 It has **Close**, and with **Cancel Run** while the Run is unfinished.
+In the phone layout the top is compact: the title on two lines (press a longer one to see all of it), **Close** as an icon, and one line with the Workflow, the state and **Details**, which opens the Track, **Tracks**, the Assessment, the whole reason and **Cancel Run** in place.
 Cancel asks first, stops the Agent step, which can [take a while](#a-cancelled-step-that-is-still-stopping), and leaves what it had done.
 Below come why a Queued Run is so, who Cancelled a Run that can't be retried, the model it was Dispatched with unless that was Default, such as "Model: Sonnet", and, for a Task with several Runs, a picker of the earlier ones.
 
@@ -281,7 +282,7 @@ It reads nothing until you open it, and then once: the page's refreshing does no
 - **At a Gate**: the Delegate list or the Track change, the spec and Comments of a Linked Task's Issue, with a warning if the Issue changed since you approved it, and the [Plan limit](#plan-limits) readings.
 - **Asking**: the questions, and the Task's text, Notes included, with the same warning.
 - **Failed**: the reason and the limits the Step ran under.
-  **Retry** and **Accept** stay pinned at the bottom.
+  **Retry** and **Accept** stay pinned at the bottom, or on a phone are in the **Failed** tab.
 - **Any other Run that reached a Step that changes files**, running or ended: the files its Task's branch changes against the default branch, each with the lines added and removed and the totals; the latest Agent step's summary; Plan limit readings; and **Merge** with **Open draft** (see [Merging a Task](../worktrees.md#merging-a-task)), and the link to the Pull request GitHub shows for the branch, beside them.
 
 Above the changed files, that Evidence names the other Tasks whose branch conflicts with this Run's Task branch ([ADR-0035](../adr/0035-agent-steps-run-in-parallel-and-conflicts-are-shown-not-prevented.md)), one line each, such as "Conflicts with #356 Task title in `workflows/runs.py`", with every file that clashes.
@@ -330,6 +331,8 @@ A Parent Run's page lists its Child Runs, each with its state and a link.
 **Cancel Run** on a Parent Run says that its unfinished Child Runs are cancelled too.
 
 What needs you is pinned at the bottom.
+In the phone layout it has a tab of its own instead, **Questions**, **Gate**, **Failed** or **Cancelled**, beside **Run**, which holds the rest of the page: see [Phone](../phone.md#bottom-tabs).
+What you typed and haven't sent stays while you are on the Run's page, also as the window is resized.
 
 ### A Run a Guard stopped
 
@@ -394,7 +397,7 @@ An extension made in the last instant before the old deadline may come too late,
 
 ## Gates and Answers
 
-At a Gate the page shows a sheet that puts the evidence first.
+At a Gate the page shows a sheet that puts the evidence first, in the phone layout in the **Gate** tab, with the timeline in **Run** beside it.
 In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Tracks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or for a Track change the Assessment before and after (open), the rule that matched, the reason and the Workflow that would run); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists.
 Pressing one answers at once, without a confirmation, and **the Answer is final**.
 The note goes with it, and later Steps can use both.
@@ -539,7 +542,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
 ## Asking
 
 An Agent step whose Workflow file [says so](spec.md#asking-adr-0021) can have questions for you.
-The Run is then **Asking**, and the bottom of the page shows the questions as plain text, a box for your reply and three buttons, on a wide screen and on a phone:
+The Run is then **Asking**, and the bottom of the page, or on a phone its **Questions** tab, shows the questions as plain text, a box for your reply and three buttons, which on a phone stay at the foot while the questions scroll:
 
 - **Answer** sends what you typed.
   It is disabled while the box is empty.
@@ -577,7 +580,7 @@ Each time it starts Asking it sends a [Notification](#notifications), which name
 
 ## A Run that failed or was cancelled
 
-The bottom of the page shows which Step the Run failed at and why, or which Step it was cancelled at and who cancelled it.
+The bottom of the page, or on a phone its **Failed** or **Cancelled** tab, shows which Step the Run failed at and why, or which Step it was cancelled at and who cancelled it.
 
 - **Retry from** that Step runs it again.
   For an Agent step that is a new Attempt, with a new conversation.

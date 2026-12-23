@@ -38,6 +38,11 @@ export type RunPage = {
     totalCost: string | null
   }
   dock: PageDock | null
+  /**
+   * What waits for you, while there is a dock: the name of its tab in the phone layout, and a key
+   * that stays the same as the Run is read again and differs for the next thing to wait.
+   */
+  waits: { label: string; key: string } | null
 }
 
 /** What the Run page says of `run`; `models` is what the model line names the Run's model from. */
@@ -62,7 +67,22 @@ export function runPage(run: Run, { models }: { models: Models | undefined }): R
       totalCost: totalCost(run.steps),
     },
     dock,
+    waits: dock && { label: waitsLabel(dock), key: waitsKey(run, dock) },
   }
+}
+
+function waitsLabel(dock: PageDock): string {
+  if (dock.kind === 'failure') return dock.outcome
+  return dock.kind === 'gate' ? 'Gate' : 'Questions'
+}
+
+/** The same Gate may wait again in another Pass, and the same Step fail again after a Retry. */
+function waitsKey(run: Run, dock: PageDock): string {
+  if (dock.kind === 'asking') return `asking:${dock.attemptId}`
+  const state = dock.kind === 'gate' ? 'waiting' : run.state
+  const step = run.steps.findLast((s) => s.key === dock.stepKey && s.state === state)
+  if (dock.kind === 'gate') return `gate:${step?.id ?? dock.stepKey}`
+  return `failure:${step?.id ?? dock.stepKey}:${step?.attempts.length ?? 0}:${step?.finished_at ?? ''}`
 }
 
 function pageDock(run: Run): PageDock | null {
