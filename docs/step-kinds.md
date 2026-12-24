@@ -27,6 +27,8 @@ So a failed Step is not always where its Run ended: `retry_plan.ended_step` says
 
 1. One module with the kind, a `KindBase` (or `LookedAtKind`) subclass and an instance of it.
 2. One line in `kinds()` in `step_kinds/registry.py`.
+   The [type check](testing.md#type-check) then compares the kind with `StepKind`.
+   `KindBase` raises `NotImplementedError` for `look`, `resume`, `accept` and `attempt_ended`: the check doesn't say that a kind forgot one it needs, so its tests must.
 3. The `const` of its `type:` and its definition in `workflows/schema.json`.
    A test checks the registry against every kind in the schema.
 4. The checks of a Workflow file in `workflows/files.py`, where the kind has rules across Steps; these are not behind the seam.

@@ -32,6 +32,10 @@ jobs:
         run: |
           uv run --locked --only-group dev ruff check .
           uv run --locked --only-group dev ruff format --check .
+      # Needs the project's dependencies too, so not `--only-group dev` (docs/testing.md#type-check).
+      - name: Backend type check
+        working-directory: backend
+        run: uv run --locked ty check
       - name: Frontend lint, tests and build
         working-directory: frontend
         run: |

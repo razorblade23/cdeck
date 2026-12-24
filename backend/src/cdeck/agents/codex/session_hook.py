@@ -24,7 +24,7 @@ if __package__:
     from cdeck.agents import reporting
 else:  # run by path, as a Session does, with nothing of cdeck's to be found
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    import reporting
+    import reporting  # ty: ignore[import-not-found]  # the path is added above, at run time
 
 # Codex's events that say something of the Session, by the names it gives them.
 PROMPT_SUBMITTED = "UserPromptSubmit"
@@ -122,7 +122,9 @@ def context_of(token_count: dict) -> int | None:
     last = info.get("last_token_usage")
     used = last.get("total_tokens") if isinstance(last, dict) else None
     window = info.get("model_context_window")
-    if any(isinstance(n, bool) or not isinstance(n, int | float) for n in (used, window)):
+    if isinstance(used, bool) or not isinstance(used, int | float):
+        return None
+    if isinstance(window, bool) or not isinstance(window, int | float):
         return None
     if used < 0 or window <= 0:
         return None

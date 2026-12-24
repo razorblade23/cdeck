@@ -15,13 +15,13 @@ import signal
 import sys
 import time
 from collections.abc import Collection, Mapping
-from typing import NoReturn
+from typing import Literal, NoReturn, cast
 
 if __package__:
     from cdeck.agents import reporting
 else:  # run by path, as a Session does, with nothing of cdeck's to be found
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    import reporting
+    import reporting  # ty: ignore[import-not-found]  # the path is added above, at run time
 
 # The settings files `claude` can be told to load, by its names for them.
 SETTING_SOURCES = ("user", "project", "local")
@@ -40,7 +40,9 @@ def record_after(
     )
     limits = data.get("rate_limits")
     # Claude Code names the windows as the record does.
-    for window in reporting.WINDOWS:
+    for name in reporting.WINDOWS:
+        # The import by path below leaves `reporting` partly unknown, and the name with it.
+        window = cast('Literal["five_hour", "seven_day"]', name)
         last = before[window] if before else None
         found = _limit(limits.get(window) if isinstance(limits, dict) else None, now)
         repeated = last and found and {**found, "reported_at": last["reported_at"]} == last

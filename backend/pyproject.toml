@@ -32,6 +32,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-xdist>=3.9.0",
     "ruff>=0.17.6",
+    "ty==1.5.0",
 ]
 
 [tool.ruff]
@@ -40,6 +41,15 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
+
+# What `ty check` covers, for `make lint` and CI alike (docs/testing.md#type-check).
+[tool.ty.src]
+include = [
+    "src/cdeck/agents",
+    "src/cdeck/workflows/run_context.py",
+    "src/cdeck/workflows/runs.py",
+    "src/cdeck/workflows/step_kinds",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -221,6 +221,21 @@ class KindBase:
     def waits_to_start(self, step: Step) -> bool:
         return False
 
+    def look(self, ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
+        raise NotImplementedError  # only a kind whose Step is carried out at the look is asked
+
+    def attempt_ended(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        step: Step,
+        attempt: Attempt,
+        output: Any,
+        found: Any,
+    ) -> Progress:
+        raise NotImplementedError  # only a kind that runs Attempts is asked
+
     def verified(
         self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt
     ) -> Progress:

@@ -85,6 +85,7 @@ The adapter has three functions, and a fourth if the Agent takes messages while 
 import contextlib
 import glob
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -96,7 +97,7 @@ import threading
 import time
 from datetime import UTC, datetime
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 
 FORMAT = 1
 TEMPORARY_PREFIX = "cdeck-step-"  # what names a step's temporary directory, which cdeck may remove
@@ -384,6 +385,8 @@ def _carry_out(
         # Steering messages written to the Agent and not yet echoed by it, by id, with their text.
         waiting: dict[str, str] = {}
         stdin_closed = False
+        assert process.stdin is not None and process.stdout is not None
+        stdin, stdout = process.stdin, process.stdout
         fed = threading.Event()  # the prompt is written: a message may follow
 
         def record(event: dict[str, Any]) -> None:
@@ -403,13 +406,13 @@ def _carry_out(
                         return
                 stdin_closed = True
                 with contextlib.suppress(OSError):
-                    process.stdin.close()
+                    stdin.close()
 
         def feed() -> None:
             with stdin_lock, contextlib.suppress(OSError):
                 if spec.get("stdin"):
-                    process.stdin.write(spec["stdin"])
-                    process.stdin.flush()
+                    stdin.write(spec["stdin"])
+                    stdin.flush()
             fed.set()
             if not close_on:
                 close_stdin()
@@ -454,8 +457,8 @@ def _carry_out(
                         # Recorded before it is written, so that its echo never comes ahead of it.
                         record({"kind": "steering_sent", "id": message_id, "text": text})
                         try:
-                            process.stdin.write(line)
-                            process.stdin.flush()
+                            stdin.write(line)
+                            stdin.flush()
                             written = True
                         except (OSError, ValueError):
                             with lock:
@@ -465,7 +468,7 @@ def _carry_out(
                     not_delivered(message_id, text)
 
         def read() -> None:
-            for line in process.stdout:
+            for line in stdout:
                 raw.write(line if line.endswith("\n") else line + "\n")
                 raw.flush()
                 try:
@@ -619,9 +622,10 @@ def _sandboxed(
     except OSError as error:
         return None, False, f"It could not be run: {error}"
     kept = bytearray()
+    pipe = cast("io.BufferedReader", process.stdout)  # a pipe of bytes, with `read1`
 
     def read() -> None:
-        while chunk := process.stdout.read1(8192):
+        while chunk := pipe.read1(8192):
             kept.extend(chunk)
             del kept[:-OUTPUT_BYTES]
 

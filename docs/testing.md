@@ -49,9 +49,28 @@ The code of a step reaches `Runs` through the `RunContext` Protocol ([ADR-0054](
 A test makes a Run over HTTP as usual, then calls the step with the context: no observer thread is needed.
 The race rules (a Cancel or a Retry during the outside part of a transaction) are tested once, in `backend/tests/test_run_context.py`.
 
+## Type check
+
+[ty](https://docs.astral.sh/ty/) checks a part of the backend, so that a signature of `Runs`, a Step kind or an Agent adapter that no longer satisfies its Protocol is reported before the code runs. Ruff can't check that. Run it from `backend/`, or with `make lint`:
+
+```sh
+uv run ty check
+```
+
+It covers these, listed in `backend/pyproject.toml` (`[tool.ty.src]`), and nothing else of the backend:
+
+- `workflows/run_context.py`
+- `workflows/step_kinds/`
+- `workflows/runs.py`
+- `agents/`
+
+A Protocol is compared with a class only where checked code uses the one as the other: `Runs` passes itself to step code, `step_kinds/registry.py` returns every kind as a `StepKind`, and `agents/registry.py` gives each adapter to `Agent`. ty names one missing or different member at a time.
+
+ty is locked to an exact version, so that a release can't break CI by itself; raise it on purpose. The one finding that is ignored is the import of `reporting` in the hook scripts of `agents/`, which run as plain files too.
+
 ## CI
 
-GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint and format check, the frontend's lint, tests and build, and the [generated API types](#generated-api-types)), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/images/`, and a newer push ends the run of the one before. `make lint` runs the same lint and format checks locally (the backend's, then the frontend's lint).
+GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint, format and [type check](#type-check), the frontend's lint, tests and build, and the [generated API types](#generated-api-types)), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/images/`, and a newer push ends the run of the one before. `make lint` runs the same lint, format and type checks locally (the backend's, then the frontend's lint).
 
 The full suite is still run locally before a Pull request.
 

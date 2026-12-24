@@ -7,7 +7,7 @@ Card, counts toward the WIP limit or stops a Session, so nothing here touches th
 
 import logging
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, replace
 from datetime import datetime
@@ -425,6 +425,7 @@ def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     step = db.exec(query).first()
     if step is None:
         return None
+    assert step.id is not None
     attempt = last_attempt(db, step.id)
     return None if attempt is None else (step, attempt)
 
@@ -676,6 +677,7 @@ class Runs:
             case AtGate():
                 self._wait_at_gate(db, run, step)
             case Asking(questions):
+                assert step.id is not None
                 attempt = last_attempt(db, step.id)
                 assert attempt is not None, "only an Attempt asks"
                 self._wait_while_asking(run, step, attempt, questions)
@@ -1090,6 +1092,7 @@ class Runs:
         """
         verify_rounds.forget(db, step)
         repeating.reopen(step, steps)
+        assert step.id is not None
         last = last_attempt(db, step.id)
         # The file's apply where there is no Attempt yet, or none since the last one was answered:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
@@ -1618,7 +1621,7 @@ class Runs:
         return True
 
     @contextmanager
-    def _making_worktree(self, project_id: int) -> Iterator[None]:
+    def _making_worktree(self, project_id: int) -> Generator[None]:
         self._making_worktrees.add(project_id)
         try:
             yield
@@ -1892,6 +1895,7 @@ class Runs:
         for before in reversed(steps[: steps.index(step)]):
             if before.type in ATTEMPT_STEP_TYPES:
                 done = step_definition(run, before)
+                assert before.id is not None
                 if local_steps.any_ran_locally(
                     sorted(self._attempts_of(db, before.id), key=lambda a: a.number)[-1:]
                 ):
@@ -2154,7 +2158,7 @@ class Runs:
         note = found.note() if found else ""
         if found is not None:
             if found.refs or not step.accepted:  # those Accepted earlier stay to look at
-                step.ref_changes = list(found.refs) or None
+                step.ref_changes = [dict(ref) for ref in found.refs] or None
             note = branch_merging.note_moves(self, step, attempt, note)
         if result == "succeeded":
             output = facts.get("structured_output")
@@ -2279,12 +2283,12 @@ class Runs:
         overlapping = others.join(Attempt, col(Attempt.step_id) == Step.id).where(
             Attempt.id != attempt.id,
             Attempt.started_at <= end,
-            or_(col(Attempt.finished_at).is_(None), Attempt.finished_at >= start),
+            or_(col(Attempt.finished_at).is_(None), col(Attempt.finished_at) >= start),
         )
         combined = others.where(
             col(Step.type).in_(branch_merging.MERGING_STEP_TYPES),
-            Step.finished_at >= start,
-            Step.finished_at <= end,
+            col(Step.finished_at) >= start,
+            col(Step.finished_at) <= end,
         )
         busy |= set(db.exec(overlapping)) | set(db.exec(combined))
         return busy
@@ -2303,7 +2307,7 @@ class Runs:
         before = attempt.configuration_before or {}
         kept = attempt.ignore_rules_before
         rules = None if kept is None else self._git.ignore_rules(directory)
-        if rules is None or not kept["rules"].items() <= rules.items():
+        if kept is None or rules is None or not kept["rules"].items() <= rules.items():
             return before, checks.nested_configuration(Path(directory))
         ignored = self._git.ignored_paths(directory)
         added = rules.keys() - kept["rules"].keys()
@@ -2421,6 +2425,7 @@ class Runs:
         if branch_merging.merges_blockers(step):
             self._check_parent_unfinished(db, run, task)  # as for a Retry
         self._check_task(db, task)
+        assert step.id is not None
         last = last_attempt(db, step.id)
         kind = kind_for(step.type)
         kind.check_accept(self, db, task, step, last)  # nothing is changed yet
@@ -2448,7 +2453,7 @@ class Runs:
                 .where(Step.run_id == run.id, Step.state == "failed")
                 .order_by(col(Step.position).desc())
             ).first()
-        if step is None or not can_accept(step, last_attempt(db, step.id)):
+        if step is None or step.id is None or not can_accept(step, last_attempt(db, step.id)):
             raise RuleViolation(
                 "accept_not_offered",
                 "Accept is only for a Step that failed because branches or tags changed.",
@@ -2562,7 +2567,7 @@ def _announce_cancels(db: SASession) -> None:
     transaction that cancelled them has committed.
     """
     pending = db.info.pop(cancelling.NOTIFY_KEY, None)
-    if pending and (runs := _runs_on.get(db.get_bind())) is not None:
+    if pending and (runs := _runs_on.get(cast("Engine", db.get_bind()))) is not None:
         runs._announce_cancels(pending)
 
 
