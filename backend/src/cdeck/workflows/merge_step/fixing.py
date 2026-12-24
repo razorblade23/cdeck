@@ -294,6 +294,8 @@ def take_fix(
         "fixes": [*_fixes(step), entry],
         "fixing": {**fixing, "commit": commit},
     }
+    if step.output.get("resolved"):  # which the step compares the branch with (ADR-0068)
+        step.end_commit = commit
     if found is not None and code is not None:
         # Failed only because other branches or tags changed: the round is kept as it counts, so
         # that Accept takes the commit as it is (ADR-0035) and the step goes on to push it.

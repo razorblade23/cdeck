@@ -316,6 +316,8 @@ A Run cancelled meanwhile does the step's work again at its next Retry.
 
 **Retry after any other failure reason**, `verify_unavailable` among them, is as for any Agent step: a new Attempt does the work, and it is verified with all `rounds`.
 
+A Merge step's Verify commands, those of its `resolve:`, differ: it fails with `merge_conflict`, and its [Retry](#resolving-a-conflict-adr-0068) begins the step afresh.
+
 **Accept** of a Verify round that failed only with `refs_changed` takes its commit as it is, as at a Merge step's `fix_checks:` round (ADR-0048): the round counts, and the commands run again.
 If they pass the step succeeds; if not, the rounds that are left follow as [after any round](#verify-rounds).
 Where it is the step's work Attempt that failed with `refs_changed`, Accept is your own decision and verifies nothing.
@@ -681,9 +683,10 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   The Run and the switch are read as the step begins and asked again right before cdeck merges, however the step waits (the push and the checks take time): a Cancel, or the switch turned off, while a Run is under way stops the merge, and nothing is merged after that.
   If the Pull request was opened or marked ready by then, it stays so.
 - **It holds back rather than guesses.**
-  The step assesses the branch with the same module as the Merge button ([Merging a Task](../worktrees.md#merging-a-task)), and Fails, leaving the branch and the Pull request as they are, listing the Run under Needs you and sending a Notification, with these failure codes: `merge_conflict` (the branch conflicts with the default branch; no Agent resolves it), `merge_github_changes` (it changes files under `.github/`, which can run on GitHub with the repository's secrets), `merge_worktree_dirty` (uncommitted or untracked work in the Worktree), `merge_branch_moved` (the branch is not where the Run's last step that changes files, or its Combine step, left it), `merge_check_failed` (a check on the exact commit that is merged failed; the message names each failing check, its failing step where GitHub Actions reports one, and the URL of its page), `merge_wrong_base` (the open Pull request does not merge into the default branch) and `merge_unavailable` (any reason the Merge button is disabled for, an unfinished Run of the Task other than this one excepted).
+  The step assesses the branch with the same module as the Merge button ([Merging a Task](../worktrees.md#merging-a-task)), and Fails, leaving the branch and the Pull request as they are, listing the Run under Needs you and sending a Notification, with these failure codes: `merge_conflict` (the branch conflicts with the default branch, and no [`resolve:`](#resolving-a-conflict-adr-0068) resolved it), `merge_github_changes` (it changes files under `.github/`, which can run on GitHub with the repository's secrets), `merge_worktree_dirty` (uncommitted or untracked work in the Worktree), `merge_branch_moved` (the branch is not where the Run's last step that changes files, or its Combine step, left it), `merge_check_failed` (a check on the exact commit that is merged failed; the message names each failing check, its failing step where GitHub Actions reports one, and the URL of its page), `merge_wrong_base` (the open Pull request does not merge into the default branch) and `merge_unavailable` (any reason the Merge button is disabled for, an unfinished Run of the Task other than this one excepted).
   No setting turns these off.
   You can still press Merge yourself, except on a conflict.
+  With `resolve:`, a Conflict begins a round of [resolving it](#resolving-a-conflict-adr-0068) instead.
 - **What git or GitHub can't tell also Fails the step.**
   A button only warns; a step does not go on: `merge_unchecked` (git could not tell whether the branch conflicts, or what it changes under `.github/`), `merge_worktree_dirty` (the Worktree's state can't be checked), `merge_checks_unread` (GitHub could not be asked for the checks for the whole wait of 60 minutes), `merge_branch_unknown` (the Run recorded no head to compare with) and `merge_github_unavailable`.
   A push git refuses is `merge_push_failed`, and a merge GitHub refuses, in GitHub's words, `merge_refused`.
@@ -724,11 +727,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   `verify` has the shape and rules it has [on an Agent step](#verify-commands), with its `model` checked against the block's Agent; its `rounds` count apart from the block's.
   It takes no `prompt`, as cdeck builds it; a bare `resolve:`, a `prompt`, any other key or `rounds` outside 1 to 3 makes the file invalid.
   A step may have both `resolve:` and `fix_checks:`, each with its own Agent, model, Grants and limits, and a save that makes either name a Grant it did not asks for confirmation.
-  Wherever the step would Fail with `merge_conflict`, as it begins or just before merging, a round begins instead, if one is left: cdeck merges the default branch into the Task's branch and an Agent, which can't ask, resolves the Conflict, after which cdeck commits and runs the Verify commands.
-  A default branch that moved without a Conflict begins none.
-  The result is merged without you only if the block's Verify commands or at least one GitHub check passed on that exact commit; otherwise the step is Skipped with the reason and the Resolution stays on the branch.
-  Where it can't be resolved, or the Verify commands still fail after their rounds, the step Fails with `merge_conflict` and the Agent's reason, and the branch is put back, never past a commit of yours or a push.
-  A Conflict that includes `.claude/`, `.codex/`, `.agents/`, `.mcp.json` or `.github/` starts no Agent.
+  What the step does with it is [below](#resolving-a-conflict-adr-0068).
 - **`fix_checks:` (ADR-0048)** is an optional block that opts the step in to fixing failed checks.
   It is shaped like a Combine step's `resolve:`: `rounds` (an integer from 1 to 3, default 2), `grants`, `limits`, `agent` and `model`, and `fix_checks: {}` takes every default.
   It takes no `prompt`, as cdeck builds it; a `prompt`, any other key or `rounds` outside 1 to 3 makes the file invalid.
@@ -747,10 +746,13 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   No Gate follows a fix: nothing waits for you.
   A Retry starts the step afresh: every round is available again and `fixes` is empty, fix commits already pushed stay on the branch, and the step waits for the checks of the branch's current head.
   A round whose Attempt failed only because other branches or tags changed (`refs_changed`, ADR-0035) with a new commit left can be Accepted, through the same Accept as a Combine step's: the round counts and has its `fixes` entry, the step takes the commit as it is, pushes it and waits for its checks as after any fix. Accept is not offered for a round that failed for another reason.
-- **Its result** (`output`): `pull_request` (the URL), `head` (the commit merged), `merge_commit` (null where GitHub could not be read back), `method` and `fixes` (a list, empty where no round of fixing failed checks pushed a commit).
+- **Its result** (`output`): `pull_request` (the URL), `head` (the commit merged), `merge_commit` (null where GitHub could not be read back), `method`, `fixes` (a list, empty where no round of fixing failed checks pushed a commit) and `resolved` (a list, empty where there was no Conflict).
+  Each entry of `resolved` is one Resolution: `files` (those that were in Conflict), `other_files` (the others the Agent changed), `merge_commit` and `tested`: `verify` where the Verify commands passed on it, `checks` where a GitHub check passed on the commit that holds it, else null.
+  A Retry begins the list anew, though the branch may still hold earlier Resolutions.
+  `{{ <merge>.resolved }}` renders a line for each, as `a.txt, b.txt; also changed c.txt`, and nothing where there was no Conflict.
   Each round adds an entry: `checks` (each with `name`, failing `step` and `url`), the `commit` it pushed and the Agent's `summary`; log excerpts are in the prompt only, never stored.
   The Run page links the Pull request and names the merge commit.
-  No later Step reads them yet.
+  Only a Condition or a Notify step may follow and read them.
 - **Retry first asks whether the branch was already merged**, and succeeds without merging again if so: after you merged by hand on GitHub, and after a merge GitHub made but whose answer was lost (or cdeck went down before it recorded it).
   An answer that the head was merged comes before everything else found of the branch.
   A Retry of a Failed Merge step also succeeds where the Task was since merged from cdeck or finished by a Sync, so that the Run can finish: if the Task is in Done and records a merge into the default branch, the step succeeds from that record, without asking git or GitHub, the Run goes on to what follows, and the Task is finished no further.
@@ -763,8 +765,52 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   A Cancel that arrives just as GitHub merges can't undo the merge: the Run stays Cancelled, the merge is recorded on the step, and the Task is finished.
   If the merged Pull request can't be read back, the next Sync finishes the Task.
 - **Limits.**
-  The step runs no Agent and takes no place under any step limit.
+  The step takes no place under any step limit, nor does its wait for checks.
+  Only the Attempts of `fix_checks:` and `resolve:` do, like any Agent Attempt.
 - In a Run's Workflow file, only a Run's Merge step and your Merge button merge anything, and always through a Pull request, into the default branch.
+
+#### Resolving a Conflict (ADR-0068)
+
+With `resolve:`, wherever the step would Fail with `merge_conflict`, as it begins or just before merging, a **round** begins instead.
+A default branch that moved without a Conflict begins none.
+
+- **Only the Conflict.**
+  Where something else would fail the step too (the branch moved, uncommitted work, changes under `.github/` of the Task's own), it fails for that, and no Agent runs.
+  A Conflict that includes `.claude/`, `.codex/`, `.agents/`, `.mcp.json` or anything under `.github/` starts no Agent and fails with `merge_conflict`, naming the files.
+  Such files that come in cleanly from the default branch are fine, and are not the Task's own changes.
+- **A round.**
+  It waits for its Task's Session to end and for a place, as any Agent Attempt.
+  cdeck then fetches the default branch, merges it into the Task's branch and leaves the Conflict open for the Agent.
+  Where git merges it cleanly after all, the merge is taken back, which uses up no round, and the step looks at the branch afresh.
+  A step that is told of a Conflict again where git merges the same commit cleanly fails with `merge_conflict`.
+- **The Agent** is told what a [Combine step's](#letting-an-agent-resolve-conflicts-adr-0038) is, with this Task's text and summary, and those of the Project's Tasks merged into the default branch since the branches parted (those with a recorded merge commit, the 20 newest).
+  It only edits files, and gives back `resolved` or `cannot_resolve` with a reason for each file. It can't ask.
+  cdeck checks the result as it does there, and makes the merge commit.
+- **Verify commands** then run on that commit, on the same Attempt, with their [rounds](#verify-rounds), which count apart from the block's.
+  The block's `agent`, `model`, `grants` and `limits` are those of every one of these Attempts, `verify.model` aside.
+- **Rounds.**
+  A new Conflict that turns up before the merge begins another, while one of `rounds` is left.
+  With none left the step fails with `merge_conflict`.
+- **Tested.**
+  A commit that holds a Resolution is merged only if the Verify commands passed on that very commit or at least one GitHub check passed on it.
+  No check appearing, and **Wait for checks** being off, are both not tested.
+  Then the branch is pushed and its Pull request made ready as usual, and the step is **Skipped** with that reason: the Task waits To review.
+  With `fix_checks:` too, a fix's commit on top is tested by its own checks.
+- **Failure.**
+  Where the Agent can't resolve it, or the Verify commands still fail after their rounds, the step fails with `merge_conflict` and the reason, and the branch is put back to where it was before the step's first Resolution.
+  The same holds for a step that fails for anything else before it pushes.
+- **Once pushed, nothing is put back.**
+  Just before it pushes, cdeck drops its record of where the branch was.
+  A tested Resolution whose push failed therefore stays, and so does one whose checks then fail (`merge_check_failed`).
+- **Your own commits and files** are never dropped.
+  A commit of yours on the branch while a round waits, or before the push, fails the step with `merge_branch_moved`.
+  Files you edit while a Verify round waits for a place fail it with `merge_worktree_dirty`, and a Cancel leaves them and the branch as they are.
+  While an Attempt runs, what is in the Worktree counts as its own, as for a Combine step.
+- **Cancel** puts the branch back, at once or once the Agent or the commands have stopped. A restart of cdeck carries the round on.
+- **The switch** turned off, noticed while a round waits, Skips the step with nothing merged: a finished Resolution stays on the branch, and an unfinished one is put back.
+- **Retry** begins the step afresh, with every round. What the branch still holds stays, and is merged only if tested.
+- **Accept** is offered for a round that failed only because other branches or tags changed (`refs_changed`): it puts what the Agent resolved back onto the branch, then runs the Verify commands again.
+- The Run page shows each Attempt, its files and the Agent's reasons.
 
 ### Writing the Pull request's description (ADR-0067)
 

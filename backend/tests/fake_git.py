@@ -267,6 +267,17 @@ class FakeGit:
     def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
         return commit in self._history(tip)
 
+    def commits_between(self, directory: str, old: str, new: str) -> set[str]:
+        return self._history(new) - self._history(old)
+
+    def files_tree(self, worktree: str) -> str:
+        top = Path(worktree).resolve()
+        held = sorted(
+            (file.relative_to(top).as_posix(), file.read_bytes().hex())
+            for file in self._files_in(top)
+        )
+        return hashlib.sha1(repr(held).encode()).hexdigest()
+
     def has_commit(self, directory: str, commit: str) -> bool:
         root = self._shared(directory)
         known = {r.head for r in self._repositories.values()}

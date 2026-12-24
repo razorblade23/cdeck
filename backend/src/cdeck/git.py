@@ -234,6 +234,19 @@ class Git(Protocol):
         """
         ...
 
+    def commits_between(self, directory: str, old: str, new: str) -> set[str]:
+        """The commits in the history of `new`, itself included, that are not in that of `old`.
+        Raises GitError if they can't be read.
+        """
+        ...
+
+    def files_tree(self, worktree: str) -> str:
+        """The id of a git tree holding every file of the Worktree, given its top directory, that
+        git does not ignore, committed or not: the same for the same files. Changes nothing that
+        shows. Raises GitError if it can't.
+        """
+        ...
+
     def has_commit(self, directory: str, commit: str) -> bool:
         """Whether the repository holds the commit. False for one it lacks, as it may for one
         another clone made.
@@ -697,6 +710,13 @@ class GitCli:
         except GitError:
             return False
         return True
+
+    def commits_between(self, directory: str, old: str, new: str) -> set[str]:
+        return set(_query(directory, "rev-list", f"{old}..{new}").split())
+
+    def files_tree(self, worktree: str) -> str:
+        _check_top(worktree)
+        return self._tree_as_left(worktree)
 
     def has_commit(self, directory: str, commit: str) -> bool:
         try:

@@ -107,6 +107,10 @@ def as_text(value: Any) -> str:
     """
     if isinstance(value, dict) and "issue_number" in value and "title" in value:
         return resolved_text(value) if "files" in value else entry_text(value)
+    if isinstance(value, dict) and "merge_commit" in value and "tested" in value:
+        others = value["other_files"]  # of a Merge step's Resolution (ADR-0068)
+        changed = f"; also changed {', '.join(others)}" if others else ""
+        return f"{', '.join(value['files'])}{changed}"
     if isinstance(value, list):
         return "\n".join(as_text(item) for item in value)
     if isinstance(value, bool):

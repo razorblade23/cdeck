@@ -898,7 +898,8 @@ def _reference_problem(
             }
         elif step["type"] == "merge":
             known[step["id"]] = {
-                name: {} for name in ("pull_request", "head", "merge_commit", "method", "fixes")
+                name: {}
+                for name in ("pull_request", "head", "merge_commit", "method", "fixes", "resolved")
             }
         if "guard" in step and (problem := _guard_problem(step, path, known)) is not None:
             return problem

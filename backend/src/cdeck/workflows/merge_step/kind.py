@@ -9,7 +9,8 @@ from typing import Any
 from sqlmodel import Session
 
 from cdeck.board.models import Project, Task, as_utc
-from cdeck.workflows.merge_step import deciding, fixing
+from cdeck.workflows import branch_merging
+from cdeck.workflows.merge_step import deciding, fixing, resolving
 from cdeck.workflows.merge_step.finishing import finish_owed
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, Look
@@ -66,6 +67,7 @@ def _kept_wait(step: Step) -> deciding.Wait | None:
         step.checks_wait_started_at,
         step.checks_seen,
         stored.fixes,
+        stored.resolved,
     )
 
 
@@ -85,12 +87,18 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     assert run.id is not None
     run_id = run.id
     look = ctx.begin_look(step)
+    # A round of resolving is under way, unless something Skips the step meanwhile (ADR-0068).
+    if branch_merging.round_under_way(step) and stands(ctx, run_id) is None:
+        return branch_merging.carry_round(ctx, db, run, step, look)
     if fixing.awaits_attempt(step):  # a round of fixing failed checks is under way
         return fixing.carry_on(ctx, db, run, step)
     waiting = step.checks_wait_started_at is not None
     if waiting and _looked_lately(ctx, step) and stands(ctx, run_id) is None:
         return False  # GitHub is asked about the checks no oftener than that
-    facts = deciding.facts_of(db, run, step, fixing.rounds_of(step_definition(run, step)))
+    definition = step_definition(run, step)
+    facts = deciding.facts_of(
+        db, run, step, fixing.rounds_of(definition), resolving.rounds_of(definition)
+    )
     kept = _kept_wait(step)
     db.commit()  # no transaction stays open while GitHub or git is asked
     outcome: deciding.Outcome
@@ -108,6 +116,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             lambda: stands(ctx, run_id, look),
             ctx.now,
             kept,
+            lambda: _before_push(ctx, db, run, step, look),
         )
     if isinstance(outcome, deciding.Merged):
         # The merge is recorded on the Step even if the Run has ended since: the code is on the
@@ -138,13 +147,48 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             step.checks_seen = False
             ctx.commit(db)
             return True
+        if isinstance(outcome, deciding.Resolve):
+            # No longer waiting for checks: the round's Attempt follows, at the next look.
+            held = step.output or {}
+            step.output = {
+                "fixes": held.get("fixes") or [],
+                "resolved": held.get("resolved") or [],
+            }
+            step.checks_wait_started_at = step.checks_looked_at = None
+            step.checks_seen = False
+            branch_merging.begin_round(step, outcome.branch, outcome.worktree, outcome.head)
+            ctx.commit(db)
+            return True
         if isinstance(outcome, deciding.Skipped):
+            if outcome.output is not None:
+                step.output = outcome.output
+            branch_merging.leave_rounds(ctx, step)
             ctx.settle(db, run, step, Skipped(deciding.SKIP_TEXT[outcome.reason]))
         else:
             ctx.settle(db, run, step, Failed(outcome.code, outcome.message))
     ctx.commit(db)
     finish_owed(ctx)
     return True
+
+
+def _before_push(
+    ctx: AgentSteps, db: Session, run: Run, step: Step, look: Look
+) -> deciding.Skipped | deciding.Stopped | None:
+    """Asked just before the branch is pushed: may the step still go on, and if it may, drop the
+    record of its rounds of resolving in a commit of its own, so that nothing that happens from
+    here on puts back what GitHub may have (ADR-0068).
+    """
+    if not branch_merging.holds_branch(step):
+        return stands(ctx, run.id, look)
+    ctx.lock(db)
+    db.refresh(run)
+    db.refresh(step)
+    if (stop := stands(ctx, run.id, look)) is not None:
+        db.rollback()
+        return stop
+    branch_merging.leave_rounds(ctx, step)
+    ctx.commit(db)
+    return None
 
 
 class MergeKind(KindBase):
@@ -155,8 +199,10 @@ class MergeKind(KindBase):
     works_with_agent = True  # of a round of fixing failed checks
 
     def changes_files(self, definition: dict[str, Any]) -> bool:
-        """Only a Merge step with `fix_checks` has an Agent that changes files (ADR-0048)."""
-        return "fix_checks" in definition
+        """Only a Merge step with `fix_checks` (ADR-0048) or `resolve` (ADR-0068) has an Agent
+        that changes files.
+        """
+        return "fix_checks" in definition or "resolve" in definition
 
     def begin(
         self,
@@ -174,8 +220,8 @@ class MergeKind(KindBase):
         return carry_out(ctx, db, run, step)
 
     def waits_to_start(self, step: Step) -> bool:
-        """A round of fixing failed checks, whose Attempt waits for a place."""
-        return fixing.starts_attempt(step)
+        """A round of fixing failed checks, or of resolving, whose Attempt waits for a place."""
+        return fixing.starts_attempt(step) or branch_merging.round_waits_to_start(step)
 
     def attempt_ended(
         self,
@@ -188,8 +234,10 @@ class MergeKind(KindBase):
         found: Any,
     ) -> Progress:
         """What a round's Attempt gave is no result of the step: its commit is pushed at the next
-        look (ADR-0048).
+        look (ADR-0048, ADR-0068).
         """
+        if branch_merging.holds_branch(step):
+            return resolving.attempt_ended(ctx, db, run, step, attempt, output, found)
         return fixing.take_fix(ctx, db, run, step, attempt, output, found)
 
     def resume(
@@ -206,6 +254,9 @@ class MergeKind(KindBase):
         stands now is the one accepted.
         """
         step.end_commit = ctx.branch_head(db, run)
+        definition = step_definition(run, step)
+        if "resolve" in definition and "fix_checks" not in definition:
+            return CarryOutAtLook(limits)  # those of each resolving Attempt the step starts
         return CarryOutAtLook()
 
     def retry(
@@ -242,14 +293,41 @@ class MergeKind(KindBase):
         ctx.reset_for_retry(db, run, task, step, last, verify_again=verify_again, recorded=True)
         ctx.settle(db, run, step, Done(merged_record(task)))
 
+    def verified(
+        self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt
+    ) -> Progress:
+        return resolving.verified(ctx, db, run, step, attempt)
+
+    def verify_failure(self, ctx: AgentSteps, step: Step, message: str) -> tuple[str, str]:
+        return resolving.verify_failure(message)
+
+    def verify_round_launched(self, ctx: AgentSteps, step: Step) -> None:
+        branch_merging.verify_round_launched(ctx, step)
+
+    def keep_for_accept(
+        self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt, note: str
+    ) -> None:
+        branch_merging.keep_for_accept(ctx, db, run, step, attempt, note)
+
     def can_accept(self, step: Step, last: Attempt | None) -> bool:
-        """Only a round's commit that was not pushed (ADR-0048)."""
-        return fixing.has_kept(step)
+        """Only a round's commit that was not pushed (ADR-0048), or a Resolution that was kept."""
+        return fixing.has_kept(step) or branch_merging.has_kept_resolution(last)
+
+    def check_accept(
+        self, ctx: AgentSteps, db: Session, task: Task, step: Step, last: Attempt | None
+    ) -> None:
+        if branch_merging.has_kept_resolution(last):
+            branch_merging.check_accept_resolution(ctx, db, task, last)
 
     def accept(
         self, ctx: AgentSteps, db: Session, run: Run, task: Task, step: Step, last: Attempt | None
     ) -> Progress:
-        """The round counts and its commit is pushed, its checks awaited, at the next look."""
+        """The round counts and its commit is pushed, its checks awaited, at the next look. A
+        Resolution is put back onto the branch then, and verified again (ADR-0068).
+        """
+        if branch_merging.has_kept_resolution(last):
+            branch_merging.accept_resolution(step, task, last)
+            return CarryOutAtLook()
         reopen_for_accept(step, last)
         return CarryOutAtLook()
 

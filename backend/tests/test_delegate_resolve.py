@@ -219,7 +219,7 @@ def test_a_delegate_step_with_resolve_changes_no_files_itself() -> None:
     assert changes_files({"id": "x", "type": "combine", "resolve": {}}) is True
 
 
-@pytest.mark.parametrize("kind", ["agent", "model", "condition", "task", "notify", "gate", "merge"])
+@pytest.mark.parametrize("kind", ["agent", "model", "condition", "task", "notify", "gate"])
 def test_resolve_is_refused_on_every_other_step_type(kind: str) -> None:
     from jsonschema import Draft202012Validator
 

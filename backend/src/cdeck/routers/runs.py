@@ -237,7 +237,7 @@ class ConflictChildRead(BaseModel):
 
     task_id: int
     task_number: int | None
-    run_id: int
+    run_id: int | None  # None where no Run worked on a Task merged into the default branch
     issue_number: int | None
     title: str
 
