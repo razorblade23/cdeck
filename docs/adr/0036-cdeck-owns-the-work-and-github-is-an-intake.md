@@ -18,7 +18,7 @@ Agent steps get no access to `cdeck task`: they return output and cdeck writes i
 
 ## Considered Options
 
-- **GitHub stays the source of truth, with write-back** (#92): one place for everything, but two-way changes to the same field need conflict rules, Local Tasks stay second-class, and cdeck can't tell your label from an Agent's, as both use your `gh` login.
+- **GitHub stays the source of truth, with write-back** (#92): one place for everything, but two-way changes to the same field need conflict rules, Local Tasks stay second-class, and cdeck can't tell your label from an Agent's, as both use your `gh` login. Its smaller parts were turned down as well: see [`.out-of-scope/github-write-back.md`](../../.out-of-scope/github-write-back.md).
 - **Keeping labels in step with GitHub**: lets you label from the GitHub app, but any collaborator, bot or issue template could then fire a Trigger (#270).
 - **An MCP server**: typed tools, but it needs configuring for each Agent and takes up context. The skills' tracker instructions are already written as commands.
 - **Skills that call the API**: no command to install, but every skill would carry its own copy of the rules.

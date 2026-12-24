@@ -7,4 +7,4 @@ ADR-0010 later lets a Workflow's Issue step label and comment on an Issue. Sync 
 ## Considered Options
 
 - **Reconcile on every Sync** (an open Issue is never in Done, a closed one always is): the board always matches GitHub, but local moves don't stick.
-- **Two-way from the start**: removes most disagreement, but adds write permissions, conflict handling and failure cases before reading has proved itself. Write-back stays in a later build step.
+- **Two-way from the start**: removes most disagreement, but adds write permissions, conflict handling and failure cases before reading has proved itself. Write-back was left for a later build step, and has since been turned down: see ADR-0036 and [`.out-of-scope/github-write-back.md`](../../.out-of-scope/github-write-back.md).
