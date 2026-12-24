@@ -1,49 +1,38 @@
-import { Fragment, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useContext, useEffect, useId, useRef, useState } from 'react'
 import { ProblemText } from './ProblemText'
 import { ApiError } from '../api/client'
 import { PullRequestSection } from '../tasks/PullRequestSection'
-import { noteByWhom } from '../tasks/timeline'
 import { useModels } from '../tasks/api'
 import { useAgentName } from '../agents/api'
 import { DESK_PATH, goBackOrHome, navigate, openRun, useRunPageId } from '../navigation'
 import { runIdOfPath } from '../routes'
 import { runTimeline, type ChildLine, type PassView, type TimelineRow } from './runTimeline'
-import { waitingPass } from './repeatPasses'
 import { usePanes } from '../layout'
 import { isTextField, useDeskKeys } from '../shortcuts'
 import { evidencePlacement, type Panes } from '../panes'
 import {
-  useAccept,
-  useAnswer,
   useAttemptLog,
   useCancelRun,
-  useEvidence,
   useExtendTime,
   useIssueChange,
   useOldBranch,
-  useReplyToAsking,
   useResumeAttempt,
-  useRetry,
   useRun,
-  useRunText,
-  useParentRetry,
   useSteer,
   useTaskRuns,
-  type ApprovedTaskText,
   type Run,
   type RunAttempt,
   type RunStep,
 } from './api'
-import { ApprovedText } from './DispatchSheet'
-import { childrenToSend, isIssueChanged, parentRetryView } from './parentRetry'
-import { conflictRows, diffRows, evidenceSections, type EvidenceSection } from './evidence'
+import { AskingDockHost, FailureDockBody, GateDockBody } from './RunDocks'
+import { EvidenceBlocks, EvidencePart } from './RunEvidence'
+import { evidenceSections } from './evidence'
 import { assessmentChangeLines, trackHandover } from './trackRun'
-import { gateSheet, resolutionsAfterGate } from './gateSheet'
+import { resolutionsAfterGate } from './gateSheet'
 import { Resolutions } from './Resolutions'
 import { useNow } from '../useNow'
 import { isTimeLimitWanted, onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
-  acceptOffer,
   checksWaitLine,
   combineView,
   mergeLine,
@@ -79,21 +68,9 @@ import {
 } from './runSummary'
 import { runPage } from './runPage'
 import { forgetRunDrafts, useRunDraft } from './runDrafts'
-import { PhoneRunBar, PhoneTabs, PhoneWaitingBar, Refusal } from './phoneRun'
+import { PhoneRunBar, PhoneTabs, PhoneWaitingBar } from './phoneRun'
 import { phonePanelId, phoneTabId, RunTabContext, type PhoneTab } from './phoneTabs'
 import { TrackPicksButton } from './TrackPicksButton'
-import { limitsToSend, type FailureDock, type LimitFields } from './failureDock'
-import { answerToSend, type GateDock } from './gateDock'
-import {
-  ANSWER_MAX_LENGTH,
-  type AskingDock,
-  answerReply,
-  carryOnReply,
-  carryOnWarning,
-  recommendedBlocked,
-  recommendedReply,
-  refusedReply,
-} from './askingDock'
 import { isUnfinished, runStateLabel } from './runStates'
 
 /** The page of the Run the address names, if it names one. */
@@ -392,170 +369,6 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
   )
 }
 
-/**
- * The evidence of a Run: what cdeck chooses to show for what the Run is. Nothing is read until it
- * is opened, and then only once, so the polls of the Run do not read it again.
- */
-function EvidencePart({ run }: { run: Run }) {
-  const [open, setOpen] = useState(false)
-  if (evidenceSections(run).length === 0) return null
-  return (
-    <details
-      className="run-evidence"
-      open={open}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary>Evidence</summary>
-      {open && <EvidenceBlocks run={run} />}
-    </details>
-  )
-}
-
-/** Every part of a Run's evidence, in order. With none, a line says so. */
-function EvidenceBlocks({ run }: { run: Run }) {
-  const sections = evidenceSections(run)
-  if (sections.length === 0) return <p className="muted">There is no evidence for this Run.</p>
-  return (
-    <div className="run-stack">
-      {sections.map((section) => (
-        <EvidenceBlock key={section.kind} run={run} section={section} />
-      ))}
-    </div>
-  )
-}
-
-function EvidenceBlock({ run, section }: { run: Run; section: EvidenceSection }) {
-  switch (section.kind) {
-    case 'diff':
-      return <DiffEvidence runId={run.id} />
-    case 'pull-request':
-      return (
-        <PullRequestSection
-          taskId={run.task_id}
-          hasBranch
-          unfinishedRun={isUnfinished(run.state)}
-        />
-      )
-    case 'issue':
-      return <IssueEvidence run={run} />
-    case 'summary':
-      return (
-        <section aria-label="Summary">
-          <strong>Latest summary</strong>
-          <pre className="run-plain">{section.text}</pre>
-        </section>
-      )
-    case 'plan-limits':
-      return (
-        <section aria-label="Plan limits">
-          {section.lines.map((line) => (
-            <p key={line} className="muted">
-              {line}
-            </p>
-          ))}
-        </section>
-      )
-    case 'questions':
-      return (
-        <section aria-label="Questions">
-          <strong>Questions</strong>
-          <p className="run-gate-message">{section.text}</p>
-        </section>
-      )
-    case 'delegations':
-      return (
-        <section aria-label="Delegate list">
-          {section.items.map((delegation) => (
-            <div key={delegation.heading} className="run-delegation">
-              <p>{delegation.heading}</p>
-              {delegation.problem && <p role="alert">{delegation.problem}</p>}
-              <ol>
-                {delegation.items.map((item, index) => (
-                  <li key={index}>
-                    <strong>{item.title}</strong>
-                    {item.body && <pre>{item.body}</pre>}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ))}
-        </section>
-      )
-    case 'track-change':
-      return (
-        <dl aria-label="Track change" className="run-gate-message">
-          <dt>Assessment before</dt>
-          <dd>{section.view.before}</dd>
-          <dt>Assessment after</dt>
-          <dd>{section.view.after}</dd>
-          <dt>Track</dt>
-          <dd>{section.view.change}</dd>
-          <dt>Rule that matched</dt>
-          <dd>{section.view.rule}</dd>
-          <dt>Reason, from the Agent</dt>
-          <dd>{section.view.reason}</dd>
-          <dt>Workflow that would run</dt>
-          <dd>{section.view.workflow}</dd>
-        </dl>
-      )
-    case 'failure':
-      return (
-        <p className="run-failure" role="note">
-          {section.reason}
-        </p>
-      )
-    case 'limits':
-      return <p className="muted">Limits: {section.text}</p>
-  }
-}
-
-function DiffEvidence({ runId }: { runId: number }) {
-  const evidence = useEvidence(runId, true)
-  if (evidence.isPending) return <p>Reading…</p>
-  if (evidence.error) return <p role="alert">{evidence.error.message}</p>
-  const rows = diffRows(evidence.data)
-  const conflicts = conflictRows(evidence.data)
-  return (
-    <section aria-label="Changed files">
-      {(conflicts.lines.length > 0 || conflicts.unchecked) && (
-        <div className="run-stack" aria-label="Conflicts with other Tasks">
-          {conflicts.unchecked && <p className="muted">{conflicts.unchecked}</p>}
-          {conflicts.lines.length > 0 && (
-            <ul className="run-plain">
-              {conflicts.lines.map((line) => (
-                <li key={line.taskId} className="run-failure">
-                  {line.runId !== null ? (
-                    <button type="button" onClick={() => openRun(line.runId!)}>
-                      {line.text}
-                    </button>
-                  ) : (
-                    line.text
-                  )}{' '}
-                  in{' '}
-                  {line.files.map((file, i) => (
-                    <span key={file}>
-                      {i > 0 && ', '}
-                      <code>{file}</code>
-                    </span>
-                  ))}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-      <p>{rows.total}</p>
-      <ul className="run-plain">
-        {rows.files.map((file) => (
-          <li key={file.path}>
-            <code>{file.path}</code> <small>{file.text}</small>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
 /** What a Run warns of before its Steps are shown: for one waiting in the Queue, that its Task's
  * text changed since you approved it (or can't be told), and for any unfinished Run but a Child
  * Run, a branch made before a blocker was merged. */
@@ -583,39 +396,6 @@ function RunWarnings({ run }: { run: Run }) {
         </p>
       )}
     </>
-  )
-}
-
-/** The Task’s text as it reads now, its Notes and Issue Comments too, and a warning if it changed
- * since you approved. */
-function IssueEvidence({ run }: { run: Run }) {
-  const issue = useRunText(run.id)
-  const change = useIssueChange(run.id, true, run.asking?.attempt_id)
-  if (issue.isPending) return <p>Reading…</p>
-  if (issue.error) return <p role="alert">{issue.error.message}</p>
-  const text = issue.data
-  return (
-    <section aria-label="Task text" className="run-stack">
-      {change.data?.changed && (
-        <p className="run-warning" role="status">
-          {TEXT_CHANGED_WARNING} You can still answer.
-        </p>
-      )}
-      <strong>{text.title}</strong>
-      <pre className="run-plain">{text.body || '(no body)'}</pre>
-      {text.notes?.map((note, index) => (
-        <div key={`note-${index}`}>
-          <small className="muted">Note by {noteByWhom(note)}</small>
-          <pre className="run-plain">{note.text}</pre>
-        </div>
-      ))}
-      {text.comments?.map((comment, index) => (
-        <div key={index}>
-          <small className="muted">{comment.author ?? 'unknown'}</small>
-          <pre className="run-plain">{comment.text}</pre>
-        </div>
-      ))}
-    </section>
   )
 }
 
@@ -685,185 +465,6 @@ function RunLinksSection({ run }: { run: Run }) {
   )
 }
 
-/**
- * Pinned at the bottom of a Failed or Cancelled Run: the reason, and **Retry from** the Step where
- * it ended, with its limits to raise. Retrying is an Approval, so for a Linked Task it shows the Issue text as it
- * is now and sends it back, as Dispatch does. Nothing is retried but by this button.
- */
-function FailureDockBody({
-  run,
-  dock,
-  draftKey,
-}: {
-  run: Run
-  dock: FailureDock
-  draftKey: string
-}) {
-  const retry = useRetry(run.id)
-  const [edited, setEdited] = useRunDraft<Partial<LimitFields>>(run.id, draftKey, {})
-  const [problem, setProblem] = useState<string | null>(null)
-  const issue = useRunText(run.id)
-  const fields = { ...dock.fields, ...edited }
-  const last = run.retry.offered ? run.retry.base_limits : {}
-  const waiting = !issue.data || issue.isError
-  const approved = issue.data ?? null
-  const joinRetry = useParentRetry(run.id, run.retry.offered && run.retry.brings_children)
-  const plan = parentRetryView(joinRetry.data)
-  const changed = isIssueChanged(retry.error)
-  // The set or the texts changed: read them again, so that what is approved is what is shown.
-  useEffect(() => {
-    if (changed) {
-      void joinRetry.refetch()
-      void issue.refetch()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [changed, retry.submittedAt])
-
-  function submit() {
-    const sending = limitsToSend(fields, last)
-    if (sending.error !== undefined) return setProblem(sending.error)
-    setProblem(null)
-    retry.mutate({ limits: sending.limits, approved, ...(plan && { children: childrenToSend(plan) }) })
-  }
-
-  return (
-    // With a second choice after Retry nothing is pinned in the phone layout: it would hide it.
-    <footer className="run-dock" aria-label={dock.outcome} data-pins={!acceptOffer(run) || undefined}>
-      <div className="run-dock-sheet">
-        <p className="run-failure" role="alert">
-          <strong>
-            {dock.outcome} at {dock.stepKey}.
-          </strong>{' '}
-          {dock.reason}
-        </p>
-        <details>
-          <summary>Text you approve by retrying</summary>
-          {issue.isPending && <p>Reading…</p>}
-          {issue.data && <ApprovedText approved={issue.data} />}
-        </details>
-        {issue.error && <p role="alert">{issue.error.message}</p>}
-        {plan && <ParentRetryList plan={plan} />}
-      </div>
-      <div className="run-dock-foot">
-        <form
-          className="run-row"
-          onSubmit={(e) => {
-            e.preventDefault()
-            submit()
-          }}
-        >
-          {dock.names.some((name) => dock.fields[name] !== '') &&
-            dock.names.map((name) => (
-              <label key={name} className="run-limit">
-                {name}
-                <input
-                  inputMode="decimal"
-                  value={fields[name]}
-                  placeholder={name === 'turns' ? 'no limit' : ''}
-                  onChange={(e) => setEdited({ ...edited, [name]: e.target.value })}
-                />
-              </label>
-            ))}
-          <button type="submit" data-variant="primary" disabled={waiting || retry.isPending}>
-            Retry from {dock.stepKey}
-          </button>
-        </form>
-        {problem && <Refusal>{problem}</Refusal>}
-        {retry.error && (
-          <Refusal>
-            {changed
-              ? 'Some of the text changed. The list above is read again: look it over, then Retry.'
-              : retry.error.message}
-          </Refusal>
-        )}
-      </div>
-      <AcceptOffer run={run} waiting={waiting} approved={approved} />
-    </footer>
-  )
-}
-
-/**
- * The Child Runs a Parent's Retry brings back, each with its text collapsed as a Linked Task's is,
- * and those that stay Cancelled with why. One press of Retry approves them all.
- */
-function ParentRetryList({ plan }: { plan: NonNullable<ReturnType<typeof parentRetryView>> }) {
-  return (
-    <section aria-label="Child Runs" className="run-stack">
-      {plan.warning && <p role="alert">{plan.warning}</p>}
-      {plan.returning.length > 0 && (
-        <>
-          <h3 className="run-heading">Come back with this Retry</h3>
-          <ul className="run-stack">
-            {plan.returning.map((child) => (
-              <li key={child.taskId}>
-                <details>
-                  <summary>{child.title}</summary>
-                  <ApprovedText approved={child.text} />
-                </details>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {plan.excluded.length > 0 && (
-        <>
-          <h3 className="run-heading">Stays Cancelled</h3>
-          <ul className="run-stack">
-            {plan.excluded.map((child) => (
-              <li key={child.taskId}>
-                <strong>{child.title}</strong>: {child.reason}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </section>
-  )
-}
-
-/**
- * Offered only where a Step failed solely because branches or tags changed: each ref's old and
- * new value, and **Accept**, which counts the Step as succeeded and carries the Run on. Nothing is
- * restored, and Accepting is an Approval, so for a Linked Task it sends the Issue text shown above.
- */
-function AcceptOffer({
-  run,
-  waiting,
-  approved,
-}: {
-  run: Run
-  waiting: boolean
-  approved: ApprovedTaskText | null
-}) {
-  const offer = acceptOffer(run)
-  const accept = useAccept(run.id)
-  if (!offer) return null
-  return (
-    <section aria-label="Accept">
-      <p className="run-warning" role="status">
-        These branches or tags changed while {offer.stepKey} ran. cdeck restores nothing.
-        {offer.note && ` ${offer.note}`}
-      </p>
-      <ul className="run-plain">
-        {offer.changes.map((change) => (
-          <li key={change.ref}>
-            <code>{change.ref}</code> {change.kind}:{' '}
-            {change.old ?? 'did not exist'} → {change.new ?? 'deleted'}
-          </li>
-        ))}
-      </ul>
-      <button
-        type="button"
-        disabled={waiting || accept.isPending}
-        onClick={() => accept.mutate({ approved })}
-      >
-        Accept these changes and carry on
-      </button>
-      {accept.error && <Refusal>{accept.error.message}</Refusal>}
-    </section>
-  )
-}
-
 /** Past this many characters the reason may run past two lines, and is folded to them. */
 const FOLDED_REASON_LENGTH = 90
 
@@ -883,263 +484,6 @@ function TrackReason({ why }: { why: string }) {
     >
       {why}
     </button>
-  )
-}
-
-/**
- * Pinned at the bottom of a Run At a Gate: the message, the answers, an optional note and, if the
- * Issue changed since you approved it, a warning that does not stop you. Your Answer is final.
- */
-function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock; draftKey: string }) {
-  const answer = useAnswer(run.id)
-  const change = useIssueChange(run.id, run.issue_number !== null)
-  const [note, setNote] = useRunDraft(run.id, draftKey, '')
-  const [problem, setProblem] = useState<string | null>(null)
-  // Chosen by key, and sent only by Ctrl/Cmd+Enter.
-  const [picked, setPicked] = useState<string | null>(null)
-  useDeskKeys((action) => {
-    if (action.type === 'pick') setPicked(dock.answers[action.index] ?? picked)
-    if (action.type === 'send' && !answer.isPending) submit(picked)
-  })
-
-  function submit(picked: string | null) {
-    const sending = answerToSend(picked, note, dock.answers)
-    if (sending.error !== undefined) return setProblem(sending.error)
-    setProblem(null)
-    answer.mutate({ answer: sending.answer, note: sending.note })
-  }
-
-  const sheet = gateSheet(dock)
-  const pass = waitingPass(run.steps, dock.stepKey)
-  return (
-    <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
-      <div className="run-gate-sheet">
-        {pass && <p className="muted">{pass}</p>}
-        <p className="run-gate-message">{sheet.wants}</p>
-        {sheet.effects.length > 0 && (
-          <dl className="run-gate-effects" aria-label="What each Answer will do">
-            {sheet.effects.map(({ answer, effect }) => (
-              <Fragment key={answer}>
-                <dt>{answer}</dt>
-                <dd>{effect}</dd>
-              </Fragment>
-            ))}
-          </dl>
-        )}
-        {sheet.conflicts && <Resolutions view={sheet.conflicts} />}
-        {sheet.evidence.map((section) => (
-          <details key={section.title} open={section.open}>
-            <summary>{section.title}</summary>
-            {section.problem && <p role="alert">{section.problem}</p>}
-            {section.items ? (
-              <ol className="run-delegation">
-                {section.items.map((item, index) => (
-                  <li key={index}>
-                    <strong>{item.title}</strong>
-                    {item.body && <pre>{item.body}</pre>}
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              section.lines.map((line, index) => (
-                <p key={index} className="run-gate-message">
-                  {line}
-                </p>
-              ))
-            )}
-            {section.trackPicks && <TrackPicksButton projectId={run.project_id} />}
-          </details>
-        ))}
-        {change.data?.changed && (
-          <p className="run-warning" role="status">
-            The Task’s text has changed since you approved it. You can still answer.
-          </p>
-        )}
-      </div>
-      <div className="run-gate-answers">
-        <label className="run-limit">
-          Note (optional)
-          <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
-        </label>
-        <div className="run-row">
-          {sheet.answers.map((text) => (
-            <button
-              key={text}
-              type="button"
-              disabled={answer.isPending}
-              aria-pressed={text === picked}
-              onClick={() => submit(text)}
-            >
-              {text}
-            </button>
-          ))}
-        </div>
-        <p className="muted">Your Answer is final.</p>
-        {problem && <Refusal>{problem}</Refusal>}
-        {answer.error && <Refusal>{answer.error.message}</Refusal>}
-      </div>
-    </footer>
-  )
-}
-
-/** The Asking dock, and the refusal of a reply, which stays on the page where the dock goes. */
-function AskingDockHost({
-  run,
-  dock,
-  phone,
-}: {
-  run: Run
-  dock: AskingDock | null
-  phone: boolean
-}) {
-  // Held here, as a refused reply reads the Run afresh, which may replace or remove the dock.
-  const reply = useReplyToAsking(run.id)
-  // By round, so that what was typed for one is never sent for the next.
-  const [drafts, setDrafts] = useRunDraft<Record<number, string>>(run.id, 'answers', {})
-  // The last reply that was refused, as a resize that mounts the page anew forgets the reply.
-  const [lastRefused, setLastRefused] = useRunDraft<Parameters<typeof refusedReply>[1] | null>(
-    run.id,
-    'refused',
-    null,
-  )
-  const { mutate } = reply
-  const send: typeof mutate = (sending) => {
-    setLastRefused(null)
-    mutate(sending, { onError: (error) => setLastRefused({ error, variables: sending }) })
-  }
-  const refused = lastRefused && refusedReply(dock, lastRefused, drafts)
-  const refusal = refused && (
-    <>
-      <Refusal>{refused.message}</Refusal>
-      {refused.kept !== null && (
-        <label className="run-limit">
-          What you typed, which was not sent
-          <textarea rows={3} readOnly value={refused.kept} />
-        </label>
-      )}
-    </>
-  )
-  if (dock) {
-    return (
-      <AskingDockBody
-        key={dock.attemptId}
-        run={run}
-        dock={dock}
-        sending={reply.isPending}
-        onSend={send}
-        phone={phone}
-        text={drafts[dock.attemptId] ?? ''}
-        setText={(text) => setDrafts({ ...drafts, [dock.attemptId]: text })}
-        refusal={refusal}
-      />
-    )
-  }
-  return (
-    refusal && (
-      <footer className="run-dock" data-kind="asking" data-refusal aria-label="Reply refused">
-        {refusal}
-      </footer>
-    )
-  )
-}
-
-/**
- * Pinned at the bottom of an Asking Run: the questions as plain text, a box for your Answer,
- * **Answer** and **Go with recommended**, which run the Step again, and **Carry on without
- * answering**, which lets the Step succeed as it stands, or, as the page then says at the button,
- * fails a Combine step. Each acts at once and is final. If the Issue changed since you approved it, a warning says so and does not stop you.
- */
-function AskingDockBody({
-  run,
-  dock,
-  sending,
-  onSend,
-  phone,
-  text,
-  setText,
-  refusal,
-}: {
-  run: Run
-  dock: AskingDock
-  /** Whether a reply is on its way. */
-  sending: boolean
-  onSend: (reply: Parameters<ReturnType<typeof useReplyToAsking>['mutate']>[0]) => void
-  phone: boolean
-  text: string
-  setText: (text: string) => void
-  refusal: ReactNode
-}) {
-  // Read afresh for each round.
-  const change = useIssueChange(run.id, run.issue_number !== null, dock.attemptId)
-  const answer = answerReply(dock, text)
-  const recommended = recommendedReply(dock, text)
-  const blocked = recommendedBlocked(dock, text)
-  const warning = carryOnWarning(dock)
-  const warningId = useId()
-  const pass = waitingPass(run.steps, dock.stepKey)
-  useDeskKeys((action) => {
-    if (action.type === 'send' && answer && !sending) onSend(answer)
-  })
-  return (
-    <footer className="run-dock" data-kind="asking" data-pins aria-label="Asking">
-      <div className="run-dock-sheet">
-        {pass && <p className="muted">{pass}</p>}
-        <p className="run-gate-message">{dock.questions}</p>
-        {change.data?.changed && (
-          <p className="run-warning" role="status">
-            The Task’s text has changed since you approved it. You can still answer.
-          </p>
-        )}
-      </div>
-      <div className="run-dock-foot">
-        <form
-          className="run-stack"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (answer) onSend(answer)
-          }}
-        >
-          <label className="run-limit">
-            Your Answer
-            <textarea
-              // Where the phone's box can't grow with its text, it is two lines and scrolls.
-              rows={phone ? 2 : 6}
-              maxLength={ANSWER_MAX_LENGTH}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-          </label>
-          <div className="run-row">
-            <button type="submit" data-variant="primary" disabled={!answer || sending}>
-              Answer
-            </button>
-            <button
-              type="button"
-              disabled={!recommended || sending}
-              onClick={() => recommended && onSend(recommended)}
-            >
-              Go with recommended
-            </button>
-            <button
-              type="button"
-              disabled={sending}
-              aria-describedby={warning ? warningId : undefined}
-              onClick={() => onSend(carryOnReply(dock))}
-            >
-              Carry on without answering
-            </button>
-          </div>
-          {warning && (
-            <p id={warningId} className="muted">
-              {warning}
-            </p>
-          )}
-        </form>
-        {blocked && <p className="muted">{blocked}</p>}
-        <p className="muted">Your choice is final.</p>
-        {refusal}
-      </div>
-    </footer>
   )
 }
 
