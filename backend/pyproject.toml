@@ -46,6 +46,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 [tool.ty.src]
 include = [
     "src/cdeck/agents",
+    "src/cdeck/workflows/attempt_request.py",
     "src/cdeck/workflows/run_context.py",
     "src/cdeck/workflows/runs.py",
     "src/cdeck/workflows/step_kinds",

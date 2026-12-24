@@ -59,6 +59,7 @@ uv run ty check
 
 It covers these, listed in `backend/pyproject.toml` (`[tool.ty.src]`), and nothing else of the backend:
 
+- `workflows/attempt_request.py`
 - `workflows/run_context.py`
 - `workflows/step_kinds/`
 - `workflows/runs.py`
