@@ -1,6 +1,6 @@
 # cdeck owns one Sandbox for the programs of a Run
 
-Status: accepted. Built: Verify commands for both Agents (T-819, T-822), `IP:port` Grants (T-823) and a Claude Code and a Codex step run whole (T-821, T-824). MCP servers are built for Claude Code steps (T-816) and Codex steps (T-831). Amends ADR-0013, ADR-0019 and ADR-0052.
+Status: accepted. Built: Verify commands for both Agents (T-819, T-822), `IP:port` Grants (T-823) and a Claude Code and a Codex step run whole (T-821, T-824). MCP servers are built for Claude Code steps (T-816) and Codex steps (T-831). Amends ADR-0013, ADR-0019 and ADR-0052. Amended by its last addendum (T-1022): on Linux a Claude Code step writes only `~/.claude`, not `~/.claude.json`.
 
 A Run starts programs that cdeck treats as untrusted: the Agent of each Agent step, its Verify commands, and the MCP servers of T-816. Until now each was contained by a boundary cdeck doesn't own, with a translation of the Grants of its own: Claude Code's sandbox for its shell commands only, Codex's own sandbox around the whole Codex process, `srt` for a Claude Code step's Verify commands and `codex sandbox` for a Codex step's (ADR-0052). Neither Agent contains the stdio MCP servers it starts. Every new Agent would bring another sandbox adapter and another translation.
 

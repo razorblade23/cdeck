@@ -106,8 +106,10 @@ def test_a_command_the_wrapped_claude_code_runs_cannot_read_the_login(
     assert '"name":"Bash"' in raw.replace(" ", "")  # the Agent did run the command
     assert "ran-to-the-end" in raw
     assert MARKER not in raw
-    # Both reads failed, though the files are there: Claude Code's sandbox hides them, so the shell
-    # finds none, or is refused (its own error, with the path, is what the command printed).
+    # All three reads failed. The marker is there from the start, so its absence shows that Claude
+    # Code's sandbox hides `~/.claude` and all in it, the step's state included. On Linux
+    # `~/.claude.json` isn't mounted in the step at all. The shell finds no file, or is refused:
+    # its own error, with the path, is what the command printed.
     assert ".claude/marker: No such file or directory" in raw
     for hidden in (scratch_home / ".claude.json", state):
         path = re.escape(str(hidden))
