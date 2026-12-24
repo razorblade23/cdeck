@@ -135,15 +135,20 @@ def script(directory: Path, **scenario: Any) -> None:
     (directory / "scenario.json").write_text(json.dumps(scenario))
 
 
+def _noted(path: Path) -> list[dict[str, Any]]:
+    """The lines noted so far, without one that a stand-in is still writing."""
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().split("\n")[:-1]]
+
+
 def calls(directory: Path) -> list[dict[str, Any]]:
-    path = directory / "calls.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    return _noted(directory / "calls.jsonl")
 
 
 def sandboxed(directory: Path) -> list[dict[str, Any]]:
     """The calls of `srt`."""
-    path = directory / "sandboxed.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    return _noted(directory / "sandboxed.jsonl")
 
 
 def init(skills: list[str] | None = None, session_id: str = "s") -> dict[str, Any]:
@@ -180,8 +185,7 @@ def tool_use(name: str, tool_input: dict[str, Any], tool_id: str = "t1") -> dict
 
 def steering_received(directory: Path) -> list[dict[str, Any]]:
     """The user messages the stand-in read after the prompt, as `steering` rounds asked for."""
-    path = directory / "steering.jsonl"
-    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    return _noted(directory / "steering.jsonl")
 
 
 def in_path(directory: Path) -> str:
