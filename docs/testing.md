@@ -14,9 +14,11 @@ A backend test is **heavy** if it starts a process (tmux, git, a stand-in Agent)
 
 Naming only directories counts as naming nothing. `-m` and `-n` work as always in pytest and win over the above; `-n 0` runs in one process.
 
+Every run ends with the reason for each skipped test, next to the names of the failures and errors (`addopts` in `backend/pyproject.toml`).
+
 A heavy test has the marker `@pytest.mark.heavy`, or `pytestmark = pytest.mark.heavy` in a module where nearly all are. A test that uses one of the fixtures `tmux`, `session`, `claude`, `codex` or `ollama` is heavy without saying so, and a module may name more such fixtures in a `HEAVY_FIXTURES`. A test that starts a process or binds a socket without being heavy fails and says what to mark.
 
-The tests in `tests/test_sandbox.py` that run a program in a real Sandbox skip where `srt` is not on `PATH`, and inside another Sandbox (`SANDBOX_RUNTIME` is set) if a second one can't start there. Anywhere else a Sandbox that can't start fails them, with the end of `srt`'s error: the machine's Sandbox is broken, and every Agent step on it would fail too.
+The tests that run a program in a real Sandbox skip where `srt` is not on `PATH` ([as in CI](#what-a-green-pull-request-does-not-cover)). Those in `tests/test_sandbox.py` also skip inside another Sandbox (`SANDBOX_RUNTIME` is set) if a second one can't start there. Anywhere else a Sandbox that can't start fails them, with the end of `srt`'s error: the machine's Sandbox is broken, and every Agent step on it would fail too.
 
 ## The user's own files
 
@@ -51,7 +53,22 @@ The race rules (a Cancel or a Retry during the outside part of a transaction) ar
 
 GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint and format check, and the frontend's lint, tests and build), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/images/`, and a newer push ends the run of the one before. `make lint` runs the same lint and format checks locally (the backend's, then the frontend's lint).
 
-The full suite is still run locally before a Pull request. A runner has no `srt`, so the tests in `tests/test_sandbox.py` that need a real Sandbox are skipped there: a green Pull request doesn't show that they pass.
+The full suite is still run locally before a Pull request.
+
+### What a green Pull request does not cover
+
+| Not covered | Why |
+| --- | --- |
+| The tests that run a program in a real Sandbox, in `tests/test_sandbox.py` | A runner has no `srt`, so they are skipped. One of them is a fast test, which only needs `srt` on `PATH`. |
+| Whole Agents in a Sandbox (`tests/test_whole_agent_sandbox.py`) | A runner has no `srt`, no `claude` or `codex` and no login of theirs, so all are skipped. |
+| MCP servers in a Sandbox (`tests/test_mcp_server_sandbox.py`) | The same: all are skipped. |
+| `test_the_real_srt_sandbox_refuses_what_is_not_granted` in `tests/test_verify_steps.py`, a Verify step in a real Sandbox | No `srt`: skipped. |
+| The real Claude Code, Codex, Ollama and GitHub, outside the tests above | The tests use stand-ins and fakes, on a runner and locally alike. |
+| The frontend's components (`.tsx`) at work | No test loads them. They get only the lint, the type check and the build. |
+| Whether `frontend/src/api/schema.d.ts` still matches the backend's API | Nothing compares them. |
+| Anything at all, in a Pull request that changes only Markdown files or `docs/images/` | CI doesn't run for it, though tests read some Markdown files, such as `backend/src/cdeck/cli/guide.md` and `docs/workflows/spec.md`. |
+
+Real Sandbox tests are kept out of GitHub by decision: CI gets no Sandbox setup (no `srt`, `bwrap` or AppArmor installation) and no credentials. Only the full suite run locally runs them, on a machine that has what they need; the skip reasons at the end of the run say what didn't.
 
 To run the same jobs on a branch without a Pull request: **Actions → CI → Run workflow**, or `gh workflow run ci.yml --ref BRANCH`.
 

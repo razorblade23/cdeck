@@ -15,7 +15,7 @@ Bugs and ideas are welcome as [GitHub Issues](https://github.com/razorblade23/cd
 - Read [`CODING_STANDARDS.md`](CODING_STANDARDS.md): it is what a review checks.
 - For anything in the interface, read [`docs/ui-patterns.md`](docs/ui-patterns.md) and [`DESIGN.md`](DESIGN.md) first.
 - A change in behaviour updates the topic file under [`docs/`](docs/README.md); the README changes only when features, setup or commands do. Terms are in [`GLOSSARY.md`](GLOSSARY.md), decisions in [`docs/adr/`](docs/adr/).
-- Run `make lint` and `make test-full`. CI runs only the lint and the frontend's tests, so a green Pull request does not mean the backend's tests pass ([Testing](docs/testing.md)).
+- Run `make lint` and `make test-full`. CI runs the lint and format checks, the frontend's tests and build, and the backend's fast and heavy tests, but it skips the tests that need a real Sandbox: only your own full run covers those ([what a green Pull request does not cover](docs/testing.md#what-a-green-pull-request-does-not-cover)).
 - Give the Pull request a title that reads well on its own: it becomes its line in the [`CHANGELOG`](CHANGELOG.md) when it is merged. Label it `skip-changelog` to leave it out.
 
 By contributing you agree that your contribution is licensed under the [MIT License](LICENSE).
