@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- turn down Workflows made of several files ([#676](https://github.com/razorblade23/cdeck/pull/676))
 - Document starting an MCP server without an install, and turn down a kept cache ([#675](https://github.com/razorblade23/cdeck/pull/675))
 - turn down containers as a Sandbox backend ([#674](https://github.com/razorblade23/cdeck/pull/674))
 - Add merged Pull requests to the changelog again ([#673](https://github.com/razorblade23/cdeck/pull/673))
