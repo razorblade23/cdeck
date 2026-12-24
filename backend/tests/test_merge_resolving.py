@@ -1192,3 +1192,40 @@ def test_after_an_attempt_that_fixes_checks_no_limits_are_offered_or_taken(
 
     assert answer.status_code == 422, answer.text
     assert answer.json()["reason"] == "limit_not_taken"
+
+
+# --- the description ---------------------------------------------------------------------------
+
+
+def test_a_description_an_agent_wrote_survives_a_conflict_resolved_before_the_pull_request(
+    scene: Resolving, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    described = """\
+  - id: describe
+    type: agent
+    changes_files: false
+    prompt: Describe it.
+    output:
+      type: object
+      required: [description]
+      properties: {description: {type: string}}
+    pull_request: { body: description }
+  - id: ask"""
+    plain = flow
+    monkeypatch.setitem(
+        globals(), "flow", lambda block: plain(block).replace("  - id: ask", described)
+    )
+    conflicting(
+        scene,
+        VERIFIED,
+        plays({"description": "What the work does."}),
+        resolves(text="one\n"),
+        fixes({"a.txt": "both\n"}),
+    )
+
+    done = scene.go().checks()
+
+    assert done["state"] == "completed", done
+    assert "What the work does." in str(
+        [write for write in scene.github.writes if write[0] != "merge"]
+    )

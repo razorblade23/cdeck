@@ -865,7 +865,7 @@ An Agent step may write the description that the Task's Pull request is opened w
 - As it may have given nothing, no other Step may name its fields.
 - **The fallback**, also for a Workflow with no such step: the `Closes #N` lines; for a Parent Task the combined Child Tasks, those **Not included** and the Conflicts an Agent resolved; then the `summary` of each Step that changed files, in the order they ran.
   The summary of a Step that didn't change files, such as a review or a full test suite, is never in it.
-- A Step **changed files** if the Task's branch stands elsewhere after it than before it, whatever its `changes_files` says; for a Combine step, always.
+- A Step **changed files** if the Task's branch stands elsewhere after it than before it, whatever its `changes_files` says; for a Combine step, always; for a Merge step, only where a round fixed failed checks, so that resolving a Conflict leaves a written description standing (ADR-0067).
 - **Where to put it.**
   After the last step that changes files, and right before the Merge step if there is one.
   In a Workflow without a Merge step it is the last working step.
