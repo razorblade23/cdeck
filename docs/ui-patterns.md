@@ -110,6 +110,7 @@ In a dialog:
 ### What you type
 
 - What you typed is never lost: not by a live update, a resize, a refused save or a Run that moved on. If it can't be sent, it stays on screen to copy.
+- Edit project stays on its Project when that is archived elsewhere, says so, and can still be saved. It stays archived.
 - Files chosen in a form count as what you typed. They upload after the form is saved, never as they are chosen, and one that fails stays listed with its reason, to try again. A form that takes files uses `useTaskFiles` and [the file list](../DESIGN.md#file-list).
 - Leaving with unsaved changes, or with files still on their way, asks first (`leaveGuard.ts`). What takes the page's content off the screen without a change of address asks `mayLeave` itself. A form's own **Cancel** drops the changes without asking, as in Edit project and New project; its back arrow asks. A form nobody changed, or just saved, never asks.
 - Enter sends from a one-line field. In a longer text it makes a new line, and a button sends; a Run's note or reply also goes with Ctrl+Enter or Cmd+Enter. Only [quick capture](phone.md#quick-capture) differs, and its box says so.
