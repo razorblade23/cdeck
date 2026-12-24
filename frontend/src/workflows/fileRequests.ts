@@ -25,7 +25,7 @@ export const createWorkflowFile = (
 
 /**
  * Discard the Draft of a file. With `submitted`, the `created_at` of the Draft as it was read, a
- * newer Draft is kept and the answer is 409 `draft_replaced`.
+ * Draft with any other is kept and the answer is 409 `draft_replaced`.
  */
 export const discardWorkflowDraft = (fileId: string, submitted?: string) =>
   apiDelete(

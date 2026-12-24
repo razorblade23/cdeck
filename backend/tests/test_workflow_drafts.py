@@ -1,10 +1,15 @@
 """Submitting a Workflow Draft over the web API (ADR-0060)."""
 
+from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx2 import Response
+from sqlalchemy import event
 from sqlmodel import Session, select
+from test_start_concurrency import Meanwhile
 from workflow_helpers import MINIMAL, write_workflow
 
 from cdeck.workflows import files
@@ -457,6 +462,90 @@ def test_a_discard_that_names_the_draft_as_listed_discards_it(client: TestClient
 
     assert response.status_code == 204
     assert stored(client) == []
+
+
+def during(client: TestClient, statement_start: str, request: Callable[[], Response]) -> Meanwhile:
+    """Have `request` start just after the next statement beginning like this has run."""
+    meanwhile = Meanwhile(request, held_back=True)
+    pending = [meanwhile]
+
+    def after_statement(conn, cursor, statement: str, *args) -> None:
+        if pending and statement.startswith(statement_start):
+            pending.pop()()
+
+    event.listen(client.app.state.engine, "after_cursor_execute", after_statement)
+    return meanwhile
+
+
+def discard(client: TestClient, file_id: str, submitted: str) -> Response:
+    return client.request(
+        "DELETE", f"/api/workflow-drafts/{file_id}", params={"submitted": submitted}
+    )
+
+
+def shown(client: TestClient, file_id: str) -> str:
+    return client.get(f"/api/workflow-drafts/{file_id}").json()["created_at"]
+
+
+def test_a_draft_that_arrives_during_a_discard_is_kept(client: TestClient, workflows: Path):
+    submit(client, "fresh", text_of())
+    opened = shown(client, "fresh")
+    other = during(
+        client, "SELECT workflowdraft.", lambda: submit(client, "fresh", text_of(), reason="Again.")
+    )
+
+    response = discard(client, "fresh", opened)
+
+    assert other.response().status_code == 201
+    assert [d.reason for d in stored(client)] == ["Again."]
+    assert response.status_code == 204, response.text
+    assert other.got_through is False
+
+
+def test_a_discard_that_arrives_during_a_replacement_keeps_the_newer_draft(
+    client: TestClient, workflows: Path
+):
+    submit(client, "fresh", text_of())
+    opened = shown(client, "fresh")
+    other = during(client, "INSERT INTO workflowdraft ", lambda: discard(client, "fresh", opened))
+
+    assert submit(client, "fresh", text_of(), reason="Again.").status_code == 201
+
+    refused = other.response()
+    assert [d.reason for d in stored(client)] == ["Again."]
+    assert (refused.status_code, refused.json()["reason"]) == (409, "draft_replaced")
+    assert other.got_through is False
+
+
+def test_a_replacement_with_an_earlier_time_is_kept(client: TestClient, workflows: Path):
+    submit(client, "fresh", text_of())
+    opened = shown(client, "fresh")
+    submit(client, "fresh", text_of(), reason="Again.")
+    # As where the machine's clock was set back between the two.
+    with Session(client.app.state.engine) as db:
+        [newer] = db.exec(select(WorkflowDraft))
+        newer.created_at -= timedelta(hours=1)
+        db.add(newer)
+        db.commit()
+
+    response = discard(client, "fresh", opened)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["reason"] == "draft_replaced"
+    assert [d.reason for d in stored(client)] == ["Again."]
+
+
+def test_discarding_a_draft_leaves_the_file_as_it_is(client: TestClient, workflows: Path):
+    write_workflow(workflows, "mine", text_of())
+    path = files.listed_paths()["mine"]
+    before = path.read_bytes()
+    changed = text_of().replace("Mine", "Changed")
+    submit(client, "mine", changed, version=version_of(client, "mine"))
+
+    assert discard(client, "mine", shown(client, "mine")).status_code == 204
+
+    assert stored(client) == []
+    assert path.read_bytes() == before
 
 
 def test_a_version_2_draft_is_accepted(client: TestClient, workflows: Path):
