@@ -101,7 +101,7 @@ export function CurrentTask({
         >
           <ProjectTag projectId={task.project_id} name={task.project_name} />
           <span className="sr-only"> · </span>
-          <TaskNumber taskId={task.id} />
+          <TaskNumber number={task.number} />
           <span className="task-title-text">{task.title}</span>
           {task.parent_title && !oneLine && (
             <small className="task-under"> · Under {task.parent_title}</small>
@@ -232,6 +232,7 @@ function Details({ task }: { task: NowTask }) {
       )}
       {task.body ? (
         <Markdown
+          projectId={task.project_id}
           text={task.body}
           baseUrl={task.issue_url ?? undefined}
           repo={repo}
@@ -243,6 +244,7 @@ function Details({ task }: { task: NowTask }) {
       )}
       <Timeline
         taskId={task.id}
+        projectId={task.project_id}
         issueNumber={task.issue_number}
         issueUrl={task.issue_url}
         repo={repo}

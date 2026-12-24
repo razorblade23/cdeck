@@ -64,10 +64,10 @@ export function placeName(task: Pick<Task, 'column' | 'parent_id'>): string {
 
 /** The Parent Task a Card in Now says it is under, with its number to open it by; null for a Task with none. */
 export function underParent(
-  task: Pick<Task, 'parent_id' | 'parent_title'>,
+  task: Pick<Task, 'parent_id' | 'parent_number' | 'parent_title'>,
 ): { id: number; number: string; title: string } | null {
-  if (task.parent_id == null || !task.parent_title) return null
-  return { id: task.parent_id, number: taskNumber(task.parent_id), title: task.parent_title }
+  if (task.parent_id == null || task.parent_number == null || !task.parent_title) return null
+  return { id: task.parent_id, number: taskNumber(task.parent_number), title: task.parent_title }
 }
 
 /** A line a Parent Task's Card, and its panel, say about where it stands. */

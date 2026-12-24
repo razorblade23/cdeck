@@ -5,6 +5,7 @@
  */
 
 // The `.ts` extension lets node's test runner load this file.
+import { namedTask } from '../tasks/taskNumber.ts'
 import type { components } from '../api/schema'
 import { NEWER_DRAFT_NOTICE, saveThenDiscard, type DraftSaved } from '../workflows/draftSave.ts'
 import { areasChanged, draftsFromAreas, type AreaBody, type AreaDraft } from './areas.ts'
@@ -174,7 +175,7 @@ export function draftSummaryView(
     movesHeading: `Moves ${count} waiting ${count === 1 ? 'Task' : 'Tasks'}`,
     moves: summary.moves.map(
       (move) =>
-        `T-${move.task_id} ${move.title}: ${changeText(move.from_track, move.to_track)}, Workflow ` +
+        `${namedTask(move.task_number, move.title)}: ${changeText(move.from_track, move.to_track)}, Workflow ` +
         changeText(workflowText(move.from_workflow), workflowText(move.to_workflow)),
     ),
     stale: summary.stale,

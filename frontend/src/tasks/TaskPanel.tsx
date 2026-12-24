@@ -268,6 +268,7 @@ export function TaskPanel({
         {task.body ? (
           <ClampedBody>
             <Markdown
+              projectId={task.project_id}
               text={task.body}
               baseUrl={task.issue_url ?? undefined}
               repo={project?.github_repo ?? undefined}
@@ -291,6 +292,7 @@ export function TaskPanel({
     timeline: (
       <Timeline
         taskId={task.id}
+        projectId={task.project_id}
         issueNumber={task.issue_number}
         issueUrl={task.issue_url}
         repo={project?.github_repo ?? undefined}

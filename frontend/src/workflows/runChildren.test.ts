@@ -69,13 +69,13 @@ test('the dialog starts on the picked Workflow if it is offered, else on the fir
 })
 
 test('what a Child Task builds on is named, or nothing', () => {
-  assert.equal(buildsOn({ blocked_by: [] }), null)
-  assert.equal(buildsOn({ blocked_by: [4, 7] }), 'Builds on T-4, T-7')
+  assert.equal(buildsOn({ blocked_by_numbers: [] }), null)
+  assert.equal(buildsOn({ blocked_by_numbers: [4, 7] }), 'Builds on T-4, T-7')
 })
 
 test('a Child Task left out is listed with its number, title and reason', () => {
   assert.equal(
-    leftOutLine({ task_id: 3, title: 'Docs', message: 'It is in Done.' }),
+    leftOutLine({ task_number: 3, title: 'Docs', message: 'It is in Done.' }),
     'T-3 Docs: It is in Done.',
   )
 })

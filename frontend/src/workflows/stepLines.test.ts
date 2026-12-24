@@ -143,8 +143,8 @@ test('a Combine step shows its branch and the Child Tasks it combined', () => {
       branch: 'cdeck/7-the-big-one',
       tip: 'abc',
       combined: [
-        { index: 0, task_id: 2, run_id: 3, issue_number: 12, title: 'First piece' },
-        { index: 1, task_id: 3, run_id: 4, issue_number: 13, title: 'Second piece' },
+        { index: 0, task_id: 2, task_number: 2, run_id: 3, issue_number: 12, title: 'First piece' },
+        { index: 1, task_id: 3, task_number: 3, run_id: 4, issue_number: 13, title: 'Second piece' },
       ],
     },
   }
@@ -160,8 +160,8 @@ test('a Combine step lists the Cancelled Child Tasks it left out', () => {
     type: 'combine',
     output: {
       branch: 'cdeck/7-the-big-one',
-      combined: [{ index: 1, task_id: 3, run_id: 4, issue_number: 13, title: 'Second piece' }],
-      left_out: [{ index: 0, task_id: 2, run_id: 3, issue_number: 12, title: 'First piece' }],
+      combined: [{ index: 1, task_id: 3, task_number: 3, run_id: 4, issue_number: 13, title: 'Second piece' }],
+      left_out: [{ index: 0, task_id: 2, task_number: 2, run_id: 3, issue_number: 12, title: 'First piece' }],
     },
   }
   assert.deepEqual(combineView(step)?.leftOut, ['#12 First piece'])
@@ -172,8 +172,8 @@ test('a Combine step names a Local Child Task by its number', () => {
     type: 'combine',
     output: {
       branch: 'cdeck/7-the-big-one',
-      combined: [{ index: 0, task_id: 3, run_id: 4, issue_number: null, title: 'First piece' }],
-      left_out: [{ index: 1, task_id: 5, run_id: 6, title: 'Second piece' }],
+      combined: [{ index: 0, task_id: 3, task_number: 3, run_id: 4, issue_number: null, title: 'First piece' }],
+      left_out: [{ index: 1, task_id: 5, task_number: 5, run_id: 6, title: 'Second piece' }],
     },
   }
   assert.deepEqual(combineView(step)?.combined, ['T-3 First piece'])
@@ -187,7 +187,7 @@ test('only a Combine step with a result has a combined view', () => {
 })
 
 test('a Combine step lists the Conflicts an Agent resolved, with the files', () => {
-  const entry = { task_id: 3, issue_number: null, title: 'First piece', files: ['a.txt', 'b.txt'] }
+  const entry = { task_id: 3, task_number: 3, issue_number: null, title: 'First piece', files: ['a.txt', 'b.txt'] }
   const resolved = [
     { ...entry, other_files: [] },
     { ...entry, issue_number: 13, files: ['c.txt'], other_files: ['d.txt'] },

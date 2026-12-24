@@ -38,6 +38,7 @@ const blockerRead = (id: number, column: ColumnName = 'later') => ({
 function task(id: number, { by = [], labels = [], ...extra }: Extra = {}): MapTask {
   return {
     id,
+    number: id,
     project_id: 1,
     title: `Task ${id}`,
     column: 'later',
@@ -86,7 +87,7 @@ test('the map has each Blocked Task and its open blockers, once', () => {
   const tasks = [
     task(1, { column: 'now' }),
     task(2, { by: [1] }),
-    task(3, { by: [1, 2], parent_id: 8 }),
+    task(3, { by: [1, 2], parent_id: 8, parent_number: 8 }),
     task(4), // free, and blocks nothing
     task(5, { column: 'done', by: [1] }), // Blocked, but finished
     task(6, { column: 'now', by: [1], project_id: 2 }), // Now holds other Projects' Tasks too
@@ -204,7 +205,7 @@ test('a group that splits or is new gets a key of its own', () => {
 test('a Parent Task waits for a Blocked Child Task that is on the map', () => {
   const tasks = [
     task(1),
-    task(2, { by: [1], parent_id: 3 }),
+    task(2, { by: [1], parent_id: 3, parent_number: 3 }),
     task(3, { children: [{ id: 2, number: 2, title: '', column: 'later' }], blocked_child_ids: [2] }),
     task(4, { by: [3] }),
   ]
@@ -383,7 +384,7 @@ test('an item names every open blocker, and only what needs you colours its edge
 })
 
 test('an unmerged blocker is named, unless the next step has said it', () => {
-  const unmerged = { id: 12, title: 'Schema', state: 'unmerged' }
+  const unmerged = { id: 12, number: 12, title: 'Schema', state: 'unmerged' }
   const held = (...held_by: object[]) => inRun('queued', { queued_for: 'task_blocked', held_by })
   const context = { lines: [], heldUp: new Map() }
   const both = held({ id: 1, title: '', state: 'open' }, unmerged)
@@ -404,7 +405,7 @@ test('without the Runs or the Desk there is no next step, and nothing to begin w
 
 test('the state line: place, Parent Task, Session and Run', () => {
   assert.deepEqual(stateParts(task(1), IDLE), [{ text: 'Later' }])
-  const child = task(1, { parent_id: 9, has_session: true, session_state: 'needs_input' })
+  const child = task(1, { parent_id: 9, parent_number: 9, has_session: true, session_state: 'needs_input' })
   assert.deepEqual(stateParts(child, inRun('completed')), [
     { text: 'Open' },
     { text: 'Under T-9' },

@@ -1,7 +1,7 @@
 import type { components } from '../api/schema'
 import type { Task } from '../tasks/api'
 import { matchedRuleText } from '../tasks/track.ts'
-import { taskNumber } from '../tasks/taskNumber.ts'
+import { namedTask } from '../tasks/taskNumber.ts'
 
 export type RunNextPlan = components['schemas']['RunNextPlanRead']
 export type RunNextTask = components['schemas']['PlannedTaskRead']
@@ -65,8 +65,8 @@ export function waitLine(task: Pick<RunNextTask, 'waits'>): string | null {
 }
 
 /** One Task left out, with its reason. */
-export function leftOutLine(item: Pick<RunNextLeftOut, 'task_id' | 'title' | 'message'>) {
-  return `${taskNumber(item.task_id)} ${item.title}: ${item.message}`
+export function leftOutLine(item: Pick<RunNextLeftOut, 'task_number' | 'title' | 'message'>) {
+  return `${namedTask(item.task_number, item.title)}: ${item.message}`
 }
 
 /** Whether the request was refused because what was shown has changed since. */
@@ -79,7 +79,7 @@ export function failureLine(begun: Pick<RunNextBegun, 'runs' | 'failed'>): strin
   const { failed, runs } = begun
   if (failed === null) return null
   const began = runs.length === 0 ? 'None began' : `${runs.length} began`
-  const task = `${taskNumber(failed.task_id)} ${failed.title}`
+  const task = namedTask(failed.task_number, failed.title)
   return `${began}. ${task} could not begin: ${failed.message} The Tasks after it were not begun.`
 }
 

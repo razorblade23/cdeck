@@ -10,6 +10,7 @@ type Move = TaskMove & { taskId: number }
 const run = (id: number, taskId: number, effect: 'start' | 'cancel' = 'start'): QueuedRun => ({
   id,
   task_id: taskId,
+  task_number: taskId,
   task_title: `t${taskId}`,
   effect,
 })

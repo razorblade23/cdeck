@@ -1,7 +1,7 @@
 /** The rules of what the Task panel shows folded, shortened and at first. Pure, so they are tested. */
 import type { Task } from './api'
 import { unblockedFirst } from './blockers.ts'
-import { taskNumber } from './taskNumber.ts'
+import { namedTask } from './taskNumber.ts'
 
 type Child = Task['children'][number]
 
@@ -44,9 +44,9 @@ export function childTasksOpenAtFirst(task: Pick<Task, 'children'>): boolean {
 }
 
 /** `T-40 The spec`, or `None` for a Task with no parent. */
-export function parentSummary(task: Pick<Task, 'parent_id' | 'parent_title'>): string {
+export function parentSummary(task: Pick<Task, 'parent_id' | 'parent_number' | 'parent_title'>): string {
   if (task.parent_id == null) return 'None'
-  return [taskNumber(task.parent_id), task.parent_title].filter(Boolean).join(' ')
+  return namedTask(task.parent_number, task.parent_title)
 }
 
 /** `2`, `None`, or with what the Task itself blocks: `None · blocks 3`. */

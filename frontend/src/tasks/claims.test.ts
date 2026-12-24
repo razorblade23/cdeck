@@ -3,11 +3,11 @@ import { test } from 'node:test'
 import { claimHolder, claimLine } from './claims.ts'
 
 test('claimHolder names the Task whose Session holds the Claim', () => {
-  assert.equal(claimHolder({ holder_task_id: 5, holder_title: 'Fix login' }), 'T-5 Fix login')
+  assert.equal(claimHolder({ holder_task_number: 5, holder_title: 'Fix login' }), 'T-5 Fix login')
 })
 
-test('claimHolder names only the number once that Task is gone', () => {
-  assert.equal(claimHolder({ holder_task_id: 5, holder_title: null }), 'T-5')
+test('claimHolder says so once that Task is gone and has no number', () => {
+  assert.equal(claimHolder({ holder_task_number: null, holder_title: null }), 'a deleted Task')
 })
 
 test('claimLine says whose Claim it is', () => {

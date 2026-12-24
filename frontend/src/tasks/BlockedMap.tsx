@@ -25,17 +25,20 @@ import {
   mapItem,
   mapLines,
   mapTasks,
+  tasksByNumber,
   workOf,
   type MapGroup,
   type MapItem,
   type MapLine,
+  type NamedOnMap,
 } from './blockedMap'
 import { TaskNumber } from './TaskNumber'
 
 /** What every item of the map is given, whichever form it is in. */
 type ItemContext = {
   itemOf: (task: CardTask) => MapItem
-  titleOf: (taskId: number) => string | undefined
+  /** The Task a number in cdeck's words names. */
+  taskOfNumber: (number: number) => NamedOnMap | undefined
   openedTaskId: number | undefined
   onOpenTask: (taskId: number) => void
   phone: boolean
@@ -72,10 +75,7 @@ export function BlockedMap(props: {
     return {
       groups: mapGroups(tasks, new Set(needsYou.map((item) => item.task_id))),
       heldUp: heldUp(tasks, mapLines(tasks)),
-      titles: new Map([
-        ...tasks.flatMap((task) => task.ancestors.map((a) => [a.id, a.title] as const)),
-        ...tasks.map((task) => [task.id, task.title] as const),
-      ]),
+      byNumber: tasksByNumber(tasks),
     }
   }, [data, projectId, runs.data, desk.data])
   const groups = map?.groups ?? NO_GROUPS
@@ -125,7 +125,7 @@ export function BlockedMap(props: {
                   runs.data && desk.data ? workOf(task.id, runs.data, desk.data) : null,
                   { lines: group.lines, heldUp: map.heldUp },
                 ),
-              titleOf: (taskId) => map.titles.get(taskId),
+              taskOfNumber: (number) => map.byNumber.get(number),
               openedTaskId,
               onOpenTask,
               phone: narrow,
@@ -335,7 +335,7 @@ function Item({ task, context }: { task: CardTask; context: ItemContext }) {
         aria-current={context.openedTaskId === task.id || undefined}
         onClick={() => context.onOpenTask(task.id)}
       >
-        <TaskNumber taskId={task.id} />
+        <TaskNumber number={task.number} />
         {task.title}
       </button>
       <span className="desk-row-meta">
@@ -394,13 +394,14 @@ function LinkedText({ text, context }: { text: string; context: ItemContext }) {
   return text.split(/(T-\d+[,.]?)/).map((part, i) => {
     const [, number, mark] = /^(T-\d+)([,.]?)$/.exec(part) ?? []
     if (!number) return part && <span key={i}>{part}</span>
-    const taskId = Number(number.slice(2))
+    const task = context.taskOfNumber(Number(number.slice(2)))
+    if (!task) return <span key={i}>{part}</span>
     return (
       <span key={i} className="blocked-ref">
         <button
           type="button"
-          title={context.titleOf(taskId)}
-          onClick={() => context.onOpenTask(taskId)}
+          title={task.title}
+          onClick={() => context.onOpenTask(task.id)}
         >
           {number}
         </button>

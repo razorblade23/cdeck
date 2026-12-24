@@ -7,6 +7,7 @@ import { askingAboutRuns, deleteQuestion, actWithRuns, type QueuedRun } from './
 const run = (id: number, taskId: number): QueuedRun => ({
   id,
   task_id: taskId,
+  task_number: taskId,
   task_title: `t${taskId}`,
   effect: 'start',
 })

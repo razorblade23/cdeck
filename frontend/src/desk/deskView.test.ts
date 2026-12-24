@@ -75,6 +75,7 @@ test('a Run row names its Task, Project, state, Track and Step, and opens its Ru
   assert.deepEqual(row, {
     key: 'needs-you-run-7',
     taskId: 70,
+    taskNumber: 70,
     taskTitle: 'Task 7',
     projectId: 1,
     projectName: 'Mine',
@@ -116,6 +117,7 @@ test('a Parent Run that needs you nests its Child Runs', () => {
     {
       key: 'needs-you-run-1/run-2',
       taskId: 20,
+      taskNumber: 20,
       taskTitle: 'Sub',
       projectId: 1,
       stateLabel: 'Failed',
@@ -298,6 +300,7 @@ test('an In progress row names its Task, Project, state, Track and Step and open
   assert.deepEqual(row, {
     key: 'in-progress-run-3',
     taskId: 30,
+    taskNumber: 30,
     taskTitle: 'Task 3',
     projectId: 1,
     projectName: 'Mine',
@@ -333,8 +336,8 @@ test('a Parent Run row nests its Child Runs with state and Step, each opening it
     }),
   ])
   assert.deepEqual(row.children, [
-    { key: 'in-progress-run-1/run-2', taskId: 20, taskTitle: 'Sub', projectId: 1, stateLabel: 'Queued', tone: 'quiet', details: ['Step build'], opens: { to: 'run', runId: 2 }, waiting: 'waiting for the Child Run it builds on' },
-    { key: 'in-progress-run-1/run-3', taskId: 30, taskTitle: 'Other', projectId: 1, stateLabel: 'Running', tone: 'active', details: [], opens: { to: 'run', runId: 3 }, waiting: null },
+    { key: 'in-progress-run-1/run-2', taskId: 20, taskNumber: 20, taskTitle: 'Sub', projectId: 1, stateLabel: 'Queued', tone: 'quiet', details: ['Step build'], opens: { to: 'run', runId: 2 }, waiting: 'waiting for the Child Run it builds on' },
+    { key: 'in-progress-run-1/run-3', taskId: 30, taskNumber: 30, taskTitle: 'Other', projectId: 1, stateLabel: 'Running', tone: 'active', details: [], opens: { to: 'run', runId: 3 }, waiting: null },
   ])
 })
 
@@ -446,7 +449,7 @@ test('a Queued Run waiting for its Task says which blockers it waits for', () =>
 
 test('a Run cancelled for a dropped blocker names the blocker among its details', () => {
   const [row] = deskRows([
-    run(1, { state: 'cancelled', dropped_blocker_id: 12, dropped_blocker_title: 'Set up' }),
+    run(1, { state: 'cancelled', dropped_blocker_id: 12, dropped_blocker_number: 12, dropped_blocker_title: 'Set up' }),
   ])
   assert.ok(row.details.includes('Blocker T-12 Set up dropped'))
 })

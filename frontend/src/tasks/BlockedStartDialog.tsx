@@ -7,7 +7,7 @@ import type { Task } from './api'
 type Props = {
   title: string
   /** The blockers that are not yet in Done. */
-  blockers: readonly { id: number; title: string }[]
+  blockers: readonly { id: number; number: number; title: string }[]
   /** The Claim another Session holds on it, if any. */
   claim?: Task['claim']
   onConfirm: () => void

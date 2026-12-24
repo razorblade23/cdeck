@@ -81,7 +81,7 @@ test('a row names its Workflow, the rule that chose it, and that it waits', () =
 
 test('a left-out Task gives its number, title and reason', () => {
   assert.equal(
-    leftOutLine({ task_id: 7, title: 'y', message: 'It has an unfinished Run.' }),
+    leftOutLine({ task_number: 7, title: 'y', message: 'It has an unfinished Run.' }),
     'T-7 y: It has an unfinished Run.',
   )
 })
@@ -92,7 +92,7 @@ test('every reason a Task is left out reads as its own line, in the words of its
     'It is a Parent Task with Child Tasks: Run children carries those out.',
   ]
   assert.deepEqual(
-    messages.map((message, i) => leftOutLine({ task_id: i + 1, title: 't', message })),
+    messages.map((message, i) => leftOutLine({ task_number: i + 1, title: 't', message })),
     [
       'T-1 t: This Task is on the human Track, which runs no Workflow.',
       'T-2 t: It is a Parent Task with Child Tasks: Run children carries those out.',
