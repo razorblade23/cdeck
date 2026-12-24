@@ -11,7 +11,7 @@ What is left is that the outer layer of an Agent step is weaker than a full-stre
 - Keep the Agent's own sandbox inside, and the container must allow nested user namespaces too. There are still two layers that must agree.
 - Switch it off, and the step's commands can read the Agent's login. That was ruled out in T-817.
 
-What would remove the choice is keeping the login out of the Sandbox, which needs a proxy (T-1045) and not a container.
+What would remove the choice is keeping the login out of the Sandbox, which needs a proxy and not a container. That was turned down too, for now (T-1045): see [`login-proxy.md`](login-proxy.md).
 
 Containers would also cost every user something:
 
@@ -28,7 +28,7 @@ None of this was tried with a container. It is reasoned from what the Sandbox do
 
 - `srt` is abandoned, or breaks in a way that can't be worked around.
 - A command is shown to get past a write deny of the Sandbox.
-- The login proxy (T-1045) works, so that a container could hold an Agent without its login.
+- The login proxy ([`login-proxy.md`](login-proxy.md)) is taken up again and works, so that a container could hold an Agent without its login.
 
 A service container for each Run, such as a Kodi of its own, is a different request, turned down for reasons of its own (T-1044): see [`service-container-per-run.md`](service-container-per-run.md).
 

@@ -180,3 +180,10 @@ Containers were turned down as a second Sandbox backend, so `srt` stays the only
 The weaker outer layer comes from keeping the Agent's own sandbox on inside, to hide the login from the step's commands. A container would have to allow the same nesting, or let the commands read the login.
 The way out of that is the proxy named under Considered Options, which keeps the login out of the Sandbox. It has to be proved first (T-1045).
 The reasons in full, and when to look at containers again, are in [`.out-of-scope/container-sandbox-backend.md`](../../.out-of-scope/container-sandbox-backend.md).
+
+## Addendum: no login proxy (T-1045)
+
+The proxy named under Considered Options was turned down for now, without a prototype. The login stays inside the Sandbox, and the Agent's own sandbox stays on to hide it from the step's commands.
+The providers' terms don't settle whether a subscription login may be used so. Steps with MCP servers, and macOS, would keep the weaker arrangement anyway.
+`srt` has since gained masking of credentials, so cdeck would not need a proxy of its own.
+The reasons in full, what was tried, and when to look at it again are in [`.out-of-scope/login-proxy.md`](../../.out-of-scope/login-proxy.md).
