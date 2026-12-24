@@ -89,10 +89,7 @@ export function launchOutput(error: unknown): string | null {
 
 export { COLUMNS } from './columns'
 
-/** How many Cards of Done the server gives unless asked for all of them. */
-export const DONE_LIMIT = 20
-
-// Prefix of every cached board of a Project (the "all Done" and "last 20" views).
+// Prefix of every cached board of a Project (the "all Done" and "last ones" views).
 const boardKey = (projectId: number | null) => ['board', projectId]
 const boardViewKey = (projectId: number | null, allDone: boolean, withChildren = false) => [
   ...boardKey(projectId),
@@ -109,7 +106,7 @@ const boardQuery = (projectId: number, allDone: boolean, withChildren = false) =
 })
 
 /**
- * A Project's board, with the last `DONE_LIMIT` Cards of Done, or with `allDone` every one. With
+ * A Project's board, with the last `done_limit` Cards of Done, or with `allDone` every one. With
  * `withChildren`, also the Child Tasks that have no Card, as the Label filter looks in them. While
  * another view of the same Project is read, the one last read stands in (`isPlaceholderData`), so
  * that the board isn't blanked; another Project's never does.

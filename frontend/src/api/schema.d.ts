@@ -2563,6 +2563,8 @@ export interface components {
             done: components["schemas"]["TaskRead"][];
             /** Done Total */
             done_total: number;
+            /** Done Limit */
+            done_limit: number;
             /** Blocked Total */
             blocked_total: number;
             /** Open Idea Count */

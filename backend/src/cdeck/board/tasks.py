@@ -107,11 +107,11 @@ def read_board(
     """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status.
 
     Next and Later are in position order. Done is newest finish first, limited to the last
-    `DONE_LIMIT` Cards unless `all_done` is set, and `done_total` is how many it has in all. Child
-    Tasks have no Card outside Now, so they are left out unless `with_children` asks for them, in
-    the Column they are stored in. Those in Done take none of the Cards' places: they are given as
-    far back as the last of those Cards. `blocked_total` is how many of the Project's Tasks not in
-    Done are Blocked, Child Tasks always included.
+    `DONE_LIMIT` Cards unless `all_done` is set; `done_limit` is that number, and `done_total` is
+    how many it has in all. Child Tasks have no Card outside Now, so they are left out unless
+    `with_children` asks for them, in the Column they are stored in. Those in Done take none of the
+    Cards' places: they are given as far back as the last of those Cards. `blocked_total` is how
+    many of the Project's Tasks not in Done are Blocked, Child Tasks always included.
     """
     ensure_not_archived(get_project(session, project_id))
     query = (
@@ -137,6 +137,7 @@ def read_board(
     board["done_total"] = session.exec(
         select(func.count()).select_from(Task).where(*_done_cards(project_id))
     ).one()
+    board["done_limit"] = DONE_LIMIT
     board["done"] = _done_tasks(session, project_id, all_done, with_children)
     board["blocked_total"] = blockers.count_blocked(session, project_id)
     return board
