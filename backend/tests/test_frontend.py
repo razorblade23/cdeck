@@ -25,7 +25,9 @@ def get_from_built_app(dist: Path, path: str) -> Response:
         return client.get(path)
 
 
-@pytest.mark.parametrize("path", ["/", "/focus", "/focus/", "/tasks/1/terminal", "/runs/7", "/apifoo"])
+@pytest.mark.parametrize(
+    "path", ["/", "/focus", "/focus/", "/tasks/1/terminal", "/runs/7", "/apifoo"]
+)
 def test_every_page_of_the_app_is_served_so_that_a_reload_stays_on_it(
     tmp_path: Path, path: str
 ) -> None:
