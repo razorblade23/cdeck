@@ -758,6 +758,21 @@ class FakeGit:
             raise GitError(self.diff_failure)
         return list(self.diffs.get((self._shared(worktree), branch), []))
 
+    def unmerged_work(
+        self, directory: str, own: str | None, others: Sequence[str]
+    ) -> dict[str, list[str] | None]:
+        repository = self._shared(directory)
+        tip = self.branches.get((repository, own))
+        found: dict[str, list[str] | None] = {}
+        for other in others:
+            other_tip = self.branches.get((repository, other))
+            if other_tip is None or (tip is not None and other_tip in self._history(tip)):
+                continue
+            if self.commits_ahead_of_default(directory, other):
+                diffs = self.diffs.get((repository, other), [])
+                found[other] = sorted(diff.path for diff in diffs)
+        return found
+
     def conflicting_files(
         self, directory: str, branch: str, others: Sequence[str]
     ) -> BranchConflicts:

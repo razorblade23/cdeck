@@ -1,12 +1,13 @@
 """The local context a Step's text may name by `{{ open_issues }}`, `{{ files }}`, `{{ commits }}`
 and `{{ glossary }}` (ADR-0032), `{{ kinds }}` and `{{ areas }}`, the values Triage may give a
-Task's Assessment (ADR-0061), and `{{ history }}`, what the Task's Runs have done so far
-(`history.py`).
+Task's Assessment (ADR-0061), `{{ history }}`, what the Task's Runs have done so far
+(`history.py`), and `{{ parallel_work }}`, what other unfinished Tasks' branches change
+(ADR-0068, `parallel_work.py`).
 
 A Model step on a local Backend has no tools (ADR-0028), so what it should know of the Project is
 written into its prompt. All of it is the Project's own and local: Issues as Sync last saw them,
-`git` on the working directory, and its `GLOSSARY.md`. Nothing here calls GitHub or the network,
-and none of it fails a Step: what can't be read is said in the text instead.
+`git` on the working directory, and its `GLOSSARY.md`. Nothing here calls GitHub or fetches, and
+none of it fails a Step: what can't be read is said in the text instead.
 """
 
 from pathlib import Path
@@ -19,6 +20,7 @@ from cdeck.board.models import Project, Task
 from cdeck.git import Git, GitError
 from cdeck.workflows.history import history
 from cdeck.workflows.models import Run
+from cdeck.workflows.parallel_work import parallel_work
 
 MAX_OPEN_ISSUES = 200
 MAX_FILES = 300
@@ -45,6 +47,8 @@ def context_value(name: str, db: Session, git: Git, run: Run, project: Project) 
         return areas.offered_text(project.areas)
     if name == "history":
         return history(db, run)
+    if name == "parallel_work":
+        return parallel_work(db, git, db.get_one(Task, run.task_id), project)
     raise ValueError(f"{name!r} is not a context reference.")
 
 

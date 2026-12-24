@@ -47,6 +47,7 @@ from cdeck.workflows import (
     extending,
     files,
     old_branch,
+    parallel_work,
     queue_wait,
     records,
     repeating,
@@ -899,14 +900,7 @@ def _other_branches(session: Session, task: Task) -> dict[str, ConflictRead]:
     each as a ConflictRead with no files yet. Plain values, as the session is closed before git
     is asked.
     """
-    others = session.exec(
-        select(Task).where(
-            Task.project_id == task.project_id,
-            Task.id != task.id,
-            Task.column != "done",
-            col(Task.worktree_branch).is_not(None),
-        )
-    ).all()
+    others = parallel_work.other_tasks(session, task)
     latest = dict(
         session.exec(
             select(Run.task_id, func.max(Run.id))
