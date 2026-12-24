@@ -135,7 +135,14 @@ The examples are not self-contained. Before a first Run:
    changes files, then pick the Workflow for Triage and for each Track in the same form.
 
 The prompts of every Agent step that may ask ask for a recommended answer with every question,
-which is what **Go with recommended** relies on. Keep that if you change them. The `node` and
+which is what **Go with recommended** relies on. Keep that if you change them.
+
+The planning prompts (the brief in `small.yaml`, the spec and the Child Tasks in `breakdown.yaml`) name
+[`{{ parallel_work }}`](spec.md#parallel-work) and ask for an overlap with another unfinished Task to be named in what you approve.
+The prompts of the steps that change files name it too, and ask for small edits to files another Task has changed.
+A copy you made before is left as it is.
+
+The `node` and
 `tests` grants and the `usd` and `minutes` limits are the ones the prototype used. Some read paths are
 [refused](spec.md#grants-and-values), such as those exposing credentials. Review what `/implement`
 changed like a stranger's pull request.

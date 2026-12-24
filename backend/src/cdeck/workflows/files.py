@@ -37,7 +37,10 @@ NAME_RULE = (  # the same in words
 REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 # The references that stand for local context cdeck fills in (workflows/context.py), not for a
 # Step's field. They have no dot, so none can be a `<step>.<field>`.
-CONTEXT_REFERENCES = ("open_issues", "files", "commits", "glossary", "kinds", "areas", "history")
+CONTEXT_REFERENCES = (
+    *("open_issues", "files", "commits", "glossary", "kinds", "areas", "history"),
+    "parallel_work",
+)
 # `{{ task }}` is the Task's text; `{{ issue }}` is another name for it.
 TASK_REFERENCES = ("task", "issue")
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")

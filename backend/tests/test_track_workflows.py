@@ -765,7 +765,7 @@ def test_the_fixer_takes_the_default_model_and_works_from_the_brief_alone() -> N
     assert fix["limits"] == {"minutes": 60, "usd": 10}
     assert fix.get("changes_files", True) is True
     assert "gate" not in [s["type"] for s in steps_of("trivial").values()]
-    assert re.findall(r"{{ *([^}]*?) *}}", fix["prompt"]) == ["review.brief"]
+    assert re.findall(r"{{ *([^}]*?) *}}", fix["prompt"]) == ["parallel_work", "review.brief"]
 
 
 def test_the_agent_that_implements_is_told_not_to_run_the_review() -> None:
