@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { lit, openPlace, type Screen } from './navPlace.ts'
+import { keepsFirstRunForm, lit, openPlace, type Screen } from './navPlace.ts'
 
 const wide = (path: string, screen: Screen | null = null) => lit(openPlace(path, screen, 3), false)
 const phone = (path: string, screen: Screen | null = null) => lit(openPlace(path, screen, 1), true)
@@ -44,4 +44,16 @@ test('lights nothing on the Focus view or a Terminal, which have bars of their o
     assert.equal(wide(path), null)
     assert.equal(phone(path), null)
   }
+})
+
+test('the first Project form stays on screen on the Desk and the Board, and nowhere else', () => {
+  for (const panes of [1, 2, 3] as const) {
+    for (const path of ['/', '/board', '/nowhere']) assert.equal(keepsFirstRunForm(path, panes), true)
+    for (const path of ['/workflows', '/focus', '/tasks/1/terminal']) {
+      assert.equal(keepsFirstRunForm(path, panes), false)
+    }
+  }
+  assert.equal(keepsFirstRunForm('/runs/4', 1), false)
+  assert.equal(keepsFirstRunForm('/runs/4', 2), true)
+  assert.equal(keepsFirstRunForm('/runs/4', 3), true)
 })

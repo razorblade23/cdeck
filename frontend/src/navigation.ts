@@ -17,8 +17,8 @@ export const terminalPath = (taskId: number) => `/tasks/${taskId}/terminal`
  * Go to another of the app's paths, as a new entry in the browser's history. Going to the present
  * path does nothing. From a history entry that stands for something open over the page (see
  * useBackToClose), the new path takes that entry's place, so that going back skips it. With
- * unsaved changes on the page you are asked first (see leaveGuard). Returns whether the app is at
- * `path` now, which it isn't if you chose to stay.
+ * unsaved changes that `path` would take off the screen you are asked first (see leaveGuard).
+ * Returns whether the app is at `path` now, which it isn't if you chose to stay.
  */
 export function navigate(path: string): boolean {
   const leaving = departure(window.location.pathname, path)

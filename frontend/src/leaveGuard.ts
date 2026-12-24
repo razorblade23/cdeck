@@ -1,31 +1,41 @@
 /**
  * What stands between you and losing unsaved changes inside the app: whatever would take what
- * holds them off the screen asks `mayLeave` first. Closing or reloading the page is the
- * browser's to ask about.
+ * holds them off the screen asks `mayLeave` first. A change of address asks nothing of what stays
+ * on screen at the new address. Closing or reloading the page is the browser's to ask about.
  */
 
 // Several things on the page can each have something to lose, as two forms of the board.
-const guards = new Set<() => boolean>()
+type Guard = { ask: () => boolean; keptAt?: (path: string) => boolean }
 
-/** Have `ask` decide whether to leave, until the returned function is called. */
-export function setLeaveGuard(ask: () => boolean): () => void {
-  guards.add(ask)
+const guards = new Set<Guard>()
+
+/**
+ * Have `ask` decide whether to leave, until the returned function is called. It isn't asked about
+ * a change of address to a path that `keptAt` says keeps what it guards on screen.
+ */
+export function setLeaveGuard(ask: () => boolean, keptAt?: (path: string) => boolean): () => void {
+  const guard = { ask, keptAt }
+  guards.add(guard)
   return () => {
-    guards.delete(ask)
+    guards.delete(guard)
   }
 }
 
 // Whether `leaveUnasked` is under way.
 let unasked = false
 
-/** Whether to go on and leave, asking you about each thing there is to lose until you stay. */
-export function mayLeave(): boolean {
-  return unasked || [...guards].every((ask) => ask())
+/**
+ * Whether to go on and leave, asking you about each thing there is to lose until you stay. With
+ * `to`, the address gone to, what stays on screen there is not asked about.
+ */
+export function mayLeave(to?: string): boolean {
+  if (unasked) return true
+  return [...guards].every(({ ask, keptAt }) => (to !== undefined && keptAt?.(to)) || ask())
 }
 
 /**
  * Do `leave`, which goes elsewhere at once, without asking: for a form that has just been saved,
- * whose guard still stands until it is off the screen.
+ * whose guard still stands until it is off the screen, or where you have already been asked.
  */
 export function leaveUnasked(leave: () => void) {
   unasked = true
@@ -42,5 +52,5 @@ export function leaveUnasked(leave: () => void) {
  */
 export function departure(shown: string, to: string): 'none' | 'leave' | 'stay' {
   if (to === shown) return 'none'
-  return mayLeave() ? 'leave' : 'stay'
+  return mayLeave(to) ? 'leave' : 'stay'
 }
