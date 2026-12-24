@@ -8,6 +8,7 @@ from creating_helpers import blocked_flow_items
 from fastapi.testclient import TestClient
 from run_helpers import get_run
 from sqlmodel import Session, select
+from task_numbers import rotate_numbers
 from test_delegate_steps import (
     children_commit,  # noqa: F401  (an autouse fixture)
     children_of,
@@ -77,9 +78,14 @@ def test_the_children_cancelled_with_their_parent_are_listed_as_returning_with_t
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     run, children = cancelled_parent(client, tmp_path, workflows, claude)
+    with Session(client.app.state.engine) as db:
+        number = rotate_numbers(client, db.get(Task, children[0]["task_id"]).project_id)
 
     shown = plan_of(client, run)
 
+    assert [c["task_number"] for c in shown["returning"]] == [
+        number[c["task_id"]] for c in children
+    ]
     assert shown["offered"] is True
     assert shown["excluded"] == []
     assert [c["task_id"] for c in shown["returning"]] == [c["task_id"] for c in children]
@@ -147,8 +153,15 @@ def test_a_child_stacked_on_one_that_stays_cancelled_is_excluded_as_building_on_
     plan = blocked_flow_items(None, 0, 1)
     run, (first, second, third) = cancelled_parent(client, tmp_path, workflows, claude, plan)
     task_edited(client, first["task_id"], column="done")
+    with Session(client.app.state.engine) as db:
+        number = rotate_numbers(client, db.get(Task, first["task_id"]).project_id)
 
     shown = plan_of(client, run)
+
+    for child in shown["excluded"]:
+        assert child["task_number"] == number[child["task_id"]]
+    built_on = excluded_by_task(shown)[second["task_id"]]
+    assert built_on["blocker_task_number"] == number[first["task_id"]]
 
     assert shown["returning"] == []
     reasons = excluded_by_task(shown)

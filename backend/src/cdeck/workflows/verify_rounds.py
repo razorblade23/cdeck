@@ -162,7 +162,7 @@ def spent(attempt: Attempt) -> int:
     return (attempt.verify_round or {}).get("number", 0)
 
 
-def prompt(run: Run, step: Step, before: Attempt) -> str:
+def prompt(db: Session, run: Run, step: Step, before: Attempt) -> str:
     """What the round's Agent is told about the Attempt `before` it, whose verifying failed."""
     directory = Path(before.directory)
     outcome = records.read_json(directory, verifying.OUTCOME_FILE) or {}
@@ -185,7 +185,7 @@ The work on a Task is done, but cdeck's check of it failed. Fix what failed.
 
 ## The Task
 
-{task_text.held(run)}
+{task_text.held(db, run)}
 
 ## The last summary
 

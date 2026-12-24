@@ -149,6 +149,8 @@ A backup is a complete copy made with SQLite's online backup, so one taken while
 
 A backup that fails, for a full disk or a folder that can't be written, shows as a banner at the top of cdeck's pages with the reason, until a later backup succeeds. cdeck goes on working and tries again at the next look. After a restart the banner comes back only if a backup fails again.
 
+[Renumber](board.md#renumber) makes a backup of its own before it changes anything, in the same folder, named `cdeck-before-renumber-<Project id>-<time>.db`. The daily backups never remove it: it stays until you delete it.
+
 ### Restoring a backup
 
 1. Stop cdeck. Running Sessions keep going in tmux.

@@ -15,7 +15,7 @@ The other pages here say exactly what each screen does. This one says what they 
 | [Focus view](focus-view.md) `/focus` and [Terminal](terminal.md) | Let me work with the Agent. | The live Session, with as little around it as possible |
 | [Workflows](workflows/using.md#the-workflows-page) `/workflows` | What can run, and what is running? | Workflow files, Runs and the Queue |
 | Inbox | What did I think of? | Ideas, kept apart from Tasks |
-| Settings, Edit project | How should cdeck behave? | Choices made once, for all Projects or one |
+| Settings, Edit project | How should cdeck behave? | Choices made once, for all Projects or one, and rare actions on a whole Project, as [Renumber](board.md#renumber) |
 
 Rules for choosing:
 

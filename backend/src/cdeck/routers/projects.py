@@ -124,6 +124,7 @@ class TrackPickRead(BaseModel):
     """What `▷ Run` does for a Task: the Workflow it begins, or why it begins none."""
 
     task_id: int
+    task_number: int
     workflow_id: str | None
     workflow_name: str | None
     refusal_reason: str | None
@@ -214,6 +215,7 @@ def read_track_picks(project_id: int, session: SessionDep, read_paths: ReadPaths
         found.append(
             TrackPickRead(
                 task_id=task.id,
+                task_number=task.number,
                 workflow_id=outcome.workflow_id,
                 workflow_name=outcome.workflow_name,
                 refusal_reason=outcome.refusal_reason,

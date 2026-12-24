@@ -331,7 +331,12 @@ def test_deleting_them_too_is_refused_for_unfinished_work_in_a_worktree_at_any_l
     body = refused.json()
     assert body["reason"] == "children_busy"
     assert body["busy"] == [
-        {"id": task["id"], "title": "step", "why": ["unfinished work in its Worktree"]}
+        {
+            "id": task["id"],
+            "number": task["number"],
+            "title": "step",
+            "why": ["unfinished work in its Worktree"],
+        }
     ]
     assert worktree.exists()
     for found in (top, middle, task):

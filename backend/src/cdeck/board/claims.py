@@ -17,6 +17,7 @@ from datetime import datetime
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Field, Session, SQLModel, col, delete, or_, select
 
+from cdeck.board import task_numbers
 from cdeck.board.authors import Author
 from cdeck.board.errors import Forbidden, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, utcnow
@@ -44,6 +45,7 @@ class Claim:
     task_id: int
     holder_task_id: int
     holder_title: str | None  # None if the holder's Task is gone
+    holder_task_number: int | None  # None if the holder's Task is gone
 
 
 def _counts(row: TaskClaim, keys: dict[int, str] | None) -> bool:
@@ -75,14 +77,16 @@ def read_claims(
         if _counts(row, keys)
     ]
     holders = {r.holder_task_id for r in rows}
-    titles = {
-        task_id: title
-        for task_id, title in db.exec(
-            select(Task.id, Task.title).where(col(Task.id).in_(holders))
+    named = {
+        task_id: (title, number)
+        for task_id, title, number in db.exec(
+            select(Task.id, Task.title, Task.number).where(col(Task.id).in_(holders))
         ).all()
     }
     return {
-        row.task_id: Claim(row.task_id, row.holder_task_id, titles.get(row.holder_task_id))
+        row.task_id: Claim(
+            row.task_id, row.holder_task_id, *named.get(row.holder_task_id, (None, None))
+        )
         for row in rows
     }
 
@@ -93,15 +97,16 @@ def claimed_task_ids(db: Session, keys: dict[int, str] | None) -> set[int]:
 
 
 def describe(claim: Claim) -> str:
-    holder = f"T-{claim.holder_task_id}" + (f" {claim.holder_title}" if claim.holder_title else "")
+    title = f" {claim.holder_title}" if claim.holder_title else ""
+    holder = task_numbers.name(claim.holder_task_number) + title
     return f"the Session on {holder}"
 
 
-def _refusal(claim: Claim, unknown: bool) -> RuleViolation:
+def _refusal(db: Session, claim: Claim, unknown: bool) -> RuleViolation:
     note = " The Sessions could not be queried, so it is taken to still hold it." if unknown else ""
     return RuleViolation(
         "task_claimed",
-        f"T-{claim.task_id} is Claimed by {describe(claim)}.{note}",
+        f"{task_numbers.name_of(db, claim.task_id)} is Claimed by {describe(claim)}.{note}",
         holding_task_id=claim.holder_task_id,
     )
 
@@ -127,26 +132,31 @@ def claim_task(
     except SessionHostError as error:
         raise UpstreamFailure(
             "sessions_unreadable",
-            f"Could not check that your Session is live, so T-{task_id} was not Claimed: {error}",
+            "Could not check that your Session is live, so "
+            f"T-{task.number} was not Claimed: {error}",
         ) from error
     own = live.get(caller_session)
     if own is None:
         raise RuleViolation(
             "claim_session_not_live",
-            f"T-{caller_session} has no live Session, so it can't Claim T-{task_id}.",
+            f"{task_numbers.name_of(session, caller_session)} has no live Session, so it can't "
+            f"Claim T-{task.number}.",
         )
     if own.key is None:
         raise RuleViolation(
             "claim_session_no_key",
-            f"The Session on T-{caller_session} has no key to Claim by. Start a new one.",
+            f"The Session on {task_numbers.name_of(session, caller_session)} has no key to "
+            "Claim by. Start a new one.",
         )
     if task.column == "done":
-        raise RuleViolation("claim_done", f"T-{task_id} is in Done, so there is nothing to Claim.")
+        raise RuleViolation(
+            "claim_done", f"T-{task.number} is in Done, so there is nothing to Claim."
+        )
     if task_id in live and task_id != caller_session:
         raise RuleViolation(
             "task_has_session",
-            f"T-{task_id} has a Session of its own, which is live, so the Session on "
-            f"T-{caller_session} cannot Claim it.",
+            f"T-{task.number} has a Session of its own, which is live, so the Session on "
+            f"{task_numbers.name_of(session, caller_session)} cannot Claim it.",
         )
     keys = keys_of_sessions(live.values())
     _drop_lapsed(session, keys)
@@ -154,7 +164,7 @@ def claim_task(
     if held is not None:
         if (held.holder_task_id, held.session_key) == (caller_session, own.key):
             return
-        raise _refusal(read_claims(session, [task_id], keys)[task_id], unknown=False)
+        raise _refusal(session, read_claims(session, [task_id], keys)[task_id], unknown=False)
     session.add(TaskClaim(task_id=task_id, holder_task_id=caller_session, session_key=own.key))
     try:
         session.commit()
@@ -163,7 +173,7 @@ def claim_task(
         winner = read_claims(session, [task_id], keys).get(task_id)
         if winner is None:
             raise
-        raise _refusal(winner, unknown=False) from None
+        raise _refusal(session, winner, unknown=False) from None
 
 
 def release_task(
@@ -178,7 +188,7 @@ def release_task(
     Session's. A Task without one is left alone.
     """
     lock_out_other_changes(session)
-    get_task(session, task_id)
+    task = get_task(session, task_id)
     row = session.exec(select(TaskClaim).where(col(TaskClaim.task_id) == task_id)).first()
     if row is None:
         return
@@ -188,7 +198,7 @@ def release_task(
         if claim is not None:
             raise Forbidden(
                 "agent_forbidden",
-                f"An Agent may release only its own Session's Claim; T-{task_id} is Claimed by "
+                f"An Agent may release only its own Session's Claim; T-{task.number} is Claimed by "
                 f"{describe(claim)}.",
             )
     session.delete(row)
@@ -210,7 +220,7 @@ def refuse_other_holder(
         return
     claim = read_claims(session, [task_id], keys).get(task_id)
     if claim is not None and claim.holder_task_id != caller_session:
-        raise _refusal(claim, unknown=keys is None)
+        raise _refusal(session, claim, unknown=keys is None)
 
 
 def end_for(session: Session, task_ids: Iterable[int]) -> None:

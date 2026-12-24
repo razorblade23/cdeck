@@ -244,7 +244,9 @@ def test_a_run_that_ended_with_a_creating_issue_step_still_renders_its_items(
     shown = get_run(client, run_id)
 
     assert [s["key"] for s in shown["steps"]] == ["make", "hand"]
-    assert shown["steps"][0]["output"] == items
+    assert shown["steps"][0]["output"] == {
+        "items": [{**items["items"][0], "task_number": task["number"]}]
+    }
     assert shown["issue_edit_note"] == "The Issue was edited after cdeck wrote it."
     assert client.get(f"/api/projects/{project['id']}/run-summaries").status_code == 200
     assert client.get(f"/api/tasks/{task['id']}/runs").status_code == 200

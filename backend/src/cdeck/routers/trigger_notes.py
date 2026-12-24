@@ -10,6 +10,7 @@ from cdeck.board import task_lookup
 from cdeck.board.errors import NotFound
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
+from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import ChangedDep, SessionDep
 from cdeck.workflows.models import TriggerNote
@@ -20,6 +21,7 @@ router = APIRouter(tags=["trigger notes"])
 class TriggerNoteRead(BaseModel):
     id: int
     task_id: int
+    task_number: int
     workflow_name: str
     label: str
     reason: str  # a code
@@ -27,11 +29,18 @@ class TriggerNoteRead(BaseModel):
     created_at: datetime
 
 
+def _read(db: SessionDep, found: list[TriggerNote]) -> list[TriggerNoteRead]:
+    numbers = numbers_of(db, [note.task_id for note in found])
+    return [
+        TriggerNoteRead(**note.model_dump(), task_number=numbers[note.task_id]) for note in found
+    ]
+
+
 @router.get("/tasks/{task_id}/trigger-notes", response_model=list[TriggerNoteRead])
 def list_trigger_notes(task_id: int, session: SessionDep):
     task_lookup.get_task(session, task_id)
     query = select(TriggerNote).where(TriggerNote.task_id == task_id).order_by(col(TriggerNote.id))
-    return list(session.exec(query))
+    return _read(session, list(session.exec(query)))
 
 
 @router.get("/projects/{project_id}/trigger-notes", response_model=list[TriggerNoteRead])
@@ -44,7 +53,7 @@ def list_project_trigger_notes(project_id: int, session: SessionDep):
         .where(Task.project_id == project_id)
         .order_by(col(TriggerNote.id))
     )
-    return list(session.exec(query))
+    return _read(session, list(session.exec(query)))
 
 
 @router.delete(

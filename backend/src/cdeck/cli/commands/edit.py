@@ -2,9 +2,10 @@
 
 import argparse
 
-from cdeck.cli.commands.names import task_id_of
+from cdeck.cli.commands.names import task_of
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
+from cdeck.cli.json_output import task_json
 from cdeck.cli.references import task_name
 
 NAME = "edit"
@@ -32,8 +33,8 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
         changes["title"] = args.title
     if body is not None:
         changes["body"] = body
-    task = ctx.api.patch(f"/tasks/{task_id_of(ctx, args)}", changes)
+    task = ctx.api.patch(f"/tasks/{task_of(ctx, args)['id']}", changes)
     if args.json:
-        ctx.say_json(task)
+        ctx.say_json(task_json(task))
     else:
         ctx.say(task_name(task))

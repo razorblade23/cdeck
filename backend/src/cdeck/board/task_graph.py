@@ -38,7 +38,7 @@ def list_tasks(
         parent = get_task(session, parent_id)
         if parent.project_id != project_id:
             raise InvalidInput(
-                "parent_other_project", f"T-{parent_id} is not a Task of this Project."
+                "parent_other_project", f"T-{parent.number} is not a Task of this Project."
             )
     query = select(Task).where(Task.project_id == project_id)
     if parent_id is not None:

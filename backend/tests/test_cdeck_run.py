@@ -36,6 +36,16 @@ def make_run(client: TestClient, setup: dict, output: dict | None = None) -> tup
     return task, run
 
 
+def without_ids(value):
+    """What the API gives, without the Task ids that `--json` leaves out."""
+    if isinstance(value, list):
+        return [without_ids(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    left_out = ("task_id", "dropped_blocker_id")
+    return {key: without_ids(item) for key, item in value.items() if key not in left_out}
+
+
 def write_events(run: dict, count: int) -> None:
     lines = [json.dumps({"kind": "note", "n": n, "text": "x" * 300}) for n in range(count)]
     (attempt_directory(run) / "events.jsonl").write_text("\n".join(lines) + "\n")
@@ -55,7 +65,7 @@ def test_list_shows_a_tasks_runs_newest_first_and_json_is_the_apis_list(
     lines = text.out.splitlines()
     assert [line.split("  ")[0] for line in lines] == [f"R-{second['id']}", f"R-{first['id']}"]
     assert f"T-{task['id']}" in lines[0] and "completed" in lines[0]
-    assert as_json.json() == client.get(f"/api/tasks/{task['id']}/runs").json()
+    assert as_json.json() == without_ids(client.get(f"/api/tasks/{task['id']}/runs").json())
 
 
 def test_list_without_a_task_lists_the_projects_runs(
@@ -67,7 +77,8 @@ def test_list_without_a_task_lists_the_projects_runs(
     as_json = cdeck_cli.run("list", "--json", "-p", "mine")
 
     assert text.out.startswith(f"R-{run['id']}  T-{task['id']}  ")
-    assert as_json.json() == client.get(f"/api/projects/{setup['project']['id']}/runs").json()
+    listed = client.get(f"/api/projects/{setup['project']['id']}/runs").json()
+    assert as_json.json() == without_ids(listed)
 
 
 def test_list_of_a_task_without_runs_says_so(
@@ -101,14 +112,15 @@ def test_show_prints_the_header_the_steps_and_the_attempts_by_run_or_by_task(
     assert "3 turns" in out and "$0.01" in out
 
 
-def test_show_json_is_the_run_unchanged(
+def test_show_json_is_the_run_without_task_ids(
     client: TestClient, cdeck_cli: CdeckCli, setup: dict
 ) -> None:
     _, run = make_run(client, setup)
 
     result = cdeck_cli.run("show", f"R-{run['id']}", "--json")
 
-    assert result.json() == client.get(f"/api/runs/{run['id']}").json()
+    read = client.get(f"/api/runs/{run['id']}").json()
+    assert result.json() == without_ids(read)
 
 
 def test_show_output_prints_a_steps_output_as_json(
@@ -239,7 +251,7 @@ def test_listing_the_runs_of_a_task_of_another_project_than_the_one_named_is_ref
         result = cdeck_cli.run("list", f"T-{target['id']}", "-p", "other")
 
         assert (result.code, result.out) == (1, "")
-        assert result.err == f"cdeck: T-{target['id']} is not a Task of the Project 'other'.\n"
+        assert result.err == f"cdeck: This Project has no Task {target['number']}.\n"
 
 
 def test_the_sandbox_message_gives_the_rules_for_both_groups() -> None:

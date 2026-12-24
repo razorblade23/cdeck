@@ -5,7 +5,7 @@ removal that would start a Queued Run, which is yours to answer.
 from fastapi import APIRouter
 from pydantic import BaseModel
 
-from cdeck.board import blockers
+from cdeck.board import blockers, task_numbers
 from cdeck.board.authors import RequestAuthor
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
@@ -59,11 +59,13 @@ def remove_blocker(
     task = get_task(session, task_id)
     act = queued_runs.Act(links_removed=((task_id, blocker_id),))
     runs = queued_runs.affected(session, task.project_id, act)
-    refuse_agent_affecting_runs(author, f"remove T-{blocker_id} as a blocker of T-{task_id}", runs)
+    blocker = task_numbers.name_of(session, blocker_id)
+    named = f"{blocker} as a blocker of T-{task.number}"
+    refuse_agent_affecting_runs(author, f"remove {named}", runs)
     queued_runs.check_answered(
         runs,
         body.runs_answered if body else None,
-        f"Removing T-{blocker_id} as a blocker of T-{task_id}",
+        f"Removing {named}",
     )
     blockers.remove_blocker(session, task_id, blocker_id)
     return read_task_by_id(session, host, task_id)

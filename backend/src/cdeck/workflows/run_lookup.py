@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
+from cdeck.board import task_numbers
 from cdeck.workflows import (
     branch_merging,
     files,
@@ -72,18 +73,18 @@ def attempt_definition(run: Run, step: Step) -> dict[str, Any]:
 
 
 def values_of(
-    run: Run, steps: list[Step], context: Callable[[str], str] | None = None
+    db: Session, run: Run, steps: list[Step], context: Callable[[str], str] | None = None
 ) -> rendering.Values:
     """What `{{ ... }}` may name: the Task's text (as `task` and `issue`), the Task's title,
     what earlier Steps gave, which for a Gate is its `answer` and `note`, and, where there is a
     `context`, the local context names it works out when a text first names one.
     """
     values: dict[str, Any] = {"task.title": run.task_title}
-    values["task"] = values["issue"] = task_text.held(run)
+    values["task"] = values["issue"] = task_text.held(db, run)
     values.update(repeating.pending_values(run.workflow["steps"]))
     # In the order the Steps were recorded, so a later Pass's output replaces an earlier one's.
     for step in steps:
-        for name, value in (step.output or {}).items():
+        for name, value in task_numbers.read_output(db, step.type, step.output or {}).items():
             values[f"{step.key}.{name}"] = value
     return rendering.Values(values, context)
 
@@ -118,9 +119,11 @@ def limit_of(definition: dict[str, Any]) -> str:
     return "changing" if changes_files_of(definition) else "read_only"
 
 
-def task_named(run: Run) -> str:
-    """How a message names the Task of a Child Run: `T-<id>`, or `Issue #<number>`."""
-    return f"T-{run.task_id}" if run.issue_number is None else f"Issue #{run.issue_number}"
+def task_named(db: Session, run: Run) -> str:
+    """How a message names the Task of a Child Run: `T-<number>`, or `Issue #<number>`."""
+    if run.issue_number is not None:
+        return f"Issue #{run.issue_number}"
+    return task_numbers.name_of(db, run.task_id)
 
 
 def next_definition(

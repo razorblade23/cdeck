@@ -119,6 +119,7 @@ def test_a_reorder_of_two_tracks_lists_each_waiting_task_it_moves(
     assert found["moves"] == [
         {
             "task_id": task_id,
+            "task_number": task_id,
             "title": title,
             "from_track": "research",
             "from_workflow": "dig",

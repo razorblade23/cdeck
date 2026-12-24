@@ -160,6 +160,7 @@ class Run(SQLModel, table=True):
     cancelled_by: str | None = None
     # Of a Run Cancelled for `blocker_dropped` (ADR-0039): the blocker's Task and its title then.
     dropped_blocker_id: int | None = None
+    dropped_blocker_number: int | None = None  # kept: that Task may be deleted afterwards
     dropped_blocker_title: str | None = None
 
 

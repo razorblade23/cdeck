@@ -40,6 +40,7 @@ def side(parent: Parent, branch: str, *children: int) -> dict:  # noqa: F811
         "children": [
             {
                 "task_id": parent.children[n]["task_id"],
+                "task_number": parent.children[n]["task_number"],
                 "run_id": parent.children[n]["id"],
                 "issue_number": None,
                 "title": parent.children[n]["task_title"],

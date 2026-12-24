@@ -14,8 +14,8 @@ import {
 } from './panelParts.ts'
 
 type Column = 'now' | 'next' | 'later' | 'done'
-const child = (id: number, column: Column) => ({ id, title: `Child ${id}`, column })
-const blocker = (id: number) => ({ id, title: `Task ${id}`, column: 'later' as const, wontfix: false })
+const child = (id: number, column: Column) => ({ id, number: id, title: `Child ${id}`, column })
+const blocker = (id: number) => ({ id, number: id, title: `Task ${id}`, column: 'later' as const, wontfix: false })
 
 test('a Body is cut to 8 lines only when that hides three lines or more', () => {
   assert.equal(bodyIsCut(3 * 24, 24, BODY_LINES), false)
@@ -52,9 +52,9 @@ test('the Child Tasks are folded at first only when all are done', () => {
 })
 
 test('a folded row says what is in it', () => {
-  assert.equal(parentSummary({ parent_id: 40, parent_title: 'The spec' }), 'T-40 The spec')
-  assert.equal(parentSummary({ parent_id: 40, parent_title: null }), 'T-40')
-  assert.equal(parentSummary({ parent_id: null, parent_title: null }), 'None')
+  assert.equal(parentSummary({ parent_id: 40, parent_number: 40, parent_title: 'The spec' }), 'T-40 The spec')
+  assert.equal(parentSummary({ parent_id: 40, parent_number: 40, parent_title: null }), 'T-40')
+  assert.equal(parentSummary({ parent_id: null, parent_number: null, parent_title: null }), 'None')
   assert.equal(countSummary(3), '3')
   assert.equal(countSummary(0), 'None')
   assert.equal(blockersSummary({ blocked_by: [blocker(1), blocker(2)], blocks: [] }), '2')

@@ -18,7 +18,7 @@ CONFIGURATION_DIRECTORIES = (".claude", ".codex", ".agents")
 
 # The branch cdeck makes for a Task's Worktree (`branch_name` in `board/worktrees.py`). One made
 # for another Task while a step runs is not the step's doing, so a new one is not a change.
-WORKTREE_BRANCH = re.compile(r"refs/heads/cdeck/\d+-")
+WORKTREE_BRANCH = re.compile(r"refs/heads/cdeck/\d+(-|$)")
 
 HEADS = "refs/heads/"
 

@@ -1,6 +1,6 @@
 import type { components } from '../api/schema'
 import type { Task } from '../tasks/api'
-import { taskNumber } from '../tasks/taskNumber.ts'
+import { namedTask, taskNumber } from '../tasks/taskNumber.ts'
 
 export type RunChildrenPlan = components['schemas']['RunChildrenPlanRead']
 export type PlannedChild = components['schemas']['PlannedChildRead']
@@ -26,14 +26,14 @@ export function chosenWorkflow(plan: Pick<RunChildrenPlan, 'workflows'>, picked:
 }
 
 /** What a Child Task to be carried out builds on, in words; null where it builds on nothing. */
-export function buildsOn(child: Pick<PlannedChild, 'blocked_by'>): string | null {
-  if (child.blocked_by.length === 0) return null
-  return `Builds on ${child.blocked_by.map(taskNumber).join(', ')}`
+export function buildsOn(child: Pick<PlannedChild, 'blocked_by_numbers'>): string | null {
+  if (child.blocked_by_numbers.length === 0) return null
+  return `Builds on ${child.blocked_by_numbers.map(taskNumber).join(', ')}`
 }
 
 /** One Child Task left out, with its reason. */
-export function leftOutLine(item: Pick<LeftOutChild, 'task_id' | 'title' | 'message'>) {
-  return `${taskNumber(item.task_id)} ${item.title}: ${item.message}`
+export function leftOutLine(item: Pick<LeftOutChild, 'task_number' | 'title' | 'message'>) {
+  return `${namedTask(item.task_number, item.title)}: ${item.message}`
 }
 
 /** The sentence over the lists: what will be carried out, and in what order. */

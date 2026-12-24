@@ -125,6 +125,7 @@ def cancel_runs_waiting_for_dropped(db: Session, blocker: Task) -> None:
         return
     for run in runs_waiting_for(db, blocker.id):
         run.dropped_blocker_id, run.dropped_blocker_title = blocker.id, blocker.title
+        run.dropped_blocker_number = blocker.number
         cancel_run(db, run, BLOCKER_DROPPED)
 
 

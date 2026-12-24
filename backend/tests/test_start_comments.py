@@ -450,7 +450,8 @@ def test_a_session_that_appears_while_the_comments_are_read_is_not_stopped(
     assert refusal["reason"] == "project_busy"
     holders = [confirmed, newcomer] if earlier == "still live" else [newcomer]
     assert refusal["holding_tasks"] == [
-        {"id": t["id"], "title": t["title"], "agent": "claude-code"} for t in holders
+        {"id": t["id"], "number": t["number"], "title": t["title"], "agent": "claude-code"}
+        for t in holders
     ]
     assert live_ids(session_host) == [t["id"] for t in holders]
     assert session_host.launches == []

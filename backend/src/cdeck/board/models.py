@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
-from sqlalchemy import Index, text
+from sqlalchemy import Index, event, select, text, update
 from sqlmodel import JSON, AutoString, Column, Field, SQLModel
 
 from cdeck.board.built_in_kinds import with_built_ins
@@ -41,6 +41,9 @@ class Project(SQLModel, table=True):
     working_dir: str
     github_repo: str | None = None
     archived: bool = False
+    # The number the next new Task of the Project takes: see `_number_new_task`, which alone
+    # moves it on. It only rises, so no number is given out again after its Task is deleted.
+    next_task_number: int = Field(default=1, sa_column_kwargs={"server_default": "1"})
     parallel_sessions: bool = False  # the Parallel Sessions switch
     merge_method: str = "merge"  # how Merge merges: merge, squash or rebase (ADR-0042)
     # Whether a Run's Merge step may merge without you; off until you say so (ADR-0042).
@@ -198,15 +201,32 @@ class Note(SQLModel, table=True):
     step_key: str | None = None
 
 
+class TaskAlias(SQLModel, table=True):
+    """A number a Task had before its Project was renumbered. It still finds the Task, and the
+    Project never gives it out again, also once the Task is deleted.
+    """
+
+    __tablename__ = "task_alias"
+
+    project_id: int = Field(foreign_key="project.id", primary_key=True)
+    number: int = Field(primary_key=True)
+    # None once the Task is deleted.
+    task_id: int | None = Field(default=None, foreign_key="task.id", index=True)
+
+
 class Task(SQLModel, table=True):
     __table_args__ = (
         Index("ix_task_project_issue", "project_id", "issue_number", unique=True),
-        # A Task's id is its number, `T-42`, and is never given to another Task once deleted.
+        Index("ix_task_project_number", "project_id", "number", unique=True),
+        # A Task's id is never given to another Task once deleted.
         {"sqlite_autoincrement": True},
     )
 
     id: int | None = Field(default=None, primary_key=True)
     project_id: int = Field(foreign_key="project.id", index=True)
+    # What `T-42` means, unique within the Project. Every Task has one once it is saved: see
+    # `_number_new_task`. Never take it for the id (`board.task_numbers`).
+    number: int | None = None
     title: str
     body: str | None = None
     column: str = "later"  # now | next | later | done
@@ -315,3 +335,31 @@ class Task(SQLModel, table=True):
             by_user=self.handoff_by_user,
             at=self.handoff_at,
         )
+
+
+@event.listens_for(Task, "before_insert")
+def _number_new_task(_mapper: object, connection: Any, task: Task) -> None:
+    """Give a new Task the next number of its Project, whichever path made it.
+
+    Taking the number and moving the counter on is one UPDATE in the transaction that creates the
+    Task. It holds the database's write lock until that ends, so two Tasks made at once can't take
+    the same number, and one that is rolled back takes none. A number that is an alias is passed
+    over.
+    """
+    if task.number is not None:
+        return
+    projects = Project.__table__  # type: ignore[attr-defined]
+    aliases = TaskAlias.__table__  # type: ignore[attr-defined]
+    while True:
+        number = connection.execute(
+            update(projects)
+            .where(projects.c.id == task.project_id)
+            .values(next_task_number=projects.c.next_task_number + 1)
+            .returning(projects.c.next_task_number - 1)
+        ).scalar_one()
+        alias = select(aliases.c.number).where(
+            aliases.c.project_id == task.project_id, aliases.c.number == number
+        )
+        if connection.execute(alias).first() is None:
+            break
+    task.number = number

@@ -30,7 +30,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
         if "note" in definition:
             note = rendering.render(definition["note"], ctx.values(db, run, steps))
         if "create" in definition:
-            items = task_creating.plan(definition["create"], values_of(run, steps))
+            items = task_creating.plan(definition["create"], values_of(db, run, steps))
     except rendering.RenderError as error:
         failure = ("prompt_not_rendered", str(error))
     except task_creating.BadItems as error:

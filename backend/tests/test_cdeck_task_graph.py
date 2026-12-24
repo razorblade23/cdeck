@@ -24,7 +24,7 @@ def create(cdeck_cli: CdeckCli, project: dict, title: str, *args: str) -> int:
 def ready(cdeck_cli: CdeckCli, project: dict, *args: str) -> list[int]:
     result = cdeck_cli("list", "--ready", "--json", *args, cwd=project["working_dir"])
     assert result.code == 0, result.err
-    return [t["id"] for t in result.json()]
+    return [t["number"] for t in result.json()]
 
 
 def tasks_in(client: TestClient, project: dict) -> list[dict]:
@@ -87,7 +87,7 @@ def test_a_blocker_of_another_project_creates_nothing(
     )
 
     assert result.code == 1
-    assert "own Project" in result.err
+    assert f"no Task {foreign['number']}" in result.err
     assert len(tasks_in(client, project)) == before
 
 
@@ -179,7 +179,7 @@ def test_hash_numbers_work_for_parent_blockers_and_the_parent_filter(
         [other["id"]],
     )
     listed = cdeck_cli("list", "--parent", "#7", "--json", cwd=cwd).json()
-    assert [t["id"] for t in listed] == [child, loose]
+    assert [t["number"] for t in listed] == [child, loose]
 
 
 def test_show_gives_parent_children_blockers_and_what_it_blocks(
@@ -207,7 +207,7 @@ def test_show_gives_parent_children_blockers_and_what_it_blocks(
     assert f"Blocks:\n  T-{second}  open  Second" in blocks
 
     data = cdeck_cli("show", f"T-{second}", "--json", cwd=cwd).json()
-    assert data["parent_id"] == parent and data["blocked_by"][0]["id"] == first
+    assert data["parent_number"] == parent and data["blocked_by"][0]["number"] == first
 
 
 def test_a_graph_with_two_blockers_is_worked_through_to_the_end(

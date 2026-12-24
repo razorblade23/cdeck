@@ -48,6 +48,7 @@ def test_the_live_sessions_of_all_projects_are_listed(
 
     assert {k: v for k, v in first.items() if k != "started_at"} == {
         "task_id": a["id"],
+        "task_number": a["number"],
         "task_title": "a",
         "project_id": one,
         "project_name": "one",

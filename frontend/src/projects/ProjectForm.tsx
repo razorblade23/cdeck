@@ -18,6 +18,7 @@ import { KindsEditor } from './KindsEditor'
 import { draftsFromKinds, kindsBody, kindsChanged, type KindDraft } from './kinds'
 import { methodChoice } from './merging'
 import { ProjectDraftPanel } from './ProjectDraftPanel'
+import { RenumberPanel } from './RenumberPanel'
 import { useProjectDraftInForm } from './useProjectDraftInForm'
 import { refusalPlace, refusedKey, type RefusalField } from './refusalPlace'
 import { TracksEditor } from './TracksEditor'
@@ -240,6 +241,7 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
           onWaitForChecksChange={setWaitForChecks}
         />
       )}
+      {project && <RenumberPanel projectId={project.id} />}
       {error && !placed && (
         <Callout tone="danger" role="alert">
           {error}

@@ -18,7 +18,7 @@ _SLUG_LIMIT = 60
 
 def file_name(task: dict[str, Any]) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", task["title"].lower()).strip("-")[:_SLUG_LIMIT].strip("-")
-    return f"T-{task['id']}-{slug or 'task'}.md"
+    return f"T-{task['number']}-{slug or 'task'}.md"
 
 
 def _printable(char: str) -> bool:
@@ -72,8 +72,8 @@ def render(task: dict[str, Any], notes: list[dict[str, Any]]) -> str:
     labels = _labels(task)
     front = [
         "---",
-        f"{MARKER_PREFIX}T-{task['id']}",
-        f"number: {task['id']}",
+        f"{MARKER_PREFIX}T-{task['number']}",
+        f"number: {task['number']}",
         f"title: {quoted(task['title'])}",
         f"column: {quoted(task['column'])}",
     ]
@@ -88,21 +88,21 @@ def render(task: dict[str, Any], notes: list[dict[str, Any]]) -> str:
             f"  areas: [{', '.join(quoted(a) for a in task['areas'])}]",
         ]
     front.append(f"track: {quoted(task['track']) if task.get('track') else 'null'}")
-    front.append(f"parent: {number_or_null(task['parent_id'])}")
-    blockers = [str(b["id"]) for b in task["blocked_by"]]
+    front.append(f"parent: {number_or_null(task['parent_number'])}")
+    blockers = [str(b["number"]) for b in task["blocked_by"]]
     front.append(f"blocked_by: [{', '.join(blockers)}]")
     if task["issue_number"] is None:
         front.append("issue: null")
     else:
         front += ["issue:", f"  number: {task['issue_number']}"]
         front.append(f"  url: {quoted(task['issue_url']) if task['issue_url'] else 'null'}")
-    front.append(f"created_at: {quoted(_time(task['created_at']))}")
+    front.append(_created_line(task))
     front.append(
         f"finished_at: {quoted(_time(task['finished_at'])) if task['finished_at'] else 'null'}"
     )
     front.append("---")
     title = " ".join(task["title"].split())
-    parts = ["\n".join(front), f"# T-{task['id']} {title}"]
+    parts = ["\n".join(front), f"# T-{task['number']} {title}"]
     body = (task["body"] or "").strip()
     if body:
         parts.append(body)
@@ -121,31 +121,42 @@ def _time(value: str) -> str:
     return str(value)
 
 
-def _marker_number(path: Path) -> int | None:
-    """The number in the marker of a regular file cdeck wrote; None for any other file,
-    a symbolic link included.
+def _created_line(task: dict[str, Any]) -> str:
+    return f"created_at: {quoted(_time(task['created_at']))}"
+
+
+def _is_export_of(path: Path, task: dict[str, Any]) -> bool:
+    """Whether `path` is a regular file, not a symbolic link, that cdeck wrote for this Task: its
+    marker has the number, and it was created when the Task was. A number is unique only within
+    a Project, so the number alone does not tell two Projects' Tasks apart.
     """
     try:
         if not path.is_file() or path.is_symlink():
-            return None
+            return False
         with path.open(encoding="utf-8") as handle:
-            for _ in range(_MARKER_LOOKS):
-                match = _MARKER.match(handle.readline().rstrip("\n"))
-                if match:
-                    return int(match[1])
+            head = [handle.readline().rstrip("\n") for _ in range(_MARKER_LOOKS)]
+            marker = next((m for line in head if (m := _MARKER.match(line))), None)
+            if marker is None or int(marker[1]) != task["number"]:
+                return False
+            created = _created_line(task)
+            if created in head:
+                return True
+            for line in handle:  # the rest of the front matter
+                if line.rstrip("\n") in (created, "---"):
+                    return line.rstrip("\n") == created
     except (OSError, UnicodeDecodeError):
-        return None
-    return None
+        return False
+    return False
 
 
 def write_task(folder: Path, task: dict[str, Any], text: str) -> tuple[str, str | None]:
     """Writes the Task's file. Returns ("written", None), or ("left alone", why) for a file in
     the way that cdeck did not write. An earlier export of the Task under another name, which
-    carries the marker of this number, is replaced.
+    is this Task's by `_is_export_of`, is replaced.
     """
     name = file_name(task)
     target = folder / name
-    if os.path.lexists(target) and _marker_number(target) != task["id"]:
+    if os.path.lexists(target) and not _is_export_of(target, task):
         return "left alone", (
             f"{name} exists and was not written by cdeck, so it is left alone. "
             "Move it away or choose another folder."
@@ -159,13 +170,13 @@ def write_task(folder: Path, task: dict[str, Any], text: str) -> tuple[str, str 
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
-    prefix = f"T-{task['id']}-"
+    prefix = f"T-{task['number']}-"
     for other in folder.iterdir():
         if (
             other.name != name
             and other.name.startswith(prefix)
             and other.name.endswith(".md")
-            and _marker_number(other) == task["id"]
+            and _is_export_of(other, task)
         ):
             other.unlink()
     return "written", None

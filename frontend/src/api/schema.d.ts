@@ -283,6 +283,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/tasks/by-number/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Task By Number
+         * @description The Project's Task with this number, or `task_not_found`: a number is never read as an id.
+         *     Show the number the answer gives, not the one asked for.
+         */
+        get: operations["get_task_by_number_api_projects__project_id__tasks_by_number__number__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}": {
         parameters: {
             query?: never;
@@ -2125,6 +2146,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/renumber": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Renumber
+         * @description What Renumber would change. Nothing is changed.
+         */
+        get: operations["preview_renumber_api_projects__project_id__renumber_get"];
+        put?: never;
+        /**
+         * Renumber Project
+         * @description Give the Project's Tasks the numbers 1..n in the order they were made. The old numbers
+         *     still find their Tasks.
+         */
+        post: operations["renumber_project_api_projects__project_id__renumber_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2450,6 +2496,8 @@ export interface components {
         BlockerLink: {
             /** Id */
             id: number;
+            /** Number */
+            number: number;
             /** Title */
             title: string;
         };
@@ -2460,6 +2508,8 @@ export interface components {
         BlockerRead: {
             /** Id */
             id: number;
+            /** Number */
+            number: number;
             /** Title */
             title: string;
             /**
@@ -2469,6 +2519,8 @@ export interface components {
             column: "now" | "next" | "later" | "done";
             /** Parent Id */
             parent_id?: number | null;
+            /** Parent Number */
+            parent_number?: number | null;
             /** Wontfix */
             wontfix: boolean;
         };
@@ -2538,6 +2590,8 @@ export interface components {
             run_id: number;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Task Title */
             task_title: string;
             /**
@@ -2557,6 +2611,8 @@ export interface components {
         ClaimRead: {
             /** Holder Task Id */
             holder_task_id: number;
+            /** Holder Task Number */
+            holder_task_number: number | null;
             /** Holder Title */
             holder_title: string | null;
         };
@@ -2586,6 +2642,8 @@ export interface components {
         ConflictChildRead: {
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number | null;
             /** Run Id */
             run_id: number;
             /** Issue Number */
@@ -2600,6 +2658,8 @@ export interface components {
         ConflictRead: {
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Issue Number */
             issue_number: number | null;
             /** Title */
@@ -2757,6 +2817,8 @@ export interface components {
             run_id: number;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number | null;
             /** Title */
             title: string;
             reason: components["schemas"]["ExcludedReasonRead"];
@@ -2769,6 +2831,8 @@ export interface components {
             message: string;
             /** Blocker Task Id */
             blocker_task_id?: number | null;
+            /** Blocker Task Number */
+            blocker_task_number?: number | null;
         };
         /**
          * FailureRead
@@ -2777,6 +2841,8 @@ export interface components {
         FailureRead: {
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number | null;
             /** Title */
             title: string;
             /** Reason */
@@ -2860,6 +2926,8 @@ export interface components {
         HeldBy: {
             /** Id */
             id: number;
+            /** Number */
+            number: number;
             /** Title */
             title: string;
             /**
@@ -2925,6 +2993,8 @@ export interface components {
             project_name: string;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Task Title */
             task_title: string;
             /** Parent Title */
@@ -3034,6 +3104,8 @@ export interface components {
         LeftOutRead: {
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number | null;
             /** Title */
             title: string;
             /** Reason */
@@ -3075,6 +3147,8 @@ export interface components {
         LiveSessionRead: {
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Task Title */
             task_title: string;
             /** Project Id */
@@ -3232,6 +3306,8 @@ export interface components {
             project_name: string;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Task Title */
             task_title: string;
             /** Parent Title */
@@ -3267,6 +3343,8 @@ export interface components {
             track_to: string | null;
             /** Dropped Blocker Id */
             dropped_blocker_id?: number | null;
+            /** Dropped Blocker Number */
+            dropped_blocker_number?: number | null;
             /** Dropped Blocker Title */
             dropped_blocker_title?: string | null;
             /** Needs You Since */
@@ -3289,6 +3367,8 @@ export interface components {
             project_name: string;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Task Title */
             task_title: string;
             /** Parent Title */
@@ -3341,6 +3421,8 @@ export interface components {
             id: number;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /**
              * Author
              * @enum {string}
@@ -3367,6 +3449,8 @@ export interface components {
         NowTaskRead: {
             /** Id */
             id: number;
+            /** Number */
+            number: number;
             /** Project Id */
             project_id: number;
             /** Title */
@@ -3399,6 +3483,8 @@ export interface components {
             labels: components["schemas"]["LabelRead"][];
             /** Parent Id */
             parent_id?: number | null;
+            /** Parent Number */
+            parent_number?: number | null;
             /** Parent Title */
             parent_title?: string | null;
             /**
@@ -3406,6 +3492,11 @@ export interface components {
              * @default []
              */
             ancestor_ids: number[];
+            /**
+             * Ancestor Numbers
+             * @default []
+             */
+            ancestor_numbers: number[];
             /**
              * Ancestors
              * @default []
@@ -3423,6 +3514,11 @@ export interface components {
              * @default []
              */
             blocked_child_ids: number[];
+            /**
+             * Blocked Child Numbers
+             * @default []
+             */
+            blocked_child_numbers: number[];
             /**
              * Blocked By
              * @default []
@@ -3443,6 +3539,11 @@ export interface components {
              * @default []
              */
             freed_by_wontfix: number[];
+            /**
+             * Freed By Wontfix Numbers
+             * @default []
+             */
+            freed_by_wontfix_numbers: number[];
             claim?: components["schemas"]["ClaimRead"] | null;
             /**
              * Created At
@@ -3599,6 +3700,8 @@ export interface components {
         PlannedChildRead: {
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Issue Number */
             issue_number: number | null;
             /** Title */
@@ -3613,11 +3716,15 @@ export interface components {
             labels: string[];
             /** Blocked By */
             blocked_by: number[];
+            /** Blocked By Numbers */
+            blocked_by_numbers: number[];
         };
         /** PlannedTaskRead */
         PlannedTaskRead: {
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Issue Number */
             issue_number: number | null;
             /** Title */
@@ -3656,6 +3763,8 @@ export interface components {
             version: string;
             /** Task Id */
             task_id: number | null;
+            /** Task Number */
+            task_number?: number | null;
             /** Reason */
             reason: string;
             /**
@@ -3746,6 +3855,8 @@ export interface components {
             run_id: number;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Task Title */
             task_title: string;
             /** Workflow Id */
@@ -3935,6 +4046,71 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** RenumberDone */
+        RenumberDone: {
+            /** Task Count */
+            task_count: number;
+            /** Old First */
+            old_first: number | null;
+            /** Old Last */
+            old_last: number | null;
+            /** New First */
+            new_first: number | null;
+            /** New Last */
+            new_last: number | null;
+            /** Mention Count */
+            mention_count: number;
+            /** Texts */
+            texts: components["schemas"]["RenumberText"][];
+            /** Keeps Old Numbers */
+            keeps_old_numbers: string[];
+            /** Backup Path */
+            backup_path: string;
+        };
+        /** RenumberMention */
+        RenumberMention: {
+            /** Old */
+            old: number;
+            /** New */
+            new: number;
+        };
+        /** RenumberPreview */
+        RenumberPreview: {
+            /** Task Count */
+            task_count: number;
+            /** Old First */
+            old_first: number | null;
+            /** Old Last */
+            old_last: number | null;
+            /** New First */
+            new_first: number | null;
+            /** New Last */
+            new_last: number | null;
+            /** Mention Count */
+            mention_count: number;
+            /** Texts */
+            texts: components["schemas"]["RenumberText"][];
+            /** Keeps Old Numbers */
+            keeps_old_numbers: string[];
+            /** Refusal Code */
+            refusal_code: string | null;
+            /** Refusal Reason */
+            refusal_reason: string | null;
+        };
+        /**
+         * RenumberText
+         * @description A text whose mentions are rewritten, of the Task with this number before Renumber.
+         */
+        RenumberText: {
+            /** Task Id */
+            task_id: number;
+            /** Task Number */
+            task_number: number;
+            /** Place */
+            place: string;
+            /** Mentions */
+            mentions: components["schemas"]["RenumberMention"][];
+        };
         /**
          * ResolutionRead
          * @description One Conflict an Agent resolved (ADR-0038).
@@ -4026,6 +4202,8 @@ export interface components {
             run_id: number;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Title */
             title: string;
             text: components["schemas"]["ApprovedText"];
@@ -4076,6 +4254,8 @@ export interface components {
         RunChildrenPlanRead: {
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Task Title */
             task_title: string;
             /** Children */
@@ -4108,6 +4288,8 @@ export interface components {
             run_id: number;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number | null;
             /** Task Title */
             task_title: string;
             /** Workflow Name */
@@ -4158,6 +4340,8 @@ export interface components {
             id: number;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Project Id */
             project_id: number;
             /** Workflow Id */
@@ -4221,6 +4405,8 @@ export interface components {
             cancelled_by: string | null;
             /** Dropped Blocker Id */
             dropped_blocker_id: number | null;
+            /** Dropped Blocker Number */
+            dropped_blocker_number: number | null;
             /** Dropped Blocker Title */
             dropped_blocker_title: string | null;
             /** Steps */
@@ -4263,6 +4449,8 @@ export interface components {
         RunSummary: {
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Run Id */
             run_id: number;
             /** Workflow Name */
@@ -4431,6 +4619,8 @@ export interface components {
         TaskChoiceRead: {
             /** Id */
             id: number;
+            /** Number */
+            number: number;
             /** Title */
             title: string;
             /**
@@ -4508,6 +4698,8 @@ export interface components {
         TaskMoveRead: {
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Title */
             title: string;
             /** From Track */
@@ -4542,6 +4734,8 @@ export interface components {
         TaskRead: {
             /** Id */
             id: number;
+            /** Number */
+            number: number;
             /** Project Id */
             project_id: number;
             /** Title */
@@ -4574,6 +4768,8 @@ export interface components {
             labels: components["schemas"]["LabelRead"][];
             /** Parent Id */
             parent_id?: number | null;
+            /** Parent Number */
+            parent_number?: number | null;
             /** Parent Title */
             parent_title?: string | null;
             /**
@@ -4581,6 +4777,11 @@ export interface components {
              * @default []
              */
             ancestor_ids: number[];
+            /**
+             * Ancestor Numbers
+             * @default []
+             */
+            ancestor_numbers: number[];
             /**
              * Ancestors
              * @default []
@@ -4598,6 +4799,11 @@ export interface components {
              * @default []
              */
             blocked_child_ids: number[];
+            /**
+             * Blocked Child Numbers
+             * @default []
+             */
+            blocked_child_numbers: number[];
             /**
              * Blocked By
              * @default []
@@ -4618,6 +4824,11 @@ export interface components {
              * @default []
              */
             freed_by_wontfix: number[];
+            /**
+             * Freed By Wontfix Numbers
+             * @default []
+             */
+            freed_by_wontfix_numbers: number[];
             claim?: components["schemas"]["ClaimRead"] | null;
             /**
              * Created At
@@ -4726,6 +4937,8 @@ export interface components {
             project_name: string;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Task Title */
             task_title: string;
             /** Parent Title */
@@ -4790,6 +5003,8 @@ export interface components {
         TrackPickRead: {
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Workflow Id */
             workflow_id: string | null;
             /** Workflow Name */
@@ -4811,6 +5026,8 @@ export interface components {
             id: number;
             /** Task Id */
             task_id: number;
+            /** Task Number */
+            task_number: number;
             /** Workflow Name */
             workflow_name: string;
             /** Label */
@@ -4979,6 +5196,8 @@ export interface components {
             version: string | null;
             /** Task Id */
             task_id: number | null;
+            /** Task Number */
+            task_number?: number | null;
             /** Reason */
             reason: string;
             /**
@@ -5682,6 +5901,38 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_task_by_number_api_projects__project_id__tasks_by_number__number__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9312,6 +9563,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackupStatusRead"];
+                };
+            };
+        };
+    };
+    preview_renumber_api_projects__project_id__renumber_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenumberPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    renumber_project_api_projects__project_id__renumber_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenumberDone"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -13,6 +13,7 @@ from cdeck.board.authors import Author, RequestAuthor
 from cdeck.board.caller_session import CallerSession
 from cdeck.board.errors import Forbidden, InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import as_utc
+from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import DraftNotifierDep, ReadPathsDep, SessionDep
 from cdeck.routers.workflow_files import check_text
@@ -37,6 +38,7 @@ class WorkflowDraftRead(BaseModel):
     text: str
     version: str | None
     task_id: int | None  # the Task whose Session wrote it, if an Agent did
+    task_number: int | None = None  # None without one, or for a Task that is gone
     reason: str
     created_at: datetime
 
@@ -49,6 +51,11 @@ class WorkflowDraftSummaryRead(BaseModel):
     projects_removed: list[str]
     widens: list[str]  # the Grants, MCP servers and Triggers the Draft adds, in words
     stale: bool  # the file is not as it was when the Draft was written
+
+
+def _read(db: SessionDep, draft: drafts.WorkflowDraft) -> WorkflowDraftRead:
+    number = numbers_of(db, [draft.task_id]).get(draft.task_id)
+    return WorkflowDraftRead.model_validate({**draft.model_dump(), "task_number": number})
 
 
 def _no_such_draft(file_id: str) -> NotFound:
@@ -109,7 +116,9 @@ def list_workflow_drafts(
     """
     context = workflow_listing.validation_context(session, read_paths)
     project = _reader_project(session, author, caller_session)
-    return [d for d in drafts.all_newest_first(session) if _seen_by(d, project, context)]
+    return [
+        _read(session, d) for d in drafts.all_newest_first(session) if _seen_by(d, project, context)
+    ]
 
 
 @router.get("/{file_id}", response_model=WorkflowDraftRead)
@@ -123,7 +132,7 @@ def read_workflow_draft(
     """The Draft of the file with this id, or `no_workflow_draft` (404), which is also what an
     Agent gets for one it may not see.
     """
-    return _visible_draft(file_id, session, read_paths, author, caller_session)
+    return _read(session, _visible_draft(file_id, session, read_paths, author, caller_session))
 
 
 @router.get("/{file_id}/summary", response_model=WorkflowDraftSummaryRead)
@@ -240,7 +249,7 @@ def submit_workflow_draft(
         reason=body.reason.strip(),
     )
     notifier.send(draft)
-    return draft
+    return _read(session, draft)
 
 
 def _refuse_for_agent_unless_named(

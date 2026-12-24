@@ -9,6 +9,7 @@ from sqlmodel import col, select
 from cdeck.board import blockers
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
+from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.deps import SessionDep
 from cdeck.workflows import queue_wait
 from cdeck.workflows.models import (
@@ -34,6 +35,7 @@ _UNFINISHED_ORDER = {
 class ProjectRun(BaseModel):
     run_id: int
     task_id: int
+    task_number: int
     task_title: str
     workflow_id: str
     workflow_name: str
@@ -80,6 +82,7 @@ def list_project_runs(project_id: int, session: SessionDep):
     ):
         latest[step.run_id] = step
     loaded = blockers.Blockers.load(session, [project_id])
+    numbers = numbers_of(session, [run.task_id for run in runs])
     position = 0
     reads = []
     for run in runs:
@@ -91,6 +94,7 @@ def list_project_runs(project_id: int, session: SessionDep):
             ProjectRun(
                 run_id=run.id,
                 task_id=run.task_id,
+                task_number=numbers[run.task_id],
                 task_title=run.task_title,
                 workflow_id=run.workflow_id,
                 workflow_name=run.workflow_name,

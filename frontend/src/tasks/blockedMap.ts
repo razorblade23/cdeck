@@ -18,15 +18,17 @@ import { blockedByNumbers, openBlockers } from './blockers.ts'
 import { COLUMN_NAMES } from './columns.ts'
 import { matchesLabels } from './labelFilter.ts'
 import { placeName } from './parentCard.ts'
-import { taskNumber } from './taskNumber.ts'
+import { namedTask, taskNumber } from './taskNumber.ts'
 
 export type MapTask = Pick<
   CardTask,
   | 'id'
+  | 'number'
   | 'project_id'
   | 'title'
   | 'column'
   | 'parent_id'
+  | 'parent_number'
   | 'labels'
   | 'blocked'
   | 'blocked_by'
@@ -59,7 +61,13 @@ export type MapGroup<T> = {
 /** How far the phone form indents, in levels. Beyond it "Blocked by" says what waits for what. */
 export const MAX_INDENT = 3
 
-const byNumber = (a: number, b: number) => a - b
+/** Compares Tasks, given by id, by their numbers. */
+type ByNumber = (a: number, b: number) => number
+
+const byNumberOf = (tasks: readonly MapTask[]): ByNumber => {
+  const numbers = new Map(tasks.map((task) => [task.id, task.number]))
+  return (a, b) => numbers.get(a)! - numbers.get(b)!
+}
 
 /**
  * The Tasks on the map of a Project, by number: each Blocked one that is not in Done, and each of
@@ -77,7 +85,7 @@ export function mapTasks<T extends MapTask>(
     ...blocked.map((task) => task.id),
     ...blocked.flatMap((task) => openBlockers(task).map((blocker) => blocker.id)),
   ])
-  return open.filter((task) => wanted.has(task.id)).sort((a, b) => a.id - b.id)
+  return open.filter((task) => wanted.has(task.id)).sort((a, b) => a.number - b.number)
 }
 
 /** What joins the Tasks on the map: blockers, and Child Tasks whose Parent Task is on it too. */
@@ -94,14 +102,43 @@ export function mapLines(tasks: readonly MapTask[]): MapLine[] {
   })
 }
 
+/** A Task that cdeck's words on the map may name: what its number opens, and its title if known. */
+export type NamedOnMap = { id: number; title: string | undefined }
+
+/**
+ * Every Task the map's Tasks may name, by number: themselves, their ancestors, Child Tasks, blockers
+ * and whose Session claims them. `tasks` are of one Project, where a number names one Task.
+ */
+export function tasksByNumber(
+  tasks: readonly (MapTask & Pick<CardTask, 'ancestors'>)[],
+): Map<number, NamedOnMap> {
+  const found = new Map<number, NamedOnMap>()
+  const add = (id: number, number: number, title: string | undefined) =>
+    found.set(number, { id, title: title ?? found.get(number)?.title })
+  for (const task of tasks) {
+    const { claim } = task
+    if (claim?.holder_task_number != null) {
+      add(claim.holder_task_id, claim.holder_task_number, claim.holder_title ?? undefined)
+    }
+    for (const other of [...task.ancestors, ...task.children, ...task.blocked_by, task]) {
+      add(other.id, other.number, other.title)
+    }
+  }
+  return found
+}
+
 /** The other ends of the lines that leave each Task (`from`) or reach it (`to`), by number. */
-function neighbours(lines: readonly MapLine[], at: 'from' | 'to'): Map<number, number[]> {
+function neighbours(
+  lines: readonly MapLine[],
+  at: 'from' | 'to',
+  byNumber?: ByNumber,
+): Map<number, number[]> {
   const found = new Map<number, number[]>()
   for (const line of lines) {
     const other = at === 'from' ? line.to : line.from
     found.set(line[at], [...(found.get(line[at]) ?? []), other])
   }
-  for (const list of found.values()) list.sort(byNumber)
+  if (byNumber) for (const list of found.values()) list.sort(byNumber)
   return found
 }
 
@@ -128,8 +165,12 @@ export function heldUp(
 }
 
 /** The lines without those that close a loop. The server refuses loops, so it normally drops none. */
-function withoutLoops(ids: readonly number[], lines: readonly MapLine[]): MapLine[] {
-  const after = neighbours(lines, 'from')
+function withoutLoops(
+  ids: readonly number[],
+  lines: readonly MapLine[],
+  byNumber: ByNumber,
+): MapLine[] {
+  const after = neighbours(lines, 'from', byNumber)
   const closing = new Set<string>()
   const visited = new Map<number, 'open' | 'left'>()
   const visit = (id: number) => {
@@ -193,11 +234,11 @@ function wideLayers<T extends MapTask>(
     cells.set(key, cell)
     ;(columns[layer] ??= []).push(cell)
   }
-  for (const [id, task] of tasks) add(taskKey(id), layers.get(id)!, id, task)
+  for (const [id, task] of tasks) add(taskKey(id), layers.get(id)!, task.number, task)
   for (const line of lines) {
     const path = linePath(line, layers)
     path.forEach((key, i) => {
-      if (!cells.has(key)) add(key, layers.get(line.from)! + i, LANES_LAST + line.from, null)
+      if (!cells.has(key)) add(key, layers.get(line.from)! + i, LANES_LAST + tasks.get(line.from)!.number, null)
       if (i > 0) cells.get(key)!.before.add(path[i - 1])
     })
   }
@@ -222,8 +263,9 @@ function phoneRows<T extends MapTask>(
   tasks: ReadonlyMap<number, T>,
   lines: readonly MapLine[],
   layers: ReadonlyMap<number, number>,
+  byNumber: ByNumber,
 ): Row<T>[] {
-  const before = neighbours(lines, 'to')
+  const before = neighbours(lines, 'to', byNumber)
   const top: number[] = []
   const under = new Map<number, number[]>()
   for (const id of tasks.keys()) {
@@ -264,24 +306,25 @@ export function mapGroups<T extends MapTask>(
 ): MapGroup<T>[] {
   const all = mapLines(tasks)
   const byId = new Map(tasks.map((task) => [task.id, task]))
-  const after = neighbours(all, 'from')
-  const before = neighbours(all, 'to')
+  const byNumber = byNumberOf(tasks)
+  const after = neighbours(all, 'from', byNumber)
+  const before = neighbours(all, 'to', byNumber)
   const grouped = new Set<number>()
   const groups = [...byId.keys()].sort(byNumber).flatMap((start) => {
     if (grouped.has(start)) return []
     const ids = reached(start, (at) => [...(after.get(at) ?? []), ...(before.get(at) ?? [])])
     ids.sort(byNumber).forEach((id) => grouped.add(id))
     const own = new Map(ids.map((id) => [id, byId.get(id)!]))
-    const lines = withoutLoops(ids, all.filter((line) => own.has(line.from)))
+    const lines = withoutLoops(ids, all.filter((line) => own.has(line.from)), byNumber)
     const layers = findLayers(ids, lines)
     return {
       needsYou: ids.some((id) => needsYou.has(id)),
       blocked: ids.filter((id) => own.get(id)!.blocked).length,
       group: {
-        first: start,
+        first: own.get(start)!.number,
         lines,
         layers: wideLayers(own, lines, layers),
-        rows: phoneRows(own, lines, layers),
+        rows: phoneRows(own, lines, layers, byNumber),
       },
     }
   })
@@ -431,7 +474,7 @@ export function nextStep(
   // It waits on you, but the Desk was read before it did: nothing is said until the Desk says it.
   if (run && isUnfinished(run.state)) return null
   if (task.claim && task.claim.holder_task_id !== task.id) {
-    return { form: 'note', text: `Claimed by ${taskNumber(task.claim.holder_task_id)}.` }
+    return { form: 'note', text: `Claimed by ${namedTask(task.claim.holder_task_number)}.` }
   }
   if (work.toReview) {
     return {
@@ -471,11 +514,11 @@ export type StatePart = { text: string; tone?: RowTone }
  * latest Run. A Cancelled Run is quiet unless it needs you, as on a Card.
  */
 export function stateParts(
-  task: Pick<MapTask, 'column' | 'parent_id' | 'has_session' | 'session_state'>,
+  task: Pick<MapTask, 'column' | 'parent_id' | 'parent_number' | 'has_session' | 'session_state'>,
   work: Pick<Work, 'run' | 'needsYouRun'> | null,
 ): StatePart[] {
   const parts: StatePart[] = [{ text: placeName(task) }]
-  if (task.parent_id != null) parts.push({ text: `Under ${taskNumber(task.parent_id)}` })
+  if (task.parent_number != null) parts.push({ text: `Under ${taskNumber(task.parent_number)}` })
   if (task.has_session) {
     const state = task.session_state
     parts.push({
@@ -504,7 +547,7 @@ export type MapItem = {
   tone: RowTone | null
 }
 
-const numbers = (ids: readonly number[]) => ids.map(taskNumber).join(', ')
+const listed = (numbers: readonly number[]) => numbers.map(taskNumber).join(', ')
 
 /** What needs you, in its tone, as on the Desk; null where nothing does. */
 function urgentTone(work: Work | null): RowTone | null {
@@ -521,16 +564,17 @@ export function mapItem(
   const step = work && nextStep(task, work)
   const inside = context.lines
     .filter((line) => line.kind === 'child' && line.to === task.id)
-    .map((line) => line.from)
+    .flatMap((line) => task.children.filter((child) => child.id === line.from))
+    .map((child) => child.number)
   const held = work?.run?.state === 'queued' ? (work.run.held_by ?? []) : []
   const unmerged = held.filter((h) => h.state === 'unmerged')
   // Where only merges are missing, the note of what its Run waits for has said it.
   const alreadySaid = step?.form === 'note' && unmerged.length === held.length
   const holds = context.heldUp.get(task.id) ?? 0
   const lines: string[] = []
-  if (inside.length > 0) lines.push(`Waits for ${numbers(inside)} inside it`)
+  if (inside.length > 0) lines.push(`Waits for ${listed(inside)} inside it`)
   if (unmerged.length > 0 && !alreadySaid) {
-    lines.push(`Its Run also waits for ${numbers(unmerged.map((h) => h.id))} to be merged`)
+    lines.push(`Its Run also waits for ${listed(unmerged.map((h) => h.number))} to be merged`)
   }
   if (holds > 0) lines.push(`Holds up ${holds} ${holds === 1 ? 'Task' : 'Tasks'}`)
   return {

@@ -12,7 +12,7 @@ const text = (title: string) => ({ title, body: `${title} body`, comments: [], n
 const noPlan = (): ParentRetry => ({ offered: true, returning: [], excluded: [] })
 const returning = (id: number) => ({
   run_id: id * 10,
-  task_id: id,
+  task_id: id, task_number: id,
   title: `Child ${id}`,
   text: text(`Child ${id}`),
 })
@@ -24,7 +24,7 @@ test('the form lists returning children, those that stay Cancelled with why, and
     excluded: [
       {
         run_id: 30,
-        task_id: 3,
+        task_id: 3, task_number: 3,
         title: 'Child 3',
         reason: { code: 'blocker_stays', message: 'builds on Child 4, which stays Cancelled' },
       },

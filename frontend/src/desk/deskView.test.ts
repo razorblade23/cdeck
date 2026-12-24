@@ -26,7 +26,7 @@ const run = (run_id: number, over: Partial<NeedsYouRun> = {}): NeedsYouItem => (
   kind: 'run',
   project_id: 1,
   project_name: 'Mine',
-  task_id: run_id * 10,
+  task_id: run_id * 10, task_number: run_id * 10,
   task_title: `Task ${run_id}`,
   run_id,
   state: 'at_gate',
@@ -45,6 +45,7 @@ const session = (task_id: number, project_id = 1): NeedsYouItem => ({
   project_id,
   project_name: 'Mine',
   task_id,
+  task_number: task_id,
   task_title: `Task ${task_id}`,
   session_state: 'needs_input',
 })
@@ -74,6 +75,7 @@ test('a Run row names its Task, Project, state, Track and Step, and opens its Ru
   assert.deepEqual(row, {
     key: 'needs-you-run-7',
     taskId: 70,
+    taskNumber: 70,
     taskTitle: 'Task 7',
     projectId: 1,
     projectName: 'Mine',
@@ -108,13 +110,14 @@ test('an escalate up item shows the Track it leaves and the one it moves to', ()
 test('a Parent Run that needs you nests its Child Runs', () => {
   const [row] = deskRows([
     run(1, {
-      children: [{ run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed', step_key: 'build', queued_for: null }],
+      children: [{ run_id: 2, task_id: 20, task_number: 20, task_title: 'Sub', state: 'failed', step_key: 'build', queued_for: null }],
     }),
   ])
   assert.deepEqual(row.children, [
     {
       key: 'needs-you-run-1/run-2',
       taskId: 20,
+      taskNumber: 20,
       taskTitle: 'Sub',
       projectId: 1,
       stateLabel: 'Failed',
@@ -132,7 +135,7 @@ test('a Queued row with no Step yet still says what it waits for', () => {
 })
 
 test('a Run listed in two sections, and a Child Run nested and alone, have a key in each', () => {
-  const child = { run_id: 2, task_id: 20, task_title: 'Sub', state: 'failed' as const, step_key: 'build', queued_for: null }
+  const child = { run_id: 2, task_id: 20, task_number: 20, task_title: 'Sub', state: 'failed' as const, step_key: 'build', queued_for: null }
   const sections = [
     deskRows([run(1, { state: 'failed', children: [child] }), run(2, { state: 'failed' })]),
     inProgressRows([progress(1, { state: 'at_join', children: [child] })]),
@@ -266,7 +269,7 @@ test('a Session row opens its Terminal', () => {
 const progress = (run_id: number, over: Partial<InProgressRun> = {}): InProgressRun => ({
   project_id: 1,
   project_name: 'Mine',
-  task_id: run_id * 10,
+  task_id: run_id * 10, task_number: run_id * 10,
   task_title: `Task ${run_id}`,
   run_id,
   state: 'running',
@@ -281,7 +284,7 @@ const progress = (run_id: number, over: Partial<InProgressRun> = {}): InProgress
 const review = (run_id: number, over: Partial<ToReviewRun> = {}): ToReviewRun => ({
   project_id: 1,
   project_name: 'Mine',
-  task_id: run_id * 10,
+  task_id: run_id * 10, task_number: run_id * 10,
   task_title: `Task ${run_id}`,
   run_id,
   state: 'completed',
@@ -297,6 +300,7 @@ test('an In progress row names its Task, Project, state, Track and Step and open
   assert.deepEqual(row, {
     key: 'in-progress-run-3',
     taskId: 30,
+    taskNumber: 30,
     taskTitle: 'Task 3',
     projectId: 1,
     projectName: 'Mine',
@@ -326,14 +330,14 @@ test('a Parent Run row nests its Child Runs with state and Step, each opening it
     progress(1, {
       state: 'at_join',
       children: [
-        { run_id: 2, task_id: 20, task_title: 'Sub', state: 'queued', step_key: 'build', queued_for: 'blocker' },
-        { run_id: 3, task_id: 30, task_title: 'Other', state: 'running', step_key: null, queued_for: null },
+        { run_id: 2, task_id: 20, task_number: 20, task_title: 'Sub', state: 'queued', step_key: 'build', queued_for: 'blocker' },
+        { run_id: 3, task_id: 30, task_number: 30, task_title: 'Other', state: 'running', step_key: null, queued_for: null },
       ],
     }),
   ])
   assert.deepEqual(row.children, [
-    { key: 'in-progress-run-1/run-2', taskId: 20, taskTitle: 'Sub', projectId: 1, stateLabel: 'Queued', tone: 'quiet', details: ['Step build'], opens: { to: 'run', runId: 2 }, waiting: 'waiting for the Child Run it builds on' },
-    { key: 'in-progress-run-1/run-3', taskId: 30, taskTitle: 'Other', projectId: 1, stateLabel: 'Running', tone: 'active', details: [], opens: { to: 'run', runId: 3 }, waiting: null },
+    { key: 'in-progress-run-1/run-2', taskId: 20, taskNumber: 20, taskTitle: 'Sub', projectId: 1, stateLabel: 'Queued', tone: 'quiet', details: ['Step build'], opens: { to: 'run', runId: 2 }, waiting: 'waiting for the Child Run it builds on' },
+    { key: 'in-progress-run-1/run-3', taskId: 30, taskNumber: 30, taskTitle: 'Other', projectId: 1, stateLabel: 'Running', tone: 'active', details: [], opens: { to: 'run', runId: 3 }, waiting: null },
   ])
 })
 
@@ -437,7 +441,7 @@ test('a Queued Run waiting for its Task says which blockers it waits for', () =>
       state: 'queued',
       step_key: null,
       queued_for: 'task_blocked',
-      held_by: [{ id: 4, title: 'Set up', state: 'open' }],
+      held_by: [{ id: 4, number: 4, title: 'Set up', state: 'open' }],
     }),
   ])
   assert.equal(row.waiting, 'waiting for T-4')
@@ -445,14 +449,14 @@ test('a Queued Run waiting for its Task says which blockers it waits for', () =>
 
 test('a Run cancelled for a dropped blocker names the blocker among its details', () => {
   const [row] = deskRows([
-    run(1, { state: 'cancelled', dropped_blocker_id: 12, dropped_blocker_title: 'Set up' }),
+    run(1, { state: 'cancelled', dropped_blocker_id: 12, dropped_blocker_number: 12, dropped_blocker_title: 'Set up' }),
   ])
   assert.ok(row.details.includes('Blocker T-12 Set up dropped'))
 })
 
 const child = (run_id: number, over: Partial<ChildRunItem> = {}): ChildRunItem => ({
   run_id,
-  task_id: run_id * 10,
+  task_id: run_id * 10, task_number: run_id * 10,
   task_title: `Task ${run_id}`,
   state: 'running',
   step_key: 'build',
@@ -540,7 +544,7 @@ test('the Queued items go to Queued and the rest stay In progress, each in order
   const items = [
     progress(1, { state: 'queued' }),
     progress(2),
-    progress(3, { state: 'at_join', children: [{ run_id: 9, task_id: 90, task_title: 'Sub', state: 'queued', step_key: null, queued_for: 'cap' }] }),
+    progress(3, { state: 'at_join', children: [{ run_id: 9, task_id: 90, task_number: 90, task_title: 'Sub', state: 'queued', step_key: null, queued_for: 'cap' }] }),
     progress(4, { state: 'queued' }),
     progress(5),
   ]
@@ -553,7 +557,7 @@ test('the Queued items go to Queued and the rest stay In progress, each in order
 })
 
 const stubRow = (key: string, runId: number, childIds: number[] = []) => ({
-  ...inProgressRows([progress(runId, { children: childIds.map((id) => ({ run_id: id, task_id: id, task_title: 'C', state: 'running' as const, step_key: null, queued_for: null })) })])[0],
+  ...inProgressRows([progress(runId, { children: childIds.map((id) => ({ run_id: id, task_id: id, task_number: id, task_title: 'C', state: 'running' as const, step_key: null, queued_for: null })) })])[0],
   key,
 })
 

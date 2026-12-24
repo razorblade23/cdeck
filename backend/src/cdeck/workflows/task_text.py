@@ -9,7 +9,7 @@ from typing import Any
 
 from sqlmodel import Session
 
-from cdeck.board import notes
+from cdeck.board import notes, task_numbers
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project, require_repo
 from cdeck.github import GitHub
@@ -75,12 +75,16 @@ def held_text(text: approval.TaskText) -> dict[str, Any]:
     }
 
 
-def held(run: Run) -> str:
+def held(db: Session, run: Run) -> str:
     """The Task's text as the Run holds it, which is what `{{ task }}` shows."""
     if run.issue_number is not None:
         heading, title, body = f"Issue #{run.issue_number}", run.issue_title, run.issue_body
     else:
-        heading, title, body = f"Task T-{run.task_id}", run.task_title, run.task_body
+        heading, title, body = (
+            f"Task {task_numbers.name_of(db, run.task_id)}",
+            run.task_title,
+            run.task_body,
+        )
     return rendering.task_text(
         heading, title, body, run.task_notes, run.issue_comments, assessment_line(run)
     )

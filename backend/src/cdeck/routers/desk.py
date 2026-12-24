@@ -32,6 +32,7 @@ class NeedsYouSession(BaseModel):
     project_id: int
     project_name: str
     task_id: int
+    task_number: int
     task_title: str
     parent_title: str | None = None  # the title of the Task's Parent Task, if it has one
     session_state: SessionState
@@ -43,6 +44,7 @@ class ChildRunItem(BaseModel):
 
     run_id: int
     task_id: int
+    task_number: int
     task_title: str
     state: RunState
     step_key: str | None
@@ -55,6 +57,7 @@ class RunItem(BaseModel):
     project_id: int
     project_name: str
     task_id: int
+    task_number: int
     task_title: str
     parent_title: str | None = None  # the title of the Task's Parent Task, if it has one
     run_id: int
@@ -78,6 +81,7 @@ class NeedsYouRun(RunItem):
     track_to: Track | None
     # Of a Run Cancelled because a blocker was dropped: that blocker's Task and title.
     dropped_blocker_id: int | None = None
+    dropped_blocker_number: int | None = None
     dropped_blocker_title: str | None = None
     # When it began to need you (UTC): the Gate was reached, the questions were asked, or the Run
     # ended. None where that is not known.
@@ -165,6 +169,7 @@ def _children(db: Db, run: Run) -> list[ChildRunItem]:
             ChildRunItem(
                 run_id=child.id,
                 task_id=task.id,
+                task_number=task.number,
                 task_title=child.task_title,
                 state=child.state,
                 step_key=_last_step_key(steps),
@@ -194,6 +199,7 @@ def _runs_needing_you(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[N
                 track_from=change["from_track"] if change else None,
                 track_to=change["to_track"] if change else None,
                 dropped_blocker_id=run.dropped_blocker_id,
+                dropped_blocker_number=run.dropped_blocker_number,
                 dropped_blocker_title=run.dropped_blocker_title,
                 needs_you_since=_needs_you_since(db, run, asking),
             )
@@ -316,6 +322,7 @@ def _run_fields(run: Run, task: Task, project: Project, steps: list[Step]) -> di
         "project_id": project.id,
         "project_name": project.name,
         "task_id": task.id,
+        "task_number": task.number,
         "task_title": run.task_title,
         "run_id": run.id,
         "state": run.state,
@@ -356,6 +363,7 @@ def read_desk(session: SessionDep, host: SessionHostDep):
             project_id=live.project_id,
             project_name=live.project_name,
             task_id=live.task_id,
+            task_number=live.task_number,
             task_title=live.task_title,
             session_state=live.session_state,
             needs_you_since=(

@@ -16,7 +16,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.agents.launcher import Launcher
 from cdeck.agents.registry import CLAUDE_CODE, Agent
-from cdeck.board import default_agent, default_model, now_holds
+from cdeck.board import default_agent, default_model, now_holds, task_numbers
 from cdeck.board.comments import read_comments_for_start
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
@@ -137,6 +137,7 @@ class ListedSession:
     """A live Session with the Task it works on and that Task's Project."""
 
     task_id: int
+    task_number: int
     task_title: str
     project_id: int
     project_name: str
@@ -187,6 +188,7 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
     return [
         ListedSession(
             task_id=task.id,
+            task_number=task.number,
             task_title=task.title,
             project_id=project.id,
             project_name=project.name,
@@ -384,7 +386,8 @@ def _project_busy(project: Project, holders: Sequence[Task]) -> RuleViolation:
         f"Project {project.name!r} already has {on}.",
         project_id=project.id,
         holding_tasks=[
-            {"id": holder.id, "title": holder.title, "agent": holder.agent} for holder in holders
+            {"id": holder.id, "number": holder.number, "title": holder.title, "agent": holder.agent}
+            for holder in holders
         ],
     )
 
@@ -596,7 +599,10 @@ def _delete_unopened_task(db: Session, task_id: int, identity: TaskIdentity) -> 
         delete_without_dismissing(db, task)
         db.commit()
     except Exception:
-        logger.exception("Could not delete the Task %s made for a New session", task_id)
+        logger.exception(
+            "Could not delete %s, made for a New session",
+            task_numbers.log_name(db.get_bind(), task_id),
+        )
     finally:
         db.rollback()
 
@@ -1024,17 +1030,20 @@ def _stop_after_failed_opening(
             lock_out_other_changes(db)  # no Task can get the id, and so a Session, meanwhile
         except Exception:
             logger.warning(
-                "Could not lock the database before stopping the Session of Task %s",
-                task_id,
+                "Could not lock the database before stopping the Session of %s",
+                task_numbers.log_name(db.get_bind(), task_id),
                 exc_info=True,
             )
             db.rollback()
         task = db.get(Task, task_id)
         if task is not None and not is_same_task(task, identity):
             return True
-        return _stop_unwanted(host, task_id)
+        return _stop_unwanted(db, host, task_id)
     except Exception:
-        logger.exception("Could not stop the Session of Task %s after its request failed", task_id)
+        logger.exception(
+            "Could not stop the Session of %s after its request failed",
+            task_numbers.log_name(db.get_bind(), task_id),
+        )
         return False
     finally:
         db.rollback()
@@ -1049,13 +1058,16 @@ def _log_left_worktree(worktree: NewWorktree) -> None:
     )
 
 
-def _stop_unwanted(host: SessionHost, task_id: int) -> bool:
+def _stop_unwanted(db: Session, host: SessionHost, task_id: int) -> bool:
     """Stop the Session of a request that failed once it may have opened one, whose own failure
     is to be reported. Returns whether it could be.
     """
     try:
         host.stop(task_id)
     except SessionHostError:
-        logger.exception("Could not stop the Session of Task %s after its request failed", task_id)
+        logger.exception(
+            "Could not stop the Session of %s after its request failed",
+            task_numbers.log_name(db.get_bind(), task_id),
+        )
         return False
     return True

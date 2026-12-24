@@ -122,7 +122,7 @@ function RunNextDialog({ target }: { target: RunNextTarget }) {
                           />
                           <span>
                             <strong>
-                              {taskNumber(task.task_id)} {task.title}
+                              {taskNumber(task.task_number)} {task.title}
                             </strong>
                             <small className="muted"> {workflowLine(task)}</small>
                             {waits && <small className="muted"> · {waits}</small>}

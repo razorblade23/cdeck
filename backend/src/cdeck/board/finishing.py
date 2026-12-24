@@ -52,14 +52,14 @@ def finish_task(
     if task_id in live_task_ids(host) and caller_session != task_id:
         raise RuleViolation(
             "session_live",
-            f"Another Session is live on T-{task_id}, so it is not finished. "
+            f"Another Session is live on T-{task.number}, so it is not finished. "
             "Finish it from that Session, or stop that Session first.",
         )
     run = cancelling.unfinished_run_of(session, task_id)
     if run is not None and author is Author.AGENT and task.column != "done":
         raise Forbidden(
             "agent_forbidden",
-            f"An Agent may not finish T-{task_id} while its Run {run.id} is unfinished "
+            f"An Agent may not finish T-{task.number} while its Run {run.id} is unfinished "
             f"({run.state}), as finishing would cancel it; only you can.",
         )
     claims.refuse_other_holder(
@@ -86,7 +86,7 @@ def finish_task(
         moved=[task_id] if moved else [],
         finished_children=finished,
         wontfix=[task_id] if wontfix else [],
-        doing=f"Finishing T-{task_id}",
+        doing=f"Finishing T-{task.number}",
     )
     session.commit()
     if moved:

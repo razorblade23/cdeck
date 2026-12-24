@@ -16,7 +16,7 @@ import {
 import type { RunNextPlan, RunNextTask } from './runNext.ts'
 
 const planned = (overrides: Partial<RunNextTask> = {}): RunNextTask => ({
-  task_id: 1,
+  task_id: 1, task_number: 1,
   issue_number: null,
   title: 'x',
   workflow_id: 'tri',
@@ -40,8 +40,8 @@ test('the button counts the Tasks that are not running and whose Run would begin
     { id: 3, has_unfinished_run: false },
   ]
   const picks = [
-    { task_id: 1, workflow_id: 'tri' },
-    { task_id: 3, workflow_id: null },
+    { task_id: 1, task_number: 1, workflow_id: 'tri' },
+    { task_id: 3, task_number: 3, workflow_id: null },
   ]
   assert.deepEqual(nextButton(cards, picks), { count: 1, reason: null })
   assert.deepEqual(nextButton(cards, undefined), { count: 2, reason: null })
@@ -62,7 +62,7 @@ test('the labels carry the count', () => {
 })
 
 test('every listed Task is ticked until unticked, and they go in the plan order', () => {
-  const plan = aPlan({ tasks: [planned({ task_id: 5 }), planned({ task_id: 2 }), planned({ task_id: 9 })] })
+  const plan = aPlan({ tasks: [planned({ task_id: 5, task_number: 5 }), planned({ task_id: 2, task_number: 2 }), planned({ task_id: 9, task_number: 9 })] })
   assert.deepEqual(tickedIds(plan, new Set()), [5, 2, 9])
   assert.deepEqual(tickedIds(plan, new Set([2])), [5, 9])
   assert.deepEqual(tickedIds(plan, new Set([2, 5, 9, 11])), [])
@@ -81,7 +81,7 @@ test('a row names its Workflow, the rule that chose it, and that it waits', () =
 
 test('a left-out Task gives its number, title and reason', () => {
   assert.equal(
-    leftOutLine({ task_id: 7, title: 'y', message: 'It has an unfinished Run.' }),
+    leftOutLine({ task_number: 7, title: 'y', message: 'It has an unfinished Run.' }),
     'T-7 y: It has an unfinished Run.',
   )
 })
@@ -92,7 +92,7 @@ test('every reason a Task is left out reads as its own line, in the words of its
     'It is a Parent Task with Child Tasks: Run children carries those out.',
   ]
   assert.deepEqual(
-    messages.map((message, i) => leftOutLine({ task_id: i + 1, title: 't', message })),
+    messages.map((message, i) => leftOutLine({ task_number: i + 1, title: 't', message })),
     [
       'T-1 t: This Task is on the human Track, which runs no Workflow.',
       'T-2 t: It is a Parent Task with Child Tasks: Run children carries those out.',
@@ -115,8 +115,8 @@ test('the summary counts what is run and what is left out', () => {
   assert.match(planSummary(one), /^1 Task in Next/)
   assert.doesNotMatch(planSummary(one), /left out/)
   const out = aPlan({
-    tasks: [planned(), planned({ task_id: 2 })],
-    left_out: [{ task_id: 3, title: 'z', reason: 'unfinished_run', message: 'm' }],
+    tasks: [planned(), planned({ task_id: 2, task_number: 2 })],
+    left_out: [{ task_id: 3, task_number: 3, title: 'z', reason: 'unfinished_run', message: 'm' }],
   })
   assert.match(planSummary(out), /^2 Tasks in Next/)
   assert.match(planSummary(out), /1 left out\.$/)
@@ -130,7 +130,7 @@ test('a plan_changed refusal is told from any other', () => {
 })
 
 test('a partial failure names the Task that failed and how many began', () => {
-  const failed = { task_id: 4, title: 'second', reason: 'r', message: 'It can’t run.' }
+  const failed = { task_id: 4, task_number: 4, title: 'second', reason: 'r', message: 'It can’t run.' }
   assert.equal(failureLine({ runs: [], failed: null }), null)
   assert.match(failureLine({ runs: [], failed }) ?? '', /^None began\. T-4 second could not begin: It can’t run\./)
   const line = failureLine({ runs: [{} as never, {} as never], failed }) ?? ''

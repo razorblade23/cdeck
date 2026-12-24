@@ -150,6 +150,7 @@ def test_deleting_a_task_with_a_live_session_is_refused_unless_stopping_it_is_co
         "reason": "delete_needs_stop",
         "message": "The Task 'a' has a live Session, which deleting the Task would stop.",
         "task_id": task["id"],
+        "task_number": task["number"],
         "task_title": "a",
         "attach_command": attach,
     }
@@ -284,6 +285,7 @@ def test_archiving_a_project_with_a_live_session_is_refused(
         "message": "The Task 'a' has a live Session. Stop it before archiving the Project.",
         "project_id": pid,
         "holding_task_id": task["id"],
+        "holding_task_number": task["number"],
         "holding_task_title": "a",
         "attach_command": attach,
     }
@@ -355,6 +357,7 @@ def test_linking_is_refused_when_the_task_it_would_remove_has_a_live_session(
         "message": "Linking would remove the Task 'issue 7', which has a live Session. "
         "Stop it first.",
         "task_id": added["id"],
+        "task_number": added["number"],
         "task_title": "issue 7",
         "issue_number": 7,
         "attach_command": f"fake attach task-{added['id']}",

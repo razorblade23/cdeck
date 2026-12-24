@@ -180,16 +180,16 @@ def test_show_json_has_the_task_and_its_comments(
 
     shown = cdeck_cli("show", f"T-{task['id']}", "--json", cwd=project["working_dir"]).json()
 
-    assert shown["id"] == task["id"]
+    assert shown["number"] == task["number"]
     assert [c["text"] for c in shown["comments"]["comments"]] == ["hello"]
 
 
-def test_a_task_by_number_needs_no_project(
+def test_a_task_by_number_is_read_in_the_project_named(
     cdeck_cli: CdeckCli, client: TestClient, project: dict, elsewhere: Path
 ) -> None:
     task = make_task(client, project["id"], "anywhere")
 
-    result = cdeck_cli("show", f"t-{task['id']}", cwd=elsewhere)
+    result = cdeck_cli("show", f"t-{task['number']}", "-p", "alpha", cwd=elsewhere)
 
     assert result.code == 0 and "anywhere" in result.out
 
@@ -201,7 +201,7 @@ def test_a_task_that_does_not_exist_is_an_error_with_a_code(
 
     assert result.code == 1
     assert result.out == ""
-    assert "Task 999 does not exist" in result.err
+    assert "no Task 999" in result.err
 
 
 def test_an_issue_without_a_task_says_what_to_do(cdeck_cli: CdeckCli, project: dict) -> None:
@@ -230,7 +230,7 @@ def test_a_task_of_another_project_is_not_shown_under_a_project_named(
     result = cdeck_cli("show", f"T-{task['id']}", "-p", "alpha")
 
     assert result.code == 1
-    assert "not a Task of the Project 'alpha'" in result.err
+    assert f"no Task {task['number']}" in result.err
 
 
 # list
@@ -264,7 +264,7 @@ def test_list_json_is_the_tasks(cdeck_cli: CdeckCli, client: TestClient, project
 
     result = cdeck_cli("list", "--json", cwd=project["working_dir"])
 
-    assert [t["id"] for t in result.json()] == [task["id"]]
+    assert [t["number"] for t in result.json()] == [task["number"]]
 
 
 def test_list_shows_the_issue_of_a_linked_task(

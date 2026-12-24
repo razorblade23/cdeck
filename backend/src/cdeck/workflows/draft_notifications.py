@@ -40,7 +40,7 @@ class DraftNotifier:
                 if project is None:
                     return
                 name = project.name
-                task_line = "" if task is None else notification_text.title(task.id, task.title)
+                task_line = "" if task is None else notification_text.title(task.number, task.title)
             reason = _shortened(" ".join(draft.reason.split()), MAX_REASON_CHARACTERS)
             message = {
                 "kind": "project-draft",
@@ -66,7 +66,7 @@ class DraftNotifier:
                 task = db.get(Task, task_id) if task_id is not None else None
                 if task is not None:
                     project = db.get(Project, task.project_id)
-                    task_line = notification_text.title(task.id, task.title)
+                    task_line = notification_text.title(task.number, task.title)
                     if project is not None:
                         task_line = f"{task_line} · {project.name}"
             reason = _shortened(draft.reason, MAX_REASON_CHARACTERS)

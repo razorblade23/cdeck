@@ -13,9 +13,11 @@ SESSION_LINES = {
 }
 
 
-def title(task_id: int, task_title: str) -> str:
+def title(task_number: int, task_title: str) -> str:
     """`T-42 · Fix login redirect`, the Task's title cut to 80 characters."""
-    return f"T-{task_id} · {_cut(_one_line(task_title), MAX_TITLE_TASK_CHARACTERS, at_word=False)}"
+    return (
+        f"T-{task_number} · {_cut(_one_line(task_title), MAX_TITLE_TASK_CHARACTERS, at_word=False)}"
+    )
 
 
 def body(line: str, project_name: str) -> str:

@@ -30,7 +30,7 @@ def entries(value: object) -> list[dict[str, Any]]:
 
 
 def entry_text(entry: dict[str, Any]) -> str:
-    """A Sub-issue's entry as `#<number> <title>`, a Child Task's as `T-<id> <title>`, the title
+    """A Sub-issue's entry as `#<number> <title>`, a Child Task's as `T-<number> <title>`, the title
     alone where there is neither and nothing where there is no title either (a Child Run that is
     gone).
     """
@@ -38,8 +38,10 @@ def entry_text(entry: dict[str, Any]) -> str:
     number = entry.get("issue_number")
     if number is not None:
         return f"#{number} {title}".rstrip()
-    task_id = entry.get("task_id")
-    return f"T-{task_id} {title}".rstrip() if task_id is not None and title else str(title)
+    task_number = entry.get("task_number")
+    if task_number is None or not title:
+        return str(title)
+    return f"T-{task_number} {title}".rstrip()
 
 
 def resolved_text(entry: dict[str, Any]) -> str:

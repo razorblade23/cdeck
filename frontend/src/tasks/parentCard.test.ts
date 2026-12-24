@@ -34,12 +34,12 @@ test('an open Child Task is in Open, whatever it is stored as', () => {
 })
 
 test('a Card in Now names its parent by number and title, to open it by', () => {
-  assert.deepEqual(underParent({ parent_id: 12, parent_title: 'The spec' }), {
+  assert.deepEqual(underParent({ parent_id: 12, parent_number: 12, parent_title: 'The spec' }), {
     id: 12,
     number: 'T-12',
     title: 'The spec',
   })
-  assert.equal(underParent({ parent_id: null, parent_title: null }), null)
+  assert.equal(underParent({ parent_id: null, parent_number: null, parent_title: null }), null)
 })
 
 test('a Parent Task whose Child Tasks are all done says so, and waits to be finished', () => {

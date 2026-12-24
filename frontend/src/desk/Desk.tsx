@@ -353,11 +353,11 @@ function ItemRow({
       <button
         type="button"
         className="desk-task"
-        aria-label={`Open ${taskNumber(row.taskId)} ${row.taskTitle}`}
+        aria-label={`Open ${taskNumber(row.taskNumber)} ${row.taskTitle}`}
         title="Open Task"
         onClick={() => openTaskInCdeck({ projectId: row.projectId, taskId: row.taskId })}
       >
-        <TaskNumber taskId={row.taskId} />
+        <TaskNumber number={row.taskNumber} />
       </button>
     </div>
   )

@@ -12,6 +12,7 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from run_helpers import dispatched
 from sqlmodel import Session
+from task_numbers import rotate_numbers
 from test_sync import REPO, sync
 from test_tasks import make_task
 from test_unmerged_blockers import (
@@ -64,9 +65,12 @@ def test_a_branch_made_before_the_blocker_was_merged_lacks_its_work(
 
     merge_in_git(git, project, blocker)
     sync(client, project["id"])
+    number = rotate_numbers(client, project["id"])
 
     response = client.get(f"/api/runs/{run['id']}/old-branch").json()
-    assert response["blockers"] == [{"id": blocker["id"], "title": "blocker"}]
+    assert response["blockers"] == [
+        {"id": blocker["id"], "number": number[blocker["id"]], "title": "blocker"}
+    ]
 
 
 def test_a_branch_made_after_the_merge_has_the_work(

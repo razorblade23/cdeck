@@ -11,7 +11,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import track_workflow
+from cdeck.board import task_numbers, track_workflow
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
@@ -168,7 +168,9 @@ def _plan_delegation(
         try:
             items = [
                 (item.title, item.body, item.blocked_by)
-                for item in task_creating.plan(creating_definition["create"], values_of(run, steps))
+                for item in task_creating.plan(
+                    creating_definition["create"], values_of(db, run, steps)
+                )
             ]
         except task_creating.BadItems as error:
             raise _BadDelegation(error.reason, str(error)) from error
@@ -209,7 +211,8 @@ def _plan_delegation(
     for made in listed:
         index = made["index"]
         child_task = db.get(Task, made["task_id"])
-        name = f"T-{made['task_id']}"
+        number = child_task.number if child_task else made.get("task_number")
+        name = task_numbers.name(number)
         if (
             child_task is None
             or child_task.project_id != project.id
@@ -234,7 +237,7 @@ def _plan_delegation(
         if any(blocker not in placed for blocker in child.blockers):
             raise _BadDelegation(
                 "child_task_unavailable",
-                f"T-{child.task_id} builds on an item that was not made.",
+                f"{task_numbers.name_of(db, child.task_id)} builds on an item that was not made.",
             )
     return _Delegation(workflow, gate, children)
 
@@ -391,7 +394,7 @@ def delegate_steps_at(run: Run, gate_key: str) -> list[dict[str, Any]]:
     ]
 
 
-def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegation]:
+def delegations_at(db: Session, run: Run, steps: list[Step], gate_key: str) -> list[Delegation]:
     """What cdeck shows at the Gate of the Run with this id for each Delegate step that names it
     in `approved_by`: none for any other Gate.
     """
@@ -406,7 +409,7 @@ def delegations_at(run: Run, steps: list[Step], gate_key: str) -> list[Delegatio
             problem = moved
         else:
             try:
-                made = task_creating.plan(creating["create"], values_of(run, steps))
+                made = task_creating.plan(creating["create"], values_of(db, run, steps))
                 items = [(item.title, item.body) for item in made]
                 stacked = sum(1 for item in made if item.blocked_by)
             except task_creating.BadItems as error:

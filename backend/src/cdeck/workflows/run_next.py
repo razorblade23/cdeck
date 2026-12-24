@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from sqlmodel import Session
 
 from cdeck.board import blockers as blocker_rules
-from cdeck.board import tasks, track_workflow
+from cdeck.board import task_numbers, tasks, track_workflow
 from cdeck.board.errors import DomainError, InvalidInput, RuleViolation
 from cdeck.board.models import Project
 from cdeck.board.projects import ensure_not_archived, get_project
@@ -182,7 +182,9 @@ def begin(
     shown = {t.task_id for t in plan.tasks}
     if unknown := sorted(ticked - shown):
         raise InvalidInput(
-            "invalid_input", f"T-{unknown[0]} is not among the Tasks that Run Next would run."
+            "invalid_input",
+            f"{task_numbers.name_of(db, unknown[0])} is not among the Tasks that Run Next "
+            "would run.",
         )
     if not ticked:
         raise InvalidInput("invalid_input", "No Task is ticked.")

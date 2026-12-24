@@ -87,7 +87,7 @@ test('a Cancelled Run with its Parent says so and points to the Parent, with no 
     cancelled_by: 'parent_cancelled',
     parent: {
       run_id: 7,
-      task_id: 2,
+      task_id: 2, task_number: 2,
       task_title: 'Big',
       workflow_name: 'Plan',
       state: 'cancelled',
@@ -288,7 +288,7 @@ test('a Run with no Attempts has no total', () => {
 test('cancelling a Parent Run says its unfinished Child Runs are cancelled too', () => {
   const child = (state: Run['children'][number]['state']): Run['children'][number] => ({
     run_id: 2,
-    task_id: 2,
+    task_id: 2, task_number: 2,
     task_title: 'Part',
     workflow_name: 'Plan',
     state,
@@ -305,7 +305,7 @@ test('cancelling a Parent Run says its unfinished Child Runs are cancelled too',
 test('a Failed Child Run whose Parent has ended points to the Parent, and one whose Parent goes on does not', () => {
   const parent = (state: Run['state']): NonNullable<Run['parent']> => ({
     run_id: 7,
-    task_id: 2,
+    task_id: 2, task_number: 2,
     task_title: 'Big',
     workflow_name: 'Plan',
     state,

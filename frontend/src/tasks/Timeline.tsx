@@ -26,6 +26,7 @@ import { useReportUnsaved, type UnsavedText } from './unsavedText'
  */
 export function Timeline({
   taskId,
+  projectId,
   issueNumber,
   issueUrl,
   repo,
@@ -33,6 +34,8 @@ export function Timeline({
   reportUnsaved,
 }: {
   taskId: number
+  /** The Task's Project, where a `T-42` in the Notes and Comments is looked up. */
+  projectId: number
   /** None for a Local Task, which has no Comments. */
   issueNumber: number | null
   /** The Issue's GitHub URL: relative links in the Comments resolve against it. */
@@ -141,6 +144,7 @@ export function Timeline({
               <NoteItem
                 key={`note-${entry.note.id}`}
                 note={entry.note}
+                projectId={projectId}
                 repo={repo}
                 reportUnsaved={reportUnsaved}
               />
@@ -163,6 +167,7 @@ export function Timeline({
                 </small>
                 <ClampedBody lines={TIMELINE_LINES}>
                   <Markdown
+                    projectId={projectId}
                     text={entry.comment.text}
                     baseUrl={issueUrl ?? undefined}
                     repo={repo}
@@ -186,10 +191,12 @@ export function Timeline({
 /** One Note: who wrote it and when, marked as only in cdeck, with Edit and Delete. */
 function NoteItem({
   note,
+  projectId,
   repo,
   reportUnsaved,
 }: {
   note: Note
+  projectId: number
   repo?: string
   reportUnsaved?: UnsavedText['report']
 }) {
@@ -251,7 +258,7 @@ function NoteItem({
       ) : (
         <>
           <ClampedBody lines={TIMELINE_LINES}>
-            <Markdown text={note.text} repo={repo} />
+            <Markdown text={note.text} projectId={projectId} repo={repo} />
           </ClampedBody>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <button type="button" onClick={() => setEditing(true)}>

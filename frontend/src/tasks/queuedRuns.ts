@@ -6,11 +6,13 @@
  */
 // The `.ts` extension lets node's test runner load this file.
 import { inWords } from '../inWords.ts'
+import { taskNumber } from './taskNumber.ts'
 
 /** A Queued Run the act would start or Cancel, on the blocked Task it is Queued on. */
 export type QueuedRun = {
   id: number
   task_id: number
+  task_number: number
   task_title: string
   effect: 'start' | 'cancel'
 }
@@ -32,7 +34,7 @@ export function queuedRunsRefusal(error: unknown): QueuedRun[] | null {
 
 /** "Run 114 on T-690" for one, "Runs 114 and 116" for several. */
 function runNames(runs: QueuedRun[]): string {
-  if (runs.length === 1) return `Run ${runs[0].id} on T-${runs[0].task_id}`
+  if (runs.length === 1) return `Run ${runs[0].id} on ${taskNumber(runs[0].task_number)}`
   return `Runs ${inWords(runs.map((r) => String(r.id)))}`
 }
 

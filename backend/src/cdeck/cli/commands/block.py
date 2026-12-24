@@ -2,9 +2,10 @@
 
 import argparse
 
-from cdeck.cli.commands.names import task_id_named, task_id_of
+from cdeck.cli.commands.names import task_named, task_of
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
+from cdeck.cli.json_output import task_json
 from cdeck.cli.references import task_name
 
 NAME = "block"
@@ -22,8 +23,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def run(ctx: Context, args: argparse.Namespace) -> None:
     if not args.by:
         raise CliError("No blocker given. Name the Tasks it is to be Blocked by with --by T-41.")
-    task_id = task_id_of(ctx, args)
-    blocker_ids = [task_id_named(ctx, text, args.project) for text in args.by]
+    task_id = task_of(ctx, args)["id"]
+    blocker_ids = [task_named(ctx, text, args.project)["id"] for text in args.by]
     task = None
     for blocker_id in blocker_ids:
         if args.remove:
@@ -31,7 +32,7 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
         else:
             task = ctx.api.post(f"/tasks/{task_id}/blockers", {"blocker_id": blocker_id})
     if args.json:
-        ctx.say_json(task)
+        ctx.say_json(task_json(task))
     else:
-        waits = ", ".join(f"T-{b['id']}" for b in task["blocked_by"]) or "none"
+        waits = ", ".join(task_name(b) for b in task["blocked_by"]) or "none"
         ctx.say(f"{task_name(task)}: Blocked by {waits}")

@@ -19,6 +19,7 @@ from typing import Literal
 from sqlalchemy import Index
 from sqlmodel import Field, Session, SQLModel, col, delete, func, or_, select
 
+from cdeck.board import task_numbers
 from cdeck.board.errors import InvalidInput, NotFound
 from cdeck.board.labels import WONTFIX, TaskLabel
 from cdeck.board.models import Task, utcnow
@@ -47,6 +48,8 @@ class Blocker:
     column: str
     parent_id: int | None  # with it, whether the blocker is Open: a Child Task stored in Later
     wontfix: bool  # it carries the `wontfix` Label, so in Done it was dropped, not carried out
+    number: int
+    parent_number: int | None
 
     @property
     def open(self) -> bool:
@@ -62,6 +65,7 @@ class Hold:
     id: int
     title: str
     state: Literal["open", "unmerged"]
+    number: int
 
 
 def unmerged_in_done(session: Session, project_ids: Iterable[int]) -> Iterable[int]:
@@ -156,7 +160,16 @@ class Blockers:
         node = self._tree.node(task_id)
         if node is None:
             return None
-        return Blocker(node.id, node.title, node.column, node.parent_id, node.id in self._wontfix)
+        parent = None if node.parent_id is None else self._tree.node(node.parent_id)
+        return Blocker(
+            node.id,
+            node.title,
+            node.column,
+            node.parent_id,
+            node.id in self._wontfix,
+            node.number,
+            parent.number if parent else None,
+        )
 
     def blockers_of(self, task_id: int) -> list[Blocker]:
         """Every blocker of the Task, in Done or not, in the order they were made."""
@@ -174,9 +187,9 @@ class Blockers:
         held: list[Hold] = []
         for b in self.blockers_of(task_id):
             if b.open:
-                held.append(Hold(b.id, b.title, "open"))
+                held.append(Hold(b.id, b.title, "open", b.number))
             elif b.id in self._unmerged and not b.wontfix:  # a dropped one never holds a Run
-                held.append(Hold(b.id, b.title, "unmerged"))
+                held.append(Hold(b.id, b.title, "unmerged", b.number))
         return held
 
     def dropped(self, task_id: int) -> bool:
@@ -253,6 +266,10 @@ class Blockers:
             other_id, []
         )
 
+    def _name(self, task_id: int) -> str:
+        node = self._tree.node(task_id)
+        return task_numbers.name(node.number if node else None)
+
     def parent_refusal(self, task_id: int, parent_id: int) -> InvalidInput | None:
         """Why the Task may not be put under that parent, as far as blockers go: it or a Task
         below it would be above or below a Task it is blocked by or blocks, or the parent would
@@ -265,11 +282,13 @@ class Blockers:
                 if self.related(x, y):
                     return InvalidInput(
                         "parent_blocker",
-                        f"T-{x} and T-{y} are Blocked by one another, so one cannot be under "
-                        "the other.",
+                        f"{self._name(x)} and {self._name(y)} are Blocked by one another, so one "
+                        "cannot be under the other.",
                     )
         if not self._tree.would_loop(task_id, parent_id) and self.waits_on(task_id, parent_id):
-            return InvalidInput("blocker_loop", _loop_message(task_id, parent_id))
+            return InvalidInput(
+                "blocker_loop", _loop_message(self._name(task_id), self._name(parent_id))
+            )
         return None
 
     def blocker_refusal(
@@ -281,9 +300,11 @@ class Blockers:
         """
         tree = self._tree
         if blocker_id == task_id:
-            return InvalidInput("blocker_self", f"T-{task_id} cannot be Blocked by itself.")
+            return InvalidInput(
+                "blocker_self", f"{self._name(task_id)} cannot be Blocked by itself."
+            )
         if task_id is not None:
-            subject = f"above or below T-{task_id}"
+            subject = f"above or below {self._name(task_id)}"
             around = {*tree.ancestors(task_id), *tree.descendants(task_id)}
             waiter = task_id
         else:
@@ -293,16 +314,19 @@ class Blockers:
         if blocker_id in around:
             return InvalidInput(
                 "blocker_in_tree",
-                f"T-{blocker_id} is {subject} in its tree, so it can never be finished first.",
+                f"{self._name(blocker_id)} is {subject} in its tree, so it can never be "
+                "finished first.",
             )
         if waiter is not None and self.waits_on(blocker_id, waiter):
-            return InvalidInput("blocker_loop", _loop_message(blocker_id, waiter))
+            return InvalidInput(
+                "blocker_loop", _loop_message(self._name(blocker_id), self._name(waiter))
+            )
         return None
 
 
-def _loop_message(task_id: int, other_id: int) -> str:
+def _loop_message(task: str, other: str) -> str:
     return (
-        f"T-{task_id} is already Blocked by T-{other_id}, directly, through other Tasks or "
+        f"{task} is already Blocked by {other}, directly, through other Tasks or "
         "through the Child Tasks a Parent Task waits for, so they would be Blocked by each other."
     )
 
@@ -320,7 +344,7 @@ def holding(session: Session, task_id: int) -> list[Hold]:
 
 
 def describe(blockers: Iterable[Blocker]) -> str:
-    return ", ".join(f"T-{b.id} {b.title}" for b in blockers)
+    return ", ".join(f"T-{b.number} {b.title}" for b in blockers)
 
 
 def _check_blocker_task(session: Session, project_id: int, blocker_id: int) -> None:

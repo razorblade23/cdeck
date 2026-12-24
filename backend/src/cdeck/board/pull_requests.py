@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from sqlmodel import Session, col, select
 
+from cdeck.board import task_numbers
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
@@ -249,7 +250,7 @@ def _default_body(db: Session, task: Task) -> str:
     those left out under "Not included". The Conflicts an Agent resolved, if any, follow with
     their files (ADR-0038).
     """
-    combine = completed_combine(db, task.id)
+    combine = task_numbers.numbered(db, completed_combine(db, task.id))  # an older one has none
     closes = [task.issue_number] if task.issue_number is not None else []
     parts = []
     if combine is not None:

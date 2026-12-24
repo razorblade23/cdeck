@@ -36,7 +36,7 @@ const DRAFT: ProjectDraft = {
   areas: [{ name: 'ui', description: 'What you see' }],
   tracks: [track('human', 'human'), track('small', '', ['small', 'large']), track('default', 'human')],
   version: 'v',
-  task_id: 12,
+  task_id: 12, task_number: 12,
   reason: 'why',
   created_at: '2026-01-01T00:00:00Z',
 }
@@ -113,7 +113,7 @@ test('moves, what blocks the save and never-match lines are put in words', () =>
     never_match: [{ place: 2, caught_by: 1 }],
     moves: [
       {
-        task_id: 12,
+        task_id: 12, task_number: 12,
         title: 'Fix it',
         from_track: 'small',
         from_workflow: 'small',
@@ -121,7 +121,7 @@ test('moves, what blocks the save and never-match lines are put in words', () =>
         to_workflow: '',
       },
       {
-        task_id: 13,
+        task_id: 13, task_number: 13,
         title: 'Word it',
         from_track: 'small',
         from_workflow: 'flow',

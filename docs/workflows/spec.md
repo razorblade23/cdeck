@@ -347,7 +347,8 @@ It does nothing else: it may not also add or remove Labels or add a Note.
 - All of it is saved in one transaction with the step's success, so a failure leaves nothing part-way.
   A step carried out again after a restart recognises what an earlier try made by its Run, step and place in the list, and writes only what is missing; a Child Task you deleted meanwhile is made again.
   No item is made twice.
-- The step's result lists the items in order, each with its place in the list (`index`) and its Task (`task_id`).
+- The step's result lists the items in order, each with its place in the list (`index`) and its Task (`task_id`, `task_number`).
+  In the results of Task, Delegate and Combine steps, and of the step that merges a Child Run's blockers, every `task_id` cdeck writes is stored with the Task's number beside it, `task_number`. The engine reads the id; what a `{{ }}` reference gives a prompt or a later step holds the number and no id. A result stored before it held numbers has them looked up as it is read, and a Task that is gone by then has none.
 
 ### Delegating (ADR-0024)
 
@@ -387,7 +388,7 @@ The Run that has the Delegate step is their **Parent Run**.
 - **Order.**
   Child Runs begin in the order of the list, each as any Run does: with no special case: independent ones run side by side as far as the Agent step limit (1 by default, so one after another), the ceiling and the Plan threshold allow, and are Queued meanwhile; ones with a `blocked_by` wait.
 - The step succeeds once every Child Run has begun.
-  Its result lists them as `runs`, each with its `index`, `task_id` and `run_id`.
+  Its result lists them as `runs`, each with its `index`, `task_id`, `task_number` and `run_id`.
   Without a [Join step](#joining-adr-0024) the Parent Run goes straight on, and with nothing after the step it Completes while its children are still Queued.
 - **Stacking.**
   A Child Run whose item had a `blocked_by` waits in the Queue, with `queued_for` `blocker`, until the Child Runs of **all** its blockers are Completed (a Failed blocker keeps it waiting until you Retry it, whichever of them it is).
@@ -510,7 +511,7 @@ A Combine step gathers the work of a Breakdown onto the Parent Task's own branch
   A Cancel during the merge waits for it to finish or roll back, so the branch is never left half merged.
 - If the branch already holds every commit, the step succeeds having merged nothing.
 - The step's result has `combined`, `left_out`, `branch`, `tip` and `resolved`.
-  `combined` lists each Completed Child Run, in list order, as `{index, task_id, run_id, issue_number, title, commit}`, `commit` being the one its Run ended with; `left_out` lists each Cancelled Child Run in the same shape, and a Child Run whose Run is gone with only its `index`.
+  `combined` lists each Completed Child Run, in list order, as `{index, task_id, task_number, run_id, issue_number, title, commit}`, `commit` being the one its Run ended with; `left_out` lists each Cancelled Child Run in the same shape, and a Child Run whose Run is gone with only its `index`.
   Only Completed children are combined: a Cancelled child is left out, and a Failed one can't be, because it holds the Join.
   A Workflow that would rather not go on when a child was Cancelled puts a Condition on the Join's `outcome` before the step.
   `branch` is the Parent Task's branch and `tip` its commit after combining.
@@ -594,7 +595,7 @@ What happens in a Run:
   Until `go` the Combine step has not Succeeded and has no result.
   Its answers are `go` and `no`, and it brings a Notification and shows under Needs you as any Gate does.
   See [Gates and Answers](using.md#gates-and-answers).
-- **`resolved`** has an entry for each Conflict: `{index, task_id, run_id, issue_number, title, child_branch, branch, files, other_files, merge_commit}`.
+- **`resolved`** has an entry for each Conflict: `{index, task_id, task_number, run_id, issue_number, title, child_branch, branch, files, other_files, merge_commit}`.
   `files` are those that were in Conflict and `other_files` the others the Agent changed.
   After `go`, `tip` is the branch as it stands then, with any commit you added.
   `{{ <id>.resolved }}` renders a line for each, as `T-<number> <title>: a.txt, b.txt; also changed c.txt` (`#<number>` for a Sub-issue), and nothing where there was no Conflict.

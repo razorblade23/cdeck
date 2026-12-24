@@ -4,6 +4,7 @@ import { blockedByNumbers, blockedLine, blockerNames, openBlockers, unblockedFir
 
 const blocker = (id: number, column: 'later' | 'done', wontfix = false) => ({
   id,
+  number: id,
   title: `t${id}`,
   column,
   wontfix,

@@ -80,7 +80,7 @@ class RunNotifier:
                     "task_title": _shortened(task.title, MAX_TITLE_CHARACTERS),
                     "project_name": project_name,
                     "text": _shortened(notification.text, MAX_TEXT_CHARACTERS),
-                    "title": notification_text.title(task.id, task.title),
+                    "title": notification_text.title(task.number, task.title),
                     "body": notification_text.body(
                         notification_text.run_line(notification.event, notification.text),
                         project_name,

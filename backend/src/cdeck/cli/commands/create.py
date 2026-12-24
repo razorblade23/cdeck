@@ -2,9 +2,10 @@
 
 import argparse
 
-from cdeck.cli.commands.names import task_id_named
+from cdeck.cli.commands.names import task_named
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
+from cdeck.cli.json_output import task_json
 from cdeck.cli.projects import resolve_project
 from cdeck.cli.references import task_name
 
@@ -36,9 +37,9 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
         raise CliError("The title is empty. Give the Task a title.")
     project = resolve_project(ctx, args.project)
     # Named before anything is made; the API checks them all before it makes the Task.
-    graph: dict = {"blocked_by": [task_id_named(ctx, t, args.project) for t in args.blocked_by]}
+    graph: dict = {"blocked_by": [task_named(ctx, t, args.project)["id"] for t in args.blocked_by]}
     if args.parent is not None:
-        graph["parent_id"] = task_id_named(ctx, args.parent, args.project)
+        graph["parent_id"] = task_named(ctx, args.parent, args.project)["id"]
     task = ctx.api.post(
         f"/projects/{project['id']}/tasks", {"title": args.title, "body": body, **graph}
     )
@@ -51,6 +52,6 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
                 f"{error.message}"
             ) from error
     if args.json:
-        ctx.say_json(task)
+        ctx.say_json(task_json(task))
     else:
         ctx.say(task_name(task))

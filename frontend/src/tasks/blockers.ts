@@ -9,14 +9,14 @@ export function openBlockers(task: Pick<Task, 'blocked_by'>): Blocker[] {
 }
 
 /** `T-3 Set up, T-4 Schema`: the open blockers, named as a Start's warning names them. */
-export function blockerNames(blockers: readonly Pick<Blocker, 'id' | 'title'>[]): string {
-  return blockers.map((b) => `${taskNumber(b.id)} ${b.title}`).join(', ')
+export function blockerNames(blockers: readonly Pick<Blocker, 'number' | 'title'>[]): string {
+  return blockers.map((b) => `${taskNumber(b.number)} ${b.title}`).join(', ')
 }
 
 /** `Blocked by T-3, T-4`: what a Card says of a Blocked Task's open blockers, by number alone. */
 export function blockedByNumbers(task: Pick<Task, 'blocked_by'>): string {
   return `Blocked by ${openBlockers(task)
-    .map((b) => taskNumber(b.id))
+    .map((b) => taskNumber(b.number))
     .join(', ')}`
 }
 

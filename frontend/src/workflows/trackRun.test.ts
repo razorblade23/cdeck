@@ -13,7 +13,7 @@ import type { RunState } from './runStates.ts'
 
 const open = { column: 'next', has_unfinished_run: false } as const
 const entry = (over: Partial<TrackPickRead> = {}): TrackPickRead => ({
-  task_id: 1,
+  task_id: 1, task_number: 1,
   workflow_id: 'small',
   workflow_name: 'Small change',
   refusal_reason: null,

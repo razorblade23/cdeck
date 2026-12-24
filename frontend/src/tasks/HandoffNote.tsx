@@ -91,7 +91,7 @@ export function HandoffNoteSection({
       </h3>
       {draft === undefined ? (
         <>
-          {note && <NoteText text={note.text} repo={repo} />}
+          {note && <NoteText text={note.text} projectId={task.project_id} repo={repo} />}
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <button type="button" onClick={edit}>
               {note ? 'Edit note' : 'Write a note'}
@@ -110,7 +110,7 @@ export function HandoffNoteSection({
               {note ? (
                 <>
                   The note has changed while you were editing. Saving your changes replaces this:
-                  <NoteText text={note.text} repo={repo} />
+                  <NoteText text={note.text} projectId={task.project_id} repo={repo} />
                 </>
               ) : (
                 'The note has been cleared while you were editing.'
@@ -145,8 +145,8 @@ export function HandoffNoteSection({
   )
 }
 
-function NoteText({ text, repo }: { text: string; repo?: string }) {
-  return <Markdown text={text} repo={repo} />
+function NoteText({ text, projectId, repo }: { text: string; projectId: number; repo?: string }) {
+  return <Markdown text={text} projectId={projectId} repo={repo} />
 }
 
 /** A Handoff note as a Card shows it, cut to two lines. */

@@ -25,12 +25,13 @@ class HeldBy(BaseModel):
     """A Task that holds a waiting Run back, as the API shows it."""
 
     id: int
+    number: int
     title: str
     state: Literal["open", "unmerged"]
 
 
 def as_held_by(holds: list[blockers.Hold]) -> list[HeldBy]:
-    return [HeldBy(id=h.id, title=h.title, state=h.state) for h in holds]
+    return [HeldBy(id=h.id, number=h.number, title=h.title, state=h.state) for h in holds]
 
 
 def queued_for(held: list[HeldBy], waiting_for: str | None) -> str | None:

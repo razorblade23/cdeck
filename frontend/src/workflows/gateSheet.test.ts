@@ -118,7 +118,7 @@ type Found = NonNullable<Step['resolutions']>
 type Difference = Found['resolutions'][number]['other_files'][number]
 
 const child = (id: number, title: string, issue: number | null = null) => ({
-  task_id: id,
+  task_id: id, task_number: id,
   run_id: id + 100,
   issue_number: issue,
   title,

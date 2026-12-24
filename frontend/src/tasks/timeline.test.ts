@@ -9,7 +9,7 @@ const note = (
   author: Note['author'] = 'user',
 ): Note => ({
   id,
-  task_id: 1,
+  task_id: 1, task_number: 1,
   author,
   text: `note ${id}`,
   created_at,

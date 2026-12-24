@@ -4,6 +4,8 @@ Work lives in cdeck as Tasks, on this machine. Run every command from the Projec
 
 `T-42` is a Task. `#42` is the GitHub Issue a Linked Task was copied from; quote it in a shell: `'#42'`. Tasks you create are Local Tasks, with no Issue. Name them by `T-` number.
 
+`T-42` is read in a Project: each Project has its own numbers. It is the Project of `--project`, else of the directory or Worktree you run the command in; with neither, the command fails. `--json` gives each Task's `number` (and `parent_number` and so on), which is what you write after `T-`.
+
 ## What an Agent may not do
 
 The API refuses an Agent some actions, with "An Agent may not ..." and the reason `agent_forbidden`. A refusal is the answer: ask the user to do it on the board. Refused:

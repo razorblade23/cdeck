@@ -774,7 +774,7 @@ function SortableCard({
         onClick={() => onOpen(task)}
       >
         {task.project_name && <small className="card-project">{task.project_name}</small>}
-        <TaskNumber taskId={task.id} />
+        <TaskNumber number={task.number} />
         {task.title}
         {/* Only in Now and Next, and only while no Session is known to be live: a live one's
             state shows instead, and an older note must never stand in for it. */}

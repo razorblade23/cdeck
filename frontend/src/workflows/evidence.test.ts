@@ -257,8 +257,8 @@ test('each conflicting Task is a line with its files, linked to its latest Run i
   assert.deepEqual(
     conflictRows({
       conflicts: [
-        { task_id: 4, issue_number: 356, title: 'Records', files: ['a.py', 'b/c.py'], run_id: 9 },
-        { task_id: 5, issue_number: null, title: 'Local', files: ['a.py'], run_id: null },
+        { task_id: 4, task_number: 4, issue_number: 356, title: 'Records', files: ['a.py', 'b/c.py'], run_id: 9 },
+        { task_id: 5, task_number: 5, issue_number: null, title: 'Local', files: ['a.py'], run_id: null },
       ],
       conflicts_unchecked: null,
     }),
