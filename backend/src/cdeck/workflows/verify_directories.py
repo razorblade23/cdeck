@@ -21,7 +21,9 @@ def warnings(workflow: files.WorkflowFile, working_dirs: Mapping[str, str]) -> l
     directories = dict.fromkeys(
         (step["id"], command.dir)
         for step in files.walk(workflow.document["steps"])
-        if (verify := files.verify_of(step)) is not None
+        # An Agent step's own `verify`, or that of a Merge step's `resolve`.
+        for _, settings in files.agent_settings(step)
+        if (verify := files.verify_of(settings)) is not None
         for command in verify.commands
         if command.dir != "."
     )

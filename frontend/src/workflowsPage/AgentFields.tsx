@@ -598,11 +598,23 @@ function AssessPicker({
   )
 }
 
+type VerifyProps = {
+  source: Source
+  path: Path
+  /** What the field of the Verify rounds' model is called. */
+  modelLabel?: string
+}
+
 /**
- * The Step's Verify commands, which cdeck runs once the Agent has finished. Each is the command
+ * The `verify:` of what is at `path`, an Agent step or a Merge step's `resolve`: the Verify
+ * commands, which cdeck runs once the Agent has finished. Each is the command
  * and the folder it runs in; taking out the last takes `verify:` out, with its settings.
  */
-export function VerifyCommands({ source, path }: Part) {
+export function VerifyCommands({
+  source,
+  path,
+  modelLabel = "Model (the step's by default)",
+}: VerifyProps) {
   const commands = readVerify(source.text, path)
   const settings = readVerifySettings(source.text, path)
   const { edits, disabled, problem } = useControl(source, [...path, 'verify'])
@@ -679,7 +691,7 @@ export function VerifyCommands({ source, path }: Part) {
           <TextField
             source={source}
             path={[...path, 'verify', 'model']}
-            label="Model (the step's by default)"
+            label={modelLabel}
             value={settings.model || null}
             optional
           />

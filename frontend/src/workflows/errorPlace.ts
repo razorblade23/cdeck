@@ -85,7 +85,7 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
   delegate: ['resolve'],
   join: [],
   combine: ['join', 'resolve'],
-  merge: [],
+  merge: ['resolve', 'fix_checks'],
 }
 
 /** The same for the panel of settings and Grants, whose fields are from the top of the file. */
@@ -113,8 +113,12 @@ function slotLength([key, second, third]: (string | number)[]): number {
     case 'fails_on':
       return second === undefined ? 1 : 2
     case 'resolve':
+    case 'fix_checks':
       if (second === 'limits') return AGENT_LIMITS.some((limit) => limit === third) ? 3 : 2
-      return second === 'grants' || second === 'agent' || second === 'model' ? 2 : 1
+      if (second === 'verify') {
+        return ['rounds', 'minutes', 'model'].includes(String(third)) ? 3 : 2
+      }
+      return ['grants', 'agent', 'model', 'rounds'].includes(String(second)) ? 2 : 1
     case 'output':
       return second === 'properties' && third !== undefined ? 3 : 1
     case 'ask':

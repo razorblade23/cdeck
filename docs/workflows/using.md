@@ -899,6 +899,13 @@ No Gate follows, so the Resolution counts at once, and the Child Run's own tests
 The Step's card in the tree says that an Agent may resolve Conflicts and that no Gate follows.
 Adding a Grant here asks for the usual confirmation when you save.
 
+#### A Merge step's Conflicts
+
+**Let an Agent resolve Conflicts** in a Merge step's panel, under **Conflicts**, writes [`resolve: {}`](spec.md#merging-adr-0042).
+Turning it off removes the key with all its settings.
+While it is on, the panel has **Rounds** (1, 2 or 3; 2 is the default and is not written), the same **Grants**, **Limits**, **Agent** and **Model** as [a Combine step's](#a-combine-steps-conflicts), and **Verify commands** as [an Agent step's](#an-agent-steps-fields), written under `resolve:`.
+Taking out the last setting leaves `resolve: {}`, so it stays on.
+
 #### A Merge step's failed checks
 
 **Let an Agent fix failed checks** in a Merge step's panel, under **Failed checks**, writes [`fix_checks: {}`](spec.md#merging-adr-0042).
@@ -1022,7 +1029,7 @@ cdeck compares the file on disk with what you save, and asks you to confirm a sa
 - adds a [Grant](spec.md#grants-and-values), or gives one another domain or read path, web tools, Unix sockets, a longer command timeout (giving a command timeout where there was none counts) or another or a changed entry of `caches`;
 - takes from a Grant a command timeout of less than 10 minutes.
   Without one, Claude Code gives a command 2 minutes unless the Agent asks for longer, and lets it ask for up to 10;
-- makes an Agent step, or a Combine step's `resolve:`, name a Grant it did not before, a Step with a new id included;
+- makes an Agent step, a Combine or Delegate step's `resolve:`, or a Merge step's `resolve:` or `fix_checks:`, name a Grant it did not before, a Step with a new id included;
 - adds a Trigger, switched on or off, switches one on or gives it another label.
   A change of case only is not another label.
 

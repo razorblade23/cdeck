@@ -5,11 +5,14 @@ import { setText } from './fieldEdits.ts'
 import {
   fixChecksPath,
   readFixChecks,
+  readMergeResolve,
   ROUNDS,
   setFixChecks,
   setFixChecksAgent,
   setRounds,
 } from './mergeStep.ts'
+import { resolvePath, setResolve, setResolveAgent } from './combineStep.ts'
+import { addVerifyCommand, readVerify, removeVerifyCommand } from './verifyStep.ts'
 import { type Edit, editYaml } from './yamlEdit.ts'
 
 const MERGE = ['steps', 1]
@@ -103,4 +106,38 @@ test('a loaded fix_checks: shows its values', () => {
   ])
   // Only the Merge step's own `fix_checks:` is read, not a Combine step's `resolve:`.
   assert.equal(readFixChecks(merging('    resolve: {}\n'), MERGE), null)
+})
+
+test('resolve: is turned on as {} and off again, apart from fix_checks:', () => {
+  const none = merging('    fix_checks: {}\n')
+  const on = edited(none, setResolve(MERGE, true))
+  assert.equal(on, merging('    fix_checks: {}\n    resolve: {}\n'))
+  assert.equal(readMergeResolve(on, MERGE)!.rounds, 2)
+  assert.equal(edited(on, setResolve(MERGE, false)), none)
+  assert.equal(readMergeResolve(none, MERGE), null)
+  assert.equal(readMergeResolve(merging('    resolve:\n'), MERGE), null)
+})
+
+test("resolve:'s rounds are its own, and the default leaves {}", () => {
+  const none = merging('    resolve: {}\n')
+  const three = edited(none, setRounds(MERGE, 3, 'resolve'))
+  assert.equal(three, merging('    resolve: { rounds: 3 }\n'))
+  assert.equal(readMergeResolve(three, MERGE)!.rounds, 3)
+  assert.equal(edited(three, setRounds(MERGE, 2, 'resolve')), none)
+  const agent = edited(none, setResolveAgent(MERGE, 'codex'))
+  assert.equal(readMergeResolve(agent, MERGE)!.agent, 'codex')
+})
+
+test('a Verify command is written into resolve:, and taking the last out leaves it on', () => {
+  for (const none of [merging('    resolve: {}\n'), merging('    resolve:\n      rounds: 3\n')]) {
+    const at = resolvePath(MERGE)
+    const one = edited(none, addVerifyCommand(none, at))
+    assert.deepEqual(readVerify(one, at), [{ run: '', dir: '' }])
+    const out = edited(one, removeVerifyCommand(one, at, 0))
+    assert.equal(out, none)
+  }
+  // With nothing else in it, a block in block style stays written as {}.
+  const only = merging('    resolve:\n      verify:\n        commands:\n          - run: make\n')
+  const out = edited(only, removeVerifyCommand(only, resolvePath(MERGE), 0))
+  assert.notEqual(readMergeResolve(out, MERGE), null)
 })

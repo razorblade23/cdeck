@@ -110,19 +110,27 @@ def _minutes(minutes: float) -> str:
 
 
 def _step_grants(steps: Any) -> dict[str, list[str]]:
-    """The Grants each Agent step names, and each Combine or Delegate step's `resolve`, by the Step
-    in words, branches included.
+    """The Grants each Agent step names, and each Combine or Delegate step's `resolve`, and each
+    block of a Merge step, by the Step (and block) in words, branches included.
     """
     found: dict[str, list[str]] = {}
     for step in _steps(steps):
+        step_id = repr(str(step.get("id")))
         if step.get("type") == "agent":
-            kind, settings = "Agent", step
+            blocks = [(f"Agent step {step_id}", step)]
         elif step.get("type") in ("combine", "delegate"):
-            kind, settings = str(step["type"]).capitalize(), _mapping(step, "resolve")
+            kind = str(step["type"]).capitalize()
+            blocks = [(f"{kind} step {step_id}", _mapping(step, "resolve"))]
+        elif step.get("type") == "merge":  # two blocks, so each is named
+            blocks = [
+                (f"Merge step {step_id} (`{key}`)", _mapping(step, key))
+                for key in ("resolve", "fix_checks")
+            ]
         else:
             continue
-        names = found.setdefault(f"{kind} step {str(step.get('id'))!r}", [])
-        names += [name for name in _strings(settings, "grants") if name not in names]
+        for name, settings in blocks:
+            names = found.setdefault(name, [])
+            names += [grant for grant in _strings(settings, "grants") if grant not in names]
     return found
 
 
