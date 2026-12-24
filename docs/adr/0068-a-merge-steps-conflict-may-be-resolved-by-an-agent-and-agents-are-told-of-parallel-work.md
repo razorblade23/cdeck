@@ -1,6 +1,6 @@
 # A Merge step's Conflict may be resolved by an Agent, and Agents are told of Parallel work
 
-Status: accepted, not built yet. Amends ADR-0035 and ADR-0042. Follows the shape of ADR-0038, ADR-0048 and ADR-0049.
+Status: accepted. Built, but for **Let an Agent resolve it**. Amends ADR-0035 and ADR-0042. Follows the shape of ADR-0038, ADR-0048 and ADR-0049.
 
 Tasks that don't build on each other start from the default branch and are merged one after another. When one merges, the others can conflict with the default branch, and nothing deals with that: the Merge step Fails with `merge_conflict`, the Merge button is refused, and you open a Session. Conflicts among the Child Tasks of one Parent Task already have an Agent (ADR-0038, ADR-0049).
 
@@ -18,7 +18,7 @@ The aim is that a Conflict seldom needs a Session, not that there is none: which
 
 **You can ask for it by hand.** Where Merge is refused for a Conflict, the dialog offers **Let an Agent resolve it**. It begins a Run of cdeck's own that resolves and tests, and leaves the merge to you. Your press is the consent, so it works on a branch made in a Session, but only with no live Session and a clean Worktree. cdeck never takes the default branch into such a branch by itself.
 
-**Agents are told of Parallel work.** A prompt may name `{{ parallel_work }}`: the other unfinished Tasks of the same Project whose branches hold commits, each with its number, title and the files its branch really changes, read as the step starts. Planning steps name an overlap in what you approve, and steps that change files keep their edits to those files small. It holds nothing: ADR-0035's ruling against path holds stands. This part, Parallel work, is built.
+**Agents are told of Parallel work.** A prompt may name `{{ parallel_work }}`: the other unfinished Tasks of the same Project whose branches hold commits, each with its number, title and the files its branch really changes, read as the step starts. Planning steps name an overlap in what you approve, and steps that change files keep their edits to those files small. It holds nothing: ADR-0035's ruling against path holds stands.
 
 ## Considered Options
 

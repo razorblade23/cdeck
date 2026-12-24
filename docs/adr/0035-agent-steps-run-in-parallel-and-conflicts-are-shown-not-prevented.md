@@ -2,7 +2,7 @@
 
 Status: accepted. Amends ADR-0012, ADR-0013 and ADR-0024.
 
-Amended by [ADR-0068](0068-a-merge-steps-conflict-may-be-resolved-by-an-agent-and-agents-are-told-of-parallel-work.md) (not built yet): a prompt may name the Project's Parallel work, and a Merge step may have an Agent resolve its Conflict. There are still no path holds.
+Amended by [ADR-0068](0068-a-merge-steps-conflict-may-be-resolved-by-an-agent-and-agents-are-told-of-parallel-work.md): a prompt may name the Project's Parallel work, and a Merge step may have an Agent resolve its Conflict. There are still no path holds.
 
 ADR-0012 counted every Agent step under one limit, so a read-only triage waited behind a 40-minute implement. Read-only and file-changing steps now have a limit each, and nothing predicts or holds the paths a step may touch. cdeck instead shows which branches really conflict, when you review.
 

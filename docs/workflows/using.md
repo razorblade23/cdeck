@@ -320,6 +320,11 @@ Where they failed, a fold, closed until you open it, names what failed ("Verify 
 It stands before the Verify round that follows, and after the last Attempt where none does.
 While the commands run there is no line.
 
+The Step of an Agent's resolving of Conflicts (a Combine step's Gate, **Merging blockers**, a Merge step) has a fold, **How an Agent resolved the Conflicts**: each Resolution's two branches with the Tasks on each, its files with the Agent's reason and how each differs from either side, and the other files the Agent changed.
+A [Merge step](#merging-by-itself) shows it whether it is running, Succeeded, Skipped or Failed, also where the branch was put back, and says of each Resolution how it was tested: by the Verify commands, by a GitHub check, not yet, or not at all.
+Its Attempts, Verify rounds included, have their folds as above, a resolving one naming the merge and its files.
+After a Retry the earlier Resolutions stay listed, without that line until the step lists them again.
+
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Merge**](../worktrees.md#merging-a-task) where that applies.
 
 For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Child Task, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then, if an Agent resolved Conflicts, list them under **Conflicts resolved by an Agent**, then give the summaries of the steps that changed files.
@@ -342,7 +347,7 @@ A Step of a version 2 Workflow may have a [Guard](spec.md#guards-adr-0063). When
 
 ## Steering a running step
 
-While the current Attempt of an Agent step, or of a Combine step an Agent resolves Conflicts for, is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike.
+While the current Attempt of an Agent step, of a Combine step an Agent resolves Conflicts for, or of a Merge step's round, is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike.
 Type a Steering message and **Send**.
 The Agent reads it once its current tool call finishes and acts on it in the same conversation: the step doesn't restart, no new Attempt begins, and no Notification is sent.
 It widens nothing: Grants, limits, the sandbox, the output schema and `fails_on` stay as approved.
@@ -533,11 +538,12 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
   A Merge step that was Skipped is shown with its reason; any other Skipped Step stays hidden, as before.
   A Failed one shows its text as other Steps do, with Retry.
 - In the editor a file with a Merge step opens in the tree, as a card with no fields, and is saved as it was; a misplaced one is flagged on the Step that breaks the rule.
-  **Add Step** offers a **Merge step** among the kinds: its panel says the method and the waiting come from the Project, and that it is Skipped while the switch is off, and has the switch for [fixing failed checks](#a-merge-steps-failed-checks).
+  **Add Step** offers a **Merge step** among the kinds: its panel says the method and the waiting come from the Project, and that it is Skipped while the switch is off, and has the switches for [resolving Conflicts](#a-merge-steps-conflicts) and [fixing failed checks](#a-merge-steps-failed-checks).
   Where it is put is checked when you save, by the file validator, and the reason is shown on the Step: only a Condition or a Notify Step may come after it, it is the only one on a path, and an Agent Step that changes files, or a Combine Step, must come before it on every path (a Condition whose every branch has one counts).
 - The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run.
   A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
 - The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, and for `breakdown` the last review, after any fix, was `clean` and no Child Task was left out), so turning on **Let Runs merge without you** is all it takes.
+  Each of those steps has `resolve: {}` and `fix_checks:`. A Project with no checks on GitHub needs `verify` commands under `resolve:`, in its own copy of the file, for a resolved Conflict to be merged without you.
   A blocked, escalated, failing or questioning path never reaches it, and the Run's Notification says so (a suite that was `not_run` fails the Run).
   `implement.yaml` has none: it runs no checks, and as a Child Run's Workflow its step would always be Skipped.
 - **Run children** can add a Merge step to the Run it begins: tick **Merge when all children are done** in its dialog (unticked each time, and disabled with the reason when the switch is off, the Project has no repo, or a Child Task is left out for another reason than being in Done).
