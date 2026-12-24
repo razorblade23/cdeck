@@ -19,6 +19,7 @@ import {
   openingDraftLine,
   pullRequestRequest,
   resolveOffer,
+  resolvingLine,
   splitFindings,
   type MergeAssessment,
   type MergeResult,
@@ -315,14 +316,16 @@ function Assessed({
           Looking at the branch again…
         </p>
       )}
-      {pending && !resolving && (
+      {pending && (
         <p className="muted merge-plain loading-line" role="status">
           {merging
             ? mergingLine(mode, assessment.pull_request_draft ?? false, seconds, {
                 target: assessment.target_branch,
                 pushes: assessment.pushes,
               })
-            : openingDraftLine(seconds)}
+            : resolving
+              ? resolvingLine(seconds)
+              : openingDraftLine(seconds)}
         </p>
       )}
       <div className="merge-row">

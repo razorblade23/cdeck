@@ -19,6 +19,7 @@ import {
   openingDraftLine,
   pullRequestOffer,
   pullRequestRequest,
+  resolvingLine,
   splitFindings,
 } from './pullRequest.ts'
 
@@ -269,6 +270,8 @@ test('a wait of 10 seconds or more says how long it has taken', () => {
   )
   assert.equal(mergingLine('finish', false, 12), 'Finishing the Task… · 12 s')
   assert.equal(openingDraftLine(14), 'Pushing the branch and opening a draft on GitHub… · 14 s')
+  assert.equal(resolvingLine(0), 'Looking at the branch and starting the Run…')
+  assert.equal(resolvingLine(11), 'Looking at the branch and starting the Run… · 11 s')
 })
 
 const local = (changes: Record<string, unknown> = {}) =>
