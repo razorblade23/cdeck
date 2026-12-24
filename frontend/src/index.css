@@ -6322,6 +6322,11 @@ button.run-track-reason[aria-expanded='true'] {
   gap: 1rem;
 }
 
+/* A notice about the whole page, between its heading and what it holds. */
+.page > .page-head + .callout {
+  margin-bottom: 1rem;
+}
+
 /* Default Agent and Default model, side by side where there is room. */
 .panel-pair {
   display: grid;

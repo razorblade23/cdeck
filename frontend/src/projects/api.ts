@@ -32,8 +32,9 @@ export function useProjectColourStyle(projectId: number) {
   return projectColourStyle(project ?? { id: projectId, colour: null })
 }
 
-export function useArchivedProjects() {
+export function useArchivedProjects({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
+    enabled,
     queryKey: [...PROJECTS_KEY, 'archived'],
     queryFn: () => apiGet<Project[]>('/projects?archived=true'),
   })
