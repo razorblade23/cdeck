@@ -29,7 +29,7 @@ from cdeck.git import Git
 from cdeck.github import FailedCheck, GitHub
 from cdeck.workflows import branch_merging
 from cdeck.workflows.combining import entries
-from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.models import Run, Step
 
 # Why a Skipped step was Skipped, by the code, in words for the Run page.
 SKIP_TEXT = {
@@ -100,8 +100,8 @@ class Facts:
     fix_commit: str | None = None  # the commit a round left, to be pushed and its checks awaited
     resolve_rounds: int | None = None  # of the `resolve` block (ADR-0068); None without it
     resolved: tuple[dict[str, Any], ...] = ()  # the Resolutions of the rounds so far
-    resolutions: tuple[str, ...] = ()  # the merge commits of all that the step's Attempts made
-    verified: frozenset[str] = frozenset()  # the commits its Verify commands passed on
+    # What any Merge step or press resolved for the Task, in this Run or another.
+    resolutions: branch_merging.TaskResolutions = branch_merging.TaskResolutions()
 
     @property
     def may_fix(self) -> bool:
@@ -250,10 +250,6 @@ def facts_of(
     if resolved and step.end_commit is not None:
         # A Resolution, and each round of fixing after it, notes its commit there: the newest.
         fixed_at = step.end_commit
-    attempts = list(
-        db.exec(select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number)))
-    )
-    verified = (a.verification for a in attempts if a.verification is not None)
     return Facts(
         task_id=task.id,
         is_child_run=run.parent_run_id is not None,
@@ -270,8 +266,7 @@ def facts_of(
         fix_commit=fix_commit,
         resolve_rounds=resolve_rounds,
         resolved=resolved,
-        resolutions=tuple(branch_merging.resolution_commits(attempts)),
-        verified=frozenset(v["commit"] for v in verified if v.get("passed") and "commit" in v),
+        resolutions=branch_merging.task_resolutions(db, task.id),
     )
 
 
@@ -406,12 +401,12 @@ def _merge(
     if (stop := recheck()) is not None:
         return stop
     resolved = facts.resolved
-    if prepared.merged is None and _holds_resolution(git, facts, found, prepared.head):
-        if checks_passed:
-            resolved = tuple(
-                {**r, "tested": "checks"} if r["tested"] is None else r for r in resolved
-            )
-        elif prepared.head not in facts.verified:
+    if prepared.merged is None and facts.resolutions.made:
+        assert found.worktree is not None and facts.branch is not None
+        tested = branch_merging.tested(
+            git, found.worktree, facts.branch, prepared.head, facts.resolutions, checks_passed
+        )
+        if tested is False:
             return Skipped(
                 "untested",
                 {
@@ -422,16 +417,15 @@ def _merge(
                     "resolved": list(resolved),
                 },
             )
+        if tested and checks_passed:
+            resolved = tuple(
+                {**r, "tested": "checks"} if r["tested"] is None else r for r in resolved
+            )
     try:
         merged = merging.complete(github, facts.task_id, found, prepared)
     except DomainError as error:
         return Failed("merge_refused", error.message)
     return Merged(merged, output_of(merged, facts.fixes, resolved))
-
-
-def _holds_resolution(git: Git, facts: Facts, found: merging.Assessment, head: str) -> bool:
-    assert found.worktree is not None
-    return any(git.commit_contains(found.worktree, head, made) for made in facts.resolutions)
 
 
 @dataclass(frozen=True)

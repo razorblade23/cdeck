@@ -97,7 +97,7 @@ Where an Agent can't resolve it now, the dialog says why in place of the button:
 
 A press is refused too with an unfinished Run (`run_unfinished`), where there is no Conflict (`no_conflict`), where git can't tell (`conflict_unchecked`), where the branch or its Worktree can't be used (`resolve_unavailable`) and where the branch moved as you pressed (`branch_moved`). An Agent may not press it (`agent_forbidden`). Over the API it is `POST /api/tasks/{id}/merge/resolve`, which answers with the Run's `run_id`; `GET /api/tasks/{id}/merge` says in `resolve` whether it is offered and why not.
 
-Where the branch holds a Resolution that the default branch lacks, and nothing tested its newest commit, the dialog says **Not tested** (`resolution_tested` in the assessment). Tested means the Verify commands passed on that very commit, or a GitHub check passed on it; a commit of yours on top is not tested by what tested the one below it. This counts a Merge step's Resolutions too, such as one it was Skipped over as untested. It is a warning: you can still Merge.
+Where the branch holds a Resolution that the default branch lacks, and nothing tested its newest commit, the dialog says **Not tested** (`resolution_tested` in the assessment). Tested means the Verify commands passed on that very commit, or a GitHub check passed on it; a commit of yours on top is not tested by what tested the one below it. This counts a Merge step's Resolutions too, such as one it was Skipped over as untested. It is a warning: you can still Merge. A [Merge step](workflows/spec.md#resolving-a-conflict-adr-0068), of this Run or a later one, does not merge such a commit.
 
 ### Merging a Task with git
 

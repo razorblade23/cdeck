@@ -8,9 +8,9 @@ each point of a Step's life, and the verbs that `runs.py`, `workflows.cancelling
 `retry_plan` call for what is not a Step kind's: Cancel, failure, the stop sweep and the Gate's
 Answer.
 
-It imports only `record`, which builds on the models alone, and the light Step kinds, so that `run_context` and `run_lookup`,
-which the other parts build on, can import it. The verbs that need the other parts import them where
-they are called.
+It imports only `record` and `proof`, which build on the models and git alone, and the light
+Step kinds, so that `run_context` and `run_lookup`, which the other parts build on, can import it.
+The verbs that need the other parts import them where they are called.
 """
 
 from typing import TYPE_CHECKING, Any, cast
@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlmodel import select
 
 from cdeck.workflows.branch_merging.kinds import BLOCKERS_KIND, COMBINE_KIND
+from cdeck.workflows.branch_merging.proof import TaskResolutions, task_resolutions, tested
 from cdeck.workflows.branch_merging.record import (
     BLOCKERS_TYPE,
     COMBINE_TYPE,
@@ -343,13 +344,6 @@ def rounds_spent_message(count: int, then: str = "") -> str:
     return rounds.rounds_spent_message(count, then)
 
 
-def resolution_commits(attempts: "list[Attempt]") -> list[str]:
-    """The merge commits of the Resolutions the Attempts made."""
-    from cdeck.workflows.branch_merging import rounds
-
-    return rounds.resolutions_of(attempts)
-
-
 def has_kept_resolution(attempt: "Attempt | None") -> bool:
     from cdeck.workflows.branch_merging import resolutions
 
@@ -460,6 +454,7 @@ __all__ = [
     "MERGING_STEP_TYPES",
     "ROUNDS_STEP_TYPES",
     "CombineMerge",
+    "TaskResolutions",
     "Kept",
     "BLOCKERS_KIND",
     "COMBINE_KIND",
@@ -477,7 +472,8 @@ __all__ = [
     "only_yours",
     "only_yours_message",
     "rounds_spent_message",
-    "resolution_commits",
+    "task_resolutions",
+    "tested",
     "resolution_taken",
     "resolution_verified",
     "round_under_way",

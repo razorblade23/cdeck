@@ -511,12 +511,6 @@ def list_resolutions(step: Step) -> list[str]:
     return list(listed)
 
 
-def resolutions_of(attempts: list[Attempt]) -> list[str]:
-    """The merge commits of the Resolutions the Attempts made, or kept for an Accept."""
-    found = (resolution_of(attempt) for attempt in attempts)
-    return list(dict.fromkeys(r["merge_commit"] for r in found if r is not None))
-
-
 def entries_of(step: Step) -> list[dict[str, Any]]:
     """The Resolutions the Step's record holds."""
     at = combining_of(step)

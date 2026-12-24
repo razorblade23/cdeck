@@ -18,7 +18,7 @@ from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
-from cdeck.git import Git, GitError, MergeRefused
+from cdeck.git import Git
 from cdeck.github import GitHub
 from cdeck.session_host import SessionHost
 from cdeck.workflows import branch_merging, files, occupancy, task_text
@@ -26,9 +26,7 @@ from cdeck.workflows.models import (
     MERGE_STEP_TYPE,
     RESOLVE_CONFLICT_WORKFLOW_ID,
     RESOLVE_STEP_TYPE,
-    Attempt,
     Run,
-    Step,
 )
 from cdeck.workflows.run_context import AgentSteps
 
@@ -129,46 +127,19 @@ def _dirty(git: Git, worktree: str) -> tuple[str, str] | None:
 
 def tested(db: Session, git: Git, task_id: int, found: merging.Assessment) -> bool | None:
     """Whether the assessed head was tested, where the branch holds a Resolution the default branch
-    lacks: the Verify commands passed on that very commit, or a GitHub check passed on it. None
-    where it holds no such Resolution. Those of a Merge step count too, as one Skipped as untested
-    leaves.
+    lacks: the Verify commands passed on that very commit, or a GitHub check succeeded on it. None
+    where it holds no such Resolution (`branch_merging.tested`).
     """
     head, worktree, branch = found.head, found.worktree, found.branch
     if head is None or worktree is None or branch is None or found.merged is not None:
         return None
-    rows = db.exec(
-        select(Attempt, Step.type)
-        .join(Step, col(Step.id) == col(Attempt.step_id))
-        .join(Run, col(Run.id) == col(Step.run_id))
-        .where(Run.task_id == task_id)
-        .order_by(col(Attempt.id))
-    ).all()
-    made = branch_merging.resolution_commits(
-        [a for a, step_type in rows if step_type in branch_merging.ROUNDS_STEP_TYPES]
-    )
-    passed = {
-        a.verification.get("commit")
-        for a, _ in rows
-        if a.verification is not None and a.verification.get("passed")
-    }
-    db.commit()
-    if not made:
-        return None
-    try:
-        default = git.merge_target_commit(worktree, branch)
-        if not git.commits_between(worktree, default, head).intersection(made):
-            return None
-    except (GitError, MergeRefused):
-        pass  # it can't be told that the default branch holds them
-    if head in passed:
-        return True
+    resolutions = branch_merging.task_resolutions(db, task_id)
+    db.commit()  # no transaction stays open while git is asked
     pull, checks = found.pull_request, found.checks
-    return bool(
-        pull is not None
-        and pull.head_commit == head
-        and checks is not None
-        and checks.state == "passed"
+    succeeded = bool(
+        pull is not None and pull.head_commit == head and checks is not None and checks.state == "passed"
     )
+    return branch_merging.tested(git, worktree, branch, head, resolutions, succeeded)
 
 
 # --- the Run ---------------------------------------------------------------------------------

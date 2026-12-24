@@ -499,3 +499,57 @@ def test_the_agent_is_told_what_the_tasks_own_work_did_not_what_resolving_did(
     assert resolved_run(scene)["state"] == "completed"
 
     assert "Wrote the opening." in str(stand_in_claude.calls(claude)[-1]["stdin"])
+
+
+# --- a later Run's Merge step ----------------------------------------------------------------
+
+
+def later_run(scene: Resolving, block: str, commit: dict[str, str] | None = None) -> dict:
+    """A further Run of the Task, up to the end of its Merge step, with no check on GitHub."""
+    write_workflow(scene.workflows, "later", flow(block))
+    stand_in_claude.script(scene.claude, **plays(**({"commit": commit} if commit else {})))
+    scene.run = dispatched(scene.client, scene.task["id"], "later")
+    settle(scene.client, scene.run["id"], "at_gate")
+    return scene.go().checks()
+
+
+@pytest.mark.parametrize("block", ["", PLAIN])
+def test_a_later_run_does_not_merge_a_resolution_nothing_tested(
+    scene: Resolving, block: str
+) -> None:
+    conflicting(scene, "", resolves())
+    assert resolved_run(scene)["state"] == "completed"
+    resolution = scene.head
+
+    done = later_run(scene, block, commit={"new.txt": "more\n"})
+
+    step = scene.merge(done)
+    assert step["state"] == "skipped", step
+    assert "Nothing tested" in step["skip_reason"]
+    assert step["output"]["resolved"] == []
+    assert scene.head == scene.pushed != resolution
+    assert "merge" not in kinds(scene.github)
+
+
+def test_a_later_run_does_not_merge_what_a_skipped_step_left_untested(scene: Resolving) -> None:
+    scene.begin(PLAIN, resolves())
+    scene.land({"a.txt": "theirs\n"})
+    skipped = scene.go().checks()
+    assert scene.merge(skipped)["state"] == "skipped", skipped
+
+    done = later_run(scene, PLAIN)
+
+    assert scene.merge(done)["state"] == "skipped", scene.merge(done)
+    assert "Nothing tested" in scene.merge(done)["skip_reason"]
+    assert "merge" not in kinds(scene.github)
+
+
+def test_a_later_run_merges_a_resolution_the_verify_commands_passed_on(scene: Resolving) -> None:
+    conflicting(scene, VERIFIED, resolves())
+    assert resolved_run(scene)["state"] == "completed"
+    resolution = scene.head
+
+    done = later_run(scene, "")
+
+    assert scene.merge(done)["state"] == "succeeded", scene.merge(done)
+    assert scene.merge(done)["output"]["head"] == resolution

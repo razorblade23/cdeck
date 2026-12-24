@@ -794,6 +794,7 @@ A default branch that moved without a Conflict begins none.
 - **Tested.**
   A commit that holds a Resolution is merged only if the Verify commands passed on that very commit or at least one GitHub check passed on it.
   No check appearing, and **Wait for checks** being off, are both not tested.
+  This holds for every Merge step, with or without `resolve:`, and for every Resolution of the Task that the default branch lacks, whichever Merge step or press made it, in whichever Run; the Verify commands of all of them count. A step whose branch holds none is unaffected.
   Then the branch is pushed and its Pull request made ready as usual, and the step is **Skipped** with that reason: the Task waits To review.
   With `fix_checks:` too, a fix's commit on top is tested by its own checks.
 - **Failure.**
