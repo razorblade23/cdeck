@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -229,16 +230,27 @@ def needs(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     program = Path(os.path.realpath(claude)).parent
     install = program.parent if program.name == "versions" else program
     home = os.path.expanduser("~")
+    config = os.path.join(home, ".claude")
+    write = [config]
+    env = {"TMPDIR": temporary, "CLAUDE_CODE_TMPDIR": temporary}
+    # Claude Code saves `~/.claude.json` by renaming a new file over it, which leaves a mount of the
+    # single file on a deleted one, and then its sandbox can't start a command (ADR-0057). On Linux
+    # it is told to keep the file inside `~/.claude`. Elsewhere there is no such mount, and the
+    # variable may change where the login is found.
+    if sys.platform.startswith("linux"):
+        env["CLAUDE_CONFIG_DIR"] = config
+    else:
+        write.append(os.path.join(home, ".claude.json"))
     return {
         "read": [
             str(install),
             os.path.join(attempt_directory, "settings.json"),
             *([os.path.join(attempt_directory, MCP_CONFIG)] if request.get("mcp_servers") else []),
         ],
-        "write": [os.path.join(home, ".claude"), os.path.join(home, ".claude.json")],
+        "write": write,
         "domains": list(API_DOMAINS),
         "unix_sockets": True,  # its own sandbox listens on one
-        "env": {"TMPDIR": temporary, "CLAUDE_CODE_TMPDIR": temporary},
+        "env": env,
     }
 
 

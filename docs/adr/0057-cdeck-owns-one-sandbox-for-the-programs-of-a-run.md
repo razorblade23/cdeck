@@ -157,3 +157,19 @@ Turned down:
 
 - **A Grant that sets arbitrary variables.** A cache is what is needed, and a file has no way to name a directory that differs for every step.
 - **A list of tools built into cdeck** (`CARGO_HOME`, `GOMODCACHE` and so on). It is a list to maintain that never covers every Project's tools, and some of these variables also move configuration and installed programs, which the Project should choose.
+
+## Addendum: no single file that others may replace is mounted writable (T-1022)
+
+The Claude Code adapter declared `~/.claude.json` as a writable file, so `srt` bind-mounted that one file.
+Claude Code, in a Session of the user's or anywhere else, saves it by renaming a new file over it, which leaves the mount on a deleted file.
+Each command of a step starts Claude Code's own `bwrap`, which mounts `/dev/null` over the path, and Linux refuses to mount onto a deleted file: after one such save, every command of a running step failed, even `true`, with `Can't bind mount /oldroot/dev/null on /newroot/…/.claude.json: … No such file or directory`.
+The error was seen in a step; that a rename is what causes it is inferred from the mounts.
+The heavy test in `test_sandbox.py` reproduces it with no Agent, and can't run inside another Sandbox.
+
+So on Linux the adapter sets `CLAUDE_CONFIG_DIR` to `~/.claude`, where Claude Code then keeps `.claude.json`, and declares that directory as its only writable path.
+A file replaced inside a mounted directory is found again by name.
+A step's state is therefore `~/.claude/.claude.json`, shared by all steps and apart from the user's `~/.claude.json`, which a step no longer reads.
+`~/.claude.json` stays among the login paths: no Grant may name it, and the inner profile hides it.
+
+The rule holds for any Agent: what it must write is mounted as a directory, never as a single file that another program may replace.
+Off Linux there is no `bwrap` and nothing changes, as `CLAUDE_CONFIG_DIR` may change where Claude Code finds its login on macOS (not checked).

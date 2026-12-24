@@ -1201,7 +1201,11 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - A Claude Code step and a Codex step run whole in cdeck's Sandbox: the supervisor puts `srt` before the Agent's command, so the Agent's own file tools, as well as its shell commands, reach only what the step's Grants give.
   A Model step runs no program of the Run and stays outside.
 - The Sandbox gets the step's reach, as a Verify command does (the Worktree writable only if the step changes files, the shared `.git`, the Task's files read only, `read` paths, `domains`, `unix_sockets`), plus what the Agent's own process needs, which no Grant can name and Verify commands and MCP servers never get.
-  For Claude Code that is its program's directory, its settings file read only, `~/.claude` and `~/.claude.json` writable (its login and state), `api.anthropic.com` and `*.anthropic.com`, its own sandbox's Unix socket and a private temporary directory (`TMPDIR` and `CLAUDE_CODE_TMPDIR`, set after `srt`, which overwrites them).
+  For Claude Code that is its program's directory, its settings file read only, `~/.claude` writable (its login and state), `api.anthropic.com` and `*.anthropic.com`, its own sandbox's Unix socket and a private temporary directory (`TMPDIR` and `CLAUDE_CODE_TMPDIR`, set after `srt`, which overwrites them).
+  On Linux, `CLAUDE_CONFIG_DIR`, set the same way, names `~/.claude`, so a step keeps its state in `~/.claude/.claude.json`, which all steps share, and not in your `~/.claude.json`.
+  No single file that another program may replace is mounted writable: Claude Code saves its state by renaming a new file over the old one, which leaves the mount on a deleted file, and its sandbox then can't start any command of the step.
+  A directory finds the new file by name.
+  Elsewhere there are no such mounts, and `~/.claude.json` stays writable where it is.
   For Codex it is its package (which holds the `vendor` directory its own sandbox runs) and the directory it is started from, where Node is, `~/.codex` (or `$CODEX_HOME`) writable, the one file of the Attempt's directory it writes its last message to, `chatgpt.com` and `api.openai.com`, and a private temporary directory (`TMPDIR`).
   Codex needs no Unix socket.
   The adapter declares them in its `needs` function (see the supervisor's contract in [ADR-0019](../adr/0019-agent-steps-run-through-a-supervisor-and-an-adapter.md)); its builder turns no Grant into a boundary, bar `unix_sockets` (next).

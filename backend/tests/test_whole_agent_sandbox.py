@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import stat
+import sys
 import tempfile
 import uuid
 from collections.abc import Iterator
@@ -71,8 +72,14 @@ def test_a_command_the_wrapped_claude_code_runs_cannot_read_the_login(
     tree, attempt = tmp_path / "tree", tmp_path / "attempt"
     tree.mkdir()
     attempt.mkdir()
-    # What the command would print, were the login in reach: a marker, and the size of the state.
-    command = 'cat "$HOME/.claude/marker"; wc -c < "$HOME/.claude.json"; echo ran-to-the-end'
+    # The step starts with no state file in `.claude`, where it keeps its own on Linux (T-1022).
+    state = scratch_home / ".claude" / ".claude.json"
+    assert not state.exists()
+    # What the command would print, were the login in reach: a marker, and the size of each state.
+    command = (
+        'cat "$HOME/.claude/marker"; wc -c < "$HOME/.claude.json";'
+        ' wc -c < "$HOME/.claude/.claude.json"; echo ran-to-the-end'
+    )
     request = {
         "format": 1,
         "conversation_id": "5e1b2f3c-0000-4000-8000-00000000abcd",
@@ -102,7 +109,11 @@ def test_a_command_the_wrapped_claude_code_runs_cannot_read_the_login(
     # Both reads failed, though the files are there: Claude Code's sandbox hides them, so the shell
     # finds none, or is refused (its own error, with the path, is what the command printed).
     assert ".claude/marker: No such file or directory" in raw
-    assert re.search(r"(no such file or directory|permission denied): \S+/\.claude\.json", raw)
+    for hidden in (scratch_home / ".claude.json", state):
+        path = re.escape(str(hidden))
+        assert re.search(rf"(no such file or directory|permission denied): {path}", raw)
+    if sys.platform.startswith("linux"):
+        assert state.is_file()  # Claude Code did keep it there
 
 
 @pytest.mark.heavy
