@@ -10,7 +10,13 @@ cdeck stores the number with each Task, unique within its Project, apart from th
 
 ### Renumber
 
-**Renumber** gives a Project's Tasks the numbers 1 to n in the order they were made, Done ones included, so that a Project with high numbers gets low ones of its own. Other Projects are untouched, and so is every Task's id. It is for you only: an Agent can't do it, and `cdeck task` has no command for it. It has no button in the interface yet; it is in the API:
+**Renumber** gives a Project's Tasks the numbers 1 to n in the order they were made, Done ones included, so that a Project with high numbers gets low ones of its own. Other Projects are untouched, and so is every Task's id. It is for you only: an Agent can't do it, and `cdeck task` has no command for it. You do it from **Edit project**, under **Task numbers**, on the phone and in a wider window alike.
+
+**Renumber…** opens a dialog with the preview, and changes nothing. It says how many Tasks there are, their old and new range, how many mentions in how many texts are rewritten (**Show the mentions** lists each text by its Task's old number, with each mention's old and new number), what [keeps the old numbers](#renumber), and that the database is backed up first and there is no button to undo it. If Renumber would be refused, the dialog says why and its **Renumber** button is disabled. What changes while the dialog is open, such as a Run ending, shows in it.
+
+Only **Renumber** in the dialog does it; **Cancel**, which has the focus, and Android's back change nothing. It acts on the Project as saved: it neither saves the form nor loses what you typed in it. A failure, such as of the backup, shows in the dialog. Once done, the dialog closes, the panel says the new range and where the backup is, and the Board and every open page show the new numbers without a reload.
+
+It is also in the API, which the dialog uses:
 
 - `GET /api/projects/{project_id}/renumber` is the preview, and changes nothing: how many Tasks (`task_count`), the old and new range (`old_first`, `old_last`, `new_first`, `new_last`), the mentions to rewrite (`mention_count`, and `texts` with the old and new number of each), what keeps old numbers (`keeps_old_numbers`), and, if Renumber would be refused now, why (`refusal_code`, `refusal_reason`).
 - `POST /api/projects/{project_id}/renumber` does it, and answers the same with `backup_path`.
