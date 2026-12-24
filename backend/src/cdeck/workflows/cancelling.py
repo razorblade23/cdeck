@@ -15,10 +15,10 @@ import contextlib
 import shutil
 from pathlib import Path
 
-from sqlmodel import Session, col, delete, select, update
+from sqlmodel import Session, col, delete, select
 
 from cdeck.board.blockers import TaskBlocker
-from cdeck.board.label_table import TaskLabel, is_dropped
+from cdeck.board.label_table import is_dropped
 from cdeck.board.models import Task, utcnow
 from cdeck.workflows import (
     branch_merging,
@@ -189,12 +189,6 @@ def delete_runs(db: Session, task_id: int) -> None:
         db.add(child)
     created_tasks.forget_runs(db, [run.id for run in runs])
     run_blockers.forget_runs(db, [run.id for run in runs])
-    # A Child Task that stays keeps the Labels its parent's Run gave it, but not that Run's id.
-    db.exec(  # type: ignore[call-overload]
-        update(TaskLabel)
-        .where(col(TaskLabel.run_id).in_([run.id for run in runs]))
-        .values(run_id=None)
-    )
     for run in runs:
         steps = db.exec(select(Step.id).where(Step.run_id == run.id)).all()
         attempts = db.exec(select(Attempt).where(col(Attempt.step_id).in_(steps))).all()

@@ -88,19 +88,19 @@ def _drop_gain(
 
 
 def _read_again_locked(
-    runs: "Runs", db: Session, firing_id: int, which: tuple
+    runs: "Runs", db: Session, firing_id: int, identity: tuple
 ) -> TriggerFiring | None:
     """Take the write lock and read the waiting Trigger afresh, with all else that was read before.
     None if it is gone, as when its Task was deleted: there is then nothing to do. Its id may be
-    another's by now, which `which` tells apart.
+    another's by now, which `identity` tells apart.
     """
     runs.lock(db)
     db.expire_all()
     firing = db.get(TriggerFiring, firing_id)
-    return firing if firing is not None and _which(firing) == which else None
+    return firing if firing is not None and _identity_of(firing) == identity else None
 
 
-def _which(firing: TriggerFiring) -> tuple:
+def _identity_of(firing: TriggerFiring) -> tuple:
     return firing.task_id, firing.workflow_id, firing.label, firing.detected_at
 
 
@@ -109,16 +109,16 @@ def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
         firing = db.get(TriggerFiring, firing_id)
         if firing is None:
             return
-        which = _which(firing)
+        identity = _identity_of(firing)
         if label_triggers.is_superseded(db, firing):
-            firing = _read_again_locked(runs, db, firing_id, which)
+            firing = _read_again_locked(runs, db, firing_id, identity)
             if firing is not None:
                 db.delete(firing)  # you took the Label off and added it again: that one counts
                 db.commit()
             return
         task, _, problem = _triggered_problem(runs, db, firing)
         if problem is not None:
-            firing = _read_again_locked(runs, db, firing_id, which)
+            firing = _read_again_locked(runs, db, firing_id, identity)
             if firing is not None:
                 _drop_gain(runs, db, firing, db.get(Task, firing.task_id), problem)
             return
@@ -135,13 +135,13 @@ def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
             except UpstreamFailure:
                 return  # tried again at the next Sync or start
             except RuleViolation as error:
-                firing = _read_again_locked(runs, db, firing_id, which)
+                firing = _read_again_locked(runs, db, firing_id, identity)
                 if firing is not None:
                     task = db.get(Task, firing.task_id)
                     _drop_gain(runs, db, firing, task, (error.reason, error.message))
                 return
         runs.check_merges(db, task_id)  # git is asked before the write lock, not under it
-        firing = _read_again_locked(runs, db, firing_id, which)
+        firing = _read_again_locked(runs, db, firing_id, identity)
         if firing is None:
             return
         task, workflow, problem = _triggered_problem(runs, db, firing)
@@ -173,7 +173,7 @@ def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
             db.flush()
         except IntegrityError:  # an unfinished Run begun meanwhile
             db.rollback()
-            firing = _read_again_locked(runs, db, firing_id, which)
+            firing = _read_again_locked(runs, db, firing_id, identity)
             if firing is not None:
                 task = db.get(Task, firing.task_id)
                 _drop_gain(

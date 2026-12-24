@@ -61,7 +61,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--name", required=True, help="what the line is about")
     parser.add_argument("--data", type=Path, required=True, help="the groups' files")
-    parser.add_argument("--report", type=Path, required=True, help="`coverage json`'s output")
+    parser.add_argument(
+        "--report", type=Path, required=True, help="`coverage json`'s output or c8's `json-summary`"
+    )
     parser.add_argument("--group", action="append", required=True, dest="groups")
     arguments = parser.parse_args(argv)
     line, whole = summary_line(arguments.name, arguments.data, arguments.report, arguments.groups)

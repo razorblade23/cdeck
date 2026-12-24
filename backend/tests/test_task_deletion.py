@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from migrated_database import fill_migrated
-from sqlalchemy import Column, Engine, ForeignKey, Integer, MetaData, Table, select
+from sqlalchemy import Column, Engine, ForeignKey, Integer, MetaData, Table, inspect, select
 from sqlmodel import Session, SQLModel
 
 from cdeck.board import tasks
@@ -65,7 +65,6 @@ CLEANED = {
     "taskblocker.task_id",
     "taskclaim.holder_task_id",
     "taskclaim.task_id",
-    "tasklabel.run_id",
     "tasklabel.task_id",
     "triggerfiring.task_id",
     "triggernote.task_id",
@@ -81,6 +80,8 @@ KEPT = {
     "you still see why it was Cancelled.",
     "run.blocked_by_run_id": "Another Task's Child Run keeps the id of a first blocking Run that "
     "is gone, by which a Parent's Retry knows that it builds on a deleted Task.",
+    "tasklabel.run_id": "A Label that a Run gave a Task that stays keeps the Run's id, by which "
+    "Sync knows that a `wontfix` isn't its own.",
 }
 NOT_A_TASK_OR_RUN_ID = {
     "attempt.conversation_id",
@@ -143,8 +144,8 @@ def _attempt(step_id: int, directory: Path) -> Attempt:
 
 
 def _seed(engine: Engine, tmp_path: Path) -> list[SQLModel]:
-    """A row referring to the deleted Task in every table that can, beside another Task's rows,
-    which are returned.
+    """A row referring to the deleted Task in every table that can, beside the rows of other Tasks.
+    Returns those of them that the deletion must leave as they are.
     """
     projects = [Project(id=i, name=f"p{i}", working_dir=str(tmp_path)) for i in (1, 2)]
     draft = {"text": "", "is_new": True, "version": None, "reason": ""}
@@ -154,7 +155,7 @@ def _seed(engine: Engine, tmp_path: Path) -> list[SQLModel]:
     stopping = {"project_id": 1, "supervisor_pid": 1}
 
     gone: list[SQLModel] = [
-        Task(id=DELETED, project_id=1, title="deleted", assessment_run_id=RUN),
+        Task(id=DELETED, project_id=1, title="deleted", position=2, assessment_run_id=RUN),
         _run(RUN, DELETED, follow_on_run_id=LATER_RUN),
         _run(LATER_RUN, DELETED, carried_from_run_id=RUN),
         Step(id=STEP, run_id=RUN, key="s", position=0, type="agent", state="succeeded"),
@@ -175,11 +176,9 @@ def _seed(engine: Engine, tmp_path: Path) -> list[SQLModel]:
         TriggerFiring(task_id=DELETED, detected_at=utcnow(), **firing),
         TriggerNote(task_id=DELETED, **note),
     ]
-    # What the deleted Task or its Runs leave on rows that stay: see `KEPT`, and the columns of
-    # `CLEANED` that are emptied.
-    stay: list[SQLModel] = [
-        Task(id=OTHER, project_id=1, title="other"),
-        Task(id=CHILD, project_id=1, title="child", parent_id=DELETED),
+    # These stay too, but a column that refers to the deleted Task or its Run is emptied.
+    changed: list[SQLModel] = [
+        Task(id=CHILD, project_id=1, title="child", position=1, parent_id=DELETED),
         _run(
             OTHER_RUN,
             OTHER,
@@ -188,6 +187,11 @@ def _seed(engine: Engine, tmp_path: Path) -> list[SQLModel]:
             blocked_by_run_id=RUN,
             dropped_blocker_id=DELETED,
         ),
+        TaskAlias(project_id=1, number=900, task_id=DELETED),
+        StoppingAgent(task_id=DELETED, directory="gone", **stopping),
+    ]
+    untouched: list[SQLModel] = [
+        Task(id=OTHER, project_id=1, title="other", position=0),
         Step(id=OTHER_STEP, run_id=OTHER_RUN, key="s", position=0, type="agent"),
         _attempt(OTHER_STEP, tmp_path / "other"),
         Note(task_id=OTHER, author="cdeck", text="n", run_id=OTHER_RUN),
@@ -201,16 +205,14 @@ def _seed(engine: Engine, tmp_path: Path) -> list[SQLModel]:
         ProjectDraft(project_id=2, task_id=OTHER, **lists),
         TriggerFiring(task_id=OTHER, detected_at=utcnow(), **firing),
         TriggerNote(task_id=OTHER, **note),
-        TaskAlias(project_id=1, number=900, task_id=DELETED),
         TaskAlias(project_id=1, number=901, task_id=OTHER),
-        StoppingAgent(task_id=DELETED, directory="gone", **stopping),
         StoppingAgent(task_id=OTHER, directory="other", **stopping),
     ]
     with Session(engine, expire_on_commit=False) as db:
         db.add_all(projects)
-        db.add_all(gone + stay)
+        db.add_all(gone + changed + untouched)
         db.commit()
-    return stay
+    return untouched
 
 
 @pytest.fixture
@@ -226,6 +228,13 @@ def _delete(db: Session) -> None:
     tasks.delete_without_dismissing(db, task)
 
 
+def _values(engine: Engine, rows: list[SQLModel]) -> list[dict[str, Any] | None]:
+    """What the database holds now for each of the rows, or None for one that is gone."""
+    with Session(engine) as db:
+        found = [db.get(type(row), inspect(row).identity) for row in rows]
+        return [row.model_dump() if row is not None else None for row in found]
+
+
 def _everything(engine: Engine) -> dict[str, list[tuple]]:
     with engine.connect() as connection:
         return {
@@ -237,7 +246,9 @@ def _everything(engine: Engine) -> dict[str, list[tuple]]:
 def test_deleting_a_task_leaves_nothing_of_it_but_what_is_kept(
     engine: Engine, tmp_path: Path
 ) -> None:
-    stay = _seed(engine, tmp_path)
+    untouched = _seed(engine, tmp_path)
+    before = _values(engine, untouched)
+    assert None not in before
     metadata = SQLModel.metadata
     assert _problems(metadata, engine, CLEANED | KEPT.keys(), NOT_A_TASK_OR_RUN_ID) == []
 
@@ -253,15 +264,13 @@ def test_deleting_a_task_leaves_nothing_of_it_but_what_is_kept(
             and GONE & set(connection.execute(select(column)).scalars())
         ]
     assert left == []
+    assert _values(engine, untouched) == before
     with Session(engine) as db:
-        for row in stay:
-            identity = [
-                getattr(row, c.name)
-                for c in type(row).__table__.primary_key  # type: ignore[attr-defined]
-            ]
-            assert db.get(type(row), tuple(identity)) is not None, row
+        child = db.get(Task, CHILD)
+        assert child is not None and child.parent_id is None
         kept = db.get(Run, OTHER_RUN)
         assert kept is not None
+        assert kept.parent_run_id is None
         assert (kept.dropped_blocker_id, kept.blocked_by_run_id) == (DELETED, RUN)
         alias = db.get(TaskAlias, (1, 900))
         assert alias is not None and alias.task_id is None

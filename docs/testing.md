@@ -65,13 +65,7 @@ The database enforces no foreign key, so `tests/test_task_deletion.py` deletes a
 uv run ty check
 ```
 
-It covers these, listed in `backend/pyproject.toml` (`[tool.ty.src]`), and nothing else of the backend:
-
-- `workflows/attempt_request.py`
-- `workflows/run_context.py`
-- `workflows/step_kinds/`
-- `workflows/runs.py`
-- `agents/`
+It covers `Runs` and the building of an Attempt's request, `RunContext`, the Step kinds and the Agents, and nothing else of the backend; the paths are in `[tool.ty.src]` in `backend/pyproject.toml`.
 
 A Protocol is compared with a class only where checked code uses the one as the other: `Runs` passes itself to step code, `step_kinds/registry.py` returns every kind as a `StepKind`, and `agents/registry.py` gives each adapter to `Agent`. ty names one missing or different member at a time.
 

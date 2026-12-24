@@ -7,10 +7,14 @@ import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
+from sqlmodel import Session
 from test_archiving import archive, unarchive
 from test_projects import make_project
 from test_sync import REPO, numbers, sync, unexpected
 from test_tasks import board, make_task, titles
+
+from cdeck.board import labels
+from cdeck.workflows.models import Run
 
 CLOSED_AT = datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC)
 RECLOSED_AT = datetime(2026, 3, 5, 6, 7, 8, tzinfo=UTC)
@@ -132,6 +136,35 @@ def test_a_wontfix_you_set_yourself_is_not_taken_off_when_the_issue_reopens(
 
     after = client.get(f"/api/tasks/{task['id']}").json()
     assert [(x["name"], x["origin"]) for x in after["labels"]] == [("wontfix", "user")]
+
+
+def test_a_wontfix_set_by_the_run_of_a_task_since_deleted_is_not_taken_off_when_the_issue_reopens(
+    client: TestClient, github: FakeGitHub, project: dict
+) -> None:
+    [task] = open_and_sync(client, github, project, 1)
+    parent = make_task(client, project["id"], "parent")
+    with Session(client.app.state.engine) as db:
+        run = Run(
+            task_id=parent["id"],
+            workflow_id="triage",
+            workflow_name="triage",
+            workflow={},
+            task_title="parent",
+            state="completed",
+        )
+        db.add(run)
+        db.flush()
+        labels.put_label(db, task["id"], "wontfix", "cdeck", run.id)
+        db.commit()
+    assert client.delete(f"/api/tasks/{parent['id']}").status_code < 300
+    close_and_sync(client, github, project, 1)
+    github.reopen_issue(REPO, 1)
+
+    sync(client, project["id"])
+
+    after = client.get(f"/api/tasks/{task['id']}").json()
+    assert after["column"] == "later"
+    assert [(x["name"], x["origin"]) for x in after["labels"]] == [("wontfix", "cdeck")]
 
 
 @pytest.mark.parametrize("column", ["now", "next", "later"])
