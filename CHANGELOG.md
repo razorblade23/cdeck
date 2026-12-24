@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- turn down write-back of a Task's state to its Issue ([#679](https://github.com/razorblade23/cdeck/pull/679))
 - turn down a proxy that keeps the Agent's login out of the Sandbox ([#678](https://github.com/razorblade23/cdeck/pull/678))
 - turn down a copy of a service container for each Run ([#677](https://github.com/razorblade23/cdeck/pull/677))
 - turn down Workflows made of several files ([#676](https://github.com/razorblade23/cdeck/pull/676))
