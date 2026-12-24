@@ -747,7 +747,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   A Retry starts the step afresh: every round is available again and `fixes` is empty, fix commits already pushed stay on the branch, and the step waits for the checks of the branch's current head.
   A round whose Attempt failed only because other branches or tags changed (`refs_changed`, ADR-0035) with a new commit left can be Accepted, through the same Accept as a Combine step's: the round counts and has its `fixes` entry, the step takes the commit as it is, pushes it and waits for its checks as after any fix. Accept is not offered for a round that failed for another reason.
 - **Its result** (`output`): `pull_request` (the URL), `head` (the commit merged), `merge_commit` (null where GitHub could not be read back), `method`, `fixes` (a list, empty where no round of fixing failed checks pushed a commit) and `resolved` (a list, empty where there was no Conflict).
-  Each entry of `resolved` is one Resolution: `files` (those that were in Conflict), `other_files` (the others the Agent changed), `merge_commit` and `tested`: `verify` where the Verify commands passed on it, `checks` where a GitHub check passed on the commit that holds it, else null.
+  Each entry of `resolved` is one Resolution: `files` (those that were in Conflict), `other_files` (the others the Agent changed), `merge_commit` and `tested`: `verify` where the Verify commands passed on it, `checks` where a GitHub check succeeded on the commit that holds it, else null.
   A Retry begins the list anew, though the branch may still hold earlier Resolutions.
   `{{ <merge>.resolved }}` renders a line for each, as `a.txt, b.txt; also changed c.txt`, and nothing where there was no Conflict.
   Each round adds an entry: `checks` (each with `name`, failing `step` and `url`), the `commit` it pushed and the Agent's `summary`; log excerpts are in the prompt only, never stored.
@@ -792,8 +792,8 @@ A default branch that moved without a Conflict begins none.
   A new Conflict that turns up before the merge begins another, while one of `rounds` is left.
   With none left the step fails with `merge_conflict`.
 - **Tested.**
-  A commit that holds a Resolution is merged only if the Verify commands passed on that very commit or at least one GitHub check passed on it.
-  No check appearing, and **Wait for checks** being off, are both not tested.
+  A commit that holds a Resolution is merged only if the Verify commands passed on that very commit or at least one GitHub check succeeded on it.
+  No check appearing, checks that were all skipped or neutral (which still let the wait end and count as passed for everything else), and **Wait for checks** being off, are all not tested.
   This holds for every Merge step, with or without `resolve:`, and for every Resolution of the Task that the default branch lacks, whichever Merge step or press made it, in whichever Run; the Verify commands of all of them count. A step whose branch holds none is unaffected.
   Then the branch is pushed and its Pull request made ready as usual, and the step is **Skipped** with that reason: the Task waits To review.
   With `fix_checks:` too, a fix's commit on top is tested by its own checks.

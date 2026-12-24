@@ -361,6 +361,15 @@ def test_a_passed_github_check_on_the_resolutions_commit_lets_it_merge(scene: Re
     assert (resolved["merge_commit"], resolved["tested"]) == (merged_head(scene), "checks")
 
 
+def test_checks_that_were_all_skipped_or_neutral_test_nothing(scene: Resolving) -> None:
+    conflicting(scene, UNVERIFIED, resolves())
+
+    done = scene.go().checks(Checks("passed", none_succeeded=True))
+
+    assert done["state"] == "completed", done
+    skipped_untested(scene, done)
+
+
 def test_where_no_check_appears_and_nothing_is_verified_the_step_is_skipped(
     scene: Resolving,
 ) -> None:

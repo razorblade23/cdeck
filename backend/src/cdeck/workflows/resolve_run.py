@@ -137,7 +137,7 @@ def tested(db: Session, git: Git, task_id: int, found: merging.Assessment) -> bo
     db.commit()  # no transaction stays open while git is asked
     pull, checks = found.pull_request, found.checks
     succeeded = bool(
-        pull is not None and pull.head_commit == head and checks is not None and checks.state == "passed"
+        pull is not None and pull.head_commit == head and checks is not None and checks.succeeded
     )
     return branch_merging.tested(git, worktree, branch, head, resolutions, succeeded)
 

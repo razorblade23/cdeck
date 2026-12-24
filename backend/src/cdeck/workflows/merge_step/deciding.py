@@ -430,7 +430,9 @@ def _merge(
 
 @dataclass(frozen=True)
 class Go:
-    """The checks allow the merge: one `passed`, or none appeared."""
+    """The checks allow the merge. `passed`: one of them succeeded, and none failed; False where
+    none appeared, or all were skipped or neutral.
+    """
 
     passed: bool
 
@@ -484,7 +486,7 @@ def _judge(
             return Fix(wait, checks.failed)
         return failure
     if checks.state == "passed" and age >= NO_CHECK_AFTER:
-        return Go(passed=True)  # before that, another check may not have appeared yet
+        return Go(passed=checks.succeeded)  # before that, another check may not have appeared yet
     seen = wait.seen or checks.state != "none"
     if checks.state == "none" and not seen and age >= NO_CHECK_AFTER:
         return Go(passed=False)  # none appeared: there is no CI

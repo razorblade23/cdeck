@@ -553,3 +553,13 @@ def test_a_later_run_merges_a_resolution_the_verify_commands_passed_on(scene: Re
 
     assert scene.merge(done)["state"] == "succeeded", scene.merge(done)
     assert scene.merge(done)["output"]["head"] == resolution
+
+
+def test_checks_that_were_all_skipped_leave_a_resolution_not_tested(scene: Resolving) -> None:
+    conflicting(scene, PLAIN, resolves())
+    assert resolved_run(scene)["state"] == "completed"
+    scene.github.open_pull_request_on(REPO, scene.branch, 7, head=scene.head)
+
+    scene.github.set_checks(REPO, scene.head, Checks("passed", none_succeeded=True))
+
+    assert assessment(scene)["resolution_tested"] is False
