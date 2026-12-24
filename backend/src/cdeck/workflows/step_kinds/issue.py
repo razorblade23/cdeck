@@ -81,6 +81,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     ctx.settle(db, run, step, Failed(*failure) if failure is not None else Done())
     ctx.commit(db)
     if wrote and project is not None:
+        assert project.id is not None
         ctx.sync_project(project.id)
     return True
 

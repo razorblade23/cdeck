@@ -9,6 +9,9 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "test": "node --test \"src/**/*.test.ts\"",
+    "coverage": "c8 --temp-directory coverage-data/frontend.coverage --reporter none npm test",
+    "coverage:modules": "c8 report --all --src src --temp-directory coverage-data/frontend.coverage --reporter html --reporter json-summary --reports-dir ../htmlcov/modules --include 'src/**/*.ts' --exclude 'src/**/*.test.ts' --exclude 'src/**/*.d.ts'",
+    "coverage:components": "c8 report --all --src src --temp-directory coverage-data/frontend.coverage --reporter html --reporter json-summary --reports-dir ../htmlcov/components --include 'src/**/*.tsx' --exclude 'src/**/*.test.tsx'",
     "preview": "vite preview",
     "gen:api": "npx --yes openapi-typescript@7.13.0 ${API_URL:-http://127.0.0.1:8420}/openapi.json -o src/api/schema.d.ts",
     "typecheck": "tsc -b"
@@ -46,6 +49,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "c8": "^12.0.0",
     "oxlint": "^1.90.0",
     "rehype-stringify": "10.0.1",
     "typescript": "~7.0.2",

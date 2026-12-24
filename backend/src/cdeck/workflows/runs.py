@@ -7,9 +7,9 @@ Card, counts toward the WIP limit or stops a Session, so nothing here touches th
 
 import logging
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
@@ -29,26 +29,22 @@ from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
 from cdeck.board import (
     backends,
-    default_model,
-    kinds,
     merge_check,
     task_numbers,
     track_workflow,
 )
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation, UpstreamFailure
-from cdeck.board.models import Project, Task, utcnow
+from cdeck.board.models import Task, utcnow
 from cdeck.board.projects import get_project
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
 from cdeck.board.turns import project_turn
-from cdeck.board.uploaded_files import owner_of, scope_of
 from cdeck.board.workflow_listing import unusable_reason, validation_context
 from cdeck.board.worktrees import (
     add_worktree,
     branch_name,
     needs_new_worktree,
     remove_done_worktree,
-    session_directory,
 )
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError
@@ -58,6 +54,7 @@ from cdeck.session_host import SessionHost
 from cdeck.workflows import (
     admission,
     approval,
+    attempt_request,
     branch_merging,
     cancelling,
     checks,
@@ -87,11 +84,12 @@ from cdeck.workflows import (
     context as local_context,
 )
 from cdeck.workflows.activity import ActivityLines
+from cdeck.workflows.attempt_request import default_limits as default_limits
+from cdeck.workflows.attempt_request import merged_grants as merged_grants
 from cdeck.workflows.branch_merging import (
     CombineMerge,
     stored_merging,
 )
-from cdeck.workflows.mcp_servers import request_servers
 from cdeck.workflows.models import (
     AGENT_STEP_TYPES,
     ATTEMPT_STEP_TYPES,
@@ -142,22 +140,6 @@ from cdeck.workflows.step_kinds import (
 from cdeck.workflows.validation_context import ValidationContext
 
 logger = logging.getLogger(__name__)
-
-# What an Agent step is held to when its file names no limit: the time and spend limit can never
-# be dropped (ADR-0013).
-
-DEFAULT_LIMITS = {"minutes": 30, "usd": 5.0, "turns": None}
-DEFAULT_CODEX_TOKENS = 2_000_000
-
-
-def default_limits(agent: str) -> dict[str, Any]:
-    """What an Agent step is held to where its file names no limit: Codex counts tokens, with no
-    spend or turns to limit (ADR-0030).
-    """
-    if agent == files.CODEX:
-        return {"minutes": 30, "tokens": DEFAULT_CODEX_TOKENS}
-    return dict(DEFAULT_LIMITS)
-
 
 # Why a Step failed, in words for the user, by the code of its reason.
 FAILURE_TEXT = {
@@ -299,31 +281,6 @@ FAILURE_TEXT = {
 _CARRIED_OUT_STEP_TYPES = carried_out_types()
 
 
-def merged_grants(document: dict[str, Any], names: list[str]) -> dict[str, Any]:
-    """The grants a Step names, added up: domains, paths and caches together, a switch on if any
-    is, and the longest command timeout.
-    """
-    merged: dict[str, Any] = {
-        "domains": [],
-        "read": [],
-        "web_tools": False,
-        "unix_sockets": False,
-        "command_minutes": None,
-        "caches": {},
-    }
-    for name in names:
-        grant = document.get("grants", {}).get(name, {})
-        for key in ("domains", "read"):
-            merged[key] += [item for item in grant.get(key, []) if item not in merged[key]]
-        merged["web_tools"] = merged["web_tools"] or bool(grant.get("web_tools"))
-        merged["unix_sockets"] = merged["unix_sockets"] or bool(grant.get("unix_sockets"))
-        merged["caches"].update(grant.get("caches", {}))  # validation refuses two paths
-        minutes = grant.get("command_minutes")
-        if minutes is not None:
-            merged["command_minutes"] = max(minutes, merged["command_minutes"] or 0)
-    return merged
-
-
 def schema_problem(schema: dict[str, Any] | None, output: Any) -> str | None:
     """What is wrong with the output by the step's `output` schema, or None if nothing is."""
     if not schema:
@@ -425,6 +382,7 @@ def asking_attempt(db: Session, run: Run) -> tuple[Step, Attempt] | None:
     step = db.exec(query).first()
     if step is None:
         return None
+    assert step.id is not None
     attempt = last_attempt(db, step.id)
     return None if attempt is None else (step, attempt)
 
@@ -676,6 +634,7 @@ class Runs:
             case AtGate():
                 self._wait_at_gate(db, run, step)
             case Asking(questions):
+                assert step.id is not None
                 attempt = last_attempt(db, step.id)
                 assert attempt is not None, "only an Attempt asks"
                 self._wait_while_asking(run, step, attempt, questions)
@@ -1090,6 +1049,7 @@ class Runs:
         """
         verify_rounds.forget(db, step)
         repeating.reopen(step, steps)
+        assert step.id is not None
         last = last_attempt(db, step.id)
         # The file's apply where there is no Attempt yet, or none since the last one was answered:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
@@ -1618,7 +1578,7 @@ class Runs:
         return True
 
     @contextmanager
-    def _making_worktree(self, project_id: int) -> Iterator[None]:
+    def _making_worktree(self, project_id: int) -> Generator[None]:
         self._making_worktrees.add(project_id)
         try:
             yield
@@ -1791,11 +1751,11 @@ class Runs:
         verifies = "verify" in definition  # of an Agent step: no other has `verify`
         again = verify_rounds.again_due(db, step) if verifies else None
         before_round = verify_rounds.due(db, step) if verifies else None
-        verify_round = None
+        verify_round = verify_model = None
         if before_round is not None:
             verify_round = verify_rounds.record(before_round, definition)
             prompt = verify_rounds.prompt(db, run, step, before_round)
-            model = definition["verify"].get("model")
+            verify_model = definition["verify"].get("model")
             definition = verify_rounds.agent_definition(definition)
         run.state = "running"
         # Those of a step that resolves Conflicts are for each such Attempt since a Retry: a
@@ -1816,11 +1776,25 @@ class Runs:
         rounds = self._answered_rounds(db, step.id)
         steering = self._steering_messages(db, step.id)
         try:
-            request = self._request(db, run, task, definition, values, rounds, steering, prompt)
+            request = attempt_request.build(
+                db,
+                run,
+                task,
+                definition,
+                values,
+                rounds,
+                steering,
+                prompt,
+                adapters=self._adapters,
+                launchers=self._launchers,
+                git=self._git,
+                session_host=self._session_host,
+                engine=self._engine,
+            )
         except rendering.RenderError as error:
             self._fail_step(run, step, "prompt_not_rendered", str(error))
             return
-        except _BackendNotSet as error:
+        except attempt_request.BackendNotSet as error:
             self._fail_step(run, step, "backend_not_set", str(error))
             return
         except RuleViolation as error:  # the Task's Worktree can't be used
@@ -1832,13 +1806,9 @@ class Runs:
         if problem is not None:
             self._fail_step(run, step, "unknown_skill", problem)
             return
-        if local_steps.awaits_fallback(step):
-            request["model"] = local_steps.fallback_model(run, definition)
-        if before_round is not None and model is not None:
-            request["model"] = model  # over the one chosen at Dispatch too
-        request["limits"] = {**request["limits"], **limits}
-        if local_steps.request_is_local(request):  # which has no spend or turns to limit
-            request["limits"] = {**request["limits"], "usd": None, "turns": None}
+        attempt_request.adjust(
+            request, run, step, definition, verify_model=verify_model, limits=limits
+        )
         before: tuple[dict[str, str], dict[str, str], dict[str, Any]] | None = None
         if changes_files:
             try:
@@ -1892,6 +1862,7 @@ class Runs:
         for before in reversed(steps[: steps.index(step)]):
             if before.type in ATTEMPT_STEP_TYPES:
                 done = step_definition(run, before)
+                assert before.id is not None
                 if local_steps.any_ran_locally(
                     sorted(self._attempts_of(db, before.id), key=lambda a: a.number)[-1:]
                 ):
@@ -2010,72 +1981,6 @@ class Runs:
             ]
         return messages
 
-    def _request(
-        self,
-        db: Session,
-        run: Run,
-        task: Task,
-        step: dict[str, Any],
-        values: dict[str, Any],
-        rounds: list[rendering.Round],
-        steering: list[records.CarriedMessage],
-        written: str | None = None,
-    ) -> dict[str, Any]:
-        """The request for an Attempt of the step. Its prompt is the step's own, filled, or the one
-        `written` by cdeck, in which nothing is taken for a reference.
-        """
-        project: Project = get_project(db, task.project_id)
-        # The rounds are added after rendering, so that nothing in them is taken for a reference.
-        prompt = (
-            (written if written is not None else rendering.render(step.get("prompt", ""), values))
-            + rendering.rounds_text(rounds)
-            + rendering.steering_text(steering)
-        )
-        adapter = self._adapters[agent_of_step(run, step)]
-        # The Attempts of a merging step are those of an Agent step with tools.
-        has_tools = kind_for(step["type"]).has_tools
-        skill = step.get("skill")  # a Model step has none
-        if skill:
-            prompt = adapter.skill_invocation(skill) + prompt
-        backend = self._backend(db, step)
-        return {
-            "format": 1,
-            "conversation_id": adapter.new_conversation_id(),
-            "prompt": prompt,
-            "skill": skill,
-            # Where a Session of the Task would run: its Worktree, which a step that changes
-            # files always has (see `launch`).
-            "directory": session_directory(self._git, project, task, None),
-            "changes_files": changes_files_of(step),
-            "grants": merged_grants(
-                step.get("grants_document") or run.workflow, step.get("grants", [])
-            ),
-            "task_files": self._task_files(task) if has_tools else None,
-            "output_schema": track_changes.offering(
-                step.get("output"),
-                step.get("assess"),
-                kinds.names(project),
-                [area["name"] for area in project.areas],
-            ),
-            "limits": {
-                **default_limits(agent_of_step(run, step)),
-                **step.get("limits", {}),
-            },
-            # The model chosen at Dispatch never applies to a local Attempt: the Backend's own does.
-            "model": backend.model if backend else self._model(db, run, step, adapter),
-            "backend": asdict(backend) if backend else None,
-            "no_tools": not has_tools,
-            **request_servers(run, step, has_tools),
-        }
-
-    def _task_files(self, task: Task) -> str | None:
-        """The directory of the files uploaded for the Task, which its steps may read (ADR-0041);
-        None if it has none. It comes from the Task alone, never from what its body says.
-        """
-        if self._session_host is None:
-            return None
-        return self._session_host.files_directory(owner_of(task, scope_of(self._engine)))
-
     def _unknown_skill(
         self, db: Session, run: Run, step: Step, agent: str, request: dict[str, Any]
     ) -> str | None:
@@ -2106,35 +2011,10 @@ class Runs:
             return None
         return f"There is no skill {skill!r}."
 
-    @staticmethod
-    def _backend(db: Session, step: dict[str, Any]) -> backends.Backend | None:
-        """The local Backend a Model step names, as set now; None for a step on Claude. Raises
-        _BackendNotSet if it has been removed since the Workflow file was checked.
-        """
-        name = step.get("backend")
-        if name is None:
-            return None
-        found = next((b for b in backends.list_backends(db) if b.name == name), None)
-        if found is None:
-            raise _BackendNotSet(f"There is no Backend {name!r} in the settings.")
-        return found
-
     def _model(
         self, db: Session, run: Run, step: dict[str, Any], adapter: StepAdapter
     ) -> str | None:
-        """The model an Agent step runs with. For an Agent that offers models: the one chosen for
-        the Run at Dispatch, if it was chosen for this Agent (a model of another Agent's is
-        skipped), else the step's own `model:` as it is named, else the Agent's Default model if it
-        still offers it. For another, only the step's own `model:`. Else None, which leaves it to
-        the Agent.
-        """
-        if not adapter.offers_models:
-            return step.get("model")
-        agent = agent_of_step(run, step)
-        launcher = self._launchers.get(agent)
-        dispatched = run.model if (run.model_agent or files.CLAUDE_CODE) == agent else None
-        chosen = dispatched if dispatched is not None else step.get("model")
-        return default_model.resolve(db, agent, launcher, chosen)
+        return attempt_request.chosen_model(db, run, step, adapter, self._launchers)
 
     def _apply(self, db: Session, run: Run, attempt: Attempt, outcome: dict[str, Any]) -> None:
         """Record how the Attempt ended, and carry the Run on or end it."""
@@ -2154,7 +2034,7 @@ class Runs:
         note = found.note() if found else ""
         if found is not None:
             if found.refs or not step.accepted:  # those Accepted earlier stay to look at
-                step.ref_changes = list(found.refs) or None
+                step.ref_changes = [dict(ref) for ref in found.refs] or None
             note = branch_merging.note_moves(self, step, attempt, note)
         if result == "succeeded":
             output = facts.get("structured_output")
@@ -2279,12 +2159,12 @@ class Runs:
         overlapping = others.join(Attempt, col(Attempt.step_id) == Step.id).where(
             Attempt.id != attempt.id,
             Attempt.started_at <= end,
-            or_(col(Attempt.finished_at).is_(None), Attempt.finished_at >= start),
+            or_(col(Attempt.finished_at).is_(None), col(Attempt.finished_at) >= start),
         )
         combined = others.where(
             col(Step.type).in_(branch_merging.MERGING_STEP_TYPES),
-            Step.finished_at >= start,
-            Step.finished_at <= end,
+            col(Step.finished_at) >= start,
+            col(Step.finished_at) <= end,
         )
         busy |= set(db.exec(overlapping)) | set(db.exec(combined))
         return busy
@@ -2303,7 +2183,7 @@ class Runs:
         before = attempt.configuration_before or {}
         kept = attempt.ignore_rules_before
         rules = None if kept is None else self._git.ignore_rules(directory)
-        if rules is None or not kept["rules"].items() <= rules.items():
+        if kept is None or rules is None or not kept["rules"].items() <= rules.items():
             return before, checks.nested_configuration(Path(directory))
         ignored = self._git.ignored_paths(directory)
         added = rules.keys() - kept["rules"].keys()
@@ -2421,6 +2301,7 @@ class Runs:
         if branch_merging.merges_blockers(step):
             self._check_parent_unfinished(db, run, task)  # as for a Retry
         self._check_task(db, task)
+        assert step.id is not None
         last = last_attempt(db, step.id)
         kind = kind_for(step.type)
         kind.check_accept(self, db, task, step, last)  # nothing is changed yet
@@ -2448,7 +2329,7 @@ class Runs:
                 .where(Step.run_id == run.id, Step.state == "failed")
                 .order_by(col(Step.position).desc())
             ).first()
-        if step is None or not can_accept(step, last_attempt(db, step.id)):
+        if step is None or step.id is None or not can_accept(step, last_attempt(db, step.id)):
             raise RuleViolation(
                 "accept_not_offered",
                 "Accept is only for a Step that failed because branches or tags changed.",
@@ -2499,10 +2380,6 @@ class Runs:
         run.state = "failed"
         run.finished_at = utcnow()
         self._notify("failed", run, step.failure_message or "")
-
-
-class _BackendNotSet(Exception):
-    pass
 
 
 def answer_effects(
@@ -2562,7 +2439,7 @@ def _announce_cancels(db: SASession) -> None:
     transaction that cancelled them has committed.
     """
     pending = db.info.pop(cancelling.NOTIFY_KEY, None)
-    if pending and (runs := _runs_on.get(db.get_bind())) is not None:
+    if pending and (runs := _runs_on.get(cast("Engine", db.get_bind()))) is not None:
         runs._announce_cancels(pending)
 
 

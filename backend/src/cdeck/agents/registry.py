@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
 from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
@@ -19,7 +20,7 @@ from cdeck.agents.codex.launching import CodexLauncher, codex_is_ready
 from cdeck.agents.codex.skill_listing import CodexSkillLister
 from cdeck.agents.codex.stepping import CodexStepAdapter
 from cdeck.agents.condenser import Condenser
-from cdeck.agents.launcher import Launcher
+from cdeck.agents.launcher import ConversationNamingLauncher, Launcher
 from cdeck.agents.skill_lister import SkillLister
 from cdeck.agents.step_adapter import StepAdapter
 from cdeck.board.errors import RuleViolation
@@ -32,6 +33,12 @@ CODEX = "codex"
 INSTALLED_CACHE_SECONDS = 45.0
 # Claude Code's models, which need no Settings: what Workflow files are checked against.
 CLAUDE_CODE_MODELS = ClaudeCodeLauncher.models
+
+
+if TYPE_CHECKING:  # for the type check alone: `new_conversation_id` is looked for by name
+
+    def _names_conversations(launcher: ClaudeCodeLauncher) -> ConversationNamingLauncher:
+        return launcher
 
 
 def cached(

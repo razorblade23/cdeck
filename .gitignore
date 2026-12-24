@@ -24,3 +24,10 @@ frontend/dist/
 
 # Screenshots from scripts/preview.sh
 .impeccable/shots/
+
+# Coverage (.github/workflows/coverage.yml)
+.coverage
+.coverage.*
+coverage.json
+coverage-data/
+htmlcov/

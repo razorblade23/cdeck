@@ -32,6 +32,10 @@ jobs:
         run: |
           uv run --locked --only-group dev ruff check .
           uv run --locked --only-group dev ruff format --check .
+      # Needs the project's dependencies too, so not `--only-group dev` (docs/testing.md#type-check).
+      - name: Backend type check
+        working-directory: backend
+        run: uv run --locked ty check
       - name: Frontend lint, tests and build
         working-directory: frontend
         run: |
@@ -39,6 +43,17 @@ jobs:
           npm run lint
           npm test
           npm run build
+      # After the frontend's step, whose `npm ci` this needs too. The command is the one a
+      # contributor runs to fix a failure (docs/testing.md#generated-api-types).
+      - name: Generated API types
+        run: |
+          uv sync --locked --project backend
+          sh scripts/preview.sh 'cd frontend && API_URL=$URL npm run gen:api'
+          if ! git diff --exit-code -- frontend/src/api/schema.d.ts; then
+            echo "::error::frontend/src/api/schema.d.ts is out of date. Regenerate it from the repository's root and commit it:"
+            echo "  sh scripts/preview.sh 'cd frontend && API_URL=\$URL npm run gen:api'"
+            exit 1
+          fi
 
   # The fast and the heavy tests, each on a runner of its own: together they are `pytest --full`.
   backend-tests:

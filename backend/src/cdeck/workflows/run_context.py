@@ -232,13 +232,13 @@ class AgentSteps(RunContext, Protocol):
 
     def waiting_step(self, db: Session, run: Run) -> Step | None: ...
 
-    def launch(self, attempt: "AttemptToStart", *, continuing: bool = False) -> None:
+    def launch(self, to_start: "AttemptToStart", *, continuing: bool = False) -> None:
         """Begin the Attempt of an Agent step or Model step, or have it wait its turn."""
         ...
 
     def start_attempt(
         self,
-        attempt: "AttemptToStart",
+        to_start: "AttemptToStart",
         *,
         merging: CombineMerge | dict[str, Any] | None = None,
         prompt: str | None = None,

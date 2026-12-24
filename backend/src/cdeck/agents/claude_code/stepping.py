@@ -20,7 +20,7 @@ import sys
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 FORMAT = 1
@@ -137,7 +137,9 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     plugin = _personal_skill(skill, temporary) if isinstance(skill, str) else None
     if plugin:
         # A personal skill wins over a plugin's of the same bare name, as it does in Claude Code.
-        prompt = re.sub(rf"^/{re.escape(skill)}(?=\s|$)", f"/{STEP_PLUGIN}:{skill}", prompt)
+        prompt = re.sub(
+            rf"^/{re.escape(cast(str, skill))}(?=\s|$)", f"/{STEP_PLUGIN}:{skill}", prompt
+        )
     argv = [
         # Its real path: the Sandbox can read that, not a link in a denied home.
         os.path.realpath(claude),
@@ -469,7 +471,7 @@ def parse(line: str, request: dict[str, Any]) -> list[dict[str, Any]]:
             )
         return events
     if kind == "assistant":
-        return [_assistant_event(block) for block in _blocks(event) if _assistant_event(block)]
+        return [said for block in _blocks(event) if (said := _assistant_event(block))]
     if kind == "user" and event.get("isReplay") and event.get("uuid"):
         return [{"kind": "user_message", "id": event["uuid"]}]
     if kind == "user":
