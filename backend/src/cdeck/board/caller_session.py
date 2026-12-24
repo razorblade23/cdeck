@@ -1,8 +1,9 @@
 """Which Session a request comes from, when it comes from one (ADR-0036).
 
-cdeck puts the Task's number in the environment of its Session (`CDECK_SESSION_TASK`), and
-`cdeck task` sends it in `X-Cdeck-Session`. A Task has at most one live Session, so the number
-names it. Like the author, this is a record and no security boundary: the API has no login.
+cdeck puts the Task's id in the environment of its Session (`CDECK_SESSION_TASK`), and
+`cdeck task` sends it in `X-Cdeck-Session`. A Task has at most one live Session, so the id
+names it. It is cdeck's own key, not the number `T-42` means: never show it as that. Like the
+author, this is a record and no security boundary: the API has no login.
 """
 
 from typing import Annotated

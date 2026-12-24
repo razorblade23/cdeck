@@ -147,16 +147,21 @@ def check_parent(
         raise InvalidInput(
             "parent_other_project", "A Task can only be under a Task of its own Project."
         )
-    if task_id is not None and TaskTree.load(session, [project_id]).would_loop(task_id, parent_id):
-        raise InvalidInput(
-            "parent_loop",
-            f"T-{parent_id} is T-{task_id} or lies under it, so it cannot be its parent.",
-        )
+    if task_id is not None:
+        tree = TaskTree.load(session, [project_id])
+        if tree.would_loop(task_id, parent_id):
+            node = tree.node(task_id)
+            assert node is not None
+            raise InvalidInput(
+                "parent_loop",
+                f"T-{parent.number} is T-{node.number} or lies under it, so it cannot be its "
+                "parent.",
+            )
     if open_task and parent.column == "done":
         raise InvalidInput(
             "parent_in_done",
-            f"T-{parent_id} is in Done, so an open Task cannot be put under it. Move "
-            f"T-{parent_id} out of Done first.",
+            f"T-{parent.number} is in Done, so an open Task cannot be put under it. Move "
+            f"T-{parent.number} out of Done first.",
         )
 
 

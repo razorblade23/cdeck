@@ -16,6 +16,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
+from cdeck.board import task_numbers
 from cdeck.board.errors import RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
@@ -79,7 +80,7 @@ def finish(
         definition={
             "id": key,
             "type": "gate",
-            "message": resolving.gate_message(at.branch, at.resolved),
+            "message": resolving.gate_message(at.branch, task_numbers.numbered(db, at.resolved)),
             "answers": [resolving.GO, resolving.NO],
             "combine": step.key,
             "branch": at.branch,
@@ -164,7 +165,7 @@ def _tip_to_keep(ctx: AgentSteps, db: Session, task: Task, at: Combining) -> str
         raise RuleViolation("branch_gone", f"There is no branch {branch_name} any more.")
     missing = [
         f"{entry_text(entry)} ({entry['commit'][:8]})"
-        for entry in at.combined
+        for entry in task_numbers.numbered(db, at.combined)
         if not ctx.git.commit_contains(directory, tip, entry["commit"])
     ]
     if missing:

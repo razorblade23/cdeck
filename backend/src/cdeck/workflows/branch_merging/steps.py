@@ -186,8 +186,8 @@ def _children_to_combine(
         if not held or branch_name is None or tip is None:
             raise branch.BadCombine(
                 "base_unavailable",
-                f"The branch {branch_name or '(none)'} of {task_named(child)} no longer holds the "
-                "commit its Run Completed with.",
+                f"The branch {branch_name or '(none)'} of {task_named(db, child)} no longer "
+                "holds the commit its Run Completed with.",
             )
         found.append(_ChildTip(index, child, branch_name, tip))
     try:
@@ -468,7 +468,7 @@ def plan_children(ctx: AgentSteps, db: Session, run: Run, step: Step, project: P
 
 def parent_task(db: Session, run: Run) -> tuple[str, str]:
     """The Task a Combine step's Agent is told of: the Parent Task, as its Run holds it."""
-    return "The Parent Task", task_text.held(run)
+    return "The Parent Task", task_text.held(db, run)
 
 
 def is_child_of(child: Run, run: Run) -> bool:

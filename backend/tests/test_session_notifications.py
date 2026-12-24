@@ -25,6 +25,7 @@ from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from task_numbers import rotate_numbers
 from test_events import api, event_stream, make_settings, served
 from test_projects import make_project
 from test_sync_timer import wait_until
@@ -755,3 +756,18 @@ def test_a_state_is_told_of_after_10_seconds_unless_set_otherwise(monkeypatch) -
     monkeypatch.setenv("CDECK_NOTIFICATION_DELAY_SECONDS", "2.5")
 
     assert Settings(_env_file=None).notification_delay_seconds == 2.5
+
+
+def test_the_title_names_the_task_by_its_number_not_its_id(app: App) -> None:
+    other = app.task("Another Task")
+    task_id = app.task()
+    numbers = rotate_numbers(app.client, app.project["id"])
+    assert numbers[task_id] == other
+    app.host.open(task_id)
+
+    app.host.report(task_id, "needs_input", long_ago())
+
+    app.wait_for_told([(task_id, "needs_input")])
+    [message] = app.messages()
+    assert message["title"] == f"T-{other} · Fix login redirect"
+    assert message["body"] == "Needs your input.\nWebsite"

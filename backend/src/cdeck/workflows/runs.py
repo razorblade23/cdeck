@@ -32,6 +32,7 @@ from cdeck.board import (
     default_model,
     kinds,
     merge_check,
+    task_numbers,
     track_workflow,
 )
 from cdeck.board.errors import InvalidInput, NotFound, RuleViolation, UpstreamFailure
@@ -440,15 +441,15 @@ def waiting_gate(db: Session, run: Run) -> tuple[Step, dict[str, Any], str] | No
     if is_cdecks_gate(step.key):  # cdeck wrote it, with an Agent's reason in it: no references
         return step, definition, definition["message"]
     try:
-        message = gate_message(run, steps, definition)
+        message = gate_message(db, run, steps, definition)
     except rendering.RenderError:  # the file's check makes this unlikely; show the text as it is
         message = definition["message"]
     return step, definition, message
 
 
-def gate_message(run: Run, steps: list[Step], definition: dict[str, Any]) -> str:
+def gate_message(db: Session, run: Run, steps: list[Step], definition: dict[str, Any]) -> str:
     """A Gate's message with its references filled in. Raises rendering.RenderError."""
-    return rendering.render(definition["message"], values_of(run, steps))
+    return rendering.render(definition["message"], values_of(db, run, steps))
 
 
 # The `Runs` of each database, for the listeners below, which hear the commits of every app in the
@@ -660,6 +661,8 @@ class Runs:
             case Done(output):
                 if output is not None:
                     step.output = output
+                if step.output is not None:
+                    step.output = task_numbers.stored_output(db, step.type, step.output)
                 step.clear_waiting()
                 step.state, step.finished_at = "succeeded", utcnow()
                 run.state = "running"
@@ -871,7 +874,10 @@ class Runs:
         try:
             merge_check.check_blockers_of(db, self._git, task_id)
         except Exception:
-            logger.exception("Checking the merges of the blockers of Task %s", task_id)
+            logger.exception(
+                "Checking the merges of the blockers of %s",
+                task_numbers.log_name(self._engine, task_id),
+            )
             db.rollback()
 
     # --- Triggers (ADR-0018) -------------------------------------------------------------
@@ -1566,7 +1572,7 @@ class Runs:
                 stacking.BlockerTip(
                     task.worktree_branch if task else None,
                     blocker.end_commit if blocker else None,
-                    task_named(blocker) if blocker else f"Run {blocker_id}",
+                    task_named(db, blocker) if blocker else f"Run {blocker_id}",
                 )
             )
         return tips
@@ -1773,7 +1779,7 @@ class Runs:
         verify_round = None
         if before_round is not None:
             verify_round = verify_rounds.record(before_round, definition)
-            prompt = verify_rounds.prompt(run, step, before_round)
+            prompt = verify_rounds.prompt(db, run, step, before_round)
             model = definition["verify"].get("model")
             definition = verify_rounds.agent_definition(definition)
         run.state = "running"
@@ -1935,7 +1941,7 @@ class Runs:
         if answers is not None:
             steps = list(db.exec(select(Step).where(Step.run_id == run.id)))
             with suppress(rendering.RenderError):  # keep the fallback
-                text = " ".join(gate_message(run, steps, definition).split()) or text
+                text = " ".join(gate_message(db, run, steps, definition).split()) or text
         self._notify("gate", run, text, step.id if answers else None, answers)
 
     def _wait_while_asking(self, run: Run, step: Step, attempt: Attempt, questions: str) -> None:
@@ -1949,7 +1955,7 @@ class Runs:
 
     def values(self, db: Session, run: Run, steps: list[Step]) -> rendering.Values:
         """What the Run's Steps may name, with the local context filled in from the Project."""
-        return values_of(run, steps, lambda name: self._context_value(db, run, name))
+        return values_of(db, run, steps, lambda name: self._context_value(db, run, name))
 
     def _context_value(self, db: Session, run: Run, name: str) -> str:
         task = db.get(Task, run.task_id)
@@ -2472,7 +2478,12 @@ class _BackendNotSet(Exception):
 
 
 def answer_effects(
-    run: Run, steps: list[Step], gate_key: str, definition: dict[str, Any], at_a_time: int
+    db: Session,
+    run: Run,
+    steps: list[Step],
+    gate_key: str,
+    definition: dict[str, Any],
+    at_a_time: int,
 ) -> list[tuple[str, str | None]]:
     """What each Answer of the Gate will do, in the order of its `answers`: what cdeck derives at
     a Delegate step's `approved_by` Gate and at the Gate it adds for a Track change, else what the
@@ -2504,7 +2515,7 @@ def answer_effects(
         delegation = next(
             (
                 d
-                for d in delegating.delegations_at(run, steps, gate_key)
+                for d in delegating.delegations_at(db, run, steps, gate_key)
                 if d.workflow_id == delegate_step["workflow"]
             ),
             None,

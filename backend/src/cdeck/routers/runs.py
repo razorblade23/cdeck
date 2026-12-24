@@ -695,7 +695,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             effects=[
                 AnswerEffectRead(answer=name, effect=effect)
                 for name, effect in answer_effects(
-                    run, steps, step.key, definition, runs.at_a_time()
+                    db, run, steps, step.key, definition, runs.at_a_time()
                 )
             ],
             track=_track_now(db, run),
@@ -712,7 +712,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
                     items=[ChildItemRead(title=t, body=b) for t, b in d.items],
                     problem=d.problem,
                 )
-                for d in delegations_at(run, steps, step.key)
+                for d in delegations_at(db, run, steps, step.key)
             ],
         )
     asking = None

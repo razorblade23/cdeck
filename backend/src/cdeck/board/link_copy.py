@@ -80,7 +80,7 @@ def _copy_parent(session: Session, task: Task, parent: Task) -> None:
         blockers.check_parent(session, task, parent.id)
         task_tree.set_parent(session, task, parent.id)
     except DomainError as refusal:
-        logger.warning("Sync did not copy the parent of T-%s: %s", task.id, refusal.message)
+        logger.warning("Sync did not copy the parent of T-%s: %s", task.number, refusal.message)
         return
     if task.column in ("next", "later"):
         # Here, as `tasks` leads to the Workflow runs, which the Breakdown step lets import this.
@@ -95,6 +95,6 @@ def _copy_blocker(session: Session, task: Task, blocker: Task) -> None:
     try:
         blockers.check_blocker(session, task.id, blocker.id)
     except DomainError as refusal:
-        logger.warning("Sync did not copy a blocker of T-%s: %s", task.id, refusal.message)
+        logger.warning("Sync did not copy a blocker of T-%s: %s", task.number, refusal.message)
         return
     blockers.put_blocker(session, task.id, blocker.id)

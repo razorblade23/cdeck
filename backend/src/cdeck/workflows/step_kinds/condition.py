@@ -21,7 +21,7 @@ def take_branch(
     """Match the value against the cases: the step is Done, with the branch it took noted on it
     and the Steps of the others added as Skipped, or Failed where the value has none.
     """
-    value = values_of(run, steps).get(definition["value"])
+    value = values_of(db, run, steps).get(definition["value"])
     if value is None:
         return Failed("condition_without_value", f"{definition['value']} has no value.")
     text = rendering.as_text(value)

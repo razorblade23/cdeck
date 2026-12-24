@@ -13,6 +13,7 @@ from threading import Thread
 from sqlalchemy import Engine
 from sqlmodel import Session
 
+from cdeck.board import task_numbers
 from cdeck.board.errors import DomainError, RuleViolation
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import get_project
@@ -31,8 +32,8 @@ MAX_SLUG_CHARACTERS = 40
 
 
 def branch_name(task: Task) -> str:
-    """The name for the branch of a new Worktree of the Task: `cdeck/<task id>-<title slug>`."""
-    return BRANCH_PREFIX + "-".join(part for part in (str(task.id), _slug(task.title)) if part)
+    """The name for the branch of a new Worktree of the Task: `cdeck/<task number>-<title slug>`."""
+    return BRANCH_PREFIX + "-".join(part for part in (str(task.number), _slug(task.title)) if part)
 
 
 def _slug(title: str) -> str:
@@ -170,7 +171,9 @@ def remove_done_worktree_in_background(
         # A daemon, as one waiting for git or for a turn must not keep the process alive.
         Thread(target=remove, name="worktree-removal", daemon=True).start()
     except Exception:  # the caller must go on
-        logger.exception("Could not remove the Worktree of Task %s", task_id)
+        logger.exception(
+            "Could not remove the Worktree of %s", task_numbers.log_name(engine, task_id)
+        )
 
 
 def _remove_done_worktree(
@@ -207,10 +210,17 @@ def _remove_done_worktree(
         raise
     except DomainError as refusal:  # an expected reason to keep it
         db.rollback()
-        logger.info("Kept the Worktree of the Done Task %s: %s", task_id, refusal.message)
+        logger.info(
+            "Kept the Worktree of the Done %s: %s",
+            task_numbers.log_name(db.get_bind(), task_id),
+            refusal.message,
+        )
     except Exception:
         db.rollback()
-        logger.exception("Could not remove the Worktree of the Done Task %s", task_id)
+        logger.exception(
+            "Could not remove the Worktree of the Done %s",
+            task_numbers.log_name(db.get_bind(), task_id),
+        )
     return False
 
 

@@ -75,7 +75,7 @@ def stopped_by(ctx: RunContext, db: Session, run: Run, step: Step) -> bool:
     if "guard" not in definition:
         return False
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
-    values = values_of(run, steps)
+    values = values_of(db, run, steps)
     if _matches(definition, step, values):
         return False
     try:

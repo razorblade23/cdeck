@@ -15,7 +15,7 @@ from threading import Thread
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from cdeck.board import notification_text, web_push
+from cdeck.board import notification_text, task_numbers, web_push
 from cdeck.board.models import Project, Task
 from cdeck.push_sender import PushSender
 from cdeck.session_host import LiveSession, ReportedState
@@ -82,7 +82,10 @@ class SessionNotifier:
                 daemon=True,
             ).start()
         except Exception:  # the watch must go on
-            logger.exception("Could not send a Notification about Task %s", task_id)
+            logger.exception(
+                "Could not send a Notification about %s",
+                task_numbers.log_name(self._engine, task_id),
+            )
 
     def _send_settled(self, task_id: int, number: int) -> None:
         """Close the Notification about the Task's Session in every browser, showing nothing.
@@ -92,7 +95,10 @@ class SessionNotifier:
             message = {"kind": "session", "state": "settled", "task_id": task_id}
             self._outbox.send_to_all(message, _topic(task_id), number)
         except Exception:
-            logger.exception("Could not settle the Notification about Task %s", task_id)
+            logger.exception(
+                "Could not settle the Notification about %s",
+                task_numbers.log_name(self._engine, task_id),
+            )
 
     def _send(self, task_id: int, state: str, number: int) -> None:
         """Send the Notification that the Task's Session is in this state, unless a later one
@@ -112,14 +118,17 @@ class SessionNotifier:
                     "task_id": task_id,
                     "task_title": _shortened(task.title, MAX_TITLE_CHARACTERS),
                     "project_name": project_name,
-                    "title": notification_text.title(task_id, task.title),
+                    "title": notification_text.title(task.number, task.title),
                     "body": notification_text.body(
                         notification_text.session_line(state), project_name
                     ),
                 }
             self._outbox.send_to_all(message, _topic(task_id), number)
         except Exception:
-            logger.exception("Could not send a Notification about Task %s", task_id)
+            logger.exception(
+                "Could not send a Notification about %s",
+                task_numbers.log_name(self._engine, task_id),
+            )
 
 
 def _topic(task_id: int) -> str:

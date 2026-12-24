@@ -13,6 +13,7 @@ from sqlalchemy import Engine
 from sqlmodel import Session
 
 from cdeck.agents.condenser import Condenser
+from cdeck.board import task_numbers
 from cdeck.board.models import Task
 from cdeck.db import lock_out_other_changes
 from cdeck.session_errors import CondensingUnfinished, SessionHostError
@@ -97,7 +98,10 @@ class _Pickup:
             try:
                 self._deal_with(exchange)
             except Exception:  # nor may one exchange keep the others waiting
-                logger.exception("Could not pick up an exchange of Task %s", exchange.task_id)
+                logger.exception(
+                    "Could not pick up an exchange of %s",
+                    task_numbers.log_name(self._engine, exchange.task_id),
+                )
 
     def wait_for_calls(self, seconds: float) -> None:
         """Wait up to this long for the threads condensing exchanges to be done."""
@@ -142,8 +146,8 @@ class _Pickup:
                 if self._stop.is_set():  # which may be why it failed
                     return
                 logger.warning(
-                    "No Handoff note was written for Task %s, which keeps what it had: %s",
-                    exchange.task_id,
+                    "No Handoff note was written for %s, which keeps what it had: %s",
+                    task_numbers.log_name(self._engine, exchange.task_id),
                     error,
                     # What the condenser did not foresee is worth a traceback.
                     exc_info=not isinstance(error, SessionHostError),
@@ -153,7 +157,10 @@ class _Pickup:
                     self._changed()
             self._host.discard_exchange(exchange)
         except Exception:
-            logger.exception("Could not deal with an exchange of Task %s", exchange.task_id)
+            logger.exception(
+                "Could not deal with an exchange of %s",
+                task_numbers.log_name(self._engine, exchange.task_id),
+            )
         finally:
             self._in_progress.discard(exchange.id)
 

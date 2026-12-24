@@ -20,7 +20,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board import blockers as blocker_rules
-from cdeck.board import claims, labels, track_workflow
+from cdeck.board import claims, labels, task_numbers, track_workflow
 from cdeck.board.errors import DomainError, RuleViolation
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
@@ -222,13 +222,13 @@ def plan(
                 cause = left_names.get(blocker.id)
                 if cause is not None:
                     message = (
-                        f"It is Blocked by T-{blocker.id}, which is left out: "
+                        f"It is Blocked by T-{blocker.number}, which is left out: "
                         f"{cause.message[:1].lower()}{cause.message[1:]}"
                     )
                     code = "blocked_by_left_out"
                 else:
                     message = (
-                        f"It is Blocked by T-{blocker.id}, which is neither carried out here "
+                        f"It is Blocked by T-{blocker.number}, which is neither carried out here "
                         "nor in Done."
                     )
                     code = "blocked_outside"
@@ -257,11 +257,13 @@ def plan(
         offered,
         refusal,
         _digest(ordered, left_out, every),
-        _merge_unavailable(project, left_out),
+        _merge_unavailable(db, project, left_out),
     )
 
 
-def _merge_unavailable(project: Project, left_out: list[LeftOut]) -> tuple[str, str] | None:
+def _merge_unavailable(
+    db: Session, project: Project, left_out: list[LeftOut]
+) -> tuple[str, str] | None:
     """Why the Run can't Merge when all children are done, if it can't: a Project with no GitHub
     repo, one that doesn't let Runs merge without you, or a Child Task left out for another reason
     than being in Done (a Merge would leave it out of what is merged).
@@ -278,8 +280,8 @@ def _merge_unavailable(project: Project, left_out: list[LeftOut]) -> tuple[str, 
         if out.reason != "in_done":
             return (
                 "child_left_out",
-                f"T-{out.task_id} {out.title} is left out, and a Merge would leave it out of "
-                f"the Pull request. {out.message}",
+                f"{task_numbers.name_of(db, out.task_id)} {out.title} is left out, and a Merge "
+                f"would leave it out of the Pull request. {out.message}",
             )
     return None
 

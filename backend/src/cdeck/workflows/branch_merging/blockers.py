@@ -14,6 +14,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
+from cdeck.board import task_numbers
 from cdeck.board.models import Project, Task
 from cdeck.workflows import checks, run_blockers, stacking, task_text
 from cdeck.workflows.branch_merging import resolving, steps
@@ -137,17 +138,19 @@ def plan(ctx: AgentSteps, db: Session, run: Run, step: Step, project: Project) -
     for index, blocker, branch in _blockers(db, run):
         commit = blocker.end_commit
         assert commit is not None
-        stacking.check_held(ctx.git, directory, stacking.BlockerTip(branch, commit, _name(blocker)))
+        stacking.check_held(
+            ctx.git, directory, stacking.BlockerTip(branch, commit, _name(db, blocker))
+        )
         entry = steps.combined_entry(index, blocker, commit)
         combined.append(entry)
         merges.append({"commit": commit, "child_branch": branch or commit, "entry": entry})
     return merges, combined, []
 
 
-def _name(blocker: Run) -> str:
-    return (
-        f"T-{blocker.task_id}" if blocker.issue_number is None else f"Issue #{blocker.issue_number}"
-    )
+def _name(db: Session, blocker: Run) -> str:
+    if blocker.issue_number is not None:
+        return f"Issue #{blocker.issue_number}"
+    return task_numbers.name_of(db, blocker.task_id)
 
 
 def merge_of(merge: dict[str, Any], branch: str) -> resolving.Merge:
@@ -161,10 +164,10 @@ def tasks(db: Session, run: Run) -> tuple[str, str]:
     the Child Task's.
     """
     parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
-    child = task_text.held(run)
+    child = task_text.held(db, run)
     if parent is None:
         return "The Child Task", child
-    return "The Parent Task", f"{task_text.held(parent)}\n\n# The Child Task\n\n{child}"
+    return "The Parent Task", f"{task_text.held(db, parent)}\n\n# The Child Task\n\n{child}"
 
 
 def no_refusal(db: Session, step: Step) -> None:

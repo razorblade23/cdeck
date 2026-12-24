@@ -16,6 +16,7 @@ from cdeck.board import (
     pending_links,
     project_drafts,
     routing,
+    task_numbers,
     task_tree,
 )
 from cdeck.board.errors import InvalidInput, RuleViolation
@@ -206,6 +207,7 @@ class Swap:
     """A Task swapped out of Now to make room for another, and the Column it went to."""
 
     task_id: int
+    task_number: int
     destination: str
     # The Child Tasks that sending it to Done finished as `wontfix`.
     finished_children: tuple[int, ...] = ()
@@ -249,7 +251,7 @@ def ask_about_runs(
         done += swap.done_task_ids
         dropped += swap.finished_children if swap.destination == "done" else ()
         if swap.destination == "done" and not moved:
-            doing = f"Swapping T-{swap.task_id} out to Done"
+            doing = f"Swapping T-{swap.task_number} out to Done"
     if before is None or not (done or dropped):
         return
     act = queued_runs.Act(done_by_you=tuple(done), wontfix_added=tuple(dropped))
@@ -322,7 +324,7 @@ def _make_room_in_now(
     if destination == "done":
         finished = parent_rules.settle_children(session, outgoing, parent_finish, _place_done)
     place_task(session, outgoing, destination, position=0, by_user=True)  # only you swap
-    return Swap(outgoing.id, destination, tuple(finished))
+    return Swap(outgoing.id, outgoing.number, destination, tuple(finished))
 
 
 def _place_done(session: Session, task: Task) -> None:
@@ -968,7 +970,7 @@ def move_task(
         moved=[task_id] if to_done else [],
         swap=swap,
         finished_children=finished,
-        doing=f"Moving T-{task_id} to Done",
+        doing=f"Moving {task_numbers.name_of(session, task_id)} to Done",
     )
     stopping = stop_session and column == "done"
     if stopping:

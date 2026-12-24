@@ -23,13 +23,13 @@ def users_of(
     The Tracks are `rules`, or the Project's own: those of a Draft, say.
     """
     tasks = (
-        select(Task.id, Task.kind, Task.areas)
+        select(Task.number, Task.kind, Task.areas)
         .where(Task.project_id == project.id)
         .order_by(col(Task.id))
     )
     users = [
-        f"T-{task_id}"
-        for task_id, kind, areas in session.exec(tasks)
+        f"T-{number}"
+        for number, kind, areas in session.exec(tasks)
         if (kind == name if part == "kinds" else name in areas)
     ]
     users += [

@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import merged_pull_requests, pull_requests, sync
+from cdeck.board import merged_pull_requests, pull_requests, sync, task_numbers
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
 from cdeck.board.local_merge import LocalMerge, Merge
 from cdeck.board.models import Task
@@ -253,8 +253,8 @@ def _parent_run_findings(db: Session, task_id: int) -> list[Finding]:
     if (parent := db.exec(query).first()) is None:
         return []
     message = (
-        f"The Parent Run on T-{parent.id} {parent.title} is not finished yet: merging now brings "
-        "this Child Task's work into the default branch before the Parent Task's."
+        f"The Parent Run on T-{parent.number} {parent.title} is not finished yet: merging now "
+        "brings this Child Task's work into the default branch before the Parent Task's."
     )
     return [Finding("parent_run_unfinished", message)]
 
@@ -675,7 +675,9 @@ def _finish(
                 db.rollback()
                 raise
     except Exception:
-        logger.exception("Finishing Task %s after its merge failed", task_id)
+        logger.exception(
+            "Finishing %s after its merge failed", task_numbers.log_name(db.get_bind(), task_id)
+        )
         return Finished(
             False,
             "The merge went through, but finishing the Task failed. The next Sync will finish it.",
@@ -758,7 +760,9 @@ def merge_locally(
     """
     assert assessment.branch and assessment.worktree and assessment.head and assessment.target
     branch, head = assessment.branch, assessment.head
-    message = f"Merge branch '{branch}' (T-{task_id} {assessment.title})"
+    name = task_numbers.name_of(db, task_id)
+    db.rollback()  # no transaction stays open while git merges
+    message = f"Merge branch '{branch}' ({name} {assessment.title})"
     try:
         commit = git.merge_branch(assessment.worktree, branch, head, message)
     except MergeRefused as error:

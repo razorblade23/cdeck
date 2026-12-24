@@ -6,6 +6,7 @@ import logging
 
 from sqlmodel import Session
 
+from cdeck.board import task_numbers
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.projects import get_project, require_repo
 from cdeck.board.tasks import read_task
@@ -44,9 +45,19 @@ def read_comments_for_start(session: Session, github: GitHub, task_id: int) -> C
     try:
         return read_comments(session, github, task_id, START_TIME_LIMIT_SECONDS)
     except UpstreamFailure as error:
-        logger.warning("Starting Task %s without its Comments: %s", task_id, error)
+        logger.warning(
+            "Starting %s without its Comments: %s",
+            task_numbers.log_name(session.get_bind(), task_id),
+            error,
+        )
     except (NotFound, RuleViolation) as error:
-        logger.info("Not reading the Comments of Task %s: %s", task_id, error)
+        logger.info(
+            "Not reading the Comments of %s: %s",
+            task_numbers.log_name(session.get_bind(), task_id),
+            error,
+        )
     except Exception:
-        logger.exception("Starting Task %s without its Comments", task_id)
+        logger.exception(
+            "Starting %s without its Comments", task_numbers.log_name(session.get_bind(), task_id)
+        )
     return None
