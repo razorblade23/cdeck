@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from 'react'
 import { useDialogProps } from '../dialogProps'
-import { useBackToClose } from '../navigation'
-import { useMergeAssessment, useMergeTask, useOpenPullRequest } from './api'
+import { openRun, useBackToClose } from '../navigation'
+import { useMergeAssessment, useMergeTask, useOpenPullRequest, useResolveConflict } from './api'
 import {
   canMerge,
   canOpenDraft,
@@ -15,8 +15,11 @@ import {
   mergeRequest,
   mergingLine,
   needsLookingAgain,
+  notTestedLine,
   openingDraftLine,
   pullRequestRequest,
+  resolveOffer,
+  resolvingLine,
   splitFindings,
   type MergeAssessment,
   type MergeResult,
@@ -60,8 +63,10 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
   useBackToClose(onClose)
   const assessment = useMergeAssessment(taskId)
   const merge = useMergeTask(taskId)
+  const resolving = useResolveConflict(taskId)
   const [result, setResult] = useState<MergeResult | null>(null)
-  const busy = merge.isPending
+  const busy = merge.isPending || resolving.isPending
+  const started = resolving.data?.run_id
 
   return (
     <dialog
@@ -80,15 +85,30 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
         <h2 className="merge-title">
           {assessment.data?.local ? "Merge this Task's branch?" : "Merge this Task's Pull request?"}
         </h2>
-        {result ? (
+        {started !== undefined ? (
+          <p role="status" className="merge-text">
+            An Agent is resolving the Conflict in a Run. Nothing is merged: once the Run has ended,
+            look at the branch and press Merge.
+          </p>
+        ) : result ? (
           <MergeDone result={result} />
         ) : assessment.data ? (
           <Assessed
             taskId={taskId}
             assessment={assessment.data}
             looking={assessment.isFetching}
-            merging={busy}
-            error={merge.error}
+            merging={merge.isPending}
+            resolving={resolving.isPending}
+            error={merge.error ?? resolving.error}
+            onResolve={() =>
+              resolving.mutate(undefined, {
+                onError: (error) => {
+                  if (error instanceof ApiError && needsLookingAgain(error.reason)) {
+                    void assessment.refetch()
+                  }
+                },
+              })
+            }
             onMerge={(body) =>
               merge.mutate(body, {
                 onSuccess: (done) => {
@@ -113,15 +133,27 @@ export function MergeDialog({ taskId, onClose, onMerged }: Props) {
             Looking at the branch and asking GitHub…
           </p>
         )}
-        {(result || !assessment.data) && (
+        {(started !== undefined || result || !assessment.data) && (
           <div className="merge-row">
-            {!result && assessment.error && (
+            {started !== undefined && (
+              <button
+                type="button"
+                data-variant="primary"
+                onClick={() => {
+                  onClose()
+                  openRun(started)
+                }}
+              >
+                Open the Run
+              </button>
+            )}
+            {started === undefined && !result && assessment.error && (
               <button type="button" onClick={() => void assessment.refetch()}>
                 Look again
               </button>
             )}
             <button type="button" autoFocus onClick={onClose}>
-              {result ? 'Close' : 'Cancel'}
+              {result || started !== undefined ? 'Close' : 'Cancel'}
             </button>
           </div>
         )}
@@ -157,8 +189,10 @@ function Assessed({
   assessment,
   looking,
   merging,
+  resolving,
   error,
   onMerge,
+  onResolve,
   onClose,
 }: {
   taskId: number
@@ -166,8 +200,11 @@ function Assessed({
   /** The assessment is being read again. */
   looking: boolean
   merging: boolean
+  /** A press of **Let an Agent resolve it** is under way. */
+  resolving: boolean
   error: Error | null
   onMerge: (body: ReturnType<typeof mergeRequest>) => void
+  onResolve: () => void
   onClose: () => void
 }) {
   const open = useOpenPullRequest(taskId)
@@ -175,10 +212,13 @@ function Assessed({
   const [body, setBody] = useState(assessment.body)
   const [chosen, setChosen] = useState<string | null>(null)
   const mode = mergeMode(assessment)
-  const { warnings } = splitFindings(assessment)
+  const { warnings: found } = splitFindings(assessment)
+  const notTested = notTestedLine(assessment)
+  const warnings = notTested ? [notTested, ...found] : found
+  const offer = resolveOffer(assessment)
   const refusal = mergeRefusal(assessment)
   const method = chosenMethod(assessment, chosen)
-  const pending = merging || open.isPending
+  const pending = merging || resolving || open.isPending
   const seconds = useSecondsWhile(pending)
   const local = mode === 'merge-local'
   const checks = mode !== 'finish' && mode !== 'refused' && !local ? checksLine(assessment) : null
@@ -219,6 +259,9 @@ function Assessed({
         <p role="alert" className="merge-text">
           {refusal}
         </p>
+      )}
+      {offer && !offer.offered && (
+        <p className="muted merge-text">An Agent can't resolve it now. {offer.why}</p>
       )}
       {warnings.length > 0 && (
         <ul className="warning merge-list">
@@ -280,13 +323,25 @@ function Assessed({
                 target: assessment.target_branch,
                 pushes: assessment.pushes,
               })
-            : openingDraftLine(seconds)}
+            : resolving
+              ? resolvingLine(seconds)
+              : openingDraftLine(seconds)}
         </p>
       )}
       <div className="merge-row">
+        {offer?.offered && (
+          <button
+            type="button"
+            data-variant="primary"
+            disabled={pending || looking}
+            onClick={onResolve}
+          >
+            {resolving ? 'Starting…' : 'Let an Agent resolve it'}
+          </button>
+        )}
         <button
           type="button"
-          data-variant="primary"
+          data-variant={offer?.offered ? undefined : 'primary'}
           disabled={pending || looking || !canMerge(assessment, title)}
           onClick={() => onMerge(mergeRequest(assessment, title, body, chosen))}
         >
@@ -305,7 +360,7 @@ function Assessed({
             {open.isPending ? 'Opening…' : 'Open draft'}
           </button>
         )}
-        <button type="button" autoFocus disabled={merging} onClick={onClose}>
+        <button type="button" autoFocus disabled={merging || resolving} onClick={onClose}>
           Cancel
         </button>
       </div>

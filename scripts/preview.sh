@@ -30,6 +30,8 @@
 #            their pages: $ASKING (long questions) $ASKING_SHORT (its second Pass) $ASKING_COMBINE
 #            $GATE_MANY (long Answers, after a timeline) $FAILED (with limits) $FAILED_ACCEPT
 #            $PARENT_CANCELLED (many Child Runs) $CANCELLED $RUNNING (can be steered) $COMPLETED
+#            and of a Merge step that resolves a Conflict: $MERGE_RUNNING $MERGE_MERGED
+#            $MERGE_UNTESTED (Skipped) $MERGE_FAILED
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # It needs `uv sync` in backend. The pages also need `npm ci && npm run build` in frontend, again
@@ -378,7 +380,7 @@ def write_workflow(run_id):
     steps = []
     for key, kind in db.execute("select key, type from step where run_id = ? order by position", (run_id,)):
         more = {"gate": GATES.get(run_id, {"message": "Build it?", "answers": ["go", "no"]}),
-                "agent": {"prompt": "Build it."}}
+                "agent": {"prompt": "Build it."}, "merge": {"resolve": {}}}
         steps.append({"id": key, "type": kind} | more.get(kind, {}))
     workflow = json.loads(db.execute("select workflow from run where id = ?", (run_id,)).fetchone()[0])
     change("run", run_id, workflow=workflow | {"steps": steps})
@@ -391,6 +393,9 @@ accept, cancelled = run("Task whose Run changed a branch"), run("Task whose Run 
 parent = run("Parent Task whose Child Runs were cancelled with it")
 children = [run(f"Child Task {n} with a title long enough to wrap on a phone") for n in range(1, 13)]
 running, completed = run("Task whose Run is being steered"), run("Task whose Run completed")
+resolving = {name: run(f"Task whose Merge step {what}") for name, what in (
+    ("running", "is resolving a Conflict"), ("merged", "merged a Resolution"),
+    ("untested", "has an untested Resolution"), ("failed", "could not resolve a Conflict"))}
 
 for of, kind, questions in ((asking, "agent", QUESTIONS), (short, "agent", "Which one?"), (combine, "combine", QUESTIONS)):
     change("run", of, state="asking")
@@ -442,13 +447,71 @@ supervisor = subprocess.Popen([sys.executable, "-c", WAIT, kept], stdin=subproce
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 attempt(step_of(running), state="running", supervisor_pid=supervisor.pid)
 before(running)
-for of in (asking, short, combine, gate, failed, accept, cancelled, parent, *children, running, completed):
+
+def difference(path, text="@@ -1,2 +1,2 @@\n same\n-theirs\n+both of them", what="changed"):
+    return {"path": path, "change": what, "binary": False, "text": text, "lines_left_out": 0}
+
+FILES = ["src/settings/a_module_with_a_long_name_to_wrap_on_a_phone.py", "docs/settings.md"]
+
+def merging(made, branch="cdeck/12-settings-page"):
+    merged = [{"index": 0, "task_id": 1, "run_id": None, "issue_number": None,
+               "title": "Sample Task merged by hand, so with no Run", "commit": "0" * 40}]
+    conflict = {"commit": "c" * 40, "into": "d" * 40, "paths": FILES, "tree": "e" * 40, "markers": {}}
+    stored = {"branch": branch, "child_branch": "main", "entry": {}, "conflict": conflict, "onto": [], "merged": merged}
+    if made:
+        files = [{"path": path, "reason": "Both sides added a setting here, so both are kept, in the order of the file.",
+                  "against_onto": difference(path), "against_merged": difference(path)} for path in FILES]
+        shown = {"onto": {"branch": branch, "children": []}, "merged": {"branch": "main", "children": merged},
+                 "files": files, "other_files": [difference("src/settings/__init__.py")]}
+        stored["resolution"] = {"merge_commit": made, "shown": shown}
+    return stored
+
+VERIFIED = {"passed": True, "commands": [{"run": "make test", "dir": ".", "exit_code": 0, "timed_out": False, "output": ""}], "uncommitted": []}
+FAILED_VERIFY = {"passed": False, "commands": [{"run": "make test", "dir": ".", "exit_code": 1, "timed_out": False,
+                 "output": "1 failed: the settings page lists a setting twice"}], "uncommitted": []}
+
+def resolved(made, tested):
+    return {"files": FILES, "other_files": ["src/settings/__init__.py"], "merge_commit": made, "tested": tested}
+
+for name, of in resolving.items():
+    state = {"running": "running", "merged": "completed", "untested": "completed", "failed": "failed"}[name]
+    change("run", of, state=state, finished_at=None if state == "running" else ago(3))
+    step = step_of(of)
+    change("step", step, type="merge", key="merge")
+    made = "abcdef1234567890" + "0" * 24
+    if name == "running":
+        change("step", step, state="running", output={"fixes": [], "resolved": [resolved(made, None)]})
+        attempt(step, merging=json.dumps(merging(made)), verification=json.dumps(FAILED_VERIFY), cost_usd=0.6, turns=14)
+        kept = str(directories / str(step))
+        supervisor = subprocess.Popen([sys.executable, "-c", WAIT, kept], stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        attempt(step, state="running", number=2, supervisor_pid=supervisor.pid,
+                verify_round=json.dumps({"number": 1, "rounds": 2}))
+    elif name == "merged":
+        change("step", step, state="succeeded", finished_at=ago(3), output={
+            "pull_request": "https://github.com/someone/sample/pull/12", "head": made, "merge_commit": "f" * 40,
+            "method": "merge", "fixes": [], "resolved": [resolved(made, "verify")]})
+        attempt(step, merging=json.dumps(merging(made)), verification=json.dumps(VERIFIED), cost_usd=0.6, turns=14)
+    elif name == "untested":
+        change("step", step, state="skipped", finished_at=ago(3), output={"fixes": [], "resolved": [resolved(made, None)]},
+               skip_reason="Nothing tested the commit that holds an Agent's Resolution: no Verify command ran on it and no "
+               "GitHub check passed on it, so nothing was merged. The Resolution stays on the branch and the Task waits "
+               "To review: look at it, then Merge it yourself.")
+        attempt(step, merging=json.dumps(merging(made)), cost_usd=0.6, turns=14)
+    else:
+        change("step", step, state="failed", finished_at=ago(3), output={"fixes": [], "resolved": []},
+               failure_reason="merge_conflict", failure_message="Merging main into cdeck/12-settings-page conflicts in "
+               + ", ".join(FILES) + ". The Agent could not resolve it: the two sides contradict each other on the default value.")
+        attempt(step, state="failed", reason="merge_conflict", merging=json.dumps(merging(None)), cost_usd=0.6, turns=14)
+
+for of in (asking, short, combine, gate, failed, accept, cancelled, parent, *children, running, completed, *resolving.values()):
     write_workflow(of)
 change("step", step_of(gate), definition=GATES[gate] | {"id": "ok", "type": "gate"})
 db.commit()
 for name, of in (("ASKING", asking), ("ASKING_SHORT", short), ("ASKING_COMBINE", combine), ("GATE_MANY", gate),
                  ("FAILED", failed), ("FAILED_ACCEPT", accept), ("PARENT_CANCELLED", parent), ("CANCELLED", cancelled),
-                 ("RUNNING", running), ("COMPLETED", completed)):
+                 ("RUNNING", running), ("COMPLETED", completed),
+                 *((f"MERGE_{name.upper()}", of) for name, of in resolving.items())):
     print(f"export {name}={of}")
 PYTHON
 

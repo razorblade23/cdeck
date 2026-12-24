@@ -58,6 +58,13 @@ steps:
       needs_info with your questions in `summary`, and give a recommended answer with every
       question.
 
+      Other unfinished Tasks of this Project, with the files their branches change, are listed
+      under Parallel work below. Where you have to change one of those files, keep your edit
+      there small: move nothing and reformat nothing in it.
+
+      ## Parallel work
+      {{ parallel_work }}
+
       {{ task }}
     output:
       type: object

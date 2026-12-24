@@ -12,7 +12,7 @@ import { ApiError, apiDelete, apiGet, apiPatch, apiPost, apiPut } from '../api/c
 import type { components } from '../api/schema'
 import { deleteTaskPath, type DeleteConfirmations } from './deleteTask'
 import type { Models } from './modelChoices'
-import type { MergeAssessment, MergeResult, PullRequestState } from './pullRequest'
+import type { MergeAssessment, MergeResult, PullRequestState, ResolveStarted } from './pullRequest'
 import { requestTarget } from './sessionRequest'
 import { uploadInOrder } from '../uploads/files'
 import { uploadFile } from '../uploads/uploadFile'
@@ -389,6 +389,15 @@ export function useMergeTask(taskId: number) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (body: MergeBody) => apiPost<MergeResult>(`/tasks/${taskId}/merge`, body),
+    onSuccess: () => queryClient.invalidateQueries(),
+  })
+}
+
+/** Begin the Run that has an Agent resolve the Task branch's Conflict with the default branch. */
+export function useResolveConflict(taskId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiPost<ResolveStarted>(`/tasks/${taskId}/merge/resolve`, {}),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }

@@ -143,7 +143,10 @@ def _combine(step: dict) -> str:
 
 
 def _merge(step: dict) -> str:
-    return "Merges the Task's branch through its Pull request."
+    merges = "Merges the Task's branch through its Pull request"
+    if not isinstance(step.get("resolve"), dict):
+        return f"{merges}."
+    return f"{merges}, and an Agent may resolve a Conflict with the default branch first."
 
 
 def repeat_phrase(step: dict) -> str:

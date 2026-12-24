@@ -14,7 +14,7 @@ This module may import `resolutions` and `branch`, and no other Combine module;
 
 from collections.abc import Callable
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sqlmodel import Session, col, select
 
@@ -47,6 +47,40 @@ def _merge_recorded(merging: CombineMerge) -> resolving.Merge:
     return resolving.Merge.of(merging, gate=True, asking=True)
 
 
+class Told(NamedTuple):
+    """What an Agent is told of one merge, and the Tasks of each side as the step lists them."""
+
+    merge: resolving.Merge
+    context: resolving.Context
+    onto: list[dict[str, Any]]
+    merged: list[dict[str, Any]]
+    refusal: str | None = None
+
+
+def told_of_children(
+    ctx: AgentSteps,
+    db: Session,
+    run: Run,
+    step: Step,
+    project: Project,
+    merge: dict[str, Any],
+    conflict: OpenConflict,
+    policy: "Policy",
+) -> Told:
+    """What the Agent of a Combine step, or of a Child Run's blockers step, is told."""
+    at = combining_of(step)
+    assert at is not None
+    onto, merged = _involved(ctx.git, db, run, at, project.working_dir, conflict, policy.belongs)
+    heading, text = policy.tasks(db, run)
+    return Told(
+        policy.merge_of(merge, at.branch),
+        resolving.Context(heading, text, [told for _, told in onto], [told for _, told in merged]),
+        [entry for entry, _ in onto],
+        [entry for entry, _ in merged],
+        policy.refusal(db, step),
+    )
+
+
 def start_resolving(
     ctx: AgentSteps,
     db: Session,
@@ -54,12 +88,13 @@ def start_resolving(
     step: Step,
     task: Task,
     agent: dict[str, Any],
-    project: Project,
     merge: dict[str, Any],
     conflict: OpenConflict,
-    policy: "Policy",
+    tell: Callable[[], Told],
 ) -> None:
-    """Start the Attempt that resolves the Conflict just left open, or fail the step."""
+    """Start the Attempt that resolves the Conflict just left open, or fail the step. `tell` is
+    asked for what the Agent is told once an Agent is sure to be had.
+    """
 
     assert step.id is not None
     held = combining_of(step)
@@ -68,8 +103,7 @@ def start_resolving(
     set_combining(step, at)
     if not ctx.has_adapter(key := agent_of_step(run, agent)):
         raise branch.BadCombine("agent_not_available", f"There is no step adapter for {key}.")
-    onto, merged = _involved(ctx.git, db, run, at, project.working_dir, conflict, policy.belongs)
-    heading, text = policy.tasks(db, run)
+    told = tell()
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     last = last_attempt(db, step.id)
     ctx.start_attempt(
@@ -88,17 +122,11 @@ def start_resolving(
             child_branch=merge["child_branch"],
             entry=merge["entry"],
             conflict=conflict,
-            onto=[entry for entry, _ in onto],
-            merged=[entry for entry, _ in merged],
+            onto=told.onto,
+            merged=told.merged,
         ),
         prompt=resolving.prompt(
-            policy.merge_of(merge, at.branch),
-            at.worktree,
-            conflict.paths,
-            resolving.Context(
-                heading, text, [told for _, told in onto], [told for _, told in merged]
-            ),
-            policy.refusal(db, step),
+            told.merge, at.worktree, conflict.paths, told.context, told.refusal
         ),
     )
 
@@ -123,7 +151,7 @@ def _involved(
             child = db.get(Run, entry["run_id"]) if entry["run_id"] is not None else None
             if child is None or not belongs(child, run):
                 continue
-            told = resolving.Child(task_text.held(db, child), delegating._summary_of(db, child))
+            told = resolving.Child(task_text.held(db, child), delegating.summary_of(db, child))
             if git.commit_contains(directory, conflict.into, entry["commit"]):
                 onto.append((entry, told))
             elif git.commit_contains(directory, conflict.commit, entry["commit"]):
@@ -140,6 +168,7 @@ def take_resolution(
     attempt: Attempt,
     output: dict[str, Any],
     found: Any,
+    conflict_reason: str,
 ) -> None:
     """Commit the merge whose Conflict the Attempt says it resolved, after the checks that what it
     left can be taken, or fail the step. The next merge follows when the Run is next looked at.
@@ -156,7 +185,7 @@ def take_resolution(
     if (moved := _moved_by_attempt(ctx.git, at, conflict)) is not None:
         failure = ("branch_moved", moved)
     elif (problem := resolving.problem(output, conflict, at.worktree)) is not None:
-        failure = ("blockers_conflict" if step.type == "blockers" else "combine_conflict", problem)
+        failure = (conflict_reason, problem)
     elif found is not None and (code := found.reason()) is not None:
         failure = (code, None)
         if code == "refs_changed":  # alone: it would have been taken

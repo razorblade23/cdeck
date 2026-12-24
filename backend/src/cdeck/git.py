@@ -234,6 +234,19 @@ class Git(Protocol):
         """
         ...
 
+    def commits_between(self, directory: str, old: str, new: str) -> set[str]:
+        """The commits in the history of `new`, itself included, that are not in that of `old`.
+        Raises GitError if they can't be read.
+        """
+        ...
+
+    def files_tree(self, worktree: str) -> str:
+        """The id of a git tree holding every file of the Worktree, given its top directory, that
+        git does not ignore, committed or not: the same for the same files. Changes nothing that
+        shows. Raises GitError if it can't.
+        """
+        ...
+
     def has_commit(self, directory: str, commit: str) -> bool:
         """Whether the repository holds the commit. False for one it lacks, as it may for one
         another clone made.
@@ -364,6 +377,19 @@ class Git(Protocol):
         """
         ...
 
+    def unmerged_work(
+        self, directory: str, own: str | None, others: Sequence[str]
+    ) -> dict[str, list[str] | None]:
+        """Of the other branches, each that holds commits the default branch of `origin` lacks
+        and that the branch `own` doesn't contain, with the files it changes since it parted from
+        that branch, sorted, or None where git can't read it. A branch that is gone is left out,
+        and uncommitted work is not read. Nothing is fetched: the default branch is as the
+        repository knows it.
+
+        Raises GitError if the repository's branches or the default branch can't be found out.
+        """
+        ...
+
     def branch_head(self, worktree: str, branch: str) -> str:
         """The commit the branch is at. Raises GitError if there is no such branch."""
         ...
@@ -388,6 +414,13 @@ class Git(Protocol):
         repository has an `origin`; else the branch the main checkout has checked out. Raises
         MergeRefused (no_target) if the main checkout is on no branch or on the branch itself, and
         GitError if it can't be found out.
+        """
+        ...
+
+    def merge_target_commit(self, worktree: str, branch: str) -> str:
+        """The commit at the tip of the branch's `merge_target`, fetched first where it is
+        `origin`'s; where it can't be reached, the one the repository knows. Raises as
+        `merge_target` does.
         """
         ...
 
@@ -685,6 +718,13 @@ class GitCli:
             return False
         return True
 
+    def commits_between(self, directory: str, old: str, new: str) -> set[str]:
+        return set(_query(directory, "rev-list", f"{old}..{new}").split())
+
+    def files_tree(self, worktree: str) -> str:
+        _check_top(worktree)
+        return self._tree_as_left(worktree)
+
     def has_commit(self, directory: str, commit: str) -> bool:
         try:
             _query(directory, "cat-file", "-e", f"{commit}^{{commit}}")
@@ -870,6 +910,26 @@ class GitCli:
             if clashing:
                 found[other] = sorted(clashing)
         return BranchConflicts(found, unreadable)
+
+    def unmerged_work(
+        self, directory: str, own: str | None, others: Sequence[str]
+    ) -> dict[str, list[str] | None]:
+        tips = self.refs(directory)
+        base = self._noted_default_branch_ref(directory)
+        own_tip = tips.get(f"refs/heads/{own}")
+        found: dict[str, list[str] | None] = {}
+        for other in others:
+            ref = f"refs/heads/{other}"
+            if ref not in tips:
+                continue
+            try:
+                if own_tip is not None and self.commit_contains(directory, own_tip, tips[ref]):
+                    continue
+                if int(_query(directory, "rev-list", "--count", f"{base}..{ref}")):
+                    found[other] = sorted(_changes(directory, base, ref).paths)
+            except GitError:
+                found[other] = None
+        return found
 
     def branch_head(self, worktree: str, branch: str) -> str:
         return _commit(worktree, f"refs/heads/{branch}")
@@ -1170,6 +1230,14 @@ class GitCli:
             )
         return MergeTarget(target, False)
 
+    def merge_target_commit(self, worktree: str, branch: str) -> str:
+        target = self.merge_target(worktree, branch)
+        if not target.pushes:
+            return _commit(worktree, f"refs/heads/{target.branch}")
+        with contextlib.suppress(GitError):
+            self._ask_remote(worktree, "fetch", "--quiet", "--no-recurse-submodules", REMOTE)
+        return _commit(worktree, f"refs/remotes/{REMOTE}/{target.branch}")
+
     def merge_branch(self, worktree: str, branch: str, head: str, message: str) -> str:
         version = _git_version(worktree)
         if version < MERGE_TREE_VERSION:
@@ -1216,6 +1284,17 @@ class GitCli:
             return _commit(directory, self._default_branch_ref(directory))
         except GitError:
             return _head(directory)
+
+    def _noted_default_branch_ref(self, directory: str) -> str:
+        """As `_default_branch_ref`, but `origin` is asked only where the repository has not
+        noted its default branch.
+        """
+        try:
+            ref = _query(directory, "symbolic-ref", f"refs/remotes/{REMOTE}/HEAD").strip()
+            _commit(directory, ref)  # it may name a branch that is gone
+        except GitError:
+            return self._default_branch_ref(directory)
+        return ref
 
     def _default_branch_ref(self, directory: str) -> str:
         """The ref that follows the default branch of `origin`: the branch `origin` names now,

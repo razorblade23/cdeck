@@ -6,6 +6,9 @@ export type PullRequestState = components['schemas']['PullRequestRead']
 /** What the Merge dialog is shown: the findings, the checks, the methods and what to fill in. */
 export type MergeAssessment = components['schemas']['MergeAssessmentRead']
 
+/** What a press of **Let an Agent resolve it** answers: the Run it began. */
+export type ResolveStarted = components['schemas']['ResolveRead']
+
 /** What a press of Merge answers. */
 export type MergeResult = components['schemas']['MergeRead']
 
@@ -91,6 +94,24 @@ export function mergeRefusal(assessment: MergeAssessment): string | null {
   return null
 }
 
+/**
+ * What the dialog offers beside a Conflict with the default branch: **Let an Agent resolve it**, or
+ * why not (ADR-0068). Null where the branch does not conflict.
+ */
+export function resolveOffer(
+  assessment: MergeAssessment,
+): { offered: true } | { offered: false; why: string } | null {
+  const offer = assessment.resolve
+  if (!offer || assessment.merged_url) return null
+  return offer.offered ? { offered: true } : { offered: false, why: offer.message ?? '' }
+}
+
+/** The warning where the branch holds a Resolution that nothing tested; null otherwise. */
+export function notTestedLine(assessment: MergeAssessment): string | null {
+  if (assessment.merged_url || assessment.resolution_tested !== false) return null
+  return 'Not tested: nothing tested the Resolution an Agent made on this branch. Look at it before you merge.'
+}
+
 /** Whether a draft may be opened: no Pull request is open or merged, and nothing makes the branch unavailable. */
 export function canOpenDraft(assessment: MergeAssessment, title: string): boolean {
   if (assessment.local || assessment.pull_request_url || assessment.merged_url) return false
@@ -131,7 +152,19 @@ export function mergeRequest(
 }
 
 /** The reasons of a refusal after which what the dialog shows is out of date, so it is read again. */
-const STALE_AFTER = new Set(['branch_moved', 'conflict', 'wrong_base', 'unavailable'])
+const STALE_AFTER = new Set([
+  'branch_moved',
+  'conflict',
+  'wrong_base',
+  'unavailable',
+  // Of **Let an Agent resolve it**.
+  'conflict_only_yours',
+  'live_session',
+  'no_conflict',
+  'resolve_unavailable',
+  'run_unfinished',
+  'worktree_dirty',
+])
 
 /** Whether the refusal means the assessment shown is stale. */
 export function needsLookingAgain(reason: string | undefined): boolean {
@@ -203,6 +236,11 @@ export function mergingLine(
       : 'Merging the Pull request on GitHub…',
     seconds,
   )
+}
+
+/** What the dialog says while the Run that has an Agent resolve the Conflict is being started. */
+export function resolvingLine(seconds: number): string {
+  return waitingLine('Looking at the branch and starting the Run…', seconds)
 }
 
 /** What the dialog says while a draft is being opened. */

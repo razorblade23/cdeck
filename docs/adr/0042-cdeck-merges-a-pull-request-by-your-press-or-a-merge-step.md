@@ -6,7 +6,9 @@ Amended by [ADR-0048](0048-a-merge-step-fixes-its-own-failed-checks-opt-in-inste
 
 Amended by [ADR-0050](0050-a-project-with-no-github-repo-merges-a-task-with-git.md): a Project with no GitHub repo merges with git, by your press.
 
-See also [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-gate-always-follows.md): an Agent may resolve a Combine step's Conflicts, with an opt-in and a Gate. That is not a Merge step's conflict with the default branch, which no Agent resolves.
+See also [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-gate-always-follows.md): an Agent may resolve a Combine step's Conflicts, with an opt-in and a Gate. That is not a Merge step's conflict with the default branch, which [ADR-0068](0068-a-merge-steps-conflict-may-be-resolved-by-an-agent-and-agents-are-told-of-parallel-work.md) lets an Agent resolve.
+
+Amended by [ADR-0068](0068-a-merge-steps-conflict-may-be-resolved-by-an-agent-and-agents-are-told-of-parallel-work.md): a Merge step may opt in, with `resolve:`, to having an Agent resolve its Conflict with the default branch.
 
 Only a merge into the default branch frees a Run that waits for a blocker (ADR-0040), and cdeck could only open a draft. Each Task therefore needed you three times on GitHub, and then a Sync, before the next one could begin. The last 40 Pull requests here were merged a median of 43 seconds after they were opened, none with a review on GitHub: what held up the work was that you had to be there, not the reviewing.
 

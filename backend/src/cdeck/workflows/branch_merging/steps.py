@@ -10,6 +10,7 @@ it, but `policy`, which builds on it. Free functions that take the `RunContext` 
 """
 
 from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from sqlmodel import Session
@@ -424,7 +425,25 @@ def _merge_children(
             raise branch.BadCombine("worktree_failed", str(error)) from error
         if conflict is not None:
             conflicts.start_resolving(
-                ctx, db, run, step, task, agent, project, merge, conflict, policy
+                ctx,
+                db,
+                run,
+                step,
+                task,
+                agent,
+                merge,
+                conflict,
+                partial(
+                    conflicts.told_of_children,
+                    ctx,
+                    db,
+                    run,
+                    step,
+                    project,
+                    merge,
+                    conflict,
+                    policy,
+                ),
             )
             ctx.commit(db)
             return False

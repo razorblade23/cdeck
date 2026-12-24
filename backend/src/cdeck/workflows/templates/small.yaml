@@ -66,6 +66,13 @@ steps:
       If you need information, return needs_info with your questions in `brief`, and give a
       recommended answer with every question. Otherwise return done with the brief in `brief`.
 
+      Other unfinished Tasks of this Project, with the files their branches change, are listed
+      under Parallel work below. If this work is likely to change any of those files,
+      name the overlap in the brief, with the other Task's number and the files.
+
+      ## Parallel work
+      {{ parallel_work }}
+
       {{ task }}
     output:
       type: object
@@ -141,6 +148,13 @@ steps:
       escalate: put the Effort it needs in `effort` (large for a Task too big for one
       step), or human in `kind` if it is yours to do, and why in `reason`. `effort`,
       `kind` and `reason` only matter then.
+
+      Other unfinished Tasks of this Project, with the files their branches change, are listed
+      under Parallel work below. Where you have to change one of those files, keep your edit
+      there small: move nothing and reformat nothing in it.
+
+      ## Parallel work
+      {{ parallel_work }}
 
       {{ task }}
 
@@ -269,6 +283,13 @@ steps:
           needs_info with your questions in `questions`, and give a recommended answer with every
           question.
 
+          Other unfinished Tasks of this Project, with the files their branches change, are listed
+          under Parallel work below. Where you have to change one of those files, keep your edit
+          there small: move nothing and reformat nothing in it.
+
+          ## Parallel work
+          {{ parallel_work }}
+
           ## Brief
           {{ review.brief }}
         output:
@@ -351,8 +372,11 @@ steps:
     pull_request: { body: description }
   # Merges the Task's Pull request only where the suite passed, and only if the Project lets
   # Runs merge without you: otherwise the step is Skipped.
+  # With `resolve`, an Agent resolves a Conflict with the default branch. What it resolved is merged
+  # without you only if tested: a Project with no checks on GitHub needs `verify` commands here.
   - id: merge
     type: merge
+    resolve: {}
     fix_checks:
       grants: [python, node, tests]
   - id: report-merged

@@ -248,3 +248,19 @@ test('an error about pull_request is shown at its field, the body one level down
   assert.deepEqual(at('pull_request', 'body'), { path: ['steps', 0, 'pull_request', 'body'], item: null })
   assert.deepEqual(at('pull_request'), { path: ['steps', 0, 'pull_request'], item: null })
 })
+
+test("an error in a block of a Merge step is shown at the setting it is about", () => {
+  const tree = readStepTree('steps:\n  - {id: m, type: merge, resolve: {}, fix_checks: {}}\n').tree!
+  const slot = (...field: (string | number)[]) => {
+    const found = panelSlot(placeError(tree, 'Wrong.', { step: [0], field }))
+    return found && [found.path.slice(2), found.item]
+  }
+  for (const key of ['resolve', 'fix_checks']) {
+    assert.deepEqual(slot(key), [[key], null])
+    assert.deepEqual(slot(key, 'rounds'), [[key, 'rounds'], null])
+    assert.deepEqual(slot(key, 'grants', 0), [[key, 'grants'], 0])
+    assert.deepEqual(slot(key, 'limits', 'usd'), [[key, 'limits', 'usd'], null])
+  }
+  assert.deepEqual(slot('resolve', 'verify', 'commands', 0), [['resolve', 'verify'], 'commands'])
+  assert.deepEqual(slot('resolve', 'verify', 'model'), [['resolve', 'verify', 'model'], null])
+})

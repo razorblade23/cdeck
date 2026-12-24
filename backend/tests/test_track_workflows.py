@@ -47,6 +47,10 @@ from workflow_helpers import listed
 
 
 def steps_of(name: str) -> dict[str, dict]:
+    return steps_of_file(WORKFLOWS / f"{name}.yaml")
+
+
+def steps_of_file(path: Path) -> dict[str, dict]:
     found: dict[str, dict] = {}
 
     def walk(steps: list[dict]) -> None:
@@ -57,7 +61,7 @@ def steps_of(name: str) -> dict[str, dict]:
             walk(step.get("otherwise") or [])
             walk(step.get("steps") or [])
 
-    walk(yaml.safe_load((WORKFLOWS / f"{name}.yaml").read_text())["steps"])
+    walk(yaml.safe_load(path.read_text())["steps"])
     return found
 
 
@@ -765,7 +769,7 @@ def test_the_fixer_takes_the_default_model_and_works_from_the_brief_alone() -> N
     assert fix["limits"] == {"minutes": 60, "usd": 10}
     assert fix.get("changes_files", True) is True
     assert "gate" not in [s["type"] for s in steps_of("trivial").values()]
-    assert re.findall(r"{{ *([^}]*?) *}}", fix["prompt"]) == ["review.brief"]
+    assert re.findall(r"{{ *([^}]*?) *}}", fix["prompt"]) == ["parallel_work", "review.brief"]
 
 
 def test_the_agent_that_implements_is_told_not_to_run_the_review() -> None:
@@ -777,3 +781,20 @@ def test_the_agent_that_implements_is_told_not_to_run_the_review() -> None:
 
 def test_the_small_agent_that_implements_is_told_not_to_run_the_review() -> None:
     assert "Do not run `code-review`" in steps_of("small")["implement"]["prompt"]
+
+
+SHIPPED = [
+    WORKFLOWS,
+    Path(__file__).parents[1] / "src" / "cdeck" / "workflows" / "templates",
+]
+
+
+@pytest.mark.parametrize("folder", SHIPPED, ids=["docs", "templates"])
+def test_every_shipped_merge_step_has_resolve_with_no_settings(folder: Path) -> None:
+    blocks = {
+        path.stem: steps_of_file(path)["merge"].get("resolve")
+        for path in folder.glob("*.yaml")
+        if "merge" in steps_of_file(path)
+    }
+
+    assert blocks == {"trivial": {}, "small": {}, "breakdown": {}}

@@ -96,6 +96,14 @@ class Checks:
     state: str  # "none", "running", "passed" or "failed"
     failed: tuple[FailedCheck, ...] = ()  # the checks that failed, in the order GitHub gives them
     running: bool = False  # for "failed": whether another check is still running
+    none_succeeded: bool = False  # for "passed": every check was skipped or neutral
+
+    @property
+    def succeeded(self) -> bool:
+        """Whether all passed and at least one of them really succeeded, so that something was
+        tested.
+        """
+        return self.state == "passed" and not self.none_succeeded
 
 
 @dataclass(frozen=True)
@@ -535,8 +543,10 @@ class GhCli:
             actions_jobs: dict[int, str] = {}  # index in `failed` -> the Actions job id
             running = 0
             total = 0
+            succeeded = 0
             for run in runs["check_runs"]:
                 total += 1
+                succeeded += run["status"] == "completed" and run["conclusion"] == "success"
                 if run["status"] != "completed":
                     running += 1
                 elif run["conclusion"] not in PASSING_CONCLUSIONS:
@@ -548,6 +558,7 @@ class GhCli:
                     failed.append(FailedCheck(str(run["name"]), str(url) if url else None, job=job))
             for status in statuses["statuses"]:
                 total += 1
+                succeeded += status["state"] == "success"
                 if status["state"] == "pending":
                     running += 1
                 elif status["state"] != "success":
@@ -572,7 +583,9 @@ class GhCli:
             return Checks("failed", tuple(failed), running=bool(running))
         if running:
             return Checks("running")
-        return Checks("passed" if total else "none")
+        if not total:
+            return Checks("none")
+        return Checks("passed", none_succeeded=not succeeded)
 
     def job_log(self, repo: str, job: str) -> str:
         text = self._gh_api("GET", f"repos/{repo}/actions/jobs/{job}/logs")

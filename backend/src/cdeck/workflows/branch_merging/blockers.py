@@ -19,6 +19,7 @@ from cdeck.workflows import checks, run_blockers, stacking, task_text
 from cdeck.workflows.branch_merging import resolving, steps
 from cdeck.workflows.branch_merging.record import (
     BLOCKERS_TYPE,
+    ROUNDS_STEP_TYPES,
     combining_of,
     resolution_of,
     set_combining,
@@ -201,7 +202,7 @@ def resolutions_of(db: Session, step: Step) -> dict[str, Any] | None:
     """What the Run page shows of the Conflicts the step's Agent resolved, in the shape the Gate of
     a Combine step shows them: None for any other Step, or one with no Resolution.
     """
-    if step.type != TYPE:
+    if step.type not in (TYPE, *ROUNDS_STEP_TYPES):
         return None
     attempts = db.exec(
         select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number))
@@ -209,11 +210,16 @@ def resolutions_of(db: Session, step: Step) -> dict[str, Any] | None:
     found = [
         resolution for attempt in attempts if (resolution := resolution_of(attempt)) is not None
     ]
-    shown = [
-        {"merge_commit": resolution["merge_commit"], **resolution["shown"]}
-        for resolution in found
-        if "shown" in resolution
-    ]
+    shown = list(
+        {  # an Accept may have a Resolution on two Attempts
+            resolution["merge_commit"]: {
+                "merge_commit": resolution["merge_commit"],
+                **resolution["shown"],
+            }
+            for resolution in found
+            if "shown" in resolution
+        }.values()
+    )
     if not shown:
         return None
     return {"resolutions": shown, "left_at": shown[-1]["merge_commit"], "tip": None, "moved": None}

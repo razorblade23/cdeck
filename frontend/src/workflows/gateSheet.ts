@@ -44,6 +44,8 @@ export type ResolutionView = {
   files: { path: string; reason: string; differences: DifferenceView[] }[]
   /** The files that were in no Conflict and that the Agent changed all the same. */
   otherFiles: { path: string; difference: DifferenceView }[]
+  /** Of a Merge step, how the Resolution was tested; null where the step's result doesn't say. */
+  tested: string | null
 }
 
 export type ResolutionsView = {
@@ -182,16 +184,39 @@ function movedText(
   )
 }
 
-/** What the Step shows of the Conflicts an Agent resolved; null for any Step but such a Gate. */
-export function resolutionsView(
-  step: Pick<RunStep, 'state' | 'resolutions'> | undefined,
-): ResolutionsView | null {
+type ResolvedSource = Pick<RunStep, 'state' | 'resolutions'> &
+  Partial<Pick<RunStep, 'type' | 'output'>>
+
+/** What the Step shows of the Conflicts an Agent resolved; null for any Step that has none. */
+export function resolutionsView(step: ResolvedSource | undefined): ResolutionsView | null {
   const found = step?.resolutions
   if (!step || !found) return null
-  return conflictsView(found, step.state === 'waiting')
+  return conflictsView(found, step.state === 'waiting', (commit) => testedLine(step, commit))
 }
 
-function conflictsView(found: ResolutionsRead, waiting: boolean): ResolutionsView | null {
+/**
+ * A Merge step, and the step that resolves a Conflict when you ask, test a Resolution (ADR-0068),
+ * and say in their result how it did.
+ */
+function testedLine({ type, state, output }: ResolvedSource, commit: string): string | null {
+  const resolved = type === 'merge' || type === 'resolve' ? output?.resolved : null
+  if (!Array.isArray(resolved)) return null
+  const entry: { tested?: string | null } | undefined = resolved.find(
+    (one: { merge_commit?: string }) => one.merge_commit === commit,
+  )
+  if (!entry) return null
+  if (entry.tested === 'verify') return 'Tested: the Verify commands passed on it.'
+  if (entry.tested === 'checks') return 'Tested: a GitHub check passed on it.'
+  return state === 'running'
+    ? 'Not tested yet.'
+    : 'Not tested: neither the Verify commands nor a GitHub check passed on it.'
+}
+
+function conflictsView(
+  found: ResolutionsRead,
+  waiting: boolean,
+  tested: (commit: string) => string | null = () => null,
+): ResolutionsView | null {
   if (found.resolutions.length === 0) return null
   const branch = found.resolutions[0].onto.branch
   return {
@@ -219,11 +244,13 @@ function conflictsView(found: ResolutionsRead, waiting: boolean): ResolutionsVie
         path: difference.path,
         difference: byTheAgent(difference),
       })),
+      tested: tested(resolution.merge_commit),
     })),
   }
 }
 
-/** What a Gate that is over showed, for its place in the timeline: at the Gate the sheet has it. */
-export const resolutionsAfterGate = (
-  step: Pick<RunStep, 'state' | 'resolutions'>,
-): ResolutionsView | null => (step.state === 'waiting' ? null : resolutionsView(step))
+/**
+ * What the Step's place in the timeline shows: all but a Gate that waits, which the sheet has.
+ */
+export const resolutionsAfterGate = (step: ResolvedSource): ResolutionsView | null =>
+  step.state === 'waiting' ? null : resolutionsView(step)

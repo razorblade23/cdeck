@@ -11,6 +11,7 @@ from cdeck.routers.deps import (
     SessionDep,
     SessionHostDep,
 )
+from cdeck.workflows import resolve_run
 
 router = APIRouter(tags=["pull-requests"])
 
@@ -58,6 +59,18 @@ class FindingRead(BaseModel):
     refuses: bool  # a press of Merge is refused (button disabled); otherwise a warning
 
 
+class ResolveOfferRead(BaseModel):
+    """Whether **Let an Agent resolve it** is offered for a branch that conflicts (ADR-0068)."""
+
+    offered: bool
+    reason: str | None  # a stable code for why not
+    message: str | None  # and the words for it
+
+
+class ResolveRead(BaseModel):
+    run_id: int
+
+
 class MergeAssessmentRead(BaseModel):
     """What the Merge dialog shows: findings, the checks, the methods, and what to fill in."""
 
@@ -78,6 +91,10 @@ class MergeAssessmentRead(BaseModel):
     target_branch: str | None  # the branch a local merge goes into
     pushes: bool  # a local merge is pushed to `origin`
     remote_host: str | None  # the host of `origin`, where a local merge is pushed to it
+    resolve: ResolveOfferRead | None  # None where the branch does not conflict
+    # Whether the head was tested, where the branch holds a Resolution the default branch lacks
+    # (ADR-0068); None where it holds none.
+    resolution_tested: bool | None
 
 
 class MergeRequest(BaseModel):
@@ -104,6 +121,9 @@ def assess_merge(
 ):
     """Look at the Task's branch for the Merge dialog. Writes nothing."""
     found = merging.assess(session, git, github, task_id, host=host)
+    offer = resolve_run.offer(session, git, host, task_id, found)
+    if offer is not None and offer.offered:
+        found = merging.offering_an_agent(found)
     refusal = merging.press_refusal(found)
     return MergeAssessmentRead(
         available=found.available,
@@ -126,7 +146,34 @@ def assess_merge(
         target_branch=found.target,
         pushes=found.pushes,
         remote_host=found.remote_host,
+        resolve=None
+        if offer is None
+        else ResolveOfferRead(offered=offer.offered, reason=offer.reason, message=offer.message),
+        resolution_tested=resolve_run.tested(session, git, task_id, found),
     )
+
+
+@router.post(
+    "/tasks/{task_id}/merge/resolve",
+    response_model=ResolveRead,
+    status_code=201,
+    dependencies=[user_only("Let an Agent resolve a Conflict")],
+)
+def resolve_conflict(
+    task_id: int,
+    session: SessionDep,
+    git: GitDep,
+    github: GitHubDep,
+    host: SessionHostDep,
+    runs: RunsDep,
+    background: BackgroundTasks,
+):
+    """Begin a Run that has an Agent resolve the Task branch's Conflict with the default branch, and
+    tests the result. It pushes and merges nothing.
+    """
+    run_id = resolve_run.begin(runs, session, git, github, host, task_id)
+    background.add_task(runs.look)
+    return ResolveRead(run_id=run_id)
 
 
 @router.post(

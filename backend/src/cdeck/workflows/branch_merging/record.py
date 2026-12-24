@@ -16,13 +16,16 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from cdeck.git import OpenConflict
-from cdeck.workflows.models import Attempt, Step
+from cdeck.workflows.models import MERGE_STEP_TYPE, RESOLVE_STEP_TYPE, Attempt, Step
 
 COMBINE_TYPE = "combine"
 BLOCKERS_TYPE = "blockers"
 
 # The steps that merge: a Combine step and a Task's blockers step.
 MERGING_STEP_TYPES = (COMBINE_TYPE, BLOCKERS_TYPE)
+# The Step types that are no merging step and yet resolve a Conflict with the default branch in
+# rounds (ADR-0068): a Merge step, and the one Step of the Run you ask to resolve it.
+ROUNDS_STEP_TYPES = (MERGE_STEP_TYPE, RESOLVE_STEP_TYPE)
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,12 @@ class Combining:
     unmerging: bool = False  # cdeck is undoing the merge of an Attempt that asked
     doing: str | None = None  # the commit being merged, from asking git to recording the result
     rebuild: str | None = None  # an Accept is putting back what the Agent resolved, at this commit
+    # `open`, with no Agent at work that may move the branch: it is to be at `left_at`.
+    pinned: bool = False
+    clean: str | None = None  # a commit of the default branch whose merge met no Conflict after all
+    # A tree of the Worktree's files as cdeck left them, while a Verify round waits for a place
+    # and so nothing of cdeck's runs there. What differs from it is the user's.
+    left_files: str | None = None
 
     @classmethod
     def from_stored(cls, stored: dict[str, Any] | None) -> "Combining | None":
@@ -71,6 +80,9 @@ class Combining:
             unmerging=stored.get("unmerging", False),
             doing=stored.get("doing"),
             rebuild=stored.get("rebuild"),
+            pinned=stored.get("pinned", False),
+            clean=stored.get("clean"),
+            left_files=stored.get("left_files"),
         )
 
     def to_stored(self) -> dict[str, Any]:
@@ -91,6 +103,9 @@ class Combining:
             "left_out": list(self.left_out),
             "resolved": list(self.resolved),
             "seen": list(self.seen),
+            **({"pinned": True} if self.pinned else {}),
+            **({"clean": self.clean} if self.clean is not None else {}),
+            **({"left_files": self.left_files} if self.left_files is not None else {}),
         }
 
     @property
@@ -182,6 +197,11 @@ def fix_merging(round: int, checks: Any) -> dict[str, Any]:
     merge, so `merge_of` gives None for it, and nothing reads what it holds.
     """
     return {"fix": {"round": round, "checks": checks}}
+
+
+def is_fix_attempt(attempt: Attempt) -> bool:
+    """Whether the Attempt is one that fixes failed checks (`fix_merging`)."""
+    return "fix" in (attempt.merging or {})
 
 
 def stored_merging(merging: "CombineMerge | dict[str, Any] | None") -> dict[str, Any] | None:

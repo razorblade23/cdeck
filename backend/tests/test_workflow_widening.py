@@ -434,3 +434,36 @@ def test_removing_a_cache_widens_nothing(client: TestClient, workflows: Path):
 
     for after in ("{g: {caches: {CARGO_HOME: cargo}}}", "{g: {}}"):
         written_unasked(client, workflows, before, workflow(grants=after))
+
+
+def merging(*, resolve: str = "[]", fix_checks: str = "[]") -> str:
+    return workflow(
+        grants=GRANTS,
+        steps="  - {id: build, type: agent}\n"
+        f"  - {{id: land, type: merge, resolve: {{grants: {resolve}}}, "
+        f"fix_checks: {{grants: {fix_checks}}}}}\n",
+    )
+
+
+@pytest.mark.parametrize("block", ["resolve", "fix_checks"])
+def test_a_block_of_a_merge_step_naming_another_grant_is_refused_until_confirmed(
+    client: TestClient, workflows: Path, block: str
+):
+    before = merging()
+    after = merging(**{block: "[g]"})
+
+    assert asked(client, workflows, before, after) == [
+        f"Merge step 'land' (`{block}`) now names the Grant 'g'."
+    ]
+    written_unasked(client, workflows, before, after, confirm_widening=True)
+
+
+def test_a_grant_the_other_block_already_names_still_counts_as_added(
+    client: TestClient, workflows: Path
+):
+    before = merging(fix_checks="[g]")
+    after = merging(resolve="[g]", fix_checks="[g]")
+
+    assert asked(client, workflows, before, after) == [
+        "Merge step 'land' (`resolve`) now names the Grant 'g'."
+    ]

@@ -267,6 +267,17 @@ class FakeGit:
     def commit_contains(self, directory: str, tip: str, commit: str) -> bool:
         return commit in self._history(tip)
 
+    def commits_between(self, directory: str, old: str, new: str) -> set[str]:
+        return self._history(new) - self._history(old)
+
+    def files_tree(self, worktree: str) -> str:
+        top = Path(worktree).resolve()
+        held = sorted(
+            (file.relative_to(top).as_posix(), file.read_bytes().hex())
+            for file in self._files_in(top)
+        )
+        return hashlib.sha1(repr(held).encode()).hexdigest()
+
     def has_commit(self, directory: str, commit: str) -> bool:
         root = self._shared(directory)
         known = {r.head for r in self._repositories.values()}
@@ -758,6 +769,21 @@ class FakeGit:
             raise GitError(self.diff_failure)
         return list(self.diffs.get((self._shared(worktree), branch), []))
 
+    def unmerged_work(
+        self, directory: str, own: str | None, others: Sequence[str]
+    ) -> dict[str, list[str] | None]:
+        repository = self._shared(directory)
+        tip = self.branches.get((repository, own))
+        found: dict[str, list[str] | None] = {}
+        for other in others:
+            other_tip = self.branches.get((repository, other))
+            if other_tip is None or (tip is not None and other_tip in self._history(tip)):
+                continue
+            if self.commits_ahead_of_default(directory, other):
+                diffs = self.diffs.get((repository, other), [])
+                found[other] = sorted(diff.path for diff in diffs)
+        return found
+
     def conflicting_files(
         self, directory: str, branch: str, others: Sequence[str]
     ) -> BranchConflicts:
@@ -813,6 +839,10 @@ class FakeGit:
         if self.merge_target_failure is not None:
             raise self.merge_target_failure
         return self.merge_targets.get(self._shared(worktree), MergeTarget("main", False))
+
+    def merge_target_commit(self, worktree: str, branch: str) -> str:
+        self.merge_target(worktree, branch)
+        return self._repositories[self._repository(worktree)].head
 
     def merge_branch(self, worktree: str, branch: str, head: str, message: str) -> str:
         self.merge_target(worktree, branch)
