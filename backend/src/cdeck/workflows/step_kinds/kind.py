@@ -145,7 +145,7 @@ class StepKind(Protocol):
         """
         ...
 
-    def verify_round_launched(self, step: Step) -> None:
+    def verify_round_launched(self, ctx: AgentSteps, step: Step) -> None:
         """A Verify round was launched: its Attempt runs, or the Step waits for a place for it."""
         ...
 
@@ -230,7 +230,7 @@ class KindBase:
     def verify_failure(self, ctx: AgentSteps, step: Step, message: str) -> tuple[str, str]:
         return "verify_failed", message
 
-    def verify_round_launched(self, step: Step) -> None:
+    def verify_round_launched(self, ctx: AgentSteps, step: Step) -> None:
         pass
 
     def keep_for_accept(

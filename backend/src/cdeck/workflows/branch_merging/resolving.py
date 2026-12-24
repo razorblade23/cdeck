@@ -43,6 +43,9 @@ FAILURE_TEXT = {
     "branch_not_restored": "The Task's branch could not be put back as it was.",
     # Of a Child Run's step that merges its blockers (ADR-0049): all of the merges are put back.
     "blockers_conflict": "The Child Runs this one builds on do not merge.",
+    # Of a Merge step's round of resolving (ADR-0068). Short, so that the Agent's reason, which
+    # follows, is in the Notification.
+    "merge_conflict": "The Conflict with the default branch was not resolved.",
 }
 
 

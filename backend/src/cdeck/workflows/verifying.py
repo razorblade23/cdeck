@@ -133,7 +133,7 @@ def apply(
             step.ref_changes = list(found.refs) or None
         attempt.state, attempt.reason = "failed", "verify_failed"
         if code is None and _round_follows(ctx, db, run, step, attempt):
-            kind_for(step.type).verify_round_launched(step)
+            kind_for(step.type).verify_round_launched(ctx, step)
             return
         note = found.note() if found else None
         message = " ".join(part for part in (_problem(failed, uncommitted), note) if part)

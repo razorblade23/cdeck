@@ -289,10 +289,10 @@ def verify_round_fixed(ctx: "AgentSteps", db: "Session", run: "Run", step: "Step
     rounds.round_fixed(ctx, db, get_project(db, get_task(db, run.task_id).project_id), step)
 
 
-def verify_round_launched(step: "Step") -> None:
+def verify_round_launched(ctx: "AgentSteps", step: "Step") -> None:
     from cdeck.workflows.branch_merging import rounds
 
-    rounds.round_launched(step)
+    rounds.round_launched(ctx.git, step)
 
 
 def resolution_verified(
@@ -302,12 +302,6 @@ def resolution_verified(
     from cdeck.workflows.branch_merging import rounds
 
     return rounds.verified(ctx, db, run, step, attempt)
-
-
-def resolution_unverified(ctx: "AgentSteps", db: "Session", run: "Run", step: "Step") -> None:
-    from cdeck.workflows.branch_merging import rounds
-
-    rounds.verify_failed(ctx, db, run, step)
 
 
 def keep_for_accept(
@@ -456,7 +450,6 @@ __all__ = [
     "only_yours",
     "resolution_commits",
     "resolution_taken",
-    "resolution_unverified",
     "resolution_verified",
     "round_under_way",
     "round_waits_to_start",

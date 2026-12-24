@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from git_repository import GitRepositories
 from git_repository import git as run_git
 from run_helpers import dispatched, get_run, retry_run
+from sqlmodel import Session
 from test_combine_steps import step_of
 from test_gate_steps import answer
 from test_join_steps import settle
@@ -24,6 +25,7 @@ from test_merge_steps import kinds, task_of
 from test_merge_waiting import Clock, app_clock, clock  # noqa: F401
 from test_post_step_checks import accept
 from test_projects import make_project
+from test_run_notifications import sent
 from test_run_restarts import restarted
 from test_sync import REPO
 from test_tasks import make_task
@@ -31,6 +33,7 @@ from test_web_push import register
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
+from cdeck.board.models import Task
 from cdeck.git import GitCli
 from cdeck.github import Checks, FailedCheck
 
@@ -95,6 +98,14 @@ def git(tmp_path: Path) -> GitCli:
     return GitCli(tmp_path / "data" / "worktrees")
 
 
+def commit_files(checkout: Path, files: dict[str, str], message: str) -> None:
+    for name, text in files.items():
+        (checkout / name).parent.mkdir(parents=True, exist_ok=True)
+        (checkout / name).write_text(text)
+        run_git(checkout, "add", "--force", "--", name)
+    run_git(checkout, "commit", "--quiet", "-m", message)
+
+
 class Resolving:
     """A Task whose Run is At a Gate before its Merge step, in a repository with an `origin`."""
 
@@ -116,7 +127,8 @@ class Resolving:
         self.origin.mkdir()
         run_git(self.origin, "init", "--bare", "--quiet", "--initial-branch=main")
         run_git(self.repository, "remote", "add", "origin", str(self.origin))
-        self.land(base or {"base.txt": "base\n"})
+        commit_files(self.repository, base or {"base.txt": "base\n"}, "base")
+        run_git(self.repository, "push", "--quiet", "origin", "main")
         run_git(self.repository, "remote", "set-head", "origin", "main")
         found = make_project(self.client, self.repository, name="alpha")
         self.github.add_repo(REPO)
@@ -132,15 +144,17 @@ class Resolving:
 
     # --- the branches ----------------------------------------------------------------------
 
-    def land(self, files: dict[str, str], message: str = "theirs") -> str:
-        """Commit the files on the default branch and push it to `origin`."""
-        for name, text in files.items():
-            (self.repository / name).parent.mkdir(parents=True, exist_ok=True)
-            (self.repository / name).write_text(text)
-            run_git(self.repository, "add", "--force", "--", name)
-        run_git(self.repository, "commit", "--quiet", "-m", message)
-        run_git(self.repository, "push", "--quiet", "origin", "main")
-        return run_git(self.repository, "rev-parse", "HEAD")
+    def land(self, files: dict[str, str]) -> str:
+        """Commit the files on the default branch of `origin`, as a merge made on GitHub does:
+        from another clone, so that no branch of the Project's repository moves.
+        """
+        other = self.tmp_path / "elsewhere"
+        if not other.is_dir():
+            run_git(self.tmp_path, "clone", "--quiet", str(self.origin), str(other))
+        run_git(other, "pull", "--quiet", "origin", "main")
+        commit_files(other, files, "theirs")
+        run_git(other, "push", "--quiet", "origin", "main")
+        return run_git(other, "rev-parse", "HEAD")
 
     @property
     def branch(self) -> str:
@@ -428,6 +442,30 @@ def test_a_conflict_found_just_before_merging_begins_a_round(scene: Resolving) -
     assert scene.parents(merged_head(scene)) == [ours, theirs]
 
 
+def test_the_agent_is_told_of_the_tasks_merged_into_the_default_branch_meanwhile(
+    scene: Resolving, claude: Path
+) -> None:
+    scene.begin(VERIFIED, resolves())
+    before = scene.head
+    theirs = scene.land({"a.txt": "theirs\n"})
+    for title, commit in (("The rival work", theirs), ("Long ago", before)):
+        task = make_task(scene.client, scene.project["id"], title)
+        with Session(scene.client.app.state.engine) as db:
+            stored = db.get(Task, task["id"])
+            stored.merge_commit = commit
+            db.add(stored)
+            db.commit()
+
+    done = scene.go().checks()
+
+    assert done["state"] == "completed", done
+    prompt = str(stand_in_claude.calls(claude)[1]["stdin"])
+    assert "The rival work" in prompt
+    assert "Long ago" not in prompt  # its merge the Task's branch held already
+    [shown] = scene.merge(done)["resolutions"]["resolutions"]
+    assert [child["title"] for child in shown["merged"]["children"]] == ["The rival work"]
+
+
 def test_a_default_branch_that_moved_without_a_conflict_begins_no_round(
     scene: Resolving,
 ) -> None:
@@ -523,7 +561,7 @@ def test_a_conflict_the_agent_cannot_resolve_fails_with_its_reason_and_is_put_ba
 
     step = failed(scene, done)
     assert "They want the opposite." in step["failure_message"]
-    wait_until(lambda: any("They want the opposite." in str(m) for m in push_sender.sent))
+    wait_until(lambda: any("They want the opposite." in n.get("body", "") for n in sent(push_sender)))
     put_back(scene, ours)
 
 
@@ -563,11 +601,7 @@ def test_verify_commands_no_round_fixes_fail_with_merge_conflict_and_all_is_put_
 
 def commit_in_worktree(scene: Resolving, files: dict[str, str]) -> str:
     """A commit of the user's on the Task's branch: where the branch is after it."""
-    for name, text in files.items():
-        (scene.worktree / name).parent.mkdir(parents=True, exist_ok=True)
-        (scene.worktree / name).write_text(text)
-        run_git(scene.worktree, "add", "--force", "--", name)
-    run_git(scene.worktree, "commit", "--quiet", "-m", "mine")
+    commit_files(scene.worktree, files, "mine")
     return scene.head
 
 
@@ -621,13 +655,12 @@ def held_at(scene: Resolving, phase: str) -> tuple[str, Path]:
         scene.host.open(scene.task["id"])
     scene.go()
     if phase == "waiting":
-        scene.until(lambda s: s["waiting_for"] == "session")
-    else:
+        wait_until(lambda: scene.look()["state"] == "queued")
+    elif phase == "attempt":
         scene.until(lambda s: s["attempts"])
-        if phase == "attempt":
-            wait_for_calls(scene.claude, 2)
-        else:
-            wait_until((scene.worktree / "left.txt").exists)
+        wait_for_calls(scene.claude, 2)
+    else:
+        scene.until(lambda s: (scene.worktree / "left.txt").exists())
     return ours, release
 
 
@@ -638,7 +671,7 @@ PHASES = ("attempt", "verify", "waiting")
 def test_cancel_during_a_round_puts_the_branch_back(scene: Resolving, phase: str) -> None:
     ours, _ = held_at(scene, phase)
 
-    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 204
+    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
 
     def is_back() -> bool:
         scene.look()
@@ -693,10 +726,122 @@ def test_cancel_after_a_commit_of_yours_while_a_round_waits_leaves_it(scene: Res
     held_at(scene, "waiting")
     mine = commit_in_worktree(scene, {"mine.txt": "mine\n"})
 
-    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 204
+    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
 
     scene.look()
     assert scene.head == mine
+
+
+def test_a_merge_under_way_as_cdeck_stopped_is_taken_back_as_the_step_is_skipped(
+    scene: Resolving, git: GitCli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ours = conflicting(scene, VERIFIED, resolves())
+    stopped = stops_as_it_merges(git, monkeypatch)
+    scene.go()
+    scene.until(lambda s: stopped)
+    assert not scene.clean()
+
+    updated(scene.client, scene.project["id"], merge_without_you=False)
+    done = scene.ended()
+
+    assert scene.merge(done)["state"] == "skipped", scene.merge(done)
+    assert run_git(scene.worktree, "ls-files", "--unmerged") == ""
+    put_back(scene, ours)
+
+
+def test_cancel_after_a_merge_under_way_as_cdeck_stopped_leaves_nothing_of_it(
+    scene: Resolving, git: GitCli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ours = conflicting(scene, VERIFIED, resolves())
+    stopped = stops_as_it_merges(git, monkeypatch)
+    scene.go()
+    scene.until(lambda s: stopped)
+
+    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
+
+    scene.look()
+    put_back(scene, ours)
+
+
+def stops_as_it_merges(git: GitCli, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Have cdeck stop once git left the merge open, before it records that. The list is filled
+    when it has.
+    """
+    opened, stopped = git.leave_conflict_open, []
+
+    def stops(worktree: str, commit: str) -> None:
+        opened(worktree, commit)
+        monkeypatch.setattr(git, "leave_conflict_open", opened)
+        stopped.append(True)
+        raise RuntimeError("cdeck stopped")
+
+    monkeypatch.setattr(git, "leave_conflict_open", stops)
+    return stopped
+
+
+# --- files of yours while a Verify round waits -----------------------------------------------
+
+
+def a_verify_round_waiting(scene: Resolving) -> str:
+    """The Verify commands failed, leaving `left.txt`, and the round waits for a Session to end.
+    The Task's own commit.
+    """
+    held = scene.tmp_path / "held"
+    block = """\
+    resolve:
+      verify:
+        commands:
+          - run: touch left.txt && grep -q both a.txt
+"""
+    ours = conflicting(scene, block, resolves(text="one\n", wait_for=str(held)), fixes())
+    scene.go()
+    scene.until(lambda s: s["attempts"])
+    wait_for_calls(scene.claude, 2)
+    scene.host.open(scene.task["id"])
+    held.touch()
+    wait_until(lambda: scene.look()["state"] == "queued")
+    assert (scene.worktree / "left.txt").exists()
+    return ours
+
+
+def test_cancel_while_a_verify_round_waits_drops_what_the_commands_left(
+    scene: Resolving,
+) -> None:
+    ours = a_verify_round_waiting(scene)
+
+    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
+
+    scene.look()
+    put_back(scene, ours)
+    assert not (scene.worktree / "left.txt").exists()
+
+
+@pytest.mark.parametrize("edited", ["base.txt", "left.txt", "new.txt"])
+def test_cancel_while_a_verify_round_waits_keeps_what_you_edited(
+    scene: Resolving, edited: str
+) -> None:
+    a_verify_round_waiting(scene)
+    head = scene.head
+    (scene.worktree / edited).write_text("mine\n")
+
+    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
+
+    scene.look()
+    assert scene.head == head
+    assert (scene.worktree / edited).read_text() == "mine\n"
+
+
+def test_a_verify_round_does_not_start_on_files_you_edited(scene: Resolving, claude: Path) -> None:
+    a_verify_round_waiting(scene)
+    (scene.worktree / "base.txt").write_text("mine\n")
+    scene.host.end(scene.task["id"])
+
+    done = scene.ended()
+
+    step = failed(scene, done, "merge_worktree_dirty")
+    assert "changed since" in step["failure_message"]
+    assert (scene.worktree / "base.txt").read_text() == "mine\n"
+    assert len(stand_in_claude.calls(claude)) == 2
 
 
 # --- once pushed, nothing is put back ---------------------------------------------------------
@@ -751,13 +896,13 @@ def test_a_retry_after_a_failed_check_still_needs_the_resolution_tested(
     scene: Resolving,
 ) -> None:
     conflicting(scene, UNVERIFIED, resolves())
-    scene.go().checks(Checks("failed", (FailedCheck("ci", None, None),)))
+    done = scene.go().checks(Checks("failed", (FailedCheck("ci", None, None),)))
+    scene.github.set_checks(REPO, scene.merge(done)["output"]["head"], Checks("none"))
 
     assert retry_run(scene.client, scene.run["id"]).status_code == 200
     step = scene.waiting_for_checks()
     number = int(step["output"]["pull_request"].rsplit("/", 1)[1])
     scene.github.open_pull_request_on(REPO, scene.branch, number, head=step["output"]["head"])
-    scene.github.set_checks(REPO, step["output"]["head"], Checks("none"))
     scene.clock.advance(seconds=61)
     done = scene.ended()
 

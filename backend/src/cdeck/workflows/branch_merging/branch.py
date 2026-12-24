@@ -207,6 +207,20 @@ def moved_off(git: Git, at: Combining) -> str | None:
     return f"{at.branch} is at {tip or 'no commit'}, where cdeck had left it at {at.left_at}."
 
 
+def files_changed(git: Git, at: Combining) -> str | None:
+    """Why the files may hold work of the user's, where they were noted as cdeck left them
+    (`left_files`) and are not so any more; None if they are, or were not noted.
+    """
+    if at.left_files is None:
+        return None
+    try:
+        if git.files_tree(at.worktree) == at.left_files:
+            return None
+    except GitError as error:
+        return f"The state of {at.branch} can't be checked: {error}"
+    return f"The files of the Worktree of {at.branch} changed since cdeck's last work there."
+
+
 def not_checked_out(git: Git, at: Combining) -> str | None:
     """Why the Worktree is not on the branch, so that putting it back would reset another one,
     or None if it is.
@@ -346,7 +360,9 @@ def _put_back(git: Git, step: Step) -> _PutBack:
     if at.open and at.rebuild is not None:  # an Accept that was under way
         changed = moved_in_rebuild(git, at)
     elif at.open:
-        changed = not_checked_out(git, at) or (moved_off(git, at) if at.pinned else None)
+        changed = not_checked_out(git, at) or (
+            (moved_off(git, at) or files_changed(git, at)) if at.pinned else None
+        )
     else:
         changed = changed_by_others(git, at)
     if changed is not None:

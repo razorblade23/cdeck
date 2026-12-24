@@ -98,7 +98,12 @@ def leave(ctx: AgentSteps, step: Step) -> None:
     at = combining_of(step)
     if at is None:
         return
-    if at.open or at.rebuild is not None:
+    if at.doing is not None and not at.open:  # cdeck stopped as it merged
+        try:
+            _take_back(ctx.git, step)
+        except GitError:  # the put-back says why it can't
+            branch.put_back_cancelled(ctx, step)
+    elif at.open or at.rebuild is not None:
         branch.put_back_cancelled(ctx, step)
     set_combining(step, None)
 
@@ -161,14 +166,17 @@ def _take_back(git: Git, step: Step) -> None:
 
 
 def _check_where_left(ctx: AgentSteps, step: Step) -> None:
-    """Raises `BadCombine` if the branch is not where cdeck left it, and from then on leaves it
-    alone: a commit of the user's is never dropped.
+    """Raises `BadCombine` if the branch is not where cdeck left it, or files it noted have changed,
+    and from then on leaves both alone: nothing of the user's is ever dropped.
     """
     at = _held(step)
     moved = branch.not_checked_out(ctx.git, at) or branch.moved_off(ctx.git, at)
     if moved is not None:
         set_combining(step, replace(at, open=False))
         raise branch.BadCombine("merge_branch_moved", moved)
+    if (changed := branch.files_changed(ctx.git, at)) is not None:
+        set_combining(step, replace(at, open=False))
+        raise branch.BadCombine("merge_worktree_dirty", changed)
 
 
 def _start_verifying(ctx: AgentSteps, db: Session, run: Run, step: Step, task: Task) -> bool:
@@ -178,7 +186,8 @@ def _start_verifying(ctx: AgentSteps, db: Session, run: Run, step: Step, task: T
     _check_where_left(ctx, step)
     definition = attempt_definition(run, step)
     if (waiting := admission.waits_for(ctx, db, run, task, definition)) is not None:
-        set_combining(step, replace(_held(step), waits=False))
+        files_as_left = _held(step).left_files or ctx.git.files_tree(_held(step).worktree)
+        set_combining(step, replace(_held(step), waits=False, left_files=files_as_left))
         return admission.queue(db, run, step, waiting)
     again = verify_rounds.again_due(db, step) is not None
     last = last_attempt(db, step.id)
@@ -188,8 +197,10 @@ def _start_verifying(ctx: AgentSteps, db: Session, run: Run, step: Step, task: T
     number = last.number + 1
     set_combining(step, replace(_held(step), waits=False))
     ctx.launch(AttemptToStart(db, run, task, step, definition, steps, number, dict(last.limits)))
-    if not again:  # commands that run again have no Agent at work
-        round_launched(step)
+    if step.waiting_for is not None or not again:  # commands that run again have no Agent
+        round_launched(ctx.git, step)
+    else:
+        set_combining(step, replace(_held(step), left_files=None))
     ctx.commit(db)
     return True
 
@@ -287,11 +298,10 @@ def _told(
     )
     entries: list[dict[str, Any]] = []
     told: list[resolving.Child] = []
+    # Read once, however long the Project's history: what the default branch holds and it did not.
+    brought = git.commits_between(directory, conflict.into, conflict.commit)
     for other in db.exec(query):
-        assert other.merge_commit is not None
-        if not git.commit_contains(directory, conflict.commit, other.merge_commit) or (
-            git.commit_contains(directory, conflict.into, other.merge_commit)
-        ):
+        if other.merge_commit not in brought:
             continue
         theirs = db.exec(
             select(Run).where(Run.task_id == other.id).order_by(col(Run.id).desc())
@@ -374,13 +384,17 @@ def round_fixed(ctx: AgentSteps, db: Session, project: Project, step: Step) -> N
     set_combining(step, replace(at, left_at=tip, pinned=True))
 
 
-def round_launched(step: Step) -> None:
-    """The Verify round's Attempt, unless it waits for a place, is at work and may move the
-    branch.
+def round_launched(git: Git, step: Step) -> None:
+    """A Verify round was launched. Its Attempt is at work and may move the branch; or, where it
+    waits for a place, nothing of cdeck's runs, and the files are noted as they are left.
     """
     at = combining_of(step)
-    if at is not None and step.waiting_for is None:
-        set_combining(step, replace(at, pinned=False))
+    if at is None:
+        return
+    if step.waiting_for is None:
+        set_combining(step, replace(at, pinned=False, left_files=None))
+    elif at.left_files is None:
+        set_combining(step, replace(at, left_files=git.files_tree(at.worktree)))
 
 
 def verified(ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt) -> str | None:
@@ -404,13 +418,6 @@ def verified(ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attemp
     attempt.verification = {**attempt.verification, "commit": tip}
     set_combining(step, replace(at, open=False, pinned=False))
     return tip
-
-
-def verify_failed(ctx: AgentSteps, db: Session, run: Run, step: Step) -> None:
-    """The Verify commands failed for good: a branch that moved meanwhile is left alone."""
-    at = combining_of(step)
-    if at is not None and at.pinned and branch.moved_off(ctx.git, at) is not None:
-        set_combining(step, replace(at, open=False))
 
 
 def keep(ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt, note: str) -> None:

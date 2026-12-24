@@ -52,6 +52,9 @@ class Combining:
     # `open`, with no Agent at work that may move the branch: it is to be at `left_at`.
     pinned: bool = False
     clean: str | None = None  # a commit of the default branch whose merge met no Conflict after all
+    # A tree of the Worktree's files as cdeck left them, while a Verify round waits for a place
+    # and so nothing of cdeck's runs there. What differs from it is the user's.
+    left_files: str | None = None
 
     @classmethod
     def from_stored(cls, stored: dict[str, Any] | None) -> "Combining | None":
@@ -76,6 +79,7 @@ class Combining:
             rebuild=stored.get("rebuild"),
             pinned=stored.get("pinned", False),
             clean=stored.get("clean"),
+            left_files=stored.get("left_files"),
         )
 
     def to_stored(self) -> dict[str, Any]:
@@ -98,6 +102,7 @@ class Combining:
             "seen": list(self.seen),
             **({"pinned": True} if self.pinned else {}),
             **({"clean": self.clean} if self.clean is not None else {}),
+            **({"left_files": self.left_files} if self.left_files is not None else {}),
         }
 
     @property

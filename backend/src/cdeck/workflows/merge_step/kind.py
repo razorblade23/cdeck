@@ -301,8 +301,8 @@ class MergeKind(KindBase):
     def verify_failure(self, ctx: AgentSteps, step: Step, message: str) -> tuple[str, str]:
         return resolving.verify_failure(message)
 
-    def verify_round_launched(self, step: Step) -> None:
-        branch_merging.verify_round_launched(step)
+    def verify_round_launched(self, ctx: AgentSteps, step: Step) -> None:
+        branch_merging.verify_round_launched(ctx, step)
 
     def keep_for_accept(
         self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt, note: str
