@@ -147,6 +147,7 @@ def test_another_tasks_branch_that_clashes_is_named_with_its_files_and_latest_ru
     assert found["conflicts"] == [
         {
             "task_id": other["id"],
+            "task_number": other["number"],
             "issue_number": None,
             "title": "theirs",
             "files": ["a.py", "b/c.py"],

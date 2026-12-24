@@ -12,7 +12,7 @@ test('claimHolder names only the number once that Task is gone', () => {
 
 test('claimLine says whose Claim it is', () => {
   assert.equal(
-    claimLine({ claim: { holder_task_id: 5, holder_title: 'Fix login' } }),
+    claimLine({ claim: { holder_task_id: 5, holder_task_number: 5, holder_title: 'Fix login' } }),
     'Claimed by the Session on T-5 Fix login',
   )
 })

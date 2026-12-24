@@ -28,6 +28,7 @@ type Extra = Partial<Omit<MapTask, 'labels' | 'blocked_by'>> & { labels?: string
 
 const blockerRead = (id: number, column: ColumnName = 'later') => ({
   id,
+  number: id,
   title: `Task ${id}`,
   column,
   wontfix: false,
@@ -204,7 +205,7 @@ test('a Parent Task waits for a Blocked Child Task that is on the map', () => {
   const tasks = [
     task(1),
     task(2, { by: [1], parent_id: 3 }),
-    task(3, { children: [{ id: 2, title: '', column: 'later' }], blocked_child_ids: [2] }),
+    task(3, { children: [{ id: 2, number: 2, title: '', column: 'later' }], blocked_child_ids: [2] }),
     task(4, { by: [3] }),
   ]
   const [group] = groupsOf(tasks)
@@ -297,7 +298,7 @@ test('the next step: each row of the table, and where it opens', () => {
     needsYouSession: { session_state },
   })
   const parent = (done: number, total: number) => task(1, { child_progress: { done, total } })
-  const claimed = (by: number) => task(1, { claim: { holder_task_id: by, holder_title: 'x' } })
+  const claimed = (by: number) => task(1, { claim: { holder_task_id: by, holder_task_number: by, holder_title: 'x' } })
   const cases: [string, MapTask, Work, object][] = [
     ['At a Gate', free, runNeedsYou('at_gate'), button('Answer its Gate', run)],
     ['Asking', free, runNeedsYou('asking'), button('Answer its questions', run)],
@@ -347,7 +348,7 @@ test('Begin here is on a free Task whose next step is yours', () => {
   assert.equal(says(task(2, { by: [1] }), runNeedsYou('at_gate')), false)
   const parent = (blocked_child_ids: number[]) =>
     task(1, {
-      children: [2, 3].map((id) => ({ id, title: '', column: 'later' })),
+      children: [2, 3].map((id) => ({ id, number: id, title: '', column: 'later' })),
       child_progress: { done: 0, total: 2 },
       blocked_child_ids,
     })

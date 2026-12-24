@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, RunsDep, SessionDep, SessionHostDep
 from cdeck.routers.runs import RunRead, _get_run, read_run
@@ -25,6 +26,7 @@ class PlannedChildRead(BaseModel):
     """A Child Task to be carried out, with its text as its Run will hold it."""
 
     task_id: int
+    task_number: int
     issue_number: int | None
     title: str
     body: str
@@ -32,10 +34,12 @@ class PlannedChildRead(BaseModel):
     notes: list[ChildNoteRead]
     labels: list[str]
     blocked_by: list[int]  # the Child Tasks of the set it builds on, by Task id
+    blocked_by_numbers: list[int]  # their numbers, in the same order
 
 
 class LeftOutRead(BaseModel):
     task_id: int
+    task_number: int | None  # None for a Task that is gone
     title: str
     reason: str  # a code
     message: str
@@ -63,6 +67,7 @@ class RunChildrenPlanRead(BaseModel):
     """What Run children would do now. `digest` is what beginning it must send back."""
 
     task_id: int
+    task_number: int
     task_title: str
     children: list[PlannedChildRead]  # in the order they are carried out
     left_out: list[LeftOutRead]
@@ -93,12 +98,23 @@ def read_plan(
     and why, and the Workflows to choose from.
     """
     parent, found = run_children.preview(session, github, host, read_paths, task_id)
+    numbers = numbers_of(
+        session,
+        [
+            task_id,
+            *(c.task_id for c in found.children),
+            *(b for c in found.children for b in c.blocked_by),
+            *(o.task_id for o in found.left_out),
+        ],
+    )
     return RunChildrenPlanRead(
         task_id=task_id,
+        task_number=numbers[task_id],
         task_title=parent.title,
         children=[
             PlannedChildRead(
                 task_id=c.task_id,
+                task_number=numbers[c.task_id],
                 issue_number=c.text.number,
                 title=c.title,
                 body=c.text.body,
@@ -106,11 +122,18 @@ def read_plan(
                 notes=[ChildNoteRead(author=a, text=t) for a, t in c.text.notes],
                 labels=list(c.labels),
                 blocked_by=list(c.blocked_by),
+                blocked_by_numbers=[numbers[b] for b in c.blocked_by],
             )
             for c in found.children
         ],
         left_out=[
-            LeftOutRead(task_id=o.task_id, title=o.title, reason=o.reason, message=o.message)
+            LeftOutRead(
+                task_id=o.task_id,
+                task_number=numbers.get(o.task_id),
+                title=o.title,
+                reason=o.reason,
+                message=o.message,
+            )
             for o in found.left_out
         ],
         workflows=[

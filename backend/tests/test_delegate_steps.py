@@ -183,13 +183,20 @@ def test_one_go_begins_a_child_run_on_each_child_task_and_the_parent_goes_on_onc
     assert [c["workflow_id"] for c in children] == ["child"] * 3
     assert hand["output"] == {
         "runs": [
-            {"index": i, "task_id": c["task_id"], "run_id": c["id"]} for i, c in enumerate(children)
+            {
+                "index": i,
+                "task_id": c["task_id"],
+                "task_number": c["task_number"],
+                "run_id": c["id"],
+            }
+            for i, c in enumerate(children)
         ]
     }
     for child in children:
         assert child["parent"] == {
             "run_id": parent["id"],
             "task_id": parent["task_id"],
+            "task_number": parent["task_number"],
             "task_title": "the big one",
             "workflow_name": "flow",
             "state": "completed",

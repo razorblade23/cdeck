@@ -39,7 +39,9 @@ def test_a_task_is_put_under_a_parent_and_listed_with_its_column(
     assert set_parent(client, child["id"], parent["id"]).json()["parent_id"] == parent["id"]
 
     shown = read(client, parent["id"])
-    assert shown["children"] == [{"id": child["id"], "title": "ticket", "column": "later"}]
+    assert shown["children"] == [
+        {"id": child["id"], "number": child["number"], "title": "ticket", "column": "later"}
+    ]
     assert shown["child_progress"] == {"done": 0, "total": 1}
     assert read(client, child["id"])["ancestor_ids"] == [parent["id"]]
 

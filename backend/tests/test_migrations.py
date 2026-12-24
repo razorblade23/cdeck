@@ -7,7 +7,7 @@ from alembic.config import Config
 from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
-from sqlalchemy import Engine, event, inspect, text
+from sqlalchemy import Connection, Engine, event, inspect, text
 from test_numbering import LATEST_MIGRATION
 from test_projects import make_project
 from test_tasks import make_task
@@ -360,6 +360,48 @@ def _migrate(engine: Engine, revision: str, *, down: bool = False) -> None:
 
 def _columns(engine: Engine, table: str) -> set[str]:
     return {column["name"] for column in inspect(engine).get_columns(table)}
+
+
+def _insert(conn: Connection, table: str, **values: object) -> None:
+    """Insert a row, filling every other column that takes no null with a placeholder."""
+    for column in inspect(conn).get_columns(table):
+        if column["nullable"] or column["default"] is not None or column["name"] in values:
+            continue
+        if column["name"] != "id":
+            values[column["name"]] = 0
+    names = ", ".join(f'"{name}"' for name in values)
+    marks = ", ".join(f":{name}" for name in values)
+    conn.execute(text(f"insert into {table} ({names}) values ({marks})"), values)
+
+
+def test_the_task_number_migration_numbers_every_task_by_its_id(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0082")
+    with engine.begin() as conn:
+        for project, name in ((1, "atlas"), (2, "borealis")):
+            _insert(conn, "project", id=project, name=name, working_dir=str(tmp_path))
+        for task_id, project in ((5, 1), (6, 2), (9, 1)):
+            _insert(conn, "task", id=task_id, project_id=project, title=f"t{task_id}")
+        _insert(conn, "run", id=1, task_id=5, dropped_blocker_id=9)
+        _insert(conn, "run", id=2, task_id=6)
+
+    _migrate(engine, "0083")
+
+    with engine.begin() as conn:
+        rows = conn.execute(text("select id, project_id, number from task order by id")).all()
+        assert rows == [(5, 1, 5), (6, 2, 6), (9, 1, 9)]
+        runs = conn.execute(text("select id, dropped_blocker_number from run order by id")).all()
+        assert runs == [(1, 9), (2, None)]
+        # `task` was not rebuilt: a deleted Task's id is still not given out again.
+        conn.execute(text("delete from task where id = 9"))
+        _insert(conn, "task", project_id=1, title="next")
+        assert conn.execute(text("select max(id) from task")).scalar() == 10
+    [index] = [i for i in inspect(engine).get_indexes("task") if i["name"].endswith("_number")]
+    assert index["unique"] and index["column_names"] == ["project_id", "number"]
+
+    _migrate(engine, "0082", down=True)
+    assert "number" not in _columns(engine, "task")
+    engine.dispose()
 
 
 def test_the_model_choice_migration_upgrades_and_downgrades(tmp_path: Path) -> None:

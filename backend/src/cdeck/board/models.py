@@ -4,7 +4,8 @@ from datetime import UTC, datetime
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
-from sqlalchemy import Index, text
+from sqlalchemy import Index, event, text, update
+from sqlalchemy.orm.attributes import set_committed_value
 from sqlmodel import JSON, AutoString, Column, Field, SQLModel
 
 from cdeck.board.built_in_kinds import with_built_ins
@@ -201,12 +202,16 @@ class Note(SQLModel, table=True):
 class Task(SQLModel, table=True):
     __table_args__ = (
         Index("ix_task_project_issue", "project_id", "issue_number", unique=True),
-        # A Task's id is its number, `T-42`, and is never given to another Task once deleted.
+        Index("ix_task_project_number", "project_id", "number", unique=True),
+        # A Task's id is never given to another Task once deleted.
         {"sqlite_autoincrement": True},
     )
 
     id: int | None = Field(default=None, primary_key=True)
     project_id: int = Field(foreign_key="project.id", index=True)
+    # What `T-42` means, unique within the Project. Every Task has one once it is saved: see
+    # `_number_new_task`. Never take it for the id (`board.task_numbers`).
+    number: int | None = None
     title: str
     body: str | None = None
     column: str = "later"  # now | next | later | done
@@ -315,3 +320,13 @@ class Task(SQLModel, table=True):
             by_user=self.handoff_by_user,
             at=self.handoff_at,
         )
+
+
+@event.listens_for(Task, "after_insert")
+def _number_new_task(_mapper: object, connection: Any, task: Task) -> None:
+    """Number a new Task by its id, whichever path made it."""
+    if task.number is not None:
+        return
+    table = Task.__table__  # type: ignore[attr-defined]
+    connection.execute(update(table).where(table.c.id == task.id).values(number=task.id))
+    set_committed_value(task, "number", task.id)

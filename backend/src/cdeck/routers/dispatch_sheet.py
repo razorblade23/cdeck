@@ -11,6 +11,7 @@ from cdeck.board import blockers, task_lookup, workflow_listing
 from cdeck.board.errors import NotFound
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
+from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.runs import ApprovedText
@@ -44,6 +45,7 @@ class RunSummary(BaseModel):
     """A Task's latest Run, for its Card."""
 
     task_id: int
+    task_number: int
     run_id: int
     workflow_name: str
     state: RunState
@@ -114,6 +116,7 @@ def read_run_summaries(project_id: int, session: SessionDep):
         )
     )
     loaded = blockers.Blockers.load(session, [project_id])
+    numbers = numbers_of(session, latest)
     summaries = []
     for run in latest.values():
         step = session.exec(
@@ -123,6 +126,7 @@ def read_run_summaries(project_id: int, session: SessionDep):
         summaries.append(
             RunSummary(
                 task_id=run.task_id,
+                task_number=numbers[run.task_id],
                 run_id=run.id,
                 workflow_name=run.workflow_name,
                 state=run.state,

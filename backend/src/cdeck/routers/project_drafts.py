@@ -14,6 +14,7 @@ from cdeck.board.caller_session import CallerSession
 from cdeck.board.errors import Forbidden, InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import Task, as_utc
 from cdeck.board.project_drafts import ProjectDraft
+from cdeck.board.task_numbers import with_task_numbers
 from cdeck.db import lock_out_other_changes
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import DraftNotifierDep, ReadPathsDep, SessionDep
@@ -57,6 +58,7 @@ class ProjectDraftRead(BaseModel):
     tracks: list[TrackBody]
     version: str
     task_id: int | None  # the Task whose Session wrote it
+    task_number: int | None = None  # None without one, or for a Task that is gone
     reason: str
     created_at: datetime
 
@@ -74,6 +76,7 @@ class ListChangesRead(BaseModel):
 
 class TaskMoveRead(BaseModel):
     task_id: int
+    task_number: int
     title: str
     from_track: str
     from_workflow: str
@@ -91,9 +94,9 @@ class ProjectDraftSummaryRead(BaseModel):
     stale: bool  # the lists have changed since the Draft was written
 
 
-def _read(draft: ProjectDraft) -> ProjectDraftRead:
+def _read(db: SessionDep, draft: ProjectDraft) -> ProjectDraftRead:
     return ProjectDraftRead.model_validate(
-        {**draft.model_dump(), "kinds": with_built_ins(draft.kinds)}
+        with_task_numbers(db, {**draft.model_dump(), "kinds": with_built_ins(draft.kinds)})
     )
 
 
@@ -107,13 +110,13 @@ def _draft_of(session: SessionDep, project_id: int) -> ProjectDraft:
 @router.get("", response_model=list[ProjectDraftRead])
 def list_project_drafts(session: SessionDep):
     """The Drafts, newest first."""
-    return [_read(draft) for draft in project_drafts.all_newest_first(session)]
+    return [_read(session, draft) for draft in project_drafts.all_newest_first(session)]
 
 
 @router.get("/{project_id}", response_model=ProjectDraftRead)
 def read_project_draft(project_id: int, session: SessionDep):
     """The Draft of the Project's lists, or `no_project_draft` (404)."""
-    return _read(_draft_of(session, project_id))
+    return _read(session, _draft_of(session, project_id))
 
 
 @router.get("/{project_id}/summary", response_model=ProjectDraftSummaryRead)
@@ -200,4 +203,4 @@ def submit_project_draft(
         ),
     )
     notifier.send_project_draft(draft)
-    return _read(draft)
+    return _read(session, draft)

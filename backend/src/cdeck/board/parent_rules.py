@@ -52,7 +52,7 @@ def has_open_below(session: Session, task: Task) -> bool:
 
 
 def _listed(nodes: Iterable[Node]) -> list[dict[str, Any]]:
-    return [{"id": n.id, "title": n.title, "column": n.column} for n in nodes]
+    return [{"id": n.id, "number": n.number, "title": n.title, "column": n.column} for n in nodes]
 
 
 def _numbers(nodes: Iterable[Node]) -> str:
@@ -86,7 +86,7 @@ def busy_refusal(found: list[tuple[Node, list[str]]], action: str) -> RuleViolat
         "children_busy",
         f"Nothing was changed. {action} needs these Tasks free: {named}. "
         "Stop or finish that first.",
-        busy=[{"id": n.id, "title": n.title, "why": why} for n, why in found],
+        busy=[{"id": n.id, "number": n.number, "title": n.title, "why": why} for n, why in found],
     )
 
 

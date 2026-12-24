@@ -51,9 +51,11 @@ def test_a_blocker_blocks_until_it_is_in_done(client: TestClient, tmp_path: Path
     assert shown["blocked_by"] == [
         {
             "id": blocker_id,
+            "number": blocker_id,
             "title": "first",
             "column": "later",
             "parent_id": None,
+            "parent_number": None,
             "wontfix": False,
         }
     ]

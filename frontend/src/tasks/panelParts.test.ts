@@ -14,8 +14,8 @@ import {
 } from './panelParts.ts'
 
 type Column = 'now' | 'next' | 'later' | 'done'
-const child = (id: number, column: Column) => ({ id, title: `Child ${id}`, column })
-const blocker = (id: number) => ({ id, title: `Task ${id}`, column: 'later' as const, wontfix: false })
+const child = (id: number, column: Column) => ({ id, number: id, title: `Child ${id}`, column })
+const blocker = (id: number) => ({ id, number: id, title: `Task ${id}`, column: 'later' as const, wontfix: false })
 
 test('a Body is cut to 8 lines only when that hides three lines or more', () => {
   assert.equal(bodyIsCut(3 * 24, 24, BODY_LINES), false)

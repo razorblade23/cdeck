@@ -16,7 +16,7 @@ import {
 import type { LeftOutChild, PlannedChild, RunChildrenPlan } from './runChildren.ts'
 
 const planned = (): PlannedChild => ({
-  task_id: 1,
+  task_id: 1, task_number: 1,
   issue_number: null,
   title: 'x',
   body: '',
@@ -24,10 +24,11 @@ const planned = (): PlannedChild => ({
   notes: [],
   labels: [],
   blocked_by: [],
+  blocked_by_numbers: [],
 })
-const leftOut = (): LeftOutChild => ({ task_id: 2, title: 'y', reason: 'done', message: 'z' })
+const leftOut = (): LeftOutChild => ({ task_id: 2, task_number: 2, title: 'y', reason: 'done', message: 'z' })
 const aPlan = (overrides: Partial<RunChildrenPlan> = {}): RunChildrenPlan => ({
-  task_id: 1,
+  task_id: 1, task_number: 1,
   task_title: 'Parent',
   children: [],
   left_out: [],
@@ -38,7 +39,7 @@ const aPlan = (overrides: Partial<RunChildrenPlan> = {}): RunChildrenPlan => ({
   ...overrides,
 })
 
-const child = (column: 'now' | 'next' | 'later' | 'done') => ({ id: 1, title: 'x', column })
+const child = (column: 'now' | 'next' | 'later' | 'done') => ({ id: 1, number: 1, title: 'x', column })
 
 test('a Parent Task with an open Child Task offers Run children', () => {
   const base = { column: 'later' as const, has_unfinished_run: false }

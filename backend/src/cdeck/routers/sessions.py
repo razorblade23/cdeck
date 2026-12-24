@@ -27,6 +27,7 @@ class UsageRead(BaseModel):
 
 class LiveSessionRead(BaseModel):
     task_id: int
+    task_number: int
     task_title: str
     project_id: int
     project_name: str

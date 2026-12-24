@@ -21,6 +21,7 @@ class Node:
     parent_id: int | None
     title: str
     column: str
+    number: int
 
 
 @dataclass(frozen=True)
@@ -61,9 +62,9 @@ class TaskTree:
         ids = set(project_ids)
         if not ids:
             return cls([])
-        query = select(Task.id, Task.project_id, Task.parent_id, Task.title, Task.column).where(
-            col(Task.project_id).in_(ids)
-        )
+        query = select(
+            Task.id, Task.project_id, Task.parent_id, Task.title, Task.column, Task.number
+        ).where(col(Task.project_id).in_(ids))
         return cls(Node(*row) for row in session.exec(query))
 
     def nodes(self) -> list[Node]:

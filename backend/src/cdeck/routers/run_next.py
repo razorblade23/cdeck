@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, RunsDep, SessionDep
 from cdeck.routers.run_children import LeftOutRead
@@ -14,6 +15,7 @@ router = APIRouter(tags=["run-next"])
 
 class PlannedTaskRead(BaseModel):
     task_id: int
+    task_number: int
     issue_number: int | None
     title: str
     workflow_id: str
@@ -51,10 +53,12 @@ def read_plan(project_id: int, session: SessionDep, github: GitHubDep, read_path
     with the Workflow its `▷ Run` would begin, and the ones left out and why.
     """
     _, plan = run_next.preview(session, github, read_paths, project_id)
+    numbers = numbers_of(session, [t.task_id for t in (*plan.tasks, *plan.left_out)])
     return RunNextPlanRead(
         tasks=[
             PlannedTaskRead(
                 task_id=t.task_id,
+                task_number=numbers[t.task_id],
                 issue_number=t.issue_number,
                 title=t.title,
                 workflow_id=t.workflow_id,
@@ -66,7 +70,13 @@ def read_plan(project_id: int, session: SessionDep, github: GitHubDep, read_path
             for t in plan.tasks
         ],
         left_out=[
-            LeftOutRead(task_id=o.task_id, title=o.title, reason=o.reason, message=o.message)
+            LeftOutRead(
+                task_id=o.task_id,
+                task_number=numbers[o.task_id],
+                title=o.title,
+                reason=o.reason,
+                message=o.message,
+            )
             for o in plan.left_out
         ],
         digest=plan.digest,
@@ -99,6 +109,7 @@ def begin_run_next(
         failed=(
             FailureRead(
                 task_id=begun.failed.task_id,
+                task_number=numbers_of(session, [begun.failed.task_id]).get(begun.failed.task_id),
                 title=begun.failed.title,
                 reason=begun.failed.reason,
                 message=begun.failed.message,

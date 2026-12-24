@@ -66,7 +66,9 @@ def test_a_branch_made_before_the_blocker_was_merged_lacks_its_work(
     sync(client, project["id"])
 
     response = client.get(f"/api/runs/{run['id']}/old-branch").json()
-    assert response["blockers"] == [{"id": blocker["id"], "title": "blocker"}]
+    assert response["blockers"] == [
+        {"id": blocker["id"], "number": blocker["number"], "title": "blocker"}
+    ]
 
 
 def test_a_branch_made_after_the_merge_has_the_work(

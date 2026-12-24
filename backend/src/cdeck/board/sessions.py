@@ -137,6 +137,7 @@ class ListedSession:
     """A live Session with the Task it works on and that Task's Project."""
 
     task_id: int
+    task_number: int
     task_title: str
     project_id: int
     project_name: str
@@ -187,6 +188,7 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
     return [
         ListedSession(
             task_id=task.id,
+            task_number=task.number,
             task_title=task.title,
             project_id=project.id,
             project_name=project.name,
@@ -384,7 +386,8 @@ def _project_busy(project: Project, holders: Sequence[Task]) -> RuleViolation:
         f"Project {project.name!r} already has {on}.",
         project_id=project.id,
         holding_tasks=[
-            {"id": holder.id, "title": holder.title, "agent": holder.agent} for holder in holders
+            {"id": holder.id, "number": holder.number, "title": holder.title, "agent": holder.agent}
+            for holder in holders
         ],
     )
 

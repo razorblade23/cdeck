@@ -196,6 +196,7 @@ def test_an_agent_resolves_a_conflict_and_go_completes_the_step(
         {
             "index": 1,
             "task_id": child["task_id"],
+            "task_number": child["task_number"],
             "run_id": child["id"],
             "issue_number": None,
             "title": child["task_title"],

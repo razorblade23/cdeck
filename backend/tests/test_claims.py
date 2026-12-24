@@ -57,7 +57,11 @@ def test_claiming_shows_whose_claim_it_is(client: TestClient, trio) -> None:
     response = claim(client, target, one)
 
     assert response.status_code == 200, response.text
-    assert response.json()["claim"] == {"holder_task_id": one, "holder_title": "one"}
+    assert response.json()["claim"] == {
+        "holder_task_id": one,
+        "holder_task_number": one,
+        "holder_title": "one",
+    }
     assert read(client, target)["claim"]["holder_task_id"] == one
 
 

@@ -239,6 +239,7 @@ def test_a_dispatch_that_fails_part_way_keeps_the_runs_begun_and_names_the_task(
     assert [r["task_id"] for r in body["runs"]] == [first["id"]]
     assert body["failed"] == {
         "task_id": second["id"],
+        "task_number": second["number"],
         "title": "second",
         "reason": "workflow_unusable",
         "message": "It can't run.",

@@ -1,16 +1,16 @@
-"""Finding a Task by its id. Imports nothing of the board's rules but the models and errors, so that
-any of them can.
+"""Finding a Task by its id, or by its number in a Project. Imports nothing of the board's rules
+but the models and errors, so that any of them can.
 """
 
 from datetime import datetime
 
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from cdeck.board.errors import NotFound
 from cdeck.board.models import Task
 
 # A Task's Project and time of creation, which tell it apart from a later Task given its id once
-# it was deleted. A Task's number is never given out again, so this only guards a database that was
+# it was deleted. A Task's id is never given out again, so this only guards a database that was
 # restored from before a deletion; it is kept for that, as the guard is cheap.
 TaskIdentity = tuple[int, datetime]
 
@@ -38,4 +38,15 @@ def get_same_task(session: Session, task_id: int, identity: TaskIdentity) -> Tas
     task = get_task(session, task_id)
     if not is_same_task(task, identity):
         raise NotFound("task_not_found", f"Task {task_id} was deleted.")
+    return task
+
+
+def get_task_by_number(session: Session, project_id: int, number: int) -> Task:
+    """The Project's Task with this number. There is no falling back to the Task with that id, or to
+    another Project's.
+    """
+    query = select(Task).where(Task.project_id == project_id, Task.number == number)
+    task = session.exec(query).first()
+    if task is None:
+        raise NotFound("task_not_found", f"This Project has no Task {number}.")
     return task

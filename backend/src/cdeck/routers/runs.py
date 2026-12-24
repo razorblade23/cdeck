@@ -23,6 +23,7 @@ from cdeck.board.models import AssessmentSource, Task, Track
 from cdeck.board.projects import get_project
 from cdeck.board.sessions import resume_refusal
 from cdeck.board.task_lookup import get_task
+from cdeck.board.task_numbers import numbers_of, with_task_numbers
 from cdeck.git import Git, GitError, GitTooOld, deleted_by_hand
 from cdeck.github import GitHubError
 from cdeck.routers.agent_rules import user_only
@@ -234,6 +235,7 @@ class ConflictChildRead(BaseModel):
     """A Child Task whose work one side of a Conflict held."""
 
     task_id: int
+    task_number: int | None
     run_id: int
     issue_number: int | None
     title: str
@@ -400,6 +402,7 @@ class RunLinkRead(BaseModel):
 
     run_id: int
     task_id: int
+    task_number: int | None  # None for a Task that is gone
     task_title: str
     workflow_name: str
     state: RunState
@@ -478,6 +481,7 @@ class IssueChangeRead(BaseModel):
 
 class BlockerLink(BaseModel):
     id: int
+    number: int
     title: str
 
 
@@ -541,6 +545,7 @@ class AssessmentChangeRead(BaseModel):
 class RunRead(BaseModel):
     id: int
     task_id: int
+    task_number: int
     # The Task's Project, which the header links to for its Track picks.
     project_id: int
     workflow_id: str
@@ -588,6 +593,7 @@ class RunRead(BaseModel):
     cancelled_by: str | None
     # Of a Run Cancelled for `blocker_dropped`: the blocker's Task and its title then.
     dropped_blocker_id: int | None
+    dropped_blocker_number: int | None
     dropped_blocker_title: str | None
     steps: list[StepRead]
     gate: GateRead | None
@@ -669,12 +675,14 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         ).all()
         reads.append(
             StepRead(
-                **step.model_dump(),
+                **{**step.model_dump(), "output": with_task_numbers(db, step.output)},
                 max_passes=repeating.max_passes(step),
                 can_accept=can_accept(step, attempts[-1] if attempts else None),
                 accept_note=branch_merging.accept_note(step, attempts[-1] if attempts else None),
                 attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],
-                resolutions=branch_merging.resolutions_shown(runs, db, run, step),
+                resolutions=with_task_numbers(
+                    db, branch_merging.resolutions_shown(runs, db, run, step)
+                ),
             )
         )
     gate = None
@@ -694,7 +702,9 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             workflow_name=run.workflow_name,
             workflow_gate_count=_gate_count(run),
             track_change=definition.get("track_change"),
-            resolutions=branch_merging.resolutions_shown(runs, db, run, step),
+            resolutions=with_task_numbers(
+                db, branch_merging.resolutions_shown(runs, db, run, step)
+            ),
             delegations=[
                 DelegationRead(
                     workflow_id=d.workflow_id,
@@ -715,7 +725,8 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             carry_on_fails=branch_merging.carry_on_fails(step),
         )
     waiting = [s for s in steps if s.waiting_for] if run.state == "queued" else []
-    project_id = db.get(Task, run.task_id).project_id
+    task = db.get(Task, run.task_id)
+    project_id = task.project_id
     held = queue_wait.held_by(run, bool(steps), blockers.Blockers.load(db, [project_id]))
     parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
     children = db.exec(select(Run).where(Run.parent_run_id == run.id).order_by(col(Run.id)))
@@ -723,17 +734,18 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
     carried = db.get(Run, run.carried_from_run_id) if run.carried_from_run_id is not None else None
     return RunRead(
         **run.model_dump(),
+        task_number=task.number,
         project_id=project_id,
         gate_count=_gate_count(run),
-        follow_on=_link(follow_on) if follow_on else None,
-        carried_from=_link(carried) if carried else None,
-        parent=_link(parent) if parent else None,
+        follow_on=_link(db, follow_on) if follow_on else None,
+        carried_from=_link(db, carried) if carried else None,
+        parent=_link(db, parent) if parent else None,
         approval=(
             ApprovalRead(gate=run.approved_by_gate, answer=run.approved_answer, at=run.approved_at)
             if run.approved_by_gate
             else None
         ),
-        children=[_link(child) for child in children],
+        children=[_link(db, child) for child in children],
         superseded=is_superseded(db, run),
         queued_for=queue_wait.queued_for(held, waiting[-1].waiting_for if waiting else None),
         queued_reset=waiting[-1].waiting_reset if waiting else None,
@@ -753,10 +765,11 @@ def _gate_count(run: Run) -> int:
     return sum(1 for step in files.walk(run.workflow["steps"]) if step["type"] in at_gates)
 
 
-def _link(run: Run) -> RunLinkRead:
+def _link(db: Session, run: Run) -> RunLinkRead:
     return RunLinkRead(
         run_id=run.id,
         task_id=run.task_id,
+        task_number=numbers_of(db, [run.task_id]).get(run.task_id),
         task_title=run.task_title,
         workflow_name=run.workflow_name,
         state=run.state,
@@ -859,6 +872,7 @@ class ConflictRead(BaseModel):
     """Another Task whose branch conflicts with the Run's Task branch, and the files that clash."""
 
     task_id: int
+    task_number: int
     issue_number: int | None
     title: str
     files: list[str]
@@ -903,6 +917,7 @@ def _other_branches(session: Session, task: Task) -> dict[str, ConflictRead]:
     return {
         other.worktree_branch: ConflictRead(
             task_id=other.id,
+            task_number=other.number,
             issue_number=other.issue_number,
             title=other.title,
             files=[],
@@ -1147,7 +1162,9 @@ def get_old_branch(run_id: int, session: SessionDep, git: GitDep):
     """
     run = _get_run(session, run_id)
     lacking = old_branch.lacking_blockers(session, git, run)
-    return OldBranchRead(blockers=[BlockerLink(id=t.id, title=t.title) for t in lacking])
+    return OldBranchRead(
+        blockers=[BlockerLink(id=t.id, number=t.number, title=t.title) for t in lacking]
+    )
 
 
 @router.get("/runs/{run_id}/text", response_model=ApprovedText)
@@ -1165,6 +1182,7 @@ def get_run_issue(run_id: int, session: SessionDep, github: GitHubDep):
 class ReturningChildRead(BaseModel):
     run_id: int
     task_id: int
+    task_number: int
     title: str
     text: ApprovedText  # what the Parent's Retry approves for it
 
@@ -1173,11 +1191,13 @@ class ExcludedReasonRead(BaseModel):
     code: str
     message: str
     blocker_task_id: int | None = None  # the child it builds on, for "builds on" codes
+    blocker_task_number: int | None = None
 
 
 class ExcludedChildRead(BaseModel):
     run_id: int
     task_id: int
+    task_number: int | None  # None for a Task that is gone
     title: str
     reason: ExcludedReasonRead
 
@@ -1206,20 +1226,29 @@ def get_parent_retry(run_id: int, session: SessionDep, github: GitHubDep):
         task = get_task(session, child.task_id)
         text = ApprovedText.from_read(task_text.read(session, github, task))
         returning.append(
-            ReturningChildRead(run_id=child.id, task_id=task.id, title=task.title, text=text)
+            ReturningChildRead(
+                run_id=child.id,
+                task_id=task.id,
+                task_number=task.number,
+                title=task.title,
+                text=text,
+            )
         )
     excluded = []
+    blocker_numbers = numbers_of(session, [i.reason.blocker_task_id for i in outcome.excluded])
     for item in outcome.excluded:
         task = session.get(Task, item.run.task_id)
         excluded.append(
             ExcludedChildRead(
                 run_id=item.run.id,
                 task_id=item.run.task_id,
+                task_number=task.number if task is not None else None,
                 title=task.title if task is not None else (item.run.task_title or ""),
                 reason=ExcludedReasonRead(
                     code=item.reason.code,
                     message=item.reason.message,
                     blocker_task_id=item.reason.blocker_task_id,
+                    blocker_task_number=blocker_numbers.get(item.reason.blocker_task_id),
                 ),
             )
         )

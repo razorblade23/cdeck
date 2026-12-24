@@ -224,7 +224,7 @@ def test_a_project_with_a_session_on_another_task_is_busy(
 
     assert refusal["reason"] == "project_busy"
     assert refusal["holding_tasks"] == [
-        {"id": holder["id"], "title": "holder", "agent": "claude-code"}
+        {"id": holder["id"], "number": holder["number"], "title": "holder", "agent": "claude-code"}
     ]
     assert "'holder'" in refusal["message"]
 

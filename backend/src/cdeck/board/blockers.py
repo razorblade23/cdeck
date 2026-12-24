@@ -47,6 +47,8 @@ class Blocker:
     column: str
     parent_id: int | None  # with it, whether the blocker is Open: a Child Task stored in Later
     wontfix: bool  # it carries the `wontfix` Label, so in Done it was dropped, not carried out
+    number: int
+    parent_number: int | None
 
     @property
     def open(self) -> bool:
@@ -62,6 +64,7 @@ class Hold:
     id: int
     title: str
     state: Literal["open", "unmerged"]
+    number: int
 
 
 def unmerged_in_done(session: Session, project_ids: Iterable[int]) -> Iterable[int]:
@@ -156,7 +159,16 @@ class Blockers:
         node = self._tree.node(task_id)
         if node is None:
             return None
-        return Blocker(node.id, node.title, node.column, node.parent_id, node.id in self._wontfix)
+        parent = None if node.parent_id is None else self._tree.node(node.parent_id)
+        return Blocker(
+            node.id,
+            node.title,
+            node.column,
+            node.parent_id,
+            node.id in self._wontfix,
+            node.number,
+            parent.number if parent else None,
+        )
 
     def blockers_of(self, task_id: int) -> list[Blocker]:
         """Every blocker of the Task, in Done or not, in the order they were made."""
@@ -174,9 +186,9 @@ class Blockers:
         held: list[Hold] = []
         for b in self.blockers_of(task_id):
             if b.open:
-                held.append(Hold(b.id, b.title, "open"))
+                held.append(Hold(b.id, b.title, "open", b.number))
             elif b.id in self._unmerged and not b.wontfix:  # a dropped one never holds a Run
-                held.append(Hold(b.id, b.title, "unmerged"))
+                held.append(Hold(b.id, b.title, "unmerged", b.number))
         return held
 
     def dropped(self, task_id: int) -> bool:

@@ -44,6 +44,7 @@ class Claim:
     task_id: int
     holder_task_id: int
     holder_title: str | None  # None if the holder's Task is gone
+    holder_task_number: int | None  # None if the holder's Task is gone
 
 
 def _counts(row: TaskClaim, keys: dict[int, str] | None) -> bool:
@@ -75,14 +76,16 @@ def read_claims(
         if _counts(row, keys)
     ]
     holders = {r.holder_task_id for r in rows}
-    titles = {
-        task_id: title
-        for task_id, title in db.exec(
-            select(Task.id, Task.title).where(col(Task.id).in_(holders))
+    named = {
+        task_id: (title, number)
+        for task_id, title, number in db.exec(
+            select(Task.id, Task.title, Task.number).where(col(Task.id).in_(holders))
         ).all()
     }
     return {
-        row.task_id: Claim(row.task_id, row.holder_task_id, titles.get(row.holder_task_id))
+        row.task_id: Claim(
+            row.task_id, row.holder_task_id, *named.get(row.holder_task_id, (None, None))
+        )
         for row in rows
     }
 

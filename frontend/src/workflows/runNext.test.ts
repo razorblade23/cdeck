@@ -16,7 +16,7 @@ import {
 import type { RunNextPlan, RunNextTask } from './runNext.ts'
 
 const planned = (overrides: Partial<RunNextTask> = {}): RunNextTask => ({
-  task_id: 1,
+  task_id: 1, task_number: 1,
   issue_number: null,
   title: 'x',
   workflow_id: 'tri',
@@ -40,8 +40,8 @@ test('the button counts the Tasks that are not running and whose Run would begin
     { id: 3, has_unfinished_run: false },
   ]
   const picks = [
-    { task_id: 1, workflow_id: 'tri' },
-    { task_id: 3, workflow_id: null },
+    { task_id: 1, task_number: 1, workflow_id: 'tri' },
+    { task_id: 3, task_number: 3, workflow_id: null },
   ]
   assert.deepEqual(nextButton(cards, picks), { count: 1, reason: null })
   assert.deepEqual(nextButton(cards, undefined), { count: 2, reason: null })
@@ -62,7 +62,7 @@ test('the labels carry the count', () => {
 })
 
 test('every listed Task is ticked until unticked, and they go in the plan order', () => {
-  const plan = aPlan({ tasks: [planned({ task_id: 5 }), planned({ task_id: 2 }), planned({ task_id: 9 })] })
+  const plan = aPlan({ tasks: [planned({ task_id: 5, task_number: 5 }), planned({ task_id: 2, task_number: 2 }), planned({ task_id: 9, task_number: 9 })] })
   assert.deepEqual(tickedIds(plan, new Set()), [5, 2, 9])
   assert.deepEqual(tickedIds(plan, new Set([2])), [5, 9])
   assert.deepEqual(tickedIds(plan, new Set([2, 5, 9, 11])), [])
@@ -115,8 +115,8 @@ test('the summary counts what is run and what is left out', () => {
   assert.match(planSummary(one), /^1 Task in Next/)
   assert.doesNotMatch(planSummary(one), /left out/)
   const out = aPlan({
-    tasks: [planned(), planned({ task_id: 2 })],
-    left_out: [{ task_id: 3, title: 'z', reason: 'unfinished_run', message: 'm' }],
+    tasks: [planned(), planned({ task_id: 2, task_number: 2 })],
+    left_out: [{ task_id: 3, task_number: 3, title: 'z', reason: 'unfinished_run', message: 'm' }],
   })
   assert.match(planSummary(out), /^2 Tasks in Next/)
   assert.match(planSummary(out), /1 left out\.$/)
@@ -130,7 +130,7 @@ test('a plan_changed refusal is told from any other', () => {
 })
 
 test('a partial failure names the Task that failed and how many began', () => {
-  const failed = { task_id: 4, title: 'second', reason: 'r', message: 'It can’t run.' }
+  const failed = { task_id: 4, task_number: 4, title: 'second', reason: 'r', message: 'It can’t run.' }
   assert.equal(failureLine({ runs: [], failed: null }), null)
   assert.match(failureLine({ runs: [], failed }) ?? '', /^None began\. T-4 second could not begin: It can’t run\./)
   const line = failureLine({ runs: [{} as never, {} as never], failed }) ?? ''

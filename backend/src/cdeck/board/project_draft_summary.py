@@ -32,6 +32,7 @@ class Move:
     """A waiting Task whose Track or Workflow the Draft would change."""
 
     task_id: int
+    task_number: int
     title: str
     from_track: str
     from_workflow: str
@@ -145,6 +146,7 @@ def _moves(session: Session, project: Project, rules: list[routing.TrackRule]) -
             moves.append(
                 Move(
                     task.id,
+                    task.number,
                     task.title,
                     before.name,
                     before.workflow,

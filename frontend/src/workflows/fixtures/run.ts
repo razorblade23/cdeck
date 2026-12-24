@@ -57,6 +57,7 @@ export function aRun(overrides: Partial<Run> = {}): Run {
   return {
     id: 1,
     task_id: 1,
+    task_number: 1,
     project_id: 1,
     workflow_id: 'pipeline',
     workflow_name: 'Pipeline',
@@ -86,6 +87,7 @@ export function aRun(overrides: Partial<Run> = {}): Run {
     held_by: [],
     cancelled_by: null,
     dropped_blocker_id: null,
+    dropped_blocker_number: null,
     dropped_blocker_title: null,
     steps: [],
     gate: null,

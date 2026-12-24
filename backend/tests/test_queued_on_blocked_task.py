@@ -54,7 +54,9 @@ def test_a_dispatch_on_a_blocked_task_makes_a_queued_run_that_reaches_no_step(
     run = dispatched(client, task_id, "go")
 
     assert waits(run, blocker_id)
-    assert run["held_by"] == [{"id": blocker_id, "title": "first", "state": "open"}]
+    assert run["held_by"] == [
+        {"id": blocker_id, "number": blocker_id, "title": "first", "state": "open"}
+    ]
     looked(client)
     assert waits(get_run(client, run["id"]), blocker_id)
 
@@ -229,7 +231,7 @@ def test_the_pages_say_what_it_waits_for(
     pid, task_id, blocker_id = pair(client, tmp_path)
     write_workflow(workflows, "go", GATE)
     run = dispatched(client, task_id, "go")
-    held = [{"id": blocker_id, "title": "first", "state": "open"}]
+    held = [{"id": blocker_id, "number": blocker_id, "title": "first", "state": "open"}]
 
     sheet = client.get(f"/api/tasks/{task_id}/workflows/go/sheet").json()
     assert sheet["held_by"] == held

@@ -182,6 +182,7 @@ def listed_as_combined(client: TestClient, run: dict, *indexes: int) -> list[dic
         {
             "index": n,
             "task_id": children[n]["task_id"],
+            "task_number": children[n]["task_number"],
             "run_id": children[n]["id"],
             "issue_number": children[n]["issue_number"],
             "title": children[n]["task_title"],
@@ -678,7 +679,14 @@ def test_a_child_whose_run_is_gone_is_left_out_with_only_its_place(
     assert done["state"] == "completed", done
     output = step_of(done, "combine")["output"]
     assert output["left_out"] == [
-        {"index": 0, "task_id": None, "run_id": None, "issue_number": None, "title": None}
+        {
+            "index": 0,
+            "task_id": None,
+            "task_number": None,
+            "run_id": None,
+            "issue_number": None,
+            "title": None,
+        }
     ]
     assert [c["index"] for c in output["combined"]] == [1, 2]
     assert [commit for _, commit in git.merged] == tips[1:]
@@ -752,12 +760,17 @@ def test_a_combine_step_run_directly_merges_the_children_and_succeeds(
     assert changed is True
     parent_branch = branch_of_task(client, run["task_id"])
     tip = git.branches_of(tmp_path)[parent_branch]
+    # The stored output, without the numbers the API puts beside the ids.
+    combined = [
+        {key: value for key, value in child.items() if key != "task_number"}
+        for child in listed_as_combined(client, run, 0, 1, 2)
+    ]
     assert ctx.outcomes == [
         (
             "succeed",
             "combine",
             {
-                "combined": listed_as_combined(client, run, 0, 1, 2),
+                "combined": combined,
                 "left_out": [],
                 "branch": parent_branch,
                 "tip": tip,

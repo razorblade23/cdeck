@@ -112,7 +112,10 @@ def test_the_items_become_child_tasks_of_the_runs_task_in_list_order(
     assert all(c["issue_number"] is None and c["parent_id"] == task["id"] for c in children)
     [make] = [s for s in done["steps"] if s["key"] == "make"]
     assert make["output"] == {
-        "items": [{"index": i, "task_id": c["id"]} for i, c in enumerate(children)]
+        "items": [
+            {"index": i, "task_id": c["id"], "task_number": c["number"]}
+            for i, c in enumerate(children)
+        ]
     }
     assert all(c["column"] == "later" for c in children)
 
