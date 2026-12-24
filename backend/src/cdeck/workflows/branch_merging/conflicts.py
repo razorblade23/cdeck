@@ -151,7 +151,7 @@ def _involved(
             child = db.get(Run, entry["run_id"]) if entry["run_id"] is not None else None
             if child is None or not belongs(child, run):
                 continue
-            told = resolving.Child(task_text.held(db, child), delegating._summary_of(db, child))
+            told = resolving.Child(task_text.held(db, child), delegating.summary_of(db, child))
             if git.commit_contains(directory, conflict.into, entry["commit"]):
                 onto.append((entry, told))
             elif git.commit_contains(directory, conflict.commit, entry["commit"]):

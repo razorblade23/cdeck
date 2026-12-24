@@ -10,7 +10,7 @@ Three things change:
 - **The history.** `{{ history }}` gives a step what happened on the Task so far, built by cdeck from its own records: every finished Step with its output, in every Pass, with the Verify results, the combined Child Tasks, the Child Runs and the earlier Runs. A `<step>.<field>` can't do this, as it may name only a Step certain to have run and reads only the last Pass.
 - **The fallback.** With no such description, it is the `summary` of each Step that changed files, in order, and never that of a Step that didn't.
 
-A Step **changed files** if the Task's branch stands elsewhere after it than before it. What its definition allows is not enough: the step that runs the full test suite may write files, but its report describes no change.
+A Step **changed files** if the Task's branch stands elsewhere after it than before it. What its definition allows is not enough: the step that runs the full test suite may write files, but its report describes no change. A Merge step is the exception: resolving a Conflict with the default branch (ADR-0068), with its Verify rounds, does not make a written description out of date, as when you press for it, while a round that fixes failed checks does.
 
 ## A failed description step doesn't stop its Run
 

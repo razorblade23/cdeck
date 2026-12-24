@@ -8,7 +8,7 @@ import type { Path } from '../workflows/stepTree'
 import { AgentBlock } from './AgentBlock'
 import { VerifyCommands } from './AgentFields'
 import type { Source } from './Fields'
-import { RoundsPicker } from './FixChecksFields'
+import { RoundsPicker } from './RoundsPicker'
 
 /** The switch that writes `resolve:` or takes it out, and while it is there its settings. */
 export function MergeResolveFields({ source, path }: { source: Source; path: Path }) {

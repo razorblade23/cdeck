@@ -238,6 +238,11 @@ export function mergingLine(
   )
 }
 
+/** What the dialog says while the Run that has an Agent resolve the Conflict is being started. */
+export function resolvingLine(seconds: number): string {
+  return waitingLine('Looking at the branch and starting the Run…', seconds)
+}
+
 /** What the dialog says while a draft is being opened. */
 export function openingDraftLine(seconds: number): string {
   return waitingLine('Pushing the branch and opening a draft on GitHub…', seconds)

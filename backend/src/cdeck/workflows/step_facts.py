@@ -7,7 +7,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task
-from cdeck.workflows.models import RESOLVE_STEP_TYPE, Run, Step
+from cdeck.workflows.models import MERGE_STEP_TYPE, RESOLVE_STEP_TYPE, Run, Step
 from cdeck.workflows.run_lookup import TRACK_GATE_KEY, definition_of
 
 
@@ -27,11 +27,12 @@ def merged_record(task: Task) -> dict[str, Any] | None:
 
 def resolves(run: Run, step: Step) -> bool:
     """Whether the Step is one whose Conflicts an Agent may resolve, and whose limits a Retry
-    takes: a Combine step with `resolve`, a blockers step or the step you asked to resolve one.
+    takes: a Combine or Merge step with `resolve`, a blockers step or the step you asked to
+    resolve one.
     """
     if step.type in ("blockers", RESOLVE_STEP_TYPE):
         return True
-    return step.type == "combine" and "resolve" in definition_of(run, step.key)
+    return step.type in ("combine", MERGE_STEP_TYPE) and "resolve" in definition_of(run, step.key)
 
 
 def is_track_gate(step: Step) -> bool:
@@ -43,7 +44,9 @@ def merge_made(step: Step) -> bool:
     """Whether a Merge step has GitHub's merge recorded, so a Retry would merge a merged Pull
     request again.
     """
-    return step.type == "merge" and bool(step.finish_owed or "merge_commit" in (step.output or {}))
+    return step.type == MERGE_STEP_TYPE and bool(
+        step.finish_owed or "merge_commit" in (step.output or {})
+    )
 
 
 def is_superseded(db: Session, run: Run) -> bool:

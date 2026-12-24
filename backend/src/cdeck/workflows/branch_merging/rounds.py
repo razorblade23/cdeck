@@ -58,6 +58,18 @@ def only_yours(paths: list[str]) -> list[str]:
     return [p for p in paths if checks.is_protected(p) or p.split("/", 1)[0] == ".github"]
 
 
+def only_yours_message(paths: list[str], what: str = "It") -> str:
+    return (
+        f"{what} conflicts in files no Agent may write: {', '.join(paths)}. "
+        "Only you can resolve them."
+    )
+
+
+def rounds_spent_message(count: int, then: str = "") -> str:
+    rounds = f"{count} round{'s' if count != 1 else ''}"
+    return f"It was resolved in {rounds}, as many as `resolve:` allows{then}."
+
+
 def under_way(step: Step) -> bool:
     """Whether a round is under way with no Attempt that runs or commands that do."""
     at = combining_of(step)
@@ -198,6 +210,9 @@ def _start_verifying(ctx: AgentSteps, db: Session, run: Run, step: Step, task: T
     number = last.number + 1
     set_combining(step, replace(_held(step), waits=False))
     ctx.launch(AttemptToStart(db, run, task, step, definition, steps, number, dict(last.limits)))
+    if step.state != "running":  # it could not start: the step has failed, the branch put back
+        ctx.commit(db)
+        return True
     if step.waiting_for is not None or not again:  # commands that run again have no Agent
         round_launched(ctx.git, step)
     else:
@@ -255,11 +270,8 @@ def _start_resolving(
         return True
     set_combining(step, replace(_held(step), open=True))  # so that a failure ends the merge
     if protected := only_yours(conflict.paths):
-        raise branch.BadCombine(
-            CONFLICT,
-            f"Merging {name} into {branch_name} conflicts in files no Agent may write: "
-            f"{', '.join(protected)}. Only you can resolve them.",
-        )
+        what = f"Merging {name} into {branch_name}"
+        raise branch.BadCombine(CONFLICT, only_yours_message(protected, what))
     conflicts.start_resolving(
         ctx,
         db,
@@ -296,9 +308,7 @@ def _told(
     """
     text = task_text.held(db, run)
     # A Run you asked to resolve a Conflict did none of a Task's work, so it says nothing of it.
-    if (done := work_run(db, task.id)) is not None and (
-        summary := delegating._summary_of(db, done)
-    ):
+    if (done := work_run(db, task.id)) is not None and (summary := delegating.summary_of(db, done)):
         text += f"\n\nWhat was done, as its Agent summed it up:\n{summary}"
     query = (
         select(Task)
@@ -326,7 +336,7 @@ def _told(
         )
         if theirs is not None:
             told.append(
-                resolving.Child(task_text.held(db, theirs), delegating._summary_of(db, theirs))
+                resolving.Child(task_text.held(db, theirs), delegating.summary_of(db, theirs))
             )
         else:
             heading = f"Task T-{other.number}"
@@ -383,7 +393,7 @@ def resolution_taken(
     verifying.start(ctx, run, step, attempt, definition)
 
 
-def round_fixed(ctx: AgentSteps, db: Session, project: Project, step: Step) -> None:
+def round_fixed(ctx: AgentSteps, project: Project, step: Step) -> None:
     """A Verify round's Attempt ended well, and the commands run again: the branch is to stay
     where the Attempt left it while they do.
     """
@@ -502,12 +512,6 @@ def list_resolutions(step: Step) -> list[str]:
         )
     step.output = {**output, "resolved": list(listed.values())}
     return list(listed)
-
-
-def resolutions_of(attempts: list[Attempt]) -> list[str]:
-    """The merge commits of the Resolutions the Attempts made, or kept for an Accept."""
-    found = (resolution_of(attempt) for attempt in attempts)
-    return list(dict.fromkeys(r["merge_commit"] for r in found if r is not None))
 
 
 def entries_of(step: Step) -> list[dict[str, Any]]:

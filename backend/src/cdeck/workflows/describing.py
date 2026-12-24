@@ -5,8 +5,8 @@ imports this, so it imports nothing that imports the board's side of Runs.
 
 from collections.abc import Sequence
 
-from cdeck.workflows import occupancy
-from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows import branch_merging, occupancy
+from cdeck.workflows.models import MERGE_STEP_TYPE, Attempt, Run, Step
 
 
 def body_field(step: Step) -> str | None:
@@ -34,8 +34,10 @@ def changed_branch(
         return False
     if step.type in ("combine", "blockers"):
         return True
-    if step.type == "merge":  # a round of fixing failed checks, or of resolving Conflicts
-        return bool(attempts)
+    if step.type == MERGE_STEP_TYPE:
+        # A round of fixing failed checks changes what the work does; resolving a Conflict with
+        # the default branch does not, as when you press for it (ADR-0067, ADR-0068).
+        return any(branch_merging.is_fix_attempt(a) for a in attempts)
     if step.type != "agent" or not attempts or not occupancy.step_changes_files(step, run):
         return False
     if step.end_commit is None:

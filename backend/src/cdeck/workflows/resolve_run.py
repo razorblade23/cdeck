@@ -18,16 +18,15 @@ from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import live_task_ids
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
-from cdeck.git import Git, GitError, MergeRefused
+from cdeck.git import Git
 from cdeck.github import GitHub
 from cdeck.session_host import SessionHost
 from cdeck.workflows import branch_merging, files, occupancy, task_text
 from cdeck.workflows.models import (
+    MERGE_STEP_TYPE,
     RESOLVE_CONFLICT_WORKFLOW_ID,
     RESOLVE_STEP_TYPE,
-    Attempt,
     Run,
-    Step,
 )
 from cdeck.workflows.run_context import AgentSteps
 
@@ -73,15 +72,10 @@ def _refusal(
     db: Session, git: Git, host: SessionHost, task_id: int, found: merging.Assessment
 ) -> tuple[str, str] | None:
     """Why no Agent may resolve the assessed branch's Conflict now, as a code and words."""
-    task = get_task(db, task_id)
-    project = get_project(db, task.project_id)
-    switch_on, done = project.parallel_sessions, task.column == "done"
-    unfinished = task_id in occupancy.unfinished_task_ids(db)
+    of_task, switched_off = _board_refusals(db, task_id)
     db.commit()
-    if done:
-        return ("task_done", "No Run begins on a Task in Done.")
-    if unfinished:
-        return _RUN_UNFINISHED
+    if of_task is not None:
+        return of_task
     if (first := next((f for f in found.findings if f.code == "unavailable"), None)) is not None:
         return ("resolve_unavailable", first.message)
     conflict = next((f for f in found.findings if f.code == "conflict"), None)
@@ -93,13 +87,9 @@ def _refusal(
     if (base := next((f for f in found.findings if f.code == "wrong_base"), None)) is not None:
         return ("wrong_base", base.message)
     if protected := branch_merging.only_yours(list(conflict.files)):
-        return (
-            "conflict_only_yours",
-            f"It conflicts in files no Agent may write: {', '.join(protected)}. Only you can "
-            "resolve them.",
-        )
-    if not switch_on:
-        return _SWITCH_OFF
+        return ("conflict_only_yours", branch_merging.only_yours_message(protected))
+    if switched_off is not None:
+        return switched_off
     try:
         live = task_id in live_task_ids(host)
     except UpstreamFailure as error:
@@ -108,6 +98,22 @@ def _refusal(
         return ("live_session", "A Session is live on this Task: end it first.")
     assert found.worktree is not None
     return _dirty(git, found.worktree)
+
+
+def _board_refusals(
+    db: Session, task_id: int
+) -> tuple[tuple[str, str] | None, tuple[str, str] | None]:
+    """What the board says against a Run that resolves, whatever git says: of the Task first; and,
+    apart, of the Project's switch, which is told of only where there is a Conflict to resolve.
+    """
+    task = get_task(db, task_id)
+    project = get_project(db, task.project_id)
+    of_task = None
+    if task.column == "done":
+        of_task = ("task_done", "No Run begins on a Task in Done.")
+    elif task_id in occupancy.unfinished_task_ids(db):
+        of_task = _RUN_UNFINISHED
+    return of_task, None if project.parallel_sessions else _SWITCH_OFF
 
 
 def _dirty(git: Git, worktree: str) -> tuple[str, str] | None:
@@ -121,46 +127,19 @@ def _dirty(git: Git, worktree: str) -> tuple[str, str] | None:
 
 def tested(db: Session, git: Git, task_id: int, found: merging.Assessment) -> bool | None:
     """Whether the assessed head was tested, where the branch holds a Resolution the default branch
-    lacks: the Verify commands passed on that very commit, or a GitHub check passed on it. None
-    where it holds no such Resolution. Those of a Merge step count too, as one Skipped as untested
-    leaves.
+    lacks: the Verify commands passed on that very commit, or a GitHub check succeeded on it. None
+    where it holds no such Resolution (`branch_merging.tested`).
     """
     head, worktree, branch = found.head, found.worktree, found.branch
     if head is None or worktree is None or branch is None or found.merged is not None:
         return None
-    rows = db.exec(
-        select(Attempt, Step.type)
-        .join(Step, col(Step.id) == col(Attempt.step_id))
-        .join(Run, col(Run.id) == col(Step.run_id))
-        .where(Run.task_id == task_id)
-        .order_by(col(Attempt.id))
-    ).all()
-    made = branch_merging.resolution_commits(
-        [a for a, step_type in rows if step_type in branch_merging.ROUNDS_STEP_TYPES]
-    )
-    passed = {
-        a.verification.get("commit")
-        for a, _ in rows
-        if a.verification is not None and a.verification.get("passed")
-    }
-    db.commit()
-    if not made:
-        return None
-    try:
-        default = git.merge_target_commit(worktree, branch)
-        if not git.commits_between(worktree, default, head).intersection(made):
-            return None
-    except (GitError, MergeRefused):
-        pass  # it can't be told that the default branch holds them
-    if head in passed:
-        return True
+    resolutions = branch_merging.task_resolutions(db, task_id)
+    db.commit()  # no transaction stays open while git is asked
     pull, checks = found.pull_request, found.checks
-    return bool(
-        pull is not None
-        and pull.head_commit == head
-        and checks is not None
-        and checks.state == "passed"
+    succeeded = bool(
+        pull is not None and pull.head_commit == head and checks is not None and checks.succeeded
     )
+    return branch_merging.tested(git, worktree, branch, head, resolutions, succeeded)
 
 
 # --- the Run ---------------------------------------------------------------------------------
@@ -171,7 +150,7 @@ def _source(db: Session, task_id: int) -> tuple[Run, dict[str, Any]] | None:
     query = select(Run).where(Run.task_id == task_id).order_by(col(Run.id).desc())
     for run in db.exec(query):
         for step in files.walk(run.workflow["steps"]):
-            if step["type"] == "merge" and "resolve" in step:
+            if step["type"] == MERGE_STEP_TYPE and "resolve" in step:
                 return run, step["resolve"]
     return None
 
@@ -215,17 +194,16 @@ def begin(
     task = get_task(db, task_id)
     project = get_project(db, task.project_id)
     ensure_not_archived(project)
-    if task.column == "done":
-        raise RuleViolation("task_done", "No Run begins on a Task in Done.")
-    if task_id in occupancy.unfinished_task_ids(db):
-        raise RuleViolation(*_RUN_UNFINISHED)
+    of_task, switched_off = _board_refusals(db, task_id)
+    if of_task is not None:
+        raise RuleViolation(*of_task)
     if occupancy.has_stopping_step(db, task_id):
         raise RuleViolation(
             "resolve_unavailable",
             "A cancelled Agent step on this Task is still stopping: wait for it to stop.",
         )
-    if not project.parallel_sessions:
-        raise RuleViolation(*_SWITCH_OFF)
+    if switched_off is not None:
+        raise RuleViolation(*switched_off)
     if task_id in live_task_ids(host):  # no Start comes between this and the Run
         raise RuleViolation("live_session", "A Session is live on this Task: end it first.")
     assert found.worktree is not None and found.branch is not None

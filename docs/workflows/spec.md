@@ -747,7 +747,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   A Retry starts the step afresh: every round is available again and `fixes` is empty, fix commits already pushed stay on the branch, and the step waits for the checks of the branch's current head.
   A round whose Attempt failed only because other branches or tags changed (`refs_changed`, ADR-0035) with a new commit left can be Accepted, through the same Accept as a Combine step's: the round counts and has its `fixes` entry, the step takes the commit as it is, pushes it and waits for its checks as after any fix. Accept is not offered for a round that failed for another reason.
 - **Its result** (`output`): `pull_request` (the URL), `head` (the commit merged), `merge_commit` (null where GitHub could not be read back), `method`, `fixes` (a list, empty where no round of fixing failed checks pushed a commit) and `resolved` (a list, empty where there was no Conflict).
-  Each entry of `resolved` is one Resolution: `files` (those that were in Conflict), `other_files` (the others the Agent changed), `merge_commit` and `tested`: `verify` where the Verify commands passed on it, `checks` where a GitHub check passed on the commit that holds it, else null.
+  Each entry of `resolved` is one Resolution: `files` (those that were in Conflict), `other_files` (the others the Agent changed), `merge_commit` and `tested`: `verify` where the Verify commands passed on it, `checks` where a GitHub check succeeded on the commit that holds it, else null.
   A Retry begins the list anew, though the branch may still hold earlier Resolutions.
   `{{ <merge>.resolved }}` renders a line for each, as `a.txt, b.txt; also changed c.txt`, and nothing where there was no Conflict.
   Each round adds an entry: `checks` (each with `name`, failing `step` and `url`), the `commit` it pushed and the Agent's `summary`; log excerpts are in the prompt only, never stored.
@@ -792,8 +792,9 @@ A default branch that moved without a Conflict begins none.
   A new Conflict that turns up before the merge begins another, while one of `rounds` is left.
   With none left the step fails with `merge_conflict`.
 - **Tested.**
-  A commit that holds a Resolution is merged only if the Verify commands passed on that very commit or at least one GitHub check passed on it.
-  No check appearing, and **Wait for checks** being off, are both not tested.
+  A commit that holds a Resolution is merged only if the Verify commands passed on that very commit or at least one GitHub check succeeded on it.
+  No check appearing, checks that were all skipped or neutral (which still let the wait end and count as passed for everything else), and **Wait for checks** being off, are all not tested.
+  This holds for every Merge step, with or without `resolve:`, and for every Resolution of the Task that the default branch lacks, whichever Merge step or press made it, in whichever Run; the Verify commands of all of them count. A step whose branch holds none is unaffected.
   Then the branch is pushed and its Pull request made ready as usual, and the step is **Skipped** with that reason: the Task waits To review.
   With `fix_checks:` too, a fix's commit on top is tested by its own checks.
 - **Failure.**
@@ -809,6 +810,7 @@ A default branch that moved without a Conflict begins none.
 - **Cancel** puts the branch back, at once or once the Agent or the commands have stopped. A restart of cdeck carries the round on.
 - **The switch** turned off, noticed while a round waits, Skips the step with nothing merged: a finished Resolution stays on the branch, and an unfinished one is put back.
 - **Retry** begins the step afresh, with every round. What the branch still holds stays, and is merged only if tested.
+  Limits raised on the Retry are those of every resolving Attempt from then on, its Verify rounds included (as for a press). With `fix_checks:` too they are not those of the Attempts that fix checks, and where the last Attempt was one of those a Retry offers no limits and refuses any sent (`limit_not_taken`).
 - **Accept** is offered for a round that failed only because other branches or tags changed (`refs_changed`): it puts what the Agent resolved back onto the branch, then runs the Verify commands again.
 - The Run page shows each Attempt, its files and the Agent's reasons.
 
@@ -863,7 +865,7 @@ An Agent step may write the description that the Task's Pull request is opened w
 - As it may have given nothing, no other Step may name its fields.
 - **The fallback**, also for a Workflow with no such step: the `Closes #N` lines; for a Parent Task the combined Child Tasks, those **Not included** and the Conflicts an Agent resolved; then the `summary` of each Step that changed files, in the order they ran.
   The summary of a Step that didn't change files, such as a review or a full test suite, is never in it.
-- A Step **changed files** if the Task's branch stands elsewhere after it than before it, whatever its `changes_files` says; for a Combine step, always.
+- A Step **changed files** if the Task's branch stands elsewhere after it than before it, whatever its `changes_files` says; for a Combine step, always; for a Merge step, only where a round fixed failed checks, so that resolving a Conflict leaves a written description standing (ADR-0067).
 - **Where to put it.**
   After the last step that changes files, and right before the Merge step if there is one.
   In a Workflow without a Merge step it is the last working step.

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from git_repository import GitRepositories
 from git_repository import git as run_git
 from run_helpers import dispatched, get_run, retry_run
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 from test_combine_steps import step_of
 from test_gate_steps import answer
 from test_join_steps import settle
@@ -36,6 +36,8 @@ from worktree_helpers import updated
 from cdeck.board.models import Task
 from cdeck.git import GitCli
 from cdeck.github import Checks, FailedCheck
+from cdeck.workflows import records
+from cdeck.workflows.models import Attempt
 
 pytestmark = [pytest.mark.heavy, pytest.mark.parallel_sessions()]
 
@@ -359,6 +361,15 @@ def test_a_passed_github_check_on_the_resolutions_commit_lets_it_merge(scene: Re
     assert done["state"] == "completed", done
     [resolved] = scene.merge(done)["output"]["resolved"]
     assert (resolved["merge_commit"], resolved["tested"]) == (merged_head(scene), "checks")
+
+
+def test_checks_that_were_all_skipped_or_neutral_test_nothing(scene: Resolving) -> None:
+    conflicting(scene, UNVERIFIED, resolves())
+
+    done = scene.go().checks(Checks("passed", none_succeeded=True))
+
+    assert done["state"] == "completed", done
+    skipped_untested(scene, done)
 
 
 def test_where_no_check_appears_and_nothing_is_verified_the_step_is_skipped(
@@ -1041,3 +1052,237 @@ def test_nothing_is_merged_once_the_switch_is_off(scene: Resolving, phase: str) 
         assert scene.parents(scene.head)[0] == ours
     else:
         assert scene.head == ours
+
+
+# --- Verify commands that can't start --------------------------------------------------------
+
+
+def no_verifying(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have the supervisor of the Verify commands fail to start."""
+    real = records.start_supervisor
+
+    def broken(*args, **kwargs):
+        if kwargs.get("verify"):
+            raise OSError("no more processes")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(records, "start_supervisor", broken)
+
+
+@pytest.mark.parametrize("phase", ["first", "accept"])
+def test_verify_commands_that_cannot_start_fail_the_step_put_back_and_retryable(
+    scene: Resolving, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    held = scene.tmp_path / "held"
+    if phase == "first":
+        ours = conflicting(scene, VERIFIED, resolves(), resolves())
+        with monkeypatch.context() as broken:
+            no_verifying(broken)
+            done = scene.go().ended()
+    else:
+        ours = conflicting(scene, VERIFIED, resolves(wait_for=str(held)), resolves())
+        scene.go()
+        scene.until(lambda s: s["attempts"])
+        wait_for_calls(scene.claude, 2)
+        run_git(scene.repository, "tag", "moved", "main")
+        held.touch()
+        assert scene.merge(scene.ended())["failure_reason"] == "refs_changed"
+        with monkeypatch.context() as broken:
+            no_verifying(broken)
+            assert accept(scene.client, scene.run["id"]).status_code == 200
+            done = scene.ended()
+
+    step = failed(scene, done, "verify_unavailable")
+    assert "no more processes" in step["failure_message"]
+    put_back(scene, ours)
+
+    assert retry_run(scene.client, scene.run["id"]).status_code == 200
+    done = scene.checks()
+    assert done["state"] == "completed", done
+
+
+def test_verify_commands_that_become_unavailable_during_a_round_fail_the_step(
+    scene: Resolving, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first commands run and fail; those after the Verify round can't start."""
+    held = scene.tmp_path / "held"
+    fix = fixes({"a.txt": "both\n"}, wait_for=str(held))
+    ours = conflicting(scene, VERIFIED, resolves(text="one\n"), fix)
+    scene.go()
+    scene.until(lambda s: len(s["attempts"]) == 2)
+    wait_for_calls(scene.claude, 3)
+    no_verifying(monkeypatch)
+    held.touch()
+
+    done = scene.ended()
+
+    failed(scene, done, "verify_unavailable")
+    put_back(scene, ours)
+
+
+# --- limits raised on a Retry -----------------------------------------------------------------
+
+
+def limits_of_attempts(scene: Resolving) -> list[tuple[int, int]]:
+    with Session(scene.client.app.state.runs.engine) as db:
+        query = select(Attempt).order_by(col(Attempt.id))
+        return [(a.number, a.limits["minutes"]) for a in db.exec(query) if a.limits]
+
+
+def test_limits_raised_on_a_retry_reach_every_attempt_of_the_rounds_that_follow(
+    scene: Resolving,
+) -> None:
+    """A resolving Attempt, its Verify round and a second round of resolving."""
+    held = scene.tmp_path / "held"
+    conflicting(
+        scene,
+        VERIFIED,
+        cannot(),
+        resolves(text="one\n"),
+        fixes({"a.txt": "both\n"}, wait_for=str(held)),
+        resolves(text="both again\n"),
+    )
+    scene.go().ended()
+    answer = retry_run(scene.client, scene.run["id"], {"limits": {"minutes": 77}})
+    assert answer.status_code == 200, answer.text
+    scene.until(lambda s: len(s["attempts"]) == 3)
+    wait_for_calls(scene.claude, 4)
+    scene.land({"a.txt": "theirs again\n"})
+    held.touch()
+
+    done = scene.checks()
+
+    assert done["state"] == "completed", done
+    assert [m for _, m in limits_of_attempts(scene)][-3:] == [77, 77, 77]
+    assert len(scene.merge(done)["attempts"]) == 4
+
+
+def test_with_both_blocks_a_retry_after_resolving_offers_limits_for_the_resolving_attempts(
+    scene: Resolving,
+) -> None:
+    conflicting(scene, VERIFIED + "    fix_checks: {}\n", cannot(), resolves())
+    scene.go().ended()
+
+    offered = get_run(scene.client, scene.run["id"])["retry"]
+    assert "minutes" in offered["limit_names"], offered
+    answer = retry_run(scene.client, scene.run["id"], {"limits": {"minutes": 77}})
+    assert answer.status_code == 200, answer.text
+    done = scene.checks()
+
+    assert done["state"] == "completed", done
+    assert limits_of_attempts(scene)[-1][1] == 77
+
+
+def test_after_an_attempt_that_fixes_checks_no_limits_are_offered_or_taken(
+    scene: Resolving,
+) -> None:
+    cannot_fix = {"outcome": "cannot_fix", "summary": "", "reason": "No.", "questions": ""}
+    conflicting(scene, VERIFIED + "    fix_checks: {}\n", resolves(), plays(cannot_fix))
+    scene.go()
+    head = scene.waiting_for_checks()["output"]["head"]
+    number = int(scene.merge()["output"]["pull_request"].rsplit("/", 1)[1])
+    scene.github.open_pull_request_on(REPO, scene.branch, number, head=head)
+    scene.github.set_checks(REPO, head, Checks("failed", (FailedCheck("ci", None, None),)))
+    scene.clock.advance(seconds=61)
+    failed(scene, scene.ended(), "merge_check_failed")
+
+    offered = get_run(scene.client, scene.run["id"])["retry"]
+    assert (offered["limit_names"], offered["base_limits"]) == ([], {})
+    answer = retry_run(scene.client, scene.run["id"], {"limits": {"minutes": 77}})
+
+    assert answer.status_code == 422, answer.text
+    assert answer.json()["reason"] == "limit_not_taken"
+
+
+# --- the description ---------------------------------------------------------------------------
+
+
+def test_a_description_an_agent_wrote_survives_a_conflict_resolved_before_the_pull_request(
+    scene: Resolving, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    described = """\
+  - id: describe
+    type: agent
+    changes_files: false
+    prompt: Describe it.
+    output:
+      type: object
+      required: [description]
+      properties: {description: {type: string}}
+    pull_request: { body: description }
+  - id: ask"""
+    plain = flow
+    monkeypatch.setitem(
+        globals(), "flow", lambda block: plain(block).replace("  - id: ask", described)
+    )
+    conflicting(
+        scene,
+        VERIFIED,
+        plays({"description": "What the work does."}),
+        resolves(text="one\n"),
+        fixes({"a.txt": "both\n"}),
+    )
+
+    done = scene.go().checks()
+
+    assert done["state"] == "completed", done
+    assert "What the work does." in str(
+        [write for write in scene.github.writes if write[0] != "merge"]
+    )
+
+
+# --- Steering, and cdeck stopping at the push ---------------------------------------------------
+
+
+def test_an_attempt_of_a_round_is_steered(scene: Resolving, claude: Path, tmp_path: Path) -> None:
+    given = resolves()
+    result = given["lines"].pop()
+    given["steering"] = [{"lines": [result]}]
+    conflicting(scene, VERIFIED, given)
+    scene.go()
+    run = scene.until(lambda s: s["attempts"] and s["attempts"][0]["can_steer"])
+    [attempt] = scene.merge(run)["attempts"]
+
+    answer = scene.client.post(
+        f"/api/runs/{scene.run['id']}/steer",
+        json={"text": "Keep their wording.", "attempt_id": attempt["id"]},
+    )
+
+    assert answer.status_code == 200, answer.text
+    done = scene.checks()
+    assert done["state"] == "completed", done
+    [received] = stand_in_claude.steering_received(claude)
+    assert received["message"]["content"] == "Keep their wording."
+
+
+def test_a_restart_between_the_drop_of_the_record_and_the_end_of_the_push_merges(
+    scene: Resolving,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    database_file: Path,
+    git: GitCli,
+    push_sender: FakePushSender,
+) -> None:
+    ours = conflicting(scene, VERIFIED, resolves())
+    real, stopped = git.push_branch, []
+
+    def stops(worktree: str, branch: str) -> None:
+        monkeypatch.setattr(git, "push_branch", real)
+        stopped.append(True)
+        raise RuntimeError("cdeck stopped")
+
+    monkeypatch.setattr(git, "push_branch", stops)
+    scene.go()
+    scene.until(lambda s: stopped)
+    assert scene.pushed is None
+    resolution = scene.head
+    first = scene.client
+
+    with restarted(tmp_path, database_file, scene.github, git, push_sender, scene.clock) as again:
+        scene.client = again
+        done = scene.checks()
+        scene.client = first
+
+    assert done["state"] == "completed", done
+    assert merged_head(scene) == resolution
+    assert scene.parents(resolution)[0] == ours

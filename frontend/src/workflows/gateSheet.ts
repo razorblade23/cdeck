@@ -252,4 +252,5 @@ function conflictsView(
 /**
  * What the Step's place in the timeline shows: all but a Gate that waits, which the sheet has.
  */
-export const resolutionsAfterGate = (step: ResolvedSource): ResolutionsView | null => (step.state === 'waiting' ? null : resolutionsView(step))
+export const resolutionsAfterGate = (step: ResolvedSource): ResolutionsView | null =>
+  step.state === 'waiting' ? null : resolutionsView(step)

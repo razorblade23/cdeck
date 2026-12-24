@@ -17,6 +17,8 @@ RUN_CHILDREN_WORKFLOW_ID = "cdeck:run-children"
 RESOLVE_CONFLICT_WORKFLOW_ID = "cdeck:resolve-conflict"
 # The `Step.type` of its one Step.
 RESOLVE_STEP_TYPE = "resolve"
+# And that of the Merge step (ADR-0042).
+MERGE_STEP_TYPE = "merge"
 
 RunState = Literal[
     "queued", "running", "at_gate", "at_join", "asking", "completed", "failed", "cancelled"

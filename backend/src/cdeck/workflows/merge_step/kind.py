@@ -14,7 +14,7 @@ from cdeck.workflows.merge_step import deciding, fixing
 from cdeck.workflows.merge_step.finishing import finish_owed
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, Look
-from cdeck.workflows.run_lookup import step_definition
+from cdeck.workflows.run_lookup import last_attempt, step_definition
 from cdeck.workflows.step_facts import merged_record
 from cdeck.workflows.step_kinds import (
     CarryOutAtLook,
@@ -251,10 +251,14 @@ class MergeKind(round_hooks.RoundsKind):
         stands now is the one accepted.
         """
         step.end_commit = ctx.branch_head(db, run)
-        definition = step_definition(run, step)
-        if "resolve" in definition and "fix_checks" not in definition:
-            return CarryOutAtLook(limits)  # those of each resolving Attempt the step starts
-        return CarryOutAtLook()
+        if "resolve" not in step_definition(run, step):
+            return CarryOutAtLook()
+        # Those of each resolving Attempt the step starts from now on; what the last Attempt
+        # had, where it fixed checks, is not for them.
+        last = last_attempt(db, step.id)
+        if last is not None and branch_merging.is_fix_attempt(last):
+            return CarryOutAtLook({})
+        return CarryOutAtLook(limits)
 
     def retry(
         self,
