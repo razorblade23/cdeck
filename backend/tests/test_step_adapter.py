@@ -5,6 +5,7 @@ path, so these call its three functions as the supervisor does.
 
 import importlib.util
 import json
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -422,6 +423,7 @@ def test_the_process_declares_what_it_needs_and_a_model_step_declares_none(
     claude: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(sys, "platform", "linux")
     temporary = str(tmp_path / "temporary")
 
     declared = stepping.needs(request(tmp_path / "repository"), str(tmp_path), temporary)
@@ -431,13 +433,15 @@ def test_the_process_declares_what_it_needs_and_a_model_step_declares_none(
         str(claude),
         str(tmp_path / "settings.json"),
     ]  # the stand-in's directory is the install
-    assert declared["write"] == [
-        str(tmp_path / "home" / ".claude"),
-        str(tmp_path / "home" / ".claude.json"),
-    ]
+    # Only directories: a single file that others replace can't stay mounted (ADR-0057).
+    assert declared["write"] == [str(tmp_path / "home" / ".claude")]
     assert "api.anthropic.com" in declared["domains"]
     assert declared["unix_sockets"] is True
-    assert declared["env"] == {"TMPDIR": temporary, "CLAUDE_CODE_TMPDIR": temporary}
+    assert declared["env"] == {
+        "TMPDIR": temporary,
+        "CLAUDE_CODE_TMPDIR": temporary,
+        "CLAUDE_CONFIG_DIR": str(tmp_path / "home" / ".claude"),  # where `.claude.json` goes
+    }
     # No Grant, whatever the step's, can name any of it.
     granted = {"domains": ["evil.example"], "read": ["/etc"], "unix_sockets": True}
     assert (
@@ -448,6 +452,23 @@ def test_the_process_declares_what_it_needs_and_a_model_step_declares_none(
         stepping.needs(request(tmp_path / "repository", no_tools=True), str(tmp_path), temporary)
         is None
     )
+
+
+def test_off_linux_the_state_file_stays_where_claude_code_puts_it(
+    claude: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(sys, "platform", "darwin")
+    temporary = str(tmp_path / "temporary")
+
+    declared = stepping.needs(request(tmp_path / "repository"), str(tmp_path), temporary)
+
+    assert declared is not None
+    assert declared["write"] == [
+        str(tmp_path / "home" / ".claude"),
+        str(tmp_path / "home" / ".claude.json"),
+    ]
+    assert declared["env"] == {"TMPDIR": temporary, "CLAUDE_CODE_TMPDIR": temporary}
 
 
 def test_without_claude_the_step_cannot_be_set_up(
@@ -463,7 +484,6 @@ def test_without_claude_the_step_cannot_be_set_up(
 
 def test_the_adapter_loads_by_path_and_imports_only_the_standard_library() -> None:
     import ast
-    import sys
 
     spec = importlib.util.spec_from_file_location("loaded_by_path", FILE)
     assert spec is not None and spec.loader is not None

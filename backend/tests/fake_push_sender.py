@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 from threading import Event, Lock
 
 from cdeck.push_sender import PushError, PushTarget, SubscriptionGone
@@ -50,5 +52,13 @@ def texts(push_sender: FakePushSender) -> list[str]:
 
 
 def the_message(push_sender: FakePushSender) -> str:
-    """The text of the last push that carries one."""
+    """The text of the last push that carries one, once every send begun is over: a Run is Completed
+    before its Notification has been sent.
+    """
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        sending = any(thread.name.startswith("web-push") for thread in threading.enumerate())
+        if texts(push_sender) and not sending:
+            break
+        time.sleep(0.01)
     return texts(push_sender)[-1]

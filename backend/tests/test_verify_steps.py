@@ -6,6 +6,7 @@ their result ends the step. The stand-in Agents commit the file `bad`, and the s
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -536,7 +537,8 @@ def test_a_claude_code_steps_whole_command_runs_in_the_sandbox_with_its_needs_an
     assert settings["network"]["allowedDomains"] == ["example.com", *API]
     assert "/opt/tool" in settings["filesystem"]["allowRead"]
     assert str(tmp_path / "home" / ".claude") in settings["filesystem"]["allowWrite"]
-    assert str(tmp_path / "home" / ".claude.json") in settings["filesystem"]["allowWrite"]
+    state = str(tmp_path / "home" / ".claude.json")  # mounted on its own only off Linux
+    assert (state in settings["filesystem"]["allowWrite"]) is (sys.platform != "linux")
     # A Verify command gets the same Grants and none of that.
     for key in ("allowNestedUserNamespaces",):
         assert key not in command["settings"]

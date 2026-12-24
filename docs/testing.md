@@ -22,6 +22,8 @@ The tests in `tests/test_sandbox.py` that run a program in a real Sandbox skip w
 
 No test reaches the user's configuration or data directory: `conftest.py` points `XDG_CONFIG_HOME` and `XDG_DATA_HOME` at nowhere for the whole run, and a test that needs Workflow files asks for the `workflows` fixture.
 
+No test needs `claude`, `codex` or `srt` installed either, except those that say they use the real one and skip without it. The `client` fixture has a Claude Code that counts as installed. A test that calls `create_app` itself and starts a Session passes `agents=installed_agents(settings)` (`backend/tests/installed_agents.py`): without it, the app looks for the real `claude`, and the test passes on your machine and fails in CI.
+
 ## The lock on heavy runs
 
 Runs that include a heavy test take turns, whichever worktree they are in: each holds `cdeck-heavy-tests.lock` in the git directory the worktrees share. A run that has to wait says at once which process, in which directory, it waits for, and gives up after 30 minutes (`--lock-wait SECONDS`). Fast runs never wait. The system lets go of the lock when the process that holds it ends, even if it is killed, so there is never one to clean up; the file itself stays and means nothing. Where the lock can't be made, as in a read-only checkout, the run says so and goes on.
@@ -47,9 +49,11 @@ The race rules (a Cancel or a Retry during the outside part of a transaction) ar
 
 ## CI
 
-GitHub Actions runs little, as the repository is private and its minutes are limited. A Pull request gets one job: the backend's lint and format check, and the frontend's lint, tests and build. It does not run the backend's tests, so **a green Pull request doesn't mean they pass**: run the full suite locally before opening it. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/`, and a newer push ends the run of the one before. `make lint` runs the same lint and format checks locally (the backend's, then the frontend's lint).
+GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint and format check, and the frontend's lint, tests and build), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/images/`, and a newer push ends the run of the one before. `make lint` runs the same lint and format checks locally (the backend's, then the frontend's lint).
 
-The backend's tests can be started by hand: **Actions → CI → Run workflow**, or `gh workflow run ci.yml --ref BRANCH -f tests=fast` (or `full`).
+The full suite is still run locally before a Pull request. A runner has no `srt`, so the tests in `tests/test_sandbox.py` that need a real Sandbox are skipped there: a green Pull request doesn't show that they pass.
+
+To run the same jobs on a branch without a Pull request: **Actions → CI → Run workflow**, or `gh workflow run ci.yml --ref BRANCH`.
 
 ### Changelog
 

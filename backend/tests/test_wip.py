@@ -6,6 +6,7 @@ import pytest
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import move
+from installed_agents import installed_agents
 from pydantic import ValidationError
 from test_projects import make_project
 from test_tasks import board, make_task, titles
@@ -331,7 +332,9 @@ def restarted(database_file: Path, tmp_path: Path, wip_limit: int) -> Iterator[T
         frontend_dist=tmp_path / "no-dist",
         wip_limit=wip_limit,
     )
-    with TestClient(create_app(settings, session_host=FakeSessionHost())) as client:
+    with TestClient(
+        create_app(settings, session_host=FakeSessionHost(), agents=installed_agents(settings))
+    ) as client:
         yield client
 
 
