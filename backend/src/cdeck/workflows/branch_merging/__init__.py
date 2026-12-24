@@ -22,6 +22,7 @@ from cdeck.workflows.branch_merging.record import (
     BLOCKERS_TYPE,
     COMBINE_TYPE,
     MERGING_STEP_TYPES,
+    ROUNDS_STEP_TYPES,
     CombineMerge,
     Kept,
     combining_of,
@@ -82,7 +83,7 @@ def agent_definition(run: "Run", step: "Step") -> dict[str, Any]:
     if step.type == BLOCKERS_TYPE:
         return blockers.agent_definition(run)
     definition = run_lookup.definition_of(run, step.key)
-    if step.type == "merge":  # which can't ask, and whose `rounds` are the step's (ADR-0068)
+    if step.type in ROUNDS_STEP_TYPES:  # no asking; `rounds` are the step's (ADR-0068)
         settings = {k: v for k, v in definition["resolve"].items() if k != "rounds"}
         return resolving.agent_definition({**definition, "resolve": settings}, asking=False)
     return resolving.agent_definition(definition)
@@ -218,7 +219,8 @@ def gate_answered(ctx: "AgentSteps", db: "Session", run: "Run", at_gate: "Step",
 
 # --- the rounds of resolving a Conflict with the default branch (ADR-0068) ----------------------
 #
-# Of a Step that is no merging step, whose kind carries the rounds and alone pushes or merges.
+# Of a Step that is no merging step, whose kind carries the rounds and alone pushes or merges:
+# those of `ROUNDS_STEP_TYPES`.
 
 
 def only_yours(paths: list[str]) -> list[str]:
@@ -434,6 +436,7 @@ def task_deleted_or_done(step: "Step", *, deleted: bool, done_at_gate: bool) -> 
 
 __all__ = [
     "MERGING_STEP_TYPES",
+    "ROUNDS_STEP_TYPES",
     "CombineMerge",
     "Kept",
     "BLOCKERS_KIND",

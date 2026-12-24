@@ -16,7 +16,7 @@ FRONT = "cdeck.workflows.merge_step"
 INSIDE = PACKAGE / "workflows" / "merge_step"
 
 # The files of the package. Everything else the front names is the front's own.
-PARTS = {"deciding", "finishing", "fixing", "kind", "resolving"}
+PARTS = {"deciding", "finishing", "fixing", "kind"}
 
 
 def part_of(name: str) -> str | None:

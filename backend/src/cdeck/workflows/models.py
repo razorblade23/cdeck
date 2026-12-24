@@ -12,6 +12,11 @@ from cdeck.board.models import AssessmentSource, Track, utcnow
 
 # The id of the Workflow cdeck makes a Parent Run of Run children from (ADR-0037).
 RUN_CHILDREN_WORKFLOW_ID = "cdeck:run-children"
+# That of the Run cdeck supplies when you ask an Agent to resolve a Conflict (ADR-0068). What reads
+# a Task's latest Run for the work done on it looks past such a Run.
+RESOLVE_CONFLICT_WORKFLOW_ID = "cdeck:resolve-conflict"
+# The `Step.type` of its one Step.
+RESOLVE_STEP_TYPE = "resolve"
 
 RunState = Literal[
     "queued", "running", "at_gate", "at_join", "asking", "completed", "failed", "cancelled"
@@ -39,7 +44,7 @@ AttemptState = Literal["running", "succeeded", "failed", "stopped_by_plan_limit"
 ATTEMPT_STEP_TYPES = ("agent", "model")
 # The kinds of Step whose Attempts an Agent with tools works on, which can be Steered and has an
 # Activity line.
-AGENT_STEP_TYPES = ("agent", "combine", "merge", "blockers")
+AGENT_STEP_TYPES = ("agent", "combine", "merge", "blockers", "resolve")
 
 # An unfinished Run (see GLOSSARY.md): the states a Task has at most one Run in.
 UNFINISHED_RUN_STATES: tuple[RunState, ...] = (

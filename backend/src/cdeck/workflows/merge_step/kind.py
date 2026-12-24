@@ -9,8 +9,8 @@ from typing import Any
 from sqlmodel import Session
 
 from cdeck.board.models import Project, Task, as_utc
-from cdeck.workflows import branch_merging
-from cdeck.workflows.merge_step import deciding, fixing, resolving
+from cdeck.workflows import branch_merging, round_hooks
+from cdeck.workflows.merge_step import deciding, fixing
 from cdeck.workflows.merge_step.finishing import finish_owed
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, Look
@@ -20,7 +20,6 @@ from cdeck.workflows.step_kinds import (
     CarryOutAtLook,
     Done,
     Failed,
-    KindBase,
     Progress,
     Skipped,
     reopen_for_accept,
@@ -97,7 +96,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
         return False  # GitHub is asked about the checks no oftener than that
     definition = step_definition(run, step)
     facts = deciding.facts_of(
-        db, run, step, fixing.rounds_of(definition), resolving.rounds_of(definition)
+        db, run, step, fixing.rounds_of(definition), round_hooks.rounds_of(definition)
     )
     kept = _kept_wait(step)
     db.commit()  # no transaction stays open while GitHub or git is asked
@@ -191,12 +190,10 @@ def _before_push(
     return None
 
 
-class MergeKind(KindBase):
+class MergeKind(round_hooks.RoundsKind):
     type = "merge"
     group = "Ship"
-    carried_out_at_look = True
     merges_task = True
-    works_with_agent = True  # of a round of fixing failed checks
 
     def changes_files(self, definition: dict[str, Any]) -> bool:
         """Only a Merge step with `fix_checks` (ADR-0048) or `resolve` (ADR-0068) has an Agent
@@ -237,7 +234,7 @@ class MergeKind(KindBase):
         look (ADR-0048, ADR-0068).
         """
         if branch_merging.holds_branch(step):
-            return resolving.attempt_ended(ctx, db, run, step, attempt, output, found)
+            return round_hooks.attempt_ended(ctx, db, run, step, attempt, output, found)
         return fixing.take_fix(ctx, db, run, step, attempt, output, found)
 
     def resume(
@@ -293,31 +290,9 @@ class MergeKind(KindBase):
         ctx.reset_for_retry(db, run, task, step, last, verify_again=verify_again, recorded=True)
         ctx.settle(db, run, step, Done(merged_record(task)))
 
-    def verified(
-        self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt
-    ) -> Progress:
-        return resolving.verified(ctx, db, run, step, attempt)
-
-    def verify_failure(self, ctx: AgentSteps, step: Step, message: str) -> tuple[str, str]:
-        return resolving.verify_failure(message)
-
-    def verify_round_launched(self, ctx: AgentSteps, step: Step) -> None:
-        branch_merging.verify_round_launched(ctx, step)
-
-    def keep_for_accept(
-        self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt, note: str
-    ) -> None:
-        branch_merging.keep_for_accept(ctx, db, run, step, attempt, note)
-
     def can_accept(self, step: Step, last: Attempt | None) -> bool:
         """Only a round's commit that was not pushed (ADR-0048), or a Resolution that was kept."""
         return fixing.has_kept(step) or branch_merging.has_kept_resolution(last)
-
-    def check_accept(
-        self, ctx: AgentSteps, db: Session, task: Task, step: Step, last: Attempt | None
-    ) -> None:
-        if branch_merging.has_kept_resolution(last):
-            branch_merging.check_accept_resolution(ctx, db, task, last)
 
     def accept(
         self, ctx: AgentSteps, db: Session, run: Run, task: Task, step: Step, last: Attempt | None

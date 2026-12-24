@@ -194,9 +194,12 @@ export function resolutionsView(step: ResolvedSource | undefined): ResolutionsVi
   return conflictsView(found, step.state === 'waiting', (commit) => testedLine(step, commit))
 }
 
-/** Only a Merge step tests a Resolution itself (ADR-0068), and says in its result how it did. */
+/**
+ * A Merge step, and the step that resolves a Conflict when you ask, test a Resolution (ADR-0068),
+ * and say in their result how it did.
+ */
 function testedLine({ type, state, output }: ResolvedSource, commit: string): string | null {
-  const resolved = type === 'merge' ? output?.resolved : null
+  const resolved = type === 'merge' || type === 'resolve' ? output?.resolved : null
   if (!Array.isArray(resolved)) return null
   const entry: { tested?: string | null } | undefined = resolved.find(
     (one: { merge_commit?: string }) => one.merge_commit === commit,

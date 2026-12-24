@@ -298,6 +298,13 @@ test('nothing is said of testing where the step lists no such Resolution, or is 
   assert.deepEqual(testedLines('succeeded', [{ merge_commit: 'abcdef1234567890' }], 'combine'), [null])
 })
 
+test('so does the step that resolves a Conflict when you ask', () => {
+  const resolved = [{ merge_commit: 'abcdef1234567890', tested: 'verify' }]
+  assert.deepEqual(testedLines('succeeded', resolved, 'resolve'), [
+    'Tested: the Verify commands passed on it.',
+  ])
+})
+
 test('a Task merged into the default branch with no Run is named all the same', () => {
   const merged = { branch: 'main', children: [{ ...child(7, 'By hand'), run_id: null }] }
   const [shown] = viewOf({ resolutions: [resolution({ merged })] }).resolutions

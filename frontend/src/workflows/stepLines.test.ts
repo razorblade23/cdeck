@@ -204,6 +204,7 @@ test('a Combine step lists the Conflicts an Agent resolved, with the files', () 
 
 test('the step cdeck adds for a Child Run’s blockers is labelled for what it does', () => {
   assert.equal(stepLabel({ key: 'cdeck:blockers', type: 'blockers' }), 'Merging blockers')
+  assert.equal(stepLabel({ key: 'cdeck:resolve', type: 'resolve' }), 'Resolving the Conflict')
   assert.equal(stepLabel({ key: 'cdeck:blockers:2', type: 'blockers' }), 'Merging blockers')
   assert.equal(stepLabel({ key: 'build', type: 'agent' }), 'agent')
 })

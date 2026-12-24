@@ -29,6 +29,7 @@ from cdeck.git import Git, GitError, OpenConflict
 from cdeck.workflows.branch_merging import branch, resolving
 from cdeck.workflows.branch_merging.record import (
     MERGING_STEP_TYPES,
+    ROUNDS_STEP_TYPES,
     CombineMerge,
     Combining,
     Kept,
@@ -187,10 +188,11 @@ def accept_note(step: Step, last: Attempt | None) -> str | None:
     """
     if step.state != "failed" or not has_kept(last):
         return None
-    if step.type == "merge":
+    if step.type in ROUNDS_STEP_TYPES:
+        then = "goes on to the merge" if step.type == "merge" else "looks for a Conflict again"
         return (
             "Accepting puts what the Agent resolved back onto the branch, then runs the Verify "
-            "commands, if there are any, and goes on to the merge."
+            f"commands, if there are any, and {then}."
         )
     if step.type not in MERGING_STEP_TYPES:
         return None

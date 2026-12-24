@@ -17,6 +17,7 @@ def kinds() -> dict[str, StepKind]:
     from cdeck.workflows.branch_merging import BLOCKERS_KIND, COMBINE_KIND
     from cdeck.workflows.delegating import DELEGATE, JOIN
     from cdeck.workflows.merge_step import MERGE
+    from cdeck.workflows.resolve_step import RESOLVE
     from cdeck.workflows.step_kinds.agent import AGENT
     from cdeck.workflows.step_kinds.condition import CONDITION
     from cdeck.workflows.step_kinds.gate import GATE
@@ -41,6 +42,7 @@ def kinds() -> dict[str, StepKind]:
             MERGE,
             COMBINE_KIND,
             BLOCKERS_KIND,
+            RESOLVE,
             REPEAT,
         )
     }

@@ -15,9 +15,16 @@ from sqlmodel import Session, col, select
 
 from cdeck.board import blockers
 from cdeck.board.blockers import TaskBlocker
-from cdeck.workflows.models import RUN_CHILDREN_WORKFLOW_ID as RUN_CHILDREN
-from cdeck.workflows.models import Run, Step
+from cdeck.workflows.models import (
+    RESOLVE_CONFLICT_WORKFLOW_ID,
+    RUN_CHILDREN_WORKFLOW_ID,
+    Run,
+    Step,
+)
 
+# The Runs cdeck supplies in code that are about a branch or Child Tasks as they stand, and not the
+# Task's work, which its blockers would hold.
+NEVER_WAITS = (RUN_CHILDREN_WORKFLOW_ID, RESOLVE_CONFLICT_WORKFLOW_ID)
 TASK_BLOCKED = "task_blocked"  # `queued_for` of a Run waiting for its Task's blockers
 
 
@@ -43,13 +50,13 @@ def queued_for(held: list[HeldBy], waiting_for: str | None) -> str | None:
 
 def waiting_runs(*columns: object) -> Select:
     """A query of the Runs that may be waiting for their Task's blockers: Queued, no Step at all,
-    no Child Run, and not the Parent Run of Run children. Whether a blocker holds each is for
+    no Child Run, and not of cdeck's own. Whether a blocker holds each is for
     `waits_for_task`. Give the columns wanted, the Run itself if none.
     """
     return select(*(columns or (Run,))).where(
         Run.state == "queued",
         col(Run.parent_run_id).is_(None),
-        Run.workflow_id != RUN_CHILDREN,
+        col(Run.workflow_id).not_in(NEVER_WAITS),
         ~select(Step.id).where(Step.run_id == Run.id).exists(),
     )
 
@@ -63,9 +70,11 @@ def blockers_of_waiting_runs() -> Select:
 
 def may_wait(run: Run) -> bool:
     """Whether the Run is of a kind that waits for its Task's blockers: a Queued Run that is no
-    Child Run and no Parent Run of Run children, which never waits.
+    Child Run and none of cdeck's own, which never waits.
     """
-    return run.state == "queued" and run.parent_run_id is None and run.workflow_id != RUN_CHILDREN
+    return (
+        run.state == "queued" and run.parent_run_id is None and run.workflow_id not in NEVER_WAITS
+    )
 
 
 def reached_no_step(db: Session, run: Run) -> bool:

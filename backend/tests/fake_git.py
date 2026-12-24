@@ -840,6 +840,10 @@ class FakeGit:
             raise self.merge_target_failure
         return self.merge_targets.get(self._shared(worktree), MergeTarget("main", False))
 
+    def merge_target_commit(self, worktree: str, branch: str) -> str:
+        self.merge_target(worktree, branch)
+        return self._repositories[self._repository(worktree)].head
+
     def merge_branch(self, worktree: str, branch: str, head: str, message: str) -> str:
         self.merge_target(worktree, branch)
         if self.merge_refusal is not None:

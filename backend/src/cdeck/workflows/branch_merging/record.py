@@ -16,13 +16,16 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from cdeck.git import OpenConflict
-from cdeck.workflows.models import Attempt, Step
+from cdeck.workflows.models import RESOLVE_STEP_TYPE, Attempt, Step
 
 COMBINE_TYPE = "combine"
 BLOCKERS_TYPE = "blockers"
 
 # The steps that merge: a Combine step and a Task's blockers step.
 MERGING_STEP_TYPES = (COMBINE_TYPE, BLOCKERS_TYPE)
+# The Step types that are no merging step and yet resolve a Conflict with the default branch in
+# rounds (ADR-0068): a Merge step, and the one Step of the Run you ask to resolve it.
+ROUNDS_STEP_TYPES = ("merge", RESOLVE_STEP_TYPE)
 
 
 @dataclass(frozen=True)

@@ -4,6 +4,8 @@ import {
   canMerge,
   canOpenDraft,
   canOpenPullRequest,
+  notTestedLine,
+  resolveOffer,
   checksLine,
   chosenMethod,
   localMergeLine,
@@ -95,6 +97,8 @@ const assessment = (changes: Record<string, unknown> = {}) => ({
   target_branch: null,
   pushes: false,
   remote_host: null,
+  resolve: null,
+  resolution_tested: null,
   ...changes,
 })
 
@@ -326,4 +330,26 @@ test('a local merge says where the branch went, not that a Pull request was merg
     mergeOutcome({ ...made, finished: true, target_branch: 'trunk', pushed: true }).lines[0],
     'The branch is merged into trunk and pushed to origin.',
   )
+})
+
+test('a Conflict is offered to an Agent, or says why not', () => {
+  assert.equal(resolveOffer(assessment()), null)
+  assert.deepEqual(
+    resolveOffer(assessment({ resolve: { offered: true, reason: null, message: null } })),
+    { offered: true },
+  )
+  assert.deepEqual(
+    resolveOffer(
+      assessment({ resolve: { offered: false, reason: 'live_session', message: 'A Session is live.' } }),
+    ),
+    { offered: false, why: 'A Session is live.' },
+  )
+})
+
+test('Not tested is said only of a Resolution that nothing tested', () => {
+  assert.equal(notTestedLine(assessment()), null)
+  assert.equal(notTestedLine(assessment({ resolution_tested: true })), null)
+  assert.match(notTestedLine(assessment({ resolution_tested: false })) ?? '', /^Not tested/)
+  // It does not keep you from merging.
+  assert.equal(canMerge(assessment({ resolution_tested: false }), 'A title'), true)
 })

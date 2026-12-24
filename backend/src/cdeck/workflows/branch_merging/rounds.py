@@ -40,6 +40,7 @@ from cdeck.workflows.branch_merging.record import (
     set_combining,
     set_merge,
 )
+from cdeck.workflows.combining import work_run
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, AttemptToStart, Look
 from cdeck.workflows.run_lookup import attempt_definition, last_attempt
@@ -218,8 +219,14 @@ def _start_resolving(
         return admission.queue(db, run, step, waiting)
     worktree, branch_name, directory = task.worktree_path, _held(step).branch, project.working_dir
     assert worktree is not None
+    local = project.github_repo is None
     db.commit()  # no transaction stays open while the default branch is fetched
-    commit = ctx.git.default_base(directory)
+    # With no GitHub repo the default branch is what a Local merge goes into (ADR-0050), which is
+    # not always where a new Worktree would start.
+    if local:
+        commit = ctx.git.merge_target_commit(worktree, branch_name)
+    else:
+        commit = ctx.git.default_base(directory)
     name = _default_name(ctx.git, worktree, branch_name)
     if not ctx.relock(db, run, step, look):
         return False
@@ -288,7 +295,10 @@ def _told(
     with a recorded merge that the default branch holds and the Task's branch did not.
     """
     text = task_text.held(db, run)
-    if summary := delegating._summary_of(db, run):
+    # A Run you asked to resolve a Conflict did none of a Task's work, so it says nothing of it.
+    if (done := work_run(db, task.id)) is not None and (
+        summary := delegating._summary_of(db, done)
+    ):
         text += f"\n\nWhat was done, as its Agent summed it up:\n{summary}"
     query = (
         select(Task)
@@ -303,9 +313,7 @@ def _told(
     for other in db.exec(query):
         if other.merge_commit not in brought:
             continue
-        theirs = db.exec(
-            select(Run).where(Run.task_id == other.id).order_by(col(Run.id).desc())
-        ).first()
+        theirs = work_run(db, other.id)
         entries.append(
             {
                 "index": len(entries),

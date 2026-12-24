@@ -812,6 +812,16 @@ A default branch that moved without a Conflict begins none.
 - **Accept** is offered for a round that failed only because other branches or tags changed (`refs_changed`): it puts what the Agent resolved back onto the branch, then runs the Verify commands again.
 - The Run page shows each Attempt, its files and the Agent's reasons.
 
+#### Resolving a Conflict by hand
+
+**Let an Agent resolve it** in the [Merge dialog](../worktrees.md#let-an-agent-resolve-a-conflict) begins an ordinary Run whose definition cdeck supplies in code (id `cdeck:resolve-conflict`, which no file can have): one Step `cdeck:resolve` of type `resolve`, which no file, schema or editor offers.
+
+- **Settings** are the Merge step's `resolve:` block in the Task's latest Run that has one, as that Run holds it, `rounds` and `verify` included, with that Run's Grants and its file's Agent. Without one: every default and no Verify commands.
+- **Rounds** are those above. It never pushes or merges: with no Conflict left the step succeeds, and every Resolution stays on the branch, tested or not. A failure puts the branch back to where it was before the Run.
+- **The Run** ends with a Notification. It does not wait for the Task's blockers, assesses nothing, begins no follow-on Run and leaves the Track as it was. Retry and Cancel work as for any Run, and as after any newer Run the Task's earlier Runs are no longer retried.
+- **What it leaves alone.** The Pull request's description, its `Closes` lines and the combined Child Tasks are read from the Task's latest Run other than these.
+
+
 ### Writing the Pull request's description (ADR-0067)
 
 An Agent step may write the description that the Task's Pull request is opened with:
