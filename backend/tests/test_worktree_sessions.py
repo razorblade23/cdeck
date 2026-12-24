@@ -108,7 +108,9 @@ def test_a_task_with_the_id_of_a_deleted_one_takes_over_nothing_of_it(
     new_worktree = run_once(client, session_host, new["id"])
 
     assert new_worktree != old_worktree
-    assert git.branch_of(new_worktree) == f"{old_branch}-2"
+    # The id came back, but the number did not.
+    assert new["number"] != old["number"]
+    assert git.branch_of(new_worktree) == f"cdeck/{new['number']}-same-title" != old_branch
     assert old_branch in git.branches_of(Path(project["working_dir"]))
 
 

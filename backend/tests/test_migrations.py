@@ -404,6 +404,45 @@ def test_the_task_number_migration_numbers_every_task_by_its_id(tmp_path: Path) 
     engine.dispose()
 
 
+def test_the_task_counter_starts_each_project_above_every_id_ever_given(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0083")
+    with engine.begin() as conn:
+        for project, name in ((1, "atlas"), (2, "borealis")):
+            _insert(conn, "project", id=project, name=name, working_dir=str(tmp_path))
+        for task_id in (5, 9, 12):
+            _insert(conn, "task", id=task_id, project_id=1, number=task_id, title=f"t{task_id}")
+        conn.execute(text("delete from task where id in (9, 12)"))  # the newest, deleted
+
+    _migrate(engine, "0084")
+
+    with engine.begin() as conn:
+        counters = conn.execute(text("select next_task_number from project order by id")).all()
+        assert counters == [(13,), (13,)]  # also `borealis`, which has no Task
+        assert conn.execute(text("select id, number from task")).all() == [(5, 5)]
+        # `task` was not rebuilt: a deleted Task's id is still not given out again.
+        _insert(conn, "task", project_id=1, title="next")
+        assert conn.execute(text("select max(id) from task")).scalar() == 13
+
+    _migrate(engine, "0083", down=True)
+    assert "next_task_number" not in _columns(engine, "project")
+    engine.dispose()
+
+
+def test_the_task_counter_starts_at_1_where_no_task_was_ever_made(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0083")
+    with engine.begin() as conn:
+        conn.execute(text("delete from sqlite_sequence where name = 'task'"))
+        _insert(conn, "project", id=1, name="atlas", working_dir=str(tmp_path))
+
+    _migrate(engine, "0084")
+
+    with engine.begin() as conn:
+        assert conn.execute(text("select next_task_number from project")).scalar() == 1
+    engine.dispose()
+
+
 def test_the_model_choice_migration_upgrades_and_downgrades(tmp_path: Path) -> None:
     engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
     _migrate(engine, "0034")

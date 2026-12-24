@@ -9,15 +9,13 @@ from project_draft_helpers import INDEXING, TRACKS, make_almanac, submitted, sum
 from sqlmodel import Session
 from task_numbers import rotate_numbers
 from test_projects import make_project
-from test_sync import REPO, make_synced_project
-from test_tasks import board, make_task
+from test_tasks import make_task
 from track_helpers import assess
 from workflow_helpers import minimal
 from worktree_helpers import updated
 
 from cdeck.board import claims
 from cdeck.board.models import Task
-from cdeck.workflows import task_creating
 from cdeck.workflows.models import Run
 
 
@@ -50,39 +48,6 @@ def add_run(client: TestClient, task_id: int, **fields) -> int:
 def add_blocker(client: TestClient, task_id: int, blocker_id: int) -> None:
     response = client.post(f"/api/tasks/{task_id}/blockers", json={"blocker_id": blocker_id})
     assert response.status_code < 300, response.text
-
-
-def test_a_new_task_is_numbered_by_its_id(client: TestClient, atlas: dict) -> None:
-    task = make_task(client, atlas["id"])
-
-    assert task["number"] == task["id"]
-    assert read(client, f"/api/tasks/{task['id']}")["number"] == task["id"]
-
-
-def test_a_task_sync_adds_is_numbered_by_its_id(client: TestClient, github, tmp_path: Path) -> None:
-    project = make_synced_project(client, tmp_path)
-    github.open_issue(REPO, 7, "from GitHub")
-
-    assert client.post(f"/api/projects/{project['id']}/sync").status_code == 200
-
-    [task] = board(client, project["id"])["later"]
-    assert task["number"] == task["id"]
-
-
-def test_a_task_a_runs_step_makes_is_numbered_by_its_id(client: TestClient, atlas: dict) -> None:
-    make_task(client, atlas["id"], "other")
-    parent = make_task(client, atlas["id"], "parent")
-    number = rotate_numbers(client, atlas["id"])
-    items = [task_creating.Item("Draw the coast", "", ())]
-
-    with Session(client.app.state.engine) as db:
-        task = db.get(Task, parent["id"])
-        [made] = task_creating.write(db, 1, task, "split", {}, items)
-        db.commit()
-
-    child = read(client, f"/api/tasks/{made['task_id']}")
-    assert child["number"] == child["id"]
-    assert (child["parent_id"], child["parent_number"]) == (parent["id"], number[parent["id"]])
 
 
 def test_a_task_is_found_by_its_number(client: TestClient, atlas: dict) -> None:

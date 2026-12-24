@@ -5,7 +5,6 @@ from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
 from sqlalchemy import Index, event, text, update
-from sqlalchemy.orm.attributes import set_committed_value
 from sqlmodel import JSON, AutoString, Column, Field, SQLModel
 
 from cdeck.board.built_in_kinds import with_built_ins
@@ -42,6 +41,9 @@ class Project(SQLModel, table=True):
     working_dir: str
     github_repo: str | None = None
     archived: bool = False
+    # The number the next new Task of the Project takes: see `_number_new_task`, which alone
+    # moves it on. It only rises, so no number is given out again after its Task is deleted.
+    next_task_number: int = Field(default=1, sa_column_kwargs={"server_default": "1"})
     parallel_sessions: bool = False  # the Parallel Sessions switch
     merge_method: str = "merge"  # how Merge merges: merge, squash or rebase (ADR-0042)
     # Whether a Run's Merge step may merge without you; off until you say so (ADR-0042).
@@ -322,11 +324,20 @@ class Task(SQLModel, table=True):
         )
 
 
-@event.listens_for(Task, "after_insert")
+@event.listens_for(Task, "before_insert")
 def _number_new_task(_mapper: object, connection: Any, task: Task) -> None:
-    """Number a new Task by its id, whichever path made it."""
+    """Give a new Task the next number of its Project, whichever path made it.
+
+    Taking the number and moving the counter on is one UPDATE in the transaction that creates the
+    Task. It holds the database's write lock until that ends, so two Tasks made at once can't take
+    the same number, and one that is rolled back takes none.
+    """
     if task.number is not None:
         return
-    table = Task.__table__  # type: ignore[attr-defined]
-    connection.execute(update(table).where(table.c.id == task.id).values(number=task.id))
-    set_committed_value(task, "number", task.id)
+    projects = Project.__table__  # type: ignore[attr-defined]
+    task.number = connection.execute(
+        update(projects)
+        .where(projects.c.id == task.project_id)
+        .values(next_task_number=projects.c.next_task_number + 1)
+        .returning(projects.c.next_task_number - 1)
+    ).scalar_one()
