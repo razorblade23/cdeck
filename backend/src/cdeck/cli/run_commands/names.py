@@ -3,7 +3,7 @@
 import argparse
 from typing import Any
 
-from cdeck.cli.commands.names import task_id_named
+from cdeck.cli.commands.names import task_named
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
 from cdeck.cli.projects import resolve_project
@@ -16,8 +16,8 @@ def find_run(ctx: Context, args: argparse.Namespace) -> dict[str, Any]:
     """
     ref = parse_run_reference(args.target)
     if ref.task is not None:
-        task_id = task_id_named(ctx, args.target, args.project)
-        runs = ctx.api.get(f"/tasks/{task_id}/runs")
+        task = task_named(ctx, args.target, args.project)
+        runs = ctx.api.get(f"/tasks/{task['id']}/runs")
         if not runs:
             raise CliError(f"{ref.task} has no Runs.")
         run = runs[0]

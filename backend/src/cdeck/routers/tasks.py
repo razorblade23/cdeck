@@ -764,7 +764,7 @@ def delete_task(
     queued_runs.check_answered(
         queued_runs.affected(session, task.project_id, act),
         runs_answered,
-        f"Deleting T-{task_id}" + (" and the Tasks below it" if below else ""),
+        f"Deleting T-{task.number}" + (" and the Tasks below it" if below else ""),
     )
     tasks.delete_task(session, host, git, task_id, stop_session, discard_unfinished, children)
     return Response(status_code=204)
@@ -906,7 +906,8 @@ def _refuse_agent_dropping_blocker(session: Session, task_id: int, wontfix: bool
     # Only the Cancels: the Runs an Agent's finish frees are freed by the Unmerged rule alone.
     runs = queued_runs.affected(session, task.project_id, act)
     cancels = [r for r in runs if r.effect == "cancel"]
-    what = f"finish T-{task_id} as wontfix" if wontfix else f"finish T-{task_id}, which is wontfix"
+    name = f"T-{task.number}"
+    what = f"finish {name} as wontfix" if wontfix else f"finish {name}, which is wontfix"
     refuse_agent_affecting_runs(Author.AGENT, what, cancels)
 
 

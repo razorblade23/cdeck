@@ -186,8 +186,8 @@ def _children_to_combine(
         if not held or branch_name is None or tip is None:
             raise branch.BadCombine(
                 "base_unavailable",
-                f"The branch {branch_name or '(none)'} of {task_named(child)} no longer holds the "
-                "commit its Run Completed with.",
+                f"The branch {branch_name or '(none)'} of {task_named(db, child)} no longer "
+                "holds the commit its Run Completed with.",
             )
         found.append(_ChildTip(index, child, branch_name, tip))
     try:

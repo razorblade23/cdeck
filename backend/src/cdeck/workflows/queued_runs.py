@@ -50,6 +50,7 @@ class QueuedRun(BaseModel):
 
     id: int
     task_id: int
+    task_number: int
     task_title: str
     effect: Literal["start", "cancel"]
 
@@ -62,25 +63,26 @@ class Snapshot:
     def __init__(
         self,
         before: Blockers,
-        waiting: list[tuple[int, int, str]],
+        waiting: list[tuple[int, int, int, str]],
         unmerged_once_done: set[int],
     ) -> None:
         self._before = before
-        self._waiting = waiting  # (run id, task id, task title), in the order the Runs were made
+        # (run id, task id, task number, task title), in the order the Runs were made
+        self._waiting = waiting
         self._unmerged_once_done = unmerged_once_done
 
     @classmethod
     def load(cls, db: Session, project_ids: Iterable[int]) -> "Snapshot":
         ids = set(project_ids)
         waiting = db.exec(
-            queue_wait.waiting_runs(Run.id, Run.task_id, Task.title)
+            queue_wait.waiting_runs(Run.id, Run.task_id, Task.number, Task.title)
             .join(Task, col(Task.id) == col(Run.task_id))
             .where(col(Task.project_id).in_(ids))
             .order_by(col(Run.id))
         )
         return cls(
             Blockers.load(db, ids),
-            [(run_id, task_id, title) for run_id, task_id, title in waiting],
+            [tuple(row) for row in waiting],
             set(unmerged_once_done(db, ids)),
         )
 
@@ -111,7 +113,7 @@ class Snapshot:
                 cancelled |= {b.id for b in after.blocks(task_id)}
         own = {*act.done_by_you, *act.tasks_deleted}
         found: list[QueuedRun] = []
-        for run_id, task_id, title in self._waiting:
+        for run_id, task_id, number, title in self._waiting:
             if task_id in own:
                 continue
             if task_id in cancelled:
@@ -120,7 +122,15 @@ class Snapshot:
                 effect = "start"
             else:
                 continue
-            found.append(QueuedRun(id=run_id, task_id=task_id, task_title=title, effect=effect))
+            found.append(
+                QueuedRun(
+                    id=run_id,
+                    task_id=task_id,
+                    task_number=number,
+                    task_title=title,
+                    effect=effect,
+                )
+            )
         return found
 
 
@@ -135,7 +145,7 @@ def effects(runs: list[QueuedRun]) -> str:
     """What the act would do to the Runs, as words: "start Run 114 on T-690 and Cancel ..."."""
     parts = []
     for effect, verb in (("start", "start"), ("cancel", "Cancel")):
-        named = [f"Run {r.id} on T-{r.task_id}" for r in runs if r.effect == effect]
+        named = [f"Run {r.id} on T-{r.task_number}" for r in runs if r.effect == effect]
         if named:
             parts.append(f"{verb} {', '.join(named)}")
     return " and ".join(parts)

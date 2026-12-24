@@ -1566,7 +1566,7 @@ class Runs:
                 stacking.BlockerTip(
                     task.worktree_branch if task else None,
                     blocker.end_commit if blocker else None,
-                    task_named(blocker) if blocker else f"Run {blocker_id}",
+                    task_named(db, blocker) if blocker else f"Run {blocker_id}",
                 )
             )
         return tips

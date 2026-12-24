@@ -56,7 +56,7 @@ def _listed(nodes: Iterable[Node]) -> list[dict[str, Any]]:
 
 
 def _numbers(nodes: Iterable[Node]) -> str:
-    return ", ".join(f"T-{n.id}" for n in nodes)
+    return ", ".join(f"T-{n.number}" for n in nodes)
 
 
 def _busy(
@@ -81,7 +81,7 @@ def _busy(
 
 def busy_refusal(found: list[tuple[Node, list[str]]], action: str) -> RuleViolation:
     """The refusal that names each Task standing in the way, and what it has."""
-    named = "; ".join(f"T-{n.id} {n.title!r} has {' and '.join(why)}" for n, why in found)
+    named = "; ".join(f"T-{n.number} {n.title!r} has {' and '.join(why)}" for n, why in found)
     return RuleViolation(
         "children_busy",
         f"Nothing was changed. {action} needs these Tasks free: {named}. "
@@ -113,8 +113,8 @@ def settle_children(
     if author is Author.AGENT:
         raise Forbidden(
             "children_open",
-            f"T-{task.id} has open Child Tasks ({_numbers(open_nodes)}). Whether to finish them "
-            "as wontfix is for the user to say. Finish them first, or leave it open.",
+            f"T-{task.number} has open Child Tasks ({_numbers(open_nodes)}). Whether to finish "
+            "them as wontfix is for the user to say. Finish them first, or leave it open.",
             task_id=task.id,
             task_title=task.title,
             children=_listed(open_nodes),

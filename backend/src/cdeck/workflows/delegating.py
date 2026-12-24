@@ -15,6 +15,7 @@ from cdeck.board import track_workflow
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
+from cdeck.board.task_numbers import name_of
 from cdeck.board.workflow_listing import unusable_reason
 from cdeck.workflows import (
     admission,
@@ -209,7 +210,7 @@ def _plan_delegation(
     for made in listed:
         index = made["index"]
         child_task = db.get(Task, made["task_id"])
-        name = f"T-{made['task_id']}"
+        name = name_of(db, made["task_id"])
         if (
             child_task is None
             or child_task.project_id != project.id
@@ -234,7 +235,7 @@ def _plan_delegation(
         if any(blocker not in placed for blocker in child.blockers):
             raise _BadDelegation(
                 "child_task_unavailable",
-                f"T-{child.task_id} builds on an item that was not made.",
+                f"{name_of(db, child.task_id)} builds on an item that was not made.",
             )
     return _Delegation(workflow, gate, children)
 

@@ -23,6 +23,14 @@ def numbers_of(db: Session, task_ids: Iterable[int | None]) -> dict[int, int]:
     return dict(db.exec(select(Task.id, Task.number).where(col(Task.id).in_(ids))).all())
 
 
+def name_of(db: Session, task_id: int) -> str:
+    """How a message names the Task: `T-<number>`, never by its id. A Task that is gone has no
+    number left to give.
+    """
+    number = numbers_of(db, [task_id]).get(task_id)
+    return "a deleted Task" if number is None else f"T-{number}"
+
+
 def _named_ids(data: Any) -> Iterable[int]:
     if isinstance(data, dict):
         for key, value in data.items():

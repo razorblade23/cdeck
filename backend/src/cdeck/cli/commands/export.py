@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from cdeck.cli.commands.names import task_id_named
+from cdeck.cli.commands.names import task_named
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
 from cdeck.cli.export_files import render, write_task
@@ -61,7 +61,7 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
 
 
 def _one_with_its_children(ctx: Context, args: argparse.Namespace) -> list[dict[str, Any]]:
-    task_id = task_id_named(ctx, args.task, args.project)
+    task_id = task_named(ctx, args.task, args.project)["id"]
     task = ctx.api.get(f"/tasks/{task_id}")
     if not args.with_children:
         return [task]

@@ -12,6 +12,7 @@ from sqlmodel import Session, col, select, update
 
 from cdeck.board.errors import InvalidInput, NotFound
 from cdeck.board.models import Task, utcnow
+from cdeck.board.task_numbers import name_of
 
 
 @dataclass(frozen=True)
@@ -150,13 +151,14 @@ def check_parent(
     if task_id is not None and TaskTree.load(session, [project_id]).would_loop(task_id, parent_id):
         raise InvalidInput(
             "parent_loop",
-            f"T-{parent_id} is T-{task_id} or lies under it, so it cannot be its parent.",
+            f"T-{parent.number} is {name_of(session, task_id)} or lies under it, so it cannot "
+            "be its parent.",
         )
     if open_task and parent.column == "done":
         raise InvalidInput(
             "parent_in_done",
-            f"T-{parent_id} is in Done, so an open Task cannot be put under it. Move "
-            f"T-{parent_id} out of Done first.",
+            f"T-{parent.number} is in Done, so an open Task cannot be put under it. Move "
+            f"T-{parent.number} out of Done first.",
         )
 
 

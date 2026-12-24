@@ -8,6 +8,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
+from cdeck.board.task_numbers import name_of
 from cdeck.workflows import (
     branch_merging,
     files,
@@ -118,9 +119,11 @@ def limit_of(definition: dict[str, Any]) -> str:
     return "changing" if changes_files_of(definition) else "read_only"
 
 
-def task_named(run: Run) -> str:
-    """How a message names the Task of a Child Run: `T-<id>`, or `Issue #<number>`."""
-    return f"T-{run.task_id}" if run.issue_number is None else f"Issue #{run.issue_number}"
+def task_named(db: Session, run: Run) -> str:
+    """How a message names the Task of a Child Run: `T-<number>`, or `Issue #<number>`."""
+    if run.issue_number is not None:
+        return f"Issue #{run.issue_number}"
+    return name_of(db, run.task_id)
 
 
 def next_definition(

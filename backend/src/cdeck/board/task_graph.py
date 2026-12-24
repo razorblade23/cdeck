@@ -15,6 +15,7 @@ from cdeck.board.errors import InvalidInput, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.task_lookup import get_task
+from cdeck.board.task_numbers import name_of
 from cdeck.board.task_tree import TaskTree
 from cdeck.session_host import SessionHost, SessionHostError, keys_of
 from cdeck.workflows.occupancy import unfinished_task_ids
@@ -38,7 +39,8 @@ def list_tasks(
         parent = get_task(session, parent_id)
         if parent.project_id != project_id:
             raise InvalidInput(
-                "parent_other_project", f"T-{parent_id} is not a Task of this Project."
+                "parent_other_project",
+                f"{name_of(session, parent_id)} is not a Task of this Project.",
             )
     query = select(Task).where(Task.project_id == project_id)
     if parent_id is not None:

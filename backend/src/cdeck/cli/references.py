@@ -36,17 +36,19 @@ def parse_reference(text: str) -> TaskRef:
 
 
 def task_name(task: dict[str, Any]) -> str:
-    return f"T-{task['id']}"
+    return f"T-{task['number']}"
 
 
-def find_task_id(ctx: Context, ref: TaskRef, project: Callable[[], dict[str, Any]]) -> int:
-    """The id of the Task. `project` is asked for only when the reference needs one."""
-    if not ref.is_issue:
-        return ref.number
+def find_task(ctx: Context, ref: TaskRef, project: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """The Task, in the Project that `project` gives: a number, as of a Task or of an Issue, is
+    unique only there.
+    """
     found = project()
+    if not ref.is_issue:
+        return ctx.api.get(f"/projects/{found['id']}/tasks/by-number/{ref.number}")
     for task in project_tasks(ctx, found):
         if task["issue_number"] == ref.number:
-            return task["id"]
+            return task
     raise CliError(
         f"The Project {found['name']!r} has no Task for Issue #{ref.number}. "
         "Sync may not have brought it in yet; list the Tasks with `cdeck task list`."

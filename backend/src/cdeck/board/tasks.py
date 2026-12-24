@@ -968,7 +968,7 @@ def move_task(
         moved=[task_id] if to_done else [],
         swap=swap,
         finished_children=finished,
-        doing=f"Moving T-{task_id} to Done",
+        doing=f"Moving T-{task.number} to Done",
     )
     stopping = stop_session and column == "done"
     if stopping:

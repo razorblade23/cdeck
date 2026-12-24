@@ -4,11 +4,12 @@ import argparse
 from typing import Any
 
 from cdeck import note_author
+from cdeck.cli.commands.names import task_of
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
+from cdeck.cli.json_output import task_json, without_task_ids
 from cdeck.cli.project_tasks import label_names, place_name
-from cdeck.cli.projects import resolve_project
-from cdeck.cli.references import find_task_id, parse_reference, task_name
+from cdeck.cli.references import task_name
 
 NAME = "show"
 HELP = "Show a Task: its text, Labels and, for a Linked Task, the Issue's Comments."
@@ -19,18 +20,17 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def run(ctx: Context, args: argparse.Namespace) -> None:
-    ref = parse_reference(args.task)
-    task_id = find_task_id(ctx, ref, lambda: resolve_project(ctx, args.project))
-    task = ctx.api.get(f"/tasks/{task_id}")
-    if args.project is not None:
-        project = resolve_project(ctx, args.project)
-        if task["project_id"] != project["id"]:
-            raise CliError(f"{task_name(task)} is not a Task of the Project {args.project!r}.")
+    task = ctx.api.get(f"/tasks/{task_of(ctx, args)['id']}")
     comments, comments_error = _comments(ctx, task)
     notes = ctx.api.get(f"/tasks/{task['id']}/notes")
     if args.json:
         ctx.say_json(
-            {**task, "comments": comments, "comments_error": comments_error, "notes": notes}
+            {
+                **task_json(task),
+                "comments": comments,
+                "comments_error": comments_error,
+                "notes": without_task_ids(notes),
+            }
         )
     else:
         ctx.say(_text(task, comments, comments_error, notes))
@@ -88,29 +88,33 @@ def _assessment_lines(task: dict[str, Any]) -> list[str]:
 def _graph_lines(task: dict[str, Any]) -> list[str]:
     """Where the Task stands among others: its parent, Child Tasks, blockers and what it blocks."""
     parent = (
-        f"T-{task['parent_id']} {task['parent_title']}" if task["parent_id"] is not None else "none"
+        f"T-{task['parent_number']} {task['parent_title']}"
+        if task["parent_number"] is not None
+        else "none"
     )
     lines = [f"Parent: {parent}"]
     children = task["children"]
     if children:
         progress = task["child_progress"]
         lines.append(f"Child Tasks ({progress['done']} of {progress['total']} done):")
-        lines += [f"  T-{c['id']}  {_child_state(c)}  {c['title']}" for c in children]
+        lines += [f"  {task_name(c)}  {_child_state(c)}  {c['title']}" for c in children]
     else:
         lines.append("Child Tasks: none")
     if task["blocked_by"]:
         lines.append("Blocked by (Blocked):" if task["blocked"] else "Blocked by (all done):")
     else:
         lines.append("Blocked by: none")
-    lines += [f"  T-{b['id']}  {_blocker_state(b)}  {b['title']}" for b in task["blocked_by"]]
+    lines += [f"  {task_name(b)}  {_blocker_state(b)}  {b['title']}" for b in task["blocked_by"]]
     if task["blocks"]:
         lines.append("Blocks:")
-        lines += [f"  T-{b['id']}  {_blocker_state(b)}  {b['title']}" for b in task["blocks"]]
+        lines += [f"  {task_name(b)}  {_blocker_state(b)}  {b['title']}" for b in task["blocks"]]
     else:
         lines.append("Blocks: none")
     claim = task.get("claim")
     if claim:
-        lines.append(f"Claimed by: the Session on T-{claim['holder_task_id']}")
+        number = claim["holder_task_number"]
+        holder = "a deleted Task" if number is None else f"T-{number}"
+        lines.append(f"Claimed by: the Session on {holder}")
     return lines
 
 

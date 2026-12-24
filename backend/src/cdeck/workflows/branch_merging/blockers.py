@@ -25,6 +25,7 @@ from cdeck.workflows.branch_merging.record import (
 )
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
+from cdeck.workflows.run_lookup import task_named
 
 KEY = "cdeck:blockers"
 LABEL = "Merging blockers"
@@ -137,17 +138,12 @@ def plan(ctx: AgentSteps, db: Session, run: Run, step: Step, project: Project) -
     for index, blocker, branch in _blockers(db, run):
         commit = blocker.end_commit
         assert commit is not None
-        stacking.check_held(ctx.git, directory, stacking.BlockerTip(branch, commit, _name(blocker)))
+        tip = stacking.BlockerTip(branch, commit, task_named(db, blocker))
+        stacking.check_held(ctx.git, directory, tip)
         entry = steps.combined_entry(index, blocker, commit)
         combined.append(entry)
         merges.append({"commit": commit, "child_branch": branch or commit, "entry": entry})
     return merges, combined, []
-
-
-def _name(blocker: Run) -> str:
-    return (
-        f"T-{blocker.task_id}" if blocker.issue_number is None else f"Issue #{blocker.issue_number}"
-    )
 
 
 def merge_of(merge: dict[str, Any], branch: str) -> resolving.Merge:

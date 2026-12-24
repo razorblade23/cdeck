@@ -49,9 +49,9 @@ def add_label(
         task = get_task(session, task_id)
         act = queued_runs.Act(wontfix_added=(task_id,))
         affected = queued_runs.affected(session, task.project_id, act)
-        refuse_agent_affecting_runs(author, f"give T-{task_id} the wontfix Label", affected)
+        refuse_agent_affecting_runs(author, f"give T-{task.number} the wontfix Label", affected)
         queued_runs.check_answered(
-            affected, body.runs_answered, f"Giving T-{task_id} the wontfix Label"
+            affected, body.runs_answered, f"Giving T-{task.number} the wontfix Label"
         )
     project_id = label_triggers.add_and_fire(
         session, task_id, body.name, author, validation_context(session, read_paths)
