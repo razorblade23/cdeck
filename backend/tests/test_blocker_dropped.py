@@ -9,6 +9,7 @@ from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
 from run_helpers import dispatched, get_run
+from sqlmodel import Session
 from test_blockers import block, pair
 from test_parent_finishing import SPEC, move_with
 from test_run_notifications import sent
@@ -16,6 +17,10 @@ from test_sync import REPO, sync
 from test_tasks import make_task
 from test_web_push import register
 from workflow_helpers import write_workflow
+
+from cdeck.board import labels
+from cdeck.board.authors import Author
+from cdeck.workflows.models import Run
 
 GATE = (
     "version: 1\nprojects: [p]\nsteps:\n  - id: ask\n    type: gate\n    message: Go?\n"
@@ -162,6 +167,23 @@ def test_it_happens_at_once_while_other_blockers_are_open(
     finish_wontfix(client, blocker_id, run)
 
     assert dropped(get_run(client, run["id"]), blocker_id, "first")
+
+
+def test_rolling_back_undoes_both_the_label_and_the_cancelling(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    pid, task_id, blocker_id, run = waiting(client, tmp_path, workflows)
+    # Another open blocker, so that the Run goes on waiting once the first is in Done.
+    block(client, task_id, make_task(client, pid, "still open")["id"])
+    moved(client, blocker_id, "done")
+
+    with Session(client.app.state.engine) as db:
+        labels.add_label(db, blocker_id, "wontfix", Author.USER)
+        assert db.get(Run, run["id"]).state == "cancelled"
+        db.rollback()
+
+    assert client.get(f"/api/tasks/{blocker_id}").json()["labels"] == []
+    assert get_run(client, run["id"])["state"] == "queued"
 
 
 def test_wontfix_on_a_blocker_that_is_not_in_done_cancels_nothing(
