@@ -1229,3 +1229,60 @@ def test_a_description_an_agent_wrote_survives_a_conflict_resolved_before_the_pu
     assert "What the work does." in str(
         [write for write in scene.github.writes if write[0] != "merge"]
     )
+
+
+# --- Steering, and cdeck stopping at the push ---------------------------------------------------
+
+
+def test_an_attempt_of_a_round_is_steered(scene: Resolving, claude: Path, tmp_path: Path) -> None:
+    given = resolves()
+    result = given["lines"].pop()
+    given["steering"] = [{"lines": [result]}]
+    conflicting(scene, VERIFIED, given)
+    scene.go()
+    run = scene.until(lambda s: s["attempts"] and s["attempts"][0]["can_steer"])
+    [attempt] = scene.merge(run)["attempts"]
+
+    answer = scene.client.post(
+        f"/api/runs/{scene.run['id']}/steer",
+        json={"text": "Keep their wording.", "attempt_id": attempt["id"]},
+    )
+
+    assert answer.status_code == 200, answer.text
+    done = scene.checks()
+    assert done["state"] == "completed", done
+    [received] = stand_in_claude.steering_received(claude)
+    assert received["message"]["content"] == "Keep their wording."
+
+
+def test_a_restart_between_the_drop_of_the_record_and_the_end_of_the_push_merges(
+    scene: Resolving,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    database_file: Path,
+    git: GitCli,
+    push_sender: FakePushSender,
+) -> None:
+    ours = conflicting(scene, VERIFIED, resolves())
+    real, stopped = git.push_branch, []
+
+    def stops(worktree: str, branch: str) -> None:
+        monkeypatch.setattr(git, "push_branch", real)
+        stopped.append(True)
+        raise RuntimeError("cdeck stopped")
+
+    monkeypatch.setattr(git, "push_branch", stops)
+    scene.go()
+    scene.until(lambda s: stopped)
+    assert scene.pushed is None
+    resolution = scene.head
+    first = scene.client
+
+    with restarted(tmp_path, database_file, scene.github, git, push_sender, scene.clock) as again:
+        scene.client = again
+        done = scene.checks()
+        scene.client = first
+
+    assert done["state"] == "completed", done
+    assert merged_head(scene) == resolution
+    assert scene.parents(resolution)[0] == ours
