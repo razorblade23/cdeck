@@ -7,6 +7,7 @@ A round's commit that is done with is noted as the step's `end_commit`, which th
 branch with from then on, and listed in the output's `resolved`.
 """
 
+from abc import ABC, abstractmethod
 from typing import Any
 
 from sqlmodel import Session
@@ -87,11 +88,26 @@ def verify_failure(message: str) -> tuple[str, str]:
     return "merge_conflict", f"The Verify commands did not pass on the Resolution. {message}"
 
 
-class RoundsKind(KindBase):
+class RoundsKind(KindBase, ABC):
     """The hooks of a kind whose Step carries rounds, the parts that are the same for both."""
 
     carried_out_at_look = True
     works_with_agent = True
+
+    @abstractmethod
+    def look(self, ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool: ...
+
+    @abstractmethod
+    def attempt_ended(
+        self,
+        ctx: AgentSteps,
+        db: Session,
+        run: Run,
+        step: Step,
+        attempt: Attempt,
+        output: Any,
+        found: Any,
+    ) -> Progress: ...
 
     def waits_to_start(self, step: Step) -> bool:
         return branch_merging.round_waits_to_start(step)

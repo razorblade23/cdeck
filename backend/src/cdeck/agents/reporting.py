@@ -91,8 +91,10 @@ class ExchangeDestination(NamedTuple):
         return os.path.join(self.directory, self.key + suffix)
 
 
-def encode_state(state: SessionState, since: float) -> str:
-    """The value of the `STATE` option, for a state that began at `since`, in Unix time."""
+def encode_state(state: SessionState | None, since: float) -> str:
+    """The value of the `STATE` option, for a state that began at `since`, in Unix time.
+    `decode_state` reads the value for None as no state.
+    """
     return f"{state}:{since:.6f}"
 
 

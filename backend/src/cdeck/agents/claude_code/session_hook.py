@@ -323,8 +323,7 @@ def record_event(tmux: str, event: dict) -> None:
         # Written even when it stays, with its time: what was read may still be on the tmux
         # session of a Session launched by an earlier version of cdeck, where a move leaves it.
         if shown is None or shown[0] != now:
-            # A state of None is written as one that `decode_state` reads as none.
-            state = reporting.encode_state(cast("reporting.SessionState", now), time.time())
+            state = reporting.encode_state(now, time.time())
         changes[reporting.STATE] = state
         reporting.set_options(tmux, pane, changes)
 

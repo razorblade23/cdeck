@@ -25,10 +25,12 @@ So a failed Step is not always where its Run ended: `retry_plan.ended_step` says
 
 ## Adding a Step kind
 
-1. One module with the kind, a `KindBase` (or `LookedAtKind`) subclass and an instance of it.
+1. One module with the kind, a subclass of `KindBase` (or of `LookedAtKind`, `AttemptKind` or `RoundsKind`) and an instance of it.
 2. One line in `kinds()` in `step_kinds/registry.py`.
    The [type check](testing.md#type-check) then compares the kind with `StepKind`.
-   `KindBase` raises `NotImplementedError` for `look`, `resume`, `accept` and `attempt_ended`: the check doesn't say that a kind forgot one it needs, so its tests must.
+   A `LookedAtKind` without `look`, or a `RoundsKind` without `look` or `attempt_ended`, can't be built: its module raises `TypeError` as it is imported.
+   The type check reports it too where the module is one it covers, as those in `step_kinds/` are.
+   `KindBase` raises `NotImplementedError` for `look`, `resume`, `accept` and `attempt_ended`, so neither says the rest, and the kind's tests must: a missing `resume` or `accept`, a missing `look` or `attempt_ended` in a kind built on `KindBase` directly, or a missing `attempt_ended` in a `LookedAtKind` that has Attempts.
 3. The `const` of its `type:` and its definition in `workflows/schema.json`.
    A test checks the registry against every kind in the schema.
 4. The checks of a Workflow file in `workflows/files.py`, where the kind has rules across Steps; these are not behind the seam.

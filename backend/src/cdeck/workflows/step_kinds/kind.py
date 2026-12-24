@@ -8,6 +8,7 @@ so it keeps the transaction of `run_context` and ends with `ctx.settle` itself.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Protocol
 
 from cdeck.workflows.step_kinds.progress import CarryOutAtLook, Done
@@ -303,12 +304,15 @@ class KindBase:
         raise NotImplementedError
 
 
-class LookedAtKind(KindBase):
+class LookedAtKind(KindBase, ABC):
     """A kind whose Step is carried out by cdeck itself at the look: it begins, and begins again
     after a Retry, as `CarryOutAtLook`. Such a Step fails for no reason an Accept answers.
     """
 
     carried_out_at_look = True
+
+    @abstractmethod
+    def look(self, ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool: ...
 
     def begin(
         self,

@@ -104,6 +104,15 @@ def _identity_of(firing: TriggerFiring) -> tuple:
     return firing.task_id, firing.workflow_id, firing.label, firing.detected_at
 
 
+def _drop_gain_locked(
+    runs: "Runs", db: Session, firing_id: int, identity: tuple, problem: tuple[str, str]
+) -> None:
+    """Take the write lock and forget a gain that can't begin a Run, unless it is gone by now."""
+    firing = _read_again_locked(runs, db, firing_id, identity)
+    if firing is not None:
+        _drop_gain(runs, db, firing, db.get(Task, firing.task_id), problem)
+
+
 def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
     with Session(runs.engine) as db:
         firing = db.get(TriggerFiring, firing_id)
@@ -118,9 +127,7 @@ def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
             return
         task, _, problem = _triggered_problem(runs, db, firing)
         if problem is not None:
-            firing = _read_again_locked(runs, db, firing_id, identity)
-            if firing is not None:
-                _drop_gain(runs, db, firing, db.get(Task, firing.task_id), problem)
+            _drop_gain_locked(runs, db, firing_id, identity, problem)
             return
         assert task is not None
         task_id = task.id  # read now: the Task may be deleted while GitHub and git are asked
@@ -135,10 +142,7 @@ def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
             except UpstreamFailure:
                 return  # tried again at the next Sync or start
             except RuleViolation as error:
-                firing = _read_again_locked(runs, db, firing_id, identity)
-                if firing is not None:
-                    task = db.get(Task, firing.task_id)
-                    _drop_gain(runs, db, firing, task, (error.reason, error.message))
+                _drop_gain_locked(runs, db, firing_id, identity, (error.reason, error.message))
                 return
         runs.check_merges(db, task_id)  # git is asked before the write lock, not under it
         firing = _read_again_locked(runs, db, firing_id, identity)
@@ -173,12 +177,8 @@ def _begin_one_triggered(runs: "Runs", firing_id: int) -> None:
             db.flush()
         except IntegrityError:  # an unfinished Run begun meanwhile
             db.rollback()
-            firing = _read_again_locked(runs, db, firing_id, identity)
-            if firing is not None:
-                task = db.get(Task, firing.task_id)
-                _drop_gain(
-                    runs, db, firing, task, ("already_has_a_run", "The Task has an unfinished Run.")
-                )
+            problem = ("already_has_a_run", "The Task has an unfinished Run.")
+            _drop_gain_locked(runs, db, firing_id, identity, problem)
             return
         assert run.id is not None
         runs.begin_next(db, run, task)
