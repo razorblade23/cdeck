@@ -68,7 +68,7 @@ Looking at the dialog reads and writes nothing: while it reads it says "Looking 
 - the **warnings**: changes under `.github/` (or a diff of the branch that could not be read), uncommitted or untracked work in the Worktree, checks still running, a failed check, and, for a Child Task, a Parent Run that is not finished yet (merging then brings the Child Task's work into the default branch before the Parent Task's). Each is shown and you can still Merge;
 - the **merge method**: the ones the repository allows, starting at the Project's [Merge method](#the-merge-method) (the first the repository allows, if it no longer allows that one), which you may change for this Task alone: the Project keeps its own. If GitHub can't be asked which are allowed, all three are offered and GitHub decides at the merge.
 
-Merge is **refused**, with the reason, when the branch conflicts with the default branch (resolve it in a Session, then merge), when the open Pull request does not merge into the default branch (merge that one on GitHub), and for each reason the action is disabled for above (an unfinished Run, a step still stopping, no new commits, the Worktree gone). A Pull request that is already open, draft or not, is merged as it is: its title and description are not asked for, GitHub keeps its own, and **Open draft** is not offered.
+Merge is **refused**, with the reason, when the branch conflicts with the default branch ([let an Agent resolve it](#let-an-agent-resolve-a-conflict), or resolve it in a Session, then merge), when the open Pull request does not merge into the default branch (merge that one on GitHub), and for each reason the action is disabled for above (an unfinished Run, a step still stopping, no new commits, the Worktree gone). A Pull request that is already open, draft or not, is merged as it is: its title and description are not asked for, GitHub keeps its own, and **Open draft** is not offered.
 
 Merge pushes the branch as it is, never forcing, opens the Pull request ready for review (or marks the draft as ready) and merges it by the method, telling GitHub which head commit it expects: the one the dialog was shown. If the branch moved since, or GitHub's copy differs, nothing is merged and the dialog says so. A refusal by GitHub (a required check, a rule, a stale head) is shown in GitHub's own words and the Task stays as it was. A request GitHub takes but does not make (a merge queue, auto-merge: `gh pr merge` exits 0 without merging) is refused in words saying so when GitHub answers that the Pull request is still open: nothing is recorded, and once GitHub merges it a Sync finishes the Task. Only a GitHub that could not be asked leaves the merge taken as made. cdeck never deletes a branch and never uses administrator rights, auto-merge or a merge queue's bypass to pass a rule.
 
@@ -79,6 +79,25 @@ If the branch moves while the dialog is open (as on the [Run page](workflows/usi
 After a merge cdeck reads the merged Pull request back and finishes the Task as a [Sync does](board.md#done-when-the-pull-request-was-merged), its combined Child Tasks included, in the Project's Sync turn. It removes the Worktrees of Tasks that went to Done, as a Sync does, and has the Queue looked at, so that a Run that waited for the Task begins with no Sync. A Sync afterwards finds nothing left to do. Moving the Task to Done cancels its unfinished Run, which is why a Merge is refused while one is unfinished.
 
 Where reading the merged Pull request back fails, the merge stands, the dialog says the next Sync will finish the Task, and it does. A Parent Task with Child Tasks still open is merged but not finished, as in a Sync, and the dialog says so. If GitHub merged but its answer was lost, a second press finds the Pull request already merged at that head and finishes the Task without merging again.
+
+### Let an Agent resolve a Conflict
+
+Where Merge is refused for a Conflict with the default branch, the dialog offers **Let an Agent resolve it**, for a branch a Run made and one you made in a Session, with a GitHub repo or without ([ADR-0068](adr/0068-a-merge-conflict-is-resolved-by-an-agent-and-agents-are-told-of-parallel-work.md)). It begins a Run of cdeck's own, **Resolve the Conflict**, and the dialog then offers **Open the Run**. That Run [resolves and tests as a Merge step does](workflows/spec.md#resolving-a-conflict-by-hand): the default branch is merged into the Task's branch, an Agent resolves the Conflict, cdeck commits and runs the Verify commands. It **pushes nothing and merges nothing**: once it has ended, look at the branch and press **Merge**. With no GitHub repo the default branch is what a [Local merge](#merging-a-task-with-git) goes into.
+
+Where an Agent can't resolve it now, the dialog says why in place of the button:
+
+| Reason | What it takes |
+| --- | --- |
+| A live Session on the Task (`live_session`) | End it. An Agent never changes files under you. |
+| Uncommitted or untracked files in the Worktree (`worktree_dirty`) | Commit or discard them. |
+| A Conflict in `.claude/`, `.codex/`, `.agents/`, `.mcp.json` or `.github/` (`conflict_only_yours`) | Resolve it yourself in a Session. |
+| **Parallel Sessions** are off (`parallel_sessions_off`) | Turn them on: the Agent works in the Task's Worktree. |
+| The open Pull request merges into another branch (`wrong_base`) | Merge it on GitHub. |
+| The Task is in Done (`task_done`) | Move it out of Done. |
+
+A press is refused too with an unfinished Run (`run_unfinished`), where there is no Conflict (`no_conflict`), where git can't tell (`conflict_unchecked`), where the branch or its Worktree can't be used (`resolve_unavailable`) and where the branch moved as you pressed (`branch_moved`). An Agent may not press it (`agent_forbidden`). Over the API it is `POST /api/tasks/{id}/merge/resolve`, which answers with the Run's `run_id`; `GET /api/tasks/{id}/merge` says in `resolve` whether it is offered and why not.
+
+Where the branch holds a Resolution that the default branch lacks, and nothing tested its newest commit, the dialog says **Not tested** (`resolution_tested` in the assessment). Tested means the Verify commands passed on that very commit, or a GitHub check passed on it; a commit of yours on top is not tested by what tested the one below it. This counts a Merge step's Resolutions too, such as one it was Skipped over as untested. It is a warning: you can still Merge.
 
 ### Merging a Task with git
 

@@ -16,6 +16,7 @@ from git_repository import GitRepositories
 from git_repository import git as run_git
 from run_helpers import dispatched, get_run, retry_run
 from test_combine_steps import step_of
+from test_join_steps import settle
 from test_merge_resolving import (  # noqa: F401
     VERIFIED,
     Resolving,
@@ -25,12 +26,14 @@ from test_merge_resolving import (  # noqa: F401
     flow,
     git,
     no_user_config,
+    plays,
     resolves,
     scene,
     wait_until,
 )
 from test_merge_steps import kinds, task_of
 from test_merge_waiting import app_clock, clock  # noqa: F401
+from test_post_step_checks import accept
 from test_projects import make_project
 from test_run_notifications import sent
 from test_start import started
@@ -453,3 +456,46 @@ def test_it_does_not_wait_for_the_tasks_blockers(scene: Resolving) -> None:
     assert blocked.status_code in (200, 201), blocked.text
 
     assert resolved_run(scene)["state"] == "completed"
+
+
+def test_accept_puts_the_resolution_back_and_verifies_it_again(scene: Resolving) -> None:
+    held = scene.tmp_path / "held"
+    ours = conflicting(scene, VERIFIED, resolves(wait_for=str(held)))
+    run_id = at_work(scene)
+    run_git(scene.repository, "tag", "moved", "main")
+    held.touch()
+    failed = ran_by(scene.client, run_id)
+    assert step(failed)["failure_reason"] == "refs_changed", step(failed)
+    assert "looks for a Conflict again" in step(failed)["accept_note"]
+    assert scene.head == ours
+
+    assert accept(scene.client, run_id).status_code == 200
+    done = ran_by(scene.client, run_id)
+
+    assert done["state"] == "completed", done
+    [resolved] = step(done)["output"]["resolved"]
+    assert (resolved["merge_commit"], resolved["tested"]) == (scene.head, "verify")
+
+
+def test_the_agent_is_told_what_the_tasks_own_work_did_not_what_resolving_did(
+    scene: Resolving, workflows: Path, claude: Path
+) -> None:
+    schema = "    output: {type: object, properties: {summary: {type: string}}}\n"
+    write_workflow(workflows, "summed", flow(PLAIN).replace("Build it.\n", "Build it.\n" + schema))
+    scene.begin(PLAIN)
+    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 200
+    stand_in_claude.script(
+        claude, **plays({"summary": "Wrote the opening."}, commit={"b.txt": "more\n"})
+    )
+    summed = dispatched(scene.client, scene.task["id"], "summed")
+    settle(scene.client, summed["id"], "at_gate")
+    assert scene.client.post(f"/api/runs/{summed['id']}/cancel").status_code == 200
+    scene.land({"a.txt": "theirs\n"})
+    stand_in_claude.script(claude, **resolves())
+    assert resolved_run(scene)["state"] == "completed"
+    scene.land({"a.txt": "theirs once more\n"})
+    stand_in_claude.script(claude, **resolves(text="both again\n"))
+
+    assert resolved_run(scene)["state"] == "completed"
+
+    assert "Wrote the opening." in str(stand_in_claude.calls(claude)[-1]["stdin"])

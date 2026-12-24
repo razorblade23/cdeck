@@ -50,6 +50,11 @@ class Offer:
 
 
 _RUN_UNFINISHED = ("run_unfinished", "This Task already has an unfinished Run.")
+_SWITCH_OFF = (
+    "parallel_sessions_off",
+    "An Agent works in the Task's Worktree, which needs Parallel Sessions: they are off in this "
+    "Project.",
+)
 
 
 def offer(
@@ -94,11 +99,7 @@ def _refusal(
             "resolve them.",
         )
     if not switch_on:
-        return (
-            "parallel_sessions_off",
-            "An Agent works in the Task's Worktree, which needs Parallel Sessions: they are off "
-            "in this Project.",
-        )
+        return _SWITCH_OFF
     try:
         live = task_id in live_task_ids(host)
     except UpstreamFailure as error:
@@ -218,6 +219,13 @@ def begin(
         raise RuleViolation("task_done", "No Run begins on a Task in Done.")
     if task_id in occupancy.unfinished_task_ids(db):
         raise RuleViolation(*_RUN_UNFINISHED)
+    if occupancy.has_stopping_step(db, task_id):
+        raise RuleViolation(
+            "resolve_unavailable",
+            "A cancelled Agent step on this Task is still stopping: wait for it to stop.",
+        )
+    if not project.parallel_sessions:
+        raise RuleViolation(*_SWITCH_OFF)
     if task_id in live_task_ids(host):  # no Start comes between this and the Run
         raise RuleViolation("live_session", "A Session is live on this Task: end it first.")
     assert found.worktree is not None and found.branch is not None
