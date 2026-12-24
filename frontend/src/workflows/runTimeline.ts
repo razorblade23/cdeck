@@ -112,7 +112,8 @@ export function runTimeline(
         (step.type === 'agent' ||
           step.type === 'combine' ||
           step.type === 'merge' ||
-          step.type === 'blockers')
+          step.type === 'blockers' ||
+          step.type === 'resolve')
           ? activityLine(step.attempts?.find((a) => a.state === 'running'), now)
           : null,
       children: step.key === delegate ? children : [],

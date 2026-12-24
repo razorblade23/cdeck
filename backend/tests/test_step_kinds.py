@@ -72,8 +72,8 @@ def types_in_the_schema() -> set[str]:
 # --- The registry -----------------------------------------------------------------------------
 
 
-def test_every_kind_of_the_schema_and_the_blockers_step_is_registered() -> None:
-    every = types_in_the_schema() | {"blockers"}
+def test_every_kind_of_the_schema_and_those_cdeck_supplies_is_registered() -> None:
+    every = types_in_the_schema() | {"blockers", "resolve"}
 
     registered = set(step_kinds.kinds())
 
@@ -97,6 +97,7 @@ def test_the_facts_of_the_registered_kinds_are_asked_of_them() -> None:
         "merge",
         "combine",
         "blockers",
+        "resolve",
     )
     assert step_kinds.task_merge_types() == ("merge",)
     assert occupancy.changes_files({"type": "merge"}) is False
@@ -104,6 +105,7 @@ def test_the_facts_of_the_registered_kinds_are_asked_of_them() -> None:
     assert occupancy.changes_files({"type": "combine"}) is False
     assert occupancy.changes_files({"type": "combine", "resolve": {}}) is True
     assert occupancy.changes_files({"type": "blockers"}) is True
+    assert occupancy.changes_files({"type": "resolve"}) is True
 
 
 # --- Settle -----------------------------------------------------------------------------------
