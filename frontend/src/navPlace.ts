@@ -33,6 +33,15 @@ export function openPlace(path: string, screen: Screen | null, panes: Panes): Pl
   return page && (screen ?? page)
 }
 
+/**
+ * Whether going to `path` leaves the form that creates the first Project on screen: it is shown on
+ * the Desk and on the Board.
+ */
+export function keepsFirstRunForm(path: string, panes: Panes): boolean {
+  const place = openPlace(path, null, panes)
+  return place === 'desk' || place === 'board'
+}
+
 function mainPage(path: string, panes: Panes): MainPage | null {
   if (isWorkflowsPath(path)) return 'workflows'
   if (isBoardPath(path)) return 'board'

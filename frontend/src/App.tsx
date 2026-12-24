@@ -48,7 +48,8 @@ import { leaveUnasked, mayLeave } from './leaveGuard'
 import { usePanes, useNarrowScreen } from './layout'
 import { AppHeader } from './AppHeader'
 import { BottomTabs } from './BottomTabs'
-import { openPlace, type Place, type Screen } from './navPlace'
+import { keepsFirstRunForm, openPlace, type Place, type Screen } from './navPlace'
+import { panesForWidth } from './panes'
 import { Settings } from './settings/Settings'
 import { Page, PageHead } from './page'
 import { useMounted } from './useMounted'
@@ -63,6 +64,10 @@ import { EvidencePane, RunPane } from './workflows/RunPage'
 import { onTaskOpening } from './tasks/taskOpening'
 import { BackupBanner } from './backups/BackupBanner'
 import { WorkflowsPage } from './workflowsPage/WorkflowsPage'
+
+// Read as the address changes, as the window may have been resized since the form was opened.
+const keepsFirstRunFormNow = (path: string) =>
+  keepsFirstRunForm(path, panesForWidth(window.innerWidth))
 
 /**
  * The Desk, the Board and the Workflows page, by the address, and what opens over them without one.
@@ -180,7 +185,10 @@ export default function App() {
   function show(other: Screen) {
     if (screen === other) return // it is open, with what you typed in it
     const at = place === 'workflows' || runIdOfPath(path) !== null ? BOARD_PATH : path
-    if (leaveFor(at)) setOpened({ screen: other, path: at })
+    // Asked whether or not the address changes, as the first Project's form stays through one.
+    if (!mayLeave()) return
+    leaveUnasked(() => navigate(at))
+    setOpened({ screen: other, path: at })
   }
 
   function open(to: Place) {
@@ -226,6 +234,7 @@ export default function App() {
       <CreateProject
         heading="Create your first Project"
         onDone={(p) => leaveUnasked(() => select(p.id))}
+        keptAt={keepsFirstRunFormNow}
       />
     )
   } else if (screen === 'newProject') {
@@ -415,6 +424,8 @@ function CreateProject(props: {
   /** The way back, which asks about what was typed, and Cancel, which doesn't: none on first run. */
   onBack?: () => void
   onCancel?: () => void
+  /** The addresses that keep the form on screen: see `useLeaveGuard`. */
+  keptAt?: (path: string) => boolean
 }) {
   const create = useCreateProject()
   const mounted = useMounted()
@@ -441,6 +452,7 @@ function CreateProject(props: {
         error={create.error?.message ?? null}
         onSubmit={save}
         onCancel={props.onCancel}
+        keptAt={props.keptAt}
       />
     </Page>
   )

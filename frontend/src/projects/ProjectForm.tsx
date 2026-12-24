@@ -68,9 +68,11 @@ type Props = {
   onListsReplaced?: () => void
   /** Drops what was typed, without asking. */
   onCancel?: () => void
+  /** The addresses that keep the form on screen: see `useLeaveGuard`. */
+  keptAt?: (path: string) => boolean
 }
 
-export function ProjectForm({ project, submitLabel, pending, error, errorData, notices = [], onSubmit, onListsReplaced, onCancel }: Props) {
+export function ProjectForm({ project, submitLabel, pending, error, errorData, notices = [], onSubmit, onListsReplaced, onCancel, keptAt }: Props) {
   // What the form opened with, and then what it last saved.
   const [start, setStart] = useState(() => savedContents(project))
   const [name, setName] = useState(start.name)
@@ -103,7 +105,7 @@ export function ProjectForm({ project, submitLabel, pending, error, errorData, n
     areas,
     rules,
   })
-  useLeaveGuard(isUnsaved(contents, start, project))
+  useLeaveGuard(isUnsaved(contents, start, project), undefined, keptAt)
 
   // The repo being given up on save, if any. Capitalisation alone is not a change.
   const oldRepo = project?.github_repo

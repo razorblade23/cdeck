@@ -77,3 +77,41 @@ test('leaving once all is saved asks nothing, and only then', () => {
   assert.equal(asked, 1)
   release()
 })
+
+test('a guard isn’t asked about a change of address that keeps what it guards', () => {
+  let asked = 0
+  const release = setLeaveGuard(
+    () => {
+      asked++
+      return false
+    },
+    (path) => path === '/board',
+  )
+  assert.equal(departure('/', '/board'), 'leave')
+  assert.equal(asked, 0)
+  assert.equal(departure('/', '/workflows'), 'stay')
+  assert.equal(asked, 1)
+  // With no address given, what it guards is leaving the screen all the same.
+  assert.equal(mayLeave(), false)
+  assert.equal(asked, 2)
+  release()
+})
+
+test('another guard is still asked where one keeps what it guards', () => {
+  const asked: string[] = []
+  const kept = setLeaveGuard(
+    () => {
+      asked.push('kept')
+      return true
+    },
+    () => true,
+  )
+  const other = setLeaveGuard(() => {
+    asked.push('other')
+    return false
+  })
+  assert.equal(departure('/', '/board'), 'stay')
+  assert.deepEqual(asked, ['other'])
+  kept()
+  other()
+})
