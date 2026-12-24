@@ -30,7 +30,7 @@ None of this was tried with a container. It is reasoned from what the Sandbox do
 - A command is shown to get past a write deny of the Sandbox.
 - The login proxy (T-1045) works, so that a container could hold an Agent without its login.
 
-A service container for each Run, such as a Kodi of its own, is a different request and is not rejected here: see T-1044.
+A service container for each Run, such as a Kodi of its own, is a different request, turned down for reasons of its own (T-1044): see [`service-container-per-run.md`](service-container-per-run.md).
 
 ## Prior requests
 

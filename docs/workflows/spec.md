@@ -1093,6 +1093,21 @@ An Ollama step runs no commands, so it needs no cache.
   A Run holds all of it as approved: Notes added later are not in it.
   The four context names are described under [Context for Model steps](#context-for-model-steps), and `history` under [The history](#the-history), and `parallel_work` under [Parallel work](#parallel-work).
 
+#### Sharing a service between Runs
+
+Two Runs that use the same service at once, such as a test backend in a container, can disturb each other: read-only steps run side by side by default, and the step limits know nothing of services.
+cdeck starts no copy for each Run ([why](../../.out-of-scope/service-container-per-run.md)).
+Let the service take one Run at a time instead. Keep its container running at a fixed address, with a small HTTP server of your own in it that starts and stops the service:
+
+- **Load.** The step sends the code to test, such as a `git archive` of its commit, with a name for who holds the service, such as the commit's SHA. The server throws away the state of the last test, starts the service on that code and answers once it is ready.
+- **Busy.** While one holder has the service, a load by another gets `409`. Two Runs on the same commit look like one holder, so add something of the Run's own to the name if that can happen.
+- **Stop.** The step frees the service when it is done.
+- **Automatic stop.** The server also frees it after a set time, so that a Run that failed or was Cancelled blocks nobody.
+
+The step needs a Grant for the `IP:port` of the server and of the service, and no Docker access, which no step should have.
+Tell the Agent in its prompt to wait and try again on `409`, and to return an outcome that `fails_on` names if the service stays busy, so that you can Retry the step.
+The wait counts against the step's `minutes`, so allow for a whole test by another Run on top of the step's own.
+
 ### MCP servers (ADR-0058)
 
 A file may hold a top-level `mcp_servers:` block, beside `grants:`, and an Agent step names the servers it gets with `mcp_servers: [names]`.
