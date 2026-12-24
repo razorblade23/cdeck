@@ -1,6 +1,6 @@
 # Workflow version 2 adds Guards and a bounded Repeat
 
-Status: accepted, built (T-898). The reference Workflows move to it in T-899; Workflows of several files are T-900.
+Status: accepted, built (T-898). The reference Workflows move to it in T-899; Workflows of several files (T-900) were [turned down](../../.out-of-scope/workflows-of-several-files.md).
 
 The reference Workflows have grown hard to read. In `trivial.yaml` most branches only say "if this isn't good, notify and stop", so the path that merges ends five Conditions deep. With no loop, a review, its fix and its recheck are written out step by step, and the full test suite, the Merge step and the Notify step are each copied for the second time round.
 
