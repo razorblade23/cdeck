@@ -47,6 +47,14 @@ The code of a step reaches `Runs` through the `RunContext` Protocol ([ADR-0054](
 A test makes a Run over HTTP as usual, then calls the step with the context: no observer thread is needed.
 The race rules (a Cancel or a Retry during the outside part of a transaction) are tested once, in `backend/tests/test_run_context.py`.
 
+## A new table with Task or Run ids
+
+The database enforces no foreign key, so `tests/test_task_deletion.py` deletes a Task and looks at every column of the models that is a foreign key or ends in `_id`. When it fails for a new column:
+
+1. Class the column: `CLEANED` (no row holds the deleted id afterwards), `KEPT` (something stays on purpose, with the reason) or `NOT_A_TASK_OR_RUN_ID`.
+2. For the first two, give `_seed` a row that holds the deleted Task's id or one of its Runs', and another Task's row that must survive.
+3. Clean it up: a Workflow's table in `workflows/task_deletion.py` (or `cancelling.delete_runs` for a Run id), the board's own in `board/tasks.py` (`_delete_rows`).
+
 ## CI
 
 GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint and format check, and the frontend's lint, tests and build), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/images/`, and a newer push ends the run of the one before. `make lint` runs the same lint and format checks locally (the backend's, then the frontend's lint).

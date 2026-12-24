@@ -27,7 +27,7 @@ If it conflicts in a merge, regenerate it instead of resolving it. A request fie
 - Take the next free number. Put a new migration's number in `LATEST_MIGRATION` in `backend/tests/test_numbering.py`.
 - If that line conflicts when you merge, another branch took your number: rename your file, and change its `revision`, its `down_revision` and `LATEST_MIGRATION`. An ADR whose number was taken is renumbered too, with every mention of it.
 - Add a column to `task` with a plain `op.add_column`. `op.batch_alter_table("task")` rebuilds the table and drops its AUTOINCREMENT, so that numbers of deleted Tasks are used again. If a rebuild can't be avoided, pass `table_kwargs={"sqlite_autoincrement": True}` and keep the sequence.
-- The database doesn't enforce foreign keys. What deletes a Task must delete your new rows too.
+- The database doesn't enforce foreign keys. What deletes a Task must delete your new rows too ([how](../testing.md#a-new-table-with-task-or-run-ids)).
 
 ## Keeping merges small
 

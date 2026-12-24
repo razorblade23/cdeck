@@ -1154,6 +1154,7 @@ The firing is saved in the same transaction as the Label, so that a restart neit
 It then begins through the machinery Triggers had before: a firing on a Task with an unfinished Run, in Done, or whose Workflow can't be used on it, or whose Issue is closed, is dropped and not queued, leaving a note on the Task's Card until you dismiss it.
 A firing on a Blocked Task is not dropped: its Run waits in the Queue for the blockers (`queued_for` `task_blocked`, ADR-0039), and a Follow-on Run on a Task that became Blocked waits the same way.
 Several firings each get their own Run, Queued in the order the Labels were added.
+Deleting or Dismissing a Task drops its waiting firings at once, with no note, also while cdeck is carrying them into Runs.
 
 The Run holds the title and body as cdeck held them when you added the Label.
 For a Linked Task the Issue is read as the Run begins: if its title or body differ, no Run begins and the Card's note says so (`issue_changed`).
@@ -1187,6 +1188,8 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   The Notification for Asking names the Task and does not carry the questions.
 - A Task reaching Done, or being deleted or Dismissed, Cancels its Run, whether you or Sync did it (a Merge step finishes its Task only once its Run has ended).
   A deleted or Dismissed Task's Runs and their logs are removed with it, except a log the supervisor is still writing.
+  Gone with them, in the same transaction, are its waiting [Triggers](#triggers-adr-0036-adr-0018), its Trigger notes, the Workflow Drafts it wrote and the records of Tasks made by or as it, and Labels that stay on other Tasks no longer name its Runs.
+  Kept: the record of an Agent still stopping (which goes on counting as running), and on other Tasks' Runs the note of a dropped blocker and the id of a first blocking Run.
   A Project with an unfinished Run, or a cancelled Agent step that is still stopping, can't be archived or have its working directory changed.
 - **Queued on a Blocked Task** (ADR-0039, ADR-0040): a Run on a Task held by a blocker, open or Unmerged, is Queued with no Step reached, and a blocker reaching Done as `wontfix` Cancels it (see [Queued Runs](using.md#queued-runs)).
   Your own act asks first: removing or deleting a blocker, putting it in Done by a move, a Swap or a finish, or adding `wontfix` to it in Done, where that would start a Run past a blocker or Cancel Runs through `wontfix`, is refused with `queued_runs`, naming the Runs, until `runs_answered` holds every one of them ([ADR-0040's addendum](../adr/0040-a-waiting-run-needs-its-blockers-merged-not-only-done.md#addendum-your-own-act-asks-first)).
