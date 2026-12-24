@@ -75,14 +75,6 @@ class Launcher(Protocol):
         """
         ...
 
-    # An adapter whose Agent makes its own conversation ids has no `new_conversation_id`; callers
-    # then begin a `NewConversation` with no id.
-    def new_conversation_id(self) -> str:
-        """An id for a new conversation, which no other conversation has. It holds no space or
-        line break.
-        """
-        ...
-
     def skill_invocation(self, skill: str) -> str:
         """What a starting prompt opens with to invoke the skill of this name, which is given the
         rest of the prompt.
@@ -95,5 +87,18 @@ class Launcher(Protocol):
 
         Raises SessionHostError if there can be none, as when the Agent is not installed, its
         settings can't be put together or the prompt can't be passed to it.
+        """
+        ...
+
+
+class ConversationNamingLauncher(Launcher, Protocol):
+    """A Launcher whose Agent is given its conversation ids. An adapter whose Agent makes its own
+    has no `new_conversation_id`; callers look for it by name, and begin a `NewConversation` with
+    no id where there is none.
+    """
+
+    def new_conversation_id(self) -> str:
+        """An id for a new conversation, which no other conversation has. It holds no space or
+        line break.
         """
         ...

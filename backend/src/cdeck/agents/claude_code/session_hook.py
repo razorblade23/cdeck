@@ -14,13 +14,13 @@ import json
 import os
 import sys
 import time
-from typing import Literal, NamedTuple, TypedDict
+from typing import Literal, NamedTuple, TypedDict, cast
 
 if __package__:
     from cdeck.agents import reporting
 else:  # run by path, as a Session does, with nothing of cdeck's to be found
     sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    import reporting
+    import reporting  # ty: ignore[import-not-found]  # the path is added above, at run time
 
 Activity = Literal["working", "ready"]  # what Claude Code does while no prompt or failure waits
 
@@ -140,7 +140,7 @@ def record_after(before: Record | None, event: dict) -> Record | None:
         # One without a type is an agent Claude Code runs for its own ends, as after every turn.
         if event.get("agent_type"):
             after["activity"] = "working"  # even if the main agent's turn has ended
-            _note_subagent_work(after, agent)
+            _note_subagent_work(after, cast("str", agent))  # a subagent's event has one
     elif name == SUBAGENT_ENDED:
         if event.get("agent_type"):  # not one of Claude Code's own
             _clear_prompts(after, agent)

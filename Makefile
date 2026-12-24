@@ -16,7 +16,7 @@ gen-api:
 	cd frontend && npm run gen:api
 
 lint:
-	cd backend && uv run ruff check . && uv run ruff format --check .
+	cd backend && uv run ruff check . && uv run ruff format --check . && uv run ty check
 	cd frontend && npm run lint
 
 # The backend's fast tests, and the frontend's (docs/testing.md).

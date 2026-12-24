@@ -110,6 +110,24 @@ def test_done_shows_the_last_20_and_everything_on_request(
     assert everything["done_total"] == 21
 
 
+def test_the_board_says_how_many_cards_done_shows(
+    client: TestClient, tmp_path: Path, finish, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("cdeck.board.tasks.DONE_LIMIT", 3)
+    pid = make_project(client, tmp_path)["id"]
+    for n in range(5):
+        finish(pid, f"t{n}", n)
+
+    state = read(client, pid)
+    assert titles(state["done"]) == names([4, 3, 2])
+    assert state["done_total"] == 5
+    assert state["done_limit"] == 3
+
+    everything = read(client, pid, all_done=True)
+    assert titles(everything["done"]) == names(range(4, -1, -1))
+    assert everything["done_limit"] == 3
+
+
 def test_up_to_20_tasks_show_in_done_however_old_they_are(
     client: TestClient, tmp_path: Path, clock, finish
 ) -> None:

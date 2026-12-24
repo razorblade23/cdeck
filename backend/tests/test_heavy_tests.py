@@ -1,8 +1,11 @@
 """Which tests a run takes, that an unmarked heavy test fails, and that runs of heavy tests take
-turns (heavy_tests.py). Each runs a pytest of its own on a small suite, with a lock of its own.
+turns (heavy_tests.py), and what a run reports at its end (`addopts` in pyproject.toml). Each runs
+a pytest of its own on a small suite, with a lock of its own.
 """
 
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -122,6 +125,32 @@ def test_a_test_that_is_heavy_without_being_marked_fails(
 
     assert code == 1
     assert "This test is not marked as heavy" in output
+
+
+@pytest.mark.heavy
+@pytest.mark.parametrize("arguments", [[], ["--full"], ["test_it.py"]])
+def test_every_run_says_why_a_test_was_skipped_and_still_names_what_failed(
+    suites: list[Suite], arguments: list[str]
+) -> None:
+    directory = suites[0].directory
+    (directory / "pytest.ini").unlink()
+    shutil.copy(Path(__file__).parents[1] / "pyproject.toml", directory)
+    (directory / "test_it.py").write_text(
+        "import pytest\n\n"
+        "def test_skipped():\n    pytest.skip('the reason it was skipped')\n\n"
+        "def test_failed():\n    assert False\n\n"
+        "@pytest.fixture\n"
+        "def broken():\n    raise RuntimeError\n\n"
+        "def test_errored(broken):\n    pass\n"
+    )
+
+    code, output = suites[0].run(*arguments)
+
+    assert code == 1, output
+    summary = output.partition("short test summary info")[2]
+    assert re.search(r"SKIPPED \[1\] test_it\.py:\d+: the reason it was skipped", summary), output
+    assert "FAILED test_it.py::test_failed" in summary
+    assert "ERROR test_it.py::test_errored" in summary
 
 
 @pytest.mark.heavy

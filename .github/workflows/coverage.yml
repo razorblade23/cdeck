@@ -1,0 +1,126 @@
+name: Coverage
+
+# The backend's and the frontend's coverage over all their tests, weekly and on request. It only
+# reports, and Pull requests get nothing of it (docs/testing.md#coverage).
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays; a schedule runs on main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The fast and the heavy tests, selected as in ci.yml.
+  backend-tests:
+    name: backend-tests (${{ matrix.tests }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { tests: fast, select: not heavy }
+          - { tests: heavy, select: heavy }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - if: matrix.tests == 'heavy'
+        run: sudo apt-get update && sudo apt-get install -y tmux
+      - run: uv sync --locked
+      # The group's two files are written only once pytest has ended by itself or failed, so
+      # a job that was stopped leaves none and counts as missing.
+      - name: Tests with coverage
+        run: |
+          status=0
+          uv run --locked coverage run -m pytest --full -m "${{ matrix.select }}" -n 4 || status=$?
+          uv run --locked coverage combine
+          mkdir coverage-data
+          mv .coverage "coverage-data/${{ matrix.tests }}.coverage"
+          echo "$status" > "coverage-data/${{ matrix.tests }}.status"
+          exit "$status"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-data-${{ matrix.tests }}
+          path: backend/coverage-data/
+
+  # Runs though tests failed: the summary then says what is missing, and the run stays failed.
+  report:
+    needs: backend-tests
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: coverage-data-*
+          path: backend/coverage-data
+          merge-multiple: true
+      # Each HTML report gets a directory of its own under htmlcov/, the one artifact for them.
+      - name: Backend report
+        working-directory: backend
+        run: |
+          shopt -s nullglob
+          data=(coverage-data/*.coverage)
+          if (( ${#data[@]} )); then
+            uv run --locked --only-group dev coverage combine --keep "${data[@]}"
+            uv run --locked --only-group dev coverage json -o coverage.json
+            uv run --locked --only-group dev coverage html -d ../htmlcov/backend
+          fi
+      # The frontend's tests run here, after the backend's report: a failure of theirs must not
+      # stop that one.
+      - if: ${{ !cancelled() }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # As for the backend, the status is written only where there is data, so tests that
+      # never ran count as missing.
+      - name: Frontend tests with coverage
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: |
+          shopt -s nullglob
+          npm ci
+          status=0
+          npm run coverage || status=$?
+          data=(coverage-data/frontend.coverage/*.json)
+          if (( ${#data[@]} )); then
+            echo "$status" > coverage-data/frontend.status
+          fi
+          exit "$status"
+      - name: Frontend reports
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: |
+          if [[ -f coverage-data/frontend.status ]]; then
+            npm run coverage:modules
+            npm run coverage:components
+          fi
+      # One line for each part measured. The step fails on a figure that isn't whole.
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          echo "## Coverage" >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          python3 scripts/coverage_summary.py --name Backend --data backend/coverage-data \
+            --report backend/coverage.json --group fast --group heavy >> "$GITHUB_STEP_SUMMARY" \
+            || status=1
+          for part in modules:ts components:tsx; do
+            python3 scripts/coverage_summary.py --name "\`.${part#*:}\` ${part%:*}" \
+              --data frontend/coverage-data --report "htmlcov/${part%:*}/coverage-summary.json" \
+              --group frontend >> "$GITHUB_STEP_SUMMARY" || status=1
+          done
+          exit "$status"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-html
+          path: htmlcov/

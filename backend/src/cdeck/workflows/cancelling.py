@@ -18,7 +18,7 @@ from pathlib import Path
 from sqlmodel import Session, col, delete, select
 
 from cdeck.board.blockers import TaskBlocker
-from cdeck.board.labels import WONTFIX, TaskLabel
+from cdeck.board.label_table import is_dropped
 from cdeck.board.models import Task, utcnow
 from cdeck.workflows import (
     branch_merging,
@@ -116,12 +116,7 @@ def cancel_runs_waiting_for_dropped(db: Session, blocker: Task) -> None:
     transaction. A waiting Run is Queued, has reached no Step and is no Child Run; one that has
     begun, or is a Child Run, is left alone. The caller owns the transaction.
     """
-    if blocker.column != "done":
-        return
-    dropped = db.exec(
-        select(TaskLabel.id).where(TaskLabel.task_id == blocker.id, col(TaskLabel.key) == WONTFIX)
-    ).first()
-    if dropped is None:
+    if not is_dropped(db, blocker):
         return
     for run in runs_waiting_for(db, blocker.id):
         run.dropped_blocker_id, run.dropped_blocker_title = blocker.id, blocker.title

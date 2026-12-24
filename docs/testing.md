@@ -14,9 +14,11 @@ A backend test is **heavy** if it starts a process (tmux, git, a stand-in Agent)
 
 Naming only directories counts as naming nothing. `-m` and `-n` work as always in pytest and win over the above; `-n 0` runs in one process.
 
+Every run ends with the reason for each skipped test, next to the names of the failures and errors (`addopts` in `backend/pyproject.toml`).
+
 A heavy test has the marker `@pytest.mark.heavy`, or `pytestmark = pytest.mark.heavy` in a module where nearly all are. A test that uses one of the fixtures `tmux`, `session`, `claude`, `codex` or `ollama` is heavy without saying so, and a module may name more such fixtures in a `HEAVY_FIXTURES`. A test that starts a process or binds a socket without being heavy fails and says what to mark.
 
-The tests in `tests/test_sandbox.py` that run a program in a real Sandbox skip where `srt` is not on `PATH`, and inside another Sandbox (`SANDBOX_RUNTIME` is set) if a second one can't start there. Anywhere else a Sandbox that can't start fails them, with the end of `srt`'s error: the machine's Sandbox is broken, and every Agent step on it would fail too.
+The tests that run a program in a real Sandbox skip where `srt` is not on `PATH` ([as in CI](#what-a-green-pull-request-does-not-cover)). Those in `tests/test_sandbox.py` also skip inside another Sandbox (`SANDBOX_RUNTIME` is set) if a second one can't start there. Anywhere else a Sandbox that can't start fails them, with the end of `srt`'s error: the machine's Sandbox is broken, and every Agent step on it would fail too.
 
 ## The user's own files
 
@@ -47,11 +49,55 @@ The code of a step reaches `Runs` through the `RunContext` Protocol ([ADR-0054](
 A test makes a Run over HTTP as usual, then calls the step with the context: no observer thread is needed.
 The race rules (a Cancel or a Retry during the outside part of a transaction) are tested once, in `backend/tests/test_run_context.py`.
 
+## A new table with Task or Run ids
+
+The database enforces no foreign key, so `tests/test_task_deletion.py` deletes a Task and looks at every column of the models that is a foreign key or ends in `_id`. When it fails for a new column:
+
+1. Class the column: `CLEANED` (no row holds the deleted id afterwards), `KEPT` (something stays on purpose, with the reason) or `NOT_A_TASK_OR_RUN_ID`.
+2. For the first two, give `_seed` a row that holds the deleted Task's id or one of its Runs', and another Task's row that must survive.
+3. Clean it up: a Workflow's table in `workflows/task_deletion.py` (or `cancelling.delete_runs` for a Run id), the board's own in `board/tasks.py` (`_delete_rows`).
+
+## Type check
+
+[ty](https://docs.astral.sh/ty/) checks a part of the backend, so that a signature of `Runs`, a Step kind or an Agent adapter that no longer satisfies its Protocol is reported before the code runs. Ruff can't check that. Run it from `backend/`, or with `make lint`:
+
+```sh
+uv run ty check
+```
+
+It covers `Runs` and the building of an Attempt's request, `RunContext`, the Step kinds and the Agents, and nothing else of the backend; the paths are in `[tool.ty.src]` in `backend/pyproject.toml`.
+
+A Protocol is compared with a class only where checked code uses the one as the other: `Runs` passes itself to step code, `step_kinds/registry.py` returns every kind as a `StepKind`, and `agents/registry.py` gives each adapter to `Agent`. ty names one missing or different member at a time.
+
+ty is locked to an exact version, so that a release can't break CI by itself; raise it on purpose. The one finding that is ignored is the import of `reporting` in the hook scripts of `agents/`, which run as plain files too.
+
 ## CI
 
-GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint and format check, and the frontend's lint, tests and build), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/images/`, and a newer push ends the run of the one before. `make lint` runs the same lint and format checks locally (the backend's, then the frontend's lint).
+GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint, format and [type check](#type-check), the frontend's lint, tests and build, and the [generated API types](#generated-api-types)), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/images/`, and a newer push ends the run of the one before. `make lint` runs the same lint, format and type checks locally (the backend's, then the frontend's lint).
 
-The full suite is still run locally before a Pull request. A runner has no `srt`, so the tests in `tests/test_sandbox.py` that need a real Sandbox are skipped there: a green Pull request doesn't show that they pass.
+The full suite is still run locally before a Pull request.
+
+### Generated API types
+
+`frontend/src/api/schema.d.ts` is generated from the backend's API, and `checks` fails if it no longer matches. It regenerates the file against a [throwaway cdeck](agents/parallel-work.md#the-users-own-cdeck), shows the difference and names the command that fixes it. Run that from the repository's root, after `uv sync` in `backend/` and `npm ci` in `frontend/`, and commit the file:
+
+```sh
+sh scripts/preview.sh 'cd frontend && API_URL=$URL npm run gen:api'
+```
+
+### What a green Pull request does not cover
+
+| Not covered | Why |
+| --- | --- |
+| The tests that run a program in a real Sandbox, in `tests/test_sandbox.py` | A runner has no `srt`, so they are skipped. One of them is a fast test, which only needs `srt` on `PATH`. |
+| Whole Agents in a Sandbox (`tests/test_whole_agent_sandbox.py`) | A runner has no `srt`, no `claude` or `codex` and no login of theirs, so all are skipped. |
+| MCP servers in a Sandbox (`tests/test_mcp_server_sandbox.py`) | The same: all are skipped. |
+| `test_the_real_srt_sandbox_refuses_what_is_not_granted` in `tests/test_verify_steps.py`, a Verify step in a real Sandbox | No `srt`: skipped. |
+| The real Claude Code, Codex, Ollama and GitHub, outside the tests above | The tests use stand-ins and fakes, on a runner and locally alike. |
+| The frontend's components (`.tsx`) at work | No test loads them. They get only the lint, the type check and the build. |
+| Anything at all, in a Pull request that changes only Markdown files or `docs/images/` | CI doesn't run for it, though tests read some Markdown files, such as `backend/src/cdeck/cli/guide.md` and `docs/workflows/spec.md`. |
+
+Real Sandbox tests are kept out of GitHub by decision: CI gets no Sandbox setup (no `srt`, `bwrap` or AppArmor installation) and no credentials. Only the full suite run locally runs them, on a machine that has what they need; the skip reasons at the end of the run say what didn't.
 
 To run the same jobs on a branch without a Pull request: **Actions → CI → Run workflow**, or `gh workflow run ci.yml --ref BRANCH`.
 
@@ -60,3 +106,36 @@ To run the same jobs on a branch without a Pull request: **Actions → CI → Ru
 The changelog workflow (`.github/workflows/changelog.yml`) runs on each merged Pull request.
 It appends the title of the Pull request under **Unreleased** in `CHANGELOG.md`, newest first, and pushes the commit to `main`.
 The `skip-changelog` label leaves a Pull request out.
+
+## Coverage
+
+The coverage workflow (`.github/workflows/coverage.yml`) measures the branch coverage of the backend's `cdeck` package over all backend tests, and the line coverage of the frontend's `src/` over all its tests. It only reports: there is no threshold, and nothing goes to an outside service.
+
+It runs every Monday on `main`, and on request: **Actions → Coverage → Run workflow**, or `gh workflow run coverage.yml --ref BRANCH`. It doesn't run on Pull requests, as CI already takes about 11 minutes there and measuring makes tests slower. A plain local `uv run pytest` or `npm test` measures nothing.
+
+Read the result on the run's page:
+
+- The summary has three lines:
+  - Backend: the total percentage (lines and branches together), and how many of all branches are covered.
+  - `.ts` modules and `.tsx` components: the percentage of lines covered. The frontend has a line for each, so that the components, which no test loads, neither hide in the modules' figure nor drag it down.
+- The artifact `coverage-html` holds the HTML reports, in `backend/`, `modules/` and `components/`.
+
+The fast and the heavy tests run on runners of their own, selected as in CI, and the report job combines their data. If a group's tests fail or its data is missing, the line says **Partial figure** (or **no figure**) and names the group, and the run fails. The frontend's tests are one group, run by the report job.
+
+### The frontend's lines
+
+[c8](https://github.com/bcoe/c8) measures what `npm test` runs. `npm run coverage` in `frontend/` collects the data, then `npm run coverage:modules` and `npm run coverage:components` write one HTML report each to `htmlcov/`.
+
+Every file counts, also one that no test loads. Left out are the test files and the type declarations (`*.d.ts`, the generated API types among them).
+
+The figures are rougher than the backend's:
+
+- There is no branch figure: c8 counts a file that no test loads as a single branch, whatever is in it.
+- Every line of a file is a line, comments, blank lines and types included. A module of types only is never loaded, so it counts as not covered.
+
+### Processes the tests start
+
+Python processes that tests start are counted too (`patch = ["subprocess"]` in `backend/pyproject.toml`), with two exceptions, so the figure is lower than what the tests really run:
+
+- Those started with `python -S`, which skips the site packages coverage starts from: the supervisor, the session hooks, the status line and Ollama's step. Their code counts only where a test runs it in its own process.
+- Those ended by `SIGKILL` can't save their data. `coverage combine` may warn about a file one left half written, and skips it.

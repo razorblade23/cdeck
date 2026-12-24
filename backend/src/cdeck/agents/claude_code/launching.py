@@ -86,6 +86,7 @@ def _conversation_args(conversation: Conversation) -> list[str]:
         return ["--resume", conversation.id]
     # The prompt comes before the extra arguments, as some of their options take every word after.
     prompt = [] if conversation.prompt is None else [conversation.prompt]
+    assert conversation.id is not None, "cdeck makes Claude Code's conversation ids"
     return ["--session-id", conversation.id, *prompt]
 
 

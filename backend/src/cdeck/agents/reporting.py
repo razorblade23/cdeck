@@ -15,8 +15,8 @@ import os
 import shlex
 import subprocess
 import time
-from collections.abc import Iterator, Mapping
-from typing import Literal, NamedTuple, TypedDict, get_args
+from collections.abc import Generator, Mapping
+from typing import Literal, NamedTuple, TypedDict, cast, get_args
 
 SessionState = Literal["working", "ready", "needs_input"]
 
@@ -37,7 +37,7 @@ RECORD = "@cdeck_record"
 USAGE = "@cdeck_usage"
 
 # The windows of the plan limits, by the names a `UsageRecord` gives them.
-WINDOWS = ("five_hour", "seven_day")
+WINDOWS: tuple[Literal["five_hour", "seven_day"], ...] = ("five_hour", "seven_day")
 MAX_PERCENTAGE = 1000  # past which a figure is nonsense
 MAX_TIME = 1e11  # Unix time far enough off to be nonsense
 MAX_MODEL_LENGTH = 100  # of a model's name, past which it is nonsense
@@ -91,8 +91,10 @@ class ExchangeDestination(NamedTuple):
         return os.path.join(self.directory, self.key + suffix)
 
 
-def encode_state(state: SessionState, since: float) -> str:
-    """The value of the `STATE` option, for a state that began at `since`, in Unix time."""
+def encode_state(state: SessionState | None, since: float) -> str:
+    """The value of the `STATE` option, for a state that began at `since`, in Unix time.
+    `decode_state` reads the value for None as no state.
+    """
     return f"{state}:{since:.6f}"
 
 
@@ -103,7 +105,7 @@ def decode_state(value: str) -> tuple[SessionState, float] | None:
     state, _, since = value.partition(":")
     if state not in get_args(SessionState):
         return None
-    return state, float(since)
+    return cast("SessionState", state), float(since)
 
 
 def encode_usage(record: UsageRecord) -> str:
@@ -209,7 +211,7 @@ def _write_private(destination: ExchangeDestination, suffix: str, content: objec
 
 
 @contextlib.contextmanager
-def own_pane(tmux: str, *options: str) -> Iterator[tuple[str, list[str]] | None]:
+def own_pane(tmux: str, *options: str) -> Generator[tuple[str, list[str]] | None]:
     """The tmux pane this runs in, if it is the Agent's pane of a Session of cdeck's, in whichever
     tmux session it is: its id and the values of the named options, none of which may hold a space.
     None otherwise. Whatever runs inside a Session takes turns to be in here.

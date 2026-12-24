@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlmodel import Session, col, delete, func, select, update
+from sqlmodel import Session, col, func, select, update
 
 from cdeck.board import (
     blockers,
@@ -42,8 +42,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import Issue
 from cdeck.session_host import SessionHost
-from cdeck.workflows import cancelling, created_tasks, drafts, queued_runs
-from cdeck.workflows.models import TriggerNote
+from cdeck.workflows import cancelling, queued_runs, task_deletion
 from cdeck.workflows.occupancy import unfinished_task_ids
 
 DONE_LIMIT = 20  # Cards
@@ -107,11 +106,11 @@ def read_board(
     """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status.
 
     Next and Later are in position order. Done is newest finish first, limited to the last
-    `DONE_LIMIT` Cards unless `all_done` is set, and `done_total` is how many it has in all. Child
-    Tasks have no Card outside Now, so they are left out unless `with_children` asks for them, in
-    the Column they are stored in. Those in Done take none of the Cards' places: they are given as
-    far back as the last of those Cards. `blocked_total` is how many of the Project's Tasks not in
-    Done are Blocked, Child Tasks always included.
+    `DONE_LIMIT` Cards unless `all_done` is set; `done_limit` is that number, and `done_total` is
+    how many it has in all. Child Tasks have no Card outside Now, so they are left out unless
+    `with_children` asks for them, in the Column they are stored in. Those in Done take none of the
+    Cards' places: they are given as far back as the last of those Cards. `blocked_total` is how
+    many of the Project's Tasks not in Done are Blocked, Child Tasks always included.
     """
     ensure_not_archived(get_project(session, project_id))
     query = (
@@ -137,6 +136,7 @@ def read_board(
     board["done_total"] = session.exec(
         select(func.count()).select_from(Task).where(*_done_cards(project_id))
     ).one()
+    board["done_limit"] = DONE_LIMIT
     board["done"] = _done_tasks(session, project_id, all_done, with_children)
     board["blocked_total"] = blockers.count_blocked(session, project_id)
     return board
@@ -539,17 +539,14 @@ def _delete_rows(session: Session, task: Task) -> None:
     not enforced by the database. The caller owns the transaction.
     """
     now_holds.note_leaving(session, task.id)
-    cancelling.delete_runs(session, task.id)
+    task_deletion.forget_task(session, task.id)
     labels.delete_for(session, task.id)
     pending_links.delete_for(session, task.id)
     notes.delete_notes_of(session, task.id)
     _release_children(session, task)
     blockers.delete_for(session, task.id)
     claims.delete_for(session, task.id)
-    created_tasks.forget(session, task.id)
-    drafts.forget_task(session, task.id)
     project_drafts.forget_task(session, task.id)
-    session.exec(delete(TriggerNote).where(col(TriggerNote.task_id) == task.id))  # type: ignore[call-overload]
     # Its aliases stay, so that they are never given out again.
     session.exec(
         update(TaskAlias).where(col(TaskAlias.task_id) == task.id).values(task_id=None)  # type: ignore[call-overload]
