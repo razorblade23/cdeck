@@ -105,7 +105,7 @@ def _carry_out_join(ctx: RunContext, db: Session, run: Run, step: Step) -> bool:
     output = {
         "outcome": "some_cancelled" if cancelled else "completed",
         "summaries": [
-            summary for c in children if c is not None and (summary := _summary_of(db, c))
+            summary for c in children if c is not None and (summary := summary_of(db, c))
         ],
     }
     ctx.succeed(db, run, step, output)
@@ -315,7 +315,7 @@ def _blocker_resolve(run: Run, step: Step) -> dict[str, Any] | None:
 _ENDED_RUN_STATES = ("completed", "cancelled")
 
 
-def _summary_of(db: Session, run: Run) -> str | None:
+def summary_of(db: Session, run: Run) -> str | None:
     """The `summary` the last Agent step or Model step of the Run gave, or None if none. A step that
     writes the Pull request's description is passed over.
     """

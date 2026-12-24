@@ -180,7 +180,7 @@ def test_a_conflict_is_refused_in_the_dialog_and_at_the_press(
     git.default_clashes[(repository(project).resolve(), task["worktree_branch"])] = ["a.txt"]
 
     shown = assessed(client, task["id"])
-    assert "Resolve it in a Session, then merge" in shown["refusal"]
+    assert "Let an Agent resolve it, or resolve it in a Session, then merge" in shown["refusal"]
     refused(client, task, git, "conflict")
 
 

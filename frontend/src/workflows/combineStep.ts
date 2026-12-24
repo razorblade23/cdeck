@@ -63,7 +63,7 @@ export type Resolve = {
 /** Where the `resolve:` of the Combine step at `path` stands. */
 export const resolvePath = (path: Path): Path => [...path, 'resolve']
 
-/** Where an Agent block of the step at `path` stands: its `resolve:` or its `fix_checks:`. */
+/** The key of an Agent block of a step: its `resolve:` or, of a Merge step, its `fix_checks:`. */
 export type BlockKey = 'resolve' | 'fix_checks'
 
 /**

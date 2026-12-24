@@ -4,6 +4,7 @@
 import { useAllWorkflows } from '../workflows/api'
 import type { StepKind, TreeStep } from '../workflows/stepTree'
 import { FixChecksFields } from './FixChecksFields'
+import { MergeResolveFields } from './MergeResolveFields'
 import { ListField, type Source, TextField } from './Fields'
 import { ChoicePicker, StepPicker } from './Pickers'
 import { ResolveFields } from './ResolveFields'
@@ -149,7 +150,7 @@ export function JoinFields({ source, step }: Props<'join'>) {
 
 /**
  * A Merge step's fields: the Project says whether it may merge and how, so what is set here is
- * whether an Agent fixes its failed checks.
+ * whether an Agent resolves its Conflicts and fixes its failed checks.
  */
 export function MergeFields({ source, step }: Props<'merge'>) {
   return (
@@ -160,6 +161,7 @@ export function MergeFields({ source, step }: Props<'merge'>) {
         Let Runs merge without you is off. Only a Condition or a Notify Step may come after it, and
         an Agent Step that changes files, or a Combine Step, must come before it.
       </small>
+      <MergeResolveFields source={source} path={step.path} />
       <FixChecksFields source={source} path={step.path} />
     </>
   )

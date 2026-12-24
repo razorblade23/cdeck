@@ -96,6 +96,13 @@ steps:
       decided, return needs_info with your questions in `questions`, and a recommended answer with
       every question.
 
+      Other unfinished Tasks of this Project, with the files their branches change, are listed
+      under Parallel work below. If this work is likely to change any of those files,
+      name the overlap in the spec, with the other Task's number and the files.
+
+      ## Parallel work
+      {{ parallel_work }}
+
       ## Task
       {{ task }}
 
@@ -137,6 +144,13 @@ steps:
       earlier Child Tasks it builds on, if any.
       Each body must stand alone, because the Agent that works on it sees only its own
       Task: put in it the acceptance criteria and the context that Agent needs.
+
+      Other unfinished Tasks of this Project, with the files their branches change, are listed
+      under Parallel work below. If this work is likely to change any of those files,
+      name the overlap in the body of the Child Task concerned, with the other Task's number and the files.
+
+      ## Parallel work
+      {{ parallel_work }}
 
       {{ spec.spec }}
     output:
@@ -322,6 +336,13 @@ steps:
           return needs_info with your questions in `questions`, and give a recommended
           answer with every question.
 
+          Other unfinished Tasks of this Project, with the files their branches change, are listed
+          under Parallel work below. Where you have to change one of those files, keep your edit
+          there small: move nothing and reformat nothing in it.
+
+          ## Parallel work
+          {{ parallel_work }}
+
           ## Spec
           {{ spec.spec }}
 
@@ -409,8 +430,11 @@ steps:
     pull_request: { body: description }
   # Merges the one Pull request only where the suite passed, and only if the Project lets Runs
   # merge without you: otherwise the step is Skipped.
+  # With `resolve`, an Agent resolves a Conflict with the default branch. What it resolved is merged
+  # without you only if tested: a Project with no checks on GitHub needs `verify` commands here.
   - id: merge
     type: merge
+    resolve: {}
     fix_checks:
       grants: [python, node, tests]
   - id: tell-merged

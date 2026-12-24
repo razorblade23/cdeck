@@ -1678,6 +1678,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/merge/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Conflict
+         * @description Begin a Run that has an Agent resolve the Task branch's Conflict with the default branch, and
+         *     tests the result. It pushes and merges nothing.
+         */
+        post: operations["resolve_conflict_api_tasks__task_id__merge_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/runs": {
         parameters: {
             query?: never;
@@ -2645,7 +2666,7 @@ export interface components {
             /** Task Number */
             task_number: number | null;
             /** Run Id */
-            run_id: number;
+            run_id: number | null;
             /** Issue Number */
             issue_number: number | null;
             /** Title */
@@ -3219,6 +3240,9 @@ export interface components {
             pushes: boolean;
             /** Remote Host */
             remote_host: string | null;
+            resolve: components["schemas"]["ResolveOfferRead"] | null;
+            /** Resolution Tested */
+            resolution_tested: boolean | null;
         };
         /**
          * MergeMethodsRead
@@ -4138,6 +4162,23 @@ export interface components {
             tip: string | null;
             /** Moved */
             moved: boolean | null;
+        };
+        /**
+         * ResolveOfferRead
+         * @description Whether **Let an Agent resolve it** is offered for a branch that conflicts (ADR-0068).
+         */
+        ResolveOfferRead: {
+            /** Offered */
+            offered: boolean;
+            /** Reason */
+            reason: string | null;
+            /** Message */
+            message: string | null;
+        };
+        /** ResolveRead */
+        ResolveRead: {
+            /** Run Id */
+            run_id: number;
         };
         /**
          * ResolvedFileRead
@@ -8686,6 +8727,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MergeRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_conflict_api_tasks__task_id__merge_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolveRead"];
                 };
             };
             /** @description Validation Error */

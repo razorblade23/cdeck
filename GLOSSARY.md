@@ -70,7 +70,7 @@ The proposal on GitHub to bring a Task's Worktree branch into the default branch
 _Avoid_: PR (in prose about the model), merge request
 
 **Merge**:
-To bring a Task's branch into the default branch through its Pull request, from cdeck, by your press or by a Merge step, which moves the Task to Done. A Merge step does so only where the Project lets Runs merge without you. Where its Workflow allows, a Merge step may run an Agent on a failed check and try the merge again.
+To bring a Task's branch into the default branch through its Pull request, from cdeck, by your press or by a Merge step, which moves the Task to Done. A Merge step does so only where the Project lets Runs merge without you. Where its Workflow allows, a Merge step may run an Agent on a failed check or a Conflict and try the merge again.
 _Avoid_: Land, ship, auto-merge, combine (which gathers Child Runs' work onto one branch)
 
 **Local merge**:
@@ -338,12 +338,16 @@ _Avoid_: Approval (which lets a Run begin), decision, response
 Two branches changing the same thing in ways git can't merge by itself.
 _Avoid_: Clash, collision
 
+**Parallel work**:
+The other Tasks of the same Project that are not in Done and whose branches hold commits the default branch lacks, whether a Run or a Session made them. An Agent may be told of it; it never makes a Run wait.
+_Avoid_: Concurrent work, Parallel Sessions (which is a Project's setting)
+
 **Resolution**:
-What an Agent made of the Conflicts a merge met, in a Combine step or as a Child Run took in its blockers' work. A Combine step's counts only once you answer `go` at its Gate; a Child Run's counts at once, with no `go` and no Gate, and the Run's own tests, review and Merge step check it.
+What an Agent made of the Conflicts a merge met, in a Combine step, as a Child Run took in its blockers' work, or as a Task's branch took in the default branch to be merged. A Combine step's counts only once you answer `go` at its Gate; a Child Run's counts at once, with no `go` and no Gate, and the Run's own tests, review and Merge step check it. A Merge step's is merged without you only once Verify commands or a check on GitHub passed on it.
 _Avoid_: Fix, merge, Answer (which is yours)
 
 **Put back**:
-What cdeck does to a Task's branch when a Combine step, or a Child Run's merging of its blockers, fails, is cancelled or is answered `no` at its Gate: the branch goes back to where it was before cdeck merged onto it. Only cdeck's own merges are undone: a commit someone else added stays.
+What cdeck does to a Task's branch when a Combine step, a Child Run's merging of its blockers, or a Resolution not yet pushed, fails, is cancelled or is answered `no` at its Gate: the branch goes back to where it was before cdeck merged onto it. Only cdeck's own merges are undone: a commit someone else added stays.
 _Avoid_: Revert, roll back, reset
 
 **Run**:

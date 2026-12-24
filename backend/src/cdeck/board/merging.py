@@ -56,6 +56,7 @@ class Finding:
     # main_checkout_session, parent_run_unfinished
     message: str
     detail: str = ""  # what a Merge step adds to its own words: files, checks or an error
+    files: tuple[str, ...] = ()  # of a `conflict`, every file in Conflict
 
 
 @dataclass(frozen=True)
@@ -416,11 +417,29 @@ def _conflict_findings(git: Git, worktree: str, branch: str) -> list[Finding]:
     return [
         Finding(
             "conflict",
-            f"The branch conflicts with the default branch in {listed}. Resolve it in a Session, "
-            "then merge.",
+            _conflict_words(listed, "Resolve it in a Session, then merge."),
             listed,
+            files=tuple(files),
         )
     ]
+
+
+def _conflict_words(listed: str, then: str) -> str:
+    return f"The branch conflicts with the default branch in {listed}. {then}"
+
+
+def offering_an_agent(assessment: Assessment) -> Assessment:
+    """The assessment with the Conflict's words saying that an Agent may resolve it too, where the
+    dialog offers that (ADR-0068).
+    """
+    then = "Let an Agent resolve it, or resolve it in a Session, then merge."
+    return replace(
+        assessment,
+        findings=tuple(
+            replace(f, message=_conflict_words(f.detail, then)) if f.code == "conflict" else f
+            for f in assessment.findings
+        ),
+    )
 
 
 def _github_folder_findings(git: Git, worktree: str, branch: str) -> list[Finding]:

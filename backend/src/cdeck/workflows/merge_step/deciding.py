@@ -27,6 +27,7 @@ from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git
 from cdeck.github import FailedCheck, GitHub
+from cdeck.workflows import branch_merging
 from cdeck.workflows.combining import entries
 from cdeck.workflows.models import Run, Step
 
@@ -40,6 +41,11 @@ SKIP_TEXT = {
     "switch_off": (
         "The Project does not let Runs merge without you (Let Runs merge without you is off), "
         "so nothing was merged. The Task waits To review: Merge it yourself."
+    ),
+    "untested": (
+        "Nothing tested the commit that holds an Agent's Resolution: no Verify command ran on it "
+        "and no GitHub check passed on it, so nothing was merged. The Resolution stays on the "
+        "branch and the Task waits To review: look at it, then Merge it yourself."
     ),
     "left_out": (
         "A Combine step before this one left out a Child Task that is not in Done, or one that "
@@ -92,6 +98,10 @@ class Facts:
     fix_rounds: int = 0  # the most rounds of fixing failed checks the step may use
     fixes: tuple[dict[str, Any], ...] = ()  # one entry for each round that pushed a commit
     fix_commit: str | None = None  # the commit a round left, to be pushed and its checks awaited
+    resolve_rounds: int | None = None  # of the `resolve` block (ADR-0068); None without it
+    resolved: tuple[dict[str, Any], ...] = ()  # the Resolutions of the rounds so far
+    # What any Merge step or press resolved for the Task, in this Run or another.
+    resolutions: branch_merging.TaskResolutions = branch_merging.TaskResolutions()
 
     @property
     def may_fix(self) -> bool:
@@ -102,6 +112,7 @@ class Facts:
 @dataclass(frozen=True)
 class Skipped:
     reason: str  # a code of SKIP_TEXT
+    output: dict[str, Any] | None = None  # of a step that had pushed by then
 
 
 @dataclass(frozen=True)
@@ -128,6 +139,7 @@ class Wait:
     started_at: datetime
     seen: bool
     fixes: tuple[dict[str, Any], ...] = ()  # those of the rounds so far, carried to the output
+    resolved: tuple[dict[str, Any], ...] = ()  # and the Resolutions
 
 
 @dataclass(frozen=True)
@@ -143,7 +155,19 @@ class Waiting:
             "head": self.wait.head,
             "method": self.wait.method,
             "fixes": list(self.wait.fixes),
+            "resolved": list(self.wait.resolved),
         }
+
+
+@dataclass(frozen=True)
+class Resolve:
+    """The default branch conflicts, and that is all that fails the step, where a round of
+    resolving may follow (ADR-0068): the step begins one from `head`, where the Task's branch is.
+    """
+
+    branch: str
+    worktree: str
+    head: str
 
 
 @dataclass(frozen=True)
@@ -163,6 +187,7 @@ class Fix:
             "head": self.wait.head,
             "method": self.wait.method,
             "fixes": list(self.wait.fixes),
+            "resolved": list(self.wait.resolved),
             "fixing": {
                 "checks": [
                     {
@@ -185,7 +210,7 @@ class Stopped:
     """The Run ended meanwhile, by a Cancel: nothing was merged."""
 
 
-Outcome = Skipped | Failed | Merged | Waiting | Fix | Stopped
+Outcome = Skipped | Failed | Merged | Waiting | Fix | Resolve | Stopped
 
 # Asked again just before something is written to GitHub: None if the step may go on, else the
 # outcome it comes to now (the Run was ended, or the Project's switch was turned off).
@@ -193,7 +218,13 @@ Recheck = Callable[[], Skipped | Stopped | None]
 Clock = Callable[[], datetime]
 
 
-def facts_of(db: Session, run: Run, step: Step, fix_rounds: int | None = None) -> Facts:
+def facts_of(
+    db: Session,
+    run: Run,
+    step: Step,
+    fix_rounds: int | None = None,
+    resolve_rounds: int | None = None,
+) -> Facts:
     """Read the board for a Merge step. `fix_rounds` is the most rounds of fixing failed checks
     its `fix_checks` allows, None for a step without that block. The caller ends the transaction
     before anything slow.
@@ -215,6 +246,10 @@ def facts_of(db: Session, run: Run, step: Step, fix_rounds: int | None = None) -
     # The commit the latest round left is where the branch is meant to be, not where the Run's
     # work left it.
     fixed_at = fix_commit or (fixes[-1].get("commit") if fixes else None)
+    resolved = tuple(r for r in held.get("resolved") or [] if isinstance(r, dict))
+    if resolved and step.end_commit is not None:
+        # A Resolution, and each round of fixing after it, notes its commit there: the newest.
+        fixed_at = step.end_commit
     return Facts(
         task_id=task.id,
         is_child_run=run.parent_run_id is not None,
@@ -229,6 +264,9 @@ def facts_of(db: Session, run: Run, step: Step, fix_rounds: int | None = None) -
         fix_rounds=fix_rounds or 0,
         fixes=fixes,
         fix_commit=fix_commit,
+        resolve_rounds=resolve_rounds,
+        resolved=resolved,
+        resolutions=branch_merging.task_resolutions(db, task.id),
     )
 
 
@@ -274,10 +312,13 @@ def carry_out(
     recheck: Recheck,
     now: Clock,
     wait: Wait | None = None,
+    before_push: Recheck | None = None,
 ) -> Outcome:
     """What a Merge step comes to. Whether the step is Skipped is the caller's to have asked
     (`skip_of`). No transaction is open when this is called or when it returns. `wait` is what a
     step that waits for checks kept: given, this is a later look, which pushes and opens nothing.
+    `before_push` is the `recheck` asked just before the branch is pushed, from when on nothing is
+    put back (ADR-0068).
 
     An answer that the head was merged already comes first: a Retry after the user merged by hand,
     or after a merge whose answer was lost, merges nothing again.
@@ -289,7 +330,7 @@ def carry_out(
         return found
     if found.merged is None and (failure := _failure_of(found, facts)) is not None:
         return failure
-    if (stop := recheck()) is not None:
+    if (stop := (before_push or recheck)()) is not None:
         return stop
     try:
         prepared = merging.prepare(
@@ -306,12 +347,19 @@ def carry_out(
         # The checks of the very commit that is pushed, which are read after the push.
         assert found.repo is not None
         began = Wait(
-            prepared.url, prepared.head, prepared.method, now(), seen=False, fixes=facts.fixes
+            prepared.url,
+            prepared.head,
+            prepared.method,
+            now(),
+            seen=False,
+            fixes=facts.fixes,
+            resolved=facts.resolved,
         )
         verdict = _judge(github, found.repo, began, now(), facts.fix_checks, facts.may_fix)
         if not isinstance(verdict, Go):
             return verdict
-    return _merge(github, facts, found, prepared, recheck)
+        return _merge(git, github, facts, found, prepared, recheck, verdict.passed)
+    return _merge(git, github, facts, found, prepared, recheck)
 
 
 def _assess(
@@ -338,27 +386,55 @@ def _assess(
 
 
 def _merge(
+    git: Git,
     github: GitHub,
     facts: Facts,
     found: merging.Assessment,
     prepared: merging.Prepared,
     recheck: Recheck,
+    checks_passed: bool = False,
 ) -> Stopped | Skipped | Failed | Merged:
     """Merge, once the Run and the switch are asked again, on every path: the push and the wait
-    for checks took time. GitHub's refusal Fails the step.
+    for checks took time. GitHub's refusal Fails the step. A commit that holds a Resolution and
+    that nothing tested is left to the user (ADR-0068).
     """
     if (stop := recheck()) is not None:
         return stop
+    resolved = facts.resolved
+    if prepared.merged is None and facts.resolutions.made:
+        assert found.worktree is not None and facts.branch is not None
+        tested = branch_merging.tested(
+            git, found.worktree, facts.branch, prepared.head, facts.resolutions, checks_passed
+        )
+        if tested is False:
+            return Skipped(
+                "untested",
+                {
+                    "pull_request": prepared.url,
+                    "head": prepared.head,
+                    "method": prepared.method,
+                    "fixes": list(facts.fixes),
+                    "resolved": list(resolved),
+                },
+            )
+        if tested and checks_passed:
+            resolved = tuple(
+                {**r, "tested": "checks"} if r["tested"] is None else r for r in resolved
+            )
     try:
         merged = merging.complete(github, facts.task_id, found, prepared)
     except DomainError as error:
         return Failed("merge_refused", error.message)
-    return Merged(merged, output_of(merged, facts.fixes))
+    return Merged(merged, output_of(merged, facts.fixes, resolved))
 
 
 @dataclass(frozen=True)
 class Go:
-    """The checks allow the merge."""
+    """The checks allow the merge. `passed`: one of them succeeded, and none failed; False where
+    none appeared, or all were skipped or neutral.
+    """
+
+    passed: bool
 
 
 def failed_checks_message(failed: tuple[FailedCheck, ...]) -> str:
@@ -410,10 +486,10 @@ def _judge(
             return Fix(wait, checks.failed)
         return failure
     if checks.state == "passed" and age >= NO_CHECK_AFTER:
-        return Go()  # before that, another check may not have appeared yet
+        return Go(passed=checks.succeeded)  # before that, another check may not have appeared yet
     seen = wait.seen or checks.state != "none"
     if checks.state == "none" and not seen and age >= NO_CHECK_AFTER:
-        return Go()  # none appeared: there is no CI
+        return Go(passed=False)  # none appeared: there is no CI
     if age >= GIVE_UP_AFTER:
         return Failed("merge_checks_timeout", None)
     return Waiting(replace(wait, seen=seen))
@@ -458,7 +534,7 @@ def _look_again(
             prepared = merging.Prepared(wait.url, wait.head, wait.method, None)
     except DomainError as error:
         return Failed("merge_refused", error.message)
-    return _merge(github, facts, found, prepared, recheck)
+    return _merge(git, github, facts, found, prepared, recheck, verdict.passed)
 
 
 def _merged_by_hand(github: GitHub, facts: Facts, wait: Wait) -> Merged | None:
@@ -467,12 +543,17 @@ def _merged_by_hand(github: GitHub, facts: Facts, wait: Wait) -> Merged | None:
     if pull is None or pull.head_commit != wait.head:
         return None
     done = merging.Merged(pull.url, wait.head, wait.method, pull.merge_commit, pull)
-    return Merged(done, output_of(done, wait.fixes))
+    return Merged(done, output_of(done, wait.fixes, wait.resolved))
 
 
-def _moved_while_waiting(found: merging.Assessment, facts: Facts, wait: Wait) -> Failed | None:
-    """What changed since the commit was pushed and its checks were awaited."""
-    if (failure := _failure_of(found, facts)) is not None:
+def _moved_while_waiting(
+    found: merging.Assessment, facts: Facts, wait: Wait
+) -> Failed | Resolve | None:
+    """What changed since the commit was pushed and its checks were awaited. A round of resolving
+    begins only where nothing else fails the step.
+    """
+    failure = _failure_of(found, facts)
+    if isinstance(failure, Failed):
         return failure
     if found.head != wait.head:
         return Failed(
@@ -488,7 +569,7 @@ def _moved_while_waiting(found: merging.Assessment, facts: Facts, wait: Wait) ->
             "merge_branch_moved",
             f"On GitHub the branch is at {pull.head_commit[:12]}, not at {wait.head[:12]}.",
         )
-    return None
+    return failure
 
 
 @dataclass(frozen=True)
@@ -502,6 +583,7 @@ class Stored:
     method: str
     merge_commit: str | None
     fixes: tuple[dict[str, Any], ...] = ()
+    resolved: tuple[dict[str, Any], ...] = ()
 
 
 def stored_output(output: dict[str, Any] | None) -> Stored | None:
@@ -514,23 +596,46 @@ def stored_output(output: dict[str, Any] | None) -> Stored | None:
         return None
     commit = found.get("merge_commit")
     fixes = tuple(f for f in found.get("fixes") or [] if isinstance(f, dict))
-    return Stored(url, head, method, commit if isinstance(commit, str) else None, fixes)
+    resolved = tuple(r for r in found.get("resolved") or [] if isinstance(r, dict))
+    return Stored(url, head, method, commit if isinstance(commit, str) else None, fixes, resolved)
 
 
-def output_of(merged: merging.Merged, fixes: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
+def output_of(
+    merged: merging.Merged,
+    fixes: tuple[dict[str, Any], ...] = (),
+    resolved: tuple[dict[str, Any], ...] = (),
+) -> dict[str, Any]:
     return {
         "pull_request": merged.url,
         "head": merged.head,
         "merge_commit": merged.merge_commit,
         "method": merged.method,
         "fixes": list(fixes),  # one entry for each round of fixing failed checks that pushed
+        "resolved": list(resolved),  # one for each Conflict an Agent resolved
     }
 
 
-def _failure_of(found: merging.Assessment, facts: Facts) -> Failed | None:
+def _failure_of(found: merging.Assessment, facts: Facts) -> Failed | Resolve | None:
     """The first thing found that Fails the step, if any; the branch's head is looked at after
-    what git and GitHub said of the branch, as a Retry may be what moves it.
+    what git and GitHub said of the branch, as a Retry may be what moves it. A Conflict begins a
+    round of resolving where the step may have one and nothing else fails it (ADR-0068).
     """
+    conflict = next((f for f in found.findings if f.code == "conflict"), None)
+    if conflict is None or facts.resolve_rounds is None:
+        return _first_failure(found, facts)
+    if protected := branch_merging.only_yours(list(conflict.files)):
+        return Failed("merge_conflict", branch_merging.only_yours_message(protected))
+    others = replace(found, findings=tuple(f for f in found.findings if f.code != "conflict"))
+    if (failure := _first_failure(others, facts)) is not None:
+        return failure
+    if len(facts.resolved) >= facts.resolve_rounds:
+        spent = branch_merging.rounds_spent_message(len(facts.resolved))
+        return Failed("merge_conflict", f"{_words(conflict)} {spent}")
+    assert found.branch and found.worktree and found.head
+    return Resolve(found.branch, found.worktree, found.head)
+
+
+def _first_failure(found: merging.Assessment, facts: Facts) -> Failed | None:
     for code, failure in _FAILING_FINDINGS:
         for finding in found.findings:
             if finding.code == code:

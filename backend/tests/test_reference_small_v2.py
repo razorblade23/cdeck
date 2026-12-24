@@ -503,4 +503,4 @@ def test_the_review_is_the_read_only_orchestrator_and_the_fixer_works_from_the_b
     assert "assess" not in review
     refs = re.findall(r"{{ *([^}]*?) *}}", review["prompt"])
     assert {"task", "brief.brief", "polish.pass", "review.brief", "fix.summary"} <= set(refs)
-    assert re.findall(r"{{ *([^}]*?) *}}", fix["prompt"]) == ["review.brief"]
+    assert re.findall(r"{{ *([^}]*?) *}}", fix["prompt"]) == ["parallel_work", "review.brief"]

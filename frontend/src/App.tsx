@@ -26,6 +26,7 @@ import {
 import { runIdOfPath } from './routes'
 import { ApiError } from './api/client'
 import { projectColourStyle } from './projects/colour'
+import { editedProject } from './projects/editedProject'
 import { pickProject, readLastProjectId, rememberProject } from './projects/lastProject'
 import { ProjectForm, type ProjectFormValues } from './projects/ProjectForm'
 import { ProjectSwitcher } from './projects/ProjectSwitcher'
@@ -51,7 +52,7 @@ import { BottomTabs } from './BottomTabs'
 import { keepsFirstRunForm, openPlace, type Place, type Screen } from './navPlace'
 import { panesForWidth } from './panes'
 import { Settings } from './settings/Settings'
-import { Page, PageHead } from './page'
+import { Callout, Page, PageHead } from './page'
 import { useMounted } from './useMounted'
 import {
   closeProjectDraft,
@@ -80,8 +81,13 @@ export default function App() {
   const narrow = useNarrowScreen()
   const panes = usePanes()
   const path = useCurrentPath()
-  // What is open over the page at `path`, which a change of address always closes.
-  const [opened, setOpened] = useState<{ screen: Screen; path: string } | null>(null)
+  // What is open over the page at `path`, which a change of address always closes. Edit project
+  // also holds which Project it was opened for.
+  const [opened, setOpened] = useState<{
+    screen: Screen
+    path: string
+    projectId?: number
+  } | null>(null)
   if (opened && opened.path !== path) setOpened(null)
   // The Task the next Board mounted is to open with.
   const [openTaskId, setOpenTaskId] = useState<number | null>(null)
@@ -94,8 +100,19 @@ export default function App() {
   const choice = useBoardChoice(current?.id)
   const firstRun = projects.data !== undefined && list.length === 0
 
-  // With no Project left there is none to add to or edit: the page offers to create the first.
-  const needsProject = opened?.screen === 'newProject' || opened?.screen === 'editProject'
+  // Edit project stays on its own Project, not on `current`, until you leave it.
+  const editedId = opened?.screen === 'editProject' ? (opened.projectId ?? null) : null
+  const unlisted =
+    projects.data !== undefined && editedId !== null && !list.some((p) => p.id === editedId)
+  const archived = useArchivedProjects({ enabled: unlisted })
+  const [lastSeen, setLastSeen] = useState<Project | null>(null)
+  const edited = editedProject(editedId, list, archived.data, lastSeen)
+  if (edited && edited !== lastSeen) setLastSeen(edited)
+
+  // With no Project left there is none to add to: the page offers to create the first. One being
+  // edited is still there to save.
+  const needsProject =
+    opened?.screen === 'newProject' || (opened?.screen === 'editProject' && !edited)
   const screen = opened && !(firstRun && needsProject) ? opened.screen : null
   const place = openPlace(path, screen, panes)
 
@@ -141,7 +158,7 @@ export default function App() {
    * screen. Returns whether it is open now.
    */
   function editProject(projectId: number): boolean {
-    if (screen === 'editProject' && current?.id === projectId) return true
+    if (screen === 'editProject' && editedId === projectId) return true
     if (!leaveFor(BOARD_PATH)) return false
     // Archived or gone: there is only the Board to go to.
     if (!list.some((p) => p.id === projectId)) {
@@ -149,7 +166,7 @@ export default function App() {
       return false
     }
     setLastId(projectId)
-    setOpened({ screen: 'editProject', path: BOARD_PATH })
+    setOpened({ screen: 'editProject', path: BOARD_PATH, projectId })
     return true
   }
   const projectsLoaded = projects.data !== undefined
@@ -189,7 +206,7 @@ export default function App() {
     // Asked whether or not the address changes, as the first Project's form stays through one.
     if (!mayLeave()) return
     leaveUnasked(() => navigate(at))
-    setOpened({ screen: other, path: at })
+    setOpened({ screen: other, path: at, projectId: current?.id })
   }
 
   function open(to: Place) {
@@ -230,7 +247,12 @@ export default function App() {
   // Global skills need no Project, so it is reachable on first run too.
   else if (screen === 'settings') body = <Settings projects={list} onClose={closeScreen} />
   else if (screen === 'archivedProjects') body = <ArchivedProjects onClose={closeScreen} />
-  else if (firstRun) {
+  // Before the first run's form: the Project being edited may have been the only one.
+  else if (screen === 'editProject' && edited) {
+    body = (
+      <EditProject key={edited.id} project={edited} onBack={leaveScreen} onDone={closeScreen} />
+    )
+  } else if (firstRun) {
     body = (
       <CreateProject
         heading="Create your first Project"
@@ -245,15 +267,6 @@ export default function App() {
         onDone={(p) => leaveUnasked(() => select(p.id))}
         onBack={leaveScreen}
         onCancel={closeScreen}
-      />
-    )
-  } else if (screen === 'editProject' && current) {
-    body = (
-      <EditProject
-        key={current.id}
-        project={current}
-        onBack={leaveScreen}
-        onDone={closeScreen}
       />
     )
   } else if (place !== 'board') {
@@ -514,6 +527,11 @@ function EditProject({
         }
         back={{ label: 'Back to board', onClick: onBack }}
       />
+      {project.archived && (
+        <Callout tone="warning" role="status">
+          This Project was archived elsewhere. You can still save your changes; it stays archived.
+        </Callout>
+      )}
       <ProjectForm
         project={project}
         submitLabel="Save"

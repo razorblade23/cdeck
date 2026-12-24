@@ -33,6 +33,7 @@ from cdeck.workflows import (
 )
 from cdeck.workflows.models import (
     ATTEMPT_STEP_TYPES,
+    MERGE_STEP_TYPE,
     UNFINISHED_RUN_STATES,
     Run,
     Step,
@@ -110,9 +111,9 @@ REASONS = {
         Reason(
             COMBINE_NOT_PUT_BACK,
             "run_not_retryable",
-            "The branch of the cancelled Combine step is yet to be put back, once its Agent "
-            "has stopped. Retry then.",
-            "Its Combine step's branch is yet to be put back, once its Agent has stopped.",
+            "The branch of the cancelled step is yet to be put back, once its Agent has "
+            "stopped. Retry then.",
+            "Its step's branch is yet to be put back, once its Agent has stopped.",
         ),
         Reason(CHILDREN_NOT_BROUGHT_BACK, "run_not_retryable", _NOT_RETRYABLE),
         Reason(
@@ -178,6 +179,7 @@ class Plan:
     limit_names: tuple[files.LimitName, ...]
     recorded: bool
     children: "ParentRetryPlan | None"
+    limits_refused: str | None = None  # why a Retry that sends limits is refused, in words
 
 
 def _refuse(code: str, message: str | None = None) -> Refusal:
@@ -238,7 +240,11 @@ class _Facts:
         from that record.
         """
         step = self.step
-        return step is not None and step.type == "merge" and merged_record(self.task) is not None
+        return (
+            step is not None
+            and step.type == MERGE_STEP_TYPE
+            and merged_record(self.task) is not None
+        )
 
 
 def _repeat_spent(f: _Facts) -> bool:
@@ -383,13 +389,28 @@ def decide(db: Session, run: Run) -> Refusal | Plan:
     step = facts.step
     assert step is not None  # NO_ENDED_STEP would have refused
     base: dict[str, Any] = {}
-    agent, names = None, ()
+    agent, names, refused = None, (), None
     if step.type in ATTEMPT_STEP_TYPES or resolves(run, step):
         last = last_attempt(db, step.id)
-        base = dict(last.limits) if last is not None and last.answer is None else {}
-        agent = agent_of_step(run, attempt_definition(run, step))
-        names = files.limits_taken(agent)
-    return Plan(step, tuple(facts.steps), base, agent, names, facts.recorded, facts.children)
+        merges = step.type == MERGE_STEP_TYPE
+        if merges and last is not None and branch_merging.is_fix_attempt(last):
+            refused = (
+                "The last Attempt fixed failed checks, whose limits a Retry does not set: they "
+                "are those of `fix_checks`."
+            )
+        else:
+            base = dict(last.limits) if last is not None and last.answer is None else {}
+            # A Merge step's limits are those of the Agent that resolves (ADR-0068).
+            definition = (
+                branch_merging.agent_definition(run, step)
+                if merges
+                else attempt_definition(run, step)
+            )
+            agent = agent_of_step(run, definition)
+            names = files.limits_taken(agent)
+    return Plan(
+        step, tuple(facts.steps), base, agent, names, facts.recorded, facts.children, refused
+    )
 
 
 @dataclass(frozen=True)

@@ -36,6 +36,37 @@ def test_each_is_the_reference_file_and_says_what_it_does(
     assert listed(client)[starting_point_id]["description"] == " ".join(description.split())
 
 
+def steps_of(steps: list[dict]):
+    """The Steps of a file, those inside its Conditions and Repeats too."""
+    for step in steps:
+        yield step
+        yield from steps_of(step.get("steps", []))
+        for branch in (*step.get("cases", {}).values(), step.get("otherwise", [])):
+            yield from steps_of(branch)
+
+
+# The Steps whose result you approve before the work they plan is done.
+PLANNING = {"small": ["brief"], "breakdown": ["spec", "decompose"]}
+
+
+@pytest.mark.parametrize("starting_point_id", IDS)
+def test_planning_and_file_changing_prompts_are_told_of_parallel_work(starting_point_id: str):
+    document = yaml.safe_load((starting_points.TEMPLATES / f"{starting_point_id}.yaml").read_text())
+    named = {
+        step["id"]
+        for step in steps_of(document["steps"])
+        if "{{ parallel_work }}" in step.get("prompt", "")
+    }
+    changing = {
+        step["id"]
+        for step in steps_of(document["steps"])
+        # `suite` only reports, though nothing in the file says it changes no files.
+        if step["type"] == "agent" and step.get("changes_files", True) and step["id"] != "suite"
+    }
+
+    assert named == changing | set(PLANNING.get(starting_point_id, []))
+
+
 def test_the_needs_are_worked_out_from_the_file(client: TestClient):
     points = listed(client)
 

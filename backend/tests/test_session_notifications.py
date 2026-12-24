@@ -245,7 +245,8 @@ def test_every_enabled_browser_is_told_of_sessions_of_every_project(app: App) ->
     app.host.open(second)
 
     app.host.report(first, "ready", long_ago())
-    app.wait_for_told([(first, "ready")])
+    for endpoint in (ADDRESS, OTHER_ADDRESS):  # each is sent to by itself, in no fixed order
+        app.wait_for_told([(first, "ready")], endpoint)
     app.host.report(second, "needs_input", long_ago())
 
     for endpoint in (ADDRESS, OTHER_ADDRESS):

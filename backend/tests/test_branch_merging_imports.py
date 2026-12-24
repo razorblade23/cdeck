@@ -21,9 +21,11 @@ PARTS = {
     "gate",
     "kinds",
     "policy",
+    "proof",
     "record",
     "resolutions",
     "resolving",
+    "rounds",
     "steps",
 }
 

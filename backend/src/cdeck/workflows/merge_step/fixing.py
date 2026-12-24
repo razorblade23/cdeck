@@ -228,7 +228,7 @@ def carry_on(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     checks = _checks_of(fixing)
     step.output = {**(step.output or {}), "fixing": {**fixing, "waits": False, "attempt": number}}
     ctx.start_attempt(
-        AttemptToStart(db, run, task, step, agent, steps, number, step.waiting_limits or {}),
+        AttemptToStart(db, run, task, step, agent, steps, number, {}),
         merging=fix_merging(len(_fixes(step)) + 1, _without_job(fixing["checks"])),
         prompt=prompt(task.worktree_path, task.worktree_branch, checks, excerpts),
     )
@@ -294,6 +294,8 @@ def take_fix(
         "fixes": [*_fixes(step), entry],
         "fixing": {**fixing, "commit": commit},
     }
+    if step.output.get("resolved"):  # which the step compares the branch with (ADR-0068)
+        step.end_commit = commit
     if found is not None and code is not None:
         # Failed only because other branches or tags changed: the round is kept as it counts, so
         # that Accept takes the commit as it is (ADR-0035) and the step goes on to push it.

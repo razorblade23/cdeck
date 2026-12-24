@@ -65,7 +65,15 @@ class MergingKind(LookedAtKind):
         if step.type == COMBINE_TYPE and output["outcome"] == resolving.ASKING:
             conflicts.take_questions(ctx, db, run, step, attempt, output["questions"], found)
         else:
-            conflicts.take_resolution(ctx, run, step, attempt, output, found)
+            conflicts.take_resolution(
+                ctx,
+                run,
+                step,
+                attempt,
+                output,
+                found,
+                "blockers_conflict" if step.type == BLOCKERS_TYPE else "combine_conflict",
+            )
         return Running()
 
     def can_accept(self, step: "Step", last: "Attempt | None") -> bool:

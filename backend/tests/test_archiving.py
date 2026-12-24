@@ -53,6 +53,19 @@ def test_archive_ignores_now_tasks_of_other_projects(client: TestClient, tmp_pat
     assert archive(client, mine["id"]).status_code == 200
 
 
+def test_an_archived_projects_settings_can_still_be_saved(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path)
+    archive(client, project["id"])
+
+    response = client.patch(f"/api/projects/{project['id']}", json={"name": "renamed"})
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "renamed"
+    assert response.json()["archived"] is True
+
+
 def test_creating_a_task_in_an_archived_project_is_refused(
     client: TestClient, tmp_path: Path
 ) -> None:

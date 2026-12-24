@@ -2553,6 +2553,7 @@ form.fits-phone,
   display: grid;
   gap: 8px;
   min-width: min(32rem, 100%);
+  max-width: 40rem;
 }
 
 .merge-title {
@@ -6320,6 +6321,11 @@ button.run-track-reason[aria-expanded='true'] {
 .page-panels {
   display: grid;
   gap: 1rem;
+}
+
+/* A notice about the whole page, between its heading and what it holds. */
+.page > .page-head + .callout {
+  margin-bottom: 1rem;
 }
 
 /* Default Agent and Default model, side by side where there is room. */

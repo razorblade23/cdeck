@@ -108,9 +108,15 @@ export function resolvedLines(step: OutputSource): string[] {
   })
 }
 
-/** What the Run page calls a step: the kind it is, or for `cdeck:blockers` (and `cdeck:blockers:2` of a Retry), which cdeck adds, what it does. */
-export const stepLabel = (step: { key: string; type: string }) =>
-  step.type === 'blockers' || step.key.startsWith('cdeck:blockers') ? 'Merging blockers' : step.type
+/**
+ * What the Run page calls a step: the kind it is, or what it does for those cdeck supplies:
+ * `cdeck:blockers` (and `cdeck:blockers:2` of a Retry) and the step that resolves a Conflict when
+ * you ask.
+ */
+export const stepLabel = (step: { key: string; type: string }) => {
+  if (step.type === 'resolve') return 'Resolving the Conflict'
+  return step.type === 'blockers' || step.key.startsWith('cdeck:blockers') ? 'Merging blockers' : step.type
+}
 
 /** What an Attempt of a Combine step, or of the step that merges a Child Run's blockers, is for, in words; null for an Attempt of any other step. */
 export const mergeLine = (merge: { child_branch: string; files: string[] } | null | undefined) =>

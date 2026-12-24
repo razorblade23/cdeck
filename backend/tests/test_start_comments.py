@@ -9,6 +9,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import live_ids, moved
+from installed_agents import installed_agents
 from task_ids import forget_the_task_sequence
 from test_archiving import archive
 from test_projects import make_project
@@ -327,7 +328,9 @@ def test_the_database_is_not_locked_while_the_comments_are_read(
         finally:
             other.close()
 
-    app = create_app(settings, github=github, session_host=session_host)
+    app = create_app(
+        settings, github=github, session_host=session_host, agents=installed_agents(settings)
+    )
     with TestClient(app) as client:
         task = linked_task(client, github, make_synced_project(client, tmp_path))
         github.during_fetch = try_to_lock

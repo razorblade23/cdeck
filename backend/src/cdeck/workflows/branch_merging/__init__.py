@@ -8,9 +8,9 @@ each point of a Step's life, and the verbs that `runs.py`, `workflows.cancelling
 `retry_plan` call for what is not a Step kind's: Cancel, failure, the stop sweep and the Gate's
 Answer.
 
-It imports only `record`, which builds on the models alone, so that `run_context` and `run_lookup`,
-which the other parts build on, can import it. The verbs that need the other parts import them where
-they are called.
+It imports only `record` and `proof`, which build on the models and git alone, and the light
+Step kinds, so that `run_context` and `run_lookup`, which the other parts build on, can import it.
+The verbs that need the other parts import them where they are called.
 """
 
 from typing import TYPE_CHECKING, Any, cast
@@ -18,19 +18,22 @@ from typing import TYPE_CHECKING, Any, cast
 from sqlmodel import select
 
 from cdeck.workflows.branch_merging.kinds import BLOCKERS_KIND, COMBINE_KIND
+from cdeck.workflows.branch_merging.proof import TaskResolutions, task_resolutions, tested
 from cdeck.workflows.branch_merging.record import (
     BLOCKERS_TYPE,
     COMBINE_TYPE,
     MERGING_STEP_TYPES,
+    ROUNDS_STEP_TYPES,
     CombineMerge,
     Kept,
     combining_of,
     fix_merging,
+    is_fix_attempt,
     merge_of,
     set_combining,
     stored_merging,
 )
-from cdeck.workflows.models import Step
+from cdeck.workflows.models import RESOLVE_STEP_TYPE, Step
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -42,7 +45,7 @@ if TYPE_CHECKING:
     from cdeck.git import Git
     from cdeck.workflows import stacking
     from cdeck.workflows.models import Attempt, Run
-    from cdeck.workflows.run_context import AgentSteps, RunContext
+    from cdeck.workflows.run_context import AgentSteps, Look, RunContext
 
 
 # --- what kind of step ---------------------------------------------------------------------------
@@ -51,6 +54,13 @@ if TYPE_CHECKING:
 def is_merging(step: "Step") -> bool:
     """Whether the step is a Combine step or the step that merges a Child Run's blockers."""
     return step.type in MERGING_STEP_TYPES
+
+
+def agent_is_for_conflicts(step: "Step") -> bool:
+    """Whether an Agent works on the step only where there is a Conflict, and its Attempts are
+    what `agent_definition` says: a merging step and the step you ask to resolve one.
+    """
+    return step.type in (*MERGING_STEP_TYPES, RESOLVE_STEP_TYPE)
 
 
 def merges_blockers(step: "Step") -> bool:
@@ -81,7 +91,11 @@ def agent_definition(run: "Run", step: "Step") -> dict[str, Any]:
 
     if step.type == BLOCKERS_TYPE:
         return blockers.agent_definition(run)
-    return resolving.agent_definition(run_lookup.definition_of(run, step.key))
+    definition = run_lookup.definition_of(run, step.key)
+    if step.type in ROUNDS_STEP_TYPES:  # no asking; `rounds` are the step's (ADR-0068)
+        settings = {k: v for k, v in definition["resolve"].items() if k != "rounds"}
+        return resolving.agent_definition({**definition, "resolve": settings}, asking=False)
+    return resolving.agent_definition(definition)
 
 
 # --- the Gate's keys and words -------------------------------------------------------------------
@@ -212,6 +226,145 @@ def gate_answered(ctx: "AgentSteps", db: "Session", run: "Run", at_gate: "Step",
     gate.settle_gate(ctx, db, run, at_gate, key)
 
 
+# --- the rounds of resolving a Conflict with the default branch (ADR-0068) ----------------------
+#
+# Of a Step that is no merging step, whose kind carries the rounds and alone pushes or merges:
+# those of `ROUNDS_STEP_TYPES`.
+
+
+def only_yours(paths: list[str]) -> list[str]:
+    """Those of the files in Conflict that no Agent may resolve."""
+    from cdeck.workflows.branch_merging import rounds
+
+    return rounds.only_yours(paths)
+
+
+def begin_round(step: "Step", branch_name: str, worktree: str, head: str) -> None:
+    """Begin a round from `head`, where the Task's branch is. It is carried out at the looks that
+    follow (`carry_round`).
+    """
+    from cdeck.workflows.branch_merging import rounds
+
+    rounds.begin(step, branch_name, worktree, head)
+
+
+def round_under_way(step: "Step") -> bool:
+    """Whether a round is under way with nothing of it running, for `carry_round` to go on."""
+    from cdeck.workflows.branch_merging import rounds
+
+    return rounds.under_way(step)
+
+
+def round_waits_to_start(step: "Step") -> bool:
+    from cdeck.workflows.branch_merging import rounds
+
+    return rounds.waits_to_start(step)
+
+
+def carry_round(ctx: "AgentSteps", db: "Session", run: "Run", step: "Step", look: "Look") -> bool:
+    """Start the Attempt the round waits to start, or put back what an Accept took."""
+    from cdeck.workflows.branch_merging import rounds
+
+    return rounds.carry_on(ctx, db, run, step, look)
+
+
+def leave_rounds(ctx: "AgentSteps", step: "Step") -> None:
+    """The Step ends and the branch stays: finished Resolutions are kept, an unfinished round is
+    put back, and the record is dropped. From then on nothing is put back.
+    """
+    from cdeck.workflows.branch_merging import rounds
+
+    rounds.leave(ctx, step)
+
+
+def resolution_taken(
+    ctx: "AgentSteps",
+    db: "Session",
+    run: "Run",
+    step: "Step",
+    attempt: "Attempt",
+    output: dict[str, Any],
+    found: Any,
+) -> None:
+    """The resolving Attempt ended: commit, and start the Verify commands, or fail the step."""
+    from cdeck.workflows.branch_merging import rounds
+
+    rounds.resolution_taken(ctx, db, run, step, attempt, output, found)
+
+
+def verify_round_fixed(ctx: "AgentSteps", db: "Session", run: "Run", step: "Step") -> None:
+    from cdeck.board.projects import get_project
+    from cdeck.board.task_lookup import get_task
+    from cdeck.workflows.branch_merging import rounds
+
+    rounds.round_fixed(ctx, get_project(db, get_task(db, run.task_id).project_id), step)
+
+
+def verify_round_launched(ctx: "AgentSteps", step: "Step") -> None:
+    from cdeck.workflows.branch_merging import rounds
+
+    rounds.round_launched(ctx.git, step)
+
+
+def resolution_verified(
+    ctx: "AgentSteps", db: "Session", run: "Run", step: "Step", attempt: "Attempt"
+) -> str | None:
+    """The Verify commands passed on the commit given back; None where the step failed instead."""
+    from cdeck.workflows.branch_merging import rounds
+
+    return rounds.verified(ctx, db, run, step, attempt)
+
+
+def keep_for_accept(
+    ctx: "AgentSteps", db: "Session", run: "Run", step: "Step", attempt: "Attempt", note: str
+) -> None:
+    from cdeck.workflows.branch_merging import rounds
+
+    rounds.keep(ctx, db, run, step, attempt, note)
+
+
+def list_resolutions(step: "Step") -> list[str]:
+    """Have the step's output list the Resolutions its record holds; their merge commits."""
+    from cdeck.workflows.branch_merging import rounds
+
+    return rounds.list_resolutions(step)
+
+
+def only_yours_message(paths: list[str], what: str = "It") -> str:
+    """Why no Agent is asked to resolve a Conflict with these files in it."""
+    from cdeck.workflows.branch_merging import rounds
+
+    return rounds.only_yours_message(paths, what)
+
+
+def rounds_spent_message(count: int, then: str = "") -> str:
+    """Why no further round begins, after `count` of them."""
+    from cdeck.workflows.branch_merging import rounds
+
+    return rounds.rounds_spent_message(count, then)
+
+
+def has_kept_resolution(attempt: "Attempt | None") -> bool:
+    from cdeck.workflows.branch_merging import resolutions
+
+    return resolutions.has_kept(attempt)
+
+
+def check_accept_resolution(
+    ctx: "AgentSteps", db: "Session", task: "Task", attempt: "Attempt | None"
+) -> None:
+    from cdeck.workflows.branch_merging import resolutions
+
+    resolutions.check_accept(ctx, db, task, attempt)
+
+
+def accept_resolution(step: "Step", task: "Task", attempt: "Attempt | None") -> None:
+    """Have what the Attempt resolved put back onto the branch when the Run is next looked at."""
+    from cdeck.workflows.branch_merging import resolutions
+
+    resolutions.begin_accept(step, task, attempt)
+
+
 # --- Cancel, failure and the stop sweep ----------------------------------------------------------
 
 
@@ -299,11 +452,34 @@ def task_deleted_or_done(step: "Step", *, deleted: bool, done_at_gate: bool) -> 
 
 __all__ = [
     "MERGING_STEP_TYPES",
+    "ROUNDS_STEP_TYPES",
     "CombineMerge",
+    "TaskResolutions",
     "Kept",
     "BLOCKERS_KIND",
     "COMBINE_KIND",
     "accept_note",
+    "accept_resolution",
+    "begin_round",
+    "carry_round",
+    "check_accept_resolution",
+    "has_kept_resolution",
+    "keep_for_accept",
+    "leave_rounds",
+    "list_resolutions",
+    "agent_is_for_conflicts",
+    "is_fix_attempt",
+    "only_yours",
+    "only_yours_message",
+    "rounds_spent_message",
+    "task_resolutions",
+    "tested",
+    "resolution_taken",
+    "resolution_verified",
+    "round_under_way",
+    "round_waits_to_start",
+    "verify_round_fixed",
+    "verify_round_launched",
     "agent_definition",
     "answer_effects",
     "blockers_added",

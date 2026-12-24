@@ -46,12 +46,16 @@ Project subagents live in `.claude/agents/`. The main session orchestrates: it o
 | --- | --- | --- |
 | `researcher` | Sonnet | One focused question answered from primary sources (docs for the locked version, changelogs, this codebase, GitHub issues) before a design decision. Read-only. |
 | `issue-writer` | Sonnet | Breaking a spec or design summary into many cdeck Tasks: vertical slices, acceptance criteria, triage label, parent/blocking links. Say "draft" or "create" explicitly. For up to three Tasks whose content is already in your context, run `cdeck task create`, `note` and `block` yourself (`docs/task-command.md`) instead. |
+| `diagnoser` | Opus | A bug whose cause isn't proven yet: it reproduces it with a failing test and returns the cause. It never fixes. |
 | `implementer` | Sonnet | Code and tests for one settled slice (a Task number or precise spec), plus running the tests it affects, never the full suite. Leaves changes uncommitted unless told otherwise. |
 | `test-runner` | Haiku | Any test, lint or build run whose full output the orchestrator doesn't need. Give it test IDs, changed files or a suite name; it returns only failures. |
 
-Typical flow: `researcher` (if facts are missing) → decide with the user → `issue-writer` (or `cdeck task` directly for up to three) → `implementer` per Task → `test-runner` for re-runs → `/code-review` → full backend suite once, through `test-runner` → Pull request.
+Typical flow: `researcher` (if facts are missing) → decide with the user → `issue-writer` (or `cdeck task` directly for up to three) → `implementer` per Task → `test-runner` for re-runs → the skill `mattpocock-skills:code-review` → full backend suite once, through `test-runner` → Pull request.
+
+For a bug: `diagnoser` → `implementer`, given the diagnosis and the failing test → the same review and full suite. If the bug can't be reproduced, ask the user before anything is fixed.
 
 - Design questions never go to `implementer` or `issue-writer`. If either reports one back, resolve it with the user, then re-delegate.
 - The full backend suite (`uv run pytest --full`; see `docs/testing.md`) runs once per branch, when all slices are in and before the Pull request, started by the main session. Never ask an `implementer` for it, and never run two test runs at once. A test that fails there is run again alone, not with the whole suite.
-- In a two-axis review (`/code-review`), the Standards subagent runs on Sonnet and the Spec subagent on Opus.
+- A review here is the two-axis `mattpocock-skills:code-review`, not Claude Code's built-in `code-review`, which checks no spec. Its Standards subagent runs on Sonnet and its Spec subagent on Opus.
 - Give each subagent a self-contained prompt: Task number or spec, relevant files, and what "done" means. They don't see this conversation.
+- An Agent step of a Workflow can't use these subagents. A rule that both must follow belongs in `docs/` (such as `docs/testing.md`), linked from here, not only in a subagent's file.

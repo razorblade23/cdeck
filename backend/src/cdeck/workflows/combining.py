@@ -4,21 +4,28 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.workflows.models import Run, Step
+from cdeck.workflows.models import RESOLVE_CONFLICT_WORKFLOW_ID, Run, Step
+
+
+def work_run(db: Session, task_id: int) -> Run | None:
+    """The Task's latest Run that did work on it: one you asked to resolve a Conflict (ADR-0068) is
+    looked past, as it says nothing of what the Task did.
+    """
+    query = select(Run).where(
+        Run.task_id == task_id, Run.workflow_id != RESOLVE_CONFLICT_WORKFLOW_ID
+    )
+    return db.exec(query.order_by(col(Run.id).desc())).first()
 
 
 def completed_combine(db: Session, task_id: int) -> dict[str, Any] | None:
     """The output of the Combine step of the Task's latest Run, if that step succeeded: its
     `combined`, `left_out` and `resolved` lists, `branch` and `tip`.
     """
-    run_id = db.exec(
-        select(Run.id).where(Run.task_id == task_id).order_by(col(Run.id).desc())
-    ).first()
-    if run_id is None:
+    if (run := work_run(db, task_id)) is None:
         return None
     output = db.exec(
         select(Step.output).where(
-            Step.run_id == run_id, Step.type == "combine", Step.state == "succeeded"
+            Step.run_id == run.id, Step.type == "combine", Step.state == "succeeded"
         )
     ).first()
     return output if isinstance(output, dict) else None
