@@ -24,7 +24,12 @@ from cdeck.board.models import Task, as_utc, utcnow
 from cdeck.git import Git, GitError, deleted_by_hand
 from cdeck.workflows import occupancy
 from cdeck.workflows.branch_merging import resolving
-from cdeck.workflows.branch_merging.record import Combining, combining_of, set_combining
+from cdeck.workflows.branch_merging.record import (
+    ROUNDS_STEP_TYPES,
+    Combining,
+    combining_of,
+    set_combining,
+)
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import AgentSteps, Look, RunContext
 
@@ -347,8 +352,8 @@ def _put_back(git: Git, step: Step) -> _PutBack:
             return _PutBack("failed", str(error))
     set_combining(step, None)
     branch, start, target = at.branch, at.start, at.put_back_target
-    # What a Retry does with Resolutions that stay: a Merge step has no Gate to tell of.
-    gated = step.type != "merge"
+    # What a Retry does with Resolutions that stay: a step of rounds has no Gate to tell of.
+    gated = step.type not in ROUNDS_STEP_TYPES
     if not at.open and at.left_at == target:  # nothing was merged since
         return (
             _PutBack("back", "")

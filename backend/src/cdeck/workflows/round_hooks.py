@@ -1,7 +1,7 @@
-"""A Merge step that resolves its Conflict with the default branch (ADR-0068). The rounds
-themselves are `branch_merging`'s: this is what they are to a Merge step. `deciding` says when one
-begins (`Resolve`) and when its result may be merged; here is what the step's Step kind does with a
-round's Attempts and Verify commands, and what its output lists.
+"""What a Step kind that carries rounds of resolving a Conflict with the default branch has in
+common (ADR-0068): the Merge step's and that of the Run you ask to resolve one. The rounds
+themselves are `branch_merging`'s: this is what they are to a Step kind, its Attempts and Verify
+commands, and what its output lists.
 
 A round's commit that is done with is noted as the step's `end_commit`, which the step compares the
 branch with from then on, and listed in the output's `resolved`.
@@ -11,10 +11,12 @@ from typing import Any
 
 from sqlmodel import Session
 
+from cdeck.board.models import Task
 from cdeck.workflows import branch_merging, verify_rounds
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
 from cdeck.workflows.run_lookup import attempt_definition
+from cdeck.workflows.step_kinds.kind import KindBase
 from cdeck.workflows.step_kinds.progress import Failed, Progress, Running
 
 # How many times at most a Conflict is resolved, where `resolve` says no `rounds`.
@@ -22,7 +24,7 @@ DEFAULT_ROUNDS = 2
 
 
 def rounds_of(definition: dict[str, Any]) -> int | None:
-    """The most rounds the Merge step's `resolve` allows, None for a step without the block."""
+    """The most rounds the Step's `resolve` allows, None for a step without the block."""
     settings = definition.get("resolve")
     if settings is None:
         return None
@@ -83,3 +85,35 @@ def verified(ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attemp
 
 def verify_failure(message: str) -> tuple[str, str]:
     return "merge_conflict", f"The Verify commands did not pass on the Resolution. {message}"
+
+
+class RoundsKind(KindBase):
+    """The hooks of a kind whose Step carries rounds, the parts that are the same for both."""
+
+    carried_out_at_look = True
+    works_with_agent = True
+
+    def waits_to_start(self, step: Step) -> bool:
+        return branch_merging.round_waits_to_start(step)
+
+    def verified(
+        self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt
+    ) -> Progress:
+        return verified(ctx, db, run, step, attempt)
+
+    def verify_failure(self, ctx: AgentSteps, step: Step, message: str) -> tuple[str, str]:
+        return verify_failure(message)
+
+    def verify_round_launched(self, ctx: AgentSteps, step: Step) -> None:
+        branch_merging.verify_round_launched(ctx, step)
+
+    def keep_for_accept(
+        self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt, note: str
+    ) -> None:
+        branch_merging.keep_for_accept(ctx, db, run, step, attempt, note)
+
+    def check_accept(
+        self, ctx: AgentSteps, db: Session, task: Task, step: Step, last: Attempt | None
+    ) -> None:
+        if branch_merging.has_kept_resolution(last):
+            branch_merging.check_accept_resolution(ctx, db, task, last)

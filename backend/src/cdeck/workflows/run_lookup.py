@@ -20,7 +20,7 @@ from cdeck.workflows import (
     task_text,
 )
 from cdeck.workflows.history import history
-from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.models import RESOLVE_STEP_TYPE, Attempt, Run, Step
 
 # The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
 # can't have a colon in its id, so no file's Step has this key.
@@ -66,7 +66,8 @@ def attempt_definition(run: Run, step: Step) -> dict[str, Any]:
     the one its `resolve` stands for while a round of resolving is held (ADR-0068), else its
     `fix_checks` (ADR-0048).
     """
-    if branch_merging.is_merging(step):  # the Agent that resolves the Conflicts of its merges
+    if branch_merging.is_merging(step) or step.type == RESOLVE_STEP_TYPE:
+        # the Agent that resolves the Conflicts of its merges
         return branch_merging.agent_definition(run, step)
     definition = definition_of(run, step.key)
     if step.type == "merge":

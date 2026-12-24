@@ -95,6 +95,7 @@ from cdeck.workflows.mcp_servers import request_servers
 from cdeck.workflows.models import (
     AGENT_STEP_TYPES,
     ATTEMPT_STEP_TYPES,
+    RESOLVE_STEP_TYPE,
     UNFINISHED_RUN_STATES,
     Attempt,
     Run,
@@ -342,7 +343,7 @@ def reached_file_changing_step(db: Session, run: Run, steps: list[Step]) -> bool
     """
     return any(
         last_attempt(db, cast(int, step.id)) is not None
-        if branch_merging.is_merging(step)
+        if branch_merging.is_merging(step) or step.type == RESOLVE_STEP_TYPE
         else kind_for(step.type).runs_attempts
         and step.state != "skipped"
         and kind_for(step.type).changes_files(definition_of(run, step.key))
@@ -846,12 +847,13 @@ class Runs:
         )
         return self.begin_approved(db, run, task)
 
-    def begin_approved(self, db: Session, run: Run, task: Task) -> int:
+    def begin_approved(self, db: Session, run: Run, task: Task, *, dispatch: bool = True) -> int:
         """Begin a Run that the user approved and that the caller prepared with the write lock
-        held, and return its id. A Dispatch is one; so is Run children (ADR-0037).
+        held, and return its id. A Dispatch is one; so is Run children (ADR-0037). `dispatch` is
+        False for a Run that does none of the Task's work, such as resolving a Conflict.
         """
         db.add(run)
-        if task.track_awaits_dispatch:  # your Dispatch is what the Task was waiting for
+        if dispatch and task.track_awaits_dispatch:  # waiting for this
             task.track_awaits_dispatch = False
             db.add(task)
         try:

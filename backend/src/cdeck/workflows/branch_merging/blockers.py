@@ -19,6 +19,7 @@ from cdeck.workflows import checks, run_blockers, stacking, task_text
 from cdeck.workflows.branch_merging import resolving, steps
 from cdeck.workflows.branch_merging.record import (
     BLOCKERS_TYPE,
+    ROUNDS_STEP_TYPES,
     combining_of,
     resolution_of,
     set_combining,
@@ -201,7 +202,7 @@ def resolutions_of(db: Session, step: Step) -> dict[str, Any] | None:
     """What the Run page shows of the Conflicts the step's Agent resolved, in the shape the Gate of
     a Combine step shows them: None for any other Step, or one with no Resolution.
     """
-    if step.type not in (TYPE, "merge"):
+    if step.type not in (TYPE, *ROUNDS_STEP_TYPES):
         return None
     attempts = db.exec(
         select(Attempt).where(Attempt.step_id == step.id).order_by(col(Attempt.number))

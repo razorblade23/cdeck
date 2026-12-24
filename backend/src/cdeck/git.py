@@ -417,6 +417,13 @@ class Git(Protocol):
         """
         ...
 
+    def merge_target_commit(self, worktree: str, branch: str) -> str:
+        """The commit at the tip of the branch's `merge_target`, fetched first where it is
+        `origin`'s; where it can't be reached, the one the repository knows. Raises as
+        `merge_target` does.
+        """
+        ...
+
     def merge_branch(self, worktree: str, branch: str, head: str, message: str) -> str:
         """Merge the branch, at the commit `head`, into its `merge_target` with a merge commit that
         has both as parents, even where the target has not moved, built without touching a checkout,
@@ -1222,6 +1229,14 @@ class GitCli:
                 "nothing to merge it into: check out the branch to merge into there.",
             )
         return MergeTarget(target, False)
+
+    def merge_target_commit(self, worktree: str, branch: str) -> str:
+        target = self.merge_target(worktree, branch)
+        if not target.pushes:
+            return _commit(worktree, f"refs/heads/{target.branch}")
+        with contextlib.suppress(GitError):
+            self._ask_remote(worktree, "fetch", "--quiet", "--no-recurse-submodules", REMOTE)
+        return _commit(worktree, f"refs/remotes/{REMOTE}/{target.branch}")
 
     def merge_branch(self, worktree: str, branch: str, head: str, message: str) -> str:
         version = _git_version(worktree)

@@ -7,7 +7,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task
-from cdeck.workflows.models import Run, Step
+from cdeck.workflows.models import RESOLVE_STEP_TYPE, Run, Step
 from cdeck.workflows.run_lookup import TRACK_GATE_KEY, definition_of
 
 
@@ -26,8 +26,10 @@ def merged_record(task: Task) -> dict[str, Any] | None:
 
 
 def resolves(run: Run, step: Step) -> bool:
-    """Whether the Step is a Combine step whose Conflicts an Agent may resolve."""
-    if step.type == "blockers":
+    """Whether the Step is one whose Conflicts an Agent may resolve, and whose limits a Retry
+    takes: a Combine step with `resolve`, a blockers step or the step you asked to resolve one.
+    """
+    if step.type in ("blockers", RESOLVE_STEP_TYPE):
         return True
     return step.type == "combine" and "resolve" in definition_of(run, step.key)
 
