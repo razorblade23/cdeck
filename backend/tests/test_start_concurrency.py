@@ -14,6 +14,7 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import link, live_ids, move, moved, open_and_sync
 from httpx2 import Response
+from installed_agents import installed_agents
 from task_ids import forget_the_task_sequence
 from test_projects import make_project
 from test_resume import ended_task, resume, resumed
@@ -32,7 +33,11 @@ def client(
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'cdeck.db'}", frontend_dist=tmp_path / "no-dist"
     )
-    with TestClient(create_app(settings, github=github, session_host=session_host)) as client:
+    with TestClient(
+        create_app(
+            settings, github=github, session_host=session_host, agents=installed_agents(settings)
+        )
+    ) as client:
         yield client
 
 

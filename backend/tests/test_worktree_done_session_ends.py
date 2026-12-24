@@ -13,6 +13,7 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
 from httpx2 import Response
+from installed_agents import installed_agents
 from test_projects import make_project
 from test_start import start, started
 from test_sync import REPO, sync
@@ -256,7 +257,14 @@ def watching_settings(tmp_path: Path, **changes: object) -> Settings:
 def watched(
     tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost, git: FakeGit
 ) -> Iterator[TestClient]:
-    app = create_app(watching_settings(tmp_path), github=github, session_host=session_host, git=git)
+    settings = watching_settings(tmp_path)
+    app = create_app(
+        settings,
+        github=github,
+        session_host=session_host,
+        git=git,
+        agents=installed_agents(settings),
+    )
     with TestClient(app) as client:
         yield client
 
@@ -371,7 +379,15 @@ def test_a_session_that_ended_while_cdeck_was_down_is_a_missed_attempt(
 ) -> None:
     def app(**changes: object) -> TestClient:
         settings = watching_settings(tmp_path, **changes)
-        return TestClient(create_app(settings, github=github, session_host=session_host, git=git))
+        return TestClient(
+            create_app(
+                settings,
+                github=github,
+                session_host=session_host,
+                git=git,
+                agents=installed_agents(settings),
+            )
+        )
 
     with app() as client:
         project = switched_on(client, git, tmp_path)

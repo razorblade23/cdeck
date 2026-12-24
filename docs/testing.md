@@ -22,6 +22,8 @@ The tests in `tests/test_sandbox.py` that run a program in a real Sandbox skip w
 
 No test reaches the user's configuration or data directory: `conftest.py` points `XDG_CONFIG_HOME` and `XDG_DATA_HOME` at nowhere for the whole run, and a test that needs Workflow files asks for the `workflows` fixture.
 
+No test needs `claude`, `codex` or `srt` installed either, except those that say they use the real one and skip without it. The `client` fixture has a Claude Code that counts as installed. A test that calls `create_app` itself and starts a Session passes `agents=installed_agents(settings)` (`backend/tests/installed_agents.py`): without it, the app looks for the real `claude`, and the test passes on your machine and fails in CI.
+
 ## The lock on heavy runs
 
 Runs that include a heavy test take turns, whichever worktree they are in: each holds `cdeck-heavy-tests.lock` in the git directory the worktrees share. A run that has to wait says at once which process, in which directory, it waits for, and gives up after 30 minutes (`--lock-wait SECONDS`). Fast runs never wait. The system lets go of the lock when the process that holds it ends, even if it is killed, so there is never one to clean up; the file itself stays and means nothing. Where the lock can't be made, as in a read-only checkout, the run says so and goes on.
