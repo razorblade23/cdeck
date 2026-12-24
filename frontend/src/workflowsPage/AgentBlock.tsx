@@ -1,6 +1,7 @@
 /**
  * The settings of an Agent that a step may run, as a switch and, while it is on, the Grants, Limits,
- * Agent and Model: a Combine step's `resolve:` and a Merge step's `fix_checks:` are both this.
+ * Agent and Model: a Combine step's `resolve:` and a Merge step's `resolve:` and `fix_checks:` are
+ * all this.
  */
 import { type ReactNode, useId } from 'react'
 import { FILE_AGENTS, type Resolve } from '../workflows/combineStep'
@@ -24,9 +25,11 @@ type Props = {
   setAgent: (agent: string) => Edit
   /** More settings, shown first while the block is on. */
   children?: ReactNode
+  /** More settings, shown last while the block is on. */
+  after?: ReactNode
 }
 
-export function AgentBlock({ source, at, block, legend, label, note, setOn, setAgent, children }: Props) {
+export function AgentBlock({ source, at, block, legend, label, note, setOn, setAgent, children, after }: Props) {
   const { edits, disabled, problem } = useControl(source, at)
   return (
     <fieldset className="side-panel-list">
@@ -63,6 +66,7 @@ export function AgentBlock({ source, at, block, legend, label, note, setOn, setA
             value={block.model}
             optional
           />
+          {after}
         </>
       )}
     </fieldset>

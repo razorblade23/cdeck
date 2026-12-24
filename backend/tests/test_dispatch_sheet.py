@@ -153,3 +153,23 @@ def test_the_sheet_names_the_agents_the_workflows_agent_steps_use(
 
     assert sheet(client, task["id"], "nested").json()["agents"] == ["claude-code"]
     assert sheet(client, task["id"], "mixed").json()["agents"] == ["codex"]
+
+
+def test_the_sheet_counts_the_agents_of_both_blocks_of_a_merge_step(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    text = (
+        "version: 1\nname: Land\nprojects: [mine]\nsteps:\n"
+        "  - {id: build, type: agent, agent: codex, prompt: Build.}\n"
+        "  - {id: land, type: merge, resolve: {agent: claude-code}, fix_checks: {agent: codex}}\n"
+    )
+    write_workflow(workflows, "land", text)
+    only_resolve = text.replace("agent: codex, prompt", "prompt").replace(
+        "resolve: {agent: claude-code}, fix_checks: {agent: codex}", "resolve: {agent: codex}"
+    )
+    write_workflow(workflows, "resolving", only_resolve)
+    task = make_task(client, project["id"])
+
+    assert sheet(client, task["id"], "land").json()["agents"] == ["codex", "claude-code"]
+    assert sheet(client, task["id"], "resolving").json()["agents"] == ["claude-code", "codex"]

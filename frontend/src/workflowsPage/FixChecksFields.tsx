@@ -4,6 +4,7 @@
  */
 import { useId } from 'react'
 import { readFixChecks, fixChecksPath, ROUNDS, setFixChecks, setFixChecksAgent, setRounds } from '../workflows/mergeStep'
+import type { BlockKey } from '../workflows/combineStep'
 import type { Path } from '../workflows/stepTree'
 import { AgentBlock } from './AgentBlock'
 import { ErrorAt, FieldProblem, type Source } from './Fields'
@@ -24,14 +25,17 @@ export function FixChecksFields({ source, path }: { source: Source; path: Path }
       setOn={(on) => setFixChecks(path, on)}
       setAgent={(agent) => setFixChecksAgent(path, agent)}
     >
-      {fixing && <RoundsPicker source={source} path={path} rounds={fixing.rounds} />}
+      {fixing && <RoundsPicker source={source} path={path} block="fix_checks" rounds={fixing.rounds} />}
     </AgentBlock>
   )
 }
 
-function RoundsPicker({ source, path, rounds }: { source: Source; path: Path; rounds: number }) {
+type RoundsProps = { source: Source; path: Path; block: BlockKey; rounds: number }
+
+/** The `rounds` of a block of a Merge step. */
+export function RoundsPicker({ source, path, block, rounds }: RoundsProps) {
   const id = useId()
-  const at = [...fixChecksPath(path), 'rounds']
+  const at = [...path, block, 'rounds']
   const { edits, disabled, problem } = useControl(source, at)
   return (
     <div className="run-stack">
@@ -40,7 +44,7 @@ function RoundsPicker({ source, path, rounds }: { source: Source; path: Path; ro
         id={id}
         value={String(rounds)}
         disabled={disabled}
-        onChange={(e) => edits.make(setRounds(path, Number(e.target.value)))}
+        onChange={(e) => edits.make(setRounds(path, Number(e.target.value), block))}
       >
         {ROUNDS.map((n) => (
           <option key={n} value={n}>

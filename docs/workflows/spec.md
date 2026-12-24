@@ -220,6 +220,7 @@ steps:
 ### Verify commands
 
 `verify:` is an optional block of an Agent step that changes files, naming its Verify commands, which cdeck runs after the step's Agent has finished (ADR-0052).
+A Merge step's [`resolve:`](#merging-adr-0042) may hold one too, for the commit of a Resolution (ADR-0068).
 
 ```yaml
 verify:
@@ -718,6 +719,16 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   Turning **Let Runs merge without you** off while it waits Skips the step.
   A Sync leaves a Task alone while its Run's Merge step is waiting.
   A Retry begins a fresh wait.
+- **`resolve:` (ADR-0068)** is an optional block that opts the step in to resolving its Conflict with the default branch.
+  It takes `rounds` (an integer from 1 to 3, default 2), `verify`, `grants`, `limits`, `agent` and `model`, and `resolve: {}` takes every default.
+  `verify` has the shape and rules it has [on an Agent step](#verify-commands), with its `model` checked against the block's Agent; its `rounds` count apart from the block's.
+  It takes no `prompt`, as cdeck builds it; a bare `resolve:`, a `prompt`, any other key or `rounds` outside 1 to 3 makes the file invalid.
+  A step may have both `resolve:` and `fix_checks:`, each with its own Agent, model, Grants and limits, and a save that makes either name a Grant it did not asks for confirmation.
+  Wherever the step would Fail with `merge_conflict`, as it begins or just before merging, a round begins instead, if one is left: cdeck merges the default branch into the Task's branch and an Agent, which can't ask, resolves the Conflict, after which cdeck commits and runs the Verify commands.
+  A default branch that moved without a Conflict begins none.
+  The result is merged without you only if the block's Verify commands or at least one GitHub check passed on that exact commit; otherwise the step is Skipped with the reason and the Resolution stays on the branch.
+  Where it can't be resolved, or the Verify commands still fail after their rounds, the step Fails with `merge_conflict` and the Agent's reason, and the branch is put back, never past a commit of yours or a push.
+  A Conflict that includes `.claude/`, `.codex/`, `.agents/`, `.mcp.json` or `.github/` starts no Agent.
 - **`fix_checks:` (ADR-0048)** is an optional block that opts the step in to fixing failed checks.
   It is shaped like a Combine step's `resolve:`: `rounds` (an integer from 1 to 3, default 2), `grants`, `limits`, `agent` and `model`, and `fix_checks: {}` takes every default.
   It takes no `prompt`, as cdeck builds it; a `prompt`, any other key or `rounds` outside 1 to 3 makes the file invalid.

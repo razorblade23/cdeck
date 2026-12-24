@@ -194,3 +194,110 @@ def test_the_workflow_schema_has_the_same_rules_for_fix_checks(client: TestClien
         1,
         3,
     )
+
+
+def with_resolve(block: str, more: str = "") -> str:
+    return HEAD + BUILD + f"  - {{id: merge, type: merge, resolve: {block}{more}}}\n"
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "{}",
+        "{rounds: 3, agent: codex, model: gpt, limits: {tokens: 1000}}",
+        "{rounds: 1, verify: {commands: [{run: make check, dir: api}], rounds: 3, minutes: 5}}",
+        "{agent: codex, verify: {commands: [{run: make}], model: gpt}}",
+    ],
+)
+def test_a_merge_step_may_opt_in_to_resolving_conflicts(
+    client: TestClient, workflows: Path, block: str
+) -> None:
+    assert problem_of(client, workflows, with_resolve(block))["error"] is None
+
+
+def test_a_merge_step_may_both_resolve_conflicts_and_fix_failed_checks(
+    client: TestClient, workflows: Path
+) -> None:
+    text = with_resolve("{}", ", fix_checks: {}")
+
+    assert problem_of(client, workflows, text)["error"] is None
+
+
+@pytest.mark.parametrize(
+    ("block", "complaint", "field"),
+    [
+        ("{rounds: 0}", "0", ("resolve", "rounds")),
+        ("{rounds: 4}", "4", ("resolve", "rounds")),
+        ("{prompt: Resolve it.}", "'prompt' was unexpected", ("resolve",)),
+        ("{retries: 2}", "'retries' was unexpected", ("resolve",)),
+        ("", "Write `resolve: {}`", ("resolve",)),
+        ("{verify: }", "which names no commands", ("resolve", "verify")),
+        ("{verify: {}}", "'commands' is a required", ("resolve", "verify", "commands")),
+        ("{grants: [net]}", "doesn't define", ("resolve", "grants", 0)),
+        ("{limits: {tokens: 5}}", "takes no `tokens` limit", ("resolve", "limits", "tokens")),
+        (
+            "{agent: codex, limits: {usd: 5}}",
+            "takes no `usd` limit",
+            ("resolve", "limits", "usd"),
+        ),
+        (
+            "{verify: {commands: [{run: make, dir: ../x}]}}",
+            "doesn't leave it",
+            ("resolve", "verify", "commands", 0, "dir"),
+        ),
+        (
+            "{agent: codex, verify: {commands: [{run: make}], model: opus}}",
+            "Codex offers no model 'opus'",
+            ("resolve", "verify", "model"),
+        ),
+    ],
+)
+def test_a_mistake_in_resolve_makes_the_file_invalid_at_the_merge_step(
+    client: TestClient, workflows: Path, block: str, complaint: str, field: tuple
+) -> None:
+    found = problem_of(client, workflows, with_resolve(block))
+
+    assert complaint in found["error"]
+    assert found["location"] == at([2], *field)
+
+
+def test_each_block_of_a_merge_step_is_checked_by_its_own_agent(
+    client: TestClient, workflows: Path
+) -> None:
+    text = with_resolve("{agent: codex, limits: {tokens: 5}}", ", fix_checks: {limits: {usd: 1}}")
+    assert problem_of(client, workflows, text)["error"] is None
+
+    text = with_resolve("{}", ", fix_checks: {limits: {tokens: 5}}")
+    found = problem_of(client, workflows, text)
+
+    assert found["location"] == at([2], "fix_checks", "limits", "tokens")
+
+
+def test_the_workflow_schema_has_the_same_rules_for_resolve(client: TestClient) -> None:
+    schema = client.get("/api/workflow-schema").json()
+    block = schema["$defs"]["merge"]["properties"]["resolve"]
+
+    assert block["additionalProperties"] is False
+    assert "prompt" not in block["properties"]
+    assert block["properties"]["verify"] == {"$ref": "#/$defs/verify"}
+    rounds = block["properties"]["rounds"]
+    assert (rounds["minimum"], rounds["maximum"], rounds["default"]) == (1, 3, 2)
+
+
+@pytest.mark.parametrize(
+    ("more", "sentence"),
+    [
+        ("", "Merges the Task's branch through its Pull request."),
+        (
+            ", resolve: {}",
+            "Merges the Task's branch through its Pull request, and an Agent may resolve a "
+            "Conflict with the default branch first.",
+        ),
+    ],
+)
+def test_the_sentence_of_a_merge_step_says_where_an_agent_may_resolve_its_conflict(
+    client: TestClient, workflows: Path, more: str, sentence: str
+) -> None:
+    text = HEAD + BUILD + f"  - {{id: merge, type: merge{more}}}\n"
+
+    assert problem_of(client, workflows, text)["sentences"]["merge"] == sentence

@@ -365,7 +365,9 @@ def _schema_problem(document: dict) -> _Problem | None:
             "it is empty, which says neither yes nor no. Write `fix_checks: {}` to let an Agent "
             "fix failed checks, or take it out."
         )
-    if error.instance is None and of_step and path[-1] == "verify":
+    # An Agent step's own, or that of the `resolve` of a Merge step.
+    in_resolve = len(path) > 2 and path[-2] == "resolve" and isinstance(path[-3], int)
+    if error.instance is None and (of_step or in_resolve) and path[-1] == "verify":
         message = "it is empty, which names no commands. Write them, or take `verify:` out."
     if error.validator == "anyOf" and all(e.validator == "required" for e in error.context):
         names = ", ".join(repr(e.message.split("'")[1]) for e in error.context)
@@ -470,8 +472,10 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
     for path, step, settings in agent_settings:
         if problem := _agent_problem(document, step["id"], settings, path):
             return problem
-    for path, step in steps:
-        if "verify" in step and (problem := _verify_problem(document, step, path)):
+    for path, step, settings in agent_settings:
+        if "verify" in settings and (
+            problem := _verify_problem(document, step["id"], settings, path)
+        ):
             return problem
     for path, step in steps:
         if "backend" in step and step["backend"] not in context.backend_names:
@@ -662,19 +666,22 @@ def limits_taken(agent: str) -> tuple[LimitName, ...]:
     return tuple(name for name in LIMITS if name not in _REFUSED_LIMITS[agent])
 
 
-_SETTINGS_KEY = {"combine": "resolve", "delegate": "resolve", "merge": "fix_checks"}
+_SETTINGS_KEYS = {
+    "combine": ("resolve",),
+    "delegate": ("resolve",),
+    "merge": ("resolve", "fix_checks"),
+}
 
 
-def agent_settings(step: dict) -> dict | None:
-    """What says how a Step's Agent works (its `agent`, `model`, `grants` and `limits`): an Agent
-    step itself, the `resolve` of a Combine or Delegate step that has one (ADR-0038) and the
-    `fix_checks` of a Merge step that has one (ADR-0048). None for a Step that no Agent works on.
+def agent_settings(step: dict) -> list[tuple[str | None, dict]]:
+    """What says how a Step's Agents work (their `agent`, `model`, `grants` and `limits`), each
+    with the key it stands at: an Agent step itself (no key), the `resolve` of a Combine or
+    Delegate step that has one (ADR-0038), and the `resolve` (ADR-0068) and `fix_checks`
+    (ADR-0048) of a Merge step. Empty for a Step that no Agent works on.
     """
     if step["type"] == "agent":
-        return step
-    if step["type"] in ("combine", "delegate"):
-        return step.get("resolve")
-    return step.get("fix_checks") if step["type"] == "merge" else None
+        return [(None, step)]
+    return [(key, step[key]) for key in _SETTINGS_KEYS.get(step["type"], ()) if key in step]
 
 
 def agent_of(document: dict, settings: dict) -> str:
@@ -686,8 +693,8 @@ def agent_of(document: dict, settings: dict) -> str:
 
 def agents_used(document: dict) -> list[str]:
     """The keys of the Agents a valid Workflow may put to work, in order of first use."""
-    found = (agent_settings(step) for step in walk(document["steps"]))
-    return list(dict.fromkeys(agent_of(document, s) for s in found if s is not None))
+    found = (s for step in walk(document["steps"]) for _, s in agent_settings(step))
+    return list(dict.fromkeys(agent_of(document, s) for s in found))
 
 
 def _placed_agent_settings(
@@ -695,12 +702,8 @@ def _placed_agent_settings(
 ) -> Iterator[tuple[_Path, dict, dict]]:
     """The `agent_settings` of the Steps that have them, each with its own place and its Step."""
     for path, step in steps:
-        if (settings := agent_settings(step)) is not None:
-            yield (
-                (path if settings is step else (*path, _SETTINGS_KEY[step["type"]])),
-                step,
-                settings,
-            )
+        for key, settings in agent_settings(step):
+            yield (path if key is None else (*path, key)), step, settings
 
 
 def refused_limit(agent: str, limits: dict[str, Any]) -> str | None:
@@ -779,16 +782,18 @@ def verify_of(step: dict) -> Verify | None:
     )
 
 
-def _verify_problem(document: dict, step: dict, path: _Path) -> _Problem | None:
-    """What is wrong with an Agent step's `verify:` that the schema can't say."""
+def _verify_problem(document: dict, step_id: str, settings: dict, path: _Path) -> _Problem | None:
+    """What is wrong, that the schema can't say, with the `verify:` of an Agent step or of a Merge
+    step's `resolve`: the `agent_settings` at this place.
+    """
     at = (*path, "verify")
-    if not step.get("changes_files", True):
+    if not settings.get("changes_files", True):
         return _Problem(
-            f"Step {step['id']!r}: `verify` is only for an Agent step that changes files, and "
+            f"Step {step_id!r}: `verify` is only for an Agent step that changes files, and "
             "this one has `changes_files: false`.",
             at,
         )
-    block = step["verify"]
+    block = settings["verify"]
     for index, command in enumerate(block["commands"]):
         directory = PurePosixPath(command.get("dir", "."))
         depth = 0
@@ -798,18 +803,18 @@ def _verify_problem(document: dict, step: dict, path: _Path) -> _Problem | None:
                 break
         if directory.is_absolute() or depth < 0:
             return _Problem(
-                f"Step {step['id']!r}: `verify` has the `dir` {str(command['dir'])!r}, which must "
+                f"Step {step_id!r}: `verify` has the `dir` {str(command['dir'])!r}, which must "
                 "be a path relative to the Worktree's root that doesn't leave it.",
                 (*at, "commands", index, "dir"),
             )
     if (model := block.get("model")) is not None:
-        agent = agent_of(document, step)
+        agent = agent_of(document, settings)
         claude_models = {choice.id for choice in CLAUDE_CODE_MODELS}
         # Codex's list is asked of Codex and changes, so a file is not checked against it
         # (ADR-0033): only a Claude model is certain not to be on it.
         if (model not in claude_models) if agent == CLAUDE_CODE else (model in claude_models):
             return _Problem(
-                f"Step {step['id']!r}: {_AGENT_NAMES[agent]} offers no model {model!r}, which "
+                f"Step {step_id!r}: {_AGENT_NAMES[agent]} offers no model {model!r}, which "
                 "`verify.model` names.",
                 (*at, "model"),
             )

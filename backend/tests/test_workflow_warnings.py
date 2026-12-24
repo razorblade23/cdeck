@@ -192,3 +192,16 @@ def test_a_path_that_cannot_be_looked_at_gives_no_warning(
     client: TestClient, projects: dict[str, dict], workflows: Path
 ) -> None:
     assert warnings_of(client, workflows, FILE.format(dir="a" * 300)) == []
+
+
+def test_the_verify_commands_of_a_merge_steps_resolve_count(
+    client: TestClient, projects: dict[str, dict], workflows: Path
+) -> None:
+    text = """version: 1
+projects: [without]
+steps:
+  - {id: build, type: agent, prompt: Build}
+  - {id: land, type: merge, resolve: {verify: {commands: [{run: make, dir: api}]}}}
+"""
+
+    assert warnings_of(client, workflows, text) == [sentence("land", "api")]
