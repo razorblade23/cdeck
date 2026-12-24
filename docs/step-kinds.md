@@ -12,6 +12,8 @@ A kind implements the `StepKind` Protocol (`step_kinds/kind.py`; `KindBase` has 
 - `begin`, `resume`, `accept` and `attempt_ended` answer with a `Progress` (`step_kinds/progress.py`): `Done`, `Failed`, `AtGate`, `Asking`, `AtJoin`, `CarryOutAtLook`, `LaunchAttempt`, `Running` or `Skipped`.
   The core applies it with `settle`; a kind never sets the state of its Step or its Run itself.
 - `look` carries the Step out when the Run is looked at, with no transaction open, and ends with `settle` itself.
+- `verified`, `verify_failure`, `verify_round_launched` and `keep_for_accept` say what a Step's [Verify commands](workflows/spec.md#verify-commands) come to, where it isn't an Agent step's: how far the Step comes when they pass, the reason it fails for when they don't, and what it notes as a round begins or keeps for an Accept. `KindBase` has an Agent step's. The Merge kind overrides them for the commit of a Resolution (ADR-0068).
+- The rounds of resolving a Conflict with the default branch are not the Merge step's alone: they are in `branch_merging` (`begin_round`, `carry_round`, `resolution_taken`, `resolution_verified`, `leave_rounds` and so on, through its front), which neither pushes nor merges. `merge_step` decides when a round begins and whether its result may be merged.
 - `retry` is the generic reset of the Step and its Run followed by `resume`; a kind overrides it only when its Retry differs (the Merge kind settles `Done` at once when the Task's merge is recorded).
 - Facts the rest of the code asks (`changes_files`, `runs_attempts`, `merges_task`, `works_with_agent`, `has_tools`, `warns_near_limit`, `waits_at_gate`, `carried_out_at_look`) are attributes of the kind; the registry derives the lists (`attempt_types()` and the like) from them.
 

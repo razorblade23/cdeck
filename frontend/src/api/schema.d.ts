@@ -2645,7 +2645,7 @@ export interface components {
             /** Task Number */
             task_number: number | null;
             /** Run Id */
-            run_id: number;
+            run_id: number | null;
             /** Issue Number */
             issue_number: number | null;
             /** Title */

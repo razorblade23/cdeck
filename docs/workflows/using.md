@@ -525,6 +525,9 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
   Deal with the cause, in a Session on the Task, then **Retry from** the step: it takes the branch as it then stands.
   If you merge by hand instead, a Retry finds the branch merged and goes on without merging again, even after the Task was finished by that merge.
   A merge that GitHub took but has not made, as with a merge queue, Fails the step with words saying so; once GitHub merges it, a Sync finishes the Task.
+- With [`resolve:`](#a-merge-steps-conflicts), a Conflict with the default branch doesn't fail the step at once: an Agent resolves it, and the step merges the result only if Verify commands or a GitHub check passed on it.
+  With neither, the step is Skipped with that reason and the Resolution stays on the branch for you to look at and Merge.
+  See [Resolving a Conflict](spec.md#resolving-a-conflict-adr-0068).
 - The Run page shows the merged Step with a link to its Pull request, the merge commit (short) and the method.
   A Merge step that was Skipped is shown with its reason; any other Skipped Step stays hidden, as before.
   A Failed one shows its text as other Steps do, with Retry.
