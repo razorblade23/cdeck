@@ -1125,6 +1125,29 @@ A server that needs a path in it, such as uv's `UV_PROJECT_ENVIRONMENT`, takes i
 command: [sh, -c, 'UV_PROJECT_ENVIRONMENT="$TMPDIR/venv" exec uv run --quiet --frozen --project tools/kodi-mcp kodi-mcp']
 ```
 
+**Starting a server faster.** A server like that one downloads its dependencies again on every start, as cdeck keeps no cache between Runs ([why](../../.out-of-scope/mcp-server-install-cache.md)).
+To avoid it, install the dependencies once, outside a Run, in a directory of your own, and give the server a `read` Grant for it. For a Python server with its code in `tools/my-mcp/src`:
+
+```sh
+UV_PROJECT_ENVIRONMENT="$HOME/.local/state/my-mcp/venv" uv sync --frozen --no-dev --no-install-project --compile-bytecode --project tools/my-mcp
+```
+
+```yaml
+grants:
+  my_mcp_venv:
+    read: [~/.local/state/my-mcp/venv, ~/.local/share/uv/python]   # the second, if uv installed your Python
+
+mcp_servers:
+  my-mcp:
+    command: [/home/you/.local/state/my-mcp/venv/bin/python, -c, 'from my_mcp import main; main()']
+    env: {PYTHONPATH: tools/my-mcp/src}   # relative to the step's directory, where the server runs
+    grants: [my_mcp_venv]
+```
+
+The code is still the step's own, only the dependencies are shared, and the server can't change them and needs no Grant for the package index.
+`--no-install-project` keeps the code of the checkout you ran it in out of the venv, and `--compile-bytecode` is there because the server can't write any.
+Run the command again whenever the lock file changes: until then every Run uses the old dependencies, one that changes the lock file itself included.
+
 The Agent's own Sandbox also lets it read the server's `node`, the `srt` package and the real `rg`, as the nested `srt` needs them.
 The step's settings allow `mcp__<server>__*`, or, where the server has `tools:`, only `mcp__<server>__<tool>` for each tool listed: `tools:` narrows what the step may call, it does not stop the server from offering the others, and `--mcp-config` lists only the step's servers, with `--strict-mcp-config` so that `.mcp.json` and your own configuration stay out.
 The wrapped command and `env` are in the Attempt's `mcp.json`, readable by you alone; `env` is not printed on the Run page or in logs beyond what the file shows.

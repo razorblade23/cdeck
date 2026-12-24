@@ -40,7 +40,7 @@ mcp_servers:
 
 - **A server's Grants don't keep its reach from the step.** While servers run nested, the Agent's process can reach what its servers reach. A Codex step's commands could reach it directly, and a Claude Code step's commands could if they set their own proxy. A server's Grants are declared apart only so that the step never names them.
 - Two Runs on one shared container can disturb each other. A container for each Run is later and separate (T-818).
-- Each Run of a server installed with `uv` downloads its dependencies again.
+- Each Run of a server installed with `uv` downloads its dependencies again. A cache kept between Runs was turned down (T-834, `.out-of-scope/mcp-server-install-cache.md`); dependencies installed beforehand and read through a Grant avoid the download.
 
 ## Addendum: built for Claude Code (T-827)
 
