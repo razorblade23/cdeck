@@ -110,9 +110,9 @@ REASONS = {
         Reason(
             COMBINE_NOT_PUT_BACK,
             "run_not_retryable",
-            "The branch of the cancelled Combine step is yet to be put back, once its Agent "
-            "has stopped. Retry then.",
-            "Its Combine step's branch is yet to be put back, once its Agent has stopped.",
+            "The branch of the cancelled step is yet to be put back, once its Agent has "
+            "stopped. Retry then.",
+            "Its step's branch is yet to be put back, once its Agent has stopped.",
         ),
         Reason(CHILDREN_NOT_BROUGHT_BACK, "run_not_retryable", _NOT_RETRYABLE),
         Reason(

@@ -19,7 +19,7 @@ export function Resolutions({ view }: { view: ResolutionsView }) {
                 <dd>
                   <code>{side.branch}</code>
                   {side.children.length > 0 && (
-                    <ul aria-label={`Child Tasks of ${side.branch}`}>
+                    <ul aria-label={`Tasks on ${side.branch}`}>
                       {side.children.map((child) => (
                         <li key={child}>{child}</li>
                       ))}
@@ -30,6 +30,7 @@ export function Resolutions({ view }: { view: ResolutionsView }) {
             ))}
           </dl>
           <p className="muted">{resolution.heading}</p>
+          {resolution.tested && <p className="run-step-note">{resolution.tested}</p>}
           <ul className="run-resolved-files" aria-label="Files in Conflict">
             {resolution.files.map((file) => (
               <li key={file.path}>

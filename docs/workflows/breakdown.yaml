@@ -430,8 +430,11 @@ steps:
     pull_request: { body: description }
   # Merges the one Pull request only where the suite passed, and only if the Project lets Runs
   # merge without you: otherwise the step is Skipped.
+  # With `resolve`, an Agent resolves a Conflict with the default branch. What it resolved is merged
+  # without you only if tested: a Project with no checks on GitHub needs `verify` commands here.
   - id: merge
     type: merge
+    resolve: {}
     fix_checks:
       grants: [python, node, tests]
   - id: tell-merged
