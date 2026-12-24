@@ -1,10 +1,10 @@
 # cdeck owns one Sandbox for the programs of a Run
 
-Status: accepted. Built: Verify commands for both Agents (T-819, T-822), `IP:port` Grants (T-823) and a Claude Code and a Codex step run whole (T-821, T-824). MCP servers are built for Claude Code steps (T-816) and Codex steps (T-831). Amends ADR-0013, ADR-0019 and ADR-0052. Amended by its last addendum (T-1022): on Linux a Claude Code step writes only `~/.claude`, not `~/.claude.json`.
+Status: accepted. Built: Verify commands for both Agents (T-819, T-822), `IP:port` Grants (T-823) and a Claude Code and a Codex step run whole (T-821, T-824). MCP servers are built for Claude Code steps (T-816) and Codex steps (T-831). Amends ADR-0013, ADR-0019 and ADR-0052. Amended by its T-1022 addendum: on Linux a Claude Code step writes only `~/.claude`, not `~/.claude.json`.
 
 A Run starts programs that cdeck treats as untrusted: the Agent of each Agent step, its Verify commands, and the MCP servers of T-816. Until now each was contained by a boundary cdeck doesn't own, with a translation of the Grants of its own: Claude Code's sandbox for its shell commands only, Codex's own sandbox around the whole Codex process, `srt` for a Claude Code step's Verify commands and `codex sandbox` for a Codex step's (ADR-0052). Neither Agent contains the stdio MCP servers it starts. Every new Agent would bring another sandbox adapter and another translation.
 
-So cdeck has one **Sandbox**, behind one interface in a package of its own, `cdeck.sandbox`, beside `cdeck.agents`. It is given a program (argv, environment, directory) and what that program may reach, and gives back the program wrapped so that it runs contained. Like an adapter's builder, the code that wraps imports only the standard library, so that the supervisor can load it by path (ADR-0019). The supervisor wraps the argv the builder returns; the Verify code and the MCP code call the Sandbox themselves. One **Sandbox backend** provides it at first, built on `srt` (Anthropic's sandbox runtime, and with it `bwrap`); there is no setting to choose another. Containers (T-818) would be a second backend behind the same interface.
+So cdeck has one **Sandbox**, behind one interface in a package of its own, `cdeck.sandbox`, beside `cdeck.agents`. It is given a program (argv, environment, directory) and what that program may reach, and gives back the program wrapped so that it runs contained. Like an adapter's builder, the code that wraps imports only the standard library, so that the supervisor can load it by path (ADR-0019). The supervisor wraps the argv the builder returns; the Verify code and the MCP code call the Sandbox themselves. One **Sandbox backend** provides it at first, built on `srt` (Anthropic's sandbox runtime, and with it `bwrap`); there is no setting to choose another. Containers as a second backend were turned down (T-818, see the last addendum).
 
 **Reach.** The Sandbox takes from Grants what is about reach: `domains`, `read` and `unix_sockets`, together with what cdeck adds itself: the directory and whether it may be written, the shared `.git`, the Task's files (ADR-0041), the protected configuration paths and the denied credential and runtime paths of ADR-0013. `web_tools` stays the Agent's, as a tool it offers, and `command_minutes` stays with whoever runs the command. The Workflow file doesn't change. Each MCP server has Grants of its own, apart from its step's, and nothing else.
 
@@ -14,7 +14,7 @@ So cdeck has one **Sandbox**, behind one interface in a package of its own, `cde
 
 **Failing.** Nothing runs uncontained, and nothing falls back. A Sandbox that can't start fails what it was to run: an Agent step as `sandbox_unavailable`, its Verify commands as `verify_unavailable`, a step whose MCP server can't be contained as `mcp_unavailable`. The message names what is missing. Nothing is checked in advance at Dispatch.
 
-**Reaching a container.** Under `srt` a program's only way out is its proxy, and its `NO_PROXY` lists the private ranges, so a client that honours it gets no connection to a container's address at all. A `domains` Grant may name an `IP:port`; cdeck narrows `NO_PROXY` to loopback, and the container's address is fixed by your compose file. Reaching a container by name is left to T-818.
+**Reaching a container.** Under `srt` a program's only way out is its proxy, and its `NO_PROXY` lists the private ranges, so a client that honours it gets no connection to a container's address at all. A `domains` Grant may name an `IP:port`; cdeck narrows `NO_PROXY` to loopback, and the container's address is fixed by your compose file. A container can't be reached by name (T-818).
 
 **Order.** Verify commands and MCP servers go through the Sandbox first: that is mostly a move, and T-816 waits on nothing else. While Agent steps are not yet wrapped, an MCP server's command, as written into the Agent's MCP configuration, is already wrapped by the Sandbox. A throwaway prototype then tries the whole Agent process, for both Agents, before Agent steps go through the Sandbox. Until they do, each Agent's own sandbox stays behind the seam, given by its adapter, as before.
 
@@ -33,7 +33,7 @@ Model steps (ADR-0028) run no program of the Run, and Sessions run with your own
 - **Switching each Agent's own sandbox off inside cdeck's**: one layer, no nesting, but the step's commands could read the Agent's login and send it out over any domain granted.
 - **A proxy of cdeck's that adds the login to the Agent's API calls**, so no login enters the Sandbox: the strongest, but much more to build, and it is unclear that a subscription login can be used so.
 - **A bubblewrap profile of cdeck's own**: ADR-0052 already turned it down for the proxy and seccomp filter it needs.
-- **Choosing a backend per Project now**: nothing to choose between until T-818.
+- **Choosing a backend per Project now**: there is only one backend, and T-818 turned down a second.
 
 ## Consequences
 
@@ -173,3 +173,10 @@ A step's state is therefore `~/.claude/.claude.json`, shared by all steps and ap
 
 The rule holds for any Agent: what it must write is mounted as a directory, never as a single file that another program may replace.
 Off Linux there is no `bwrap` and nothing changes, as `CLAUDE_CONFIG_DIR` may change where Claude Code finds its login on macOS (not checked).
+
+## Addendum: no container backend (T-818)
+
+Containers were turned down as a second Sandbox backend, so `srt` stays the only one.
+The weaker outer layer comes from keeping the Agent's own sandbox on inside, to hide the login from the step's commands. A container would have to allow the same nesting, or let the commands read the login.
+The way out of that is the proxy named under Considered Options, which keeps the login out of the Sandbox. It has to be proved first (T-1045).
+The reasons in full, and when to look at containers again, are in [`.out-of-scope/container-sandbox-backend.md`](../../.out-of-scope/container-sandbox-backend.md).
