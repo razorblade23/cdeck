@@ -29,7 +29,7 @@ from test_start import started
 from test_tasks import make_task
 from worktree_helpers import directory, removed, switched_on, updated
 
-from cdeck.board import publish_marker, task_numbers
+from cdeck.board import publish_marker, pull_requests, task_numbers
 from cdeck.board.models import Task
 from cdeck.workflows import checks
 from cdeck.workflows.models import Run, Step
@@ -248,6 +248,35 @@ def test_what_a_step_reads_holds_no_task_id(client: TestClient, tmp_path: Path) 
         "task_number": numbers[mine["id"]],
     }
     assert read(client, other)["number"] != other["id"]
+
+
+def test_the_body_of_a_pull_request_names_child_tasks_by_number(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "atlas")
+    mine, other, numbers = two_tasks(client, project)
+    entry = {"task_id": mine["id"], "issue_number": None, "title": "Draw the map"}
+    with Session(client.app.state.engine) as db:
+        run = Run(
+            task_id=other["id"],
+            workflow_id="chart",
+            workflow_name="Chart",
+            workflow={"steps": []},
+            task_title="Chart the reefs",
+        )
+        db.add(run)
+        db.commit()
+        output = {"combined": [entry], "left_out": [], "resolved": []}
+        db.add(
+            Step(
+                run_id=run.id, key="c", position=0, type="combine", state="succeeded", output=output
+            )
+        )
+        db.commit()
+
+        body = pull_requests._default_body(db, db.get(Task, other["id"]))
+
+    assert f"- T-{numbers[mine['id']]} Draw the map" in body
 
 
 def _entry(task_id: int, task_number: int) -> dict:

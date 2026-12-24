@@ -359,7 +359,7 @@ def test_a_combined_parents_body_closes_every_combined_issue(
     )
 
 
-def test_a_child_task_without_a_number_is_listed_by_its_task_and_one_that_is_gone_is_skipped(
+def test_a_child_task_without_an_issue_is_listed_by_its_number_and_one_that_is_gone_is_skipped(
     client: TestClient,
     session_host: FakeSessionHost,
     git: FakeGit,
@@ -367,10 +367,16 @@ def test_a_child_task_without_a_number_is_listed_by_its_task_and_one_that_is_gon
     project: dict,
 ) -> None:
     gone = {"index": 3, "task_id": None, "run_id": None, "issue_number": None, "title": None}
-    untracked = {**entry(2, 0, "Loose part"), "issue_number": None}
-    parent = combined_parent(client, session_host, git, github, project, [untracked, gone])
+    untracked = {**entry(2, 0, "Loose part"), "issue_number": None, "task_number": 12}
+    # From before outputs held numbers: looked up by the id, and the Task is not there.
+    unnumbered = {**entry(3, 0, "Lost part"), "issue_number": None}
+    parent = combined_parent(
+        client, session_host, git, github, project, [untracked, unnumbered, gone]
+    )
 
-    assert "Not included:\n- T-102 Loose part\n\n" in state(client, parent["id"])["body"]
+    assert (
+        "Not included:\n- T-12 Loose part\n- Lost part\n\n" in state(client, parent["id"])["body"]
+    )
 
 
 def test_a_combine_that_left_nothing_out_has_no_not_included_list(
