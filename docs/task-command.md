@@ -126,7 +126,7 @@ It never overwrites a file it didn't write. Every file it writes has a line `# w
 
 The command reads the Tasks of the Project in one request and the Notes of each exported Task in another.
 
-A Task is named `T-42`, its number in the [Project](#which-project), or `#42` for the Linked Task of the Project whose Issue that is (quote it in a shell, which may take `#` for a comment).
+A Task is named `T-42`, its number in the [Project](#which-project), or `#42` for the Linked Task of the Project whose Issue that is (quote it in a shell, which may take `#` for a comment). A number a Task had before its Project was [renumbered](board.md#renumber) still names it, and the output gives the number it has now.
 
 ## Claims
 

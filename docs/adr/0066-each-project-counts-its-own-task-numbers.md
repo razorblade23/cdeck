@@ -17,6 +17,7 @@ Status: accepted, built (T-1016).
 
 ## Consequences
 
+- A Project can be [renumbered](../board.md#renumber) by the user (T-1017). Its old numbers are kept in `task_alias`, which the lookup by number reads and the counter passes over, so they are still never given to another Task.
 - A number names a Task only together with its Project. What reads a `T-42` reads it in one Project, and where Tasks of several Projects are listed, each shows its Project's name.
 - Projects that share a repository can give two branches the same name; the later one gets a number added, as for any taken branch name.
 - A database restored from a backup counts from where the backup was, so it can give out again a number used since.

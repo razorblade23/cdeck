@@ -4,9 +4,32 @@ The Board is at `/board`; cdeck opens on the [Desk](desk.md) at `/`.
 
 ## Task numbers
 
-Every Task has a number, written `T-42`, which names it within its Project. Each Project counts its own: a new Project starts at `T-1`, and two Projects may each have a `T-1`. A Project made before cdeck counted per Project goes on above the highest number cdeck had given out by then, to any Project. It is shown before the title on the Card, at the top of the Task panel, in the title of the [Focus view](focus-view.md#focus-view) and in the corner of an item of the [Desk](desk.md), where it opens the Task, in both layouts. A number is never given to another Task: not after its Task is deleted, and not after cdeck restarts. Where Tasks of several Projects are listed, each is shown with its Project's name. `#42` always means an Issue. Writing `T-42` in text that is [rendered as markdown](markdown.md#task-numbers) opens the Task with that number in the text's Project.
+Every Task has a number, written `T-42`, which names it within its Project. Each Project counts its own: a new Project starts at `T-1`, and two Projects may each have a `T-1`. A Project made before cdeck counted per Project goes on above the highest number cdeck had given out by then, to any Project. It is shown before the title on the Card, at the top of the Task panel, in the title of the [Focus view](focus-view.md#focus-view) and in the corner of an item of the [Desk](desk.md), where it opens the Task, in both layouts. A number is never given to another Task: not after its Task is deleted, and not after cdeck restarts (but see [Renumber](#renumber) for its one limit). Where Tasks of several Projects are listed, each is shown with its Project's name. `#42` always means an Issue. Writing `T-42` in text that is [rendered as markdown](markdown.md#task-numbers) opens the Task with that number in the text's Project.
 
 cdeck stores the number with each Task, unique within its Project, apart from the Task's id, which is its own internal key and is not the number ([ADR-0066](adr/0066-each-project-counts-its-own-task-numbers.md)). The interface shows the number, and reads a `T-42` in a text as the number in that text's Project; the id is only what it opens a Task by. Wherever the API gives a Task's id it gives that number beside it (`number`, `parent_number`, `task_number` and so on), and `GET /api/projects/{project_id}/tasks/by-number/{number}` finds a Project's Task by it, answering 404 when the Project has no such number.
+
+### Renumber
+
+**Renumber** gives a Project's Tasks the numbers 1 to n in the order they were made, Done ones included, so that a Project with high numbers gets low ones of its own. Other Projects are untouched, and so is every Task's id. It is for you only: an Agent can't do it, and `cdeck task` has no command for it. It has no button in the interface yet; it is in the API:
+
+- `GET /api/projects/{project_id}/renumber` is the preview, and changes nothing: how many Tasks (`task_count`), the old and new range (`old_first`, `old_last`, `new_first`, `new_last`), the mentions to rewrite (`mention_count`, and `texts` with the old and new number of each), what keeps old numbers (`keeps_old_numbers`), and, if Renumber would be refused now, why (`refusal_code`, `refusal_reason`).
+- `POST /api/projects/{project_id}/renumber` does it, and answers the same with `backup_path`.
+
+**Old numbers stay as aliases.** An old number still finds its Task, in `cdeck task`, `cdeck run` and a `T-42` in text, and what is shown names the Task by its new number. No new Task takes an alias, so the Project's next numbers may jump over some. Deleting a Task keeps its aliases reserved. One limit: the number of a Task deleted *before* its Project was renumbered has no alias, so the Project may give it out again.
+
+**Mentions are rewritten** in the titles and texts of Local Tasks, and in the Handoff notes and Notes of all the Project's Tasks, those in code included. What counts as a mention is what [links](markdown.md#task-numbers): not `NOT-42`, a path or a branch name. Mentions of numbers that are not the Project's Tasks stay.
+
+**These keep the old numbers**, and the aliases resolve them: commits and Pull requests, existing branches and Worktrees, files (such as exported Tasks), the titles and texts of Linked Tasks, which are GitHub's, and Runs, which are records.
+
+**A backup is made first**, also when the [daily backups](setup.md#backups) are off, and if it fails nothing changes. All changes are made together or not at all.
+
+It is refused, with nothing changed, when:
+
+- a new number would equal a number or an alias of the Project, as one `T-` number could then mean two Tasks (`renumber_overlap`): so the numbers must all be above the count of Tasks, and a Project already numbered from 1 can't be renumbered;
+- a Task of the Project has a live Session (`project_has_session`);
+- a Run of the Project is unfinished, or a cancelled Agent step is still stopping (`project_has_run`);
+- the Project is archived (`project_archived`) or has no Tasks (`renumber_no_tasks`);
+- the backup fails (`backup_failed`).
 
 ## Project colours
 
