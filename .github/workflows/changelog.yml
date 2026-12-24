@@ -3,15 +3,16 @@ name: Changelog
 # Adds the title of each merged Pull request under "Unreleased" in CHANGELOG.md and pushes the
 # commit to main (docs/testing.md#changelog). A Pull request labelled skip-changelog is left out.
 # The branch protection rule on main must let github-actions push, or this job fails.
-# It runs on pull_request_target, so it checks out main, never the Pull request's head, and passes
-# the title (untrusted input) through env:, never into the shell script.
+# It runs on the push to main that a merge makes, and asks the API which Pull request that was. GitHub
+# blocks pull_request_target on public repositories, and pull_request can't write for a fork.
+# The title is untrusted input: it stays in shell variables, never in a ${{ }} inside the script.
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [main]
 
 permissions:
   contents: write
+  pull-requests: read
 
 # Two merges at once take turns.
 concurrency:
@@ -20,7 +21,6 @@ concurrency:
 
 jobs:
   changelog:
-    if: github.event.pull_request.merged == true && !contains(github.event.pull_request.labels.*.name, 'skip-changelog')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -29,10 +29,27 @@ jobs:
           ref: main
       - name: Add the Pull request to CHANGELOG.md
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail  # a failed API call fails the job, it is not a direct push
+          # The API may need a moment to link a new merge commit to its Pull request.
+          for wait in 5 10 0; do
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+              | jq -c 'map(select(.merged_at and .merge_commit_sha == env.GITHUB_SHA)) | first // empty')
+            if [ -n "$pr" ]; then break; fi
+            sleep "$wait"
+          done
+          if [ -z "$pr" ]; then
+            echo "No merged Pull request for $GITHUB_SHA: a direct push"
+            exit 0
+          fi
+          if jq -e 'any(.labels[]; .name == "skip-changelog")' <<< "$pr" > /dev/null; then
+            echo "Left out: labelled skip-changelog"
+            exit 0
+          fi
+          PR_TITLE=$(jq -r .title <<< "$pr")
+          PR_NUMBER=$(jq -r .number <<< "$pr")
+          PR_URL=$(jq -r .html_url <<< "$pr")
           add() {
             python3 scripts/changelog.py --title "$PR_TITLE" --number "$PR_NUMBER" --url "$PR_URL"
           }
