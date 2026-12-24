@@ -154,6 +154,7 @@ examples choose where it matters:
 - The steps that implement (`implement` in `trivial.yaml` and `small.yaml`, `build` in
   `implement.yaml`) run on Sonnet, which writes code from a settled Task or brief well enough.
 - The `suite` steps run on Haiku: they only run the tests and report.
+- The `describe` steps run on Haiku too: they only write a text from the diff and the history.
 - The `review` steps (Pass 2 of the Repeat in `trivial.yaml`, `small.yaml` and `breakdown.yaml` included) run on Opus, and so does the Spec reviewer they start, as the
   Spec review finds the wrong behaviour. The Standards reviewer runs on Sonnet: in the
   retrospective of T-670 a Standards review on Opus cost an estimated $1.44, against $0.24 on Sonnet.
@@ -257,7 +258,13 @@ Agent reviews the work, as an interactive Session's orchestrator would
    and the Run, so it shows under **Needs you** and you can **Retry from** `suite`. Where it returns
    `failed`, a Guard on it ends the Run Completed, with a Notification and nothing merged: finish it
    in a Session on the Task.
-4. A [Merge step](spec.md#merging-adr-0042) follows only where the last review was `clean` and the
+4. A read-only **`describe`** Agent step (model Haiku, no Grants, 10 minutes and 1 USD) then writes the
+   Pull request's description with the skill `mattpocock-skills:pr`, from the branch's diff, the Task
+   and `{{ history }}`: what was built, the evidence, what the review found and what was fixed. If it
+   fails, the Run goes on, and the description has the summaries of the steps that changed files
+   ([spec](spec.md#writing-the-pull-requests-description-adr-0067)). A copy of the file from before
+   this step can take it as it is; put it right before the Merge step.
+5. A [Merge step](spec.md#merging-adr-0042) follows only where the last review was `clean` and the
    suite `passed`, and a Notify step after it. The step merges the Task's Pull request if the
    Project's **Let Runs merge without you** is on, and is Skipped (the Task waits To review as
    before) if it is off, so a copy of the file merges nothing until you turn it on. Where the Run stops
@@ -268,14 +275,14 @@ Agent reviews the work, as an interactive Session's orchestrator would
    with the default rounds and the `fix` step's grants. See [Fixing failed checks](#fixing-failed-checks).
 
 `trivial.yaml` is a `version: 2` file ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md)):
-a flat list of `implement`, `polish` (the Repeat of `review` and `fix`), `suite`, `merge` and
+a flat list of `implement`, `polish` (the Repeat of `review` and `fix`), `suite`, `describe`, `merge` and
 `report-merged`, with a Guard on `implement`, on `review`, on the Repeat and on `suite` where the
 version 1 file branched to a Notify step. Where the work was `blocked`, escalated (and the Track stays) or
 has questions, a Guard on `implement` ends the Run, Completed, with a Notification that says how it ended,
 and none of the rest runs; an escalate that moves the Task is assessed first, as before. The Notify step after the Merge step is the same whether it merged or was Skipped, so
 it says the Pull request was merged if the Project lets Runs merge, and otherwise that it waits for
 you; it reads no output of the Merge step. A model chosen at Dispatch overrides the models of the
-implement, review, fix and suite steps as of every Agent step (see [Models](#models)). To trust `trivial` less, pick a Workflow with a
+implement, review, fix, suite and describe steps as of every Agent step (see [Models](#models)). To trust `trivial` less, pick a Workflow with a
 Gate.
 
 ## small.yaml
@@ -293,7 +300,7 @@ it), or `escalate` to `large` or `human`.
 
 `small.yaml` is a `version: 2` file ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md)),
 a flat list: `brief`, `approve`, the Label and Note steps, `implement`, the Repeat `polish`
-(`review`, `fix`), `suite`, `merge` and `report-merged`. Each "tell you and stop" is a Guard on the
+(`review`, `fix`), `suite`, `describe`, `merge` and `report-merged`. Each "tell you and stop" is a Guard on the
 step before it: the brief's questions, a `no` at the Gate, an `/implement` that is not `done` (its
 `assess:` is applied first, so an escalate still changes the Track), a review waiting on your
 decisions, a review still `fix` after both Passes, and a suite that `failed`. A suite that was
@@ -377,6 +384,9 @@ repository; it need not be Linked to GitHub. It goes the long path:
      nothing, and runs only after a `clean` review. A suite that was `not_run` fails the Run, which
      you can Retry from `suite`; its Guard ends the Run Completed where the suite `failed`, and you
      finish it in a Session.
+   - A `describe` Agent step writes the Pull request's description, as in
+     [`trivial.yaml`](#trivialyaml), with the Child Tasks built, those left out and the Conflicts an
+     Agent resolved, which `{{ history }}` tells it.
    - A Merge step merges the Pull request of the combined branch, which the Guards before it leave
      only where no Child Task was left out, the last review was `clean` and the suite `passed`, and
      only if the Project's **Let Runs merge without you** is on: otherwise it is Skipped and you

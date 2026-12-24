@@ -12,15 +12,30 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
-from reference_helpers import NOT_RUN, SUITE, a_run_of, fixed, implemented, kinds, reviewed, took
-from run_helpers import dispatched, finished
+from reference_helpers import (
+    DESCRIBED,
+    NOT_RUN,
+    REPO,
+    SKILLS,
+    SUITE,
+    a_run_of,
+    commits_in,
+    fixed,
+    implemented,
+    installed,
+    kinds,
+    prompt_of,
+    reviewed,
+    took,
+)
+from run_helpers import approved_text, dispatched, finished
 from test_asking import reply
 from test_run_notifications import sent
 from test_tasks import make_task
 from test_web_push import register
 from track_helpers import assess, set_track
 from workflow_helpers import write_workflow
-from worktree_helpers import switched_on
+from worktree_helpers import switched_on, updated
 
 from cdeck.workflows import starting_points
 
@@ -66,7 +81,7 @@ def shape(run: dict) -> list[tuple[str, int | None, str]]:
 def test_a_clean_review_and_a_passed_suite_reach_the_merge_step_and_its_notification(
     client: TestClient, claude: Path, trivial: dict, push_sender: FakePushSender
 ) -> None:
-    run = run_with(client, claude, trivial, implemented(), reviewed(), SUITE)
+    run = run_with(client, claude, trivial, implemented(), reviewed(), SUITE, DESCRIBED)
 
     assert run["state"] == "completed"
     assert shape(run) == [
@@ -75,6 +90,7 @@ def test_a_clean_review_and_a_passed_suite_reach_the_merge_step_and_its_notifica
         ("review", 1, "succeeded"),
         ("fix", 1, "skipped"),
         ("suite", None, "succeeded"),
+        ("describe", None, "succeeded"),
         ("merge", None, "skipped"),  # the Project does not let Runs merge
         ("report-merged", None, "succeeded"),
     ]
@@ -93,16 +109,18 @@ def test_a_fix_verdict_is_fixed_and_the_second_pass_confirms_it(
         fixed(),
         reviewed(),
         SUITE,
+        DESCRIBED,
     )
 
     assert run["state"] == "completed"
-    assert shape(run)[1:7] == [
+    assert shape(run)[1:8] == [
         ("polish", None, "succeeded"),
         ("review", 1, "succeeded"),
         ("fix", 1, "succeeded"),
         ("review", 2, "succeeded"),
         ("fix", 2, "skipped"),
         ("suite", None, "succeeded"),
+        ("describe", None, "succeeded"),
     ]
     prompts = [call["stdin"] for call in stand_in_claude.calls(claude)]
     assert "Pass 2 of the review" in prompts[3]
@@ -132,6 +150,7 @@ def test_a_fix_verdict_in_pass_2_runs_the_fixer_again_and_nothing_is_merged(
         ("review", 2, "succeeded"),
         ("fix", 2, "succeeded"),
         ("suite", None, "skipped"),
+        ("describe", None, "skipped"),
         ("merge", None, "skipped"),
         ("report-merged", None, "skipped"),
     ]
@@ -154,6 +173,7 @@ def test_a_review_waiting_on_decisions_merges_nothing_and_says_so(
         ("review", "succeeded"),
         ("fix", "skipped"),
         ("suite", "skipped"),
+        ("describe", "skipped"),
         ("merge", "skipped"),
         ("report-merged", "skipped"),
     ]
@@ -171,8 +191,9 @@ def test_a_failed_suite_merges_nothing(
     )
 
     assert run["state"] == "completed"
-    assert shape(run)[-3:] == [
+    assert shape(run)[-4:] == [
         ("suite", None, "succeeded"),
+        ("describe", None, "skipped"),
         ("merge", None, "skipped"),
         ("report-merged", None, "skipped"),
     ]
@@ -243,8 +264,9 @@ def test_a_clean_pass_2_followed_by_a_failed_suite_merges_nothing_and_says_it_ne
     run = run_with(client, claude, trivial, *results)
 
     assert run["state"] == "completed"
-    assert shape(run)[-3:] == [
+    assert shape(run)[-4:] == [
         ("suite", None, "succeeded"),
+        ("describe", None, "skipped"),
         ("merge", None, "skipped"),
         ("report-merged", None, "skipped"),
     ]
@@ -262,15 +284,19 @@ def test_a_pass_2_review_that_needs_info_carried_on_unanswered_says_it_waits_on_
 
     assert run["state"] == "completed"
     assert [(k, p) for k, p, _ in shape(run) if k == "review"] == [("review", 1), ("review", 2)]
-    assert {s for k, _, s in shape(run) if k in ("suite", "merge", "report-merged")} == {"skipped"}
+    assert {
+        s for k, _, s in shape(run) if k in ("suite", "describe", "merge", "report-merged")
+    } == {"skipped"}
     assert [m["text"] for m in sent(push_sender)][-1:] == [
         "Implement done, but the review waits on your decisions. Nothing was merged: "
         "finish it in a Session on this Task."
     ]
 
 
+@pytest.mark.parametrize("with_fix", [False, True])
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
 def test_with_the_switch_on_a_passed_suite_merges_the_pull_request(
+    with_fix: bool,
     client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
@@ -278,7 +304,8 @@ def test_with_the_switch_on_a_passed_suite_merges_the_pull_request(
     workflows: Path,
     claude: Path,
 ) -> None:
-    results = [implemented(), reviewed("fix"), fixed(), reviewed(), SUITE]
+    review = [reviewed("fix"), fixed(), reviewed()] if with_fix else [reviewed()]
+    results = [implemented(), *review, SUITE, DESCRIBED]
 
     done = a_run_of(
         "trivial", client, git, github, tmp_path, workflows, claude, results, allowed=True
@@ -287,6 +314,53 @@ def test_with_the_switch_on_a_passed_suite_merges_the_pull_request(
     assert done["state"] == "completed", done
     assert (took(done)["merge"], took(done)["report-merged"]) == ("succeeded", "succeeded")
     assert kinds(github) == ["create_ready_pull_request", "merge"]
+    assert github.writes[0][-1] == f"Closes #1\n\n{DESCRIBED['description']}"
+    describe = prompt_of(stand_in_claude.calls(claude)[-1])
+    told = ["Fixed it.", reviewed()["judgement"], SUITE["summary"]]
+    if with_fix:
+        told.append("Fixed parse().")
+    assert [t for t in told if t not in describe] == []
+    assert ("Fixed parse()." in describe) == with_fix
+
+
+@pytest.mark.parametrize("with_fix", [False, True])
+@pytest.mark.usefixtures("no_ci_is_found_at_once")
+def test_a_failed_description_still_merges_with_the_summaries_of_what_changed_the_branch(
+    with_fix: bool,
+    client: TestClient,
+    git: FakeGit,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    git.commits_on_add = True
+    commits_in(client, git, monkeypatch, "implement", "fix")
+    github.add_repo(REPO)
+    project, task = installed(client, github, tmp_path, workflows, "trivial")
+    updated(client, project["id"], merge_without_you=True)
+    review = [reviewed("fix"), fixed(), reviewed()] if with_fix else [reviewed()]
+    failing = stand_in_claude.result(subtype="error_during_execution", is_error=True)
+    stand_in_claude.script(
+        claude,
+        sequence=[
+            {"lines": [stand_in_claude.init(skills=SKILLS), end]}
+            for end in [
+                *map(stand_in_claude.result, [implemented(), *review, SUITE]),
+                failing,
+            ]
+        ],
+    )
+    run = dispatched(client, task["id"], "trivial", approved_text("It crashes", "Help."))
+
+    done = finished(client, run["id"])
+
+    assert done["state"] == "completed", done
+    assert (took(done)["describe"], took(done)["merge"]) == ("failed", "succeeded")
+    assert kinds(github) == ["create_ready_pull_request", "merge"]
+    summaries = ["Fixed it.", "Fixed parse()."] if with_fix else ["Fixed it."]
+    assert github.writes[0][-1] == "\n\n".join(["Closes #1", *summaries])
 
 
 def test_the_shipped_file_is_version_2_and_names_its_changes_in_its_head_comment() -> None:

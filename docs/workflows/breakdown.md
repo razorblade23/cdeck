@@ -35,6 +35,7 @@ Everything else, including labelling, noting the spec, creating Child Tasks, run
 | Stop and tell you where a child was Cancelled, before anything is reviewed | Condition with a Guard | Yes |
 | Fix what the review marked fix, from its brief, and commit; the review and the fix are a Repeat of at most two Passes, Pass 2's review confirming the brief was fixed | Repeat, Agent, `ask:` | Yes |
 | Run the repository's full test suite once on the branch, after a clean review, and report | Agent | Yes |
+| Write the Pull request's description from the diff and everything the Runs did | Agent, read-only, `pull_request:` | Yes |
 | Merge the Pull request, where nothing was left out, the last review was clean and the suite passed, if the Project lets Runs merge | Merge | Yes |
 | Tell you it's ready | Notify | Yes |
 
@@ -189,6 +190,14 @@ steps:
     guard:
       when: { outcome: [passed] }
       otherwise: "Combined into {{ combine.branch }}. Review {{ review.verdict }}, full test suite {{ suite.outcome }}. Nothing was merged: it needs you."
+  - id: describe
+    type: agent
+    skill: mattpocock-skills:pr
+    model: haiku
+    changes_files: false
+    prompt: "Write the description of the Pull request ... {{ task }} ... {{ history }}"
+    output: { ... required: [description] ... }
+    pull_request: { body: description }
   - id: merge
     type: merge
     fix_checks: { grants: [python, node, tests] }

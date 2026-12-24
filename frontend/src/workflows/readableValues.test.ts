@@ -93,3 +93,13 @@ test('a Gate reads as its answer names, whether the file writes names or objects
 `
   assert.deepEqual(named(text, ['steps', 1]), ['ask.answer: go no', 'ask.note'])
 })
+
+test('a description step makes no values for the Steps after it, in a body or out of it', () => {
+  const step = (id: string, extra = '') =>
+    `{ id: ${id}, type: agent, output: { type: object, properties: { text: { type: string } } }${extra} }`
+  const marked = ', pull_request: { body: text }'
+  const text =
+    `steps:\n  - ${step('a')}\n  - ${step('b', marked)}\n` +
+    `  - { id: r, type: repeat, steps: [${step('c', marked)}] }\n  - { id: end, type: notify }\n`
+  assert.deepEqual(named(text, ['steps', 3]), ['a.text'])
+})

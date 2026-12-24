@@ -19,7 +19,16 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender, the_message
 from fastapi.testclient import TestClient
-from reference_helpers import NOT_RUN, answer, at_a_gate, kinds, reviewed, took
+from reference_helpers import (
+    DESCRIBED,
+    NOT_RUN,
+    answer,
+    at_a_gate,
+    kinds,
+    prompt_of,
+    reviewed,
+    took,
+)
 from run_helpers import dispatched, finished, get_run
 from sqlmodel import Session, select
 from test_join_steps import settle
@@ -49,6 +58,7 @@ SKILLS = [
     "breakdown-tickets",
     "mattpocock-skills:implement",
     "mattpocock-skills:code-review",
+    "mattpocock-skills:pr",
 ]
 GRILLED = {
     "outcome": "done",
@@ -85,6 +95,7 @@ TOP_LEVEL = [
     "told",
     "polish",
     "suite",
+    "describe",
     "merge",
     "tell-merged",
 ]
@@ -376,7 +387,7 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     task = installed(client, tmp_path, workflows)
     repository = tmp_path / "repository"
     built = [{"outcome": "done", "summary": "built A"}, {"outcome": "done", "summary": "built B"}]
-    script(claude, GRILLED, SPECCED, PLANNED, *built, CLEAN, SUITE)
+    script(claude, GRILLED, SPECCED, PLANNED, *built, CLEAN, SUITE, DESCRIBED)
     run = dispatched(client, task["id"], "breakdown")
     gated = at_a_gate(client, run["id"])
     assert gated["gate"]["step_key"] == "spec-gate"
@@ -411,11 +422,17 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     assert second_work.base == git.branches_of(repository)[first_work.branch]
     assert [c["base"] for c in children] == [None, second_work.base]
     # The review saw the spec and what the children reported.
-    seen = stand_in_claude.calls(claude)[-2]  # the full test suite comes after it
+    seen = stand_in_claude.calls(claude)[-3]  # the suite and the description come after it
     prompt = seen["stdin"] + " ".join(seen["argv"])
     assert SPEC in prompt
     assert "built A" in prompt
     assert "built B" in prompt
+    described = prompt_of(stand_in_claude.calls(claude)[-1])
+    for child, summary in ((first, "built A"), (second, "built B")):
+        told = described.split(f"### Child Run on T-{child['id']} {child['title']} (completed)")
+        assert len(told) == 2
+        assert summary in told[1].split("\n### ")[0]
+    assert took(done)["describe"] == "succeeded"
     assert took(done)["wait"] == "succeeded"
     assert took(done)["fix"] == "skipped"  # no gaps
     assert took(done)["merge"] == "skipped"  # a Local Task has no repo to merge into
@@ -462,7 +479,7 @@ def test_a_breakdown_whose_graph_has_several_blockers_runs_to_the_end_and_combin
     ]
     planned = {"outcome": "done", "subtasks": diamond, "questions": ""}
     built = [{"outcome": "done", "summary": f"built {name}"} for name in "ABCD"]
-    script(claude, GRILLED, SPECCED, planned, *built, CLEAN, SUITE)
+    script(claude, GRILLED, SPECCED, planned, *built, CLEAN, SUITE, DESCRIBED)
     run = dispatched(client, task["id"], "breakdown")
     at_a_gate(client, run["id"])
     answer(client, run["id"], "go")
@@ -518,7 +535,7 @@ def test_a_conflict_is_resolved_shown_at_a_gate_and_pointed_out_to_the_review(
                 "lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(r)],
                 "write_files": {"shared.txt": "both\n", "glue.txt": "x\n"} if r is resolved else {},
             }
-            for r in (GRILLED, SPECCED, apart, SUMMARY, SUMMARY, resolved, CLEAN, SUITE)
+            for r in (GRILLED, SPECCED, apart, SUMMARY, SUMMARY, resolved, CLEAN, SUITE, DESCRIBED)
         ],
     )
 
@@ -539,9 +556,12 @@ def test_a_conflict_is_resolved_shown_at_a_gate_and_pointed_out_to_the_review(
     assert "review" not in took(gated)
     answer(client, run["id"], "go")
     settle(client, run["id"], "completed")
-    prompt = stand_in_claude.calls(claude)[-2]["stdin"]  # the review's, before the suite's
+    # The review's, before the suite's and the description's.
+    prompt = stand_in_claude.calls(claude)[-3]["stdin"]
     second = tasks_under(client, task)[1]
-    assert f"T-{second['id']} Second: shared.txt; also changed glue.txt" in prompt
+    conflict = f"T-{second['id']} Second: shared.txt; also changed glue.txt"
+    assert conflict in prompt
+    assert conflict in stand_in_claude.calls(claude)[-1]["stdin"]
     wait_for_supervisor_to_end(client)
 
 
@@ -597,7 +617,7 @@ def test_a_cancelled_child_ends_the_run_after_the_combine_and_the_message_names_
     assert [c["title"] for c in combine["output"]["combined"]] == ["Second"]
     assert took(done)["told"] == "succeeded"
     # Nothing is reviewed, fixed or tested, and nothing is merged.
-    assert_skipped(done, "polish", "review", "fix", "suite", "merge", "tell-merged")
+    assert_skipped(done, "polish", "review", "fix", "suite", "describe", "merge", "tell-merged")
     assert len(stand_in_claude.calls(claude)) == 5  # no review, no suite
     message = the_message(push_sender)
     assert "These Child Tasks were cancelled and are not in it" in message
@@ -641,6 +661,7 @@ def test_no_at_either_gate_completes_without_going_further_and_says_so(
         "told",
         "polish",
         "suite",
+        "describe",
         "merge",
         "tell-merged",
     )
@@ -673,14 +694,15 @@ def broken_down(
     ends: str = "completed",
 ) -> dict:
     """The Breakdown Workflow run on a Task of a Project with a repo until it is `ends`. The
-    Agent calls after the review's are `after` (scenarios of the stand-in), else the suite's."""
+    Agent calls after the review's are `after` (scenarios of the stand-in), else the suite's and
+    the description's."""
     git.commits_on_add = True
     task = installed(client, tmp_path, workflows, github, allowed=allowed)
     built = [{"outcome": "done", "summary": "built A"}, {"outcome": "done", "summary": "built B"}]
     stand_in_claude.script(
         claude,
         sequence=[answering(r) for r in (GRILLED, SPECCED, PLANNED, *built, review)]
-        + (after if after is not None else [answering(SUITE)]),
+        + (after if after is not None else [answering(SUITE), answering(DESCRIBED)]),
     )
     run = dispatched(client, task["id"], "breakdown")
     at_a_gate(client, run["id"])
@@ -726,6 +748,7 @@ def test_a_clean_review_in_pass_1_skips_the_fix_and_merges_with_the_switch_on(
     assert [state[k] for k in ("told", "polish", "review", "suite", "tell-merged")] == [
         "succeeded"
     ] * 5
+    assert state["describe"] == "succeeded"
     assert state["fix"] == "skipped"
     assert passes(done, "review") == [1]
     assert kinds(github) == ["create_ready_pull_request", "merge"]
@@ -769,7 +792,7 @@ def test_a_failed_suite_merges_nothing_and_says_so(
     done = broken_down(client, git, github, tmp_path, workflows, claude, allowed=True, after=after)
 
     assert done["state"] == "completed"
-    assert_skipped(done, "merge", "tell-merged")
+    assert_skipped(done, "describe", "merge", "tell-merged")
     message = the_message(push_sender)
     assert "Review clean, full test suite failed" in message
     assert "Nothing was merged" in message
@@ -802,7 +825,7 @@ def test_a_suite_that_was_not_run_fails_the_run(
 
     suite = next(s for s in done["steps"] if s["key"] == "suite")
     assert (suite["state"], suite["failure_reason"]) == ("failed", "fails_on")
-    assert not {"merge", "tell-merged"} & set(took(done))
+    assert not {"describe", "merge", "tell-merged"} & set(took(done))
     body = json.loads(push_sender.sent[-1][1])["body"]
     assert body.startswith("The Run failed: ")
     assert github.writes == []
@@ -829,7 +852,7 @@ def test_gaps_are_fixed_reviewed_again_in_pass_2_and_the_suite_runs_on_the_fixed
     push_sender: FakePushSender,
 ) -> None:
     register(client)
-    after = [answering(r) for r in (FIXED, CLEAN, SUITE)]
+    after = [answering(r) for r in (FIXED, CLEAN, SUITE, DESCRIBED)]
 
     done = broken_down(
         client, git, github, tmp_path, workflows, claude, allowed=True, review=FIX, after=after
@@ -838,12 +861,19 @@ def test_gaps_are_fixed_reviewed_again_in_pass_2_and_the_suite_runs_on_the_fixed
     ran = [
         (s["key"], s["pass_number"])
         for s in done["steps"]
-        if s["state"] != "skipped" and s["key"] in ("review", "fix", "suite", "merge")
+        if s["state"] != "skipped" and s["key"] in ("review", "fix", "suite", "describe", "merge")
     ]
-    assert ran == [("review", 1), ("fix", 1), ("review", 2), ("suite", None), ("merge", None)]
+    assert ran == [
+        ("review", 1),
+        ("fix", 1),
+        ("review", 2),
+        ("suite", None),
+        ("describe", None),
+        ("merge", None),
+    ]
     assert took(done)["tell-merged"] == "succeeded"
     calls = stand_in_claude.calls(claude)
-    review_1, fix, review_2 = (c["stdin"] + " ".join(c["argv"]) for c in calls[-4:-1])
+    review_1, fix, review_2 = (c["stdin"] + " ".join(c["argv"]) for c in calls[-5:-2])
     for seen in ("Add B, which the spec asks for.", "built A", "built B"):
         assert seen in fix
     assert "Pass 1" in review_1
@@ -851,7 +881,7 @@ def test_gaps_are_fixed_reviewed_again_in_pass_2_and_the_suite_runs_on_the_fixed
     assert "Added B." in review_2
     assert "Add B, which the spec asks for." in review_2
     # The fix changed files in the Parent Task's Worktree, where the combined branch is.
-    [(parent_worktree, _)] = [m for m in git.merged if m[0] == calls[-3]["cwd"]]
+    [(parent_worktree, _)] = [m for m in git.merged if m[0] == calls[-4]["cwd"]]
     assert Path(parent_worktree).name.startswith(f"{done['task_id']}-")
     message = the_message(push_sender)
     assert "Review clean, full test suite passed" in message
@@ -871,7 +901,7 @@ def test_a_commit_by_the_fix_step_is_merged_and_not_taken_for_a_moved_branch(
     claude: Path,
 ) -> None:
     git.agent_commits = True  # each Agent step that changes files commits, the fix step too
-    after = [answering(r) for r in (FIXED, CLEAN, SUITE)]
+    after = [answering(r) for r in (FIXED, CLEAN, SUITE, DESCRIBED)]
 
     done = broken_down(
         client, git, github, tmp_path, workflows, claude, allowed=allowed, review=FIX, after=after
@@ -899,7 +929,10 @@ def test_work_the_fix_step_left_uncommitted_fails_the_merge_step(
     workflows: Path,
     claude: Path,
 ) -> None:
-    after = [answering(FIXED, leave_files=["fixed.txt"]), answering(CLEAN), answering(SUITE)]
+    after = [
+        answering(FIXED, leave_files=["fixed.txt"]),
+        *map(answering, (CLEAN, SUITE, DESCRIBED)),
+    ]
 
     done = broken_down(
         client,
@@ -938,7 +971,7 @@ def test_a_clean_pass_2_followed_by_a_failed_suite_merges_nothing(
     )
 
     assert done["state"] == "completed"
-    assert_skipped(done, "merge", "tell-merged")
+    assert_skipped(done, "describe", "merge", "tell-merged")
     assert passes(done, "review") == [1, 2]
     combine = next(s for s in done["steps"] if s["key"] == "combine")
     assert the_message(push_sender) == (
@@ -970,7 +1003,7 @@ def test_a_review_still_saying_fix_in_pass_2_runs_the_fixer_again_and_merges_not
     assert done["state"] == "completed"
     assert passes(done, "review") == [1, 2]
     assert passes(done, "fix") == [1, 2]  # the fix of Pass 2 is not reviewed
-    assert_skipped(done, "suite", "merge", "tell-merged")
+    assert_skipped(done, "suite", "describe", "merge", "tell-merged")
     assert len(stand_in_claude.calls(claude)) == 3 + 2 + 4  # grill, spec, plan, 2 builds, 4 more
     message = the_message(push_sender)
     assert "Review fix after 2 Passes" in message
@@ -1045,7 +1078,7 @@ def test_a_review_that_needs_info_carried_on_unanswered_stops_without_the_suite(
     done = finished(client, asking["id"])
 
     assert done["state"] == "completed"
-    assert_skipped(done, "suite", "merge", "tell-merged")
+    assert_skipped(done, "suite", "describe", "merge", "tell-merged")
     assert passes(done, "review") == list(range(1, in_pass + 1))
     if in_pass == 1:
         assert_skipped(done, "fix")

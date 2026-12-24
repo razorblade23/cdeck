@@ -29,7 +29,7 @@ from test_start import started
 from test_tasks import make_task
 from worktree_helpers import directory, removed, switched_on, updated
 
-from cdeck.board import publish_marker, pull_requests, task_numbers
+from cdeck.board import publish_marker, pull_request_body, task_numbers
 from cdeck.board.models import Task
 from cdeck.workflows import checks
 from cdeck.workflows.models import Run, Step
@@ -274,7 +274,7 @@ def test_the_body_of_a_pull_request_names_child_tasks_by_number(
         )
         db.commit()
 
-        body = pull_requests._default_body(db, db.get(Task, other["id"]))
+        body = pull_request_body.default_body(db, db.get(Task, other["id"]))
 
     assert f"- T-{numbers[mine['id']]} Draw the map" in body
 

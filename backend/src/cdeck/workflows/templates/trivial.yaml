@@ -239,6 +239,45 @@ steps:
       when: { outcome: [passed] }
       otherwise: "Implement {{ implement.outcome }}, review {{ review.verdict }}, full test suite {{ suite.outcome }}. Nothing was merged: it needs you."
 
+  # Writes the description the Pull request is opened with, from everything the Runs of the Task
+  # did. cdeck adds the `Closes` lines itself. If this step fails, the Run goes on and the
+  # description holds the summaries of the steps that changed files.
+  - id: describe
+    type: agent
+    skill: mattpocock-skills:pr
+    model: haiku
+    changes_files: false
+    limits: { minutes: 10, usd: 1 }
+    prompt: |
+      Write the description of the Pull request for the branch you are on, with the skill pr. You
+      only write text: change nothing, open nothing and run no tests. Nobody can answer you.
+      Read the diff of this branch against its merge-base with the repository's default branch
+      yourself, and what was done on the Task under History below. The diff says what the change
+      is; History says how it came about. Where they disagree, the diff is right.
+      Return the description in `description`, as Markdown, with these sections:
+      - Summary, Evidence and Merge Danger, as the skill says.
+      - In Summary, if Child Tasks were built, also list each one with what it added, those that
+        were left out, and the Conflicts an Agent resolved with their files.
+      - Review and fixes, after Evidence: in a few lines, what the review found, what was fixed,
+        and what was rejected or deferred and why. Leave it out if there was no review.
+      Under Evidence, name only tests and checks that History shows were run, with their results.
+      Never make up a test, an output, a "before" or a screenshot: leave out what you have none of.
+      The text goes to GitHub, for a reader who knows nothing of how it was made. Leave out
+      `Closes` lines, the names of steps and Passes, temporary paths and paths under a home
+      directory.
+      Run one `cd` per command.
+
+      ## Task
+      {{ task }}
+
+      ## History
+      {{ history }}
+    output:
+      type: object
+      required: [description]
+      properties:
+        description: { type: string, description: "The Pull request's description, as Markdown" }
+    pull_request: { body: description }
   # Merges the Task's Pull request only where the Project lets Runs merge without you: otherwise the
   # step is Skipped. Only a Condition or a Notify step may follow it.
   - id: merge

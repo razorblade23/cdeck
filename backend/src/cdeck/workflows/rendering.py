@@ -1,8 +1,9 @@
 """Filling the `{{ ... }}` references of a Step's text (docs/workflows/spec.md).
 
 A reference is plain: `task` (or `issue`, another name for it), `task.title`, one of the local
-context names (`open_issues`, `files`, `commits`, `glossary`) or `<step>.<field>`, with no
-filters or logic. The Task's text appears only where `{{ task }}` or `{{ issue }}` is written.
+context names (`files.CONTEXT_REFERENCES`: `open_issues`, `files`, `commits`, `glossary`,
+`kinds`, `areas`, `history`) or `<step>.<field>`, with no filters or logic. The Task's text appears
+where `{{ task }}` or `{{ issue }}` is written.
 """
 
 import re

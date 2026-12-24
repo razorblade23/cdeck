@@ -8,17 +8,16 @@ from dataclasses import dataclass
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import task_numbers
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
+from cdeck.board.pull_request_body import default_body
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, MergeTarget, deleted_by_hand
 from cdeck.github import GitHub, GitHubError
 from cdeck.workflows import occupancy
-from cdeck.workflows.combining import completed_combine, entries, entry_text
-from cdeck.workflows.models import ATTEMPT_STEP_TYPES, UNFINISHED_RUN_STATES, Run, Step
+from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run
 from cdeck.workflows.occupancy import unfinished_task_ids
 
 
@@ -109,7 +108,7 @@ def read_standing(db: Session, task_id: int, own_run: int | None = None) -> Stan
         task.worktree_branch,
         task.worktree_path,
         task.title,
-        _default_body(db, task),
+        default_body(db, task),
         _has_unfinished_run(db, task_id, own_run),
         occupancy.has_stopping_step(db, task_id),
         project.merge_method,
@@ -241,69 +240,3 @@ def _remember(db: Session, task_id: int, url: str | None) -> None:
         task.pull_request_url = url
         db.add(task)
     db.commit()
-
-
-def _default_body(db: Session, task: Task) -> str:
-    """`Closes #N` for a Linked Task, then the summary the last Agent step's output has, if any.
-    For a Parent Task whose latest Run has a Completed Combine step (ADR-0029), the Issues of the
-    combined Child Tasks, where they have any, are closed too and the Child Tasks listed, with
-    those left out under "Not included". The Conflicts an Agent resolved, if any, follow with
-    their files (ADR-0038).
-    """
-    combine = task_numbers.numbered(db, completed_combine(db, task.id))  # an older one has none
-    closes = [task.issue_number] if task.issue_number is not None else []
-    parts = []
-    if combine is not None:
-        combined = entries(combine.get("combined"))
-        left_out = entries(combine.get("left_out"))
-        closes += [e["issue_number"] for e in combined if isinstance(e.get("issue_number"), int)]
-    if closes:
-        parts.append("\n".join(f"Closes #{number}" for number in closes))
-    if combine is not None:
-        if combined:
-            parts.append(_titles("Combined Child Tasks", combined))
-        if left_out:
-            parts.append(_titles("Not included", left_out))
-        if resolved := entries(combine.get("resolved")):
-            parts.append(
-                "\n".join(["Conflicts resolved by an Agent:", *map(_resolution, resolved)])
-            )
-    if (summary := _last_summary(db, task.id)) is not None:
-        parts.append(summary)
-    return "\n\n".join(parts)
-
-
-def _titles(heading: str, listed: list[dict]) -> str:
-    return "\n".join([f"{heading}:", *(f"- {text}" for e in listed if (text := entry_text(e)))])
-
-
-def _resolution(entry: dict) -> str:
-    """One Conflict. The names are written as code, so that GitHub links or mentions none."""
-    others = entry.get("other_files")
-    return f"- `{entry['child_branch']}` onto `{entry['branch']}`: {_as_code(entry['files'])}" + (
-        f"; also changed {_as_code(others)}" if others else ""
-    )
-
-
-def _as_code(names: list[str]) -> str:
-    return ", ".join(f"`{name}`" for name in names)
-
-
-def _last_summary(db: Session, task_id: int) -> str | None:
-    """The `summary` of the output of the Task's latest Agent step that has one as text."""
-    query = (
-        select(Step.output)
-        .join(Run, col(Run.id) == Step.run_id)
-        .where(
-            Run.task_id == task_id,
-            col(Step.type).in_(ATTEMPT_STEP_TYPES),
-            col(Step.output).is_not(None),
-        )
-        .order_by(col(Step.id).desc())
-    )
-    for output in db.exec(query):
-        summary = output.get("summary") if isinstance(output, dict) else None
-        if isinstance(summary, str) and summary.strip():
-            return summary.strip()
-        return None  # the last Agent step is the one asked
-    return None

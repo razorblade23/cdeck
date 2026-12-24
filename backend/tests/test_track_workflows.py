@@ -18,6 +18,7 @@ from fake_push_sender import FakePushSender, the_message
 from fastapi.testclient import TestClient
 from reference_helpers import (
     BRIEF,
+    DESCRIBED,
     NOT_RUN,
     SUITE,
     WORKFLOWS,
@@ -190,7 +191,7 @@ def test_trivial_implements_at_once_with_no_gate_and_reports(
     client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     _, task = installed(client, github, tmp_path, workflows, "trivial")
-    script(claude, implemented(), reviewed(), SUITE)
+    script(claude, implemented(), reviewed(), SUITE, DESCRIBED)
     run = dispatched(client, task["id"], "trivial", approved_text("It crashes", "Help."))
 
     done = finished(client, run["id"])
@@ -202,10 +203,11 @@ def test_trivial_implements_at_once_with_no_gate_and_reports(
         "review": "succeeded",
         "fix": "skipped",  # the review was clean
         "suite": "succeeded",
+        "describe": "succeeded",
         "merge": "skipped",  # the Project's switch is off
         "report-merged": "succeeded",
     }
-    implement, _review, suite = stand_in_claude.calls(claude)
+    implement, _review, suite, _describe = stand_in_claude.calls(claude)
     assert "Implement the Task below" in implement["stdin"] + " ".join(implement["argv"])
     assert "full test suite once" in suite["stdin"] + " ".join(suite["argv"])
     assert github.writes == []
@@ -216,8 +218,8 @@ def test_trivial_implements_at_once_with_no_gate_and_reports(
 
 def the_passing_path(name: str) -> list[dict]:
     if name == "trivial":
-        return [implemented(), reviewed(), SUITE]
-    return [brief(), implemented(), reviewed(), SUITE]
+        return [implemented(), reviewed(), SUITE, DESCRIBED]
+    return [brief(), implemented(), reviewed(), SUITE, DESCRIBED]
 
 
 @pytest.mark.parametrize("name", ["trivial"])
@@ -236,6 +238,7 @@ def test_a_passing_run_merges_with_the_switch_on(
     )
 
     assert done["state"] == "completed", done
+    assert took(done)["describe"] == "succeeded"
     assert (took(done)["merge"], took(done)["report-merged"]) == ("succeeded", "succeeded")
     assert kinds(github) == ["create_ready_pull_request", "merge"]
 
@@ -263,6 +266,7 @@ def test_a_passing_run_skips_the_merge_step_with_the_switch_off(
     )
 
     assert done["state"] == "completed", done
+    assert took(done)["describe"] == "succeeded"
     assert (took(done)["merge"], took(done)["report-merged"]) == ("skipped", "succeeded")
     assert github.writes == []
 
@@ -280,12 +284,12 @@ def test_a_failed_suite_merges_nothing_and_the_report_says_so(
     push_sender: FakePushSender,
 ) -> None:
     register(client)
-    results = the_passing_path(name)[:-1] + [{"outcome": "failed", "summary": "It broke."}]
+    results = the_passing_path(name)[:-2] + [{"outcome": "failed", "summary": "It broke."}]
     done = a_run_of(name, client, git, github, tmp_path, workflows, claude, results, allowed=True)
 
     assert done["state"] == "completed", done
     assert (took(done)["suite"], took(done)["merge"]) == ("succeeded", "skipped")
-    assert took(done)["report-merged"] == "skipped"
+    assert (took(done)["describe"], took(done)["report-merged"]) == ("skipped", "skipped")
     assert github.writes == []
     message = the_message(push_sender)
     assert "full test suite failed" in message
@@ -303,13 +307,13 @@ def test_a_suite_that_was_not_run_fails_the_run(
     workflows: Path,
     claude: Path,
 ) -> None:
-    results = the_passing_path(name)[:-1] + [NOT_RUN]
+    results = the_passing_path(name)[:-2] + [NOT_RUN]
     done = a_run_of(name, client, git, github, tmp_path, workflows, claude, results, allowed=True)
 
     assert done["state"] == "failed", done
     suite = next(s for s in done["steps"] if s["key"] == "suite")
     assert (suite["state"], suite["failure_reason"]) == ("failed", "fails_on")
-    assert not {"merge", "report-merged"} & set(took(done))
+    assert not {"describe", "merge", "report-merged"} & set(took(done))
     assert github.writes == []
 
 
@@ -347,7 +351,8 @@ def test_nothing_but_a_condition_or_a_notify_step_follows_the_merge_step(name: s
     assert [s["type"] for s in steps[-2:]] == ["merge", "notify"]
     # What the Notify step reads must exist on its path: the Merge step has no output to read.
     assert "{{ merge." not in steps[-1]["message"]
-    assert steps[-3]["guard"]["when"] == {"outcome": ["passed"]}  # the suite's Guard
+    assert [s["id"] for s in steps[-4:-2]] == ["suite", "describe"]
+    assert steps[-4]["guard"]["when"] == {"outcome": ["passed"]}  # the suite's Guard
 
 
 @pytest.mark.parametrize("name", ["trivial", "small", "implement"])
@@ -436,7 +441,7 @@ def test_go_labels_notes_the_brief_then_implements_with_the_brief_in_the_worktre
     claude: Path,
 ) -> None:
     _, task = installed(client, github, tmp_path, workflows, "small")
-    script(claude, brief(category), implemented(), reviewed(), SUITE)
+    script(claude, brief(category), implemented(), reviewed(), SUITE, DESCRIBED)
     run = dispatched(client, task["id"], "small", approved_text("It crashes", "Help."))
     at_a_gate(client, run["id"])
 
@@ -456,7 +461,7 @@ def test_go_labels_notes_the_brief_then_implements_with_the_brief_in_the_worktre
     [note] = client.get(f"/api/tasks/{task['id']}/notes").json()
     assert (note["author"], note["text"]) == ("cdeck", BRIEF)
     assert github.writes == []
-    _, call, _review, _suite = stand_in_claude.calls(claude)
+    _, call, _review, _suite, _describe = stand_in_claude.calls(claude)
     prompt = call["stdin"] + " ".join(call["argv"])
     assert "{{" not in prompt
     assert BRIEF in prompt
@@ -551,6 +556,7 @@ def test_a_fix_review_fixes_on_the_brief_alone_rechecks_runs_the_suite_and_merge
         fixed(),
         reviewed("clean"),
         SUITE,
+        DESCRIBED,
     ]
 
     done = a_trivial_run(client, git, github, tmp_path, workflows, claude, results=results)
@@ -565,7 +571,7 @@ def test_a_fix_review_fixes_on_the_brief_alone_rechecks_runs_the_suite_and_merge
         ("fix", 2, "skipped"),
     ]
     assert kinds(github) == ["create_ready_pull_request", "merge"]
-    _, review, fix, recheck, _suite = stand_in_claude.calls(claude)
+    _, review, fix, recheck, _suite, _describe = stand_in_claude.calls(claude)
     assert brief_text in prompt_of(fix)
     assert "{{" not in prompt_of(fix)
     # Nothing else of the review reaches the fixer.

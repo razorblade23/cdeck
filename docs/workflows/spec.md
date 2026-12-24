@@ -102,6 +102,7 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
   A file may also name `agent:` at its top, for each Agent step that names none.
   A step fails on `fails_on`, such as `{outcome: [blocked]}`, besides the failures cdeck finds itself.
   It may declare [`ask`](#asking-adr-0021).
+  A read-only one may [write the Pull request's description](#writing-the-pull-requests-description-adr-0067) with `pull_request:`.
   A Claude Code step can use the skills of your enabled plugins and the personal skill in `~/.claude/skills` that `skill:` names.
   Only that one is loaded, so it can't call your other personal skills, and it wins over a plugin's skill of the same bare name.
   The repository's own `.claude/skills` are not loaded.
@@ -455,7 +456,7 @@ A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so th
   A **Failed** Child Run holds it until that Run is Retried (it can't be skipped), and an **Asking** one keeps it waiting like any Run that has not ended.
 - The step's result has `outcome` and `summaries`.
   `outcome` is `completed` when every Child Run Completed, and `some_cancelled` when any was Cancelled, by you or by cdeck (for instance because its Task reached Done, or was deleted).
-  `summaries` lists the `summary` that the last Agent step of each Child Run gave, in the order of the list, leaving out a Child Run that has none.
+  `summaries` lists the `summary` that the last Agent step or Model step of each Child Run gave, passing over one that [writes the Pull request's description](#writing-the-pull-requests-description-adr-0067), in the order of the list, leaving out a Child Run that has none.
   A template writes the list one item to a line.
 - A Condition may read `<join>.outcome`; its cases are `completed` and `some_cancelled`.
 - **Cancel.**
@@ -692,7 +693,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   The Merge step compares the branch with the newest of these, so commits a Session added since fail it.
   A Retry of the step takes the branch as it then stands as the accepted one, as it is your word after you dealt with the cause; everything else is checked afresh.
 - **How it merges.**
-  It pushes the branch without forcing, opens the Pull request ready for review with the title and description the Merge dialog fills in (or marks the draft ready), [waits for the checks](#waiting-for-checks) of the exact commit it pushed, and merges by the Project's Merge method telling GitHub which head commit it expects.
+  It pushes the branch without forcing, opens the Pull request ready for review with the title and [description](#writing-the-pull-requests-description-adr-0067) the Merge dialog fills in (or marks the draft ready), [waits for the checks](#waiting-for-checks) of the exact commit it pushed, and merges by the Project's Merge method telling GitHub which head commit it expects.
   If the head differs, GitHub refuses and the step Fails.
   cdeck deletes no branch and never uses administrator rights.
   GitHub and git are asked with no transaction open and no write lock held.
@@ -753,6 +754,105 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
 - **Limits.**
   The step runs no Agent and takes no place under any step limit.
 - In a Run's Workflow file, only a Run's Merge step and your Merge button merge anything, and always through a Pull request, into the default branch.
+
+### Writing the Pull request's description (ADR-0067)
+
+An Agent step may write the description that the Task's Pull request is opened with:
+
+```yaml
+- id: describe
+  type: agent
+  skill: mattpocock-skills:pr
+  model: haiku
+  changes_files: false
+  prompt: |
+    Write the description of the Pull request for the branch you are on. Read its diff yourself.
+
+    {{ task }}
+
+    {{ history }}
+  output:
+    type: object
+    required: [description]
+    properties:
+      description: { type: string }
+  pull_request: { body: description }
+```
+
+- `body` names a text field (`type: string`) of the step's `output`, and the step must have `changes_files: false`.
+  Anything else makes the file invalid.
+  A Model step can't have the key.
+- **What it is used for.**
+  The Merge step and the Merge dialog, for **Open draft** too, take the description from it: the `Closes #N` lines, which cdeck writes itself, then the field.
+  You can still edit it in the dialog.
+  The title stays the Task's, and an open Pull request keeps its own description.
+- **How long it counts.**
+  It counts while no later Step of the Task, in this Run or a later one, has changed files.
+  A later description step replaces it.
+- **If it Fails**, by a limit, a crash, an output that doesn't fit or an empty field (`description_empty`), the Run goes on to the next Step.
+  The Step is shown as failed, with why, no Notification is sent, and the fallback below is used.
+  It is the only Step whose failure doesn't fail the Run.
+  Cancel ends the Run as ever.
+- As it may have given nothing, no other Step may name its fields.
+- **The fallback**, also for a Workflow with no such step: the `Closes #N` lines; for a Parent Task the combined Child Tasks, those **Not included** and the Conflicts an Agent resolved; then the `summary` of each Step that changed files, in the order they ran.
+  The summary of a Step that didn't change files, such as a review or a full test suite, is never in it.
+- A Step **changed files** if the Task's branch stands elsewhere after it than before it, whatever its `changes_files` says; for a Combine step, always.
+- **Where to put it.**
+  After the last step that changes files, and right before the Merge step if there is one.
+  In a Workflow without a Merge step it is the last working step.
+  Where a step runs only sometimes, as a fix that a Condition runs after a review, one description step after the Condition is enough: `{{ history }}` tells it whether there was a fix.
+
+  ```yaml
+  version: 2
+  projects: [Website]
+  steps:
+    - { id: build, type: agent, prompt: "Design and build this page, and commit it. {{ task }}" }
+    - id: review
+      type: agent
+      changes_files: false
+      prompt: "Review the page this branch adds. Return fix with what to change, or pass. {{ task }}"
+      output:
+        type: object
+        required: [verdict, findings]
+        properties:
+          verdict: { type: string, enum: [pass, fix] }
+          findings: { type: string }
+    - id: by-verdict
+      type: condition
+      value: review.verdict
+      cases:
+        fix:
+          - { id: polish, type: agent, prompt: "Fix these and commit. {{ review.findings }}" }
+      otherwise: []
+    - id: describe
+      type: agent
+      changes_files: false
+      prompt: "Describe this branch's change for its Pull request. {{ task }} {{ history }}"
+      output:
+        type: object
+        required: [description]
+        properties:
+          description: { type: string }
+      pull_request: { body: description }
+  ```
+
+#### The history
+
+`{{ history }}` gives what happened on the Task so far, from cdeck's own records.
+It is valid in every text a reference may stand in, is worked out only if the text names it, and never fails a Step.
+It holds, in order:
+
+- each earlier Run of the Task, marked as earlier, then this one;
+- in a Run, each Step that has ended, with its kind, its Pass and its outcome, why it failed or was Skipped, and its output, so that of every Pass of a Repeat step and not only the last;
+- the questions a step asked, with your Answers;
+- the results of the [Verify commands](#verify-commands) and what each Verify round did;
+- of a Combine step, the Child Tasks combined and left out, and the Conflicts an Agent resolved;
+- after the Delegate step that began them, the Child Runs, each under its Child Task's number and title, told the same way.
+
+It is at most 60,000 characters.
+Where it would be longer, the longest values are cut, each with a final `[… cut, N more characters]`, and every Step is still named with its outcome.
+Only with hundreds of Steps are the oldest left out, and it says how many.
+With nothing to tell: `(nothing has been done yet)`.
 
 ### Guards (ADR-0063)
 
@@ -914,7 +1014,7 @@ An Ollama step runs no commands, so it needs no cache.
   The paths of a Step's Grants are checked again as each Attempt starts: one refused by then, as when a link has changed, fails the Step before the Agent starts.
   A path is never silently dropped and there is no override.
   Only these known locations are refused: you remain responsible for other secrets under a path you grant, such as a `.env` file or a token in a marketplace's git URL (ADR-0013).
-- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas` or `<step>.<field>`.
+- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history` or `<step>.<field>`.
   No filters or logic.
   It may name only a Step certain to have run.
   Lists render one item per line.
@@ -922,7 +1022,7 @@ An Ollama step runs no commands, so it needs no cache.
   It is the title, the body, the Notes (each marked `Note by the user`, `Note by an Agent` or `Note by cdeck`) and, on a Linked Task, the Issue's visible Comments, in that order; `{{ issue }}` is another name for it.
   A Note is text an Agent may have written, so it is set out and stripped of HTML comments exactly as a Comment is.
   A Run holds all of it as approved: Notes added later are not in it.
-  The four context names are described under [Context for Model steps](#context-for-model-steps).
+  The four context names are described under [Context for Model steps](#context-for-model-steps), and `history` under [The history](#the-history).
 
 ### MCP servers (ADR-0058)
 

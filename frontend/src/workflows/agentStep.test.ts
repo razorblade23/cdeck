@@ -16,6 +16,7 @@ import {
   setChangesFiles,
   setFieldType,
   setLimit,
+  setPullRequestBody,
   setQuestions,
   setRequired,
   setAssessField,
@@ -493,4 +494,21 @@ test('an MCP server list with an anchor is left to the YAML view', () => {
     'steps:\n  - id: a\n    type: agent\n    mcp_servers: &m [kodi]\n  - id: b\n    type: agent\n    mcp_servers: *m\n'
   const result = editYaml(text, ...chooseMcpServer(text, ['steps', 1], 'x', true))
   assert.match(result.reason!, /anchor/)
+})
+
+test('the description field is read, set and cleared with the whole pull_request', () => {
+  assert.equal(readAgent(BARE, A).pullRequestBody, null)
+  const set = edited(BARE, ...setPullRequestBody(BARE, A, 'text'))
+  assert.equal(set, `${BARE}    pull_request:\n      body: text\n`)
+  assert.equal(readAgent(set, A).pullRequestBody, 'text')
+  assert.equal(edited(set, ...setPullRequestBody(set, A, 'other')), set.replace('body: text', 'body: other'))
+  assert.equal(edited(set, ...setPullRequestBody(set, A, '')), BARE)
+  assert.deepEqual(setPullRequestBody(BARE, A, ''), [])
+})
+
+test('renaming the description field renames pull_request.body', () => {
+  const one = edited(BARE, ...addOutputField(BARE, A))
+  const marked = edited(one, ...setPullRequestBody(one, A, 'field1'))
+  const renamed = edited(marked, ...renameOutputField(marked, A, 'field1', 'text'))
+  assert.equal(readAgent(renamed, A).pullRequestBody, 'text')
 })

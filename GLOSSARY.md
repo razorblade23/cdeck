@@ -270,6 +270,14 @@ _Avoid_: Block, node, action, merge step for a Combine step (a Merge is of a Pul
 A Step's condition for the Run to carry on after it. When it doesn't match, the Run ends as Completed with the Guard's message as a Notification, and the later Steps are Skipped.
 _Avoid_: Check, assertion, early exit
 
+**Description step**:
+An Agent step that writes the description of its Task's Pull request. It changes no files, and its failure doesn't fail its Run.
+_Avoid_: PR step, summary step
+
+**History**:
+What cdeck's records say happened on a Task so far, in all its Runs and Child Runs, as a Step's text may be given it.
+_Avoid_: Log, context, transcript
+
 **Repeat step**:
 The kind of Step that runs its own Steps again and again, at most as many times as its Workflow says, until a condition on their output matches. It holds no Step that writes outside its Task's branch, and no other Repeat step.
 _Avoid_: Loop, cycle

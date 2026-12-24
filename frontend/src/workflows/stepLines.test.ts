@@ -299,3 +299,9 @@ test('a merge GitHub made as its Run was cancelled is still called merged', () =
   }
   assert.equal(mergeView({ type: 'merge', state: 'cancelled', output })?.commit, '')
 })
+
+test('Accept is for the last failed Step, not an earlier one the Run went on past', () => {
+  const run = refsFailedRun()
+  const earlier = aStep({ key: 'describe', state: 'failed', failure_reason: 'time_limit' })
+  assert.equal(acceptOffer({ ...run, steps: [earlier, ...run.steps] })?.stepKey, 'implement')
+})

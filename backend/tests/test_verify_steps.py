@@ -25,6 +25,8 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck import sandbox
+from cdeck.board.models import Task
+from cdeck.board.pull_request_body import default_body
 from cdeck.git import GitCli
 from cdeck.workflows import verifying
 from cdeck.workflows.models import Attempt
@@ -942,3 +944,25 @@ def test_a_codex_step_whose_sandbox_cannot_start_never_runs_codex(
     assert step["failure_reason"] == "sandbox_unavailable", run
     assert "bwrap: no namespaces" in step["failure_message"]
     assert stand_in_codex.calls(codex) == [] and not (tmp_path / "ran").exists()
+
+
+def test_work_verified_again_by_a_retry_is_still_in_the_pull_requests_description(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    # The command makes a branch, so no round follows, and the Retry verifies the work's Attempt
+    # again, with a new snapshot of the branches.
+    plays(codex, WORK)
+    text = flow("git branch x; ! test -f bad", required="outcome, summary").replace(
+        "        outcome:", "        summary: {type: string}\n        outcome:"
+    )
+    run = run_flow(client, tmp_path, workflows, text)
+    assert run["steps"][0]["failure_reason"] == "verify_failed", run
+    commit_removal_of_bad(codex)
+
+    assert retry_run(client, run["id"]).status_code == 200
+    done = finished(client, run["id"], timeout=60)
+
+    assert done["state"] == "completed", done
+    assert len(attempts_of(done)) == 1
+    with Session(client.app.state.engine) as db:
+        assert default_body(db, db.exec(select(Task)).one()) == "Built the thing."

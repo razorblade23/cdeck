@@ -11,7 +11,15 @@ import type { Path } from './stepTree'
 const STEP_REFERENCE = /^[A-Za-z][A-Za-z0-9_-]*\.[A-Za-z_][A-Za-z0-9_]*$/
 
 /** The local context a Step's text may name, which cdeck fills in (ADR-0032, ADR-0043). */
-const CONTEXT_REFERENCES = ['open_issues', 'files', 'commits', 'glossary', 'kinds', 'areas']
+const CONTEXT_REFERENCES = [
+  'open_issues',
+  'files',
+  'commits',
+  'glossary',
+  'kinds',
+  'areas',
+  'history',
+]
 
 /** Whether the text at `path` may hold references: a Step's prompt, message or comment. */
 export const holdsReferences = (path: Path) =>

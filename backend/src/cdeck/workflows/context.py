@@ -1,6 +1,7 @@
 """The local context a Step's text may name by `{{ open_issues }}`, `{{ files }}`, `{{ commits }}`
-and `{{ glossary }}` (ADR-0032), and `{{ kinds }}` and `{{ areas }}`, the values Triage may give a
-Task's Assessment (ADR-0061).
+and `{{ glossary }}` (ADR-0032), `{{ kinds }}` and `{{ areas }}`, the values Triage may give a
+Task's Assessment (ADR-0061), and `{{ history }}`, what the Task's Runs have done so far
+(`history.py`).
 
 A Model step on a local Backend has no tools (ADR-0028), so what it should know of the Project is
 written into its prompt. All of it is the Project's own and local: Issues as Sync last saw them,
@@ -16,6 +17,7 @@ from cdeck.board import areas, kinds
 from cdeck.board.labels import read_labels
 from cdeck.board.models import Project, Task
 from cdeck.git import Git, GitError
+from cdeck.workflows.history import history
 from cdeck.workflows.models import Run
 
 MAX_OPEN_ISSUES = 200
@@ -41,6 +43,8 @@ def context_value(name: str, db: Session, git: Git, run: Run, project: Project) 
         return kinds.offered_text(project.kinds)
     if name == "areas":
         return areas.offered_text(project.areas)
+    if name == "history":
+        return history(db, run)
     raise ValueError(f"{name!r} is not a context reference.")
 
 
