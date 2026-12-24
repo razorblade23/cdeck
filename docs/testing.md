@@ -60,3 +60,23 @@ To run the same jobs on a branch without a Pull request: **Actions → CI → Ru
 The changelog workflow (`.github/workflows/changelog.yml`) runs on each merged Pull request.
 It appends the title of the Pull request under **Unreleased** in `CHANGELOG.md`, newest first, and pushes the commit to `main`.
 The `skip-changelog` label leaves a Pull request out.
+
+## Coverage
+
+The coverage workflow (`.github/workflows/coverage.yml`) measures the branch coverage of the backend's `cdeck` package over all backend tests. It only reports: there is no threshold, and nothing goes to an outside service.
+
+It runs every Monday on `main`, and on request: **Actions → Coverage → Run workflow**, or `gh workflow run coverage.yml --ref BRANCH`. It doesn't run on Pull requests, as CI already takes about 11 minutes there and measuring makes tests slower. A plain local `uv run pytest` measures nothing.
+
+Read the result on the run's page:
+
+- The summary has a line for the backend: the total percentage (lines and branches together), and how many of all branches are covered.
+- The artifact `coverage-html` holds the HTML reports, the backend's in `backend/`.
+
+The fast and the heavy tests run on runners of their own, selected as in CI, and the report job combines their data. If a group's tests fail or its data is missing, the line says **Partial figure** and names the group, and the run fails.
+
+### Processes the tests start
+
+Python processes that tests start are counted too (`patch = ["subprocess"]` in `backend/pyproject.toml`), with two exceptions, so the figure is lower than what the tests really run:
+
+- Those started with `python -S`, which skips the site packages coverage starts from: the supervisor, the session hooks, the status line and Ollama's step. Their code counts only where a test runs it in its own process.
+- Those ended by `SIGKILL` can't save their data. `coverage combine` may warn about a file one left half written, and skips it.

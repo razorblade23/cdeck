@@ -27,6 +27,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "coverage>=7.18.0",
     "httpx2>=2.16.2",
     "pytest>=9.2.0",
     "pytest-xdist>=3.9.0",
@@ -46,3 +47,16 @@ testpaths = ["tests"]
 # runs of every test's tmp_path, which fills the inodes of /tmp.
 tmp_path_retention_policy = "failed"
 tmp_path_retention_count = 1
+
+# Read only by the coverage report (docs/testing.md#coverage). A plain `pytest` measures nothing.
+[tool.coverage.run]
+branch = true
+source_pkgs = ["cdeck"]
+# Measure the Python processes that are started too, and save theirs if ended by SIGTERM.
+patch = ["subprocess"]
+sigterm = true
+
+[tool.coverage.report]
+precision = 1
+# cdeck/workflows has no __init__.py: without this, its files that no test imports are left out.
+include_namespace_packages = true
