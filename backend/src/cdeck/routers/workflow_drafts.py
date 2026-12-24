@@ -14,6 +14,7 @@ from cdeck.board.caller_session import CallerSession
 from cdeck.board.errors import Forbidden, InvalidInput, NotFound, RuleViolation
 from cdeck.board.models import as_utc
 from cdeck.board.task_numbers import numbers_of
+from cdeck.db import lock_out_other_changes
 from cdeck.routers.agent_rules import agent_may, user_only
 from cdeck.routers.deps import DraftNotifierDep, ReadPathsDep, SessionDep
 from cdeck.routers.workflow_files import check_text
@@ -173,13 +174,14 @@ def _file_now(file_id: str, context: ValidationContext) -> editing.FileContent |
 @router.delete("/{file_id}", status_code=204, dependencies=[user_only("discard a Draft")])
 def discard_workflow_draft(file_id: str, session: SessionDep, submitted: datetime | None = None):
     """Discard the Draft of the file. Only you can; `no_workflow_draft` (404) if there is none.
-    With `submitted`, the `created_at` of the Draft as it was read, a Draft that is newer is kept
-    and `draft_replaced` (409) says so.
+    With `submitted`, the `created_at` of the Draft as it was read, a Draft with any other is
+    kept and `draft_replaced` (409) says so.
     """
+    lock_out_other_changes(session)  # the Draft checked here must be the one deleted
     draft = drafts.get(session, file_id)
     if draft is None:
         raise _no_such_draft(file_id)
-    if submitted is not None and as_utc(draft.created_at) > as_utc(submitted):
+    if submitted is not None and as_utc(draft.created_at) != as_utc(submitted):
         raise RuleViolation(
             "draft_replaced",
             f"The Draft of {file_id!r} was replaced by a newer one meanwhile, so it was kept.",

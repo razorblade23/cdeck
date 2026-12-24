@@ -164,13 +164,14 @@ function WorkflowList({
           aria-label={`Discard draft of ${row.name}`}
           disabled={discard.isPending}
           onClick={() => {
-            if (window.confirm(discardQuestion(row))) discard.mutate(row.id)
+            if (window.confirm(discardQuestion(row)))
+              discard.mutate({ fileId: row.id, submitted: row.draft!.createdAt })
           }}
         >
           Discard
         </button>
       )}
-      {discard.error && discard.variables === row.id && (
+      {discard.error && discard.variables?.fileId === row.id && (
         <small role="alert" className="workflow-problem">
           {discard.error.message}
         </small>

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPost } from '../api/client'
-import { discardWorkflowDraft, FILE_KEY } from './fileRequests'
+import { discardDraftMutation } from './discardDraft'
+import { FILE_KEY } from './fileRequests'
 import type { DispatchModel } from '../tasks/modelChoices'
 import {
   acceptRun,
@@ -98,10 +99,7 @@ export function readWorkflowDraftSummary(fileId: string) {
 /** Discard a Draft: drop it, leaving its file as it is. */
 export function useDiscardWorkflowDraft() {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (fileId: string) => discardWorkflowDraft(fileId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['workflow-drafts'] }),
-  })
+  return useMutation(discardDraftMutation(queryClient))
 }
 
 /** What a Draft changes against its file, read once as the Draft is opened. */

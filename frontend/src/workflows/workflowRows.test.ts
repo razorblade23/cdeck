@@ -107,7 +107,12 @@ test('a file with a Draft is marked on its own row and still offers Edit', () =>
   assert.equal(rest.length, 0)
   assert.equal(row.id, 'triage')
   assert.equal(row.name, 'Triage')
-  assert.deepEqual(row.draft, { reason: 'Add a check.', taskNumber: 7, isNew: false })
+  assert.deepEqual(row.draft, {
+    reason: 'Add a check.',
+    taskNumber: 7,
+    isNew: false,
+    createdAt: '2026-12-20T10:00:00Z',
+  })
   assert.equal(row.draftOnly, false)
   assert.equal(row.canEdit, true)
 })

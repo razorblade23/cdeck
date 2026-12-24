@@ -1063,8 +1063,8 @@ export interface paths {
         /**
          * Discard Workflow Draft
          * @description Discard the Draft of the file. Only you can; `no_workflow_draft` (404) if there is none.
-         *     With `submitted`, the `created_at` of the Draft as it was read, a Draft that is newer is kept
-         *     and `draft_replaced` (409) says so.
+         *     With `submitted`, the `created_at` of the Draft as it was read, a Draft with any other is
+         *     kept and `draft_replaced` (409) says so.
          */
         delete: operations["discard_workflow_draft_api_workflow_drafts__file_id__delete"];
         options?: never;
