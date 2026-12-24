@@ -3,8 +3,9 @@
 import argparse
 from typing import Any
 
-from cdeck.cli.commands.names import task_id_named
+from cdeck.cli.commands.names import task_named
 from cdeck.cli.context import Context
+from cdeck.cli.json_output import task_json
 from cdeck.cli.project_tasks import COLUMNS, has_labels, label_names, place_name, project_tasks
 from cdeck.cli.projects import resolve_project
 from cdeck.cli.references import task_name
@@ -54,7 +55,7 @@ def _graph_query(ctx: Context, args: argparse.Namespace, columns: list[str]) -> 
     """
     query: dict[str, Any] = {"column": columns}
     if args.parent is not None:
-        query["parent_id"] = task_id_named(ctx, args.parent, args.project)
+        query["parent_id"] = task_named(ctx, args.parent, args.project)["id"]
     if args.ready:
         query["ready"] = "true"
     return query
@@ -62,7 +63,7 @@ def _graph_query(ctx: Context, args: argparse.Namespace, columns: list[str]) -> 
 
 def _say(ctx: Context, args: argparse.Namespace, found: list[dict[str, Any]]) -> None:
     if args.json:
-        ctx.say_json(found)
+        ctx.say_json([task_json(task) for task in found])
     elif found:
         ctx.say("\n".join(_line(task) for task in found))
     else:

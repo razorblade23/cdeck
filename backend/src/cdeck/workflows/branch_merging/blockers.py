@@ -14,7 +14,6 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import task_numbers
 from cdeck.board.models import Project, Task
 from cdeck.workflows import checks, run_blockers, stacking, task_text
 from cdeck.workflows.branch_merging import resolving, steps
@@ -26,6 +25,7 @@ from cdeck.workflows.branch_merging.record import (
 )
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
+from cdeck.workflows.run_lookup import task_named
 
 KEY = "cdeck:blockers"
 LABEL = "Merging blockers"
@@ -138,19 +138,12 @@ def plan(ctx: AgentSteps, db: Session, run: Run, step: Step, project: Project) -
     for index, blocker, branch in _blockers(db, run):
         commit = blocker.end_commit
         assert commit is not None
-        stacking.check_held(
-            ctx.git, directory, stacking.BlockerTip(branch, commit, _name(db, blocker))
-        )
+        tip = stacking.BlockerTip(branch, commit, task_named(db, blocker))
+        stacking.check_held(ctx.git, directory, tip)
         entry = steps.combined_entry(index, blocker, commit)
         combined.append(entry)
         merges.append({"commit": commit, "child_branch": branch or commit, "entry": entry})
     return merges, combined, []
-
-
-def _name(db: Session, blocker: Run) -> str:
-    if blocker.issue_number is not None:
-        return f"Issue #{blocker.issue_number}"
-    return task_numbers.name_of(db, blocker.task_id)
 
 
 def merge_of(merge: dict[str, Any], branch: str) -> resolving.Merge:

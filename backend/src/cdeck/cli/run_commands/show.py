@@ -5,6 +5,7 @@ import json
 from typing import Any
 
 from cdeck.cli.context import Context
+from cdeck.cli.json_output import run_json, without_task_ids
 from cdeck.cli.run_commands.names import find_run, step_named
 from cdeck.cli.run_references import run_name
 
@@ -29,9 +30,9 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
     found = find_run(ctx, args)
     if args.output is not None:
         step = step_named(found, args.output)
-        ctx.say(json.dumps(step["output"], indent=2, ensure_ascii=False))
+        ctx.say(json.dumps(without_task_ids(step["output"]), indent=2, ensure_ascii=False))
     elif args.json:
-        ctx.say_json(found)
+        ctx.say_json(run_json(found))
     else:
         ctx.say(_text(found))
 
@@ -47,7 +48,7 @@ def _text(found: dict[str, Any]) -> str:
         track += f"\nAssessment: Kind {a['kind']}, Effort {a['effort']}, "
         track += f"Areas {', '.join(a['areas']) or 'none'}"
     lines = [
-        f"{run_name(found['id'])}: T-{found['task_id']} {found['task_title']}",
+        f"{run_name(found['id'])}: T-{found['task_number']} {found['task_title']}",
         f"Workflow: {found['workflow_name']}",
         f"State: {found['state']}",
         *([track] if track else []),

@@ -2,9 +2,10 @@
 
 import argparse
 
-from cdeck.cli.commands.names import task_id_named, task_id_of
+from cdeck.cli.commands.names import task_named, task_of
 from cdeck.cli.context import Context
 from cdeck.cli.errors import CliError
+from cdeck.cli.json_output import task_json
 from cdeck.cli.references import task_name
 
 NAME = "parent"
@@ -22,12 +23,12 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
         raise CliError(
             "Name the Parent Task to put it under, or use --remove alone to take it out."
         )
-    task_id = task_id_of(ctx, args)
-    parent_id = None if args.remove else task_id_named(ctx, args.parent, args.project)
+    task_id = task_of(ctx, args)["id"]
+    parent_id = None if args.remove else task_named(ctx, args.parent, args.project)["id"]
     task = ctx.api.put(f"/tasks/{task_id}/parent", {"parent_id": parent_id})
     if args.json:
-        ctx.say_json(task)
+        ctx.say_json(task_json(task))
     elif parent_id is None:
         ctx.say(f"{task_name(task)}: no parent")
     else:
-        ctx.say(f"{task_name(task)}: under T-{parent_id}")
+        ctx.say(f"{task_name(task)}: under T-{task['parent_number']}")
