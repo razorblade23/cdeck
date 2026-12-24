@@ -258,7 +258,7 @@ def test_child_runs_and_what_was_combined_and_left_out_are_told(
     )
     combined = text.split("### Step combine (combine)")[1]
     assert "branch:" not in combined and "tip:" not in combined
-    assert "task_id" not in text
+    assert "task_id" not in text and "run_id" not in text
     assert LINK  # the Join that the Child Runs were waited for with
 
 

@@ -468,28 +468,34 @@ function PullRequest({ source, path, agent }: Part) {
   const { edits, disabled, problem } = useControl(source, [...path, 'pull_request', 'body'])
   const chosen = agent.pullRequestBody
   const texts = agent.output.filter((field) => field.type === 'string').map((field) => field.name)
-  const names = [...new Set([...texts, ...(chosen ? [chosen] : [])])]
+  // A Step that changes files is always refused: it is offered none, and may only take out its own.
+  const names = [...new Set([...(agent.changesFiles ? [] : texts), ...(chosen ? [chosen] : [])])]
+  const offered = !agent.changesFiles || chosen !== null
   return (
     <fieldset className="side-panel-list">
       <legend>Pull request</legend>
       <small className="muted">
-        The Step writes the Pull request's description, taken from a text field of its output. It
-        must not change files.
+        The Step writes the Pull request's description, taken from a text field of its output. Only
+        a Step that doesn't change files can.
       </small>
-      <label htmlFor={id}>Description field</label>
-      <select
-        id={id}
-        value={chosen ?? ''}
-        disabled={disabled}
-        onChange={(e) => edits.make(...setPullRequestBody(source.text, path, e.target.value))}
-      >
-        <option value="">None</option>
-        {names.map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
+      {offered && (
+        <>
+          <label htmlFor={id}>Description field</label>
+          <select
+            id={id}
+            value={chosen ?? ''}
+            disabled={disabled}
+            onChange={(e) => edits.make(...setPullRequestBody(source.text, path, e.target.value))}
+          >
+            <option value="">None</option>
+            {names.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
       <ErrorAt source={source} path={[...path, 'pull_request', 'body']} />
       <FieldProblem reason={problem} />
       <ErrorAt source={source} path={[...path, 'pull_request']} />

@@ -27,7 +27,8 @@ def changed_branch(
     """Whether the Step, with its Attempts by number, changed the Task's `branch`: True, False, or
     None where cdeck can't tell. An Agent step that may change files did so only if the branch
     moved between the start of its first Attempt and its end, as one that only runs a test suite
-    need not say `changes_files: false`.
+    need not say `changes_files: false`. Where the Task has had another branch since, it did if it
+    ended at a commit that no branch had as it began.
     """
     if step.state == "skipped":
         return False
@@ -37,7 +38,17 @@ def changed_branch(
         return bool(attempts)
     if step.type != "agent" or not attempts or not occupancy.step_changes_files(step, run):
         return False
-    before = (attempts[0].refs_before or {}).get(f"refs/heads/{branch}")
-    if before is None or step.end_commit is None:
+    if step.end_commit is None:
         return None
-    return before != step.end_commit
+    if (before := branch_before(attempts[0], branch)) is not None:
+        return before != step.end_commit
+    refs = attempts[0].refs_before
+    return step.end_commit not in refs.values() if refs else None
+
+
+def branch_before(attempt: Attempt, branch: str | None) -> str | None:
+    """Where the branch was as this Attempt's work began. Verifying it again takes a new snapshot
+    of the refs, and keeps where the branch was in `began`.
+    """
+    began = (attempt.verification or {}).get("began")
+    return began or (attempt.refs_before or {}).get(f"refs/heads/{branch}")

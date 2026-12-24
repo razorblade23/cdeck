@@ -11,7 +11,7 @@ from sqlmodel import Session, col, select
 from cdeck.board.models import Task, utcnow
 from cdeck.board.task_lookup import get_task
 from cdeck.git import GitError
-from cdeck.workflows import files, records
+from cdeck.workflows import describing, files, records
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, AttemptToStart, RunContext
 from cdeck.workflows.run_lookup import attempt_definition
@@ -38,8 +38,7 @@ def lasting(attempt: Attempt) -> dict[str, Any]:
 
 def began_at(attempt: Attempt, task: Task) -> str | None:
     """Where the Task's branch was as this Attempt's work began."""
-    began = (attempt.verification or {}).get("began")
-    return began or (attempt.refs_before or {}).get(f"refs/heads/{task.worktree_branch}")
+    return describing.branch_before(attempt, task.worktree_branch)
 
 
 def is_verifying(attempt: Attempt) -> bool:

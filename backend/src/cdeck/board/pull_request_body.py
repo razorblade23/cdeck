@@ -3,6 +3,7 @@ dialog is filled with and what a Merge step opens one with.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlmodel import Session, col, select
 
@@ -46,12 +47,12 @@ def default_body(db: Session, task: Task) -> str:
 
 
 @dataclass(frozen=True)
-class _Done:
+class _Reached:
     step: Step
     changed: bool | None  # the branch, as `describing.changed_branch` says
 
 
-def _steps_of(db: Session, task: Task) -> list[_Done]:
+def _steps_of(db: Session, task: Task) -> list[_Reached]:
     """The Steps of the Task's own Runs, not of Child Runs, in Step id order."""
     rows = db.exec(
         select(Step, Run)
@@ -68,7 +69,7 @@ def _steps_of(db: Session, task: Task) -> list[_Done]:
     for attempt in db.exec(query):
         attempts.setdefault(attempt.step_id, []).append(attempt)
     return [
-        _Done(
+        _Reached(
             step,
             describing.changed_branch(step, run, attempts.get(step.id, []), task.worktree_branch),
         )
@@ -76,30 +77,39 @@ def _steps_of(db: Session, task: Task) -> list[_Done]:
     ]
 
 
-def _written(steps: list[_Done]) -> str | None:
-    """The description of the latest description step that succeeded, unless a later Step changed
-    the branch, or may have.
+def _written(steps: list[_Reached]) -> str | None:
+    """The description of the latest description step that succeeded, unless a Step that ended
+    after it changed the branch, or may have. By when they ended, as a Retry may run a Step before
+    the description step again.
     """
-    for done in reversed(steps):
-        field = describing.body_field(done.step)
-        if field is not None and done.step.state == "succeeded":
-            return _text(done.step, field)
-        if done.changed is not False:
+    for reached in reversed(sorted(steps, key=_ended_at)):
+        field = describing.body_field(reached.step)
+        if field is not None and reached.step.state == "succeeded":
+            return _text(reached.step, field)
+        if reached.changed is not False:
             return None
     return None
 
 
-def _summaries(steps: list[_Done]) -> list[str]:
+def _ended_at(reached: _Reached) -> datetime:
+    """When the Step ended, to compare: the latest for one that hasn't. A time read back from the
+    database has no timezone, where one just set has UTC.
+    """
+    ended = reached.step.finished_at
+    return datetime.max if ended is None else ended.replace(tzinfo=None)
+
+
+def _summaries(steps: list[_Reached]) -> list[str]:
     """The `summary` of each ended Agent step that changed the branch. Where that can't be told,
     only of one that succeeded: a suite that failed must not have its report taken for one.
     """
     return [
         summary
-        for done in steps
-        if done.step.type == "agent"
-        and done.step.finished_at is not None
-        and (done.changed or (done.changed is None and done.step.state == "succeeded"))
-        and (summary := _text(done.step, "summary")) is not None
+        for reached in steps
+        if reached.step.type == "agent"
+        and reached.step.finished_at is not None
+        and (reached.changed or (reached.changed is None and reached.step.state == "succeeded"))
+        and (summary := _text(reached.step, "summary")) is not None
     ]
 
 

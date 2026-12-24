@@ -12,6 +12,7 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, get_run, retry_run, wait_for_calls
+from sqlmodel import Session
 from test_combine_steps import ended, step_of
 from test_creating_task_steps import ITEMS
 from test_delegate_steps import CHILD, children_of, delegating
@@ -23,6 +24,11 @@ from test_tasks import board
 from test_workflow_error_location import validate
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
+
+from cdeck.board.models import Task
+from cdeck.board.pull_request_body import default_body
+from cdeck.workflows.describing import changed_branch
+from cdeck.workflows.models import Attempt, Run, Step
 
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
@@ -542,3 +548,75 @@ def test_a_child_run_that_committed_nothing_still_fails_at_its_working_step(
     assert (step["state"], step["failure_reason"]) == ("failed", "nothing_committed")
     assert step_of(failed, "describe")["state"] == ("succeeded" if wrote else "failed")
     assert get_run(client, run["id"])["state"] == "at_join"
+
+
+def test_a_child_retried_after_its_description_was_written_is_not_described_by_it(
+    client: TestClient, git: FakeGit, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    git.make_repository(tmp_path)
+    git.commits_on_add = False
+    _, run = delegating(
+        client,
+        tmp_path,
+        workflows,
+        claude,
+        said({"summary": "nothing yet"}),
+        said({"text": "About nothing."}),
+        said({"summary": "built at last"}),
+        after=JOIN,
+        plan=ITEMS[:1],
+    )
+    write_workflow(workflows, "child", DESCRIBED_CHILD)
+    answer(client, run["id"], "go")
+    [child] = children_of(client, settle(client, run["id"], "at_join"))
+    settle(client, child["id"], "failed")
+
+    git.agent_commits = True
+    assert retry_run(client, child["id"]).status_code == 200
+    settle(client, child["id"], "completed")
+
+    with Session(client.app.state.engine) as db:
+        body = default_body(db, db.get(Task, db.get(Run, child["id"]).task_id))
+    assert body.endswith("built at last")
+    assert "About nothing." not in body
+
+
+def test_a_failed_description_step_in_a_repeat_lets_the_repeat_go_on(
+    client: TestClient, linked: dict, workflows: Path, claude: Path
+) -> None:
+    check = agent("check", reads_only=True).replace("{type: string}", "{enum: [ok, bad]}")
+    body = "".join(f"    {line}\n" for line in (agent("build") + DESCRIBE + check).splitlines())
+    repeat = (
+        "  - id: loop\n    type: repeat\n    max: 2\n"
+        "    until: {value: check.summary, in: [ok]}\n    steps:\n"
+    )
+    play(claude, said({"summary": "Built."}), said({"text": " "}), said({"summary": "ok"}))
+
+    run = run_flow(
+        client, linked, workflows, (HEAD + repeat + body).replace("version: 1", "version: 2")
+    )
+
+    done = settle(client, run["id"], "completed")
+    assert step_of(done, "describe")["state"] == "failed"
+    assert step_of(done, "check")["state"] == "succeeded"
+
+
+@pytest.mark.parametrize(("ended_at", "changed"), [("old", False), ("new", True)])
+def test_a_step_of_a_branch_since_renamed_changed_it_if_it_ended_at_a_new_commit(
+    ended_at: str, changed: bool
+) -> None:
+    step = Step(
+        run_id=1,
+        key="suite",
+        position=0,
+        type="agent",
+        definition={"id": "suite", "type": "agent"},
+        state="succeeded",
+        end_commit=ended_at,
+    )
+    before = {"refs/heads/main": "base", "refs/heads/cdeck/1-old-title": "old"}
+    attempt = Attempt(step_id=1, number=1, directory="", limits={}, refs_before=before)
+
+    found = changed_branch(step, Run(workflow={}), [attempt], "cdeck/1-new-title")
+
+    assert found is changed

@@ -1,6 +1,6 @@
 # A Combine step merges the Child Runs' branches onto the Parent Task's branch
 
-Status: accepted.
+Status: accepted. Amended by [ADR-0067](0067-a-step-may-write-the-pull-requests-description.md): the Pull request's body ends with the summaries of the steps that changed files, or is what a step wrote.
 
 Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md) (built): a Merge step may follow the Combine step and open and merge its Pull request. Amended by [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-gate-always-follows.md) (built): where you opted in beforehand, an Agent may resolve the step's Conflicts, and a Gate then holds the Run until you answer. Without the opt-in the step fails on a Conflict as described here. Amended by ADR-0037: Run children ends in a Combine step, and merging its Pull request moves the combined Child Tasks to Done. Amended by [ADR-0046](0046-the-breakdown-fixes-review-findings-in-one-parent-step.md) (built): after the Combine step, the Breakdown fixes the review's findings on the combined branch in one step and reviews it once more, never where a child was Cancelled.
 

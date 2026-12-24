@@ -48,9 +48,13 @@ class _Block(NamedTuple):
 
 def history(db: Session, run: Run) -> str:
     """What `{{ history }}` stands for in a Step of this Run."""
-    told = and_(col(Run.task_id) == run.task_id, col(Run.id) <= run.id)
-    of_task = select(Run.id).where(told)
-    query = select(Run).where(or_(told, col(Run.parent_run_id).in_(of_task))).order_by(col(Run.id))
+    up_to_this = and_(col(Run.task_id) == run.task_id, col(Run.id) <= run.id)
+    of_task = select(Run.id).where(up_to_this)
+    query = (
+        select(Run)
+        .where(or_(up_to_this, col(Run.parent_run_id).in_(of_task)))
+        .order_by(col(Run.id))
+    )
     runs = list(db.exec(query))
 
     steps: dict[int, list[Step]] = {}
@@ -89,7 +93,7 @@ def history(db: Session, run: Run) -> str:
         heading = (
             f"## This Run: {name}" if one.id == run.id else f"## Earlier Run: {name} ({one.state})"
         )
-        blocks += _run(
+        blocks += _blocks_of_run(
             (heading,),
             steps.get(one.id, []),
             children.get(one.id, []),
@@ -100,7 +104,7 @@ def history(db: Session, run: Run) -> str:
     return _within_cap(blocks)
 
 
-def _run(
+def _blocks_of_run(
     headings: tuple[str, ...],
     recorded: list[Step],
     children: list[Run],
@@ -148,7 +152,10 @@ def _step(db: Session, step: Step, attempts: list[Attempt], level: str) -> list[
     elif step.state == "succeeded":
         told("Its Guard stopped the Run", step.guard_message)
 
-    output = task_numbers.read_output(db, step.type, step.output)
+    # What a Delegate step gives are the ids of its Child Runs, which are told after it.
+    output = (
+        None if step.type == "delegate" else task_numbers.read_output(db, step.type, step.output)
+    )
     if output is not None and not isinstance(output, dict):
         output = {"output": output}
     for name, value in (output or {}).items():
@@ -248,7 +255,7 @@ def _cut(text: str, length: int) -> str:
     return cut if len(cut) < len(text) else text
 
 
-def _written(blocks: list[_Block], length: int, left_out: int) -> str:
+def _rendered(blocks: list[_Block], length: int, left_out: int) -> str:
     lines = [f"({left_out} of the oldest Steps are left out)"] if left_out else []
     above: tuple[str, ...] = ()
     for block in blocks:
@@ -281,7 +288,7 @@ def _within_cap(blocks: list[_Block]) -> str:
 
     def written(dropped: int, length: int) -> str:
         left_out = sum(block.is_step for block in blocks[:dropped])
-        return _written(blocks[dropped:], length, left_out)
+        return _rendered(blocks[dropped:], length, left_out)
 
     whole = written(0, cap)
     if len(whole) <= cap:

@@ -456,7 +456,7 @@ A Join step makes a Parent Run wait for the Child Runs of a Delegate step, so th
   A **Failed** Child Run holds it until that Run is Retried (it can't be skipped), and an **Asking** one keeps it waiting like any Run that has not ended.
 - The step's result has `outcome` and `summaries`.
   `outcome` is `completed` when every Child Run Completed, and `some_cancelled` when any was Cancelled, by you or by cdeck (for instance because its Task reached Done, or was deleted).
-  `summaries` lists the `summary` that the last Agent step of each Child Run gave, in the order of the list, leaving out a Child Run that has none.
+  `summaries` lists the `summary` that the last Agent step or Model step of each Child Run gave, passing over one that [writes the Pull request's description](#writing-the-pull-requests-description-adr-0067), in the order of the list, leaving out a Child Run that has none.
   A template writes the list one item to a line.
 - A Condition may read `<join>.outcome`; its cases are `completed` and `some_cancelled`.
 - **Cancel.**
@@ -803,16 +803,37 @@ An Agent step may write the description that the Task's Pull request is opened w
   Where a step runs only sometimes, as a fix that a Condition runs after a review, one description step after the Condition is enough: `{{ history }}` tells it whether there was a fix.
 
   ```yaml
-  - { id: build, type: agent, ... }
-  - { id: review, type: agent, changes_files: false, ... }
-  - id: by-verdict
-    type: condition
-    value: review.verdict
-    cases:
-      fix:
-        - { id: polish, type: agent, ... }
-    otherwise: []
-  - { id: describe, type: agent, changes_files: false, pull_request: { body: description }, ... }
+  version: 2
+  projects: [Website]
+  steps:
+    - { id: build, type: agent, prompt: "Design and build this page, and commit it. {{ task }}" }
+    - id: review
+      type: agent
+      changes_files: false
+      prompt: "Review the page this branch adds. Return fix with what to change, or pass. {{ task }}"
+      output:
+        type: object
+        required: [verdict, findings]
+        properties:
+          verdict: { type: string, enum: [pass, fix] }
+          findings: { type: string }
+    - id: by-verdict
+      type: condition
+      value: review.verdict
+      cases:
+        fix:
+          - { id: polish, type: agent, prompt: "Fix these and commit. {{ review.findings }}" }
+      otherwise: []
+    - id: describe
+      type: agent
+      changes_files: false
+      prompt: "Describe this branch's change for its Pull request. {{ task }} {{ history }}"
+      output:
+        type: object
+        required: [description]
+        properties:
+          description: { type: string }
+      pull_request: { body: description }
   ```
 
 #### The history

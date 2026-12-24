@@ -2,6 +2,8 @@
 
 Amended by [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md) (built): you can also Merge it from cdeck, and a Merge step may open and merge one without you where the Project allows that. Opening one automatically without merging it stays turned down.
 
+Amended by [ADR-0067](0067-a-step-may-write-the-pull-requests-description.md) (built): the body is what a step of the Workflow wrote as the description, or else the summaries of the steps that changed files, in place of the latest Agent step's summary.
+
 Amended by ADR-0036 and ADR-0037: a merged Pull request of a Task's branch moves the Task to Done, and merging the combined Pull request of a Parent Task moves its combined Child Tasks to Done, and then the Parent Task.
 
 A Task with a Worktree branch that has commits the repository's default branch lacks can be given a Pull request, by a button on the Task and in the Run drawer. It pushes that branch unchanged to the Project's GitHub repo, never forcing, and opens a draft against the default branch, all through your `gh` login. A dialog pre-fills the title (the Task's) and the body (`Closes #N` for a Linked Task, plus the Agent step's summary where its output has one) and you may edit both before it goes. This is the one GitHub write besides an Issue step's, and it amends ADR-0010. Agent steps still get no GitHub access (ADR-0013), and Sync still moves a Card only when the Issue closes (ADR-0003), which the merge's `Closes #N` brings about.

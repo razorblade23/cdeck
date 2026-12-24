@@ -1490,9 +1490,13 @@ class Runs:
         return db.exec(query).first()
 
     def _has_step_in_hand(self, db: Session, run_id: int) -> bool:
-        """Whether a Step of the Run is yet to end: it runs, or waits to or for the user."""
+        """Whether a Step of the Run is yet to end: it runs, or waits to or for the user. A Repeat
+        step runs for as long as its body does, so what is in hand is a Step of its body.
+        """
         query = select(Step.id).where(
-            Step.run_id == run_id, col(Step.state).in_(("running", "waiting"))
+            Step.run_id == run_id,
+            col(Step.state).in_(("running", "waiting")),
+            Step.type != repeating.TYPE,
         )
         return db.exec(query).first() is not None
 
