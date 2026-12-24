@@ -17,7 +17,6 @@ from sqlmodel import Session, col, select
 from cdeck.board import blockers
 from cdeck.board.models import Task
 from cdeck.board.projects import get_project
-from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError
 from cdeck.workflows import queue_wait
@@ -35,7 +34,10 @@ def check_waiting(session: Session, git: Git, project_id: int) -> list[int]:
 
 def check_blockers_of(session: Session, git: Git, task_id: int) -> list[int]:
     """Check the Unmerged blockers in Done of one Task, as when a Run is begun on it."""
-    task = get_task(session, task_id)
+    task = session.get(Task, task_id)
+    if task is None:  # deleted while its Run was about to begin
+        session.rollback()
+        return []
     wanted = session.exec(
         select(blockers.TaskBlocker.blocker_id).where(col(blockers.TaskBlocker.task_id) == task_id)
     )

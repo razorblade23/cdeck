@@ -10,6 +10,7 @@ from helpers import link, moved
 from httpx2 import Response
 from run_helpers import dispatch, dispatched, finished
 from sqlmodel import Session, select
+from task_ids import forget_the_task_sequence
 from task_numbers import rotate_numbers
 from test_projects import make_project
 from test_sync import REPO, sync
@@ -721,3 +722,104 @@ def test_every_label_gets_its_own_run_queued_in_the_order_added(
     runs = runs_of(client, project)
     assert [r["task_id"] for r in runs] == [t["id"] for t in reversed(tasks)]
     assert [r["trigger_label"] for r in runs] == ["needs-triage"] * 3
+
+
+# --- deleting the Task -----------------------------------------------------------------------
+
+
+def waiting(
+    client: TestClient, tmp_path: Path, workflows: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[dict, dict]:
+    """A Project and a Task of it, with a Label added whose Run has not begun yet."""
+    project = make_project(client, tmp_path, "mine")
+    triggered(workflows, "triage")
+    task = local_task(client, project)
+    with monkeypatch.context() as held_back:
+        held_back.setattr(client.app.state.runs, "begin_triggered", lambda project_id: None)
+        add(client, task["id"], "needs-triage")
+    return project, task
+
+
+def nothing_of_triggers(client: TestClient) -> None:
+    with Session(client.app.state.engine) as db:
+        assert list(db.exec(select(TriggerFiring))) == []
+        assert list(db.exec(select(TriggerNote))) == []
+        assert list(db.exec(select(Run))) == []
+
+
+def test_a_later_task_with_a_deleted_ones_id_gets_nothing_of_its_waiting_trigger(
+    client: TestClient, tmp_path: Path, workflows: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, task = waiting(client, tmp_path, workflows, monkeypatch)
+    assert client.delete(f"/api/tasks/{task['id']}").status_code == 204
+    nothing_of_triggers(client)  # gone at once
+    forget_the_task_sequence(client)
+    later = local_task(client, project)
+    assert later["id"] == task["id"]
+
+    client.app.state.runs.begin_triggered(project["id"])
+
+    nothing_of_triggers(client)
+
+
+@pytest.mark.parametrize(
+    ("during", "enabled"),
+    [
+        ("check_merges", None),  # on the way to beginning a Run
+        ("read_workflow", False),  # on the way to dropping the Trigger
+    ],
+)
+def test_a_task_deleted_midway_through_the_pass_leaves_nothing_to_do(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    during: str,
+    enabled: bool | None,
+) -> None:
+    project, task = waiting(client, tmp_path, workflows, monkeypatch)
+    triggered(workflows, "triage", enabled=enabled)
+    runs = client.app.state.runs
+    real = getattr(runs, during)
+    deletions = []
+
+    def delete_then(*args):
+        if not deletions:
+            deletions.append(client.delete(f"/api/tasks/{task['id']}").status_code)
+        return real(*args)
+
+    monkeypatch.setattr(runs, during, delete_then)
+
+    runs.begin_triggered(project["id"])
+
+    assert deletions == [204]
+    nothing_of_triggers(client)
+    assert [r for r in caplog.records if r.levelname == "ERROR"] == []
+
+
+def test_a_task_deleted_while_its_issue_is_read_leaves_nothing_to_do(
+    client: TestClient,
+    github: FakeGitHub,
+    tmp_path: Path,
+    workflows: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    project = synced_project(client, github, tmp_path, 1)
+    triggered(workflows, "triage")
+    task = task_of(client, project, 1)
+    runs = client.app.state.runs
+    with monkeypatch.context() as held_back:
+        held_back.setattr(runs, "begin_triggered", lambda project_id: None)
+        add(client, task["id"], "needs-triage")
+    statuses = []
+    github.during_fetch = lambda: statuses.append(
+        client.delete(f"/api/tasks/{task['id']}").status_code
+    )
+
+    runs.begin_triggered(project["id"])
+
+    assert statuses == [204]
+    nothing_of_triggers(client)
+    assert [r for r in caplog.records if r.levelname == "ERROR"] == []

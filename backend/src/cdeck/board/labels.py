@@ -9,37 +9,18 @@ from collections.abc import Iterable
 from datetime import datetime
 from typing import Literal
 
-from sqlalchemy import Index
-from sqlmodel import Field, Session, SQLModel, col, delete, select
+from sqlmodel import Session, col, delete, select
 
 from cdeck.board.authors import Author
 from cdeck.board.errors import InvalidInput
-from cdeck.board.models import Task, utcnow
+from cdeck.board.label_table import READY_FOR_HUMAN as READY_FOR_HUMAN  # for callers of this module
+from cdeck.board.label_table import TRIAGE_LABELS, WONTFIX, TaskLabel, fold
+from cdeck.board.models import Task
 from cdeck.board.task_lookup import get_task
+from cdeck.workflows import cancelling
 
 # Who set a Label: you, an Agent, the Issue it was copied from, or cdeck for a Run's Task step.
 LabelOrigin = Literal["user", "agent", "copied", "cdeck"]
-
-WONTFIX = "wontfix"
-READY_FOR_HUMAN = "ready-for-human"
-TRIAGE_LABELS = ("needs-triage", "needs-info", "ready-for-agent", READY_FOR_HUMAN, WONTFIX)
-
-
-def fold(name: str) -> str:
-    """The name as Labels are told apart by."""
-    return name.casefold()
-
-
-class TaskLabel(SQLModel, table=True):
-    __table_args__ = (Index("ix_tasklabel_task_key", "task_id", "key", unique=True),)
-
-    id: int | None = Field(default=None, primary_key=True)
-    task_id: int = Field(foreign_key="task.id", index=True)
-    name: str  # as first written
-    key: str  # the name folded, which tells Labels apart
-    origin: str  # a LabelOrigin
-    created_at: datetime = Field(default_factory=utcnow)
-    run_id: int | None = None  # the Run whose Task step set it, for origin `cdeck`
 
 
 def read_labels(session: Session, task_ids: Iterable[int]) -> dict[int, list[TaskLabel]]:
@@ -145,9 +126,6 @@ def _put(
 
 def _cancel_runs_waiting_for_dropped(session: Session, task_id: int) -> None:
     """A blocker that gained `wontfix` while in Done is dropped: Cancel the Runs waiting for it."""
-    # cancelling imports this module, so a module-level import would be a cycle
-    from cdeck.workflows import cancelling
-
     task = session.get(Task, task_id)
     if task is not None:
         cancelling.cancel_runs_waiting_for_dropped(session, task)

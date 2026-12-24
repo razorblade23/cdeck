@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlmodel import Session, col, delete, func, select, update
+from sqlmodel import Session, col, func, select, update
 
 from cdeck.board import (
     blockers,
@@ -42,8 +42,7 @@ from cdeck.db import lock_out_other_changes
 from cdeck.git import Git
 from cdeck.github import Issue
 from cdeck.session_host import SessionHost
-from cdeck.workflows import cancelling, created_tasks, drafts, queued_runs
-from cdeck.workflows.models import TriggerNote
+from cdeck.workflows import cancelling, queued_runs, task_deletion
 from cdeck.workflows.occupancy import unfinished_task_ids
 
 DONE_LIMIT = 20  # Cards
@@ -539,17 +538,14 @@ def _delete_rows(session: Session, task: Task) -> None:
     not enforced by the database. The caller owns the transaction.
     """
     now_holds.note_leaving(session, task.id)
-    cancelling.delete_runs(session, task.id)
+    task_deletion.forget_task(session, task.id)
     labels.delete_for(session, task.id)
     pending_links.delete_for(session, task.id)
     notes.delete_notes_of(session, task.id)
     _release_children(session, task)
     blockers.delete_for(session, task.id)
     claims.delete_for(session, task.id)
-    created_tasks.forget(session, task.id)
-    drafts.forget_task(session, task.id)
     project_drafts.forget_task(session, task.id)
-    session.exec(delete(TriggerNote).where(col(TriggerNote.task_id) == task.id))  # type: ignore[call-overload]
     # Its aliases stay, so that they are never given out again.
     session.exec(
         update(TaskAlias).where(col(TaskAlias.task_id) == task.id).values(task_id=None)  # type: ignore[call-overload]
