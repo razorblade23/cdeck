@@ -810,6 +810,7 @@ A default branch that moved without a Conflict begins none.
 - **Cancel** puts the branch back, at once or once the Agent or the commands have stopped. A restart of cdeck carries the round on.
 - **The switch** turned off, noticed while a round waits, Skips the step with nothing merged: a finished Resolution stays on the branch, and an unfinished one is put back.
 - **Retry** begins the step afresh, with every round. What the branch still holds stays, and is merged only if tested.
+  Limits raised on the Retry are those of every resolving Attempt from then on, its Verify rounds included (as for a press). With `fix_checks:` too they are not those of the Attempts that fix checks, and where the last Attempt was one of those a Retry offers no limits and refuses any sent (`limit_not_taken`).
 - **Accept** is offered for a round that failed only because other branches or tags changed (`refs_changed`): it puts what the Agent resolved back onto the branch, then runs the Verify commands again.
 - The Run page shows each Attempt, its files and the Agent's reasons.
 

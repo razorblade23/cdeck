@@ -27,11 +27,12 @@ def merged_record(task: Task) -> dict[str, Any] | None:
 
 def resolves(run: Run, step: Step) -> bool:
     """Whether the Step is one whose Conflicts an Agent may resolve, and whose limits a Retry
-    takes: a Combine step with `resolve`, a blockers step or the step you asked to resolve one.
+    takes: a Combine or Merge step with `resolve`, a blockers step or the step you asked to
+    resolve one.
     """
     if step.type in ("blockers", RESOLVE_STEP_TYPE):
         return True
-    return step.type == "combine" and "resolve" in definition_of(run, step.key)
+    return step.type in ("combine", MERGE_STEP_TYPE) and "resolve" in definition_of(run, step.key)
 
 
 def is_track_gate(step: Step) -> bool:

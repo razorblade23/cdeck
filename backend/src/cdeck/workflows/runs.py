@@ -1041,6 +1041,8 @@ class Runs:
         if isinstance(plan := retry_plan.decide(db, run), retry_plan.Refusal):
             raise _retry_violation(plan)
         step, steps = plan.step, list(plan.steps)
+        if limits and plan.limits_refused is not None:
+            raise InvalidInput("limit_not_taken", plan.limits_refused)
         if (
             plan.agent is not None
             and (refused := files.refused_limit(plan.agent, limits)) is not None
@@ -1758,7 +1760,9 @@ class Runs:
             # Waits for a cancelled step of the Task to stop, for a place under the cap, for the
             # Task's Session to end, for the Plan limits to fall or for its Worktree to be made,
             # which the next look at the Run finds; it then starts by itself (ADR-0012, ADR-0017).
-            run.state, step.waiting_limits = "queued", limits
+            run.state = "queued"
+            if step.type not in branch_merging.ROUNDS_STEP_TYPES:
+                step.waiting_limits = limits
             step.waiting_for, step.waiting_reset = waiting
             return
         self._start_attempt(replace(to_start, definition=definition))
@@ -1794,7 +1798,9 @@ class Runs:
             model = definition["verify"].get("model")
             definition = verify_rounds.agent_definition(definition)
         run.state = "running"
-        if merging is None:  # those of a Combine step are for each of its Attempts since a Retry
+        # Those of a step that resolves Conflicts are for each such Attempt since a Retry: a
+        # Combine step's come with `merging`, and a Verify round's Attempt leaves the others'.
+        if merging is None and step.type not in branch_merging.ROUNDS_STEP_TYPES:
             step.waiting_limits = None
         step.clear_waiting()
         # The Run's copy of the file passed this when it was read, but links change.

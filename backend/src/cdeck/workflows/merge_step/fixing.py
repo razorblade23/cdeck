@@ -228,7 +228,7 @@ def carry_on(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     checks = _checks_of(fixing)
     step.output = {**(step.output or {}), "fixing": {**fixing, "waits": False, "attempt": number}}
     ctx.start_attempt(
-        AttemptToStart(db, run, task, step, agent, steps, number, step.waiting_limits or {}),
+        AttemptToStart(db, run, task, step, agent, steps, number, {}),
         merging=fix_merging(len(_fixes(step)) + 1, _without_job(fixing["checks"])),
         prompt=prompt(task.worktree_path, task.worktree_branch, checks, excerpts),
     )

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from git_repository import GitRepositories
 from git_repository import git as run_git
 from run_helpers import dispatched, get_run, retry_run
+from sqlmodel import Session, col, select
 from test_combine_steps import step_of
 from test_join_steps import settle
 from test_merge_resolving import (  # noqa: F401
@@ -44,6 +45,7 @@ from workflow_helpers import write_workflow
 from worktree_helpers import updated
 
 from cdeck.github import Checks
+from cdeck.workflows.models import Attempt
 
 pytestmark = [pytest.mark.heavy, pytest.mark.parallel_sessions()]
 
@@ -563,3 +565,36 @@ def test_checks_that_were_all_skipped_leave_a_resolution_not_tested(scene: Resol
     scene.github.set_checks(REPO, scene.head, Checks("passed", none_succeeded=True))
 
     assert assessment(scene)["resolution_tested"] is False
+
+
+def test_limits_raised_on_a_retry_reach_the_verify_round_and_the_next_round_of_a_press(
+    scene: Resolving,
+) -> None:
+    held = scene.tmp_path / "held"
+    fix = plays(
+        {"outcome": "fixed", "summary": "Saw to it.", "questions": ""},
+        commit={"a.txt": "both\n"},
+        wait_for=str(held),
+    )
+    conflicting(
+        scene, VERIFIED, cannot(), resolves(text="one\n"), fix, resolves(text="both again\n")
+    )
+    failed = resolved_run(scene)
+    assert failed["state"] == "failed", failed
+    again = retry_run(scene.client, failed["id"], {"limits": {"minutes": 77}})
+    assert again.status_code == 200, again.text
+
+    def attempts() -> list:
+        scene.client.app.state.runs.look()
+        return step(get_run(scene.client, failed["id"]))["attempts"]
+
+    wait_until(lambda: len(attempts()) == 3)
+    wait_until(lambda: len(stand_in_claude.calls(scene.claude)) == 4)
+    scene.land({"a.txt": "theirs again\n"})
+    held.touch()
+    done = ran_by(scene.client, failed["id"])
+
+    assert done["state"] == "completed", done
+    with Session(scene.client.app.state.runs.engine) as db:
+        query = select(Attempt).where(Attempt.step_id == step(done)["id"]).order_by(col(Attempt.id))
+        assert [a.limits["minutes"] for a in db.exec(query)][-3:] == [77, 77, 77]

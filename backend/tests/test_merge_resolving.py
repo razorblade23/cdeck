@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from git_repository import GitRepositories
 from git_repository import git as run_git
 from run_helpers import dispatched, get_run, retry_run
-from sqlmodel import Session
+from sqlmodel import Session, col, select
 from test_combine_steps import step_of
 from test_gate_steps import answer
 from test_join_steps import settle
@@ -37,6 +37,7 @@ from cdeck.board.models import Task
 from cdeck.git import GitCli
 from cdeck.github import Checks, FailedCheck
 from cdeck.workflows import records
+from cdeck.workflows.models import Attempt
 
 pytestmark = [pytest.mark.heavy, pytest.mark.parallel_sessions()]
 
@@ -1117,3 +1118,77 @@ def test_verify_commands_that_become_unavailable_during_a_round_fail_the_step(
 
     failed(scene, done, "verify_unavailable")
     put_back(scene, ours)
+
+
+# --- limits raised on a Retry -----------------------------------------------------------------
+
+
+def limits_of_attempts(scene: Resolving) -> list[tuple[int, int]]:
+    with Session(scene.client.app.state.runs.engine) as db:
+        query = select(Attempt).order_by(col(Attempt.id))
+        return [(a.number, a.limits["minutes"]) for a in db.exec(query) if a.limits]
+
+
+def test_limits_raised_on_a_retry_reach_every_attempt_of_the_rounds_that_follow(
+    scene: Resolving,
+) -> None:
+    """A resolving Attempt, its Verify round and a second round of resolving."""
+    held = scene.tmp_path / "held"
+    conflicting(
+        scene,
+        VERIFIED,
+        cannot(),
+        resolves(text="one\n"),
+        fixes({"a.txt": "both\n"}, wait_for=str(held)),
+        resolves(text="both again\n"),
+    )
+    scene.go().ended()
+    answer = retry_run(scene.client, scene.run["id"], {"limits": {"minutes": 77}})
+    assert answer.status_code == 200, answer.text
+    scene.until(lambda s: len(s["attempts"]) == 3)
+    wait_for_calls(scene.claude, 4)
+    scene.land({"a.txt": "theirs again\n"})
+    held.touch()
+
+    done = scene.checks()
+
+    assert done["state"] == "completed", done
+    assert [m for _, m in limits_of_attempts(scene)][-3:] == [77, 77, 77]
+    assert len(scene.merge(done)["attempts"]) == 4
+
+
+def test_with_both_blocks_a_retry_after_resolving_offers_limits_for_the_resolving_attempts(
+    scene: Resolving,
+) -> None:
+    conflicting(scene, VERIFIED + "    fix_checks: {}\n", cannot(), resolves())
+    scene.go().ended()
+
+    offered = get_run(scene.client, scene.run["id"])["retry"]
+    assert "minutes" in offered["limit_names"], offered
+    answer = retry_run(scene.client, scene.run["id"], {"limits": {"minutes": 77}})
+    assert answer.status_code == 200, answer.text
+    done = scene.checks()
+
+    assert done["state"] == "completed", done
+    assert limits_of_attempts(scene)[-1][1] == 77
+
+
+def test_after_an_attempt_that_fixes_checks_no_limits_are_offered_or_taken(
+    scene: Resolving,
+) -> None:
+    cannot_fix = {"outcome": "cannot_fix", "summary": "", "reason": "No.", "questions": ""}
+    conflicting(scene, VERIFIED + "    fix_checks: {}\n", resolves(), plays(cannot_fix))
+    scene.go()
+    head = scene.waiting_for_checks()["output"]["head"]
+    number = int(scene.merge()["output"]["pull_request"].rsplit("/", 1)[1])
+    scene.github.open_pull_request_on(REPO, scene.branch, number, head=head)
+    scene.github.set_checks(REPO, head, Checks("failed", (FailedCheck("ci", None, None),)))
+    scene.clock.advance(seconds=61)
+    failed(scene, scene.ended(), "merge_check_failed")
+
+    offered = get_run(scene.client, scene.run["id"])["retry"]
+    assert (offered["limit_names"], offered["base_limits"]) == ([], {})
+    answer = retry_run(scene.client, scene.run["id"], {"limits": {"minutes": 77}})
+
+    assert answer.status_code == 422, answer.text
+    assert answer.json()["reason"] == "limit_not_taken"

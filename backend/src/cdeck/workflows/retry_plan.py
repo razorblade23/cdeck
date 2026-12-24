@@ -179,6 +179,7 @@ class Plan:
     limit_names: tuple[files.LimitName, ...]
     recorded: bool
     children: "ParentRetryPlan | None"
+    limits_refused: str | None = None  # why a Retry that sends limits is refused, in words
 
 
 def _refuse(code: str, message: str | None = None) -> Refusal:
@@ -388,13 +389,28 @@ def decide(db: Session, run: Run) -> Refusal | Plan:
     step = facts.step
     assert step is not None  # NO_ENDED_STEP would have refused
     base: dict[str, Any] = {}
-    agent, names = None, ()
+    agent, names, refused = None, (), None
     if step.type in ATTEMPT_STEP_TYPES or resolves(run, step):
         last = last_attempt(db, step.id)
-        base = dict(last.limits) if last is not None and last.answer is None else {}
-        agent = agent_of_step(run, attempt_definition(run, step))
-        names = files.limits_taken(agent)
-    return Plan(step, tuple(facts.steps), base, agent, names, facts.recorded, facts.children)
+        merges = step.type == MERGE_STEP_TYPE
+        if merges and last is not None and branch_merging.is_fix_attempt(last):
+            refused = (
+                "The last Attempt fixed failed checks, whose limits a Retry does not set: they "
+                "are those of `fix_checks`."
+            )
+        else:
+            base = dict(last.limits) if last is not None and last.answer is None else {}
+            # A Merge step's limits are those of the Agent that resolves (ADR-0068).
+            definition = (
+                branch_merging.agent_definition(run, step)
+                if merges
+                else attempt_definition(run, step)
+            )
+            agent = agent_of_step(run, definition)
+            names = files.limits_taken(agent)
+    return Plan(
+        step, tuple(facts.steps), base, agent, names, facts.recorded, facts.children, refused
+    )
 
 
 @dataclass(frozen=True)
