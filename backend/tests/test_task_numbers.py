@@ -3,12 +3,17 @@
 from pathlib import Path
 
 import pytest
+from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
+from project_draft_helpers import INDEXING, TRACKS, make_almanac, submitted, summary_of
 from sqlmodel import Session
 from task_numbers import rotate_numbers
 from test_projects import make_project
 from test_sync import REPO, make_synced_project
 from test_tasks import board, make_task
+from track_helpers import assess
+from workflow_helpers import minimal
+from worktree_helpers import updated
 
 from cdeck.board import claims
 from cdeck.board.models import Task
@@ -206,3 +211,121 @@ def test_a_dropped_blocker_keeps_its_number_once_deleted(client: TestClient, atl
         number[blocker["id"]],
     )
     assert read(client, f"/api/tasks/{waiting['id']}")["number"] == number[waiting["id"]]
+
+
+def test_the_choices_of_parent_and_blocker_and_an_edited_note_give_the_number(
+    client: TestClient, atlas: dict
+) -> None:
+    make_task(client, atlas["id"], "other")
+    task = make_task(client, atlas["id"], "task")
+    number = rotate_numbers(client, atlas["id"])
+    others = {(i, n) for i, n in number.items() if i != task["id"]}
+
+    for choices in ("parent-choices", "blocker-choices"):
+        found = read(client, f"/api/tasks/{task['id']}/{choices}")
+        assert {(c["id"], c["number"]) for c in found} == others
+    note = client.post(f"/api/tasks/{task['id']}/notes", json={"text": "north"}).json()
+    edited = client.patch(f"/api/notes/{note['id']}", json={"text": "south"})
+
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["task_number"] == number[task["id"]]
+
+
+def test_a_link_to_the_run_of_a_deleted_task_has_no_number(client: TestClient, atlas: dict) -> None:
+    parent = make_task(client, atlas["id"], "parent")
+    child = make_task(client, atlas["id"], "child")
+    number = rotate_numbers(client, atlas["id"])
+    run_id = add_run(client, parent["id"], state="failed")
+    add_run(client, child["id"], state="failed", parent_run_id=run_id)
+
+    [link] = read(client, f"/api/runs/{run_id}")["children"]
+    assert (link["task_id"], link["task_number"]) == (child["id"], number[child["id"]])
+
+    with Session(client.app.state.engine) as db:
+        db.delete(db.get(Task, child["id"]))
+        db.commit()
+    [link] = read(client, f"/api/runs/{run_id}")["children"]
+    assert (link["task_id"], link["task_number"]) == (child["id"], None)
+
+
+def test_live_sessions_and_the_busy_refusal_give_the_number(
+    client: TestClient, session_host: FakeSessionHost, atlas: dict
+) -> None:
+    updated(client, atlas["id"], parallel_sessions=False)
+    holder = make_task(client, atlas["id"], "holder")
+    wanted = make_task(client, atlas["id"], "wanted")
+    number = rotate_numbers(client, atlas["id"])
+    session_host.open(holder["id"])
+
+    [live] = read(client, "/api/sessions")
+    refused = client.post(f"/api/tasks/{wanted['id']}/start", json={})
+
+    assert (live["task_id"], live["task_number"]) == (holder["id"], number[holder["id"]])
+    assert refused.status_code == 409, refused.text
+    [held] = refused.json()["holding_tasks"]
+    assert (held["id"], held["number"]) == (holder["id"], number[holder["id"]])
+
+
+def test_a_projects_draft_and_what_it_moves_give_the_number(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    almanac = make_almanac(client, tmp_path, workflows)
+    author = make_task(client, almanac["id"], "Sort out the rules")
+    moving = make_task(client, almanac["id"], "Index the sources")
+    assert assess(client, moving["id"], kind="research", areas=["index"]).status_code == 200
+    number = rotate_numbers(client, almanac["id"])
+    headers = {"X-Cdeck-Author": "agent", "X-Cdeck-Session": str(author["id"])}
+    tracks = [TRACKS[0], INDEXING, TRACKS[1], TRACKS[3]]
+
+    draft = submitted(client, almanac, headers, tracks=tracks)
+
+    assert (draft["task_id"], draft["task_number"]) == (author["id"], number[author["id"]])
+    [move] = summary_of(client, almanac)["moves"]
+    assert (move["task_id"], move["task_number"]) == (moving["id"], number[moving["id"]])
+
+
+def test_a_workflows_draft_gives_the_number(
+    client: TestClient, atlas: dict, workflows: Path
+) -> None:
+    make_task(client, atlas["id"], "other")
+    author = make_task(client, atlas["id"], "author")
+    number = rotate_numbers(client, atlas["id"])
+    headers = {"X-Cdeck-Author": "agent", "X-Cdeck-Session": str(author["id"])}
+
+    minimal(workflows, "dig", "atlas")
+    text = (workflows / "dig.yaml").read_text() + "# changed\n"
+    response = client.post(
+        "/api/workflow-drafts",
+        json={"id": "fresh", "text": text, "reason": "Because."},
+        headers=headers,
+    )
+
+    assert response.status_code == 201, response.text
+    draft = response.json()
+    assert (draft["task_id"], draft["task_number"]) == (author["id"], number[author["id"]])
+
+
+def test_the_plans_of_run_next_and_run_children_give_the_numbers(
+    client: TestClient, atlas: dict, workflows: Path
+) -> None:
+    minimal(workflows, "tri", "atlas")
+    parent = make_task(client, atlas["id"], "parent", column="next")
+    first = make_task(client, atlas["id"], "first", parent_id=parent["id"])
+    second = make_task(client, atlas["id"], "second", parent_id=parent["id"])
+    for child in (first, second):
+        label = {"name": "ready-for-agent"}
+        assert client.post(f"/api/tasks/{child['id']}/labels", json=label).status_code == 200
+    add_blocker(client, second["id"], first["id"])
+    number = rotate_numbers(client, atlas["id"])
+
+    children = read(client, f"/api/tasks/{parent['id']}/run-children")
+    queue = read(client, f"/api/projects/{atlas['id']}/run-next")
+
+    assert (children["task_id"], children["task_number"]) == (parent["id"], number[parent["id"]])
+    listed = {c["task_id"]: c for c in children["children"]}
+    assert {i: c["task_number"] for i, c in listed.items()} == {
+        t["id"]: number[t["id"]] for t in (first, second)
+    }
+    assert listed[second["id"]]["blocked_by_numbers"] == [number[first["id"]]]
+    [left] = queue["left_out"]
+    assert (left["task_id"], left["task_number"]) == (parent["id"], number[parent["id"]])

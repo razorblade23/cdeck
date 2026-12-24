@@ -6,6 +6,8 @@ The Board is at `/board`; cdeck opens on the [Desk](desk.md) at `/`.
 
 Every Task has a number, written `T-42`, which is its id. It is shown before the title on the Card, at the top of the Task panel, in the title of the [Focus view](focus-view.md#focus-view) and in the corner of an item of the [Desk](desk.md), where it opens the Task, in both layouts. A number is never given to another Task: not after its Task is deleted, and not after cdeck restarts, and it is the same in every Project. `#42` always means an Issue. Writing `T-42` in text that is [rendered as markdown](markdown.md#task-numbers) opens that Task.
 
+cdeck stores the number with each Task, unique within its Project, apart from the Task's id, which is its own internal key; for now the two are equal. Wherever the API gives a Task's id it gives that number beside it (`number`, `parent_number`, `task_number` and so on), and `GET /api/projects/{project_id}/tasks/by-number/{number}` finds a Project's Task by it, answering 404 when the Project has no such number.
+
 ## Project colours
 
 Each Project has a colour. It is assigned automatically, one of six by the order the Projects were created, repeating beyond six, until you choose another on the Edit project page: one of the six, or any custom colour. The page warns about a colour that is hard to read on a Card or close to the colour of a state, but lets you save it. It shows, in both layouts:

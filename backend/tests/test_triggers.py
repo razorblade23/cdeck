@@ -10,6 +10,7 @@ from helpers import link, moved
 from httpx2 import Response
 from run_helpers import dispatch, dispatched, finished
 from sqlmodel import Session, select
+from task_numbers import rotate_numbers
 from test_projects import make_project
 from test_sync import REPO, sync
 from test_tasks import board
@@ -623,7 +624,12 @@ def test_a_note_is_dismissed_and_gone(client: TestClient, tmp_path: Path, workfl
     task = local_task(client, project)
     add(client, task["id"], "needs-triage")
     add(client, task["id"], "second")  # one begins, one drops
+    local_task(client, project, "other")
+    number = rotate_numbers(client, project["id"])
     [note] = notes_of(client, task["id"])
+    [listed_note] = client.get(f"/api/projects/{project['id']}/trigger-notes").json()
+    for found in (note, listed_note):
+        assert (found["task_id"], found["task_number"]) == (task["id"], number[task["id"]])
 
     assert client.delete(f"/api/trigger-notes/{note['id']}").status_code == 204
 

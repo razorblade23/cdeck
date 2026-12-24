@@ -6,6 +6,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from sqlmodel import Session
+from task_numbers import rotate_numbers
 from test_sync import REPO
 from test_tasks import make_task
 from worktree_helpers import with_worktree
@@ -141,13 +142,14 @@ def test_another_tasks_branch_that_clashes_is_named_with_its_files_and_latest_ru
     git.clashes[repository, mine, theirs] = ["a.py", "b/c.py"]
     add_run(client, other)
     latest = add_run(client, other)
+    number = rotate_numbers(client, project["id"])
 
     found = evidence(client, add_run(client, task))
 
     assert found["conflicts"] == [
         {
             "task_id": other["id"],
-            "task_number": other["number"],
+            "task_number": number[other["id"]],
             "issue_number": None,
             "title": "theirs",
             "files": ["a.py", "b/c.py"],
