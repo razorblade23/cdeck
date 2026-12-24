@@ -36,6 +36,7 @@ from worktree_helpers import updated
 from cdeck.board.models import Task
 from cdeck.git import GitCli
 from cdeck.github import Checks, FailedCheck
+from cdeck.workflows import records
 
 pytestmark = [pytest.mark.heavy, pytest.mark.parallel_sessions()]
 
@@ -1050,3 +1051,69 @@ def test_nothing_is_merged_once_the_switch_is_off(scene: Resolving, phase: str) 
         assert scene.parents(scene.head)[0] == ours
     else:
         assert scene.head == ours
+
+
+# --- Verify commands that can't start --------------------------------------------------------
+
+
+def no_verifying(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have the supervisor of the Verify commands fail to start."""
+    real = records.start_supervisor
+
+    def broken(*args, **kwargs):
+        if kwargs.get("verify"):
+            raise OSError("no more processes")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(records, "start_supervisor", broken)
+
+
+@pytest.mark.parametrize("phase", ["first", "accept"])
+def test_verify_commands_that_cannot_start_fail_the_step_put_back_and_retryable(
+    scene: Resolving, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    held = scene.tmp_path / "held"
+    if phase == "first":
+        ours = conflicting(scene, VERIFIED, resolves(), resolves())
+        with monkeypatch.context() as broken:
+            no_verifying(broken)
+            done = scene.go().ended()
+    else:
+        ours = conflicting(scene, VERIFIED, resolves(wait_for=str(held)), resolves())
+        scene.go()
+        scene.until(lambda s: s["attempts"])
+        wait_for_calls(scene.claude, 2)
+        run_git(scene.repository, "tag", "moved", "main")
+        held.touch()
+        assert scene.merge(scene.ended())["failure_reason"] == "refs_changed"
+        with monkeypatch.context() as broken:
+            no_verifying(broken)
+            assert accept(scene.client, scene.run["id"]).status_code == 200
+            done = scene.ended()
+
+    step = failed(scene, done, "verify_unavailable")
+    assert "no more processes" in step["failure_message"]
+    put_back(scene, ours)
+
+    assert retry_run(scene.client, scene.run["id"]).status_code == 200
+    done = scene.checks()
+    assert done["state"] == "completed", done
+
+
+def test_verify_commands_that_become_unavailable_during_a_round_fail_the_step(
+    scene: Resolving, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first commands run and fail; those after the Verify round can't start."""
+    held = scene.tmp_path / "held"
+    fix = fixes({"a.txt": "both\n"}, wait_for=str(held))
+    ours = conflicting(scene, VERIFIED, resolves(text="one\n"), fix)
+    scene.go()
+    scene.until(lambda s: len(s["attempts"]) == 2)
+    wait_for_calls(scene.claude, 3)
+    no_verifying(monkeypatch)
+    held.touch()
+
+    done = scene.ended()
+
+    failed(scene, done, "verify_unavailable")
+    put_back(scene, ours)

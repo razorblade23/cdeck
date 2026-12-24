@@ -210,6 +210,9 @@ def _start_verifying(ctx: AgentSteps, db: Session, run: Run, step: Step, task: T
     number = last.number + 1
     set_combining(step, replace(_held(step), waits=False))
     ctx.launch(AttemptToStart(db, run, task, step, definition, steps, number, dict(last.limits)))
+    if step.state != "running":  # it could not start: the step has failed, the branch put back
+        ctx.commit(db)
+        return True
     if step.waiting_for is not None or not again:  # commands that run again have no Agent
         round_launched(ctx.git, step)
     else:
