@@ -46,7 +46,7 @@ def attempt_ended(
     if attempt.verify_round is None:
         branch_merging.resolution_taken(ctx, db, run, step, attempt, output, found)
         if step.state == "running":
-            list_resolutions(step, done=attempt.verification is None)
+            note_resolutions(step, done=attempt.verification is None)
         return Running()
     definition = attempt_definition(run, step)
     progress = verify_rounds.take(ctx, db, run, step, attempt, output, found, definition)
@@ -61,7 +61,7 @@ def attempt_ended(
     return progress
 
 
-def list_resolutions(step: Step, *, done: bool) -> None:
+def note_resolutions(step: Step, *, done: bool) -> None:
     """Have the output list the Resolutions so far. With `done`, the latest one needs no Verify
     command and the step compares the branch with it from now on.
     """
