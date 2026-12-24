@@ -299,7 +299,7 @@ def test_resume_in_a_busy_project_names_the_holder_and_can_stop_it(
     refusal = refused(client, session_host, pid, task["id"])
     assert refusal["reason"] == "project_busy"
     assert refusal["holding_tasks"] == [
-        {"id": holder["id"], "title": "holder", "agent": "claude-code"}
+        {"id": holder["id"], "number": holder["number"], "title": "holder", "agent": "claude-code"}
     ]
 
     resumed(client, task["id"], stop_session_task_ids=[holder["id"]])
