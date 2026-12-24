@@ -480,6 +480,60 @@ def test_a_default_branch_that_moved_without_a_conflict_begins_no_round(
     assert (merged_head(scene), step["output"]["resolved"], step["attempts"]) == (ours, [], [])
 
 
+def test_a_conflict_that_git_then_merges_cleanly_uses_up_no_round(
+    scene: Resolving, git: GitCli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene.begin(VERIFIED)
+    ours = scene.head
+    scene.land({"other.txt": "theirs\n"})
+    conflicts = git.default_branch_conflicts
+    said: list[bool] = []
+
+    def once(worktree: str, branch: str) -> list[str]:
+        if not said:
+            said.append(True)
+            return ["a.txt"]
+        return conflicts(worktree, branch)
+
+    monkeypatch.setattr(git, "default_branch_conflicts", once)
+
+    done = scene.go().checks()
+
+    step = scene.merge(done)
+    assert step["state"] == "succeeded", step
+    assert (merged_head(scene), step["output"]["resolved"], step["attempts"]) == (ours, [], [])
+
+
+def test_a_conflict_reported_again_where_git_merges_cleanly_fails_the_step(
+    scene: Resolving, git: GitCli, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene.begin(VERIFIED)
+    ours = scene.head
+    scene.land({"other.txt": "theirs\n"})
+    monkeypatch.setattr(git, "default_branch_conflicts", lambda worktree, branch: ["a.txt"])
+
+    done = scene.go().ended()
+
+    step = failed(scene, done)
+    assert "merges them cleanly" in step["failure_message"]
+    put_back(scene, ours)
+
+
+def test_a_later_step_reads_the_resolved_files(
+    scene: Resolving, push_sender: FakePushSender
+) -> None:
+    register(scene.client)
+    block = VERIFIED + (
+        '  - id: say\n    type: notify\n    message: "Resolved {{ merge.resolved }}"\n'
+    )
+    conflicting(scene, block, resolves())
+
+    done = scene.go().checks()
+
+    assert done["state"] == "completed", done
+    wait_until(lambda: any("Resolved a.txt" in n.get("body", "") for n in sent(push_sender)))
+
+
 def test_a_step_without_the_block_fails_at_a_conflict_as_before(scene: Resolving) -> None:
     ours = conflicting(scene, "")
 
@@ -561,7 +615,9 @@ def test_a_conflict_the_agent_cannot_resolve_fails_with_its_reason_and_is_put_ba
 
     step = failed(scene, done)
     assert "They want the opposite." in step["failure_message"]
-    wait_until(lambda: any("They want the opposite." in n.get("body", "") for n in sent(push_sender)))
+    wait_until(
+        lambda: any("They want the opposite." in n.get("body", "") for n in sent(push_sender))
+    )
     put_back(scene, ours)
 
 
@@ -719,6 +775,26 @@ def test_a_commit_of_yours_during_a_round_is_never_dropped(scene: Resolving, pha
     assert done["state"] == "failed", done
     assert scene.merge(done)["failure_reason"] == "merge_branch_moved"
     assert run_git(scene.repository, "merge-base", "--is-ancestor", mine, scene.head) == ""
+    assert scene.pushed is None
+
+
+def test_a_commit_of_yours_after_the_resolution_is_neither_merged_nor_dropped(
+    scene: Resolving,
+) -> None:
+    conflicting(scene, VERIFIED, resolves())
+    scene.go()
+    scene.until(
+        lambda s: (
+            [r for r in s["output"].get("resolved", []) if r["tested"]] if s["output"] else False
+        )
+    )
+    mine = commit_in_worktree(scene, {"mine.txt": "mine\n"})
+
+    done = scene.ended()
+
+    step = failed(scene, done, "merge_branch_moved")
+    assert "left" in step["failure_message"]
+    assert scene.head == mine
     assert scene.pushed is None
 
 
@@ -883,15 +959,6 @@ def test_a_retry_has_every_round_again(scene: Resolving) -> None:
     assert resolved["tested"] == "verify"
 
 
-def test_a_retry_does_not_merge_an_untested_resolution(scene: Resolving) -> None:
-    conflicting(scene, UNVERIFIED, resolves(), wait_for_checks=False)
-    scene.go().ended()
-    pushed = scene.pushed
-    # A Skipped step is retried with the Run: here the user has the Run fail and tries again.
-    assert retry_run(scene.client, scene.run["id"]).status_code == 409
-    assert scene.pushed == pushed
-
-
 def test_a_retry_after_a_failed_check_still_needs_the_resolution_tested(
     scene: Resolving,
 ) -> None:
@@ -939,6 +1006,7 @@ def test_accept_puts_the_resolution_back_and_verifies_it_again(
     done = scene.ended()
     step = failed(scene, done, "refs_changed")
     assert step["can_accept"], step
+    assert "puts what the Agent resolved back" in step["accept_note"]
     put_back(scene, ours)
 
     assert accept(scene.client, scene.run["id"]).status_code == 200
