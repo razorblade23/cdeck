@@ -2,6 +2,8 @@
 
 Status: accepted. Amends ADR-0012, ADR-0013 and ADR-0024.
 
+Amended by [ADR-0068](0068-a-merge-steps-conflict-may-be-resolved-by-an-agent-and-agents-are-told-of-parallel-work.md) (not built yet): a prompt may name the Project's Parallel work, and a Merge step may have an Agent resolve its Conflict. There are still no path holds.
+
 ADR-0012 counted every Agent step under one limit, so a read-only triage waited behind a 40-minute implement. Read-only and file-changing steps now have a limit each, and nothing predicts or holds the paths a step may touch. cdeck instead shows which branches really conflict, when you review.
 
 **A limit for each kind.** In each Project, the Agent step limit (`CDECK_AGENT_STEP_LIMIT`, still 1 by default) now counts only Agent steps that may change files. A new Read-only step limit (`CDECK_READ_ONLY_STEP_LIMIT`, 3 by default) counts Agent steps that may not, and Model steps on Claude. The optional ceiling still covers both kinds across all Projects, and local Attempts keep their own cap (ADR-0028). A Queued Run holds back only newer ones that compete with it, under the same limit or the ceiling. A Run going straight on to its next step may pass older Queued Runs only if that step counts under the same limit as its last one: otherwise it would take a place it never gave up.
