@@ -1,6 +1,6 @@
 name: Coverage
 
-# The backend's branch coverage over all its tests, weekly and on request. It only reports, and
+# The backend's and the frontend's coverage over all their tests, weekly and on request. It only reports, and
 # Pull requests get nothing of it (docs/testing.md#coverage).
 on:
   schedule:
@@ -73,13 +73,52 @@ jobs:
             uv run --locked --only-group dev coverage json -o coverage.json
             uv run --locked --only-group dev coverage html -d ../htmlcov/backend
           fi
+      # The frontend's tests run here, after the backend's report: a failure of theirs must not
+      # stop that one.
+      - if: ${{ !cancelled() }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # As for the backend, the status is written only where there is data, so tests that
+      # never ran count as missing.
+      - name: Frontend tests with coverage
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: |
+          shopt -s nullglob
+          npm ci
+          status=0
+          npm run coverage || status=$?
+          data=(coverage-data/frontend.coverage/*.json)
+          if (( ${#data[@]} )); then
+            echo "$status" > coverage-data/frontend.status
+          fi
+          exit "$status"
+      - name: Frontend reports
+        if: ${{ !cancelled() }}
+        working-directory: frontend
+        run: |
+          if [[ -f coverage-data/frontend.status ]]; then
+            npm run coverage:modules
+            npm run coverage:components
+          fi
       # One line for each part measured. The step fails on a figure that isn't whole.
       - name: Summary
         if: ${{ !cancelled() }}
         run: |
           echo "## Coverage" >> "$GITHUB_STEP_SUMMARY"
+          status=0
           python3 scripts/coverage_summary.py --name Backend --data backend/coverage-data \
-            --report backend/coverage.json --group fast --group heavy >> "$GITHUB_STEP_SUMMARY"
+            --report backend/coverage.json --group fast --group heavy >> "$GITHUB_STEP_SUMMARY" \
+            || status=1
+          for part in modules:ts components:tsx; do
+            python3 scripts/coverage_summary.py --name "\`.${part#*:}\` ${part%:*}" \
+              --data frontend/coverage-data --report "htmlcov/${part%:*}/coverage-summary.json" \
+              --group frontend >> "$GITHUB_STEP_SUMMARY" || status=1
+          done
+          exit "$status"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:

@@ -76,3 +76,48 @@ def test_no_report_though_every_group_has_data(tmp_path: Path, capsys):
     code, line = run(capsys, tmp_path, tmp_path / "none.json")
     assert code == 1
     assert line == "- **Backend**: no figure. **The report could not be made.**\n"
+
+
+def run_frontend(capsys, data: Path, report: Path) -> tuple[int, str]:
+    arguments = ["--name", "`.ts` modules", "--data", str(data), "--report", str(report)]
+    code = coverage_summary.main([*arguments, "--group", "frontend"])
+    return code, capsys.readouterr().out
+
+
+@pytest.fixture
+def c8_report(tmp_path: Path) -> Path:
+    """What c8's `json-summary` reporter writes."""
+    path = tmp_path / "coverage-summary.json"
+    lines = {"total": 200, "covered": 25, "skipped": 0, "pct": 12.5}
+    path.write_text(json.dumps({"total": {"lines": lines}}))
+    return path
+
+
+def frontend_group(data: Path, status: int = 0) -> None:
+    """Node's data is a directory of files, where coverage.py's is one file."""
+    (data / "frontend.coverage").mkdir()
+    (data / "frontend.coverage" / "coverage-1.json").write_text("{}")
+    (data / "frontend.status").write_text(f"{status}\n")
+
+
+def test_c8_report_gives_the_line_coverage(tmp_path: Path, c8_report: Path, capsys):
+    frontend_group(tmp_path)
+    assert run_frontend(capsys, tmp_path, c8_report) == (
+        0,
+        "- **`.ts` modules**: 12.5% of lines covered (25 of 200)\n",
+    )
+
+
+def test_failed_frontend_tests_make_the_figure_partial(tmp_path: Path, c8_report: Path, capsys):
+    frontend_group(tmp_path, status=1)
+    code, line = run_frontend(capsys, tmp_path, c8_report)
+    assert code == 1
+    assert line.endswith("**Partial figure: the frontend tests did not pass.**\n")
+
+
+def test_an_empty_data_directory_is_no_data(tmp_path: Path, capsys):
+    (tmp_path / "frontend.coverage").mkdir()
+    (tmp_path / "frontend.status").write_text("0\n")
+    code, line = run_frontend(capsys, tmp_path, tmp_path / "none.json")
+    assert code == 1
+    assert line == "- **`.ts` modules**: no figure. **No data from the frontend tests.**\n"

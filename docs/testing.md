@@ -63,16 +63,29 @@ The `skip-changelog` label leaves a Pull request out.
 
 ## Coverage
 
-The coverage workflow (`.github/workflows/coverage.yml`) measures the branch coverage of the backend's `cdeck` package over all backend tests. It only reports: there is no threshold, and nothing goes to an outside service.
+The coverage workflow (`.github/workflows/coverage.yml`) measures the branch coverage of the backend's `cdeck` package over all backend tests, and the line coverage of the frontend's `src/` over all its tests. It only reports: there is no threshold, and nothing goes to an outside service.
 
-It runs every Monday on `main`, and on request: **Actions → Coverage → Run workflow**, or `gh workflow run coverage.yml --ref BRANCH`. It doesn't run on Pull requests, as CI already takes about 11 minutes there and measuring makes tests slower. A plain local `uv run pytest` measures nothing.
+It runs every Monday on `main`, and on request: **Actions → Coverage → Run workflow**, or `gh workflow run coverage.yml --ref BRANCH`. It doesn't run on Pull requests, as CI already takes about 11 minutes there and measuring makes tests slower. A plain local `uv run pytest` or `npm test` measures nothing.
 
 Read the result on the run's page:
 
-- The summary has a line for the backend: the total percentage (lines and branches together), and how many of all branches are covered.
-- The artifact `coverage-html` holds the HTML reports, the backend's in `backend/`.
+- The summary has three lines:
+  - Backend: the total percentage (lines and branches together), and how many of all branches are covered.
+  - `.ts` modules and `.tsx` components: the percentage of lines covered. The frontend has a line for each, so that the components, which no test loads, neither hide in the modules' figure nor drag it down.
+- The artifact `coverage-html` holds the HTML reports, in `backend/`, `modules/` and `components/`.
 
-The fast and the heavy tests run on runners of their own, selected as in CI, and the report job combines their data. If a group's tests fail or its data is missing, the line says **Partial figure** and names the group, and the run fails.
+The fast and the heavy tests run on runners of their own, selected as in CI, and the report job combines their data. If a group's tests fail or its data is missing, the line says **Partial figure** (or **no figure**) and names the group, and the run fails. The frontend's tests are one group, run by the report job.
+
+### The frontend's lines
+
+[c8](https://github.com/bcoe/c8) measures what `npm test` runs. `npm run coverage` in `frontend/` collects the data, then `npm run coverage:modules` and `npm run coverage:components` write one HTML report each to `htmlcov/`.
+
+Every file counts, also one that no test loads. Left out are the test files and the type declarations (`*.d.ts`, the generated API types among them).
+
+The figures are rougher than the backend's:
+
+- There is no branch figure: c8 counts a file that no test loads as a single branch, whatever is in it.
+- Every line of a file is a line, comments, blank lines and types included. A module of types only is never loaded, so it counts as not covered.
 
 ### Processes the tests start
 

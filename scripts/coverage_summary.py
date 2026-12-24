@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Prints one line of the coverage report's job summary (.github/workflows/coverage.yml).
 
-The test groups leave `<group>.coverage` and `<group>.status` (pytest's exit status) in the data
-directory once their tests have run to the end. A group without both is missing. With a group
-missing or not passed, or with no report, the line says so and the exit status is 1: a partial
-figure must never pass for a whole one.
+The test groups leave `<group>.coverage` (coverage.py's file, or a directory of Node's) and
+`<group>.status` (the tests' exit status) in the data directory once their tests have run to the
+end. A group without both is missing. With a group missing or not passed, or with no report, the
+line says so and the exit status is 1: a partial figure must never pass for a whole one.
+
+The report is `coverage json`'s or c8's `json-summary`. c8's gives lines only: it counts a file
+that no test loads as a single branch, so its branch figure means nothing.
 """
 
 import argparse
@@ -13,12 +16,28 @@ import sys
 from pathlib import Path
 
 
+def has_data(path: Path) -> bool:
+    return path.is_file() or (path.is_dir() and any(path.iterdir()))
+
+
+def figure(report: Path) -> str:
+    data = json.loads(report.read_text())
+    if "total" in data:  # c8
+        lines = data["total"]["lines"]
+        return f"{lines['pct']}% of lines covered ({lines['covered']} of {lines['total']})"
+    totals = data["totals"]
+    return (
+        f"{totals['percent_covered_display']}% with branches measured "
+        f"({totals['covered_branches']} of {totals['num_branches']} branches covered)"
+    )
+
+
 def summary_line(name: str, data: Path, report: Path, groups: list[str]) -> tuple[str, bool]:
     """The line, and whether the figure is whole."""
     missing, failed = [], []
     for group in groups:
         status = data / f"{group}.status"
-        if not (status.is_file() and (data / f"{group}.coverage").is_file()):
+        if not (status.is_file() and has_data(data / f"{group}.coverage")):
             missing.append(group)
         elif status.read_text().strip() != "0":
             failed.append(group)
@@ -32,11 +51,7 @@ def summary_line(name: str, data: Path, report: Path, groups: list[str]) -> tupl
     if not report.is_file():
         reasons = reasons or "the report could not be made"
         return f"- **{name}**: no figure. **{reasons[0].upper()}{reasons[1:]}.**", False
-    totals = json.loads(report.read_text())["totals"]
-    line = (
-        f"- **{name}**: {totals['percent_covered_display']}% with branches measured "
-        f"({totals['covered_branches']} of {totals['num_branches']} branches covered)"
-    )
+    line = f"- **{name}**: {figure(report)}"
     if reasons:
         line += f". **Partial figure: {reasons}.**"
     return line, not reasons
