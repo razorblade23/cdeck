@@ -51,9 +51,17 @@ The race rules (a Cancel or a Retry during the outside part of a transaction) ar
 
 ## CI
 
-GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint and format check, and the frontend's lint, tests and build), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/images/`, and a newer push ends the run of the one before. `make lint` runs the same lint and format checks locally (the backend's, then the frontend's lint).
+GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint and format check, the frontend's lint, tests and build, and the [generated API types](#generated-api-types)), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/images/`, and a newer push ends the run of the one before. `make lint` runs the same lint and format checks locally (the backend's, then the frontend's lint).
 
 The full suite is still run locally before a Pull request.
+
+### Generated API types
+
+`frontend/src/api/schema.d.ts` is generated from the backend's API, and `checks` fails if it no longer matches. It regenerates the file against a [throwaway cdeck](agents/parallel-work.md#the-users-own-cdeck), shows the difference and names the command that fixes it. Run that from the repository's root, after `uv sync` in `backend/` and `npm ci` in `frontend/`, and commit the file:
+
+```sh
+sh scripts/preview.sh 'cd frontend && API_URL=$URL npm run gen:api'
+```
 
 ### What a green Pull request does not cover
 
@@ -65,7 +73,6 @@ The full suite is still run locally before a Pull request.
 | `test_the_real_srt_sandbox_refuses_what_is_not_granted` in `tests/test_verify_steps.py`, a Verify step in a real Sandbox | No `srt`: skipped. |
 | The real Claude Code, Codex, Ollama and GitHub, outside the tests above | The tests use stand-ins and fakes, on a runner and locally alike. |
 | The frontend's components (`.tsx`) at work | No test loads them. They get only the lint, the type check and the build. |
-| Whether `frontend/src/api/schema.d.ts` still matches the backend's API | Nothing compares them. |
 | Anything at all, in a Pull request that changes only Markdown files or `docs/images/` | CI doesn't run for it, though tests read some Markdown files, such as `backend/src/cdeck/cli/guide.md` and `docs/workflows/spec.md`. |
 
 Real Sandbox tests are kept out of GitHub by decision: CI gets no Sandbox setup (no `srt`, `bwrap` or AppArmor installation) and no credentials. Only the full suite run locally runs them, on a machine that has what they need; the skip reasons at the end of the run say what didn't.
