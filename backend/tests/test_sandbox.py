@@ -8,8 +8,10 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -18,6 +20,7 @@ import stand_in_claude
 from test_whole_agent_sandbox import with_ripgrep
 
 from cdeck import sandbox
+from cdeck.agents.claude_code import stepping
 
 
 @pytest.fixture
@@ -351,6 +354,104 @@ def test_a_program_in_the_real_srt_sandbox_makes_a_nested_namespace_only_with_ne
     require_sandbox(run(plain, ":"))
     assert run(whole, "unshare -Ur true").returncode == 0
     assert run(plain, "unshare -Ur true").returncode != 0
+
+
+# Stands for Claude Code in the Sandbox: each shell command is a `bwrap` of its own inside, which
+# hides the login paths that are there. It runs one, waits for the test, and runs one again.
+NESTED_COMMANDS = """
+command() {
+    hide=
+    for path in "$HOME/.claude" "$HOME/.claude.json" "$HOME/.codex"; do
+        if [ -d "$path" ]; then hide="$hide --tmpfs $path"
+        elif [ -e "$path" ]; then hide="$hide --ro-bind /dev/null $path"
+        fi
+    done
+    bwrap --ro-bind / / $hide true
+}
+command || exit
+touch "$1/ready"
+tries=0
+while [ ! -e "$1/replaced" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 600 ] || exit 3
+    sleep 0.1
+done
+command
+"""
+
+
+@pytest.mark.heavy
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="bwrap is Linux only")
+@pytest.mark.parametrize("state_file_mounted", [False, True], ids=["needs", "single-file-mount"])
+def test_commands_of_a_claude_code_step_still_run_after_the_state_file_is_replaced(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    short_temporary: Path,
+    state_file_mounted: bool,
+) -> None:
+    """Heavy, and needs a real `srt` (see `require_sandbox`), and `claude` for where it is
+    installed: it is not run. With the state file mounted on its own, as it was, the commands
+    fail, which shows that the test catches that (T-1022).
+    """
+    claude = shutil.which("claude")
+    if shutil.which("srt") is None or claude is None:
+        pytest.skip("claude or srt is not installed")
+    with_ripgrep(tmp_path, monkeypatch, claude)
+    # Not under /tmp, where the Sandbox hides everything whatever is mounted.
+    home = Path(tempfile.mkdtemp(prefix=".whole-home-", dir=Path(__file__).parent))
+    try:
+        (home / ".claude").mkdir(mode=0o700)
+        states = [home / ".claude.json", home / ".claude" / ".claude.json"]
+        for state in states:
+            state.write_text("{}")
+        monkeypatch.setenv("HOME", str(home))
+        tree, settings, signals = tmp_path / "tree", tmp_path / "settings", short_temporary
+        tree.mkdir()
+        settings.mkdir()
+        declared = stepping.needs({"directory": str(tree)}, str(settings), str(signals))
+        assert declared is not None
+        if state_file_mounted:
+            declared["write"] = [*declared["write"], str(states[0])]
+            del declared["env"]["CLAUDE_CONFIG_DIR"]
+        reach = sandbox.reach_of({"directory": str(tree)})
+        env = sandbox.wrap(reach, str(settings), str(signals))["env"]
+        spec = sandbox.wrap(reach, str(settings), str(signals), sandbox.needs_of(declared))
+
+        program = subprocess.Popen(
+            [*spec["argv"], "sh", "-c", NESTED_COMMANDS, "commands", str(signals)],
+            cwd=tree,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 60
+            while not (signals / "ready").exists() and program.poll() is None:
+                assert time.monotonic() < deadline, "the first command did not finish"
+                time.sleep(0.05)
+            if program.poll() is not None:  # it ended before it was ready: nothing was replaced
+                _, stderr = program.communicate()
+                require_sandbox(subprocess.CompletedProcess([], program.returncode, "", stderr))
+                pytest.fail(f"the program ended before the state file was replaced: {stderr}")
+            for state in states:
+                new = state.with_name("new-state")
+                new.write_text("{}")
+                new.replace(state)
+            (signals / "replaced").touch()
+            _, stderr = program.communicate(timeout=90)
+        finally:
+            program.kill()
+            program.wait()
+
+        if state_file_mounted:
+            assert program.returncode != 0
+            assert "Can't bind mount /oldroot/dev/null on /newroot" in stderr
+            assert ".claude.json: Unable to mount source on destination" in stderr
+        else:
+            assert program.returncode == 0, stderr
+    finally:
+        shutil.rmtree(home, ignore_errors=True)
 
 
 def test_the_program_is_started_by_a_wrapper_that_narrows_no_proxy_to_loopback(
