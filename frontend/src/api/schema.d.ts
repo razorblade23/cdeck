@@ -2146,6 +2146,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/renumber": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Renumber
+         * @description What Renumber would change. Nothing is changed.
+         */
+        get: operations["preview_renumber_api_projects__project_id__renumber_get"];
+        put?: never;
+        /**
+         * Renumber Project
+         * @description Give the Project's Tasks the numbers 1..n in the order they were made. The old numbers
+         *     still find their Tasks.
+         */
+        post: operations["renumber_project_api_projects__project_id__renumber_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4021,6 +4046,71 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** RenumberDone */
+        RenumberDone: {
+            /** Task Count */
+            task_count: number;
+            /** Old First */
+            old_first: number | null;
+            /** Old Last */
+            old_last: number | null;
+            /** New First */
+            new_first: number | null;
+            /** New Last */
+            new_last: number | null;
+            /** Mention Count */
+            mention_count: number;
+            /** Texts */
+            texts: components["schemas"]["RenumberText"][];
+            /** Keeps Old Numbers */
+            keeps_old_numbers: string[];
+            /** Backup Path */
+            backup_path: string;
+        };
+        /** RenumberMention */
+        RenumberMention: {
+            /** Old */
+            old: number;
+            /** New */
+            new: number;
+        };
+        /** RenumberPreview */
+        RenumberPreview: {
+            /** Task Count */
+            task_count: number;
+            /** Old First */
+            old_first: number | null;
+            /** Old Last */
+            old_last: number | null;
+            /** New First */
+            new_first: number | null;
+            /** New Last */
+            new_last: number | null;
+            /** Mention Count */
+            mention_count: number;
+            /** Texts */
+            texts: components["schemas"]["RenumberText"][];
+            /** Keeps Old Numbers */
+            keeps_old_numbers: string[];
+            /** Refusal Code */
+            refusal_code: string | null;
+            /** Refusal Reason */
+            refusal_reason: string | null;
+        };
+        /**
+         * RenumberText
+         * @description A text whose mentions are rewritten, of the Task with this number before Renumber.
+         */
+        RenumberText: {
+            /** Task Id */
+            task_id: number;
+            /** Task Number */
+            task_number: number;
+            /** Place */
+            place: string;
+            /** Mentions */
+            mentions: components["schemas"]["RenumberMention"][];
+        };
         /**
          * ResolutionRead
          * @description One Conflict an Agent resolved (ADR-0038).
@@ -4199,7 +4289,7 @@ export interface components {
             /** Task Id */
             task_id: number;
             /** Task Number */
-            task_number: number;
+            task_number: number | null;
             /** Task Title */
             task_title: string;
             /** Workflow Name */
@@ -9473,6 +9563,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackupStatusRead"];
+                };
+            };
+        };
+    };
+    preview_renumber_api_projects__project_id__renumber_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenumberPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    renumber_project_api_projects__project_id__renumber_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenumberDone"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
