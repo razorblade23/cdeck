@@ -14,28 +14,33 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from git_repository import GitRepositories
 from git_repository import git as run_git
-from run_helpers import dispatched, get_run
+from run_helpers import dispatched, get_run, retry_run
 from test_combine_steps import step_of
 from test_merge_resolving import (  # noqa: F401
     VERIFIED,
     Resolving,
     builds,
+    cannot,
     commit_files,
     flow,
     git,
     no_user_config,
     resolves,
     scene,
+    wait_until,
 )
 from test_merge_steps import kinds, task_of
 from test_merge_waiting import app_clock, clock  # noqa: F401
 from test_projects import make_project
 from test_run_notifications import sent
 from test_start import started
+from test_sync import REPO
 from test_tasks import make_task
 from test_web_push import register
 from workflow_helpers import write_workflow
 from worktree_helpers import updated
+
+from cdeck.github import Checks
 
 pytestmark = [pytest.mark.heavy, pytest.mark.parallel_sessions()]
 
@@ -318,3 +323,133 @@ def test_a_worktree_that_is_gone_is_refused(scene: Resolving) -> None:
     shutil.rmtree(scene.worktree)
 
     refused(scene, "resolve_unavailable")
+
+
+# --- rounds, failure, Cancel and Retry ----------------------------------------------------------
+
+
+def at_work(scene: Resolving) -> int:
+    """Press, and look until the resolving Agent is at work: the Run's id."""
+    answer = press(scene)
+    assert answer.status_code == 201, answer.text
+    scene.run = get_run(scene.client, answer.json()["run_id"])
+    wait_until(lambda: (scene.look(), len(stand_in_claude.calls(scene.claude)) >= 2)[1])
+    return scene.run["id"]
+
+
+def second_conflict(scene: Resolving, rounds: int, *second: dict) -> tuple[str, int]:
+    """Press, and land a second Conflict while the first round's Agent is at work. The Task's own
+    commit and the Run's id.
+    """
+    held = scene.tmp_path / "held"
+    block = VERIFIED.replace("resolve:\n", f"resolve:\n      rounds: {rounds}\n")
+    ours = conflicting(scene, block, resolves(wait_for=str(held)), *second)
+    run_id = at_work(scene)
+    scene.land({"a.txt": "theirs again\n"})
+    held.touch()
+    return ours, run_id
+
+
+def test_a_new_conflict_meanwhile_is_resolved_in_a_second_round(scene: Resolving) -> None:
+    ours, run_id = second_conflict(scene, 2, resolves(text="both again\n"))
+
+    done = ran_by(scene.client, run_id)
+
+    assert done["state"] == "completed", done
+    first, last = step(done)["output"]["resolved"]
+    assert scene.parents(last["merge_commit"])[0] == first["merge_commit"]
+    assert scene.parents(first["merge_commit"])[0] == ours
+    assert last["merge_commit"] == scene.head
+    assert assessment(scene)["resolution_tested"] is True
+
+
+def test_rounds_spent_fail_the_run_and_put_the_branch_back(scene: Resolving) -> None:
+    ours, run_id = second_conflict(scene, 1)
+
+    done = ran_by(scene.client, run_id)
+
+    assert (done["state"], step(done)["failure_reason"]) == ("failed", "merge_conflict")
+    assert "1 round" in step(done)["failure_message"]
+    assert scene.head == ours and scene.clean()
+
+
+def test_a_failure_puts_the_branch_back_tells_the_agents_reason_and_is_retried_afresh(
+    scene: Resolving, push_sender, claude: Path
+) -> None:
+    ours = conflicting(scene, VERIFIED, cannot("The two sides contradict."), resolves())
+    register(scene.client)
+
+    failed = resolved_run(scene)
+
+    assert (failed["state"], step(failed)["failure_reason"]) == ("failed", "merge_conflict")
+    assert "The two sides contradict." in step(failed)["failure_message"]
+    assert "The two sides contradict." in str(sent(push_sender)[-1])
+    assert scene.head == ours and scene.clean()
+    assert assessment(scene)["resolution_tested"] is None
+
+    retried = retry_run(scene.client, failed["id"])
+
+    assert retried.status_code == 200, retried.text
+    done = ran_by(scene.client, failed["id"])
+    assert done["state"] == "completed", done
+    assert [a["state"] for a in step(done)["attempts"]] == ["failed", "succeeded"]
+    assert scene.parents(scene.head)[0] == ours
+
+
+def test_cancel_during_a_round_puts_the_branch_back(scene: Resolving) -> None:
+    release = scene.tmp_path / "release"
+    ours = conflicting(scene, VERIFIED, resolves(wait_for=str(release)))
+    run_id = at_work(scene)
+
+    assert scene.client.post(f"/api/runs/{run_id}/cancel").status_code == 200
+
+    def is_back() -> bool:
+        scene.look()
+        return scene.head == ours and scene.clean()
+
+    wait_until(is_back)
+    assert get_run(scene.client, run_id)["state"] == "cancelled"
+    assert assessment(scene)["resolve"]["offered"] is True
+
+
+# --- tested, or not -------------------------------------------------------------------------------
+
+
+def test_a_passed_github_check_on_the_head_makes_it_tested_until_you_commit_on_top(
+    scene: Resolving,
+) -> None:
+    conflicting(scene, PLAIN, resolves())
+    assert resolved_run(scene)["state"] == "completed"
+    head = scene.head
+    scene.github.open_pull_request_on(REPO, scene.branch, 7, head=head)
+
+    scene.github.set_checks(REPO, head, Checks("none"))
+    assert assessment(scene)["resolution_tested"] is False
+    scene.github.set_checks(REPO, head, Checks("passed"))
+    assert assessment(scene)["resolution_tested"] is True
+
+    commit_files(scene.worktree, {"b.txt": "more\n"}, "mine")
+    scene.github.open_pull_request_on(REPO, scene.branch, 7, head=scene.head)
+    assert assessment(scene)["resolution_tested"] is False
+
+
+def test_a_resolution_of_a_merge_step_skipped_as_untested_counts_too(scene: Resolving) -> None:
+    scene.begin(PLAIN, resolves())
+    scene.land({"a.txt": "theirs\n"})
+    skipped = scene.go().checks()
+    assert scene.merge(skipped)["state"] == "skipped", skipped
+
+    found = assessment(scene)
+
+    assert (found["resolution_tested"], found["resolve"], found["refusal"]) == (False, None, None)
+
+
+def test_it_does_not_wait_for_the_tasks_blockers(scene: Resolving) -> None:
+    conflicting(scene, VERIFIED, resolves())
+    other = make_task(scene.client, scene.project["id"], "first")
+    blocked = scene.client.post(
+        f"/api/tasks/{scene.task['id']}/blockers", json={"blocker_id": other["id"]}
+    )
+    assert blocked.status_code in (200, 201), blocked.text
+
+    assert resolved_run(scene)["state"] == "completed"
