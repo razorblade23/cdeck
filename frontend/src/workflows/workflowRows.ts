@@ -4,7 +4,7 @@ import { isMapping, parseCore } from './yamlValues.ts'
 export type TriggerView = { label: string; state: string; stateLabel: string }
 
 /** A Draft an Agent wrote for a file: kept for you to open, never run. */
-export type DraftView = { reason: string; taskId: number | null; isNew: boolean }
+export type DraftView = { reason: string; taskNumber: number | null; isNew: boolean }
 
 export type WorkflowRowView = {
   id: string
@@ -80,7 +80,7 @@ export function workflowRow(
 }
 
 function draftView(draft: WorkflowDraft): DraftView {
-  return { reason: draft.reason, taskId: draft.task_id, isNew: draft.is_new }
+  return { reason: draft.reason, taskNumber: draft.task_number ?? null, isNew: draft.is_new }
 }
 
 /** The Projects a Draft's text names, or null where they can't be told. */

@@ -95,7 +95,8 @@ const draft = (more: Record<string, unknown> = {}) => ({
   is_new: false,
   text: 'name: x',
   version: 'v1',
-  task_id: 7,
+  task_id: 301,
+  task_number: 7,
   reason: 'Add a check.',
   created_at: '2026-12-20T10:00:00Z',
   ...more,
@@ -106,7 +107,7 @@ test('a file with a Draft is marked on its own row and still offers Edit', () =>
   assert.equal(rest.length, 0)
   assert.equal(row.id, 'triage')
   assert.equal(row.name, 'Triage')
-  assert.deepEqual(row.draft, { reason: 'Add a check.', taskId: 7, isNew: false })
+  assert.deepEqual(row.draft, { reason: 'Add a check.', taskNumber: 7, isNew: false })
   assert.equal(row.draftOnly, false)
   assert.equal(row.canEdit, true)
 })

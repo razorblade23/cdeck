@@ -1,3 +1,4 @@
+import { taskNumber } from '../tasks/taskNumber'
 import { useWorkflowDraftSummary, type WorkflowDraft } from '../workflows/api'
 import { draftSummary, takenNameNote } from '../workflows/draftSummary'
 
@@ -13,7 +14,7 @@ export function DraftSummary({ draft }: { draft: WorkflowDraft }) {
     <section className="workflow-draft-summary" aria-label="Draft summary">
       <p className="workflow-draft-summary-head">
         <span className="workflow-draft-mark">Draft</span>{' '}
-        {draft.task_id !== null && `Task ${draft.task_id} · `}
+        {draft.task_number != null && `${taskNumber(draft.task_number)} · `}
         {draft.reason}
       </p>
       {summary?.stale && (

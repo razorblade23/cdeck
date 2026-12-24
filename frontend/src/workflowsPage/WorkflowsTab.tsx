@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Icon } from '../icons'
 import { useArchivedProjects, useProjects } from '../projects/api'
+import { taskNumber } from '../tasks/taskNumber'
 import { ProblemText } from '../workflows/ProblemText'
 import { WarningList } from '../workflows/WarningList'
 import {
@@ -128,7 +129,7 @@ function WorkflowList({
         <small className="workflow-card-meta workflow-draft">
           <span className="workflow-draft-mark">Draft</span>{' '}
           {row.draft.isNew ? 'A new file' : 'A change to this file'}
-          {row.draft.taskId !== null && ` · Task ${row.draft.taskId}`}
+          {row.draft.taskNumber !== null && ` · ${taskNumber(row.draft.taskNumber)}`}
           {row.draft.reason && ` · ${row.draft.reason}`}
         </small>
       )}
