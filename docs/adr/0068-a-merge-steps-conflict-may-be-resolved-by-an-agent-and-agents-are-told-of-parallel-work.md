@@ -1,6 +1,6 @@
 # A Merge step's Conflict may be resolved by an Agent, and Agents are told of Parallel work
 
-Status: accepted. Built, but for **Let an Agent resolve it**. Amends ADR-0035 and ADR-0042. Follows the shape of ADR-0038, ADR-0048 and ADR-0049.
+Status: accepted, built. Amends ADR-0035 and ADR-0042. Follows the shape of ADR-0038, ADR-0048 and ADR-0049.
 
 Tasks that don't build on each other start from the default branch and are merged one after another. When one merges, the others can conflict with the default branch, and nothing deals with that: the Merge step Fails with `merge_conflict`, the Merge button is refused, and you open a Session. Conflicts among the Child Tasks of one Parent Task already have an Agent (ADR-0038, ADR-0049).
 
