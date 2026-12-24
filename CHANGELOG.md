@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Add merged Pull requests to the changelog again ([#673](https://github.com/razorblade23/cdeck/pull/673))
 - Track engineering review follow-ups for test coverage and module boundaries ([#672](https://github.com/razorblade23/cdeck/pull/672))
 - Discarding a Workflow Draft can delete a newer Draft for the same file ([#671](https://github.com/razorblade23/cdeck/pull/671))
 - Return a JSON 404 for unknown API paths when serving the built frontend ([#670](https://github.com/razorblade23/cdeck/pull/670))
