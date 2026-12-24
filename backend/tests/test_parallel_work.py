@@ -262,8 +262,13 @@ def test_the_default_branch_is_that_of_origin_and_nothing_is_fetched(
     run_git(repository, "remote", "set-head", "origin", "trunk")
     other, other_tree = with_branch(client, session_host, project, "Other", "a.txt")
     own = make_task(client, project["id"], "Own")
-    # Merged on origin, which this repository has not heard of.
-    run_git(other_tree, "push", "--quiet", str(origin), "HEAD:trunk")
+    # Merged on origin, which this repository has not heard of. Pushed from another one: since
+    # git 2.56 a push to the path of `origin` updates what the repository knows of it.
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    run_git(elsewhere, "init", "--quiet")
+    run_git(elsewhere, "fetch", "--quiet", str(other_tree), "HEAD")
+    run_git(elsewhere, "push", "--quiet", str(origin), "FETCH_HEAD:refs/heads/trunk")
 
     assert told(client, workflows, ollama, own) == line(other, "a.txt")
 
