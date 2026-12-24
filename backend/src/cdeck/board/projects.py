@@ -187,7 +187,7 @@ def update_project(
         forgotten: list[str] = []  # the paths of Worktrees deleted by hand
         colour = _check_colour(changes["colour"]) if "colour" in changes else None
         if _changes_working_dir(project, changes):
-            _ensure_no_unfinished_run(session, project_id, "change the working directory of")
+            ensure_no_unfinished_run(session, project_id, "change the working directory of")
             if not holding:  # another edit changed it between the two readings
                 held.enter_context(project_turn(project_id, wait=False))
             # Before anything else is changed, which the queries here would flush.
@@ -463,19 +463,22 @@ def require_repo(project: Project) -> str:
     return project.github_repo
 
 
-def _ensure_no_live_session(session: Session, host: SessionHost, project_id: int) -> None:
+def ensure_no_live_session(
+    session: Session, host: SessionHost, project_id: int, what: str = "archiving"
+) -> None:
+    """Refuse while a Task of the Project has a live Session. `what` as in "before archiving"."""
     holders = session_holders(session, project_id, live_task_ids(host))
     if holders:
         holder = holders[0]
         raise RuleViolation(
             "project_has_session",
-            f"The Task {holder.title!r} has a live Session. Stop it before archiving the Project.",
+            f"The Task {holder.title!r} has a live Session. Stop it before {what} the Project.",
             **holder_data(holder),
             attach_command=host.attach_command(holder.id),
         )
 
 
-def _ensure_no_unfinished_run(session: Session, project_id: int, what: str) -> None:
+def ensure_no_unfinished_run(session: Session, project_id: int, what: str) -> None:
     """Refuse `what` (as in "archive") while a Run of the Project is unfinished, or the Agent
     step of a cancelled one is still stopping.
     """
@@ -509,8 +512,8 @@ def archive_project(session: Session, host: SessionHost, project_id: int) -> Pro
             "Move the Project's Tasks out of Now before archiving it.",
             project_id=project_id,
         )
-    _ensure_no_live_session(session, host, project_id)
-    _ensure_no_unfinished_run(session, project_id, "archive")
+    ensure_no_live_session(session, host, project_id)
+    ensure_no_unfinished_run(session, project_id, "archive")
     project.archived = True
     project.updated_at = utcnow()
     session.add(project)

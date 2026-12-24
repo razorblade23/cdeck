@@ -75,10 +75,18 @@ def is_due(folder: Path, now: datetime) -> bool:
     return not found or now - found[-1][0] > BACKUP_EVERY
 
 
-def back_up(database_file: str, folder: Path, now: datetime) -> Path:
+def back_up_to_keep(database_file: str, folder: Path, now: datetime, reason: str) -> Path:
+    """A backup made before a change that can't be undone, named for the `reason`. It is not one
+    of the daily backups, so pruning leaves it: it stays until you delete it.
+    """
+    stamp = now.astimezone(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    return back_up(database_file, folder, now, name=f"cdeck-before-{reason}-{stamp}.db")
+
+
+def back_up(database_file: str, folder: Path, now: datetime, name: str | None = None) -> Path:
     """Copy the database into the folder as a new backup, and return its path."""
     folder.mkdir(parents=True, exist_ok=True)
-    name = f"cdeck-backup-{now.astimezone(UTC).strftime(_STAMP)}.db"
+    name = name or f"cdeck-backup-{now.astimezone(UTC).strftime(_STAMP)}.db"
     final = folder / name
     partial = folder / f"{name}.partial"
     partial.unlink(missing_ok=True)

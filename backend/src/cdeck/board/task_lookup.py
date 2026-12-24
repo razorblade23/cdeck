@@ -4,10 +4,10 @@ but the models and errors, so that any of them can.
 
 from datetime import datetime
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from cdeck.board.errors import NotFound
-from cdeck.board.models import Task
+from cdeck.board.models import Task, TaskAlias
 
 # A Task's Project and time of creation, which tell it apart from a later Task given its id once
 # it was deleted. A Task's id is never given out again, so this only guards a database that was
@@ -42,11 +42,17 @@ def get_same_task(session: Session, task_id: int, identity: TaskIdentity) -> Tas
 
 
 def get_task_by_number(session: Session, project_id: int, number: int) -> Task:
-    """The Project's Task with this number. There is no falling back to the Task with that id, or to
-    another Project's.
+    """The Project's Task with this number, or that had it before the Project was renumbered. There
+    is no falling back to the Task with that id, or to another Project's.
     """
     query = select(Task).where(Task.project_id == project_id, Task.number == number)
-    task = session.exec(query).first()
+    by_alias = (
+        select(Task)
+        .join(TaskAlias, col(TaskAlias.task_id) == Task.id)
+        .where(TaskAlias.project_id == project_id, TaskAlias.number == number)
+        .where(Task.project_id == project_id)
+    )
+    task = session.exec(query).first() or session.exec(by_alias).first()
     if task is None:
         raise NotFound("task_not_found", f"This Project has no Task {number}.")
     return task

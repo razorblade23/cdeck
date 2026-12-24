@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
-from sqlmodel import Session, col, delete, func, select
+from sqlmodel import Session, col, delete, func, select, update
 
 from cdeck.board import (
     blockers,
@@ -21,7 +21,7 @@ from cdeck.board import (
 )
 from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.label_copy import copy_issue_labels
-from cdeck.board.models import COLUMNS, Dismissal, Project, Task, utcnow
+from cdeck.board.models import COLUMNS, Dismissal, Project, Task, TaskAlias, utcnow
 from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting, ParentFinish
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
@@ -550,6 +550,10 @@ def _delete_rows(session: Session, task: Task) -> None:
     drafts.forget_task(session, task.id)
     project_drafts.forget_task(session, task.id)
     session.exec(delete(TriggerNote).where(col(TriggerNote.task_id) == task.id))  # type: ignore[call-overload]
+    # Its aliases stay, so that they are never given out again.
+    session.exec(
+        update(TaskAlias).where(col(TaskAlias.task_id) == task.id).values(task_id=None)  # type: ignore[call-overload]
+    )
     session.delete(task)
 
 

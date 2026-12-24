@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, get_args
 
 from pydantic import BaseModel
-from sqlalchemy import Index, event, text, update
+from sqlalchemy import Index, event, select, text, update
 from sqlmodel import JSON, AutoString, Column, Field, SQLModel
 
 from cdeck.board.built_in_kinds import with_built_ins
@@ -201,6 +201,19 @@ class Note(SQLModel, table=True):
     step_key: str | None = None
 
 
+class TaskAlias(SQLModel, table=True):
+    """A number a Task had before its Project was renumbered. It still finds the Task, and the
+    Project never gives it out again, also once the Task is deleted.
+    """
+
+    __tablename__ = "task_alias"
+
+    project_id: int = Field(foreign_key="project.id", primary_key=True)
+    number: int = Field(primary_key=True)
+    # None once the Task is deleted.
+    task_id: int | None = Field(default=None, foreign_key="task.id", index=True)
+
+
 class Task(SQLModel, table=True):
     __table_args__ = (
         Index("ix_task_project_issue", "project_id", "issue_number", unique=True),
@@ -330,14 +343,23 @@ def _number_new_task(_mapper: object, connection: Any, task: Task) -> None:
 
     Taking the number and moving the counter on is one UPDATE in the transaction that creates the
     Task. It holds the database's write lock until that ends, so two Tasks made at once can't take
-    the same number, and one that is rolled back takes none.
+    the same number, and one that is rolled back takes none. A number that is an alias is passed
+    over.
     """
     if task.number is not None:
         return
     projects = Project.__table__  # type: ignore[attr-defined]
-    task.number = connection.execute(
-        update(projects)
-        .where(projects.c.id == task.project_id)
-        .values(next_task_number=projects.c.next_task_number + 1)
-        .returning(projects.c.next_task_number - 1)
-    ).scalar_one()
+    aliases = TaskAlias.__table__  # type: ignore[attr-defined]
+    while True:
+        number = connection.execute(
+            update(projects)
+            .where(projects.c.id == task.project_id)
+            .values(next_task_number=projects.c.next_task_number + 1)
+            .returning(projects.c.next_task_number - 1)
+        ).scalar_one()
+        alias = select(aliases.c.number).where(
+            aliases.c.project_id == task.project_id, aliases.c.number == number
+        )
+        if connection.execute(alias).first() is None:
+            break
+    task.number = number

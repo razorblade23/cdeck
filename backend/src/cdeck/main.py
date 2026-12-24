@@ -42,6 +42,7 @@ from cdeck.routers import (
     project_runs,
     projects,
     pull_requests,
+    renumbering,
     run_children,
     run_next,
     runs,
@@ -112,6 +113,7 @@ api.include_router(agents.router)
 api.include_router(models.router)
 api.include_router(backends.router)
 api.include_router(backups.router)
+api.include_router(renumbering.router)
 
 
 def mount_frontend(app: FastAPI, settings: Settings) -> None:
@@ -318,6 +320,7 @@ def create_app(
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.stopping = stopping
     app.state.wip_limit = settings.wip_limit
+    app.state.backup_dir = settings.backup_dir
     app.state.backup_status = database_backups.BackupStatus()
     app.state.engine = make_engine(settings.database_url)
     app.state.github = github or GhCli()
