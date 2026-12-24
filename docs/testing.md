@@ -73,7 +73,7 @@ ty is locked to an exact version, so that a release can't break CI by itself; ra
 
 ## CI
 
-GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint, format and [type check](#type-check), the frontend's lint, tests and build, and the [generated API types](#generated-api-types)), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. Nothing runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/images/`, and a newer push ends the run of the one before. `make lint` runs the same lint, format and type checks locally (the backend's, then the frontend's lint).
+GitHub Actions checks each Pull request with three jobs side by side: `checks` (the backend's lint, format and [type check](#type-check), the frontend's lint, tests and build, and the [generated API types](#generated-api-types)), `backend-tests (fast)` and `backend-tests (heavy)`. The last two together run what `uv run pytest --full` does. None of them runs for a push to `main`, or for a Pull request that changes only Markdown files or `docs/images/`, and a newer push ends the run of the one before. `make lint` runs the same lint, format and type checks locally (the backend's, then the frontend's lint).
 
 The full suite is still run locally before a Pull request.
 
@@ -103,9 +103,11 @@ To run the same jobs on a branch without a Pull request: **Actions → CI → Ru
 
 ### Changelog
 
-The changelog workflow (`.github/workflows/changelog.yml`) runs on each merged Pull request.
+The changelog workflow (`.github/workflows/changelog.yml`) runs on each push to `main` and looks up the Pull request whose merge made it. A direct push has none and adds nothing.
 It appends the title of the Pull request under **Unreleased** in `CHANGELOG.md`, newest first, and pushes the commit to `main`.
-The `skip-changelog` label leaves a Pull request out.
+The `skip-changelog` label leaves a Pull request out, if it is there before the merge.
+
+Don't move it to `pull_request_target`: GitHub blocks that event on public repositories unless an Actions policy allows it. Such a run ends as `startup_failure`, and only the run's web page says why.
 
 ## Coverage
 

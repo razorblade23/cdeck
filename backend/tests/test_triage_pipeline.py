@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import stand_in_claude
 from fake_github import FakeGitHub
-from fake_push_sender import FakePushSender, texts
+from fake_push_sender import FakePushSender, texts, the_message
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, finished
 from test_projects import make_project
@@ -123,8 +123,8 @@ def test_every_other_outcome_only_notifies_and_writes_nothing(
     assert took(run)["triage"] == "succeeded"
     assert took(run)["ask"] == "skipped"
     assert github.writes == []
-    [text] = texts(push_sender)
-    assert text.startswith("Triage says")
+    assert the_message(push_sender).startswith("Triage says")
+    assert len(texts(push_sender)) == 1
 
 
 def reply(client: TestClient, run: dict, choice: str, text: str | None = None) -> dict:
@@ -205,7 +205,7 @@ def test_carrying_on_after_triage_notes_the_questions_relabels_notifies_and_comp
     [note] = client.get(f"/api/tasks/{task['id']}/notes").json()
     assert (note["author"], note["text"]) == ("cdeck", QUESTIONS)
     assert github.writes == []
-    assert texts(push_sender)[-1] == "Triage has questions. It needs your Answer."
+    assert the_message(push_sender) == "Triage has questions. It needs your Answer."
     # The Task is free again.
     [card] = board(client, project["id"])["later"]
     assert {x["name"] for x in card["labels"]} == {category, "needs-info"}
