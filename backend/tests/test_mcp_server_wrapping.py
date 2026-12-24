@@ -153,6 +153,7 @@ def test_a_server_does_not_inherit_the_variables_of_the_steps_caches(
     assert "GOMODCACHE=/srv/go" in seen  # the server's own `env` still counts
 
 
+@pytest.mark.usefixtures("claude")  # for the stand-in `srt` beside it
 def test_a_servers_env_never_reaches_the_env_of_its_srt(tree: Path, tmp_path: Path) -> None:
     server = {
         **SERVER,

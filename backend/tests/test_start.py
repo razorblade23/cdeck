@@ -8,6 +8,7 @@ from fake_session_host import FakeSessionHost, Launch
 from fastapi.testclient import TestClient
 from helpers import moved
 from httpx2 import Response
+from installed_agents import installed_agents
 from test_archiving import archive, unarchive
 from test_projects import make_project
 from test_sync import REPO, sync
@@ -385,12 +386,16 @@ def test_a_live_session_shows_again_after_cdeck_restarts(
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'cdeck.db'}", frontend_dist=tmp_path / "no-dist"
     )
-    app = create_app(settings, github=FakeGitHub(), session_host=session_host)
+    app = create_app(
+        settings, github=FakeGitHub(), session_host=session_host, agents=installed_agents(settings)
+    )
     with TestClient(app) as client:
         pid = make_project(client, tmp_path)["id"]
         task = make_task(client, pid)
         started(client, task["id"])
 
-    app = create_app(settings, github=FakeGitHub(), session_host=session_host)
+    app = create_app(
+        settings, github=FakeGitHub(), session_host=session_host, agents=installed_agents(settings)
+    )
     with TestClient(app) as client:
         assert board(client, pid)["now"][0]["has_session"] is True

@@ -31,6 +31,7 @@ from fake_skill_lister import FakeSkillLister
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import moved
+from installed_agents import installed_agents
 from test_start import started
 from test_sync_timer import wait_until
 from test_tasks import make_task
@@ -137,7 +138,10 @@ def make_settings(tmp_path: Path, **changes: object) -> Settings:
 
 @pytest.fixture
 def port(tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost) -> Iterator[int]:
-    app = create_app(make_settings(tmp_path), github=github, session_host=session_host)
+    settings = make_settings(tmp_path)
+    app = create_app(
+        settings, github=github, session_host=session_host, agents=installed_agents(settings)
+    )
     with served(app) as (_, port):
         yield port
 
@@ -269,7 +273,9 @@ def unwatched(tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost)
     requests and Syncs.
     """
     settings = make_settings(tmp_path, session_watch_enabled=False)
-    app = create_app(settings, github=github, session_host=session_host)
+    app = create_app(
+        settings, github=github, session_host=session_host, agents=installed_agents(settings)
+    )
     with served(app) as (_, port):
         yield port
 

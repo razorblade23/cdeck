@@ -10,6 +10,7 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
+from installed_agents import installed_agents
 from test_sync import REPO, sync, unexpected
 from test_sync_state import CLOSED_AT, RECLOSED_AT, full_board
 from test_sync_timer import wait_until
@@ -137,7 +138,13 @@ def test_the_timers_sync_moves_a_task_to_done_and_removes_its_worktree(
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'cdeck.db'}", frontend_dist=tmp_path / "no-dist"
     )
-    app = create_app(settings, github=github, session_host=session_host, git=git)
+    app = create_app(
+        settings,
+        github=github,
+        session_host=session_host,
+        git=git,
+        agents=installed_agents(settings),
+    )
     with TestClient(app) as client:
         project = switched_on(client, git, tmp_path)
         project = updated(client, project["id"], github_repo=REPO)
@@ -147,7 +154,13 @@ def test_the_timers_sync_moves_a_task_to_done_and_removes_its_worktree(
     settings = settings.model_copy(
         update={"sync_timer_enabled": True, "sync_interval_seconds": 0.05}
     )
-    app = create_app(settings, github=github, session_host=session_host, git=git)
+    app = create_app(
+        settings,
+        github=github,
+        session_host=session_host,
+        git=git,
+        agents=installed_agents(settings),
+    )
     with TestClient(app) as client:
         wait_until(lambda: client.get(f"/api/tasks/{task['id']}").json()["column"] == "done")
         wait_until(lambda: client.get(f"/api/tasks/{task['id']}").json()["worktree_path"] is None)
