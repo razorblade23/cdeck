@@ -10,6 +10,7 @@ import { useNewlineKeys } from '../agents/api'
 import { useTask } from '../tasks/api'
 import { DEFAULT_NEWLINE, handleKeys, keySequence, newlineSequence, type Key } from './keys'
 import { takeFilePastes } from './pastes'
+import { keepConnected, type Attempt, type AttemptEvents } from './reconnect'
 import { scrollOnSwipe } from './swipeScroll'
 import { EMPTY_SCREEN_TEXT, type ScreenText } from './unwrap'
 
@@ -47,11 +48,6 @@ export const FONT_SIZE = 14
 
 const MAX_SIZE = 1000 // the most columns or rows the server accepts
 
-// How long to wait before each try to reconnect in a row, the last one from then on.
-const RETRY_DELAYS_MS = [500, 1000, 2000, 5000]
-// A connection that showed the Session this long ends the row.
-const SETTLED_MS = 5000
-
 const RESET = '\x1bc'
 const HIDE_CURSOR = '\x1b[?25l'
 // A tmux client begins to draw with an escape sequence, and one that has nothing to draw prints
@@ -62,7 +58,8 @@ const ALTERNATE_SCREEN = 1049
 
 /**
  * The screen of a Task's Session, filling its parent, over a WebSocket of its own. A lost
- * connection is retried until the server says there is nothing to connect to, and meanwhile, and
+ * connection is retried until the server says there is nothing to connect to (`keepConnected` says
+ * when), and meanwhile, and
  * from then on, the screen last shown stays. Unmounting it disconnects, which leaves the Session
  * running. `onStatus` is told null while the Session is shown live, and must be stable, as a new
  * one would start over. So does changing `readOnly`, which is a property of the connection: on a
@@ -167,18 +164,16 @@ export function TerminalScreen({
       rows: Math.min(rows, MAX_SIZE),
     })
 
-    let socket: WebSocket
-    let retry: number | undefined
-    let failures = 0 // tries in a row
+    let socket: WebSocket | undefined
     let shown = false // whether any connection has shown the Session
     let live = false // whether the present one does
 
     function send(data: string | Uint8Array<ArrayBuffer>) {
-      if (socket.readyState === WebSocket.OPEN) socket.send(data)
+      if (socket?.readyState === WebSocket.OPEN) socket.send(data)
     }
     const sendSize = () => send(JSON.stringify({ type: 'resize', ...clamp(terminal) }))
 
-    function connect() {
+    function connect(events: AttemptEvents): Attempt {
       const url = new URL(`/ws/tasks/${taskId}/terminal`, window.location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
       // A new name for each connection, which a file uploaded meanwhile gives.
@@ -188,13 +183,12 @@ export function TerminalScreen({
       const size = clamp(fit.proposeDimensions() ?? terminal)
       for (const [name, value] of Object.entries(size)) url.searchParams.set(name, String(value))
       url.searchParams.set('read_only', String(readOnly))
-      socket = new WebSocket(url)
+      const opened = (socket = new WebSocket(url))
       socket.binaryType = 'arraybuffer'
 
       let message: ControlMessage | undefined
       let heard = false // whether any output has come
       let drawing = false // whether the output is a screen, rather than why there is none
-      let liveSince: number | undefined
 
       socket.onmessage = ({ data }: MessageEvent<ArrayBuffer | string>) => {
         if (typeof data === 'string') {
@@ -209,7 +203,7 @@ export function TerminalScreen({
           if (drawing) {
             shown = live = true
             shownConnection.current = name
-            liveSince = performance.now()
+            events.drawn()
             terminal.options.disableStdin = false
             fit.fit() // the window may have changed size meanwhile
             sendSize()
@@ -221,20 +215,25 @@ export function TerminalScreen({
         if (drawing || !shown) terminal.write(output)
       }
 
-      socket.onclose = () => {
-        live = false
-        shownConnection.current = null
-        terminal.options.disableStdin = true
-        restoreLastScreen()
-        const status = statusAfter(message, shown)
-        onStatus(status)
-        if (status.kind !== 'reconnecting') {
+      socket.onclose = events.closed
+
+      return {
+        close: () => {
+          // Nothing late from it is news: the handlers go before the socket does.
+          opened.onmessage = opened.onclose = null
+          opened.close()
+        },
+        end: () => {
+          live = false
+          shownConnection.current = null
+          terminal.options.disableStdin = true
+          restoreLastScreen()
+          const status = statusAfter(message, shown)
+          onStatus(status)
+          if (status.kind === 'reconnecting') return true
           terminal.blur()
-          return
-        }
-        if (liveSince !== undefined && performance.now() - liveSince >= SETTLED_MS) failures = 0
-        const delay = RETRY_DELAYS_MS[Math.min(failures++, RETRY_DELAYS_MS.length - 1)]
-        retry = window.setTimeout(connect, delay)
+          return false
+        },
       }
     }
 
@@ -249,14 +248,17 @@ export function TerminalScreen({
     })
     observer.observe(element)
     if (asksForFocus.current?.() ?? true) terminal.focus()
-    connect()
+    const disconnect = keepConnected(connect, {
+      now: () => performance.now(),
+      setTimeout: (run, ms) => window.setTimeout(run, ms),
+      clearTimeout: (timer) => window.clearTimeout(timer as number),
+      window,
+      document,
+    })
 
     return () => {
-      window.clearTimeout(retry)
+      disconnect()
       observer.disconnect()
-      // Leaving is no news to anyone: the handlers go before the socket does.
-      socket.onmessage = socket.onclose = null
-      socket.close()
       shownConnection.current = null
       stopSwipeScroll()
       stopFilePaste()

@@ -26,6 +26,8 @@ When Claude Code exits or the Session is stopped, the Terminal keeps the last sc
 
 If the connection drops while the Session is live, as when cdeck restarts or a laptop sleeps, the Terminal shows **Reconnecting…** over the last screen and retries by itself, until it is back or learns that the Session has ended. When it can't connect, such as while tmux doesn't answer, it also says why, and keeps trying. Detaching with tmux's keys (`Ctrl+b d`) reconnects too.
 
+No attempt is left to hang: one that has not shown the Session in 5 s is dropped and another is made, with 10 s for the second in a row and 20 s from then on, so that a slow link still gets through. When you come back to the page, or the browser says the network is back, a Terminal that is reconnecting tries again at once.
+
 A Session that ends never moves its viewers to another tmux session: cdeck turns tmux's `detach-on-destroy` option on for its own Sessions, whatever your tmux config says, and changes nothing for your other sessions. A Session launched by an earlier version of cdeck gets it when a Terminal first opens on it.
 
 ## Moved Sessions
