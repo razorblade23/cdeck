@@ -1014,7 +1014,7 @@ An Ollama step runs no commands, so it needs no cache.
   The paths of a Step's Grants are checked again as each Attempt starts: one refused by then, as when a link has changed, fails the Step before the Agent starts.
   A path is never silently dropped and there is no override.
   Only these known locations are refused: you remain responsible for other secrets under a path you grant, such as a `.env` file or a token in a marketplace's git URL (ADR-0013).
-- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history` or `<step>.<field>`.
+- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work` or `<step>.<field>`.
   No filters or logic.
   It may name only a Step certain to have run.
   Lists render one item per line.
@@ -1022,7 +1022,7 @@ An Ollama step runs no commands, so it needs no cache.
   It is the title, the body, the Notes (each marked `Note by the user`, `Note by an Agent` or `Note by cdeck`) and, on a Linked Task, the Issue's visible Comments, in that order; `{{ issue }}` is another name for it.
   A Note is text an Agent may have written, so it is set out and stripped of HTML comments exactly as a Comment is.
   A Run holds all of it as approved: Notes added later are not in it.
-  The four context names are described under [Context for Model steps](#context-for-model-steps), and `history` under [The history](#the-history).
+  The four context names are described under [Context for Model steps](#context-for-model-steps), and `history` under [The history](#the-history), and `parallel_work` under [Parallel work](#parallel-work).
 
 ### MCP servers (ADR-0058)
 
@@ -1305,6 +1305,27 @@ None calls GitHub or the network, and none can fail a Step.
 
 The values make the prompt longer; one too long for the Backend's context fails as `prompt_too_long` and falls back to Claude as below.
 These values are sent only to the Backend or to Claude.
+
+#### Parallel work
+
+`{{ parallel_work }}` tells a Step which files other unfinished Tasks of the Project have changed (ADR-0068), so that a plan can name an overlap and an edit to a shared file can stay small.
+It is a plain reference like those above: valid in the prompts of Agent steps and Model steps, on Local Tasks too, rendered as the Step's text is and worked out only if named.
+It holds nothing back: no Run waits for another (ADR-0035).
+
+It lists the Project's other Tasks that are not in Done and whose branch holds commits the default branch lacks, whether a Run or a Session made them.
+A Child Run sees its siblings.
+A branch that the Task's own branch already contains, such as that of a blocker it is stacked on, is left out.
+The files are those the branch changes since it parted from the default branch; uncommitted work is not read.
+Nothing is fetched: the default branch is that of `origin` as the repository knows it, and without an `origin` the branch of the main checkout.
+
+One line for each Task, by number: `T-12 Title: a.py, b.py`.
+At most 30 Tasks and 40 files each, then `and N more`.
+With none: `(no parallel work)`.
+It never fails a Step: a branch git can't read has `(files unknown)`, and a branch that is gone is left out.
+A branch whose commits change no file in the end has `(no files changed)`.
+
+Two Runs begun together don't see each other, as neither branch holds anything yet.
+The shipped Workflows name it in their planning prompts and in the prompts of the steps that change files.
 
 #### Model steps on a local Backend
 
