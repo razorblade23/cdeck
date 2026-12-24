@@ -10,20 +10,20 @@ export function TaskPath({
   task,
   onOpen,
 }: {
-  task: Pick<Task, 'id' | 'ancestors'>
+  task: Pick<Task, 'id' | 'number' | 'ancestors'>
   onOpen: (taskId: number) => void
 }) {
   return (
     <nav aria-label="Path" className="task-path">
-      {task.ancestors.map(({ id, title }) => (
+      {task.ancestors.map(({ id, number, title }) => (
         <span key={id} className="task-path-step">
           <button type="button" className="task-number" title={title} onClick={() => onOpen(id)}>
-            {taskNumber(id)}
+            {taskNumber(number)}
           </button>
           <span aria-hidden="true">›</span>
         </span>
       ))}
-      <span className="task-number">{taskNumber(task.id)}</span>
+      <span className="task-number">{taskNumber(task.number)}</span>
     </nav>
   )
 }

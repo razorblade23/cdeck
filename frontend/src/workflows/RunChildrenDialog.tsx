@@ -205,7 +205,7 @@ function ChildItem({ child }: { child: PlannedChild }) {
       <details>
         <summary>
           <strong>
-            {taskNumber(child.task_id)} {child.title}
+            {taskNumber(child.task_number)} {child.title}
           </strong>
           {on && <small className="muted"> {on}</small>}
         </summary>

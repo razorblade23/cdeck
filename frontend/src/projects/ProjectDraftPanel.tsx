@@ -1,4 +1,5 @@
 import { Icon } from '../icons'
+import { taskNumber } from '../tasks/taskNumber'
 import { Callout, Panel } from '../page'
 import type { Project } from './api'
 import {
@@ -69,7 +70,7 @@ export function ProjectDraftPanel({
       }
       description={
         <>
-          {shown.task_id !== null && `T-${shown.task_id} · `}
+          {shown.task_number != null && `${taskNumber(shown.task_number)} · `}
           {shown.reason}
         </>
       }
@@ -82,7 +83,7 @@ export function ProjectDraftPanel({
         )}
         {newer && (
           <Callout tone="warning" role="status">
-            A newer Draft has arrived{current.task_id !== null && ` from T-${current.task_id}`}:{' '}
+            A newer Draft has arrived{current.task_number != null && ` from ${taskNumber(current.task_number)}`}:{' '}
             {current.reason}
           </Callout>
         )}

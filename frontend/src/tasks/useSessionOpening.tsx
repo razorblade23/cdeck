@@ -16,6 +16,7 @@ import { BlockedStartDialog } from './BlockedStartDialog'
 import { FinishChildrenDialog } from './FinishChildrenDialog'
 import { openBlockers } from './blockers'
 import type { QueuedRun } from './queuedRuns'
+import { namedTask } from './taskNumber'
 import { isAskedRefusal, refusalQuestion, type Answer } from './refusals'
 import { RunsDialog } from './RunsDialog'
 import type { Opening } from './SessionControls'
@@ -59,7 +60,7 @@ type PendingStop = { holdingTasks: HoldingTask[]; confirm: () => void }
 /** A Start on a Blocked Task, waiting to hear whether to go on. */
 type PendingBlocked = {
   title: string
-  blockers: { id: number; title: string }[]
+  blockers: { id: number; number: number; title: string }[]
   claim: Task['claim']
   confirm: () => void
 }
@@ -217,7 +218,7 @@ export function useSessionOpening(onOpened?: (taskId: number) => void): {
       else if (blockers.length > 0 || task.claim) {
         // A warning only: going on is the Start as it was asked for.
         setPendingBlocked({
-          title: task.title ?? `T-${task.id}`,
+          title: task.title ?? namedTask(task.number),
           blockers,
           claim: task.claim ?? null,
           confirm: () => void start(request),

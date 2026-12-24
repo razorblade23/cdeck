@@ -3,7 +3,7 @@ import { activityLine, type ActivityLine } from '../workflows/attemptLines.ts'
 import { queuedShort, runningTime } from '../workflows/runSummary.ts'
 import { runListLabel, type RunState } from '../workflows/runStates.ts'
 import { duration } from '../duration.ts'
-import { taskNumber } from '../tasks/taskNumber.ts'
+import { namedTask } from '../tasks/taskNumber.ts'
 
 /** An item of Needs you as the server lists it: it alone decides what needs you. */
 export type NeedsYouRun = components['schemas']['NeedsYouRun']
@@ -74,6 +74,7 @@ export type ChildRow = {
   key: string
   /** The Child Run's own Task, not its Parent's. */
   taskId: number
+  taskNumber: number
   taskTitle: string
   /** Its Parent's: a Child Task is always in the same Project. */
   projectId: number
@@ -103,6 +104,7 @@ export type DeskRow = {
   /** Unique across the whole Desk: a Run listed in two sections has a key in each. */
   key: string
   taskId: number
+  taskNumber: number
   taskTitle: string
   projectId: number
   projectName: string
@@ -167,6 +169,7 @@ function childRows(parentKey: string, projectId: number, children: ChildRunItem[
   return children.map((child) => ({
     key: `${parentKey}/run-${child.run_id}`,
     taskId: child.task_id,
+    taskNumber: child.task_number,
     taskTitle: child.task_title,
     projectId,
     stateLabel: runListLabel(child.state),
@@ -227,6 +230,7 @@ function runRow(
   return {
     key,
     taskId: item.task_id,
+    taskNumber: item.task_number,
     taskTitle: item.task_title,
     projectId: item.project_id,
     projectName: item.project_name,
@@ -257,6 +261,7 @@ export function deskRows(items: NeedsYouItem[], now: number = Date.now()): DeskR
       return {
         key: `needs-you-session-${item.task_id}`,
         taskId: item.task_id,
+        taskNumber: item.task_number,
         taskTitle: item.task_title,
         projectId: item.project_id,
         projectName: item.project_name,
@@ -276,7 +281,7 @@ export function deskRows(items: NeedsYouItem[], now: number = Date.now()): DeskR
       details.push(`Child of ${item.parent_task_title ?? `Run ${item.parent_run_id}`}`)
     }
     if (item.dropped_blocker_id != null) {
-      details.push(`Blocker ${taskNumber(item.dropped_blocker_id)} ${item.dropped_blocker_title ?? ''} dropped`)
+      details.push(`Blocker ${namedTask(item.dropped_blocker_number, item.dropped_blocker_title)} dropped`)
     }
     const row = { ...runRow('needs-you', item, details), ...since }
     return item.has_questions ? { ...row, stateLabel: 'Has questions' } : row

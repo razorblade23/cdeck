@@ -43,10 +43,10 @@ export function RunsDialog({ runs, act, question, onConfirm, onKeep }: Props) {
           {runs.map((run) => (
             <li key={run.id}>
               <strong>
-                Run {run.id} on {taskNumber(run.task_id)}
+                Run {run.id} on {taskNumber(run.task_number)}
               </strong>
               <div className="runs-dialog-card">
-                <span className="muted">{taskNumber(run.task_id)}</span> {run.task_title}
+                <span className="muted">{taskNumber(run.task_number)}</span> {run.task_title}
               </div>
               <small className="muted">
                 Queued, waiting for its blockers.{' '}

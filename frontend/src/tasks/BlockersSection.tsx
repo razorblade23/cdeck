@@ -30,14 +30,14 @@ export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId:
       runs.ask('Remove'),
     ).catch(() => {}) // a refusal shows as `remove.error`
 
-  const open = (id: number, title: string) => (
+  const open = ({ id, number, title }: { id: number; number: number; title: string }) => (
     <button
       type="button"
       className="task-number"
-      aria-label={`Open ${taskNumber(id)} ${title}`}
+      aria-label={`Open ${taskNumber(number)} ${title}`}
       onClick={() => onOpen(id)}
     >
-      {taskNumber(id)}
+      {taskNumber(number)}
     </button>
   )
 
@@ -59,7 +59,7 @@ export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId:
         <ul className="related-rows">
           {task.blocked_by.map((b) => (
             <li key={b.id}>
-              {open(b.id, b.title)}
+              {open(b)}
               <span className="related-title">{b.title}</span>
               <small>
                 {placeName(b)}
@@ -67,7 +67,7 @@ export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId:
               </small>
               <button
                 type="button"
-                aria-label={`Remove blocker ${taskNumber(b.id)}`}
+                aria-label={`Remove blocker ${taskNumber(b.number)}`}
                 disabled={remove.isPending}
                 onClick={() => removeBlocker(b.id)}
               >
@@ -93,7 +93,7 @@ export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId:
           <option value="">Add a blocker</option>
           {choices.map((c) => (
             <option key={c.id} value={c.id}>
-              {taskNumber(c.id)} {c.title}
+              {taskNumber(c.number)} {c.title}
             </option>
           ))}
         </select>
@@ -107,7 +107,7 @@ export function BlockersSection({ task, onOpen }: { task: Task; onOpen: (taskId:
           <ul className="related-rows">
             {task.blocks.map((b) => (
               <li key={b.id}>
-                {open(b.id, b.title)}
+                {open(b)}
                 <span className="related-title">{b.title}</span>
                 <small>{placeName(b)}</small>
               </li>

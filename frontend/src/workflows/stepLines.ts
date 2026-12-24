@@ -69,12 +69,12 @@ type OutputSource = {
   checks_wait_started_at?: string | null
 }
 
-type CombineEntry = { issue_number?: number | null; task_id?: number | null; title?: string }
+type CombineEntry = { issue_number?: number | null; task_number?: number | null; title?: string }
 
 /** A Linked Task as `#12 title`, a Local one as `T-3 title`, as the Combine step's own text says. */
 export const combineLine = (c: CombineEntry) => {
   const number =
-    c.issue_number != null ? `#${c.issue_number}` : c.task_id != null ? taskNumber(c.task_id) : ''
+    c.issue_number != null ? `#${c.issue_number}` : c.task_number != null ? taskNumber(c.task_number) : ''
   return `${number} ${c.title ?? ''}`.trim()
 }
 

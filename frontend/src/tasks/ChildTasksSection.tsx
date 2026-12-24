@@ -7,7 +7,7 @@ import { FoldContent, FoldHeading, FoldRow } from './Fold'
 import { childTasksOpenAtFirst, parentSummary, splitChildren } from './panelParts'
 import { parentNotes, placeName } from './parentCard'
 import { BlockedMarker } from './StateMarkers'
-import { taskNumber } from './taskNumber'
+import { namedTask, taskNumber } from './taskNumber'
 
 type Child = Task['children'][number]
 
@@ -37,12 +37,12 @@ export function ParentTaskRow({ task }: { task: Task }) {
         <option value="">None</option>
         {parentId !== null && !choices.some((c) => c.id === parentId) && (
           <option value={parentId}>
-            {taskNumber(parentId)} {task.parent_title}
+            {namedTask(task.parent_number, task.parent_title)}
           </option>
         )}
         {choices.map((choice) => (
           <option key={choice.id} value={choice.id}>
-            {taskNumber(choice.id)} {choice.title}
+            {taskNumber(choice.number)} {choice.title}
           </option>
         ))}
       </select>
@@ -169,7 +169,7 @@ function ChildRow({
         onClick={() => onOpen(child.id)}
       >
         <Icon name={childIcon(child)} />
-        <span className="task-number">{taskNumber(child.id)}</span>{' '}
+        <span className="task-number">{taskNumber(child.number)}</span>{' '}
         <span className="child-title">{child.title}</span>{' '}
         <span className="child-place">
           {blocked && <BlockedMarker />} {placeName({ column: child.column, parent_id: parentId })}

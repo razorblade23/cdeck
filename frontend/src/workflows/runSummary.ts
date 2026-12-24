@@ -1,18 +1,18 @@
 /** What the Dispatch sheet, the Run page's header and notes, the Desk and the Card say of Runs. */
 // The `.ts` extension lets node's test runner load this file.
 import { blockerNames } from '../tasks/blockers.ts'
-import { taskNumber } from '../tasks/taskNumber.ts'
+import { namedTask, taskNumber } from '../tasks/taskNumber.ts'
 import { isUnfinished, runListLabel, runStateLabel, type RunState } from './runStates.ts'
 
 /** A Task a Queued Run waits for, before its first Step. */
-export type HeldTask = { id: number; title: string; state: 'open' | 'unmerged' }
+export type HeldTask = { id: number; number: number; title: string; state: 'open' | 'unmerged' }
 
 /** `T-4`, or `T-4 and 2 more`: the Card's and Desk's short way to say which Tasks hold a Run. */
 const heldShort = (held: readonly HeldTask[]) => {
   const names =
     held.length === 1
-      ? taskNumber(held[0].id)
-      : `${taskNumber(held[0].id)} and ${held.length - 1} more`
+      ? taskNumber(held[0].number)
+      : `${taskNumber(held[0].number)} and ${held.length - 1} more`
   return held.every((h) => h.state === 'unmerged') ? `${names} to be merged` : names
 }
 
@@ -45,7 +45,7 @@ export function heldNote(held: readonly HeldTask[]): string | null {
 
 /** The warning on an unfinished Run's page that its Task's branch lacks a merged blocker's work. */
 export function oldBranchWarning(
-  lacking: readonly Pick<HeldTask, 'id' | 'title'>[],
+  lacking: readonly Pick<HeldTask, 'number' | 'title'>[],
 ): string | null {
   if (lacking.length === 0) return null
   return `This Task's branch was made before ${blockerNames(lacking)} was merged, so it lacks that work. cdeck merges nothing into it: bring the work in yourself.`
@@ -341,6 +341,7 @@ export function cancelledNote(run: {
   state: RunState
   cancelled_by: string | null
   dropped_blocker_id?: number | null
+  dropped_blocker_number?: number | null
   dropped_blocker_title?: string | null
   parent?: { run_id: number; state: RunState } | null
 }): string | null {
@@ -351,7 +352,7 @@ export function cancelledNote(run: {
   }
   if (run.state !== 'cancelled') return null
   if (run.cancelled_by === 'blocker_dropped' && run.dropped_blocker_id != null) {
-    const blocker = `${taskNumber(run.dropped_blocker_id)} ${run.dropped_blocker_title ?? ''}`.trim()
+    const blocker = namedTask(run.dropped_blocker_number, run.dropped_blocker_title)
     return (
       `Cancelled because ${blocker} was dropped as wontfix: the work this Run was to build ` +
       'on will never exist. Dispatch again to go on without it.'

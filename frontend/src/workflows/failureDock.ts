@@ -72,6 +72,7 @@ export function failureDock(run: {
   state: RunState
   cancelled_by: string | null
   dropped_blocker_id?: number | null
+  dropped_blocker_number?: number | null
   dropped_blocker_title?: string | null
   parent?: { run_id: number; state: RunState } | null
   steps: DockStep[]

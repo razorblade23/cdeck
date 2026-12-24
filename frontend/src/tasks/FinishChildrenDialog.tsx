@@ -43,7 +43,7 @@ export function FinishChildrenDialog({ refusal, onConfirm, onCancel }: Props) {
         <ul style={{ margin: 0, overflowWrap: 'anywhere' }}>
           {children.map((child) => (
             <li key={child.id}>
-              {taskNumber(child.id)} {child.title}{' '}
+              {taskNumber(child.number)} {child.title}{' '}
               <small>({placeName({ column: child.column, parent_id: refusal.taskId })})</small>
             </li>
           ))}

@@ -4,6 +4,7 @@ import { rehypePlugins, remarkPlugins, remarkRehypeOptions, taskNumberOfHref } f
 import { mermaidSource } from './mermaid'
 import { MermaidDiagram } from './Mermaid'
 import { TaskReference } from './TaskReference'
+import { TextProject } from './textProject'
 
 /**
  * An in-page link scrolls to its target without navigating: a fragment navigation would push
@@ -54,23 +55,37 @@ const components: Components = {
  * surface that renders markdown; see docs/markdown.md. Images are never loaded: each is a link.
  * Relative links resolve against `baseUrl`, a Linked Task's Issue URL; without one they are text.
  * `#123`, `owner/repo#123` and `@user` link to GitHub when `repo` (the Project's) is given.
- * `T-42` opens that Task in cdeck, or stays text when there is none.
+ * `T-42` opens the Task with that number in the text's Project (`projectId`), or stays text when
+ * that Project has none.
  * A `mermaid` block is drawn as a diagram, with Mermaid loaded on first use.
  */
-export function Markdown({ text, baseUrl, repo }: { text: string; baseUrl?: string; repo?: string }) {
+export function Markdown({
+  text,
+  projectId,
+  baseUrl,
+  repo,
+}: {
+  text: string
+  /** The Project the text belongs to. */
+  projectId: number
+  baseUrl?: string
+  repo?: string
+}) {
   const idPrefix = useId()
   return (
     <div className="markdown" onClick={scrollToFragment}>
-      <ReactMarkdown
-        remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins(idPrefix, baseUrl, repo)}
-        remarkRehypeOptions={remarkRehypeOptions}
-        components={components}
-        // Keeps the link a `T-42` was made into, which the default drops as of no known scheme.
-        urlTransform={(url) => (taskNumberOfHref(url) !== null ? url : defaultUrlTransform(url))}
-      >
-        {text}
-      </ReactMarkdown>
+      <TextProject.Provider value={projectId}>
+        <ReactMarkdown
+          remarkPlugins={remarkPlugins}
+          rehypePlugins={rehypePlugins(idPrefix, baseUrl, repo)}
+          remarkRehypeOptions={remarkRehypeOptions}
+          components={components}
+          // Keeps the link a `T-42` was made into, which the default drops as of no known scheme.
+          urlTransform={(url) => (taskNumberOfHref(url) !== null ? url : defaultUrlTransform(url))}
+        >
+          {text}
+        </ReactMarkdown>
+      </TextProject.Provider>
     </div>
   )
 }

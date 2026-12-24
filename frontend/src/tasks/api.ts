@@ -54,7 +54,7 @@ export function sessionOffer(task: Task): 'resume' | 'start' | null {
 }
 
 /** A Task that is open below a Parent Task being finished. */
-export type OpenChild = { id: number; title: string; column: ColumnName }
+export type OpenChild = { id: number; number: number; title: string; column: ColumnName }
 
 /** A Parent Task whose finishing waits for your answer about its open Child Tasks. */
 export type ChildrenOpen = { taskId: number; title: string; children: OpenChild[] }
@@ -153,6 +153,18 @@ export function useTask(taskId: number | null, placeholder?: Task) {
     queryKey: [...allBoards, 'task', taskId],
     queryFn: taskId === null ? skipToken : () => apiGet<Task>(`/tasks/${taskId}`),
     retry: false, // a Task that doesn't exist will not turn up
+  })
+}
+
+/** A Project's Task by its number, as `T-42` names it in that Project's text. */
+export function useTaskByNumber(projectId: number | null, number: number) {
+  return useQuery({
+    queryKey: [...allBoards, 'task-number', projectId, number],
+    queryFn:
+      projectId === null
+        ? skipToken
+        : () => apiGet<Task>(`/projects/${projectId}/tasks/by-number/${number}`),
+    retry: false, // a number the Project doesn't have will not turn up
   })
 }
 

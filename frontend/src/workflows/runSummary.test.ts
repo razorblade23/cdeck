@@ -275,10 +275,10 @@ test('a Card shows the Combine step by name while it runs, and only then', () =>
 })
 
 test('a Run waiting for its Task names the blockers on the Card, and the Run page says it begins nothing', () => {
-  const held = [{ id: 4, title: 'Set up', state: 'open' as const }]
+  const held = [{ id: 4, number: 4, title: 'Set up', state: 'open' as const }]
   assert.equal(queuedShort('task_blocked', held), 'waiting for T-4')
   assert.equal(
-    queuedShort('task_blocked', [...held, { id: 5, title: 'Schema', state: 'open' }, { id: 6, title: 'Docs', state: 'open' }]),
+    queuedShort('task_blocked', [...held, { id: 5, number: 5, title: 'Schema', state: 'open' }, { id: 6, number: 6, title: 'Docs', state: 'open' }]),
     'waiting for T-4 and 2 more',
   )
   assert.notEqual(queuedShort('task_blocked', held), queuedShort('cap'))
@@ -294,11 +294,11 @@ test('a Run waiting for its Task names the blockers on the Card, and the Run pag
 })
 
 test('a Run waiting for a merge says "to be merged", and so does the sheet', () => {
-  const unmerged = [{ id: 12, title: 'Schema', state: 'unmerged' as const }]
-  const open = { id: 4, title: 'Set up', state: 'open' as const }
+  const unmerged = [{ id: 12, number: 12, title: 'Schema', state: 'unmerged' as const }]
+  const open = { id: 4, number: 4, title: 'Set up', state: 'open' as const }
   assert.equal(queuedShort('task_blocked', unmerged), 'waiting for T-12 to be merged')
   assert.equal(
-    queuedShort('task_blocked', [...unmerged, { id: 13, title: 'Docs', state: 'unmerged' }]),
+    queuedShort('task_blocked', [...unmerged, { id: 13, number: 13, title: 'Docs', state: 'unmerged' }]),
     'waiting for T-12 and 1 more to be merged',
   )
   assert.equal(queuedShort('task_blocked', [open, ...unmerged]), 'waiting for T-4 and 1 more')
@@ -306,7 +306,7 @@ test('a Run waiting for a merge says "to be merged", and so does the sheet', () 
     queuedReason({ state: 'queued', queued_for: 'task_blocked', held_by: held }) ?? ''
   assert.match(reason(unmerged), /waiting for T-12 Schema to be merged\. T-12 Schema is in Done, but its branch is not merged yet/)
   assert.doesNotMatch(reason(unmerged), /Blocked/)
-  assert.match(reason([...unmerged, { id: 13, title: 'Docs', state: 'unmerged' }]), /T-12 Schema, T-13 Docs are in Done, but their branch/)
+  assert.match(reason([...unmerged, { id: 13, number: 13, title: 'Docs', state: 'unmerged' }]), /T-12 Schema, T-13 Docs are in Done, but their branch/)
   const mixed = reason([open, ...unmerged])
   assert.match(mixed, /Blocked.*T-4 Set up/)
   assert.match(mixed, /T-12 Schema is in Done, but its branch is not merged yet/)
@@ -333,6 +333,7 @@ test('a Run cancelled for a dropped blocker names the blocker', () => {
       state: 'cancelled',
       cancelled_by: 'blocker_dropped',
       dropped_blocker_id: 12,
+      dropped_blocker_number: 12,
       dropped_blocker_title: 'Set up',
     }) ?? ''
   assert.match(note, /T-12 Set up was dropped as wontfix/)
@@ -341,7 +342,7 @@ test('a Run cancelled for a dropped blocker names the blocker', () => {
 
 test('a waiting Run warns that a branch made before a blocker merged lacks its work', () => {
   assert.equal(oldBranchWarning([]), null)
-  const text = oldBranchWarning([{ id: 4, title: 'Set up' }]) ?? ''
+  const text = oldBranchWarning([{ number: 4, title: 'Set up' }]) ?? ''
   assert.match(text, /made before T-4 Set up was merged, so it lacks that work/)
   assert.match(text, /merges nothing into it/)
   assert.doesNotMatch(text, /Worktree/)
@@ -363,10 +364,10 @@ test('the old-branch warning is for any unfinished Run that is no Child Run', ()
 })
 
 test('a waiting Run is read again when what it waits for, its state or its Steps change', () => {
-  const run = { state: 'queued' as const, steps: [], held_by: [{ id: 4, title: 'a', state: 'open' as const }] }
+  const run = { state: 'queued' as const, steps: [], held_by: [{ id: 4, number: 4, title: 'a', state: 'open' as const }] }
   const key = waitingKey(run)
   assert.equal(waitingKey({ ...run }), key)
-  assert.notEqual(waitingKey({ ...run, held_by: [{ id: 4, title: 'a', state: 'unmerged' }] }), key)
+  assert.notEqual(waitingKey({ ...run, held_by: [{ id: 4, number: 4, title: 'a', state: 'unmerged' }] }), key)
   assert.notEqual(waitingKey({ ...run, held_by: [] }), key)
   assert.notEqual(waitingKey({ ...run, state: 'running' }), key)
   assert.notEqual(waitingKey({ ...run, steps: [{}] }), key)
