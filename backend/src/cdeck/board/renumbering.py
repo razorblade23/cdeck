@@ -45,6 +45,7 @@ class Rewrite:
     task_number: int  # before Renumber
     place: str  # "title", "text", "handoff_note" or "note"
     row: Task | Note
+    row_id: int
     column: str
     text: str
     mentions: list[Mention]
@@ -55,6 +56,7 @@ class Plan:
     """What Renumber would change in a Project, read now."""
 
     tasks: list[Task]  # in the order they were made
+    task_ids: list[int]  # theirs, in the same order
     old_numbers: list[int]  # theirs as read, in the same order: the Tasks take new ones
     aliases: list[int]
     rewrites: list[Rewrite]
@@ -100,8 +102,16 @@ def _plan(db: Session, project_id: int) -> Plan:
     for task, place, row, column in texts:
         text, mentions = _rewritten(getattr(row, column) or "", new_numbers)
         if mentions:
-            rewrites.append(Rewrite(task.id, task.number, place, row, column, text, mentions))
-    return Plan(tasks, [t.number for t in tasks], [a.number for a in aliases], rewrites)
+            rewrites.append(
+                Rewrite(task.id, task.number, place, row, row.id, column, text, mentions)
+            )
+    return Plan(
+        tasks,
+        [t.id for t in tasks],
+        [t.number for t in tasks],
+        [a.number for a in aliases],
+        rewrites,
+    )
 
 
 def _ensure_allowed(db: Session, host: SessionHost, project: Project, plan: Plan) -> None:
