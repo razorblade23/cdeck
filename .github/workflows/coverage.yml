@@ -1,7 +1,7 @@
 name: Coverage
 
-# The backend's and the frontend's coverage over all their tests, weekly and on request. It only reports, and
-# Pull requests get nothing of it (docs/testing.md#coverage).
+# The backend's and the frontend's coverage over all their tests, weekly and on request. It only
+# reports, and Pull requests get nothing of it (docs/testing.md#coverage).
 on:
   schedule:
     - cron: "17 3 * * 1" # Mondays; a schedule runs on main
