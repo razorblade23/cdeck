@@ -59,7 +59,13 @@ def test_removing_a_link_that_would_start_a_run_is_refused_naming_it(
     body = refused.json()
     assert body["reason"] == "queued_runs"
     assert body["runs"] == [
-        {"id": run["id"], "task_id": task_id, "task_title": "second", "effect": "start"}
+        {
+            "id": run["id"],
+            "task_id": task_id,
+            "task_number": task_id,
+            "task_title": "second",
+            "effect": "start",
+        }
     ]
     assert f"Run {run['id']} on T-{task_id}" in body["message"]
     assert blockers_of(client, task_id) == [blocker_id]
@@ -172,7 +178,13 @@ def test_wontfix_on_a_blocker_in_done_names_every_run_it_cancels(
     assert refused.status_code == 409
     assert refused.json()["reason"] == "queued_runs"
     assert refused.json()["runs"] == [
-        {"id": run["id"], "task_id": task_id, "task_title": "second", "effect": "cancel"}
+        {
+            "id": run["id"],
+            "task_id": task_id,
+            "task_number": task_id,
+            "task_title": "second",
+            "effect": "cancel",
+        }
     ]
     assert "Cancel" in refused.json()["message"]
     assert read(client, blocker_id)["labels"] == []
@@ -251,7 +263,13 @@ def test_deleting_a_blocker_that_would_start_a_run_is_refused_naming_it(
     body = refused.json()
     assert body["reason"] == "queued_runs"
     assert body["runs"] == [
-        {"id": run["id"], "task_id": task_id, "task_title": "second", "effect": "start"}
+        {
+            "id": run["id"],
+            "task_id": task_id,
+            "task_number": task_id,
+            "task_title": "second",
+            "effect": "start",
+        }
     ]
     assert f"Deleting T-{blocker_id}" in body["message"]
     assert not gone(client, blocker_id)
@@ -402,7 +420,13 @@ def test_moving_a_wontfix_task_to_done_asks_then_cancels(
 
     assert refused.json()["reason"] == "queued_runs"
     assert refused.json()["runs"] == [
-        {"id": run["id"], "task_id": task_id, "task_title": "second", "effect": "cancel"}
+        {
+            "id": run["id"],
+            "task_id": task_id,
+            "task_number": task_id,
+            "task_title": "second",
+            "effect": "cancel",
+        }
     ]
     assert f"Moving T-{blocker_id} to Done would Cancel" in refused.json()["message"]
     assert read(client, blocker_id)["column"] != "done"

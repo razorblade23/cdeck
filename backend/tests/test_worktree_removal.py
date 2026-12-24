@@ -300,6 +300,7 @@ def test_link_is_refused_while_the_task_it_would_delete_has_a_worktree(
         "message": "Linking would delete the Task 'issue 7', which has a Worktree at "
         f"{worktree}. Remove the Worktree first.",
         "task_id": holder["id"],
+        "task_number": holder["number"],
         "task_title": "issue 7",
         "issue_number": 7,
         "worktree": str(worktree),

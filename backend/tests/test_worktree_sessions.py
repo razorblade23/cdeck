@@ -274,7 +274,7 @@ def test_with_the_switch_off_a_project_with_a_session_refuses_another(
 
     assert (refusal.status_code, refusal.json()["reason"]) == (409, "project_busy")
     assert refusal.json()["holding_tasks"] == [
-        {"id": holder["id"], "title": "holder", "agent": "claude-code"}
+        {"id": holder["id"], "number": holder["number"], "title": "holder", "agent": "claude-code"}
     ]
     assert live_ids(session_host) == [holder["id"]]
 
