@@ -218,6 +218,7 @@ class BoardRead(BaseModel):
     later: list[TaskRead]
     done: list[TaskRead]
     done_total: int  # the Cards in the Project's Done, however many of them `done` gives
+    done_limit: int  # how many of those Cards `done` gives unless all of Done is asked for
     blocked_total: int  # the Project's Blocked Tasks not in Done, Child Tasks always included
     open_idea_count: int
     sync_status: SyncStatusRead

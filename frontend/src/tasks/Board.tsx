@@ -22,7 +22,6 @@ import { CSS } from '@dnd-kit/utilities'
 import {
   BOTTOM,
   COLUMNS,
-  DONE_LIMIT,
   useBoard,
   useMoveTask,
   useTask,
@@ -37,6 +36,7 @@ import { WorkflowMenu } from '../workflows/WorkflowMenu'
 import { offersWorkflow } from '../workflows/workflowButton'
 import { BlockedMap } from './BlockedMap'
 import { blockedByNumbers } from './blockers'
+import { doneRange } from './doneRange'
 import type { BoardView } from './BoardViewSwitch'
 import { cardSortingStrategy, dropUnderPointer, noDrag, useCardSensors } from './cardDrag'
 import { ColumnTabs, type TabColumn } from './ColumnTabs'
@@ -452,8 +452,9 @@ export function Board(props: {
               moving={moving}
               openedTaskId={openedTask?.id}
               doneRange={
-                column.name === 'done' && data.done_total > DONE_LIMIT ? (
+                column.name === 'done' ? (
                   <DoneRange
+                    limit={data.done_limit}
                     total={data.done_total}
                     showsAll={showsAllDone}
                     loading={allDone && !showsAllDone}
@@ -593,7 +594,7 @@ function Column(props: {
   moving: Moving
   /** The Task whose panel is open, if any. */
   openedTaskId: number | undefined
-  /** In Done, when it holds more than the last Cards: how many of them show. */
+  /** In Done: how many of its Cards show, said when it holds more than the last ones. */
   doneRange?: ReactNode
   /** In Next in the wide layout: all its Cards, which **▷ Run Next** runs whatever is filtered. */
   runNextCards?: CardTask[]
@@ -682,6 +683,7 @@ function Column(props: {
 
 /** Which of Done's Cards show, the last ones or all, with the button that changes it. */
 function DoneRange(props: {
+  limit: number
   total: number
   showsAll: boolean
   /** All were asked for, and the last ones show until they are read. */
@@ -689,10 +691,12 @@ function DoneRange(props: {
   failed: boolean
   onToggle: () => void
 }) {
+  const range = doneRange(props.limit, props.total, props)
+  if (!range) return null
   return (
     <>
       <div className="show-all" data-all={props.showsAll || undefined}>
-        <span>{props.showsAll ? `All ${props.total}` : `Last ${DONE_LIMIT} of ${props.total}`}</span>
+        <span>{range.words}</span>
         {/* Not `disabled` while it loads, which would take the focus off it. */}
         <button
           type="button"
@@ -701,7 +705,7 @@ function DoneRange(props: {
           onClick={props.loading ? undefined : props.onToggle}
         >
           <Icon name="chevronDown" className="fold-chevron" />
-          {props.loading ? 'Loading…' : props.showsAll ? `Show last ${DONE_LIMIT}` : 'Show all'}
+          {range.button}
         </button>
       </div>
       {props.failed && (
