@@ -25,7 +25,9 @@ def get_from_built_app(dist: Path, path: str) -> Response:
         return client.get(path)
 
 
-@pytest.mark.parametrize("path", ["/", "/focus", "/focus/", "/tasks/1/terminal", "/runs/7"])
+@pytest.mark.parametrize(
+    "path", ["/", "/focus", "/focus/", "/tasks/1/terminal", "/runs/7", "/apifoo"]
+)
 def test_every_page_of_the_app_is_served_so_that_a_reload_stays_on_it(
     tmp_path: Path, path: str
 ) -> None:
@@ -33,6 +35,24 @@ def test_every_page_of_the_app_is_served_so_that_a_reload_stays_on_it(
 
     assert response.status_code == 200
     assert response.text == "the app"
+
+
+@pytest.mark.parametrize("path", ["/api", "/api/", "/api/missing", "/api/missing/7"])
+def test_an_unknown_api_path_is_not_found_rather_than_answered_with_the_app(
+    tmp_path: Path, path: str
+) -> None:
+    response = get_from_built_app(tmp_path, path)
+
+    assert response.status_code == 404
+    assert response.headers["content-type"] == "application/json"
+    assert response.json() == {"detail": "Not Found"}
+
+
+def test_an_api_endpoint_still_answers_with_the_app_built(tmp_path: Path) -> None:
+    response = get_from_built_app(tmp_path, "/api/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
 
 
 @pytest.mark.parametrize(

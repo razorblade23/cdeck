@@ -4,7 +4,7 @@ from datetime import datetime
 from functools import partial
 from threading import Event, Thread
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -127,6 +127,9 @@ def mount_frontend(app: FastAPI, settings: Settings) -> None:
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str) -> FileResponse:
+        # A path the API has no GET endpoint for, not a page: the client must get a 404.
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(status_code=404)
         file = (dist / path).resolve()
         if path and file.is_file() and file.is_relative_to(dist.resolve()):
             return FileResponse(file)

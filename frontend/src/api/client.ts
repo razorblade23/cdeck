@@ -22,7 +22,7 @@ async function request<T>(
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  // The backend's SPA fallback answers unknown /api/* paths with index.html, so fail loudly.
+  // A doubled prefix is a mistake in the caller, not a missing route, so fail loudly.
   if (path === '/api' || path.startsWith('/api/')) {
     throw new Error(`${method} ${path}: pass paths relative to /api; the client adds the prefix`)
   }
