@@ -2553,6 +2553,7 @@ form.fits-phone,
   display: grid;
   gap: 8px;
   min-width: min(32rem, 100%);
+  max-width: 40rem;
 }
 
 .merge-title {

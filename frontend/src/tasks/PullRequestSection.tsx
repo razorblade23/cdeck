@@ -42,52 +42,57 @@ export function PullRequestSection({ taskId, hasBranch, unfinishedRun }: Props) 
       onMerged={setMerged}
     />
   )
+  let section = null
   if (found.error) {
-    return (
-      <>
-        <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
-          Could not look for a Pull request: {found.error.message}
-        </p>
-        {dialog}
-      </>
+    section = (
+      <p role="alert" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+        Could not look for a Pull request: {found.error.message}
+      </p>
+    )
+  } else if (offer.kind !== 'hidden') {
+    section = (
+      <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: 8,
+            flexWrap: 'wrap',
+            alignItems: 'center',
+          }}
+        >
+          <button
+            ref={opener}
+            type="button"
+            disabled={offer.kind === 'disabled'}
+            onClick={() => setDialogOpen(true)}
+          >
+            {left.length > 0 ? 'Finish Task' : 'Merge'}
+          </button>
+          {offer.url && (
+            <a href={offer.url} target="_blank" rel="noreferrer">
+              Pull request
+            </a>
+          )}
+        </div>
+        {offer.kind === 'disabled' && (
+          <small className="muted" role="note">
+            {offer.reason}
+          </small>
+        )}
+        {left.map((line) => (
+          <small key={line} className="warning" role="status">
+            {line}
+          </small>
+        ))}
+      </div>
     )
   }
-  if (offer.kind === 'hidden') return <>{dialog}</>
+  // The dialog keeps its place whatever is beside it: the Pull request is read anew when a Run
+  // begins, and a dialog that moved would lose what it just did.
   return (
-    <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}>
-      <div
-        style={{
-          display: 'flex',
-          gap: 8,
-          flexWrap: 'wrap',
-          alignItems: 'center',
-        }}
-      >
-        <button
-          ref={opener}
-          type="button"
-          disabled={offer.kind === 'disabled'}
-          onClick={() => setDialogOpen(true)}
-        >
-          {left.length > 0 ? 'Finish Task' : 'Merge'}
-        </button>
-        {offer.url && (
-          <a href={offer.url} target="_blank" rel="noreferrer">
-            Pull request
-          </a>
-        )}
-      </div>
-      {offer.kind === 'disabled' && (
-        <small className="muted" role="note">
-          {offer.reason}
-        </small>
-      )}
-      {left.map((line) => (
-        <small key={line} className="warning" role="status">
-          {line}
-        </small>
-      ))}
+    <>
+      {section}
       {dialog}
-    </div>
+    </>
   )
 }
