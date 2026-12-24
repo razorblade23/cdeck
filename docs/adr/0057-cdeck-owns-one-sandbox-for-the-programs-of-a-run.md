@@ -164,7 +164,7 @@ The Claude Code adapter declared `~/.claude.json` as a writable file, so `srt` b
 Claude Code, in a Session of the user's or anywhere else, saves it by renaming a new file over it, which leaves the mount on a deleted file.
 Each command of a step starts Claude Code's own `bwrap`, which mounts `/dev/null` over the path, and Linux refuses to mount onto a deleted file: after one such save, every command of a running step failed, even `true`, with `Can't bind mount /oldroot/dev/null on /newroot/…/.claude.json: … No such file or directory`.
 The error was seen in a step; that a rename is what causes it is inferred from the mounts.
-The heavy test in `test_sandbox.py` reproduces it with no Agent, and can't run inside another Sandbox.
+A heavy test in `test_sandbox.py` sets out to reproduce it with no Agent; it can't run inside another Sandbox, where this change was made, so it has yet to be run.
 
 So on Linux the adapter sets `CLAUDE_CONFIG_DIR` to `~/.claude`, where Claude Code then keeps `.claude.json`, and declares that directory as its only writable path.
 A file replaced inside a mounted directory is found again by name.
