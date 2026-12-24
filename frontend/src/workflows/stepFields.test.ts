@@ -138,3 +138,9 @@ test('every field each shipped reference file sets is on its card or under More'
   }
   assert.ok(seen > 20)
 })
+
+test("a description step's pull_request goes under More", () => {
+  assert.deepEqual(more('{ id: d, type: agent, changes_files: false, pull_request: { body: text } }'), [
+    'pull_request: {"body":"text"}',
+  ])
+})

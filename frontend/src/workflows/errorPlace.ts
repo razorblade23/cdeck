@@ -72,6 +72,7 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
     'fails_on',
     'ask',
     'assess',
+    'pull_request',
   ],
   model: ['prompt', 'output', 'limits', 'backend', 'model', 'fails_on', 'ask', 'assess'],
   condition: ['value', 'cases'],
@@ -105,6 +106,8 @@ function slotLength([key, second, third]: (string | number)[]): number {
   switch (key) {
     case 'limits':
       return LIMITS.some((limit) => limit === second) ? 2 : 1
+    case 'pull_request':
+      return second === 'body' ? 2 : 1
     case 'until':
       return second === 'value' || second === 'in' ? 2 : 1
     case 'fails_on':

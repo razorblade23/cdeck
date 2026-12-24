@@ -29,11 +29,15 @@ export type EvidenceSection =
 
 const AGENT_TYPES = ['agent', 'model']
 
-/** The `summary` of the latest Agent step's output, if it gave one as text. */
+/** The `summary` of the latest Agent step's output that gave one as text. */
 function latestSummary(steps: EvidenceRun['steps']): string | null {
-  const last = steps.findLast((s) => AGENT_TYPES.includes(s.type) && s.output != null)
-  const summary = (last?.output as { summary?: unknown } | undefined)?.summary
-  return typeof summary === 'string' && summary.trim() ? summary.trim() : null
+  const summaries = steps.map((s) => {
+    const summary = AGENT_TYPES.includes(s.type)
+      ? (s.output as { summary?: unknown } | null | undefined)?.summary
+      : null
+    return typeof summary === 'string' ? summary.trim() : ''
+  })
+  return summaries.findLast((summary) => summary !== '') ?? null
 }
 
 /** The Plan limit lines of the latest Attempt that read any. */

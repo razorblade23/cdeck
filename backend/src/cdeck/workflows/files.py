@@ -37,7 +37,7 @@ NAME_RULE = (  # the same in words
 REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 # The references that stand for local context cdeck fills in (workflows/context.py), not for a
 # Step's field. They have no dot, so none can be a `<step>.<field>`.
-CONTEXT_REFERENCES = ("open_issues", "files", "commits", "glossary", "kinds", "areas")
+CONTEXT_REFERENCES = ("open_issues", "files", "commits", "glossary", "kinds", "areas", "history")
 # `{{ task }}` is the Task's text; `{{ issue }}` is another name for it.
 TASK_REFERENCES = ("task", "issue")
 _STEP_REFERENCE = re.compile(r"^([A-Za-z][A-Za-z0-9_-]*)\.([A-Za-z_][A-Za-z0-9_]*)$")
@@ -481,6 +481,9 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
         if "ask" in step and (problem := _ask_problem(step, path)) is not None:
             return problem
     for path, step in steps:
+        if "pull_request" in step and (problem := _pull_request_problem(step, path)):
+            return problem
+    for path, step in steps:
         if "assess" in step and (problem := _assess_problem(step, path, context, document)):
             return problem
     if problem := _version_meaning_problem(document):
@@ -891,6 +894,10 @@ def _reference_problem(
             }
         if "guard" in step and (problem := _guard_problem(step, path, known)) is not None:
             return problem
+        # A step that writes the description may fail and let the Run go on, so only its own
+        # Guard may name its fields.
+        if "pull_request" in step:
+            known.pop(step["id"], None)
     return None
 
 
@@ -1246,6 +1253,26 @@ def _ask_problem(step: dict, path: _Path) -> _Problem | None:
             f"Step {step['id']!r}: `ask.questions` names {questions!r}, which must be a required "
             "text field (`type: string`) of the step's `output`.",
             (*path, "ask", "questions"),
+        )
+    return None
+
+
+def _pull_request_problem(step: dict, path: _Path) -> _Problem | None:
+    """What is wrong with a step's `pull_request`: it must be read-only, and `body` must name a
+    text field of its output.
+    """
+    if step.get("changes_files", True):
+        return _Problem(
+            f"Step {step['id']!r} writes the Pull request's description, so it must have "
+            "`changes_files: false`.",
+            (*path, "pull_request"),
+        )
+    body = step["pull_request"]["body"]
+    if _output_fields(step).get(body, {}).get("type") != "string":
+        return _Problem(
+            f"Step {step['id']!r}: `pull_request.body` names {body!r}, which must be a text field "
+            "(`type: string`) of the step's `output`.",
+            (*path, "pull_request", "body"),
         )
     return None
 

@@ -24,6 +24,7 @@ from cdeck.board.models import Task
 from cdeck.workflows import (
     branch_merging,
     cancelling,
+    describing,
     files,
     occupancy,
     repeating,
@@ -186,9 +187,13 @@ def _refuse(code: str, message: str | None = None) -> Refusal:
 
 def ended_step(run: Run, steps: list[Step]) -> Step | None:
     """The Step where the Run ended. A Run Cancelled before it reached a Step, or Given up after
-    its Step failed, has none that ended with it.
+    its Step failed, has none that ended with it. A Run never fails at a step that writes the Pull
+    request's description, which it goes on past, so a Failed one is where it ended only where
+    there is no other.
     """
     ended = [s for s in steps if s.state == run.state and not branch_merging.is_retried(s, steps)]
+    if run.state == "failed":
+        ended = [s for s in ended if not describing.writes_description(s)] or ended
     # A Cancel ends a Repeat step with the Step of its Pass that was running: that is the one.
     return next((s for s in ended if s.type != repeating.TYPE), ended[0] if ended else None)
 

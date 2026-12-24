@@ -18,6 +18,7 @@ from cdeck.board.task_lookup import get_task
 from cdeck.board.workflow_listing import unusable_reason
 from cdeck.workflows import (
     admission,
+    describing,
     files,
     moved_issue_keys,
     occupancy,
@@ -315,7 +316,9 @@ _ENDED_RUN_STATES = ("completed", "cancelled")
 
 
 def _summary_of(db: Session, run: Run) -> str | None:
-    """The `summary` the last Agent step or Model step of the Run gave, or None if none."""
+    """The `summary` the last Agent step or Model step of the Run gave, or None if none. A step that
+    writes the Pull request's description is passed over.
+    """
     query = (
         select(Step)
         .where(
@@ -325,7 +328,7 @@ def _summary_of(db: Session, run: Run) -> str | None:
         )
         .order_by(col(Step.position).desc())
     )
-    step = db.exec(query).first()
+    step = next((s for s in db.exec(query) if not describing.writes_description(s)), None)
     summary = (step.output or {}).get("summary") if step else None
     return summary if isinstance(summary, str) and summary else None
 

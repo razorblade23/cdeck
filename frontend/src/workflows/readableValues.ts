@@ -38,6 +38,8 @@ function made(step: Mapping): ReadableValue[] {
     ]
   }
   if (step.type !== 'agent' && step.type !== 'model') return []
+  // A Run goes on past a failed description step, so no other Step may name its fields.
+  if ('pull_request' in step) return []
   const output = mapping(step.output)
   const required = list(output.required)
   return Object.entries(mapping(output.properties)).map(([field, schema]) => ({

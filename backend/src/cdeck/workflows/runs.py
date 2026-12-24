@@ -62,6 +62,7 @@ from cdeck.workflows import (
     cancelling,
     checks,
     delegating,
+    describing,
     extending,
     files,
     guards,
@@ -162,6 +163,7 @@ def default_limits(agent: str) -> dict[str, Any]:
 FAILURE_TEXT = {
     "verify_failed": "A Verify command failed.",
     "verify_unavailable": "The Verify commands could not be run in a sandbox.",
+    "description_empty": "The step wrote no description of the Pull request.",
     "error_result": "The Agent reported an error.",
     "no_structured_output": "The Agent finished without the structured output the step asks for.",
     "unknown_skill": "The Agent has no such skill.",
@@ -403,6 +405,8 @@ def can_accept(step: Step, last: Attempt | None) -> bool:
     what the Attempt resolved kept to make them again (ADR-0038).
     """
     if step.state != "failed" or step.failure_reason != "refs_changed":
+        return False
+    if describing.writes_description(step):  # the Run went on without it
         return False
     return kind_for(step.type).can_accept(step, last)
 
@@ -1678,7 +1682,8 @@ class Runs:
     def _committed_something(self, db: Session, run: Run, task: Task, steps: list[Step]) -> bool:
         """Whether the Child Run that is about to Complete has a commit ahead of where its branch
         began, which is then noted as its end. If not, or if that can't be told, the last Agent
-        step it carried out is failed, so that a Retry runs it again, and this is False.
+        step it carried out is failed, so that a Retry runs it again, and this is False. A step
+        that writes the Pull request's description is not taken for that one.
         """
         tip: str | None = None
         problem: tuple[str, str | None] | None = None
@@ -1705,8 +1710,9 @@ class Runs:
         if problem is None:
             run.end_commit = tip
             return True
-        agents = [s for s in steps if s.type in ATTEMPT_STEP_TYPES and s.state == "succeeded"]
-        self._fail_step(run, (agents or steps)[-1], *problem)
+        others = [s for s in steps if not describing.writes_description(s)]
+        agents = [s for s in others if s.type in ATTEMPT_STEP_TYPES and s.state == "succeeded"]
+        self._fail_step(run, (agents or others or steps)[-1], *problem, ends_run=True)
         return False
 
     def launch(self, to_start: AttemptToStart, *, continuing: bool = False) -> None:
@@ -2461,13 +2467,24 @@ class Runs:
         if not posted:
             github.post_comment(repo, number, issue.comment_body(comment, run_id, key, marker))
 
-    def _fail_step(self, run: Run, step: Step, reason: str, message: str | None) -> None:
+    def _fail_step(
+        self, run: Run, step: Step, reason: str, message: str | None, *, ends_run: bool = False
+    ) -> None:
+        """Fail the Step, and with it the Run. A step that writes the Pull request's description
+        lets the Run go on instead, unless `ends_run`: it is left running, with no step in hand,
+        so that the next look reaches what follows.
+        """
         # The branch of a merging step goes back, whatever the step failed for.
         reason, message, texts = branch_merging.failing(self, step, reason, message, FAILURE_TEXT)
         step.state = "failed"
         step.failure_reason = reason
         step.failure_message = " ".join(part for part in (texts.get(reason), message) if part)
         step.finished_at = utcnow()
+        if describing.writes_description(step) and not ends_run:
+            step.failure_message = f"{step.failure_message} The Run went on without it.".lstrip()
+            step.clear_waiting()
+            run.state = "running"
+            return
         run.state = "failed"
         run.finished_at = utcnow()
         self._notify("failed", run, step.failure_message or "")

@@ -7,6 +7,7 @@ import shutil
 import time
 from pathlib import Path
 
+import pytest
 import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
@@ -24,6 +25,7 @@ SKILLS = [
     "mattpocock-skills:triage",
     "mattpocock-skills:implement",
     "mattpocock-skills:code-review",
+    "mattpocock-skills:pr",
 ]
 NOT_ESCALATING = {"reason": "-"}
 
@@ -64,6 +66,7 @@ def implemented(outcome: str = "done", **more: str) -> dict:
 
 SUITE = {"outcome": "passed", "summary": "No test failed."}
 NOT_RUN = {"outcome": "not_run", "summary": "The suite could not be run."}
+DESCRIBED = {"description": "## Summary\nThe crash is gone."}
 
 
 def reviewed(verdict: str = "clean", **more: str) -> dict:
@@ -105,6 +108,19 @@ def took(run: dict) -> dict[str, str]:
 
 def kinds(github: FakeGitHub) -> list[str]:
     return [write[0] for write in github.writes]
+
+
+def commits_in(
+    client: TestClient, git: FakeGit, monkeypatch: pytest.MonkeyPatch, *keys: str
+) -> None:
+    """The Agent commits in the Steps of these keys and in no others."""
+    launch = client.app.state.runs.launch
+
+    def launching(to_start, **kwargs):
+        git.agent_commits = to_start.step.key in keys
+        return launch(to_start, **kwargs)
+
+    monkeypatch.setattr(client.app.state.runs, "launch", launching)
 
 
 def a_run_of(

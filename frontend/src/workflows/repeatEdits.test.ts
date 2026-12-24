@@ -212,3 +212,9 @@ test('Guards inside a body are counted for a version 1 file', () => {
   )
   assert.equal(guardCount(text), 1)
 })
+
+test('until may not name a field of a description step', () => {
+  const text = FILE.replace('prompt: Is it clean?\n', 'prompt: Is it clean?\n        pull_request: { body: verdict }\n')
+  const marked = readStepTree(text).tree!.steps[1] as Extract<TreeStep, { kind: 'repeat' }>
+  assert.deepEqual(untilFields(text, marked), [])
+})

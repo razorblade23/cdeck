@@ -285,3 +285,9 @@ test('the sentence that the check could not be made is kept', () => {
     'Cannot check.',
   )
 })
+
+test('the summary is kept from an earlier Agent step where a later one gives none', () => {
+  const describe = { ...agentStep(undefined), key: 'describe', output: { description: 'Body' } }
+  const run = { ...base, steps: [agentStep('Built it'), describe] }
+  assert.deepEqual(evidenceSections(run)[1], { kind: 'summary', text: 'Built it' })
+})

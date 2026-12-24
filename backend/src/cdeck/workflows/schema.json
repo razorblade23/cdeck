@@ -184,6 +184,19 @@
           }
         },
         "model": { "type": "string", "minLength": 1 },
+        "pull_request": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["body"],
+          "properties": {
+            "body": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The text field (`type: string`) of `output` that holds the description."
+            }
+          },
+          "description": "The step writes the Pull request's description. It must have `changes_files: false`. If it fails, the Run goes on, and no other step may name its fields."
+        },
         "fails_on": {
           "type": "object",
           "minProperties": 1,

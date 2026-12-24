@@ -184,7 +184,8 @@ export function acceptOffer(run: {
   }[]
 }): AcceptOffer | null {
   if (run.state !== 'failed') return null
-  const step = run.steps.find((s) => s.state === 'failed')
+  // The last failed Step ended the Run: an earlier one, such as a description step, let it go on.
+  const step = run.steps.findLast((s) => s.state === 'failed')
   if (!step || !step.can_accept) return null
   if (step.failure_reason !== 'refs_changed' || !step.ref_changes?.length) return null
   return {

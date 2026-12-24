@@ -77,6 +77,8 @@ def given(step: dict) -> dict[str, Any] | None:
     """The fields a Step gives that a Repeat's `until` or a reference may read, each as its schema
     (and whether it is required); None for a Step that gives none.
     """
+    if "pull_request" in step:  # it may fail and let the Run go on, so it gives nothing certain
+        return None
     if step["type"] in ("agent", "model"):
         return files._output_fields(step)
     if step["type"] == "gate":

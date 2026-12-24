@@ -51,6 +51,8 @@ export type AgentStep = {
   /** Output fields and the values that mean the step is asking. */
   askWhen: Record<string, string[]>
   questions: string | null
+  /** The output field that `pull_request.body` names, or null where none is named. */
+  pullRequestBody: string | null
   /** The Step's `assess:`, or null where it has none. */
   assess: Assess | null
 }
@@ -124,6 +126,7 @@ export function readAgent(text: string, path: Path): AgentStep {
     failsOn: valuesByField(step.fails_on),
     askWhen: valuesByField(ask.when),
     questions: textOr(ask.questions),
+    pullRequestBody: textOr(mapping(step.pull_request).body),
     assess: 'assess' in step ? readAssess(mapping(step.assess)) : null,
   }
 }
@@ -238,7 +241,7 @@ export const nameOutputField = (
   to: string,
 ): Edit[] | string => outputNameProblem(to) ?? renameOutputField(text, path, from, to)
 
-/** Rename a field, in `required`, `fails_on`, `ask` and `assess` too. */
+/** Rename a field, in `required`, `fails_on`, `ask`, `assess` and `pull_request` too. */
 export function renameOutputField(text: string, path: Path, from: string, to: string): Edit[] {
   if (to === '' || to === from) return []
   const { step } = read(text, path)
@@ -257,6 +260,9 @@ export function renameOutputField(text: string, path: Path, from: string, to: st
     ...rename('fails_on'),
     ...rename('ask', 'when'),
     ...(textOr(get(step, ['ask', 'questions'])) === from ? [set(['ask', 'questions'])] : []),
+    ...(textOr(get(step, ['pull_request', 'body'])) === from
+      ? [set(['pull_request', 'body'])]
+      : []),
     ...rename('assess', 'when'),
     ...ASSESS_FIELDS.flatMap((key) =>
       textOr(get(step, ['assess', key])) === from ? [set(['assess', key])] : [],
@@ -365,6 +371,16 @@ export function setQuestions(text: string, path: Path, field: string): Edit[] {
   if (field !== '') return [{ op: 'set', path: [...path, 'ask', 'questions'], value: field }]
   const { step } = read(text, path)
   return 'questions' in mapping(step.ask) ? [drop(step, path, ['ask', 'questions'])] : []
+}
+
+/**
+ * Name the field that holds the Pull request's description, which makes the Step write it; an
+ * empty `field` takes the whole `pull_request` out.
+ */
+export function setPullRequestBody(text: string, path: Path, field: string): Edit[] {
+  if (field !== '') return [{ op: 'set', path: [...path, 'pull_request', 'body'], value: field }]
+  const { step } = read(text, path)
+  return 'pull_request' in step ? [{ op: 'remove', path: [...path, 'pull_request'] }] : []
 }
 
 // The Step's `assess:`.

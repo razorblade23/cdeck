@@ -207,3 +207,23 @@ test('a Repeat is one row with its Passes under it, and its body Steps are not r
   // What the Run has not reached is not what its Passes hold.
   assert.deepEqual(unreached.map((r) => r.key), ['wrap_up'])
 })
+
+test('a failed Step the Run went on past stays a failed row beside the later ones', () => {
+  const { rows } = runTimeline(
+    {
+      steps: [step('describe', 'agent', 'failed'), step('merge', 'merge', 'succeeded')],
+      outline: [],
+      children: [],
+    },
+    false,
+    NOW,
+  )
+
+  assert.deepEqual(
+    rows.map((r) => [r.key, r.state]),
+    [
+      ['describe', 'failed'],
+      ['merge', 'succeeded'],
+    ],
+  )
+})

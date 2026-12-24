@@ -22,6 +22,7 @@ import {
   setChangesFiles,
   setFieldType,
   setLimit,
+  setPullRequestBody,
   setQuestions,
   setRequired,
   setAssessField,
@@ -106,6 +107,7 @@ export function AgentFields({ source, step }: Props<'agent'>) {
       <FailsOn {...part} />
       <Ask {...part} />
       <AssessFields {...part} />
+      <PullRequest {...part} />
       <VerifyCommands {...part} />
     </>
   )
@@ -456,6 +458,41 @@ export function Ask({ source, path, agent }: Part) {
         />
       ))}
       <ErrorAt source={source} path={[...path, 'ask']} />
+    </fieldset>
+  )
+}
+
+/** The Step's `pull_request:`, for an Agent step only: it writes the Pull request's description. */
+function PullRequest({ source, path, agent }: Part) {
+  const id = useId()
+  const { edits, disabled, problem } = useControl(source, [...path, 'pull_request', 'body'])
+  const chosen = agent.pullRequestBody
+  const texts = agent.output.filter((field) => field.type === 'string').map((field) => field.name)
+  const names = [...new Set([...texts, ...(chosen ? [chosen] : [])])]
+  return (
+    <fieldset className="side-panel-list">
+      <legend>Pull request</legend>
+      <small className="muted">
+        The Step writes the Pull request's description, taken from a text field of its output. It
+        must not change files.
+      </small>
+      <label htmlFor={id}>Description field</label>
+      <select
+        id={id}
+        value={chosen ?? ''}
+        disabled={disabled}
+        onChange={(e) => edits.make(...setPullRequestBody(source.text, path, e.target.value))}
+      >
+        <option value="">None</option>
+        {names.map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <ErrorAt source={source} path={[...path, 'pull_request', 'body']} />
+      <FieldProblem reason={problem} />
+      <ErrorAt source={source} path={[...path, 'pull_request']} />
     </fieldset>
   )
 }

@@ -18,6 +18,9 @@ A kind implements the `StepKind` Protocol (`step_kinds/kind.py`; `KindBase` has 
 A kind reaches `Runs` only through `RunContext` and `AgentSteps` (`run_context.py`, [ADR-0054](adr/0054-step-code-reaches-runs-through-a-runcontext-protocol.md)), and imports nothing from `runs`.
 `backend/tests/test_step_kind_boundary.py` fails if `runs.py`, `occupancy.py` or the Runs router compares a Step's type to a kind's name.
 
+A Step that answers `Failed` fails its Run too, except an Agent step with `pull_request:` ([ADR-0067](adr/0067-a-step-may-write-the-pull-requests-description.md)): the core leaves its Run running, and the next look begins the next Step.
+So a failed Step is not always where its Run ended: `retry_plan.ended_step` says which one is.
+
 ## Adding a Step kind
 
 1. One module with the kind, a `KindBase` (or `LookedAtKind`) subclass and an instance of it.

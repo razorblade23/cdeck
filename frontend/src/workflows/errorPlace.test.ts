@@ -242,3 +242,9 @@ test("an error in a Delegate step's resolve is shown at the setting it is about"
   assert.deepEqual(slot('resolve', 'limits', 'usd'), [['resolve', 'limits', 'usd'], null])
   assert.equal(slot('tasks'), null)
 })
+
+test('an error about pull_request is shown at its field, the body one level down', () => {
+  const at = (...field: (string | number)[]) => panelSlot(place([0], ...field))
+  assert.deepEqual(at('pull_request', 'body'), { path: ['steps', 0, 'pull_request', 'body'], item: null })
+  assert.deepEqual(at('pull_request'), { path: ['steps', 0, 'pull_request'], item: null })
+})

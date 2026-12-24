@@ -15,6 +15,7 @@ from fake_push_sender import FakePushSender, the_message
 from fastapi.testclient import TestClient
 from reference_helpers import (
     BRIEF,
+    DESCRIBED,
     NOT_RUN,
     REPO,
     SKILLS,
@@ -86,6 +87,7 @@ def test_the_file_is_version_2_and_flat() -> None:
         "implement",
         "polish",
         "suite",
+        "describe",
         "merge",
         "report-merged",
     ]
@@ -117,7 +119,9 @@ def test_a_brief_with_questions_carried_on_without_answering_only_notifies(
 
     assert done["state"] == "completed"
     assert took(done)["brief"] == "succeeded"
-    assert_skipped(done, "approve", "implement", "polish", "suite", "merge", "report-merged")
+    assert_skipped(
+        done, "approve", "implement", "polish", "suite", "describe", "merge", "report-merged"
+    )
     assert "The brief has questions" in the_message(push_sender)
     assert github.writes == []
 
@@ -135,7 +139,9 @@ def test_no_at_the_gate_writes_nothing_and_says_so(
 
     assert done["state"] == "completed"
     assert took(done)["approve"] == "succeeded"
-    assert_skipped(done, "relabel-ready", "post-brief", "implement", "polish", "suite", "merge")
+    assert_skipped(
+        done, "relabel-ready", "post-brief", "implement", "polish", "suite", "describe", "merge"
+    )
     assert "nothing was noted or implemented" in the_message(push_sender)
     assert len(stand_in_claude.calls(claude)) == 1
     assert github.writes == []
@@ -164,7 +170,7 @@ def test_work_that_is_not_done_only_notifies(
         asking = finished(client, asking["id"])
 
     assert asking["state"] == "completed"
-    assert_skipped(asking, "polish", "suite", "merge", "report-merged")
+    assert_skipped(asking, "polish", "suite", "describe", "merge", "report-merged")
     assert f"Implement {outcome}. Check the result on the Run page." in the_message(push_sender)
     assert github.writes == []
 
@@ -178,7 +184,7 @@ def test_a_clean_review_in_pass_1_skips_the_fix_and_merges(
     claude: Path,
     push_sender: FakePushSender,
 ) -> None:
-    results = [brief(), implemented(), reviewed(), SUITE]
+    results = [brief(), implemented(), reviewed(), SUITE, DESCRIBED]
 
     done = run_of(client, git, github, tmp_path, workflows, claude, *results)
 
@@ -187,9 +193,13 @@ def test_a_clean_review_in_pass_1_skips_the_fix_and_merges(
     assert [state[k] for k in ("polish", "review", "suite", "merge", "report-merged")] == [
         "succeeded"
     ] * 5
+    assert state["describe"] == "succeeded"
     assert state["fix"] == "skipped"
     assert kinds(github) == ["create_ready_pull_request", "merge"]
-    _, _implement, review, _suite = stand_in_claude.calls(claude)
+    assert github.writes[0][-1] == f"Closes #1\n\n{DESCRIBED['description']}"
+    _, _implement, review, _suite, describe = stand_in_claude.calls(claude)
+    for told in ("Fixed it.", reviewed()["judgement"], SUITE["summary"]):
+        assert told in prompt_of(describe)
     assert "Pass 1" in prompt_of(review)
     assert BRIEF in prompt_of(review)
     assert "{{" not in prompt_of(review)
@@ -204,10 +214,11 @@ def test_a_clean_run_with_the_switch_off_skips_the_merge_and_still_reports(
     workflows: Path,
     claude: Path,
 ) -> None:
-    results = [brief(), implemented(), reviewed(), SUITE]
+    results = [brief(), implemented(), reviewed(), SUITE, DESCRIBED]
 
     done = run_of(client, git, github, tmp_path, workflows, claude, *results, merge=False)
 
+    assert took(done)["describe"] == "succeeded"
     assert (took(done)["merge"], took(done)["report-merged"]) == ("skipped", "succeeded")
     assert github.writes == []
 
@@ -226,7 +237,7 @@ def test_a_failed_suite_merges_nothing_and_says_so(
     done = run_of(client, git, github, tmp_path, workflows, claude, *results)
 
     assert done["state"] == "completed", done
-    assert_skipped(done, "merge", "report-merged")
+    assert_skipped(done, "describe", "merge", "report-merged")
     message = the_message(push_sender)
     assert "full test suite failed" in message
     assert "Nothing was merged" in message
@@ -254,8 +265,11 @@ def test_a_suite_that_was_not_run_fails_the_run_and_a_retry_of_it_merges(
     assert body.startswith("The Run failed: ")
     assert github.writes == []
 
-    again = {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(SUITE)]}
-    stand_in_claude.script(claude, sequence=[{}] * len(stand_in_claude.calls(claude)) + [again])
+    again = [
+        {"lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(r)]}
+        for r in (SUITE, DESCRIBED)
+    ]
+    stand_in_claude.script(claude, sequence=[{}] * len(stand_in_claude.calls(claude)) + again)
     approved = client.get(f"/api/runs/{failed['id']}/text").json()  # now with the brief's Note
     response = retry_run(client, failed["id"], {"from_step": "suite", "approved": approved})
     assert response.status_code == 200, response.text
@@ -283,6 +297,7 @@ def test_a_fix_review_fixes_on_the_brief_and_reviews_the_fix_in_pass_2_then_merg
         fixed(),
         reviewed("clean"),
         SUITE,
+        DESCRIBED,
     ]
 
     done = run_of(client, git, github, tmp_path, workflows, claude, *results)
@@ -290,6 +305,10 @@ def test_a_fix_review_fixes_on_the_brief_and_reviews_the_fix_in_pass_2_then_merg
     assert done["state"] == "completed", done
     assert took(done)["merge"] == "succeeded"
     assert kinds(github) == ["create_ready_pull_request", "merge"]
+    assert github.writes[0][-1] == f"Closes #1\n\n{DESCRIBED['description']}"
+    describe = prompt_of(stand_in_claude.calls(claude)[-1])
+    for told in ("Fixed it.", reviewed()["judgement"], "Fixed parse().", SUITE["summary"]):
+        assert told in describe
     review_1, fix, review_2 = (c for c in stand_in_claude.calls(claude)[2:5])
     assert fix_brief in prompt_of(fix)
     assert BRIEF not in prompt_of(fix)
@@ -327,7 +346,7 @@ def test_a_review_still_saying_fix_in_pass_2_runs_the_fixer_again_and_merges_not
         ("fix", 1),
         ("fix", 2),
     ]
-    assert_skipped(done, "suite", "merge", "report-merged")
+    assert_skipped(done, "suite", "describe", "merge", "report-merged")
     assert len(stand_in_claude.calls(claude)) == 6  # no suite
     message = the_message(push_sender)
     assert "review fix after 2 Passes" in message
@@ -368,7 +387,7 @@ def test_a_review_that_needs_info_makes_the_run_asking_then_carrying_on_only_not
     done = finished(client, asking["id"])
 
     assert done["state"] == "completed"
-    assert_skipped(done, "fix", "suite", "merge", "report-merged")
+    assert_skipped(done, "fix", "suite", "describe", "merge", "report-merged")
     message = the_message(push_sender)
     assert "waits on your decisions" in message
     assert questions not in message
@@ -396,7 +415,7 @@ def test_a_clean_pass_2_followed_by_a_failed_suite_merges_nothing_and_says_it_ne
     done = run_of(client, git, github, tmp_path, workflows, claude, *results)
 
     assert done["state"] == "completed", done
-    assert_skipped(done, "merge", "report-merged")
+    assert_skipped(done, "describe", "merge", "report-merged")
     assert the_message(push_sender) == (
         "Implement done, review clean, full test suite failed. Nothing was merged: it needs you."
     )
@@ -436,7 +455,7 @@ def test_a_pass_2_review_that_needs_info_carried_on_unanswered_says_it_waits_on_
     done = finished(client, asking["id"])
 
     assert done["state"] == "completed"
-    assert_skipped(done, "suite", "merge", "report-merged")
+    assert_skipped(done, "suite", "describe", "merge", "report-merged")
     assert the_message(push_sender) == (
         "Implement done, but the review waits on your decisions. Nothing was merged: "
         "finish it in a Session on this Task."

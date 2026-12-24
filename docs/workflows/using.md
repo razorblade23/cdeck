@@ -322,7 +322,9 @@ While the commands run there is no line.
 
 A Run that reached a Step that changes files carries a notice to review its code like a stranger's pull request, with [**Merge**](../worktrees.md#merging-a-task) where that applies.
 
-For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Child Task, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then, if an Agent resolved Conflicts, list them under **Conflicts resolved by an Agent**, then give the latest Agent step's summary.
+For a Parent Task whose latest Run has a Completed Combine step, the Pull request's Description is pre-filled to close the Parent Task's Issue and every combined Child Task, list the combined and the left-out ones (the left-out under **Not included**, with no `Closes`), then, if an Agent resolved Conflicts, list them under **Conflicts resolved by an Agent**, then give the summaries of the steps that changed files.
+Where a step of the Workflow [wrote the description](spec.md#writing-the-pull-requests-description-adr-0067), its text stands after the `Closes` lines in place of all that.
+Such a step that Failed is shown as failed on the Run page, with why, and the Run goes on.
 Both buttons stay disabled while the Run is unfinished; **Open draft** opens a draft against the default branch, and **Merge** merges it.
 See [Opening a Pull request](../worktrees.md#opening-a-pull-request).
 

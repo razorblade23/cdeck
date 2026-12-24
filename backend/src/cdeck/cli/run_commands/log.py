@@ -61,7 +61,10 @@ def _pick(
     else:
         with_attempts = [s for s in steps if s["attempts"]]
         failed = [s for s in with_attempts if s["state"] == "failed"]
-        if found["state"] == "failed" and failed:
+        # The last Step that failed is where the Run ended: one before it, such as a step that
+        # writes the Pull request's description, is one it went on past.
+        ended = [s for s in steps if s["state"] == "failed"]
+        if found["state"] == "failed" and failed and failed[-1] is ended[-1]:
             step = failed[-1]
         elif with_attempts:
             step = with_attempts[-1]

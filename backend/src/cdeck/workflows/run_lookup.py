@@ -19,6 +19,7 @@ from cdeck.workflows import (
     repeating,
     task_text,
 )
+from cdeck.workflows.history import history
 from cdeck.workflows.models import Attempt, Run, Step
 
 # The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
@@ -86,6 +87,10 @@ def values_of(
     for step in steps:
         for name, value in task_numbers.read_output(db, step.type, step.output or {}).items():
             values[f"{step.key}.{name}"] = value
+    if context is None:
+        # A Gate's message and a Guard's have no other local context, but `{{ history }}` needs
+        # only the database, and is valid in any text.
+        return rendering.Values(values, lambda _: history(db, run), ("history",))
     return rendering.Values(values, context)
 
 

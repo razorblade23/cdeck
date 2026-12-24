@@ -42,6 +42,8 @@ export type UntilField = { name: string; values: string[] }
 export function untilFields(text: string, repeat: Repeat): UntilField[] {
   return repeat.branches[0].steps
     .filter((step) => step.kind === 'agent' || step.kind === 'model' || step.kind === 'gate')
+    // A Run goes on past a failed description step, so `until` may not name its fields.
+    .filter((step) => !step.fields.some((field) => field.key === 'pull_request'))
     .flatMap((step) =>
       guardFields(text, step).map((field) => ({ name: `${step.id}.${field.name}`, values: field.values })),
     )

@@ -15,7 +15,8 @@ from test_sync import REPO, sync
 from test_tasks import make_task
 from worktree_helpers import with_worktree
 
-from cdeck.workflows.models import Run, Step
+from cdeck.board.models import Task, utcnow
+from cdeck.workflows.models import Attempt, Run, Step
 
 pytestmark = pytest.mark.parallel_sessions(repo=True)
 
@@ -56,6 +57,7 @@ def committed(
 
 
 def add_run(client: TestClient, task: dict, state: str, output: dict | None, kind="agent") -> None:
+    """A Run with one succeeded Step, which moved the Task's branch."""
     with Session(client.app.state.engine) as db:
         run = Run(
             task_id=task["id"],
@@ -67,8 +69,29 @@ def add_run(client: TestClient, task: dict, state: str, output: dict | None, kin
         )
         db.add(run)
         db.commit()
+        step = Step(
+            run_id=run.id,
+            key="s",
+            position=0,
+            type=kind,
+            definition={"id": "s", "type": kind},
+            state="succeeded",
+            output=output,
+            end_commit="after",
+            finished_at=utcnow(),
+        )
+        db.add(step)
+        db.commit()
+        branch = db.get(Task, task["id"]).worktree_branch
         db.add(
-            Step(run_id=run.id, key="s", position=0, type=kind, state="succeeded", output=output)
+            Attempt(
+                step_id=step.id,
+                number=1,
+                state="succeeded",
+                directory="-",
+                limits={},
+                refs_before={f"refs/heads/{branch}": "before"},
+            )
         )
         db.commit()
 
@@ -234,7 +257,7 @@ def test_the_stored_link_is_dropped_once_github_shows_none(
     assert stored_url(client, project, task["id"]) is None
 
 
-def test_a_linked_tasks_body_closes_its_issue_and_holds_the_last_summary(
+def test_a_linked_tasks_body_closes_its_issue_and_holds_the_summary(
     client: TestClient,
     session_host: FakeSessionHost,
     git: FakeGit,
