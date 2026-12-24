@@ -1,0 +1,830 @@
+# ruff: noqa: F811  (the `clock` fixture is imported, and the tests take it by name)
+"""A Merge step with `resolve:` resolves its Conflict with the default branch (ADR-0068): through
+the HTTP API with the fake GitHub, the stand-in Agent and a clock the test moves, against real git
+and a real `origin`. The Project's files are in no folders this repository has.
+"""
+
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+import stand_in_claude
+from fake_github import FakeGitHub
+from fake_push_sender import FakePushSender
+from fake_session_host import FakeSessionHost
+from fastapi.testclient import TestClient
+from git_repository import GitRepositories
+from git_repository import git as run_git
+from run_helpers import dispatched, get_run, retry_run
+from test_combine_steps import step_of
+from test_gate_steps import answer
+from test_join_steps import settle
+from test_merge_steps import kinds, task_of
+from test_merge_waiting import Clock, app_clock, clock  # noqa: F401
+from test_post_step_checks import accept
+from test_projects import make_project
+from test_run_restarts import restarted
+from test_sync import REPO
+from test_tasks import make_task
+from test_web_push import register
+from workflow_helpers import write_workflow
+from worktree_helpers import updated
+
+from cdeck.git import GitCli
+from cdeck.github import Checks, FailedCheck
+
+pytestmark = [pytest.mark.heavy, pytest.mark.parallel_sessions()]
+
+VERIFIED = """\
+    resolve:
+      verify:
+        commands:
+          - run: grep -q both a.txt
+"""
+ENDED = ("completed", "failed", "cancelled")
+
+
+def flow(block: str) -> str:
+    return f"""\
+version: 1
+projects: [alpha]
+steps:
+  - id: build
+    type: agent
+    prompt: Build it.
+  - id: ask
+    type: gate
+    message: Merge it?
+    answers: [go]
+  - id: merge
+    type: merge
+{block}"""
+
+
+def plays(output: dict | None = None, **scenario) -> dict:
+    return {"lines": [stand_in_claude.init(), stand_in_claude.result(output)], **scenario}
+
+
+def builds(files: dict[str, str]) -> dict:
+    return plays(commit=files)
+
+
+def resolves(*paths: str, text: str = "both\n", write: dict | None = None, **more) -> dict:
+    paths = paths or ("a.txt",)
+    given = {
+        "outcome": "resolved",
+        "files": [{"path": path, "reason": f"kept both sides of {path}"} for path in paths],
+        "reason": "",
+    }
+    return plays(given, write_files={p: text for p in paths} if write is None else write, **more)
+
+
+def cannot(reason: str = "The two sides contradict each other.") -> dict:
+    return plays({"outcome": "cannot_resolve", "files": [], "reason": reason})
+
+
+@pytest.fixture(autouse=True)
+def no_user_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "home").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+
+
+@pytest.fixture
+def git(tmp_path: Path) -> GitCli:
+    return GitCli(tmp_path / "data" / "worktrees")
+
+
+class Resolving:
+    """A Task whose Run is At a Gate before its Merge step, in a repository with an `origin`."""
+
+    def __init__(self, client, github, session_host, tmp_path, workflows, claude, clock) -> None:
+        self.client, self.github, self.host = client, github, session_host
+        self.tmp_path, self.workflows, self.claude, self.clock = tmp_path, workflows, claude, clock
+        self.repository = tmp_path / "shop"
+        self.origin = tmp_path / "origin.git"
+
+    def begin(
+        self,
+        block: str = VERIFIED,
+        *resolving: dict,
+        build: dict[str, str] | None = None,
+        base: dict[str, str] | None = None,
+        **project,
+    ) -> "Resolving":
+        GitRepositories().make_repository(self.repository)
+        self.origin.mkdir()
+        run_git(self.origin, "init", "--bare", "--quiet", "--initial-branch=main")
+        run_git(self.repository, "remote", "add", "origin", str(self.origin))
+        self.land(base or {"base.txt": "base\n"})
+        run_git(self.repository, "remote", "set-head", "origin", "main")
+        found = make_project(self.client, self.repository, name="alpha")
+        self.github.add_repo(REPO)
+        settings = {"parallel_sessions": True, "github_repo": REPO, "merge_without_you": True}
+        self.project = updated(self.client, found["id"], **{**settings, **project})
+        write_workflow(self.workflows, "flow", flow(block))
+        self.plays = [builds(build or {"a.txt": "ours\n"}), *resolving]
+        stand_in_claude.script(self.claude, sequence=self.plays)
+        self.task = make_task(self.client, self.project["id"], "the work")
+        self.run = dispatched(self.client, self.task["id"], "flow")
+        settle(self.client, self.run["id"], "at_gate")
+        return self
+
+    # --- the branches ----------------------------------------------------------------------
+
+    def land(self, files: dict[str, str], message: str = "theirs") -> str:
+        """Commit the files on the default branch and push it to `origin`."""
+        for name, text in files.items():
+            (self.repository / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.repository / name).write_text(text)
+            run_git(self.repository, "add", "--force", "--", name)
+        run_git(self.repository, "commit", "--quiet", "-m", message)
+        run_git(self.repository, "push", "--quiet", "origin", "main")
+        return run_git(self.repository, "rev-parse", "HEAD")
+
+    @property
+    def branch(self) -> str:
+        return task_of(self.client, self.task)["worktree_branch"]
+
+    @property
+    def worktree(self) -> Path:
+        return Path(task_of(self.client, self.task)["worktree_path"])
+
+    @property
+    def head(self) -> str:
+        return run_git(self.repository, "rev-parse", f"refs/heads/{self.branch}")
+
+    @property
+    def pushed(self) -> str | None:
+        """Where the branch is on `origin`, None if it was never pushed."""
+        listed = run_git(self.origin, "for-each-ref", "--format=%(objectname)", "refs/heads/cdeck")
+        return listed or None
+
+    def parents(self, commit: str) -> list[str]:
+        return run_git(self.repository, "rev-list", "--parents", "-n1", commit).split()[1:]
+
+    def held(self, commit: str, path: str) -> str:
+        return run_git(self.repository, "show", f"{commit}:{path}")
+
+    def clean(self) -> bool:
+        return run_git(self.worktree, "status", "--porcelain", "--untracked-files=all") == ""
+
+    # --- the Run ---------------------------------------------------------------------------
+
+    def go(self) -> "Resolving":
+        assert answer(self.client, self.run["id"], "go").status_code == 200
+        return self
+
+    def look(self) -> dict:
+        self.client.app.state.runs.look()
+        return get_run(self.client, self.run["id"])
+
+    def until(self, check: Callable[[dict], object]) -> dict:
+        """Look at the Runs until the check holds of the Merge step, or the Run has ended."""
+        deadline = time.monotonic() + 60
+        while True:
+            run = self.look()
+            if check(step_of(run, "merge")) or run["state"] in ENDED:
+                return run
+            assert time.monotonic() < deadline, f"It did not happen: {step_of(run, 'merge')}"
+            time.sleep(0.05)
+
+    def ended(self) -> dict:
+        return self.until(lambda step: False)
+
+    def waiting_for_checks(self) -> dict:
+        """The Merge step, once it has pushed and waits for the checks of that commit."""
+        run = self.until(lambda step: step["checks_wait_started_at"])
+        step = step_of(run, "merge")
+        assert step["state"] == "running", step
+        return step
+
+    def checks(self, checks: Checks | None = None) -> dict:
+        """Have GitHub show the Pull request at the pushed commit, with these checks (none by
+        default), and let the time for one to appear pass. The Run as it ends.
+        """
+        step = self.waiting_for_checks()
+        url, head = step["output"]["pull_request"], step["output"]["head"]
+        number = int(url.rsplit("/", 1)[1])
+        self.github.open_pull_request_on(REPO, self.branch, number, head=head)
+        if checks is not None:
+            self.github.set_checks(REPO, head, checks)
+        self.clock.advance(seconds=61)
+        return self.ended()
+
+    def merge(self, run: dict | None = None) -> dict:
+        return step_of(run or get_run(self.client, self.run["id"]), "merge")
+
+
+@pytest.fixture
+def scene(
+    client: TestClient,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    clock: Clock,
+) -> Resolving:
+    return Resolving(client, github, session_host, tmp_path, workflows, claude, clock)
+
+
+def wait_until(condition: Callable[[], object]) -> None:
+    deadline = time.monotonic() + 60
+    while not condition():
+        assert time.monotonic() < deadline, "It did not happen."
+        time.sleep(0.02)
+
+
+def wait_for_calls(claude: Path, count: int) -> None:
+    wait_until(lambda: len(stand_in_claude.calls(claude)) >= count)
+
+
+def merged_head(scene: Resolving) -> str:
+    [head] = [write[4] for write in scene.github.writes if write[0] == "merge"]
+    return head
+
+
+# --- a Conflict resolved, tested and merged ---------------------------------------------------
+
+
+def test_a_conflict_found_as_the_step_begins_is_resolved_verified_and_merged(
+    scene: Resolving, claude: Path
+) -> None:
+    scene.begin(VERIFIED, resolves())
+    ours, branch = scene.head, scene.branch
+    theirs = scene.land({"a.txt": "theirs\n"})
+
+    done = scene.go().checks()
+
+    assert done["state"] == "completed", done
+    step = scene.merge(done)
+    head = step["output"]["head"]
+    assert head == merged_head(scene) == scene.pushed
+    assert scene.parents(head) == [ours, theirs]
+    assert scene.held(head, "a.txt") == "both"
+    [resolved] = step["output"]["resolved"]
+    assert resolved == {
+        "files": ["a.txt"],
+        "other_files": [],
+        "merge_commit": head,
+        "tested": "verify",
+    }
+    [attempt] = step["attempts"]
+    assert attempt["state"] == "succeeded"
+    assert attempt["verification"]["passed"] is True
+    assert attempt["merge"] == {"child_branch": "main", "branch": branch, "files": ["a.txt"]}
+    [shown] = step["resolutions"]["resolutions"]
+    assert [(f["path"], f["reason"]) for f in shown["files"]] == [
+        ("a.txt", "kept both sides of a.txt")
+    ]
+    prompt = str(stand_in_claude.calls(claude)[1]["stdin"])
+    for told in ("A merge met a conflict", "`main`", branch, "a.txt", "the work"):
+        assert told in prompt, told
+    assert "asking" not in prompt
+    assert task_of(scene.client, scene.task)["column"] == "done"
+
+
+def says(verified: str) -> dict:
+    return {"outcome": verified, "summary": "Saw to it.", "questions": ""}
+
+
+def fixes(files: dict[str, str] | None = None, outcome: str = "fixed", **more) -> dict:
+    """A Verify round's Agent, which commits these files."""
+    return plays(says(outcome), **({"commit": files} if files else {}), **more)
+
+
+def failed(scene: Resolving, run: dict, reason: str = "merge_conflict") -> dict:
+    """The Merge step, which Failed for this reason and merged nothing."""
+    step = scene.merge(run)
+    assert (run["state"], step["state"], step["failure_reason"]) == ("failed", "failed", reason), (
+        step
+    )
+    assert "merge" not in kinds(scene.github)
+    return step
+
+
+def skipped_untested(scene: Resolving, run: dict) -> dict:
+    """The step is Skipped, as nothing tested the Resolution: pushed, kept and not merged."""
+    step = scene.merge(run)
+    assert step["state"] == "skipped", step
+    assert "Nothing tested" in step["skip_reason"]
+    assert step["output"]["head"] == scene.head == scene.pushed
+    [resolved] = step["output"]["resolved"]
+    assert (resolved["merge_commit"], resolved["tested"]) == (scene.head, None)
+    assert "merge" not in kinds(scene.github)
+    assert task_of(scene.client, scene.task)["column"] != "done"
+    return step
+
+
+def put_back(scene: Resolving, to: str) -> None:
+    assert scene.head == to
+    assert scene.clean(), run_git(scene.worktree, "status")
+    assert not (scene.worktree / ".git").is_dir()
+    assert scene.pushed is None
+
+
+def conflicting(scene: Resolving, block: str = VERIFIED, *resolving: dict, **more) -> str:
+    """Begin, and have the default branch conflict with the Task's branch: whose commit is that."""
+    scene.begin(block, *resolving, **more)
+    ours = scene.head
+    scene.land({"a.txt": "theirs\n"})
+    return ours
+
+
+# --- tested, or not ---------------------------------------------------------------------------
+
+UNVERIFIED = "    resolve: {}\n"
+
+
+def test_a_passed_github_check_on_the_resolutions_commit_lets_it_merge(scene: Resolving) -> None:
+    conflicting(scene, UNVERIFIED, resolves())
+
+    done = scene.go().checks(Checks("passed"))
+
+    assert done["state"] == "completed", done
+    [resolved] = scene.merge(done)["output"]["resolved"]
+    assert (resolved["merge_commit"], resolved["tested"]) == (merged_head(scene), "checks")
+
+
+def test_where_no_check_appears_and_nothing_is_verified_the_step_is_skipped(
+    scene: Resolving,
+) -> None:
+    conflicting(scene, UNVERIFIED, resolves())
+
+    done = scene.go().checks()
+
+    assert done["state"] == "completed", done
+    skipped_untested(scene, done)
+
+
+def test_with_wait_for_checks_off_an_unverified_resolution_is_not_merged(
+    scene: Resolving,
+) -> None:
+    conflicting(scene, UNVERIFIED, resolves(), wait_for_checks=False)
+
+    done = scene.go().ended()
+
+    skipped_untested(scene, done)
+
+
+def test_a_failed_check_on_the_resolution_leaves_what_was_pushed(scene: Resolving) -> None:
+    conflicting(scene, VERIFIED, resolves())
+
+    done = scene.go().checks(Checks("failed", (FailedCheck("ci", None, None),)))
+
+    step = failed(scene, done, "merge_check_failed")
+    assert scene.head == scene.pushed == step["output"]["head"]
+    assert scene.held(scene.head, "a.txt") == "both"
+
+
+def test_with_fix_checks_a_fix_on_top_of_a_resolution_is_tested_by_its_own_checks(
+    scene: Resolving,
+) -> None:
+    fix = {"outcome": "fixed", "summary": "Fixed.", "reason": "", "questions": ""}
+    conflicting(
+        scene,
+        "    resolve: {}\n    fix_checks: {}\n",
+        resolves(),
+        plays(fix, commit={"fixed.txt": "yes\n"}),
+    )
+    scene.go()
+    step = scene.waiting_for_checks()
+    resolution = step["output"]["head"]
+    number = int(step["output"]["pull_request"].rsplit("/", 1)[1])
+    scene.github.open_pull_request_on(REPO, scene.branch, number, head=resolution)
+    scene.github.set_checks(REPO, resolution, Checks("failed", (FailedCheck("ci", None, None),)))
+    scene.clock.advance(seconds=61)
+    scene.until(lambda s: (s["output"] or {}).get("head") not in (None, resolution))
+
+    done = scene.checks(Checks("passed"))
+
+    assert done["state"] == "completed", done
+    step = scene.merge(done)
+    assert scene.parents(merged_head(scene)) == [resolution]
+    assert [r["merge_commit"] for r in step["output"]["resolved"]] == [resolution]
+    assert len(step["output"]["fixes"]) == 1
+    assert len(step["attempts"]) == 2
+
+
+# --- where a round begins ---------------------------------------------------------------------
+
+
+def test_a_conflict_found_just_before_merging_begins_a_round(scene: Resolving) -> None:
+    scene.begin(VERIFIED, resolves())
+    ours = scene.head
+    scene.go()
+    first = scene.waiting_for_checks()
+    assert first["output"]["resolved"] == []
+    number = int(first["output"]["pull_request"].rsplit("/", 1)[1])
+    scene.github.open_pull_request_on(REPO, scene.branch, number, head=ours)
+    theirs = scene.land({"a.txt": "theirs\n"})
+    scene.clock.advance(seconds=61)
+    scene.until(lambda s: s["output"].get("resolved") and s["checks_wait_started_at"])
+
+    done = scene.checks()
+
+    assert done["state"] == "completed", done
+    assert scene.parents(merged_head(scene)) == [ours, theirs]
+
+
+def test_a_default_branch_that_moved_without_a_conflict_begins_no_round(
+    scene: Resolving,
+) -> None:
+    scene.begin(VERIFIED, resolves())
+    ours = scene.head
+    scene.land({"other.txt": "theirs\n"})
+
+    done = scene.go().checks()
+
+    step = scene.merge(done)
+    assert step["state"] == "succeeded", step
+    assert (merged_head(scene), step["output"]["resolved"], step["attempts"]) == (ours, [], [])
+
+
+def test_a_step_without_the_block_fails_at_a_conflict_as_before(scene: Resolving) -> None:
+    ours = conflicting(scene, "")
+
+    done = scene.go().ended()
+
+    step = failed(scene, done)
+    assert step["attempts"] == []
+    assert "a.txt" in step["failure_message"]
+    put_back(scene, ours)
+
+
+def during_first_round(scene: Resolving, rounds: int, *second: dict) -> str:
+    """A second Conflict lands while the first round's Agent is at work. Returns the Task's own
+    commit.
+    """
+    held = scene.tmp_path / "held"
+    ours = conflicting(
+        scene,
+        f"    resolve:\n      rounds: {rounds}\n      verify:\n        commands:\n"
+        "          - run: grep -q both a.txt\n",
+        resolves(wait_for=str(held)),
+        *second,
+    )
+    scene.go()
+    scene.until(lambda s: s["attempts"])
+    wait_for_calls(scene.claude, 2)
+    scene.land({"a.txt": "theirs again\n"})
+    held.touch()
+    return ours
+
+
+def test_a_new_conflict_meanwhile_is_resolved_in_a_second_round(scene: Resolving) -> None:
+    ours = during_first_round(scene, 2, resolves(text="both again\n"))
+
+    done = scene.checks()
+
+    assert done["state"] == "completed", done
+    step = scene.merge(done)
+    first, second = step["output"]["resolved"]
+    assert [first["tested"], second["tested"]] == ["verify", "verify"]
+    assert scene.parents(second["merge_commit"])[0] == first["merge_commit"]
+    assert scene.parents(first["merge_commit"])[0] == ours
+    assert merged_head(scene) == second["merge_commit"]
+    assert len(step["resolutions"]["resolutions"]) == 2
+
+
+def test_a_second_round_that_fails_puts_back_the_first_resolution_too(scene: Resolving) -> None:
+    ours = during_first_round(scene, 2, cannot("The sides disagree."))
+
+    done = scene.ended()
+
+    step = failed(scene, done)
+    assert "The sides disagree." in step["failure_message"]
+    assert len(step["attempts"]) == 2
+    put_back(scene, ours)
+
+
+def test_rounds_spent_fail_the_step_and_put_the_branch_back(scene: Resolving) -> None:
+    ours = during_first_round(scene, 1)
+
+    done = scene.ended()
+
+    step = failed(scene, done)
+    assert "1 round" in step["failure_message"]
+    assert len(step["attempts"]) == 1
+    put_back(scene, ours)
+
+
+# --- what can't be resolved -------------------------------------------------------------------
+
+
+def test_a_conflict_the_agent_cannot_resolve_fails_with_its_reason_and_is_put_back(
+    scene: Resolving, push_sender: FakePushSender
+) -> None:
+    register(scene.client)
+    ours = conflicting(scene, VERIFIED, cannot("They want the opposite."))
+
+    done = scene.go().ended()
+
+    step = failed(scene, done)
+    assert "They want the opposite." in step["failure_message"]
+    wait_until(lambda: any("They want the opposite." in str(m) for m in push_sender.sent))
+    put_back(scene, ours)
+
+
+def test_verify_commands_that_fail_are_fixed_by_a_verify_round(scene: Resolving) -> None:
+    conflicting(scene, VERIFIED, resolves(text="one\n"), fixes({"a.txt": "both\n"}))
+
+    done = scene.go().checks()
+
+    assert done["state"] == "completed", done
+    step = scene.merge(done)
+    [resolved] = step["output"]["resolved"]
+    assert resolved["tested"] == "verify"
+    assert scene.parents(merged_head(scene)) == [resolved["merge_commit"]]
+    assert [a["state"] for a in step["attempts"]] == ["failed", "succeeded"]
+
+
+@pytest.mark.parametrize("round_", [fixes(outcome="cannot_fix"), fixes({"b.txt": "no\n"}), fixes()])
+def test_verify_commands_no_round_fixes_fail_with_merge_conflict_and_all_is_put_back(
+    scene: Resolving, round_: dict
+) -> None:
+    block = """\
+    resolve:
+      verify:
+        rounds: 1
+        commands:
+          - run: touch left.txt && grep -q both a.txt
+"""
+    ours = conflicting(scene, block, resolves(text="one\n"), round_)
+
+    done = scene.go().ended()
+
+    step = failed(scene, done)
+    assert "grep -q both a.txt" in step["failure_message"]
+    put_back(scene, ours)
+    assert not (scene.worktree / "left.txt").exists()
+
+
+def commit_in_worktree(scene: Resolving, files: dict[str, str]) -> str:
+    """A commit of the user's on the Task's branch: where the branch is after it."""
+    for name, text in files.items():
+        (scene.worktree / name).parent.mkdir(parents=True, exist_ok=True)
+        (scene.worktree / name).write_text(text)
+        run_git(scene.worktree, "add", "--force", "--", name)
+    run_git(scene.worktree, "commit", "--quiet", "-m", "mine")
+    return scene.head
+
+
+@pytest.mark.parametrize(
+    "path", [".claude/settings.json", "web/.codex/config.toml", ".mcp.json", ".github/ci.yml"]
+)
+def test_a_conflict_in_a_file_only_you_may_resolve_starts_no_agent(
+    scene: Resolving, claude: Path, path: str
+) -> None:
+    scene.begin(VERIFIED)
+    ours = commit_in_worktree(scene, {path: "ours\n"})
+    scene.land({path: "theirs\n"})
+
+    done = scene.go().ended()
+
+    step = failed(scene, done)
+    assert step["attempts"] == []
+    assert f"no Agent may write: {path}" in step["failure_message"]
+    assert len(stand_in_claude.calls(claude)) == 1
+    put_back(scene, ours)
+
+
+def test_such_files_that_come_in_cleanly_from_the_default_branch_are_merged(
+    scene: Resolving,
+) -> None:
+    scene.begin(VERIFIED, resolves())
+    scene.land({"a.txt": "theirs\n", ".github/ci.yml": "on\n", ".claude/x.json": "{}\n"})
+
+    done = scene.go().checks()
+
+    assert done["state"] == "completed", done
+    assert scene.held(merged_head(scene), ".github/ci.yml") == "on"
+
+
+# --- Cancel and a restart of cdeck --------------------------------------------------------------
+
+
+def held_at(scene: Resolving, phase: str) -> tuple[str, Path]:
+    """The Run brought to a phase of its round, where it stays until the file is made: the
+    resolving Attempt at work, its Verify commands running, or the round waiting for a place.
+    Also the Task's own commit.
+    """
+    release = scene.tmp_path / "release"
+    command = f"touch left.txt; while [ ! -e {release} ]; do sleep 0.02; done; rm left.txt"
+    block = VERIFIED
+    if phase == "verify":
+        block = f"    resolve:\n      verify:\n        commands:\n          - run: '{command}'\n"
+    agent = resolves(wait_for=str(release)) if phase == "attempt" else resolves()
+    ours = conflicting(scene, block, agent)
+    if phase == "waiting":
+        scene.host.open(scene.task["id"])
+    scene.go()
+    if phase == "waiting":
+        scene.until(lambda s: s["waiting_for"] == "session")
+    else:
+        scene.until(lambda s: s["attempts"])
+        if phase == "attempt":
+            wait_for_calls(scene.claude, 2)
+        else:
+            wait_until((scene.worktree / "left.txt").exists)
+    return ours, release
+
+
+PHASES = ("attempt", "verify", "waiting")
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_cancel_during_a_round_puts_the_branch_back(scene: Resolving, phase: str) -> None:
+    ours, _ = held_at(scene, phase)
+
+    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 204
+
+    def is_back() -> bool:
+        scene.look()
+        return scene.head == ours and scene.clean()
+
+    wait_until(is_back)
+    assert scene.look()["state"] == "cancelled"
+    put_back(scene, ours)
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_a_restart_during_a_round_finishes_it(
+    scene: Resolving,
+    phase: str,
+    tmp_path: Path,
+    database_file: Path,
+    git: GitCli,
+    push_sender: FakePushSender,
+) -> None:
+    ours, release = held_at(scene, phase)
+    first = scene.client
+
+    with restarted(tmp_path, database_file, scene.github, git, push_sender, scene.clock) as again:
+        scene.client = again
+        release.touch()
+        done = scene.checks()
+        scene.client = first
+
+    assert done["state"] == "completed", done
+    assert scene.parents(merged_head(scene))[0] == ours
+
+
+# --- your own commits -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("phase", ["waiting", "verify"])
+def test_a_commit_of_yours_during_a_round_is_never_dropped(scene: Resolving, phase: str) -> None:
+    _, release = held_at(scene, phase)
+    mine = commit_in_worktree(scene, {"mine.txt": "mine\n"})
+    release.touch()
+    scene.host.end(scene.task["id"]) if phase == "waiting" else None
+
+    done = scene.ended()
+
+    assert done["state"] == "failed", done
+    assert scene.merge(done)["failure_reason"] == "merge_branch_moved"
+    assert run_git(scene.repository, "merge-base", "--is-ancestor", mine, scene.head) == ""
+    assert scene.pushed is None
+
+
+def test_cancel_after_a_commit_of_yours_while_a_round_waits_leaves_it(scene: Resolving) -> None:
+    held_at(scene, "waiting")
+    mine = commit_in_worktree(scene, {"mine.txt": "mine\n"})
+
+    assert scene.client.post(f"/api/runs/{scene.run['id']}/cancel").status_code == 204
+
+    scene.look()
+    assert scene.head == mine
+
+
+# --- once pushed, nothing is put back ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("fails", ["push", "pull_request"])
+def test_a_push_or_pull_request_that_fails_keeps_the_tested_resolution(
+    scene: Resolving, fails: str
+) -> None:
+    ours = conflicting(scene, VERIFIED, resolves())
+    if fails == "push":
+        hook = scene.origin / "hooks" / "pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+    else:
+        scene.github.pull_request_failure = "GitHub is down."
+
+    done = scene.go().ended()
+
+    step = scene.merge(done)
+    assert done["state"] == "failed", done
+    assert step["failure_reason"] in ("merge_push_failed", "merge_github_unavailable"), step
+    assert scene.parents(scene.head)[0] == ours
+    assert scene.held(scene.head, "a.txt") == "both"
+
+
+# --- Retry ----------------------------------------------------------------------------------------
+
+
+def test_a_retry_has_every_round_again(scene: Resolving) -> None:
+    conflicting(scene, VERIFIED, cannot(), resolves())
+    scene.go().ended()
+
+    assert retry_run(scene.client, scene.run["id"]).status_code == 200
+    done = scene.checks()
+
+    assert done["state"] == "completed", done
+    [resolved] = scene.merge(done)["output"]["resolved"]
+    assert resolved["tested"] == "verify"
+
+
+def test_a_retry_does_not_merge_an_untested_resolution(scene: Resolving) -> None:
+    conflicting(scene, UNVERIFIED, resolves(), wait_for_checks=False)
+    scene.go().ended()
+    pushed = scene.pushed
+    # A Skipped step is retried with the Run: here the user has the Run fail and tries again.
+    assert retry_run(scene.client, scene.run["id"]).status_code == 409
+    assert scene.pushed == pushed
+
+
+def test_a_retry_after_a_failed_check_still_needs_the_resolution_tested(
+    scene: Resolving,
+) -> None:
+    conflicting(scene, UNVERIFIED, resolves())
+    scene.go().checks(Checks("failed", (FailedCheck("ci", None, None),)))
+
+    assert retry_run(scene.client, scene.run["id"]).status_code == 200
+    step = scene.waiting_for_checks()
+    number = int(step["output"]["pull_request"].rsplit("/", 1)[1])
+    scene.github.open_pull_request_on(REPO, scene.branch, number, head=step["output"]["head"])
+    scene.github.set_checks(REPO, step["output"]["head"], Checks("none"))
+    scene.clock.advance(seconds=61)
+    done = scene.ended()
+
+    step = scene.merge(done)
+    assert step["state"] == "skipped", step
+    assert "Nothing tested" in step["skip_reason"]
+    assert "merge" not in kinds(scene.github)
+
+
+# --- Accept ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("phase", ["attempt", "verify", "round"])
+def test_accept_puts_the_resolution_back_and_verifies_it_again(
+    scene: Resolving, phase: str
+) -> None:
+    held = scene.tmp_path / "held"
+    tagged = "grep -q both a.txt && git tag -f moved main"
+    command = tagged if phase == "verify" else "grep -q both a.txt"
+    block = f"    resolve:\n      verify:\n        commands:\n          - run: '{command}'\n"
+    if phase == "attempt":
+        agents = [resolves(wait_for=str(held))]
+    elif phase == "round":
+        agents = [resolves(text="one\n"), fixes({"a.txt": "both\n"}, wait_for=str(held))]
+    else:
+        agents = [resolves()]
+    ours = conflicting(scene, block, *agents)
+    scene.go()
+    if phase != "verify":
+        scene.until(lambda s: len(s["attempts"]) == (1 if phase == "attempt" else 2))
+        wait_for_calls(scene.claude, 2 if phase == "attempt" else 3)
+        run_git(scene.repository, "tag", "moved", "main")
+        held.touch()
+    done = scene.ended()
+    step = failed(scene, done, "refs_changed")
+    assert step["can_accept"], step
+    put_back(scene, ours)
+
+    assert accept(scene.client, scene.run["id"]).status_code == 200
+    done = scene.checks()
+
+    assert done["state"] == "completed", done
+    step = scene.merge(done)
+    [resolved] = step["output"]["resolved"]
+    assert resolved["tested"] == "verify"
+    assert scene.held(merged_head(scene), "a.txt") == "both"
+    assert step["attempts"][-1]["verification"]["passed"] is True
+    assert len(step["resolutions"]["resolutions"]) == 1
+
+
+# --- the Project's switch ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("phase", ["attempt", "waiting"])
+def test_nothing_is_merged_once_the_switch_is_off(scene: Resolving, phase: str) -> None:
+    ours, release = held_at(scene, phase)
+    updated(scene.client, scene.project["id"], merge_without_you=False)
+    release.touch()
+
+    done = scene.ended()
+
+    step = scene.merge(done)
+    assert step["state"] == "skipped", step
+    assert "Let Runs merge without you" in step["skip_reason"]
+    assert "merge" not in kinds(scene.github)
+    assert scene.pushed is None
+    if phase == "attempt":  # the Resolution was finished: it stays
+        assert scene.parents(scene.head)[0] == ours
+    else:
+        assert scene.head == ours

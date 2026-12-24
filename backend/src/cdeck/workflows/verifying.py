@@ -15,7 +15,7 @@ from cdeck.workflows import describing, files, records
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, AttemptToStart, RunContext
 from cdeck.workflows.run_lookup import attempt_definition
-from cdeck.workflows.step_kinds.progress import Done
+from cdeck.workflows.step_kinds import kind_for
 
 REQUEST_FILE = "verify-request.json"
 OUTCOME_FILE = "verify-outcome.json"
@@ -133,19 +133,22 @@ def apply(
             step.ref_changes = list(found.refs) or None
         attempt.state, attempt.reason = "failed", "verify_failed"
         if code is None and _round_follows(ctx, db, run, step, attempt):
+            kind_for(step.type).verify_round_launched(step)
             return
         note = found.note() if found else None
         message = " ".join(part for part in (_problem(failed, uncommitted), note) if part)
-        ctx.fail(run, step, "verify_failed", message)
+        ctx.fail(run, step, *kind_for(step.type).verify_failure(ctx, step, message))
         return
     if found is not None and code is not None:
         step.ref_changes = list(found.refs) or None
         attempt.state, attempt.reason = "failed", code
+        if code == "refs_changed":
+            kind_for(step.type).keep_for_accept(ctx, db, run, step, attempt, found.note())
         ctx.fail(run, step, code, found.note())
         return
     attempt.state, attempt.reason = "succeeded", None
-    ctx.note_head(db, run, step)
-    ctx.settle(db, run, step, Done(), continuing=True)
+    progress = kind_for(step.type).verified(ctx, db, run, step, attempt)
+    ctx.settle(db, run, step, progress, continuing=True)
 
 
 def _round_follows(ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt) -> bool:

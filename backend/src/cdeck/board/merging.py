@@ -56,6 +56,7 @@ class Finding:
     # main_checkout_session, parent_run_unfinished
     message: str
     detail: str = ""  # what a Merge step adds to its own words: files, checks or an error
+    files: tuple[str, ...] = ()  # of a `conflict`, every file in Conflict
 
 
 @dataclass(frozen=True)
@@ -419,6 +420,7 @@ def _conflict_findings(git: Git, worktree: str, branch: str) -> list[Finding]:
             f"The branch conflicts with the default branch in {listed}. Resolve it in a Session, "
             "then merge.",
             listed,
+            files=tuple(files),
         )
     ]
 

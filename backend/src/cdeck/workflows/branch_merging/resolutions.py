@@ -55,8 +55,10 @@ def resolutions_held(
     try:
         for attempt in sorted(ctx.attempts_of(db, step.id), key=lambda a: a.number):
             resolution = resolution_of(attempt)
-            if resolution is not None and ctx.git.commit_contains(
-                worktree, tip, resolution["merge_commit"]
+            if (
+                resolution is not None
+                and resolution not in kept  # an Accept may have it on two Attempts
+                and ctx.git.commit_contains(worktree, tip, resolution["merge_commit"])
             ):
                 kept.append(resolution)
     except GitError as error:
@@ -183,7 +185,14 @@ def accept_note(step: Step, last: Attempt | None) -> str | None:
     """What Accepting the failed Combine step does, for the Run page to show with the offer; None
     for any other Step or where Accept is not offered.
     """
-    if step.type not in MERGING_STEP_TYPES or step.state != "failed" or not has_kept(last):
+    if step.state != "failed" or not has_kept(last):
+        return None
+    if step.type == "merge":
+        return (
+            "Accepting puts what the Agent resolved back onto the branch, then runs the Verify "
+            "commands, if there are any, and goes on to the merge."
+        )
+    if step.type not in MERGING_STEP_TYPES:
         return None
     after = "the Gate" if step.type == "combine" else "the Run"
     return (

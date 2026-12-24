@@ -196,6 +196,17 @@ def changed_by_others(git: Git, at: Combining) -> str | None:
     return f"The Worktree of {branch}: {unfinished}" if unfinished is not None else None
 
 
+def moved_off(git: Git, at: Combining) -> str | None:
+    """How the branch differs from where cdeck left it, whatever its files hold; None if not."""
+    try:
+        tip = _tip_of_branch(git, at)
+    except GitError as error:
+        return f"The state of {at.branch} can't be checked: {error}"
+    if tip == at.left_at:
+        return None
+    return f"{at.branch} is at {tip or 'no commit'}, where cdeck had left it at {at.left_at}."
+
+
 def not_checked_out(git: Git, at: Combining) -> str | None:
     """Why the Worktree is not on the branch, so that putting it back would reset another one,
     or None if it is.
@@ -322,30 +333,35 @@ def _put_back(git: Git, step: Step) -> _PutBack:
             return _PutBack("failed", str(error))
     set_combining(step, None)
     branch, start, target = at.branch, at.start, at.put_back_target
+    # What a Retry does with Resolutions that stay: a Merge step has no Gate to tell of.
+    gated = step.type != "merge"
     if not at.open and at.left_at == target:  # nothing was merged since
-        return _PutBack("back", "") if target == start else _PutBack("left", _back_text(git, at))
+        return (
+            _PutBack("back", "")
+            if target == start
+            else _PutBack("left", _back_text(git, at, gated))
+        )
     if not at.open and is_back(git, at):
-        return _PutBack("back", _back_text(git, at))
+        return _PutBack("back", _back_text(git, at, gated))
     if at.open and at.rebuild is not None:  # an Accept that was under way
         changed = moved_in_rebuild(git, at)
     elif at.open:
-        changed = not_checked_out(git, at)
+        changed = not_checked_out(git, at) or (moved_off(git, at) if at.pinned else None)
     else:
         changed = changed_by_others(git, at)
     if changed is not None:
         said = f"cdeck left {branch} and its files alone. It was at {start} before the step."
-        return _PutBack(
-            "left", " ".join(part for part in (changed, said, _retry_note(git, at)) if part)
-        )
+        note = _retry_note(git, at) if gated else ""
+        return _PutBack("left", " ".join(part for part in (changed, said, note) if part))
     try:
         git.put_back(at.worktree, target, branch)
     except GitError as error:
         return _PutBack("failed", str(error))
     note_move(step, branch, at.left_at, target, floor=at.floor)
-    return _PutBack("back", _back_text(git, at))
+    return _PutBack("back", _back_text(git, at, gated))
 
 
-def _back_text(git: Git, at: Combining) -> str:
+def _back_text(git: Git, at: Combining, gated: bool) -> str:
     """Where the branch is when it is back, in words, with what a Retry does with the Resolutions
     that stay below a commit of the user's.
     """
@@ -356,7 +372,7 @@ def _back_text(git: Git, at: Combining) -> str:
             for part in (
                 f"{branch} is back at {floor}, your last commit on it since the step. It was at "
                 f"{start} before the step.",
-                _retry_note(git, replace(at, left_at=floor)),
+                _retry_note(git, replace(at, left_at=floor)) if gated else "",
             )
             if part
         )

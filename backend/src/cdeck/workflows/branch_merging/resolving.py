@@ -74,6 +74,9 @@ class Context(NamedTuple):
     task_text: str
     onto: list["Child"]
     merged: list["Child"]
+    # What is said of a side with no Task to tell of.
+    no_onto: str = "No Child Task's work: only what the branch held before."
+    no_merged: str = "No Child Task's work: only what the branch held before."
 
 
 def output_schema(asking: bool) -> dict[str, Any]:
@@ -208,11 +211,11 @@ resolved it, and why that way. {read}{empty_files}
 
 # Already on `{branch}`
 
-{_children(ours)}
+{_children(ours, context.no_onto)}
 
 # Being merged from `{child_branch}`
 
-{_children(theirs)}
+{_children(theirs, context.no_merged)}
 """
 
 
@@ -251,10 +254,10 @@ may be about another merge than this one:
 """
 
 
-def _children(children: list[Child]) -> str:
-    """The Child Tasks one after the other."""
+def _children(children: list[Child], none: str) -> str:
+    """The Tasks one after the other, or `none` where there is none."""
     if not children:
-        return "No Child Task's work: only what the branch held before."
+        return none
     return "\n\n---\n\n".join(
         child.text
         + (

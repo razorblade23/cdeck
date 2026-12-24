@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from cdeck.workflows.step_kinds.progress import CarryOutAtLook
+from cdeck.workflows.step_kinds.progress import CarryOutAtLook, Done
 
 if TYPE_CHECKING:  # only for the signatures: `occupancy`, which the board imports, imports this
     from sqlmodel import Session
@@ -131,6 +131,32 @@ class StepKind(Protocol):
         """Retry the failed or cancelled Step. `KindBase` has the generic reset, then `resume`."""
         ...
 
+    def verified(
+        self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt
+    ) -> Progress:
+        """The Verify commands of the Attempt passed, and the checks after them: how far the Step
+        comes.
+        """
+        ...
+
+    def verify_failure(self, ctx: AgentSteps, step: Step, message: str) -> tuple[str, str]:
+        """The reason and message with which the Step fails where its Verify commands, and the
+        rounds to fix them, did not make them pass. `message` says what failed.
+        """
+        ...
+
+    def verify_round_launched(self, step: Step) -> None:
+        """A Verify round was launched: its Attempt runs, or the Step waits for a place for it."""
+        ...
+
+    def keep_for_accept(
+        self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt, note: str
+    ) -> None:
+        """The Verify commands passed and the Step is to fail because refs changed: keep what an
+        Accept needs, before the Step fails.
+        """
+        ...
+
     def can_accept(self, step: Step, last: Attempt | None) -> bool:
         """Whether the Step, which failed because refs changed, may be Accepted."""
         ...
@@ -194,6 +220,23 @@ class KindBase:
 
     def waits_to_start(self, step: Step) -> bool:
         return False
+
+    def verified(
+        self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt
+    ) -> Progress:
+        ctx.note_head(db, run, step)
+        return Done()
+
+    def verify_failure(self, ctx: AgentSteps, step: Step, message: str) -> tuple[str, str]:
+        return "verify_failed", message
+
+    def verify_round_launched(self, step: Step) -> None:
+        pass
+
+    def keep_for_accept(
+        self, ctx: AgentSteps, db: Session, run: Run, step: Step, attempt: Attempt, note: str
+    ) -> None:
+        pass
 
     def can_accept(self, step: Step, last: Attempt | None) -> bool:
         return True

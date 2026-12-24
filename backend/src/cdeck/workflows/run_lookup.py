@@ -63,13 +63,18 @@ def definition_of(run: Run, key: str) -> dict[str, Any]:
 def attempt_definition(run: Run, step: Step) -> dict[str, Any]:
     """The Step as its Attempts are carried out: its definition in the Run's copy of the Workflow,
     or for a Combine step the Agent step its `resolve` stands for (ADR-0038), and for a Merge step
-    the one its `fix_checks` stands for (ADR-0048).
+    the one its `resolve` stands for while a round of resolving is held (ADR-0068), else its
+    `fix_checks` (ADR-0048).
     """
     if branch_merging.is_merging(step):  # the Agent that resolves the Conflicts of its merges
         return branch_merging.agent_definition(run, step)
     definition = definition_of(run, step.key)
-    if step.type == "merge":  # the Attempts of a round of fixing failed checks (ADR-0048)
-        return merge_step.agent_definition(definition)
+    if step.type == "merge":
+        if "resolve" in definition and (
+            branch_merging.holds_branch(step) or "fix_checks" not in definition
+        ):
+            return branch_merging.agent_definition(run, step)
+        return merge_step.agent_definition(definition)  # fixing failed checks
     return definition
 
 

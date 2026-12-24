@@ -24,6 +24,7 @@ PARTS = {
     "record",
     "resolutions",
     "resolving",
+    "rounds",
     "steps",
 }
 
