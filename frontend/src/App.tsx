@@ -127,8 +127,9 @@ export default function App() {
   }
 
   /**
-   * Leave what is on screen for something else at the address `to`. Returns whether to go on: you
-   * are asked once about unsaved changes, and not again where the address has already changed.
+   * Leave what is on screen for something else at `to`. Returns whether to go on: you are asked
+   * once about the unsaved changes `to` takes off the screen, not again where the address already
+   * changed. What takes off a form that `to` keeps must ask `mayLeave()` itself, as `show` does.
    */
   function leaveFor(to: string): boolean {
     if (window.location.pathname !== to) return navigate(to)
