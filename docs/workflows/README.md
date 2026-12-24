@@ -280,6 +280,7 @@ Agent reviews the work, as an interactive Session's orchestrator would
 
    The Merge step turns on [fixing failed checks](spec.md#merging-adr-0042) (`fix_checks:`, ADR-0048)
    with the default rounds and the `fix` step's grants. See [Fixing failed checks](#fixing-failed-checks).
+   It also has `resolve: {}`: see [Resolving Conflicts at the merge](#resolving-conflicts-at-the-merge).
 
 `trivial.yaml` is a `version: 2` file ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md)):
 a flat list of `implement`, `polish` (the Repeat of `review` and `fix`), `suite`, `describe`, `merge` and
@@ -401,7 +402,7 @@ repository; it need not be Linked to GitHub. It goes the long path:
    - The `tell-merged` Notify step says the Pull request was merged if the Project lets Runs merge,
      and otherwise that it waits for you. Each other ending is a Guard's Notification, which says
      nothing was merged and names the branch.
-   - The Merge step has `fix_checks:` too, as in `small`.
+   - The Merge step has `resolve: {}` and `fix_checks:` too, as in `small`.
 
 The Gate messages use no template filters, so they can't count the list.
 
@@ -432,6 +433,16 @@ Child Task. It declares no `assess:`, which is what lets it be a Delegate step's
 never changes its Task's Assessment. It has no Merge step: it runs no checks, so there is no place where its checks
 passed, and as a Child Run's Workflow the step would always be Skipped, as a Child Run's work reaches
 the default branch through its Parent Run (see [Merging](spec.md#merging-adr-0042)).
+
+## Resolving Conflicts at the merge
+
+The Merge step of `small`, `trivial` and `breakdown` has `resolve: {}` (ADR-0068): where the branch
+conflicts with the default branch, an Agent [resolves it](spec.md#resolving-a-conflict-adr-0068).
+What it resolved is merged without you only if it was tested. The files can't know a Project's test
+commands, so they name none: a Project whose Pull requests get checks on GitHub needs nothing more,
+and one without needs `verify` commands under `resolve:`, or the step is Skipped and the resolved
+branch waits for your **Merge**. The Merge step that Run children adds has no `resolve:`. A copy of
+your own is not changed: add the line to it, or turn it on in the web editor.
 
 ## Fixing failed checks
 

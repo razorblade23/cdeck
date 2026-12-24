@@ -268,3 +268,38 @@ test('the Gate dock gives the sheet the Conflicts, and the timeline keeps them o
   // After a Retry the earlier Gate stays readable, and the one waiting is on the sheet.
   assert.deepEqual([plain, earlier, waiting].map((step) => resolutionsAfterGate(step) !== null), [false, true, false])
 })
+
+/** The lines that say how each Resolution of a Merge step was tested. */
+const testedLines = (state: string, resolved: unknown, type = 'merge') =>
+  resolutionsView({ type, state, output: { resolved }, resolutions: found() })!.resolutions.map(
+    (shown) => shown.tested,
+  )
+
+test('a Merge step says how each Resolution was tested', () => {
+  const entry = (tested: string | null) => [{ merge_commit: 'abcdef1234567890', tested }]
+  assert.deepEqual(testedLines('succeeded', entry('verify')), [
+    'Tested: the Verify commands passed on it.',
+  ])
+  assert.deepEqual(testedLines('succeeded', entry('checks')), [
+    'Tested: a GitHub check passed on it.',
+  ])
+  for (const state of ['skipped', 'failed', 'cancelled', 'succeeded']) {
+    assert.deepEqual(testedLines(state, entry(null)), [
+      'Not tested: neither the Verify commands nor a GitHub check passed on it.',
+    ])
+  }
+  assert.deepEqual(testedLines('running', entry(null)), ['Not tested yet.'])
+})
+
+test('nothing is said of testing where the step lists no such Resolution, or is no Merge step', () => {
+  // As after a Retry, which clears the result but keeps the Attempts.
+  assert.deepEqual(testedLines('running', []), [null])
+  assert.deepEqual(testedLines('running', undefined), [null])
+  assert.deepEqual(testedLines('succeeded', [{ merge_commit: 'abcdef1234567890' }], 'combine'), [null])
+})
+
+test('a Task merged into the default branch with no Run is named all the same', () => {
+  const merged = { branch: 'main', children: [{ ...child(7, 'By hand'), run_id: null }] }
+  const [shown] = viewOf({ resolutions: [resolution({ merged })] }).resolutions
+  assert.deepEqual(shown.sides[0].children, ['T-7 By hand'])
+})
