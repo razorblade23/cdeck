@@ -140,7 +140,7 @@ A Claimed Task is left out of `list --ready`, as is one with a live Session or a
 
 ## Which Project
 
-`--project` names it. Otherwise it is the Project whose working directory holds the current directory, the innermost if one is inside another, or the Project of the Task whose Worktree holds it. `T-42` is read in that Project, as `#42` is: a Task's number is unique only within its Project. With no Project from any of these, the command fails, and a number that no Task of the Project has is not found.
+`--project` names it. Otherwise it is the Project whose working directory holds the current directory, the innermost if one is inside another, or the Project of the Task whose Worktree holds it. `T-42` is read in that Project, as `#42` is: each Project [counts its own numbers](board.md#task-numbers), so a number is unique only within its Project, and `T-1` of one Project is not `T-1` of another. With no Project from any of these, the command fails, and a number that no Task of the Project has is not found.
 
 ## Authorship
 

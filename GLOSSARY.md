@@ -11,7 +11,7 @@ A repo you work on, tied to a local working directory and optionally to a GitHub
 _Avoid_: Repo, workspace
 
 **Task**:
-One unit of work within a Project. A Task belongs to the same Project for its whole life. It is written `T-42`, by a number no other Task in any Project has; `#42` always means an Issue. A Run is written `R-17`, or just `17`, in the `cdeck run` command, which also takes a Task (`T-42`) for its latest Run.
+One unit of work within a Project. A Task belongs to the same Project for its whole life. It is written `T-42`, by a number no other Task of its Project has or had (a Task of another Project may have the same one); `#42` always means an Issue. A Run is written `R-17`, or just `17`, in the `cdeck run` command, which also takes a Task (`T-42`) for its latest Run.
 _Avoid_: Ticket, item, issue
 
 **Card**:
