@@ -95,7 +95,6 @@ from cdeck.workflows.mcp_servers import request_servers
 from cdeck.workflows.models import (
     AGENT_STEP_TYPES,
     ATTEMPT_STEP_TYPES,
-    RESOLVE_STEP_TYPE,
     UNFINISHED_RUN_STATES,
     Attempt,
     Run,
@@ -343,7 +342,7 @@ def reached_file_changing_step(db: Session, run: Run, steps: list[Step]) -> bool
     """
     return any(
         last_attempt(db, cast(int, step.id)) is not None
-        if branch_merging.is_merging(step) or step.type == RESOLVE_STEP_TYPE
+        if branch_merging.agent_is_for_conflicts(step)
         else kind_for(step.type).runs_attempts
         and step.state != "skipped"
         and kind_for(step.type).changes_files(definition_of(run, step.key))

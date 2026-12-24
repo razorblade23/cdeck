@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from cdeck.git import OpenConflict
-from cdeck.workflows.models import RESOLVE_STEP_TYPE, Attempt, Step
+from cdeck.workflows.models import MERGE_STEP_TYPE, RESOLVE_STEP_TYPE, Attempt, Step
 
 COMBINE_TYPE = "combine"
 BLOCKERS_TYPE = "blockers"
@@ -25,7 +25,7 @@ BLOCKERS_TYPE = "blockers"
 MERGING_STEP_TYPES = (COMBINE_TYPE, BLOCKERS_TYPE)
 # The Step types that are no merging step and yet resolve a Conflict with the default branch in
 # rounds (ADR-0068): a Merge step, and the one Step of the Run you ask to resolve it.
-ROUNDS_STEP_TYPES = ("merge", RESOLVE_STEP_TYPE)
+ROUNDS_STEP_TYPES = (MERGE_STEP_TYPE, RESOLVE_STEP_TYPE)
 
 
 @dataclass(frozen=True)
@@ -197,6 +197,11 @@ def fix_merging(round: int, checks: Any) -> dict[str, Any]:
     merge, so `merge_of` gives None for it, and nothing reads what it holds.
     """
     return {"fix": {"round": round, "checks": checks}}
+
+
+def is_fix_attempt(attempt: Attempt) -> bool:
+    """Whether the Attempt is one that fixes failed checks (`fix_merging`)."""
+    return "fix" in (attempt.merging or {})
 
 
 def stored_merging(merging: "CombineMerge | dict[str, Any] | None") -> dict[str, Any] | None:

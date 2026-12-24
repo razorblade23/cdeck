@@ -44,17 +44,10 @@ def _carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     resolved = (step.output or {}).get("resolved") or []
     if problem is None and conflicting:
         if protected := branch_merging.only_yours(conflicting):
-            problem = Failed(
-                "merge_conflict",
-                f"It conflicts in files no Agent may write: {', '.join(protected)}. "
-                "Only you can resolve them.",
-            )
+            problem = Failed("merge_conflict", branch_merging.only_yours_message(protected))
         elif len(resolved) >= rounds:
-            problem = Failed(
-                "merge_conflict",
-                f"It was resolved in {len(resolved)} round{'s' if len(resolved) != 1 else ''}, as "
-                "many as `resolve:` allows, and conflicts again.",
-            )
+            spent = branch_merging.rounds_spent_message(len(resolved), ", and conflicts again")
+            problem = Failed("merge_conflict", spent)
     if problem is not None:
         ctx.settle(db, run, step, problem)
     elif conflicting:

@@ -39,7 +39,7 @@ from cdeck.workflows.branch_merging.record import (
     set_combining,
     set_merge,
 )
-from cdeck.workflows.models import Attempt, Run, Step
+from cdeck.workflows.models import MERGE_STEP_TYPE, Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, Look, RunContext
 from cdeck.workflows.run_lookup import last_attempt
 
@@ -189,7 +189,9 @@ def accept_note(step: Step, last: Attempt | None) -> str | None:
     if step.state != "failed" or not has_kept(last):
         return None
     if step.type in ROUNDS_STEP_TYPES:
-        then = "goes on to the merge" if step.type == "merge" else "looks for a Conflict again"
+        then = (
+            "goes on to the merge" if step.type == MERGE_STEP_TYPE else "looks for a Conflict again"
+        )
         return (
             "Accepting puts what the Agent resolved back onto the branch, then runs the Verify "
             f"commands, if there are any, and {then}."

@@ -7,7 +7,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task
-from cdeck.workflows.models import RESOLVE_STEP_TYPE, Run, Step
+from cdeck.workflows.models import MERGE_STEP_TYPE, RESOLVE_STEP_TYPE, Run, Step
 from cdeck.workflows.run_lookup import TRACK_GATE_KEY, definition_of
 
 
@@ -43,7 +43,9 @@ def merge_made(step: Step) -> bool:
     """Whether a Merge step has GitHub's merge recorded, so a Retry would merge a merged Pull
     request again.
     """
-    return step.type == "merge" and bool(step.finish_owed or "merge_commit" in (step.output or {}))
+    return step.type == MERGE_STEP_TYPE and bool(
+        step.finish_owed or "merge_commit" in (step.output or {})
+    )
 
 
 def is_superseded(db: Session, run: Run) -> bool:

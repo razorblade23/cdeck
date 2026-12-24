@@ -628,21 +628,13 @@ def _failure_of(found: merging.Assessment, facts: Facts) -> Failed | Resolve | N
     if conflict is None or facts.resolve_rounds is None:
         return _first_failure(found, facts)
     if protected := branch_merging.only_yours(list(conflict.files)):
-        return Failed(
-            "merge_conflict",
-            f"It conflicts in files no Agent may write: {', '.join(protected)}. "
-            "Only you can resolve them.",
-        )
+        return Failed("merge_conflict", branch_merging.only_yours_message(protected))
     others = replace(found, findings=tuple(f for f in found.findings if f.code != "conflict"))
     if (failure := _first_failure(others, facts)) is not None:
         return failure
     if len(facts.resolved) >= facts.resolve_rounds:
-        rounds = len(facts.resolved)
-        return Failed(
-            "merge_conflict",
-            f"{_words(conflict)} It was resolved in {rounds} "
-            f"round{'s' if rounds != 1 else ''}, as many as `resolve:` allows.",
-        )
+        spent = branch_merging.rounds_spent_message(len(facts.resolved))
+        return Failed("merge_conflict", f"{_words(conflict)} {spent}")
     assert found.branch and found.worktree and found.head
     return Resolve(found.branch, found.worktree, found.head)
 

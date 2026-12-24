@@ -33,6 +33,7 @@ from cdeck.workflows import (
 )
 from cdeck.workflows.models import (
     ATTEMPT_STEP_TYPES,
+    MERGE_STEP_TYPE,
     UNFINISHED_RUN_STATES,
     Run,
     Step,
@@ -238,7 +239,11 @@ class _Facts:
         from that record.
         """
         step = self.step
-        return step is not None and step.type == "merge" and merged_record(self.task) is not None
+        return (
+            step is not None
+            and step.type == MERGE_STEP_TYPE
+            and merged_record(self.task) is not None
+        )
 
 
 def _repeat_spent(f: _Facts) -> bool:

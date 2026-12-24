@@ -8,7 +8,7 @@ each point of a Step's life, and the verbs that `runs.py`, `workflows.cancelling
 `retry_plan` call for what is not a Step kind's: Cancel, failure, the stop sweep and the Gate's
 Answer.
 
-It imports only `record`, which builds on the models alone, so that `run_context` and `run_lookup`,
+It imports only `record`, which builds on the models alone, and the light Step kinds, so that `run_context` and `run_lookup`,
 which the other parts build on, can import it. The verbs that need the other parts import them where
 they are called.
 """
@@ -27,11 +27,12 @@ from cdeck.workflows.branch_merging.record import (
     Kept,
     combining_of,
     fix_merging,
+    is_fix_attempt,
     merge_of,
     set_combining,
     stored_merging,
 )
-from cdeck.workflows.models import Step
+from cdeck.workflows.models import RESOLVE_STEP_TYPE, Step
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -52,6 +53,13 @@ if TYPE_CHECKING:
 def is_merging(step: "Step") -> bool:
     """Whether the step is a Combine step or the step that merges a Child Run's blockers."""
     return step.type in MERGING_STEP_TYPES
+
+
+def agent_is_for_conflicts(step: "Step") -> bool:
+    """Whether an Agent works on the step only where there is a Conflict, and its Attempts are
+    what `agent_definition` says: a merging step and the step you ask to resolve one.
+    """
+    return step.type in (*MERGING_STEP_TYPES, RESOLVE_STEP_TYPE)
 
 
 def merges_blockers(step: "Step") -> bool:
@@ -288,7 +296,7 @@ def verify_round_fixed(ctx: "AgentSteps", db: "Session", run: "Run", step: "Step
     from cdeck.board.task_lookup import get_task
     from cdeck.workflows.branch_merging import rounds
 
-    rounds.round_fixed(ctx, db, get_project(db, get_task(db, run.task_id).project_id), step)
+    rounds.round_fixed(ctx, get_project(db, get_task(db, run.task_id).project_id), step)
 
 
 def verify_round_launched(ctx: "AgentSteps", step: "Step") -> None:
@@ -319,6 +327,20 @@ def list_resolutions(step: "Step") -> list[str]:
     from cdeck.workflows.branch_merging import rounds
 
     return rounds.list_resolutions(step)
+
+
+def only_yours_message(paths: list[str], what: str = "It") -> str:
+    """Why no Agent is asked to resolve a Conflict with these files in it."""
+    from cdeck.workflows.branch_merging import rounds
+
+    return rounds.only_yours_message(paths, what)
+
+
+def rounds_spent_message(count: int, then: str = "") -> str:
+    """Why no further round begins, after `count` of them."""
+    from cdeck.workflows.branch_merging import rounds
+
+    return rounds.rounds_spent_message(count, then)
 
 
 def resolution_commits(attempts: "list[Attempt]") -> list[str]:
@@ -450,7 +472,11 @@ __all__ = [
     "keep_for_accept",
     "leave_rounds",
     "list_resolutions",
+    "agent_is_for_conflicts",
+    "is_fix_attempt",
     "only_yours",
+    "only_yours_message",
+    "rounds_spent_message",
     "resolution_commits",
     "resolution_taken",
     "resolution_verified",
