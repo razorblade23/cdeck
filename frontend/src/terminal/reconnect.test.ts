@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { keepConnected, type AttemptEvents } from './reconnect.ts'
+import { keepConnected, type ConnectionEvents } from './reconnect.ts'
 
 type Socket = {
-  events: AttemptEvents
+  events: ConnectionEvents
   openedAt: number
   closed: boolean
   ended: boolean
 }
 
 /**
- * A connection kept over a fake socket, clock, timers and page. `again` is what each attempt says of
- * its end: whether there is still something to connect to.
+ * A connection kept over a fake socket, clock, timers and page. `again` is what each connection
+ * says of its end: whether there is still something to connect to.
  */
 function setup() {
   let now = 0
@@ -89,7 +89,7 @@ function setup() {
   return { world, sockets, last, timers, listeners, stop, pass, visibility, pageshow, online }
 }
 
-/** How long each of the next `count` attempts that hang is given. */
+/** How long each of the next `count` connections that hang is given. */
 function limits(t: ReturnType<typeof setup>, count: number): number[] {
   return Array.from({ length: count }, () => {
     const socket = t.last()
@@ -104,7 +104,7 @@ function limits(t: ReturnType<typeof setup>, count: number): number[] {
   })
 }
 
-test('an attempt that hangs is abandoned at its limit, and another follows', () => {
+test('a connection that hangs is abandoned at its limit, and another follows', () => {
   const t = setup()
 
   t.pass(4999)
@@ -179,7 +179,7 @@ test('a close with nothing left to connect to ends it, returns included', () => 
   assert.equal(t.sockets.length, 1)
 })
 
-test('an abandoned attempt that had learnt there is nothing left is not retried', () => {
+test('an abandoned connection that had learnt there is nothing left is not retried', () => {
   const t = setup()
   t.world.again = false
 
@@ -205,7 +205,7 @@ for (const [name, comeBack] of Object.entries({
     comeBack(t)
 
     assert.equal(t.sockets.length, 5)
-    assert.equal(t.timers.size, 1) // the new attempt's limit, the waiting retry being gone
+    assert.equal(t.timers.size, 1) // the new connection's limit, the waiting retry being gone
     assert.deepEqual(limits(t, 2), [5000, 10000])
   })
 }
@@ -220,7 +220,7 @@ test('a page going hidden, or shown for the first time, is no return', () => {
   assert.equal(t.sockets.length, 1)
 })
 
-test('a return replaces an attempt that hangs', () => {
+test('a return replaces a connection that hangs', () => {
   const t = setup()
   limits(t, 2)
   const hanging = t.last()
@@ -233,7 +233,7 @@ test('a return replaces an attempt that hangs', () => {
   assert.deepEqual(limits(t, 1), [5000])
 })
 
-test('the events of one return make one new attempt', () => {
+test('the events of one return make one new connection', () => {
   const t = setup()
   t.pass(3000)
 
@@ -243,6 +243,28 @@ test('the events of one return make one new attempt', () => {
   t.online()
 
   assert.equal(t.sockets.length, 2)
+})
+
+test('a connection too new to replace on return gets the first limit, from when it began', () => {
+  const t = setup()
+  limits(t, 3)
+  t.pass(500)
+
+  t.visibility()
+  t.pageshow(true)
+  t.online()
+
+  assert.equal(t.sockets.length, 4)
+  assert.equal(t.timers.size, 1)
+  t.pass(4499)
+  assert.equal(t.last().closed, false)
+  t.pass(1)
+  assert.equal(t.last().closed, true)
+  t.pass(499)
+  assert.equal(t.sockets.length, 4)
+  t.pass(1)
+  assert.equal(t.sockets.length, 5)
+  assert.deepEqual(limits(t, 1), [10000])
 })
 
 test('a return leaves a live connection alone', () => {
@@ -258,7 +280,7 @@ test('a return leaves a live connection alone', () => {
   assert.equal(t.last().closed, false)
 })
 
-test('late events from an abandoned attempt have no effect', () => {
+test('late events from an abandoned connection have no effect', () => {
   const t = setup()
   const old = t.last()
   t.pass(5000)
@@ -269,13 +291,13 @@ test('late events from an abandoned attempt have no effect', () => {
   old.events.closed()
 
   assert.equal(old.ended, false)
-  assert.equal(t.timers.size, 1) // still the present attempt's limit
+  assert.equal(t.timers.size, 1) // still the present connection's limit
   t.pass(10_000)
   assert.equal(t.last().closed, true)
 })
 
 test('stopping leaves no timer, listener or socket', () => {
-  for (const reach of ['attempting', 'live', 'waiting']) {
+  for (const reach of ['connecting', 'live', 'waiting']) {
     const t = setup()
     assert.equal(t.listeners.size, 3)
     if (reach === 'live') t.last().events.drawn()

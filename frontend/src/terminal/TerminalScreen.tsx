@@ -10,7 +10,7 @@ import { useNewlineKeys } from '../agents/api'
 import { useTask } from '../tasks/api'
 import { DEFAULT_NEWLINE, handleKeys, keySequence, newlineSequence, type Key } from './keys'
 import { takeFilePastes } from './pastes'
-import { keepConnected, type Attempt, type AttemptEvents } from './reconnect'
+import { keepConnected, type Connection, type ConnectionEvents } from './reconnect'
 import { scrollOnSwipe } from './swipeScroll'
 import { EMPTY_SCREEN_TEXT, type ScreenText } from './unwrap'
 
@@ -172,7 +172,7 @@ export function TerminalScreen({
     }
     const sendSize = () => send(JSON.stringify({ type: 'resize', ...clamp(terminal) }))
 
-    function connect(events: AttemptEvents): Attempt {
+    function connect(events: ConnectionEvents): Connection {
       const url = new URL(`/ws/tasks/${taskId}/terminal`, window.location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
       // A new name for each connection, which a file uploaded meanwhile gives.
