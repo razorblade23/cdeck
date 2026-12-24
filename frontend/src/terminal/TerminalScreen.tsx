@@ -58,15 +58,14 @@ const ALTERNATE_SCREEN = 1049
 
 /**
  * The screen of a Task's Session, filling its parent, over a WebSocket of its own. A lost
- * connection is retried until the server says there is nothing to connect to (`keepConnected` says
- * when), and meanwhile, and
- * from then on, the screen last shown stays. Unmounting it disconnects, which leaves the Session
- * running. `onStatus` is told null while the Session is shown live, and must be stable, as a new
- * one would start over. So does changing `readOnly`, which is a property of the connection: on a
- * read-only one the server drops all typed but the mouse wheel. Each new screen takes the keys,
- * unless `shouldFocus` says otherwise as it appears. What goes to the Session as text, typed or
- * not, goes as `rewriteInput` returns it. Files pasted without any text, as an image is, are given
- * to `onPasteFiles` instead, whether or not the Session is shown live.
+ * connection is retried, as `keepConnected` says, until the server says there is nothing to connect
+ * to, and meanwhile, and from then on, the screen last shown stays. Unmounting it disconnects,
+ * which leaves the Session running. `onStatus` is told null while the Session is shown live, and
+ * must be stable, as a new one would start over. So does changing `readOnly`, which is a property
+ * of the connection: on a read-only one the server drops all typed but the mouse wheel. Each new
+ * screen takes the keys, unless `shouldFocus` says otherwise as it appears. What goes to the
+ * Session as text, typed or not, goes as `rewriteInput` returns it. Files pasted without any text,
+ * as an image is, are given to `onPasteFiles` instead, whether or not the Session is shown live.
  */
 export function TerminalScreen({
   ref,
