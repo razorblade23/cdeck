@@ -35,7 +35,7 @@ export function mayLeave(to?: string): boolean {
 
 /**
  * Do `leave`, which goes elsewhere at once, without asking: for a form that has just been saved,
- * whose guard still stands until it is off the screen.
+ * whose guard still stands until it is off the screen, or where you have already been asked.
  */
 export function leaveUnasked(leave: () => void) {
   unasked = true
