@@ -47,7 +47,7 @@ The Join never skips a failed Child Run by itself. You have three ways on:
 
 - **Retry it** on its own Run page. The Join goes on once it has Completed. This works only while the Parent Run is unfinished.
 - **Do without it.** Move its Task to Done. cdeck gives the Child Run up and counts it as Cancelled, along with every Child Run that builds on it. The Join goes on with the rest.
-- **Cancel the Parent Run.** That cancels every Child Run that hasn't ended. If you change your mind, **Retry** on the Parent Run brings those back too, and it waits at the Join again.
+- **Cancel the Parent Run.** That cancels every Child Run that hasn't ended. If it cancelled any, **Retry** on the Parent Run brings those back, and it waits at the Join again. If it didn't, because the rest had failed or were cancelled already, the Parent Run can't be retried.
 
 You can't retry a Child Run you cancelled yourself.
 

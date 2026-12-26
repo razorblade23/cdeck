@@ -4,7 +4,7 @@ import { copyFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { age, setUp, until } from '../seed.mjs'
+import { age, reaches, setUp } from '../seed.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -120,17 +120,11 @@ export async function seed({ url, root, configHome, database }) {
       approved: { title, body: body ?? '' },
     })
     runs[name] = id
-    const reaches = (state) =>
-      until(`stage ${name} to be ${state}`, async () => {
-        const run = await call('GET', `runs/${id}`)
-        if (run.state === 'failed') throw new Error(JSON.stringify(run.steps.map((s) => s.failure_message)))
-        return run.state === state
-      })
     if (answer) {
-      await reaches('at_gate')
+      await reaches(call, id, 'at_gate')
       await call('POST', `runs/${id}/answer`, answer)
     }
-    await reaches('completed')
+    await reaches(call, id, 'completed')
   }
   await stage('plan', '1-plan', times[0])
   await stage('stop', '2-ask', times[1], { answer: 'stop' })

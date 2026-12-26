@@ -134,7 +134,8 @@ P=$!
 i=0
 until curl -sf "$URL/api/projects" > /dev/null; do
   i=$((i + 1))
-  if [ $i -ge 60 ] || ! kill -0 "$P" 2>/dev/null; then cat "$S/log" >&2; exit 1; fi
+  if ! kill -0 "$P" 2>/dev/null; then echo "The throwaway cdeck ended as it started:" >&2; cat "$S/log" >&2; exit 1; fi
+  if [ $i -ge 60 ]; then echo "The throwaway cdeck did not answer at $URL within 60 tries:" >&2; cat "$S/log" >&2; exit 1; fi
   sleep 0.5
 done
 

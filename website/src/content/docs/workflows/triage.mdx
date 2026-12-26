@@ -42,7 +42,7 @@ Your one **Dispatch** approves both Runs. cdeck doesn't ask again before the sec
 
 The second Run doesn't start by itself if:
 
-- the Track's Workflow is `human`: the Task is yours
+- the Track's Workflow is `human`: the Task is yours, and gets the Label `ready-for-human`
 - the Track has no Workflow that can run, which the Card then says
 - the Assessment came from a model on your own machine: press **Run** once more if you agree with it
 
@@ -71,7 +71,7 @@ One read-only Agent step is enough:
 A Step in a later Workflow can have an `assess` block too. If its Agent finds that a `small` Task is really `large`, it can say so. That is an Escalate.
 
 - If the Task stays on the same Track, the new Assessment is saved and the Run goes on.
-- If the Track changes, the Run ends and a Gate shows you the old and new Assessment and the Workflow that would run. `go` begins it. `no` leaves the Task as it was.
+- If the Track changes, the Run waits at a Gate that shows you the old and new Assessment and the Workflow that would run. `go` ends this Run and begins that one. `no` ends this Run too, and leaves the Assessment as it was.
 - If the new Track is `human`, there is no Gate. You get a Notification, and no Run begins.
 
 ## Where to go next

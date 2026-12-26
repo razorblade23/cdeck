@@ -12,6 +12,7 @@ The field tables of the Step pages come from `backend/src/cdeck/workflows/schema
 
 `make site-media` makes every still and video of the site into `website/src/assets/`, to be committed; `make site-media ONLY=steps/gate` remakes one shot, or all below a folder.
 It builds the frontend and runs a throwaway cdeck (`scripts/preview.sh`) with the invented Pantry sample Project and a stand-in Agent, so it never touches your cdeck and runs no `claude` or `codex`.
+Run it by itself: beside other heavy work, or a second run of it, a page can take longer than a picture waits.
 It needs `uv sync` in `backend`, `npm ci` in `frontend`, Node 22.13 or newer, ffmpeg with libx264, and Chromium. CI doesn't run it.
 A shot is one file below `website/media/shots/`, named as its picture is: `shots/steps/gate.mjs` makes `assets/steps/gate.png`.
 It gives the `page`, what must be on it before the picture (`ready`), and as needed a `viewport` (`desktop` or `phone`), a `size`, an element to `clip` to and `actions` (`click`, `type`, `wait`, `scroll`, `pause`).

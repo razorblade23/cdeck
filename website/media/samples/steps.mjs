@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { age, setUp, until } from '../seed.mjs'
+import { age, dispatch, reaches, setUp } from '../seed.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -60,35 +60,23 @@ export async function seed({ url, root, configHome, database }) {
   // `split-and-build` as the Combine page extends it.
   const workflows = join(configHome, 'cdeck/workflows')
   const split = readFileSync(join(here, '../pantry/workflows/split-and-build.yaml'), 'utf8')
-  writeFileSync(
-    join(workflows, 'split-and-combine.yaml'),
-    split
-      .replace('name: split-and-build', 'name: split-and-combine')
-      .replace('  - id: report\n', '  - id: together\n    type: combine\n    join: wait\n\n  - id: report\n'),
-  )
+  const combine = split
+    .replace('name: split-and-build', 'name: split-and-combine')
+    .replace('  - id: report\n', '  - id: together\n    type: combine\n    join: wait\n\n  - id: report\n')
+  if (!combine.includes('type: combine')) throw new Error('split-and-build.yaml has no Step `report` to put a Combine before.')
+  writeFileSync(join(workflows, 'split-and-combine.yaml'), combine)
 
   const feature = { labels: ['enhancement'] }
   await task(REVIEWED, 'next', { kind: 'technical', effort: 'small', areas: ['shopping-list'], ...feature })
   await task(COMBINED, 'next', { kind: 'technical', effort: 'large', areas: ['recipes'], ...feature })
 
   const runs = {}
-  const dispatch = async (title, workflow_id) => {
-    const body = (await call('GET', `tasks/${tasks[title]}`)).body ?? ''
-    const run = await call('POST', `tasks/${tasks[title]}/runs`, { workflow_id, approved: { title, body } })
-    runs[title] = run.id
-  }
-  const reaches = (title, state) =>
-    until(`the Run of "${title}" to be ${state}`, async () => {
-      const run = await call('GET', `runs/${runs[title]}`)
-      if (run.state === 'failed') throw new Error(JSON.stringify(run.steps.map((s) => s.failure_message)))
-      return run.state === state
-    })
-  await dispatch(REVIEWED, 'review-and-fix')
-  await dispatch(COMBINED, 'split-and-combine')
-  await reaches(COMBINED, 'at_gate')
+  for (const [title, workflow] of [[REVIEWED, 'review-and-fix'], [COMBINED, 'split-and-combine']])
+    runs[title] = await dispatch(call, tasks[title], workflow)
+  await reaches(call, runs[COMBINED], 'at_gate')
   await call('POST', `runs/${runs[COMBINED]}/answer`, { answer: 'go' })
-  await reaches(COMBINED, 'completed')
-  await reaches(REVIEWED, 'completed')
+  await reaches(call, runs[COMBINED], 'completed')
+  await reaches(call, runs[REVIEWED], 'completed')
   for (const child of await call('GET', `projects/${project}/tasks`)) {
     if (!CHILDREN.some(({ title }) => title === child.title)) continue
     tasks[child.title] = child.id

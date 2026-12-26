@@ -71,7 +71,7 @@ The **Queue** tab on the **Workflows** page shows a Project's waiting Runs, olde
 
 Agents that change files work in the Task's [Worktree](/cdeck/sessions/parallel/#what-each-task-gets), on a branch named after the Task, such as `cdeck/5-sort-the-shopping-list-by-aisle`. A Run doesn't move the Card or touch your own checkout.
 
-When the Run has ended, its page offers **Merge**. If the Project has a GitHub repo, you can merge through a Pull request there, or press **Open draft** to open one and merge later. Without a repo, cdeck merges the branch with git.
+When a Run whose Agent changed files has ended, its page offers **Merge**, and so does the Task. After a Run that only combined the work of Child Runs, use the one in the Task. If the Project has a GitHub repo, you can merge through a Pull request there, or press **Open draft** to open one and merge later. Without a repo, cdeck merges the branch with git.
 
 Read the code first, as you would a stranger's pull request.
 

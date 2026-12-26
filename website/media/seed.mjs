@@ -41,6 +41,21 @@ export async function until(what, check, seconds = 40) {
   }
 }
 
+/** Dispatches a Workflow on a Task, approving its text as it is. Returns the Run's id. */
+export async function dispatch(call, task, workflow_id) {
+  const { title, body } = await call('GET', `tasks/${task}`)
+  return (await call('POST', `tasks/${task}/runs`, { workflow_id, approved: { title, body: body ?? '' } })).id
+}
+
+/** Waits until a Run is in one of the states, and stops if it Fails where that isn't one of them. */
+export const reaches = (call, id, ...states) =>
+  until(`Run ${id} to be ${states}`, async () => {
+    const run = await call('GET', `runs/${id}`)
+    if (run.state === 'failed' && !states.includes('failed'))
+      throw new Error(`Run ${id} failed: ${JSON.stringify(run.steps.map((s) => s.failure_message))}`)
+    return states.includes(run.state) && run
+  })
+
 const REPOSITORY = {
   'README.md': '# Pantry\n\nRecipes and the shopping list that comes from them.\n',
   'server/recipes.py': 'def scale(recipe, servings):\n    raise NotImplementedError\n',
@@ -259,27 +274,15 @@ export async function seed({ url, root, configHome, database }) {
 
   const runs = {}
   const runsOf = async (id) => call('GET', `tasks/${id}/runs`)
-  const dispatch = async (title, workflow_id) => {
-    const body = (await call('GET', `tasks/${tasks[title]}`)).body ?? ''
-    const run = await call('POST', `tasks/${tasks[title]}/runs`, { workflow_id, approved: { title, body } })
-    runs[title] = run.id
-    return run.id
-  }
-  const reaches = (id, ...states) =>
-    until(`Run ${id} to be ${states}`, async () => {
-      const run = await call('GET', `runs/${id}`)
-      if (run.state === 'failed' && !states.includes('failed'))
-        throw new Error(`Run ${id} failed: ${JSON.stringify(run.steps.map((s) => s.failure_message))}`)
-      return states.includes(run.state) && run
-    })
+  const begin = async (title, workflow_id) => (runs[title] = await dispatch(call, tasks[title], workflow_id))
 
-  await dispatch('Crash when a recipe has no ingredients', 'quick-fix')
-  await reaches(runs['Crash when a recipe has no ingredients'], 'completed')
+  await begin('Crash when a recipe has no ingredients', 'quick-fix')
+  await reaches(call, runs['Crash when a recipe has no ingredients'], 'completed')
   await finish('Crash when a recipe has no ingredients')
-  await dispatch(PARENT, 'split-and-build')
-  await reaches(runs[PARENT], 'at_gate')
+  await begin(PARENT, 'split-and-build')
+  await reaches(call, runs[PARENT], 'at_gate')
   await call('POST', `runs/${runs[PARENT]}/answer`, { answer: 'go' })
-  await reaches(runs[PARENT], 'at_join')
+  await reaches(call, runs[PARENT], 'at_join')
   const state = async (title) => (await runsOf(tasks[title]))[0]?.state
   for (const child of await call('GET', `projects/${project}/tasks`))
     tasks[child.title] ??= child.id
@@ -290,12 +293,12 @@ export async function seed({ url, root, configHome, database }) {
   }
   await finish(CHILDREN[0].title)
   await finish(CHILDREN[1].title)
-  await dispatch(SYNC, 'plan-first')
-  await reaches(runs[SYNC], 'at_gate')
+  await begin(SYNC, 'plan-first')
+  await reaches(call, runs[SYNC], 'at_gate')
   await call('POST', `runs/${runs[SYNC]}/answer`, { answer: 'build' })
-  await reaches(runs[SYNC], 'running')
-  await dispatch(GATE, 'plan-first')
-  await reaches(runs[GATE], 'at_gate')
+  await reaches(call, runs[SYNC], 'running')
+  await begin(GATE, 'plan-first')
+  await reaches(call, runs[GATE], 'at_gate')
 
   age(database, tasks, runs)
   return { project, tasks, runs }

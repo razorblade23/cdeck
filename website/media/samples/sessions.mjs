@@ -8,7 +8,7 @@ import { dirname, join, relative } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
-import { age, setUp, until } from '../seed.mjs'
+import { age, reaches, setUp, until } from '../seed.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const media = join(here, '..')
@@ -140,11 +140,9 @@ export async function seed({ url, root, configHome, database }, sessions = SESSI
     workflow_id: 'plan-build-check',
     approved: { title: SUGGEST, body },
   })
-  const reaches = (state) =>
-    until(`the recorded Run to be ${state}`, async () => (await call('GET', `runs/${id}`)).state === state)
-  await reaches('at_gate')
+  await reaches(call, id, 'at_gate')
   await call('POST', `runs/${id}/answer`, { answer: 'build' })
-  await reaches('completed')
+  await reaches(call, id, 'completed')
 
   const open = async (those) => {
     for (const { task, to } of those) {
