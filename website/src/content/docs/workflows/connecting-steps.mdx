@@ -1,0 +1,211 @@
+---
+title: Connect Steps
+description: Pass values from Step to Step, branch, end early and go round.
+---
+
+import { Code } from '@astrojs/starlight/components'
+import Shot from '../../../components/Shot.astro'
+import ValueAndBranch from '../../../components/diagrams/ValueAndBranch.astro'
+import connected from '../../../assets/workflows/connected-steps.png'
+import patterns from '../../../assets/workflows/patterns.png'
+import whole from '../../../../media/pantry/workflows/plan-build-review.yaml?raw'
+
+Steps run in the order you write them. To connect two of them, name the first one's result in the second one's text: `{{ plan.plan }}`. Everything else on this page builds on that.
+
+The example is one Workflow for Pantry, a recipe app, that grows in each section. The [whole file](#the-whole-file) is at the end.
+
+## Put them in order
+
+```yaml
+- id: plan
+  type: agent
+  changes_files: false
+  prompt: |
+    Read the Task and write a short plan for it. Change nothing.
+
+    {{ task }}
+
+- id: build
+  type: agent
+  prompt: |
+    Build this Task and commit your work.
+
+    {{ task }}
+```
+
+`build` starts when `plan` has succeeded. If `plan` fails, the Run ends there.
+
+This has a hole in it. Each Agent step is a new conversation, so `build` never sees the plan. **A later Step knows only what you pass to it**, and what earlier Steps left in the Task's Worktree.
+
+## Pass a value on
+
+To pass something on, a Step first has to say what it returns. That is its [`output`](/cdeck/steps/agent/#handing-on-a-result):
+
+```yaml
+- id: plan
+  type: agent
+  changes_files: false
+  prompt: |
+    Read the Task and write a short plan for it. Change nothing.
+
+    {{ task }}
+  output:
+    type: object
+    required: [plan]
+    properties:
+      plan: { type: string }
+
+- id: build
+  type: agent
+  prompt: |
+    Carry out this plan and commit your work:
+
+    {{ plan.plan }}
+
+    {{ task }}
+```
+
+`{{ plan.plan }}` means the Step called `plan`, and its field called `plan`. cdeck puts the text there before the Agent starts. List a field under `required` if a later Step reads it. A value that is missing fails the Step that asks for it.
+
+Some Steps have values without an `output`. A Gate gives `answer` and `note`, for example.
+
+### Which Steps you can read
+
+A Step can read those that are **certain to have run before it**. That is every Step above it in its own list, and above the Condition it sits in.
+
+It can't read a Step inside a branch once the branch has ended, because the Run may have gone the other way. cdeck checks this as you write, and tells you which name it can't read.
+
+## Choose a branch
+
+A [Condition](/cdeck/steps/condition/) looks at one value and picks the Steps to run next. Say that some plans are risky, and you want to see those first. `plan` now returns a `risk` too:
+
+```yaml
+- id: plan
+  type: agent
+  changes_files: false
+  prompt: |
+    Read the Task and write a short plan for it. Change nothing.
+    The risk is high if the plan touches stored recipes or lists.
+
+    {{ task }}
+  output:
+    type: object
+    required: [plan, risk]
+    properties:
+      plan: { type: string }
+      risk: { type: string, enum: [low, high] }
+
+- id: by_risk
+  type: condition
+  value: plan.risk
+  cases:
+    high:
+      - id: ok
+        type: gate
+        message: |
+          This plan is risky. Build it?
+
+          {{ plan.plan }}
+        answers: [build, stop]
+  otherwise: []
+```
+
+A Condition compares, it doesn't judge. The value must be a required field with an `enum`, a fixed list of what it can be, and each case is one of those. `otherwise` is for all the rest. Here it is empty: nothing extra happens.
+
+There is no jump and no "go to". **Both ways lead to the next Step after the Condition**, which is `build`.
+
+<ValueAndBranch />
+
+`build` can read `plan.plan`, since `plan` ran either way. It can't read `ok.note`: on a low risk there was no Gate. If you need the note, put the Gate outside the Condition.
+
+## End early with a Guard
+
+At the Gate above, `stop` does nothing yet. The Run goes on to `build` whichever button you press. A Guard gives it a meaning:
+
+```yaml
+- id: ok
+  type: gate
+  message: This plan is risky. Build it?
+  answers: [build, stop]
+  guard:
+    when: { answer: [build] }
+    otherwise: You stopped the Run at the plan.
+```
+
+On `build` the Run goes on. On anything else the whole Run ends, from inside the branch too, and you get the `otherwise` text as a Notification. The Run is Completed, not Failed.
+
+Agent, Model, Condition, Gate and Repeat steps can have a Guard. Use a Guard when the other way is "stop and tell me", and a Condition when it is more work.
+
+## Go round with a Repeat
+
+After `build`, one Agent reviews and another fixes. Then you want the review again. A [Repeat](/cdeck/steps/repeat/) holds both Steps and runs them until the review is clean:
+
+```yaml
+- id: polish
+  type: repeat
+  max: 2
+  until: { value: review.verdict, in: [clean] }
+  steps:
+    - id: review
+      type: agent
+      changes_files: false
+      prompt: |
+        Review the commits on this branch against the plan. Change nothing.
+
+        {{ plan.plan }}
+      output:
+        type: object
+        required: [verdict, findings]
+        properties:
+          verdict: { type: string, enum: [clean, fix] }
+          findings: { type: string }
+    - id: fix
+      type: agent
+      prompt: |
+        Fix what the review found and commit your work:
+
+        {{ review.findings }}
+  guard:
+    when: { met: [true] }
+    otherwise: The review still finds problems. Look at the Run page.
+```
+
+One time round is a **Pass**. cdeck checks `until` right after `review`. If the verdict is `clean`, the Repeat ends there and `fix` is skipped. If not, `fix` runs and the next Pass begins.
+
+`max` is 1 to 3. When the last Pass ends and the review was never clean, the Repeat fails, and the Run with it. The Guard on `met` changes that: the Run ends Completed, with your message. The last fix hasn't been reviewed then, so look at it yourself.
+
+`{{ review.findings }}` is always from the latest Pass. A Repeat can hold only Agent, Model, Condition, Gate and Notify steps.
+
+## See the connections
+
+In the editor, open a Step and the cards it is connected to are marked.
+
+<Shot src={connected} alt="The editor with the Step build open in a panel. In the tree, the card plan is marked Read by the open Step. The Condition by_risk has its Gate indented under it." caption="With build open, plan is marked as the Step it reads." />
+
+**Reads** on a card names the Steps it takes values from. **Used by**, at the end of the open panel, names those that read it. If you type `{{` in a prompt, the editor lists what you can read from there.
+
+If you rename a Step in its panel, every text that names it changes too.
+
+## Start from a Pattern
+
+A Pattern is a few Steps that are already connected. Press **Add Step** and scroll past the kinds of Step to **Patterns**.
+
+<Shot src={patterns} alt="The four Patterns in the editor, each with a sentence: Ask me first, Agent, then my review, Split into Child Tasks, and Merge when clean." />
+
+- **Ask me first** is a Gate and a Condition on your answer.
+- **Agent, then my review** is an Agent step and a Gate after it.
+- **Split into Child Tasks** makes Child Tasks from a list, begins a Run on each, waits for them all and brings their branches together. The [Delegate page](/cdeck/steps/delegate/) explains the chain. Put it after an Agent step that returns the list and a Gate where you approve it.
+- **Merge when clean** merges the Task's branch if a review's verdict is `clean`. Put it after the review. It [merges](/cdeck/steps/merge/) only if the Project lets Runs merge.
+
+The Steps come with ids your file doesn't use yet. The file is marked invalid until you fill in what a Pattern can't know, such as the Gate's message.
+
+## The whole file
+
+<Code code={whole} lang="yaml" title="plan-build-review.yaml" />
+
+`build` changes files, so the Project needs **Parallel Sessions** on.
+
+## Next
+
+- [Start a Run](/cdeck/workflows/run/) of it on a small Task.
+- [Read about the Gate](/cdeck/steps/gate/), the Step that puts you in the middle.

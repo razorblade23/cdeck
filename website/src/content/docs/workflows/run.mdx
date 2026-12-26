@@ -1,0 +1,83 @@
+---
+title: Run a Workflow
+description: Start a Run from a Card, follow it, steer it, and find what it made.
+---
+
+import Shot from '../../../components/Shot.astro'
+import dispatch from '../../../assets/workflows/dispatch.png'
+import running from '../../../assets/workflows/run-page.png'
+
+Press **Run** on a Task's Card, read what you are about to approve, and press **Dispatch**. cdeck carries out the Workflow from there, and tells you when it needs you.
+
+## Start it from the Card
+
+A Card has two buttons for Workflows:
+
+- **Run** uses the Workflow the Project's [Tracks](/cdeck/workflows/tracks/) pick for this Task, or [Triage](/cdeck/workflows/triage/) if nothing has said yet what kind of Task it is. If it is disabled, its tooltip says why.
+- **Run another Workflow…** lists every Workflow that names the Project.
+
+Both open the same sheet.
+
+<Shot src={dispatch} alt="The Dispatch sheet for the Task Sort the shopping list by aisle. It lists the Steps of quick-fix, then the text you approve, a model picker and the Dispatch button." caption="The Steps, the exact text the Agents get, and the model." />
+
+**Read the text you approve.** It is the Task's title, body and Notes, and the Comments of its Issue. Other people or Agents may have written parts of it, and your Agents will act on it. If the text changes before you press **Dispatch**, nothing starts.
+
+The Run keeps that text. A Note you add later isn't in it.
+
+A Workflow with a Step that changes files needs **Parallel Sessions** on for the Project. A Task can have one unfinished Run at a time.
+
+### Start several at once
+
+**Run Next**, at the head of the Next Column, lists the Tasks there that can run, each with its Workflow. Untick the ones you don't want and confirm once. The Runs begin in the order of the Cards.
+
+### Start one with a Label
+
+A Workflow file can name a Label as its **Trigger**:
+
+```yaml fragment
+trigger:
+  label: build-it
+```
+
+Add that Label to a Task in cdeck and the Run begins, with no sheet to confirm. Only a Label you add yourself in cdeck counts. One added on GitHub, or by an Agent, starts nothing.
+
+## Follow it
+
+The Card shows the state of the Run and the Step it is on. Press that line to open the Run page.
+
+<Shot src={running} alt="The Desk on the left and, beside it, the Run page of Sync ticked items between phones. The Steps plan and ok read Succeeded. The Step implement is Running, 7 of 30 minutes used, with buttons for more time, the Agent's log and a box to steer it." caption="Finished Steps fold away. The running one shows its log and its time." />
+
+You don't have to watch. The Desk lists every Run that needs you, and Notifications reach you elsewhere if you turn them on.
+
+### Steer the Agent
+
+Type under **Steer this step** and press **Send**. The Agent reads your message after the tool call it is on, and carries on in the same conversation. If the Step ends first, the message is marked **Not delivered**.
+
+### Give it more time
+
+An Agent step stops after 30 minutes unless its file says otherwise. **+15 min** and **+30 min** raise the limit of the running Step at once. cdeck notifies you once when the time is nearly up.
+
+## When it says Queued
+
+A Queued Run starts by itself. The Run page says what it waits for. The usual reasons:
+
+- **Another Agent is at work.** By default, one Agent step that changes files and three that don't can run at once in each Project.
+- **The Task has a Session open.** cdeck never stops your Session for a Run.
+- **The Task is Blocked.** The Run waits until the Tasks it depends on are done and merged.
+
+The **Queue** tab on the **Workflows** page shows a Project's waiting Runs, oldest first.
+
+## Find the work
+
+Agents that change files work in the Task's Worktree, on a branch named after the Task, such as `cdeck/5-sort-the-shopping-list-by-aisle`. A Run doesn't move the Card or touch your own checkout.
+
+When the Run has ended, its page offers **Merge**. If the Project has a GitHub repo, you can merge through a Pull request there, or press **Open draft** to open one and merge later. Without a repo, cdeck merges the branch with git.
+
+Read the code first, as you would a stranger's pull request.
+
+A Workflow can also end with a [Merge step](/cdeck/steps/merge/). It merges without you only if you have turned on **Let Runs merge without you** in the Project's settings, which is off by default.
+
+## Next
+
+- [Answer a Run](/cdeck/workflows/questions/) that waits for you.
+- [Deal with a Run that failed](/cdeck/workflows/failed-run/).

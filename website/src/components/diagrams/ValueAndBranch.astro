@@ -1,0 +1,162 @@
+---
+// Two values of the Step `plan` in media/pantry/workflows/plan-build-review.yaml: `risk` picks the
+// branch, and `plan` goes past the Condition to `build`, where the branches have joined again.
+import MovingFigure from './MovingFigure.astro'
+---
+
+<MovingFigure caption="The risk picks the branch. The plan goes on to build whichever branch the Run took.">
+  <svg viewBox="0 0 400 392" role="img" aria-labelledby="value-and-branch-title">
+    <title id="value-and-branch-title">
+      The Step plan gives two values. The Condition by_risk reads plan.risk. When it is high, the Run
+      goes through the Gate ok, which waits on you. Otherwise there are no Steps. Both ways lead to
+      the Step build, which reads plan.plan.
+    </title>
+
+    <path class="line" d="M110 52V124M210 146H252V302H210" />
+    <path class="line taken" d="M110 168V212M110 256V288" />
+    <path class="line value" d="M210 30H346V318H210" />
+
+    <g class="plan">
+      <rect class="box" x="10" y="8" width="200" height="44" rx="10" />
+      <text class="strong" x="26" y="35">plan</text>
+      <text class="small end" x="194" y="35">Agent step</text>
+    </g>
+
+    <g class="fork">
+      <rect class="box" x="10" y="124" width="200" height="44" rx="10" />
+      <text class="strong" x="26" y="151">by_risk</text>
+      <text class="small end" x="194" y="151">Condition</text>
+    </g>
+
+    <text class="small" x="122" y="195">high</text>
+    <text class="small" x="262" y="195">otherwise</text>
+    <text class="small" x="262" y="240">no Steps</text>
+
+    <g class="gate">
+      <rect class="box waits" x="10" y="212" width="200" height="44" rx="10" />
+      <text class="strong" x="26" y="239">ok</text>
+      <text class="amber end" x="194" y="239">Gate, waits on you</text>
+    </g>
+
+    <g class="build">
+      <rect class="box" x="10" y="288" width="200" height="44" rx="10" />
+      <text class="strong" x="26" y="315">build</text>
+      <text class="small end" x="194" y="315">Agent step</text>
+    </g>
+    <path class="line" d="M110 332V368m-5 -6 5 6 5-6" />
+    <text class="small" x="122" y="360">the Run goes on</text>
+
+    <g class="risk">
+      <rect class="chip" x="40" y="74" width="140" height="28" rx="14" />
+      <text class="strong mid" x="110" y="93">plan.risk: high</text>
+    </g>
+    <g class="text">
+      <rect class="chip" x="300" y="74" width="92" height="28" rx="14" />
+      <text class="strong mid" x="346" y="93">plan.plan</text>
+    </g>
+  </svg>
+</MovingFigure>
+
+<style>
+  .box {
+    fill: var(--cdeck-raised);
+    stroke: var(--cdeck-raised-border);
+  }
+  .waits {
+    stroke: #fbbf24;
+  }
+  .chip {
+    fill: var(--sl-color-accent-low);
+    stroke: var(--sl-color-accent);
+  }
+  .line {
+    fill: none;
+    stroke: var(--sl-color-gray-4);
+    stroke-width: 1.5;
+  }
+  .taken {
+    stroke: var(--sl-color-accent);
+    stroke-width: 2;
+  }
+  .value {
+    stroke: var(--sl-color-accent);
+    stroke-dasharray: 3 5;
+  }
+  text {
+    fill: var(--sl-color-gray-2);
+    font-size: 13px;
+  }
+  .small {
+    fill: var(--sl-color-gray-3);
+  }
+  .amber {
+    fill: #fbbf24;
+  }
+  .strong {
+    fill: var(--sl-color-white);
+    font-weight: 600;
+  }
+  .end {
+    text-anchor: end;
+  }
+  .mid {
+    text-anchor: middle;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .risk,
+    .text,
+    .fork,
+    .gate,
+    .build,
+    .taken {
+      /* Not the shorthand: without a name it is minified to `none`. */
+      animation-duration: 10s;
+      animation-iteration-count: infinite;
+      animation-fill-mode: both;
+    }
+    .risk {
+      animation-name: risk;
+    }
+    .text {
+      animation-name: text;
+    }
+    .fork {
+      animation-name: fork;
+    }
+    .gate,
+    .taken {
+      animation-name: gate;
+    }
+    .build {
+      animation-name: build;
+    }
+  }
+  @keyframes risk {
+    0%, 6% { opacity: 0; transform: translateY(-44px); }
+    10% { opacity: 1; transform: translateY(-44px); }
+    22%, 97% { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: none; }
+  }
+  @keyframes fork {
+    0%, 20% { opacity: 0.35; }
+    26%, 97% { opacity: 1; }
+    100% { opacity: 0.35; }
+  }
+  @keyframes gate {
+    0%, 32% { opacity: 0.35; }
+    38%, 97% { opacity: 1; }
+    100% { opacity: 0.35; }
+  }
+  @keyframes text {
+    0%, 6% { opacity: 0; transform: translateY(-58px); }
+    10%, 54% { opacity: 1; transform: none; }
+    70%, 97% { opacity: 1; transform: translateY(208px); }
+    100% { opacity: 0; transform: translateY(208px); }
+  }
+  @keyframes build {
+    0%, 68% { opacity: 0.35; }
+    74%, 97% { opacity: 1; }
+    100% { opacity: 0.35; }
+  }
+</style>

@@ -1,0 +1,66 @@
+---
+title: When a Run fails
+description: Find out why a Run failed, then retry it, accept it or leave it.
+---
+
+import Shot from '../../../components/Shot.astro'
+import failed from '../../../assets/workflows/failed-run.png'
+
+A Run fails when one of its Steps does. Nothing is retried by itself: the Run waits on the Desk, under **Needs you**, until you decide.
+
+<Shot src={failed} alt="The Run page of Rename and archive lists, in state Failed. The Step build says it reached its limit of turns. At the bottom are fields for minutes, usd and turns, and the button Retry from build." caption="The reason is on the Step and again at the bottom, beside the button that retries it." />
+
+## Find out why
+
+The reason stands at the bottom of the page. Open **Details** on the failed Step for the Agent's log: what it said, which tools it used and what it was denied.
+
+Common reasons, and what to do:
+
+| It says | Do this |
+| --- | --- |
+| The step ran out of time. | Raise `minutes`, then retry. |
+| The step reached its spend limit. | Raise `usd`, then retry. |
+| A Verify command failed. | Fix the branch in a Session, then retry. The commands run again before any Agent does. |
+| The Agent finished without the structured output the step asks for. | Retry. If it happens again, say in the prompt what to return. |
+| The Agent could not go on because a Plan limit was reached. | Retry after the limit resets. |
+
+If the log isn't enough, **Resume in a Session** under the Attempt opens that very conversation in a Terminal, and you can ask the Agent yourself. It then has your usual permissions, not the Step's sandbox.
+
+## Retry
+
+**Retry from build** starts again at the Step that failed. The Steps before it keep their results. An Agent step gets a new conversation, and finds in the Worktree what the last one left.
+
+For an Agent step you can change the limits first. They hold for this Run only, so change the file too if the Step is always short of time.
+
+A retry uses the copy of the Workflow the Run began with. **If the fault is in the file, retrying won't help**: fix the file and Dispatch it again.
+
+A retry approves the Task's text as it is now. Open **Text you approve by retrying** to read it.
+
+## Accept changed branches
+
+An Agent may work only on its Task's branch. If another branch or a tag changed during the Step, cdeck fails it, even if the work is good. The page lists each change.
+
+If you know where they came from, such as your own commit, press **Accept these changes and carry on**. The Step counts as succeeded and the Run goes on. cdeck doesn't undo any of the changes.
+
+## Cancel
+
+**Cancel Run** stops an unfinished Run, and the Agent with it. The work it had done stays in the Worktree. You can usually retry a Cancelled Run from where it stopped.
+
+You don't have to do anything about a failed Run. Dispatch the Task again, open a Session on it, or move it to Done.
+
+## A Run that stopped early but didn't fail
+
+If a Run is **Completed** and some Steps are missing, a Guard ended it. A Guard is a condition on a Step, and this one wasn't met. The page says **The Guard of this step stopped the Run**, with the message you wrote for it and the Steps that were skipped.
+
+There is nothing to retry. Do what the message says, then Dispatch again if you need to.
+
+## Plan limits
+
+Agent steps use the same 5-hour and weekly limits of your plan as your Sessions do. When one runs out in the middle of a Step, the Run fails, and the Attempt shows when the limit resets if the Agent said so. cdeck doesn't wait and carry on for you.
+
+To keep some of your plan for yourself, set `CDECK_PLAN_HOLD_PERCENT`. At `80`, no new Agent step starts while a limit reads 80% or more. The Runs wait as Queued and go on after the reset. A Step that is already running isn't stopped.
+
+## Next
+
+- [Follow a Run and give it more time](/cdeck/workflows/run/) before it fails.
+- [Use a Guard](/cdeck/workflows/connecting-steps/#end-early-with-a-guard) to end a Run on your own terms.

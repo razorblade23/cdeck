@@ -5,6 +5,7 @@ projects: [Pantry]
 steps:
   - id: build
     type: agent
+    limits: { turns: 80 }
     prompt: |
       Build the Task below and commit your work. If you need a decision from me,
       return needs_info with your questions in summary.

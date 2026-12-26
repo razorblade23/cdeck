@@ -1,0 +1,94 @@
+---
+title: The Workflow file
+description: What a Workflow file holds, where it lives and how to make one.
+---
+
+import Shot from '../../../components/Shot.astro'
+import editor from '../../../assets/workflows/editor.png'
+
+A Workflow is a YAML file that lists Steps. cdeck carries them out on a Task, from top to bottom. Each time it does is a Run.
+
+```yaml
+version: 2
+name: build-and-tell
+description: Build the Task, then tell me.
+projects: [Pantry]
+
+grants:
+  packages:
+    domains: [pypi.org, files.pythonhosted.org]
+
+steps:
+  - id: build
+    type: agent
+    grants: [packages]
+    limits: { minutes: 45 }
+    prompt: |
+      Build this Task and commit your work.
+
+      {{ task }}
+
+  - id: report
+    type: notify
+    message: The work is committed. Look at it on the Run page.
+```
+
+An Agent builds the Task in its own Worktree, a separate checkout on a branch for that Task. Then you get a Notification.
+
+## What each part is for
+
+**`version`** is 1 or 2. Write 2 in a new file.
+
+**`name`** and **`description`** are what you see in lists. Without a `name`, cdeck shows the file name.
+
+**`projects`** lists the Projects that may use the file, by their names in cdeck. There is no way to say "all".
+
+**`grants`** are named permissions. An Agent step runs in a sandbox, and its commands can't reach the network unless you grant them the domains. Here `packages` opens two domains, and only the Steps that list `packages` get them. A Grant can also open folders to read and web tools. If your Steps need none of this, leave `grants` out.
+
+**`steps`** is the list. Every Step has an `id` of your choosing, unique in the file, and a `type` that says what it does, such as [`agent`](/cdeck/steps/agent/) or [`notify`](/cdeck/steps/notify/). The other fields depend on the type.
+
+`{{ task }}` is replaced by the Task's title, body and Notes, and the Comments of its GitHub Issue if it has one. An Agent isn't told about the Task unless you write it.
+
+## Where the files live
+
+Workflow files are in `~/.config/cdeck/workflows/`, ending in `.yaml` or `.yml`. cdeck never reads them from your repository, so a commit can't change your Workflows.
+
+Use the pages in cdeck or your own editor. cdeck reads the files afresh each time it needs them. A Run keeps the copy it began with, so an edit doesn't disturb work under way.
+
+## Make one in cdeck
+
+Open **Workflows**, then the **Workflows** tab, and press **New Workflow**. Give it a file name, tick its Projects and choose what to start from:
+
+- **Minimal file** has one Notify step.
+- A **Starting point** is a whole Workflow that comes with cdeck, such as `small` or `triage`. Each says what it needs. Several call skills you may not have, and cdeck warns you about those.
+
+**Copy to Project…** on an open file makes a copy for one other Project. Use it when a Workflow runs commands that only one repository has.
+
+## Edit it as a tree
+
+**Edit** opens a file as a tree of its Steps. Press a Step to change it. **Add Step** offers every kind, with a line on when to use each.
+
+<Shot src={editor} alt="The editor with plan-first open and marked Valid. Three cards stand under each other: plan, an Agent step, ok, a Gate, and implement, an Agent step. A line on each of the last two names the Steps it reads." caption="Each card says in a sentence what its Step does, and which Steps it reads." />
+
+**YAML** shows the same file as text. You can switch between the two without losing changes, and your comments and layout stay as you wrote them.
+
+**Settings and Grants** holds what stands above the Steps in the file.
+
+## When something is wrong
+
+cdeck checks the file as you type. It shows **Valid**, or the first error, on the Step it belongs to where it can. An invalid file stays in the list with its error, and can't be run until you fix it.
+
+If a save would give Agents more access, such as a new domain, cdeck lists what is added and waits for **Confirm and save**.
+
+## What version 2 adds
+
+- A **Guard** on a Step ends the Run there unless the Step's result is one you listed.
+- A **Repeat** step runs a few Steps again until a result is good enough, at most three times.
+
+A version 1 file still runs as it did. To use either one, change `version: 1` to `version: 2`. Nothing else has to change.
+
+## Next
+
+- [Start a Run](/cdeck/workflows/run/) of your file.
+- [Let the Project pick](/cdeck/workflows/tracks/) which Workflow a Task gets.
+- [Connect Steps](/cdeck/workflows/connecting-steps/) so that one uses what another found.
