@@ -1,0 +1,170 @@
+---
+title: Troubleshooting
+description: The messages you are most likely to meet in cdeck, why they appear and what to do.
+---
+
+Find the words you see on this page, with your browser's search. A Run that failed for a reason not listed here is covered in [When a Run fails](/cdeck/workflows/failed-run/).
+
+Many messages say that a program is **not on cdeck's PATH**. cdeck looks for programs where the terminal you started it in would. If the program works in your terminal, stop cdeck and start it again from there. If the setup wizard made cdeck a service, add the program's directory to the `PATH` line in `~/.config/systemd/user/cdeck.service`, then run:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user restart cdeck
+```
+
+## Opening cdeck
+
+### "address already in use"
+
+You see it in the terminal when you start cdeck. Something already uses port 8420, most often another cdeck: the service, or one in a forgotten terminal. Open [http://127.0.0.1:8420](http://127.0.0.1:8420) to see. If it is another program, give cdeck [another port](/cdeck/settings/#network-github-and-backups).
+
+### "Backend unreachable."
+
+The page is open, but cdeck itself isn't answering. Start it again, then reload the page. If it stops at once, the terminal says why. For the service, read `journalctl --user -u cdeck`.
+
+### "cdeck does not answer for this host name."
+
+You opened cdeck under a name it doesn't know, such as your Tailscale name. Add that name to `CDECK_ALLOWED_HOSTS` and restart cdeck, as in [Connect the phone](/cdeck/phone/#connect-the-phone).
+
+## Sessions
+
+### "Claude Code is not installed, or is not logged in."
+
+cdeck can't find `claude`. Install it, or see the note on PATH above. If you only use Codex, choose it as **Default Agent** in [Settings](/cdeck/settings/#the-settings-page).
+
+For Codex the message is the same with its name, and also appears when you aren't logged in. Run `codex login`.
+
+### "Could not start a Session"
+
+The rest of the message has the reason. If it ends in **right after starting**, the Agent opened and quit. What it printed is shown below the message, and is where to look: a wrong argument in `CDECK_CLAUDE_ARGS`, for example. To see it for yourself, run `claude` or `codex` in the Project's directory.
+
+Nothing has changed. The Task is still in its Column, and you can press **Start** again.
+
+### Resume fails and offers Start fresh
+
+The Agent could not open the old conversation. Usually it is gone: Claude Code deletes conversations after 30 days. **Start fresh** begins a new one from the Task's text, with the files as they were left.
+
+To keep conversations longer, raise `cleanupPeriodDays` in your Claude Code settings.
+
+### The Session says only "Running"
+
+It has no state yet, because the Agent hasn't reported anything. Open the Terminal. Claude Code may be asking whether you trust the directory, and Codex says nothing until your first prompt.
+
+### "Could not make a Worktree for this Task"
+
+With **Parallel Sessions** on, each Task gets a [checkout of its own](/cdeck/sessions/parallel/#what-each-task-gets), and git refused to make it. The usual reasons:
+
+- **"Could not find a commit at HEAD"**: the repository is new and empty. Make a first commit.
+- **The Task's branch is checked out somewhere else**, often in your own checkout, to try the work. Switch that checkout to another branch, then press **Start** or **Resume** again.
+
+### "This Task's Worktree can't be used"
+
+Its directory is still there, but git no longer accepts it, for example because the repository was moved. cdeck won't use your own checkout instead.
+
+Look in the directory for work you want to keep, and copy it out. Then delete the directory. The next **Start** or **Resume** makes a new one from the Task's branch, with everything that was committed.
+
+## Starting a Run
+
+### Run is greyed out on a Card
+
+Point at the button to read the reason.
+
+| It says | Do this |
+| --- | --- |
+| This Task is on the human Track, which runs no Workflow. | A new Project sends every assessed Task there. [Choose a Workflow for `default`](/cdeck/workflows/tracks/#set-them-up). If the Task's Kind is `human`, change its Assessment. |
+| Triage has no Workflow picked in this Project's settings. | The Task has no Assessment yet. Pick a Triage Workflow under **Edit project**, **Tracks**, or [assess the Task yourself](/cdeck/workflows/triage/#read-it-or-change-it-by-hand). |
+| … does not name Pantry. | The Workflow exists, but isn't for this Project. Add the Project to `projects` in the file. |
+| … Parallel Sessions are off. | Turn on [Parallel Sessions](/cdeck/sessions/parallel/#turn-it-on). |
+
+**Run another Workflow…**, beside it, starts any Workflow by hand.
+
+### "No Workflow names this Project."
+
+**Run another Workflow…** has nothing to offer. Either you have no Workflow yet, or none lists this Project under `projects`. The name there must be exactly the one in cdeck. [Make a Workflow](/cdeck/workflows/file/#make-one-in-cdeck), or add the Project to one you have.
+
+## While a Run works
+
+### "The sandbox could not be used, so nothing was run."
+
+Every Agent of a Run works in a Sandbox, and it couldn't start. For Verify commands it says "The Verify commands could not be run in a sandbox." What follows tells you which case you have.
+
+**A program is missing.** The message names `srt`, `rg`, `bwrap`, `socat` or `node`. Install what is missing, [as in Get started](/cdeck/get-started/#before-your-first-workflow).
+
+If it names `rg` and typing `rg` works for you, yours may be a shell function that Claude Code made. The Sandbox needs the real program. On Debian or Ubuntu, `sudo apt install ripgrep` gets it.
+
+**The programs are there, but `bwrap` fails.** Ubuntu 23.10 and later stop programs from making the namespaces that `bwrap` needs. Some releases come with a rule that allows it. If yours doesn't, run the setup wizard again and it offers to add one for `bwrap` alone, or [add it by hand](https://github.com/razorblade23/cdeck/blob/main/docs/setup.md#checking-the-sandbox). Don't turn the protection off for the whole machine.
+
+Then check it without cdeck. This should print `ok`:
+
+```sh
+echo '{"network":{"allowedDomains":[],"deniedDomains":[]},"filesystem":{"denyRead":[],"allowWrite":[],"denyWrite":[]}}' > /tmp/srt-check.json
+srt --settings /tmp/srt-check.json -- echo ok
+```
+
+When it does, retry the Run. You can't run a Workflow's Agents without the Sandbox. Sessions don't use it.
+
+### "npm: not found" or "node: not found" in a Verify command
+
+The command works in your terminal, but the Sandbox closes your home directory, and a Node from nvm lives there. This prints its folder:
+
+```sh
+dirname $(dirname $(which node))
+```
+
+Open that folder with a Grant, and name the Grant on the Step:
+
+```yaml fragment
+grants:
+  node:
+    read: [~/.nvm/versions/node/v24.0.0]
+    domains: [registry.npmjs.org]
+
+steps:
+  - id: build
+    type: agent
+    grants: [node]
+```
+
+- Name the folder of one version. With `~/.nvm/versions/node`, which holds them all, the Step still doesn't find `node`.
+- Change the path when you change your Node version.
+- `domains` lets `npm install` download packages. Leave it out if the Step installs nothing.
+
+A Node in `/usr` needs no Grant. Other tools you installed in your home, such as `uv` in `~/.local/bin`, need one too. Then Dispatch the Task again: a retry uses the old copy of the file.
+
+## The cdeck task command
+
+### "… is not in a Project or in a Task's Worktree."
+
+The command takes the Project from the directory it runs in. Go to the Project's working directory, or name the Project. The message lists the names it knows.
+
+```sh
+cdeck task list --project Pantry
+```
+
+### "cdeck: command not found"
+
+Only Sessions have the command on their `PATH`. In your own terminal, use `~/.local/share/cdeck/bin/cdeck`.
+
+### "cdeck is not answering at …"
+
+cdeck isn't running, or it runs on another port than the command expects. In your own terminal, put the port in front: `CDECK_PORT=8500 ~/.local/share/cdeck/bin/cdeck task list`.
+
+### "The sandbox blocks this command from reaching cdeck"
+
+The Agent's own sandbox stopped the command. Allow `cdeck task` for [Claude Code or Codex](/cdeck/workflows/parent-task/#let-the-agent-use-cdeck-task).
+
+## GitHub
+
+### "Sync failed"
+
+It stands at the top of the Board, with the reason. cdeck reads GitHub through the GitHub CLI:
+
+- **"GitHub CLI (gh) is not installed or not on PATH."** Install [`gh`](https://cli.github.com/).
+- **"gh is not logged in."** Run `gh auth login`.
+- **The repository can't be found.** Check **GitHub repo** under **Edit project**, and that your `gh` login may read it.
+
+cdeck tries again every five minutes. **Sync now** does it at once. The Tasks you have stay as they are meanwhile.
+
+## If yours isn't here
+
+Look at what cdeck printed in its terminal, or with `journalctl --user -u cdeck` for the service. Then [open an issue](https://github.com/razorblade23/cdeck/issues) with the message and what you did before it.
