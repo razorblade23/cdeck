@@ -1,0 +1,134 @@
+---
+// The table of the fields of a Step kind, or of a block Steps share, built from the Workflow schema.
+import { fields, oneOf } from '../schema'
+
+interface Props {
+  kind: string
+}
+
+const { kind } = Astro.props
+const rows = fields(kind)
+const either = oneOf(kind)
+
+// Descriptions come from a file of this repository and use backticks for code.
+const inline = (text: string) =>
+  text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+---
+
+{/* The roles stay a table's when the phone layout stacks the cells. */}
+<div class="step-fields not-content" tabindex="0" role="region" aria-label={`Fields of ${kind}`}>
+  <table role="table">
+    <thead role="rowgroup">
+      <tr role="row">
+        <th role="columnheader" scope="col">Field</th>
+        <th role="columnheader" scope="col">Type</th>
+        <th role="columnheader" scope="col">What it does</th>
+      </tr>
+    </thead>
+    <tbody role="rowgroup">
+      {
+        rows.map((row) => (
+          <tr role="row">
+            <th role="rowheader" scope="row">
+              <code>{row.name}</code>
+              <span class:list={['need', { required: row.required }]}>{row.required ? 'required' : 'optional'}</span>
+            </th>
+            <td role="cell" set:html={inline(row.type)} />
+            <td role="cell" set:html={inline(row.description)} />
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>
+{either.length > 0 && <p set:html={inline(`At least one of ${either.join(', ')} is required.`)} />}
+
+<style>
+  .step-fields {
+    overflow-x: auto;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 10px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--sl-text-sm);
+    line-height: 1.55;
+  }
+  th,
+  td {
+    padding: 0.55rem 0.75rem;
+    text-align: start;
+    vertical-align: top;
+    border-bottom: 1px solid var(--sl-color-hairline);
+  }
+  tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+  thead th {
+    background: var(--sl-color-gray-6);
+    color: var(--sl-color-white);
+  }
+  tbody th {
+    font-weight: 400;
+    white-space: nowrap;
+  }
+  td:nth-child(2) {
+    color: var(--sl-color-gray-3);
+    min-width: 9rem;
+  }
+  .step-fields :global(code) {
+    font-family: var(--__sl-font-mono);
+    background: var(--sl-color-bg-inline-code);
+    border-radius: 4px;
+    padding: 0.1rem 0.3rem;
+    overflow-wrap: anywhere;
+  }
+  .need {
+    display: block;
+    font-size: var(--sl-text-2xs);
+    color: var(--sl-color-gray-3);
+  }
+  .need.required {
+    color: var(--sl-color-accent-high);
+    font-weight: 600;
+  }
+
+  /* Phone: one field under another, so that nothing scrolls sideways. */
+  @media (max-width: 600px) {
+    table,
+    tbody,
+    tr,
+    tbody th,
+    td {
+      display: block;
+    }
+    thead {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    tbody tr {
+      padding: 0.6rem 0.75rem;
+      border-bottom: 1px solid var(--sl-color-hairline);
+    }
+    tbody tr:last-child {
+      border-bottom: 0;
+    }
+    tbody th,
+    td {
+      border: 0;
+      padding: 0.1rem 0;
+      white-space: normal;
+    }
+    .need {
+      display: inline;
+      margin-inline-start: 0.5rem;
+    }
+  }
+</style>

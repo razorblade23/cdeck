@@ -1,4 +1,4 @@
-.PHONY: install dev-backend dev-frontend gen-api lint test test-full build serve
+.PHONY: install dev-backend dev-frontend gen-api lint test test-full build serve site site-build
 
 install:
 	cd backend && uv sync
@@ -35,3 +35,10 @@ build:
 # Production-style: one process serving the API and the built frontend.
 serve: build
 	cd backend && uv run cdeck
+
+# The public docs site (website/): a preview that follows your edits, and the published build.
+site:
+	cd website && npm ci && npm run dev
+
+site-build:
+	cd website && npm ci && npm run build

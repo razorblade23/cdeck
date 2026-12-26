@@ -1,0 +1,193 @@
+/* cdeck's Midnight Violet theme on Starlight's variables. The colours are those of DESIGN.md and
+   frontend/src/index.css. Unlayered, so these win over Starlight's layered styles. */
+:root {
+  color-scheme: dark;
+
+  --sl-color-white: #f4f4fc;
+  --sl-color-gray-1: #e8e9f6;
+  --sl-color-gray-2: #d3d5e8;
+  --sl-color-gray-3: #a7a9c4;
+  --sl-color-gray-4: #555c94;
+  --sl-color-gray-5: #2c3055;
+  --sl-color-gray-6: #161930;
+  --sl-color-black: #0e1020;
+
+  --sl-color-accent-low: #272254;
+  --sl-color-accent: #8b5cf6;
+  --sl-color-accent-high: #cdbbff;
+
+  --sl-color-text: #d3d5e8;
+  --sl-color-text-accent: #cdbbff;
+  --sl-color-text-invert: #0e1020;
+  --sl-color-bg: #0e1020;
+  --sl-color-bg-nav: #131530;
+  --sl-color-bg-sidebar: #161930;
+  --sl-color-bg-inline-code: #0b0d1a;
+  --sl-color-hairline-light: #373c63;
+  --sl-color-hairline: #2c3055;
+  --sl-color-hairline-shade: #2c3055;
+  --sl-color-backdrop-overlay: #0009;
+
+  /* Amber means it waits on you, so Starlight's orange (cautions, badges) is rose here. */
+  --sl-color-orange-low: #35202f;
+  --sl-color-orange: #fb7185;
+  --sl-color-orange-high: #ffc2cc;
+  --sl-color-red-low: #3d1c2d;
+  --sl-color-red: #fb7185;
+  --sl-color-red-high: #ffc2cc;
+  --sl-color-blue-low: #1c2142;
+  --sl-color-blue: #8fb8ff;
+  --sl-color-blue-high: #c5daff;
+  --sl-color-purple-low: #241e49;
+  --sl-color-purple: #8b5cf6;
+  --sl-color-purple-high: #cdbbff;
+
+  /* Headings stay below the page's title, which is the only large text (DESIGN.md). */
+  --sl-text-h1: 2.25rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.2rem;
+  --sl-text-h4: 1.05rem;
+
+  --sl-font: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --sl-font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Code', Menlo, Consolas, monospace;
+
+  --cdeck-link: #8fb8ff;
+  --cdeck-raised: #1f2340;
+  --cdeck-raised-border: #30355c;
+  --cdeck-popover: #191c34;
+  --cdeck-field: #0b0d1a;
+  --cdeck-control-border: #373c63;
+  --cdeck-selected: color-mix(in srgb, #8b5cf6 22%, transparent);
+  --cdeck-primary: linear-gradient(135deg, #8452f0, #5b5eea);
+}
+
+/* The one soft violet glow at the top of the page. */
+html {
+  background: radial-gradient(90rem 40rem at 20% -10%, #2a1f5c 0%, #0e1020 60%) no-repeat fixed
+    #0e1020;
+}
+
+/* Starlight's menu button on a phone is a white disc. */
+starlight-menu-button button,
+starlight-menu-button button:has(~ :popover-open),
+.sl-menu-button.sl-menu-button {
+  background-color: #232743;
+  border: 1px solid var(--cdeck-control-border);
+  border-radius: 8px;
+  color: var(--sl-color-gray-1);
+  box-shadow: none;
+  justify-content: center;
+  align-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  top: calc((var(--sl-nav-height) - 2.75rem) / 2);
+}
+
+header.header {
+  background-color: #131530cc;
+  backdrop-filter: blur(8px);
+}
+
+.site-title span {
+  background: linear-gradient(90deg, #a78bfa, #47bfff);
+  background-clip: text;
+  color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--sl-color-accent);
+  outline-offset: 2px;
+}
+
+/* The page that is open wears cdeck's navigation light. */
+.sidebar-content [aria-current='page'],
+.sidebar-content [aria-current='page']:hover,
+.sidebar-content [aria-current='page']:focus {
+  background: var(--cdeck-selected);
+  color: var(--sl-color-white);
+  box-shadow:
+    inset 0 0 0 1px var(--sl-color-accent),
+    0 0 14px color-mix(in srgb, #8b5cf6 45%, transparent);
+  border-radius: 8px;
+}
+
+.sl-markdown-content a:not(.sl-link-button, .sl-anchor-link) {
+  color: var(--cdeck-link);
+}
+
+.sl-markdown-content :not(pre) > code {
+  border-radius: 4px;
+}
+
+.starlight-aside {
+  border-radius: 10px;
+}
+
+.sl-markdown-content table:not(:where(.not-content *)) {
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 10px;
+}
+
+.sl-markdown-content th:not(:where(.not-content *)) {
+  background: var(--sl-color-gray-6);
+}
+
+/* A table written in Markdown fills the column, as the generated ones do. */
+.sl-markdown-content table:not(:where(.not-content *)) {
+  display: table;
+  width: 100%;
+}
+
+.sl-markdown-content :is(th, td):not(:where(.not-content *)) {
+  padding: 0.6rem 0.75rem;
+}
+
+.sl-markdown-content :is(th, td):not(:where(.not-content *)):last-child {
+  overflow-wrap: anywhere;
+}
+
+/* Pictures and videos stand clear of the text and code around them. */
+.sl-markdown-content > figure {
+  margin-block: 1.5rem;
+}
+
+.sl-link-button {
+  border-radius: 8px;
+}
+
+.sl-link-button.primary {
+  background: var(--cdeck-primary) border-box;
+  border-color: transparent;
+  color: #fff;
+}
+
+.pagination-links a {
+  border-radius: 10px;
+  border-color: var(--cdeck-raised-border);
+  background: var(--cdeck-raised);
+}
+
+site-search > button {
+  border-radius: 8px;
+}
+
+site-search dialog {
+  background-color: var(--cdeck-popover);
+  border-color: var(--cdeck-control-border);
+  border-radius: 14px;
+}
+
+site-search .pagefind-ui__search-input {
+  background-color: var(--cdeck-field) !important;
+  border-radius: 8px !important;
+}
+
+/* Long names from a Workflow file wrap; they never widen the page. */
+.sl-markdown-content {
+  overflow-wrap: break-word;
+}
+
+/* A value such as {{ ok.answer }} in a table's first column stays on one line. */
+.sl-markdown-content td:first-child:not(:where(.not-content *)) > code {
+  white-space: nowrap;
+}
