@@ -8,7 +8,7 @@ import pytest
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, get_run
-from test_delegate_steps import children_commit, delegating  # noqa: F401
+from test_delegate_steps import PARENT, children_commit, delegating  # noqa: F401
 from test_projects import make_project
 from test_run_notifications import sent
 from test_tasks import make_task
@@ -165,8 +165,6 @@ def test_at_a_delegates_gate_the_effect_is_derived_for_the_answer_that_goes_on(
         {"title": "B", "body": "b", "blocked_by": 0},
         {"title": "C", "body": "c", "blocked_by": 1},
     ]
-    from test_delegate_steps import PARENT
-
     head, _, _ = PARENT.partition("  - id: make")
     _, run = delegating(client, tmp_path, workflows, claude, plan=items, parent=head + flow)
 
@@ -189,6 +187,93 @@ def test_a_delegates_gate_without_a_condition_gives_every_answer_the_effect(
         "None build on an earlier one."
     )
     assert effects(run) == {"go": expected, "no": expected}
+
+
+GUARD = """\
+    guard:
+      when: {answer: ACCEPTED}
+      otherwise: "Stopped."
+"""
+DELEGATED = (
+    "Creates 3 Child Tasks and begins a Child Run of Child flow on each, one at a time. "
+    "None build on an earlier one."
+)
+ENDS = "Ends the Run here."
+
+
+def guarded_parent(answers: str, accepted: str) -> str:
+    """The delegating Workflow as version 2, with a Guard on the Gate the Delegate step names."""
+    return PARENT.replace("version: 1", "version: 2").replace(
+        "    answers: [go, no]\n",
+        f"    answers: {answers}\n" + GUARD.replace("ACCEPTED", accepted),
+    )
+
+
+@pytest.mark.usefixtures("children_commit")
+@pytest.mark.parametrize(
+    ("answers", "stopped"),
+    [
+        ("[go, stop]", ENDS),
+        ("[go, {answer: stop, does: Nothing is written.}]", "Nothing is written."),
+        ("[go, {answer: stop, does: ''}]", ENDS),
+    ],
+)
+def test_an_answer_a_delegates_gates_guard_stops_does_not_get_the_delegation_effect(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    answers: str,
+    stopped: str,
+) -> None:
+    _, run = delegating(client, tmp_path, workflows, claude, parent=guarded_parent(answers, "[go]"))
+
+    assert effects(run) == {"go": DELEGATED, "stop": stopped}
+
+
+@pytest.mark.usefixtures("children_commit")
+@pytest.mark.parametrize(
+    ("accepted", "go"),
+    [("[go, also]", DELEGATED), ("[also]", ENDS)],
+)
+def test_the_delegation_effect_needs_an_answer_past_both_the_guard_and_the_condition(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    accepted: str,
+    go: str,
+) -> None:
+    head, _, _ = guarded_parent("[go, also, stop]", accepted).partition("  - id: make")
+    flow = """\
+  - id: decided
+    type: condition
+    value: ok.answer
+    cases:
+      go:
+        - {id: make, type: task, create: {from: plan.subtasks}}
+        - {id: hand, type: delegate, tasks: make, workflow: child, approved_by: ok}
+    otherwise: []
+"""
+    _, run = delegating(client, tmp_path, workflows, claude, parent=head + flow)
+
+    assert effects(run) == {"go": go, "also": None, "stop": ENDS}
+
+
+def test_an_answer_an_ordinary_gates_guard_stops_says_the_run_ends(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    flow = (
+        "version: 2\nprojects: [mine]\nsteps:\n"
+        "  - id: ask\n    type: gate\n    message: Sure\n"
+        "    answers: [go, stop, {answer: drop, does: Nothing is written.}]\n"
+        + GUARD.replace("ACCEPTED", "[go]")
+        + "  - {id: after, type: notify, message: Going}\n"
+    )
+
+    run = gate_of(client, tmp_path, workflows, flow)
+
+    assert effects(run) == {"go": None, "stop": ENDS, "drop": "Nothing is written."}
 
 
 def test_the_track_gate_derives_the_old_and_new_track_and_the_workflow(

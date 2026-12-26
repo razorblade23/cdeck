@@ -374,7 +374,9 @@ def _track_now(db: Session, run: Run) -> Track | None:
 
 
 class AnswerEffectRead(BaseModel):
-    """What an Answer will do: cdeck's words where it knows, else the file's `does`, else None."""
+    """What an Answer will do: cdeck's words where it knows, else the file's `does`, else None.
+    For an answer the Gate's Guard stops, the file's `does`, else that the Run ends.
+    """
 
     answer: str
     effect: str | None

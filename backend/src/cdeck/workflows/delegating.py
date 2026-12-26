@@ -449,7 +449,8 @@ def delegation_effect(delegation: Delegation, at_a_time: int) -> str:
 
 def delegating_answers(run: Run, gate_key: str, delegate_id: str) -> set[str] | None:
     """The answers of the Gate after which the Delegate step runs, where a Condition on the
-    Gate's answer holds it in some cases only; None where nothing so limits it.
+    Gate's answer holds it in some cases only; None where no Condition so limits it. The Gate's
+    own Guard is not looked at here (`guards.stopped_answers`).
     """
     for step in files.walk(run.workflow["steps"]):
         if step["type"] != "condition" or step["value"] != f"{gate_key}.answer":

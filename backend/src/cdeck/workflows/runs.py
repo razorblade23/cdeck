@@ -2392,8 +2392,9 @@ def answer_effects(
 ) -> list[tuple[str, str | None]]:
     """What each Answer of the Gate will do, in the order of its `answers`: what cdeck derives at
     a Delegate step's `approved_by` Gate and at the Gate it adds for a Track change, else what the
-    file says it does, else None. `at_a_time` is how many Child Runs of Agent steps that change
-    files may go side by side (`Runs.at_a_time`).
+    file says it does, else that the Run ends where the Gate's Guard stops the answer, else None.
+    A stopped answer is never given what a Delegate step would do. `at_a_time` is how many Child
+    Runs of Agent steps that change files may go side by side (`Runs.at_a_time`).
     """
     names = files.answer_names(definition)
     says = files.answer_does(definition)
@@ -2415,6 +2416,9 @@ def answer_effects(
         effects[TRACK_GO] = f"{saves} the Track from {old} to {new}{then}."
         effects[TRACK_NO] = f"Keeps the Assessment and leaves the Track at {old}, and ends the Run."
         return list(effects.items())
+    stopped = guards.stopped_answers(definition, names)
+    for name in stopped:
+        effects[name] = says.get(name, "Ends the Run here.")
     for delegate_step in delegating.delegate_steps_at(run, gate_key):
         limited = delegating.delegating_answers(run, gate_key, delegate_step["id"])
         delegation = next(
@@ -2428,7 +2432,7 @@ def answer_effects(
         if delegation is None:
             continue
         for name in names:
-            if limited is None or name in limited:
+            if name not in stopped and (limited is None or name in limited):
                 effects[name] = delegating.delegation_effect(delegation, at_a_time)
     return list(effects.items())
 
