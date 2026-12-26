@@ -4,6 +4,7 @@ How cdeck behaves and how it works, written for Agents and contributors, edge ca
 For what it is and how to get started, see the [README](../README.md).
 
 The public docs, for people who use cdeck, are a site of their own in [`website/`](../website/), published at <https://razorblade23.github.io/cdeck/> ([ADR-0069](adr/0069-the-public-docs-are-written-apart-from-docs.md)).
+The app links to it with **Documentation** at the head of the Settings page; the address is in `frontend/src/docsSite.ts`.
 Preview them with `cd website && npm ci && npm run dev` (or `make site`).
 Build them with `npm run build` (or `make site-build`), which also fails on a broken internal link.
 The field tables of the Step pages come from `backend/src/cdeck/workflows/schema.json`.

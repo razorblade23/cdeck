@@ -1,6 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { useAgentName, useAgents, useSetDefaultAgent } from '../agents/api'
 import { agentName, installedAgents } from '../agents/agents'
+import { DOCS_URL } from '../docsSite'
 import { Icon } from '../icons'
 import { useNarrowScreen } from '../layout'
 import { Page, PageHead, Panel } from '../page'
@@ -32,7 +33,12 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
   const narrow = useNarrowScreen()
   return (
     <Page wide>
-      <PageHead title="Settings" back={{ label: 'Back to board', onClick: onClose }} />
+      <PageHead title="Settings" back={{ label: 'Back to board', onClick: onClose }}>
+        <a className="page-head-docs" href={DOCS_URL} target="_blank" rel="noreferrer">
+          <Icon name="book" />
+          Documentation
+        </a>
+      </PageHead>
       {/* In the phone layout, controls big enough to tap. */}
       <div className={narrow ? 'page-panels phone-column' : 'page-panels'}>
         <div className="panel-pair">

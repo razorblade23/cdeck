@@ -9,6 +9,8 @@ A self-hosted personal kanban board that runs a [Claude Code](https://claude.com
 
 It is for staying focused across several Projects: the Board makes the next Task obvious, limits how much is in progress at once, and shows which Session is waiting on you.
 
+**[Read the documentation](https://razorblade23.github.io/cdeck/)**: [get started](https://razorblade23.github.io/cdeck/get-started/), [how it fits together](https://razorblade23.github.io/cdeck/how-it-fits-together/) and the [tutorial](https://razorblade23.github.io/cdeck/tutorial/).
+
 **The idea in one line:** every Card can get its own git worktree and its own Claude Code Session in tmux, Workflows run their Agents inside an `srt` Sandbox, and you reach all of it from your laptop or phone over Tailscale.
 
 <p align="center">
@@ -29,22 +31,22 @@ Capitalised words such as Task, Project, Session, Run, Workflow and Desk are cde
 - **See what is holding things up.** The [Blocked view](docs/board.md#the-blocked-view) maps a Project's blocked Tasks and what blocks them, and shows where to begin.
 - **GitHub Issues.** Syncs a Project's Issues onto its Board and shows their comments.
 - **Ideas.** Capture one in seconds without leaving what you are doing, and sort it later.
-- **Pick up where you left off** with automatic [Handoff notes](docs/handoff-notes.md) and a [Focus view](docs/focus-view.md) of the current Task.
+- **Pick up where you left off** with automatic [Handoff notes](https://razorblade23.github.io/cdeck/sessions/start/) and a [Focus view](https://razorblade23.github.io/cdeck/sessions/focus-view/) of the current Task.
 
 ### Sessions and the terminal
 
-- **Claude Code per Task.** [Start, stop and resume a Session](docs/sessions.md) from a Card, [open one with no prompt](docs/sessions.md#new-session) for a Task made on the spot, or attach to it with `tmux`. [Choose the model](docs/sessions.md#choosing-a-model) when you start a Session or a Workflow.
-- **The real terminal in your browser**, with [image and file uploads](docs/terminal.md#images-and-files) and a read-only mode.
-- **Several Tasks at once** in one Project, each in its own [git worktree](docs/worktrees.md), from which you can [open a draft Pull request](docs/worktrees.md#opening-a-pull-request) and [merge it](docs/worktrees.md#merging-a-task), by your press or, if you allow it, by a Run.
+- **Claude Code per Task.** [Start, stop and resume a Session](https://razorblade23.github.io/cdeck/sessions/start/) from a Card, [open one with no prompt](https://razorblade23.github.io/cdeck/sessions/start/) for a Task made on the spot, or attach to it with `tmux`. [Choose the model](https://razorblade23.github.io/cdeck/sessions/start/) when you start a Session or a Workflow.
+- **The real terminal in your browser**, with [image and file uploads](https://razorblade23.github.io/cdeck/sessions/terminal/) and a read-only mode.
+- **Several Tasks at once** in one Project, each in its own [git worktree](https://razorblade23.github.io/cdeck/sessions/parallel/), from which you can [open a draft Pull request](docs/worktrees.md#opening-a-pull-request) and [merge it](docs/worktrees.md#merging-a-task), by your press or, if you allow it, by a Run.
 - **Know when you are needed.** Each Session shows whether it is working, ready or needs input, and can [notify you](docs/notifications.md). The [Desk](docs/desk.md) lists every Session and Run waiting for you, across all Projects.
 - **Phone friendly.** A [phone layout](docs/phone.md), installable to your home screen.
 
 ### Workflows and automation
 
-- **Workflows.** Run a pipeline of [Agent steps on a Task](docs/workflows/README.md), such as triage and then implement, with Gates where you approve, and [create and edit it in the browser](docs/workflows/using.md#editing-a-workflow-file) as a tree of Steps.
+- **Workflows.** Run a pipeline of [Agent steps on a Task](https://razorblade23.github.io/cdeck/workflows/file/), such as triage and then implement, with Gates where you approve, and [create and edit it in the browser](https://razorblade23.github.io/cdeck/workflows/file/#make-one-in-cdeck) as a tree of Steps.
 - **Sandboxed.** Every program of a Run, the Agent, its checks and its [MCP servers](docs/workflows/spec.md#mcp-servers-adr-0058), runs in a [Sandbox](docs/workflows/spec.md#the-sandbox-around-the-whole-agent-process-adr-0057) that reaches only what the Workflow file grants.
-- **Triage and Tracks.** Triage [assesses a Task](docs/workflows/tracks.md) (its Kind, Effort and Areas) and each Project's Tracks say which Workflow runs for it. [Run Next](docs/workflows/using.md#run-next) starts the whole Next Column with one confirmation, and a big Task can be [broken down](docs/workflows/breakdown.md) into Child Tasks whose Runs are combined into one branch.
-- **Local models too.** A Model step can run on a [Backend](docs/setup.md#backends) such as Ollama instead of Claude, and falls back to Claude if it fails.
+- **Triage and Tracks.** Triage [assesses a Task](https://razorblade23.github.io/cdeck/workflows/triage/) (its Kind, Effort and Areas) and each Project's [Tracks](https://razorblade23.github.io/cdeck/workflows/tracks/) say which Workflow runs for it. [Run Next](https://razorblade23.github.io/cdeck/workflows/run/) starts the whole Next Column with one confirmation, and a big Task can be [broken down](docs/workflows/breakdown.md) into Child Tasks whose Runs are combined into one branch.
+- **Local models too.** A Model step can run on a [Backend](https://razorblade23.github.io/cdeck/steps/model/#running-it-on-a-local-model) such as Ollama instead of Claude, and falls back to Claude if it fails.
 - **An issue tracker for your Agents.** A [`cdeck task`](docs/task-command.md) command lets an Agent in a Session create, read and finish Tasks, and `cdeck task guide` is the tracker document for a repository that tracks its work in cdeck, with GitHub Issues as one way work comes in.
 
 ## What it is not
@@ -98,9 +100,9 @@ Then open <http://127.0.0.1:8420>. The database (`backend/cdeck.db`) is created 
 1. **Create your first Project.** cdeck opens on that form. Give it a name and the absolute path of a checkout on this machine, such as `/home/you/code/my-app`. Add the GitHub repo as `owner/name` to have its open Issues synced onto the Board; leave it empty for a Board of your own Tasks only.
 2. **Add a Task.** On the Board (**Board** in the header), the **+** on a Column adds one. Synced Issues land on the Board by themselves within a few minutes, or at once with **Sync now**.
 3. **Start a Session.** Press **Start** on a Task's Card, which also moves it into **Now** (two Tasks at most by default, across all Projects). Claude Code opens in a terminal in your browser, in the Project's directory, with the Task as its prompt. You can also join it from any shell with the `tmux attach` command the Task shows.
-4. **Get back to it later.** The **Desk** lists every Session that is waiting for you. When a Session ends, its Task keeps a [Handoff note](docs/handoff-notes.md), and **Resume** continues the conversation.
+4. **Get back to it later.** The **Desk** lists every Session that is waiting for you. When a Session ends, its Task keeps a [Handoff note](https://razorblade23.github.io/cdeck/sessions/start/), and **Resume** continues the conversation.
 
-From there: turn on [Parallel Sessions](docs/worktrees.md) to work on several Tasks of one Project at once, each in its own git worktree, and set up [Notifications](docs/notifications.md). [Workflows](docs/workflows/README.md) run Agent steps on a Task for you; they need a little more setup, described there.
+From there: turn on [Parallel Sessions](https://razorblade23.github.io/cdeck/sessions/parallel/) to work on several Tasks of one Project at once, each in its own git worktree, and set up [Notifications](docs/notifications.md). [Workflows](https://razorblade23.github.io/cdeck/workflows/file/) run Agent steps on a Task for you; they need [a little more setup](https://razorblade23.github.io/cdeck/get-started/#before-your-first-workflow).
 
 To reach it from your phone or another machine, use [`tailscale serve`](docs/setup.md#over-tailscale-with-https), never `tailscale funnel`. To keep it running, see [running it under systemd](docs/setup.md#under-systemd).
 
@@ -134,7 +136,7 @@ make test-full      # all tests: run once before a Pull request
 
 ## Documentation
 
-[`docs/`](docs/README.md) describes in detail how cdeck behaves and works. Terms such as Task, Session and Handoff note are defined in [`GLOSSARY.md`](GLOSSARY.md). What changed, Pull request by Pull request, is in the [`CHANGELOG`](CHANGELOG.md).
+The [public docs](https://razorblade23.github.io/cdeck/) show how to use cdeck; [`docs/`](docs/README.md) is the detailed reference for how it behaves and works. Terms such as Task, Session and Handoff note are defined in [`GLOSSARY.md`](GLOSSARY.md). What changed, Pull request by Pull request, is in the [`CHANGELOG`](CHANGELOG.md).
 
 ## Contributing
 

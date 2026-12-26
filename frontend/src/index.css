@@ -6300,6 +6300,17 @@ button.run-track-reason[aria-expanded='true'] {
   text-wrap: balance;
 }
 
+/* The link to the public docs, at the far end of the heading. */
+.page-head-docs {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.25rem;
+  margin-left: auto;
+  font-size: 0.875rem;
+}
+
 /* The Project's name in a heading, after a dot in its colour. */
 .page-project {
   display: inline-flex;
@@ -7035,6 +7046,11 @@ input.switch:disabled {
 
   .page-head h1 {
     font-size: 1.5rem;
+  }
+
+  .page-head-docs {
+    min-height: 2.75rem;
+    font-size: 1rem;
   }
 
   .panel {
