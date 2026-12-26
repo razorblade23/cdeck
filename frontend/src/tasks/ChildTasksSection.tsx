@@ -5,7 +5,7 @@ import { useCreateTask, useParentChoices, useSetParent, type Task } from './api'
 import { progressShare, progressText } from './childTasks'
 import { FoldContent, FoldHeading, FoldRow } from './Fold'
 import { childTasksOpenAtFirst, parentSummary, splitChildren } from './panelParts'
-import { parentNotes, placeName } from './parentCard'
+import { childPlace, parentNotes } from './parentCard'
 import { BlockedMarker } from './StateMarkers'
 import { namedTask, taskNumber } from './taskNumber'
 
@@ -160,6 +160,7 @@ function ChildRow({
   blocked: boolean
   onOpen: (taskId: number) => void
 }) {
+  const place = childPlace(child, parentId)
   return (
     <li>
       <button
@@ -172,7 +173,10 @@ function ChildRow({
         <span className="task-number">{taskNumber(child.number)}</span>{' '}
         <span className="child-title">{child.title}</span>{' '}
         <span className="child-place">
-          {blocked && <BlockedMarker />} {placeName({ column: child.column, parent_id: parentId })}
+          {blocked && <BlockedMarker iconOnly />}{' '}
+          <span className={place.tone ? 'desk-state' : undefined} data-tone={place.tone ?? undefined}>
+            {place.text}
+          </span>
         </span>
       </button>
     </li>

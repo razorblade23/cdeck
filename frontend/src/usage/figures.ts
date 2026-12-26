@@ -61,6 +61,17 @@ export function usageFigures(
   return figures
 }
 
+/** The Sessions of the same Agent as the Task's own, for its figures alone; all if it has none. */
+export function sameAgentSessions(
+  sessions: SessionUsage[],
+  taskId: number | undefined,
+): SessionUsage[] {
+  const own = sessions.find((s) => s.task_id === taskId)
+  if (!own) return sessions
+  const agentOf = (s: SessionUsage) => s.agent ?? FALLBACK_AGENT
+  return sessions.filter((s) => agentOf(s) === agentOf(own))
+}
+
 /** Each plan limit of the Agent that the latest report of one of its live Sessions has. */
 function limitsOf(
   sessions: SessionUsage[],

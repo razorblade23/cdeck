@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import { QuickCapture } from '../ideas/QuickCapture'
-import { useNarrowScreen } from '../layout'
+import { useNarrowScreen, useTerminalBarRoom } from '../layout'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useProjects } from '../projects/api'
 import { rememberProject } from '../projects/lastProject'
@@ -26,7 +26,8 @@ import { useKeyboardOpen } from './useKeyboardOpen'
  * keyboard shortcuts here: every key is Claude Code's. While the on-screen keyboard is open, the
  * bar slims to one line that only says whose Session it is, and that the Terminal is read-only if
  * it is. In the phone layout the bar is two rows: the controls as icons, then the Session state
- * and the usage figures in short.
+ * and the usage figures in short. In the wide layout, what the bar has no room for goes before the
+ * title is cut: the buttons' words, then the plan limits, then the model.
  */
 export function TerminalView({ taskId }: { taskId: number }) {
   const [status, setStatus] = useState<Status | null>(null)
@@ -51,6 +52,8 @@ export function TerminalView({ taskId }: { taskId: number }) {
   const { opening, dialogs, refusal } = useSessionOpening(showOpened)
   useCloseConfirmation(!hasNoSession(status))
   const narrow = useNarrowScreen()
+  const room = useTerminalBarRoom()
+  const iconsOnly = narrow || room !== 'all'
   const slim = useKeyboardOpen()
   // In the phone layout, unless slim, the Session state and usage get a row of their own.
   const twoLines = narrow && !slim
@@ -128,7 +131,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
       >
         {/* Hidden rather than removed while slim. */}
         <div className="bar-start" hidden={slim}>
-          <BarButton icon="arrowLeft" label="Back to board" narrow={narrow} onClick={backToBoard} />
+          <BarButton icon="arrowLeft" label="Back to board" narrow={iconsOnly} onClick={backToBoard} />
         </div>
         {/* The title beside the Session state, which in the phone layout is the first of the
             usage figures below. They take what the controls leave, so that the title is cut short
@@ -137,18 +140,18 @@ export function TerminalView({ taskId }: { taskId: number }) {
           {task && <BarTitle title={task.title} project={project} />}
           {!twoLines && sessionTask && (
             <span className="bar-state">
-              <SessionStateMarker session={sessionTask} compact={narrow} />
+              <SessionStateMarker session={sessionTask} compact={narrow || room === 'no-model'} />
             </span>
           )}
         </div>
         <div className="bar-controls">
-          {!slim && !twoLines && <UsageReadout taskId={taskId} />}
+          {!slim && !twoLines && <UsageReadout taskId={taskId} room={room} />}
           <ReadOnlyToggle
             readOnly={readOnly}
             disabled={status !== null}
             onChange={setReadOnly}
             warningOnly={slim}
-            icon={narrow}
+            icon={iconsOnly}
           />
           {/* Hidden rather than removed while slim, so that they keep what they show. */}
           <div style={{ display: slim ? 'none' : 'contents' }}>
@@ -158,19 +161,19 @@ export function TerminalView({ taskId }: { taskId: number }) {
                 title={task.title}
                 agent={task.agent}
                 onAnswered={focusScreen}
-                icon={narrow}
+                icon={iconsOnly}
               />
             )}
             {/* Only once the Task's Project is known, as that is what capture starts from. */}
             <BarButton
               icon="lightbulb"
               label="Capture idea"
-              narrow={narrow}
+              narrow={iconsOnly}
               disabled={taskPending || projects.isPending}
               onClick={() => setCapturing(true)}
             />
             <SessionsMenu
-              icon={narrow}
+              icon={iconsOnly}
               onClose={focusScreen}
               onOpenTerminal={(openedId) => {
                 if (endedHere(openedId)) showOpened()

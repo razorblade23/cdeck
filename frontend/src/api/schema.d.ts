@@ -2649,6 +2649,25 @@ export interface components {
             queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker" | "task_blocked") | null;
         };
         /**
+         * ChildTaskRead
+         * @description A Child Task in the list of its Parent Task.
+         */
+        ChildTaskRead: {
+            /** Id */
+            id: number;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /**
+             * Column
+             * @enum {string}
+             */
+            column: "now" | "next" | "later" | "done";
+            /** Latest Run State */
+            latest_run_state: ("queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled") | null;
+        };
+        /**
          * ClaimRead
          * @description Whose Claim a Task is under: the Session on another (or its own) Task.
          */
@@ -3553,7 +3572,7 @@ export interface components {
              * Children
              * @default []
              */
-            children: components["schemas"]["TaskChoiceRead"][];
+            children: components["schemas"]["ChildTaskRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
             inside?: components["schemas"]["InsideRead"] | null;
             /**
@@ -4865,7 +4884,7 @@ export interface components {
              * Children
              * @default []
              */
-            children: components["schemas"]["TaskChoiceRead"][];
+            children: components["schemas"]["ChildTaskRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
             inside?: components["schemas"]["InsideRead"] | null;
             /**

@@ -8,6 +8,10 @@ export const ONE_PANE_MAX_WIDTH = 600
 export const PANEL_OVER_BOARD_MAX_WIDTH = 900
 /** The widest window, in px, where the Focus view's bar has its buttons as icons only. */
 export const TIGHT_FOCUS_BAR_MAX_WIDTH = 1000
+/** The widest windows, in px, where the Terminal page's bar gives up something more for the title. */
+export const TERMINAL_BAR_ICONS_MAX_WIDTH = 1600
+export const TERMINAL_BAR_NO_LIMITS_MAX_WIDTH = 1200
+export const TERMINAL_BAR_NO_MODEL_MAX_WIDTH = 800
 /** The narrowest window, in px, with three panes. */
 export const THREE_PANES_MIN_WIDTH = 1200
 
@@ -15,6 +19,19 @@ export const THREE_PANES_MIN_WIDTH = 1200
 export function panesForWidth(width: number): Panes {
   if (width <= ONE_PANE_MAX_WIDTH) return 1
   return width < THREE_PANES_MIN_WIDTH ? 2 : 3
+}
+
+/**
+ * What the Terminal page's bar has room for beside the Task's title, each less than the one before:
+ * everything; its buttons as icons, and the plan limits of the Session's own Agent only; no plan
+ * limits; and no model either.
+ */
+export type TerminalBarRoom = 'all' | 'icons' | 'no-limits' | 'no-model'
+
+export function terminalBarRoom(width: number): TerminalBarRoom {
+  if (width <= TERMINAL_BAR_NO_MODEL_MAX_WIDTH) return 'no-model'
+  if (width <= TERMINAL_BAR_NO_LIMITS_MAX_WIDTH) return 'no-limits'
+  return width <= TERMINAL_BAR_ICONS_MAX_WIDTH ? 'icons' : 'all'
 }
 
 export type PanelPlacement = 'full' | 'over' | 'page'

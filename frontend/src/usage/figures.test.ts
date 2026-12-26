@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resetText, usageFigures, usageModel, type SessionUsage } from './figures.ts'
+import {
+  resetText,
+  sameAgentSessions,
+  usageFigures,
+  usageModel,
+  type SessionUsage,
+} from './figures.ts'
 
 const NOW = Date.parse('2026-01-10T12:00:00Z')
 const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString()
@@ -220,4 +226,16 @@ test('short labels name no Agent when one has figures', () => {
   ]
 
   assert.deepEqual(shortShown(sessions, 1), ['5h 23%'])
+})
+
+test("only the Sessions of the Agent of the Task's own are left, or all if it has none", () => {
+  const sessions = [
+    session(1, { five_hour: limit(10) }),
+    session(2, { five_hour: limit(20) }, 'codex'),
+    session(3, { five_hour: limit(30, 0) }),
+  ]
+
+  assert.deepEqual(shown(sameAgentSessions(sessions, 1), 1), ['5h 30%'])
+  assert.deepEqual(shown(sameAgentSessions(sessions, 2), 2), ['5h 20%'])
+  assert.equal(sameAgentSessions(sessions, 9).length, 3)
 })

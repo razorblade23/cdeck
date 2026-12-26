@@ -223,7 +223,12 @@ Width alone decides the layout, never the device or its input. The breakpoints l
 | 901 to 1199px | Two panes. An open Task takes the Board's place, in one column. |
 | 1200px and up | Three panes on the Desk: Desk, Run, Evidence. An open Task has two columns: what it says, and what you do with it on the right. |
 
-The Focus view's bar has one of its own: up to 1000px its buttons are icons, so that the Tasks' titles and the figures have room.
+The bars over a Terminal have their own. The title says whose Session it is, so it is cut last: first the buttons lose their words, then the plan limits go, then the model.
+
+| Bar | Buttons as icons | No plan limits | No model |
+| --- | --- | --- | --- |
+| The Terminal page's | up to 1600px, with the limits of the Session's own Agent only | up to 1200px | up to 800px, where the Session state is short too |
+| The Focus view's | up to 1000px | never | never |
 
 - **Page padding:** 2rem, and 0.75rem in the phone layout.
 - **Rhythm:** 0.5rem between items of a list and between controls, 0.75rem to 1rem between the parts of a panel and between panels, 1.75rem between sections. Inside a group, 0.2rem to 0.375rem.
@@ -281,7 +286,7 @@ Solid and quiet: controls sit still until used, and answer at once. Base styles 
 - **Label:** pale violet on a 20% violet tint, no border.
 - **Count:** muted on the raised ground. Violet where it counts what needs you; amber when Now is over its target.
 - **Status:** coloured text and a 45% edge, no ground, as Usable on a Workflow.
-- **State markers** (Blocked, Claimed, `3/8 done`) are not pills, so that they aren't taken for Labels. On a Card, Blocked is the lock alone in a square (1.5rem; 1.75rem in the phone layout, in a 2.75rem area to press), with the same rose icon, 60% edge and 14% tint. Its tooltip names the blockers.
+- **State markers** (Blocked, Claimed, `3/8 done`) are not pills, so that they aren't taken for Labels. On a Card, Blocked is the lock alone in a square (1.5rem; 1.75rem in the phone layout, in a 2.75rem area to press), with the same rose icon, 60% edge and 14% tint. Its tooltip names the blockers. In a row of a Child Task it is a small rose lock with no square, before the text at the row's end, named Blocked.
 
 ### Cards and items
 

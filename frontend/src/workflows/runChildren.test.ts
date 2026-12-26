@@ -40,7 +40,13 @@ const aPlan = (overrides: Partial<RunChildrenPlan> = {}): RunChildrenPlan => ({
   ...overrides,
 })
 
-const child = (column: 'now' | 'next' | 'later' | 'done') => ({ id: 1, number: 1, title: 'x', column })
+const child = (column: 'now' | 'next' | 'later' | 'done') => ({
+  id: 1,
+  number: 1,
+  title: 'x',
+  column,
+  latest_run_state: null,
+})
 
 test('a Parent Task with an open Child Task offers Run children', () => {
   const base = { column: 'later' as const, has_unfinished_run: false }

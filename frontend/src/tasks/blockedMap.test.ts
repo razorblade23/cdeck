@@ -206,7 +206,7 @@ test('a Parent Task waits for a Blocked Child Task that is on the map', () => {
   const tasks = [
     task(1),
     task(2, { by: [1], parent_id: 3, parent_number: 3 }),
-    task(3, { children: [{ id: 2, number: 2, title: '', column: 'later' }], blocked_child_ids: [2] }),
+    task(3, { children: [{ id: 2, number: 2, title: '', column: 'later', latest_run_state: null }], blocked_child_ids: [2] }),
     task(4, { by: [3] }),
   ]
   const [group] = groupsOf(tasks)
@@ -349,7 +349,7 @@ test('Begin here is on a free Task whose next step is yours', () => {
   assert.equal(says(task(2, { by: [1] }), runNeedsYou('at_gate')), false)
   const parent = (blocked_child_ids: number[]) =>
     task(1, {
-      children: [2, 3].map((id) => ({ id, number: id, title: '', column: 'later' })),
+      children: [2, 3].map((id) => ({ id, number: id, title: '', column: 'later', latest_run_state: null })),
       child_progress: { done: 0, total: 2 },
       blocked_child_ids,
     })

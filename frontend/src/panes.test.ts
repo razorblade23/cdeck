@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { evidencePlacement, panelPlacementForWidth, panesForWidth, pointInRect } from './panes.ts'
+import {
+  evidencePlacement,
+  panelPlacementForWidth,
+  panesForWidth,
+  pointInRect,
+  terminalBarRoom,
+} from './panes.ts'
 
 test('one pane up to 600 px, two from 601 to 1199, three from 1200', () => {
   assert.equal(panesForWidth(320), 1)
@@ -38,4 +44,13 @@ test('a point is over a rect on its edges and inside, not outside', () => {
   assert.equal(pointInRect({ x: 15, y: 2 }, rect), true)
   assert.equal(pointInRect({ x: 9, y: 2 }, rect), false)
   assert.equal(pointInRect({ x: 15, y: 6 }, rect), false)
+})
+
+test("the Terminal page's bar gives up its words, then the plan limits, then the model", () => {
+  assert.equal(terminalBarRoom(1601), 'all')
+  assert.equal(terminalBarRoom(1600), 'icons')
+  assert.equal(terminalBarRoom(1201), 'icons')
+  assert.equal(terminalBarRoom(1200), 'no-limits')
+  assert.equal(terminalBarRoom(801), 'no-limits')
+  assert.equal(terminalBarRoom(800), 'no-model')
 })

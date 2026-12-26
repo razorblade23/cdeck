@@ -7,9 +7,18 @@ import { insideMarkers } from './parentCard'
 
 /**
  * The mark of a Blocked Task in the panel and in a list of Child Tasks, which is no Label: an icon,
- * and its own colour. A Card has the lock alone, beside its title.
+ * and its own colour. A Card has the lock alone, beside its title, and so does the row of a Child
+ * Task (`iconOnly`), where the word is its name and tooltip.
  */
-export function BlockedMarker({ title }: { title?: string }) {
+export function BlockedMarker({ title, iconOnly = false }: { title?: string; iconOnly?: boolean }) {
+  if (iconOnly) {
+    return (
+      <span className="state-marker child-blocked" title={title ?? 'Blocked'}>
+        <Icon name="lock" />
+        <span className="sr-only">Blocked</span>
+      </span>
+    )
+  }
   return (
     <span className="state-marker state-blocked" data-blocked title={title}>
       <Icon name="lock" />

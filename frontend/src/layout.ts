@@ -7,6 +7,8 @@ import {
   panesForWidth,
   type PanelPlacement,
   type Panes,
+  terminalBarRoom,
+  type TerminalBarRoom,
 } from './panes'
 
 /** The widest window, in px, that gets the phone layout: above any phone held upright. */
@@ -38,6 +40,10 @@ const resizes = {
  */
 export const usePanes = (): Panes =>
   useSyncExternalStore(resizes.subscribe, () => panesForWidth(window.innerWidth))
+
+/** What the Terminal page's bar has room for at this width, in the wide layout. */
+export const useTerminalBarRoom = (): TerminalBarRoom =>
+  useSyncExternalStore(resizes.subscribe, () => terminalBarRoom(window.innerWidth))
 
 const overBoardScreen = mediaQuery(`(max-width: ${PANEL_OVER_BOARD_MAX_WIDTH}px)`)
 

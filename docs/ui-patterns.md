@@ -42,7 +42,7 @@ The phone comes first: design the 390px layout, then give the wide one more room
 | Columns | Now pinned, the others as tabs | All in view |
 | The Blocked view | One indented column, read downwards | A map from left to right, with lines |
 | Changing a Task's Column | **Move**, or hold to drag within a Column | **Move** in the Task panel, or drag |
-| Bars over a Terminal | Icons | Icons with words |
+| Bars over a Terminal | Icons | Icons with words, and icons alone where the title needs the room: see [DESIGN.md](../DESIGN.md#layout) |
 
 - **Width and touch are separate questions.** Width decides the layout (`useNarrowScreen`, `usePanes`). Touch decides only what touch needs, at any width (`useTouchInput`): the key bar, Enter making a new line, the **Capture idea** button.
 - **Nothing depends on hover.** A tooltip adds to what is shown, and by touch a held press shows it. Dragging needs another way to do the same, as **Move** in the Task panel is.

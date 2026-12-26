@@ -81,7 +81,7 @@ test('the Blocked map words numbers, orders by them and opens the Task each name
   assert.equal(item.blockedBy, 'Blocked by T-7')
   assert.ok(item.state.some((part) => part.text === 'Under T-3'))
   const inside = mapItem(
-    task(400, 2, 'Bake', { children: [{ ...flour }] }),
+    task(400, 2, 'Bake', { children: [{ ...flour, latest_run_state: null }] }),
     IDLE,
     { lines: [{ from: 301, to: 400, kind: 'child' }], heldUp: new Map() },
   )

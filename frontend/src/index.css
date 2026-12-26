@@ -954,7 +954,12 @@ a.panel-primary {
 }
 
 .child-row > .child-place {
-  max-width: 6rem;
+  --tone: var(--muted); /* for a state with no colour of its own, as Queued */
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.25rem;
+  white-space: nowrap;
   font-size: 0.8125rem;
   line-height: calc(0.9375rem * 1.4);
   color: var(--muted);
@@ -7339,7 +7344,7 @@ input.switch:disabled {
 
 /* Centred on its line, rather than set on the baseline by its icon. */
 .usage-readout[data-compact] > span,
-.view-bar[data-layout='slim'] .bar-state {
+.view-bar:is([data-layout='slim'], [data-layout='wide']) .bar-state {
   display: flex;
   align-items: center;
 }
@@ -7847,12 +7852,8 @@ input.switch:disabled {
   background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 
-.child-place {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.25rem;
+.child-blocked {
+  color: var(--danger);
 }
 
 .state-progress {

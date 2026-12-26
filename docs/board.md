@@ -149,7 +149,7 @@ A Child Task that is neither in Now nor in Done is **Open**, a name for what is 
 
 The heading **Child Tasks** has a bar and says how many are in Done, such as `3/8 done`; only the Task's own Child Tasks are counted, not theirs. It folds the list, which is open at first unless all are done.
 
-Each Child Task is one button, which opens it in the panel: an icon for where it is, its number, its title and its place (**Now**, **Open** or **Done**), with a Blocked one marked as Blocked. The unfinished ones come first, and **Show 3 done** under them shows those in Done. If all are done, opening the list shows them at once.
+Each Child Task is one button, which opens it in the panel: an icon for where it is, its number, its title and, at the end, its place (**Now** or **Open**) or the state of its latest Run. While that Run is **Queued**, **Running**, **At a Join**, **At a Gate**, **Failed** or Asking (**Has questions**), the state stands there in its colour in place of **Now** or **Open**; the icon and the title's weight still tell one in Now. A Completed or Cancelled Run, or none, leaves the place, and a Child Task in Done always reads **Done**. A Blocked one has a lock before that text, named Blocked, so a row is one line high unless its title wraps. The unfinished ones come first, and **Show 3 done** under them shows those in Done. If all are done, opening the list shows them at once.
 
 **Add a Child Task** is a field at the end of the list. A Task with no Child Tasks has only a button of that name, which turns into the field. What the Task says of itself, such as that all its Child Tasks are done, and [**Run children**](workflows/run-children.md) show with the list folded too.
 
