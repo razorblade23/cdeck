@@ -33,6 +33,6 @@ Both apply to all Projects.
 
 ## Known limits
 
-- A note can be thin when the final reply says little about the work.
+- A note can be thin when the final reply says little about the work. The model is told that it sees only the end of a longer conversation, and to say nothing about what came before it. When the reply names no next step, the note says so.
 - Claude Code also sends a prompt when a background subagent or shell finishes (`UserPromptSubmit` fires then too), so the saved prompt is not always one you typed.
 - Whatever leaves a Session without a [Session state](sessions.md#session-state), such as `disableAllHooks`, a managed hook policy or `--bare`, also leaves it without a note.

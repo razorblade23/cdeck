@@ -10,3 +10,7 @@ The file is a second thing hooks write, beside the Session state of ADR-0005. It
 - **Have the live Claude write the note**: no extra call, but it adds tool calls to your conversation and Claude may forget.
 - **Read Claude Code's recap from the transcript**: free, but the transcript format is documented as internal and changeable, and a recap is not guaranteed to exist.
 - **Keep the material in tmux** (as Session state is): it vanishes with the Session unless cdeck copies it first, so notes would be lost across downtime.
+
+## Addendum: a note claims only what the exchange shows (T-1084)
+
+A note could be wrong, not only thin: one said the Agent had not asked a question it had asked, and had answered, earlier in the Session. The material stays the last exchange. The model that condenses it is told that it sees only the end of a longer conversation, and to say nothing about what came before. In a trial with Haiku, two exchanges whose prompt asked for a question first were condensed eight times each way: seven of the notes written without this said or implied that no question had been asked, and none of those written with it.

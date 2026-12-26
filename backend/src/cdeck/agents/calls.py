@@ -23,6 +23,14 @@ INTERRUPTED_STATUSES = frozenset(status for n in _TERMINATIONS for status in (-n
 MATERIAL_CHARACTERS = 8000
 NOTE_LINES = 2
 NOTE_LINE_CHARACTERS = 200
+# Part of what each Agent is told: without it, a note says that what came before the exchange, which
+# the Agent isn't shown, never happened.
+ONLY_WHAT_IT_SHOWS = (
+    "The exchange is only the end of a longer conversation, which you do not see. Write only what "
+    "the exchange itself states. Do not guess what came before it, and do not say that anything "
+    "was not asked, answered, done or tested unless the exchange says so. If it names no next "
+    "step, the second line says only that none is named."
+)
 MAX_ERROR_CHARACTERS = 500  # of what a failed condensing call printed, for the log
 
 
