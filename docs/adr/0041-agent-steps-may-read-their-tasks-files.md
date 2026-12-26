@@ -27,3 +27,7 @@ You can attach files to a Task as you make it: a screenshot, a PDF, a log. cdeck
 - A Child Run gets the files of its own Task, not those of the Parent Task, even if the Child Task's body names them.
 - Model steps have no tools, so they see only the path in the body.
 - Tried on Claude Code 2.1.351 with a stand-in for its API: the Read tool opened a text file and an image, Write and Edit were refused, another Task's file was refused, and an attached `CLAUDE.md` was not loaded. Claude Code's shell commands, and Codex as a whole, have not been tried: their sandbox doesn't start inside another one, where this was built. Their access rests on the same settings as that of the step's directory and of Grants.
+
+## Addendum: files from Edit and from Notes
+
+Files also come from a Task's **Edit** form and from the forms for a Note, into the same directory. Those from **Edit** have their paths added to the body, but a Note's file is named in that Note, not in the body. What a step may read is unchanged.

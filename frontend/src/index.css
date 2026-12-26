@@ -1789,16 +1789,11 @@ a.panel-primary {
   .note-form .form-actions button {
     min-height: 2.75rem;
   }
-
-  .note-form .chosen-files .icon-button {
-    min-width: 2.75rem;
-    height: 2.75rem;
-    margin: 0;
-  }
 }
 
 /* These outrank the phone rules for a Card's icons. */
 @media (max-width: 600px) {
+  .note-form .chosen-files .icon-button,
   .phone-column .chosen-files .icon-button,
   .task-panel .chosen-files .icon-button {
     min-width: 2.75rem;

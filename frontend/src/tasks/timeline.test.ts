@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Note } from './api.ts'
-import { mergeTimeline, noteAuthor, noteByWhom, visibleTimeline } from './timeline.ts'
+import {
+  mergeTimeline,
+  noteAuthor,
+  noteByWhom,
+  noteUnsaved,
+  visibleTimeline,
+} from './timeline.ts'
 
 const note = (
   id: number,
@@ -123,4 +129,16 @@ test('the earlier Comments, once asked for, come back in their places', () => {
   const visible = visibleTimeline(merged, true)
   assert.equal(visible.earlier, 2)
   assert.deepEqual(shown(visible.entries), ['comment:a', 'note:1', 'comment:b', 'comment:c'])
+})
+
+test("a Note's listed files are unsaved, also once the Note is saved", () => {
+  const saved = { text: 'Log', initial: '', writing: false }
+  assert.equal(noteUnsaved({ ...saved, listed: true }), true)
+  assert.equal(noteUnsaved({ ...saved, listed: false }), false)
+})
+
+test("a Note's changed text is unsaved while it is being written", () => {
+  const writing = { initial: 'Log', writing: true, listed: false }
+  assert.equal(noteUnsaved({ ...writing, text: 'Log ' }), false)
+  assert.equal(noteUnsaved({ ...writing, text: 'Logs' }), true)
 })

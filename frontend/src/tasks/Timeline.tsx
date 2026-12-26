@@ -12,7 +12,7 @@ import {
   type Note,
 } from './api'
 import { openRun } from '../navigation'
-import { mergeTimeline, noteAuthor, visibleTimeline } from './timeline'
+import { mergeTimeline, noteAuthor, noteUnsaved, visibleTimeline } from './timeline'
 import { ClampedBody } from './ClampedBody'
 import { TIMELINE_LINES } from './panelParts'
 import { ChosenFiles, FailedActions, FileButton, UploadOutcome } from './taskFiles'
@@ -368,8 +368,8 @@ function NoteEditor({
   const { chosen, phase, sending } = files
   const writing = phase.at === 'writing'
   const listed = chosen.length > 0
-  // Once the Note is saved, only its files are left to lose, which `useTaskFiles` asks about.
-  useReportUnsaved(writing && (text.trim() !== initial.trim() || listed), reportUnsaved)
+  // Listed files count in every phase: once the Note is saved, they are what is left to lose.
+  useReportUnsaved(noteUnsaved({ text, initial, writing, listed }), reportUnsaved)
   // Where nothing asks about unsaved text, as in the Focus view, chosen files are still asked about.
   useLeaveGuard(
     !reportUnsaved && writing && !sending && listed,

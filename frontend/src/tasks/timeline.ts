@@ -63,3 +63,21 @@ export function noteAuthor(note: Pick<Note, 'author'>): string {
 export function noteByWhom(note: { author: string }): string {
   return note.author === 'agent' ? 'an Agent' : note.author === 'cdeck' ? 'cdeck' : 'you'
 }
+
+/**
+ * Whether a Note's form holds something not saved yet: files listed, whatever has become of the
+ * Note, or, while it is still `writing`, text that was changed.
+ */
+export function noteUnsaved({
+  text,
+  initial,
+  writing,
+  listed,
+}: {
+  text: string
+  initial: string
+  writing: boolean
+  listed: boolean
+}): boolean {
+  return listed || (writing && text.trim() !== initial.trim())
+}
