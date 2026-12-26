@@ -1,0 +1,56 @@
+---
+title: How it fits together
+description: One Task from being written to being merged, and the six words cdeck uses on the way.
+---
+
+import Shot from '../../components/Shot.astro'
+import TwoWays from '../../components/diagrams/TwoWays.astro'
+import board from '../../assets/board.png'
+
+You write down a piece of work as a Task. An Agent, Claude Code or Codex, does it in one of two ways: in a Session, where you work with it, or in a Run, which works through steps you wrote and stops where it needs you. You read the result and merge it.
+
+<TwoWays />
+
+The examples on this site come from Pantry, an invented recipe and shopping-list app. Here is one of its Tasks from start to end.
+
+## You write a Task
+
+A **Project** is a directory with your code, and optionally its GitHub repo. Pantry is one.
+
+A **Task** is one piece of work in a Project. This one is called "Scale a recipe to any number of servings", and its text says that a recipe for four should also work for two, or for twelve. On the Board it is a Card in one of four Columns: **Now**, **Next**, **Later** or **Done**.
+
+<Shot src={board} alt="The Board of Pantry. Now holds two Cards, one of them Scale a recipe to any number of servings, which is At a Gate. Next, Later and Done are below." caption="The Task is in Now, and its Run is waiting for an answer." />
+
+## Way one: a Session you attend
+
+A **Session** is a live Agent working on the Task, which you talk to in a Terminal in your browser. Press **Start** on the Card, and the Agent begins with the Task's title and text.
+
+Choose this when you don't know yet what you want, or expect to steer often. Closing the Terminal doesn't end the Session. You can come back to it from another device.
+
+## Way two: a Run you approve
+
+A **Workflow** is a file that says which steps to take, such as plan, ask me, build. You write it once and use it for many Tasks.
+
+A **Run** is one Workflow carried out on one Task. Press **Run** on the Card. cdeck shows you the steps and the exact text the Agents will get. **Dispatch** approves that text and begins the Run. From then on it needs you only where it stops to ask, for example at a [Gate](/cdeck/steps/gate/).
+
+A **Track** is how cdeck knows which Workflow **Run** should begin. It is a rule of the Project, such as "small Tasks run `quick-fix`". You can always pick another Workflow by hand with **Run another Workflow…**, and this Task is such a case. Its Track is `small`, but you want to see a plan before anything is built, so you pick `plan-first`. The Agent plans, the Run stops at the Gate, you press `build`, and a second Agent writes the code.
+
+## You merge the work
+
+Pantry has **Parallel Sessions** on, so each Task gets a Worktree, a checkout of its own on its own branch. Both ways leave their commits there. Your main checkout stays as it was.
+
+Read the changes, then open the Task and press **Merge**. In a Project with a GitHub repo it goes through a Pull request. Otherwise cdeck merges the branch with git. Either way the Task moves to Done.
+
+You can mix the two ways. A Task can start in a Session and get a Run later, or the other way round.
+
+## Start with less
+
+You need one Project and one Task to begin, and **Start** works at once. Write a Workflow when you notice that you give Agents the same instructions again and again. Add Tracks when you have more than one Workflow to choose from.
+
+## Where to go next
+
+- To write your first Workflow: [The Workflow file](/cdeck/workflows/file/).
+- To follow a Run: [Run a Workflow](/cdeck/workflows/run/).
+- To let cdeck describe a Task for you: [Triage](/cdeck/workflows/triage/).
+- To choose which Workflow each Task gets: [Tracks](/cdeck/workflows/tracks/).
+- To stop a Run for your decision: [Gate](/cdeck/steps/gate/).

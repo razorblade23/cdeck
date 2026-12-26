@@ -1,0 +1,74 @@
+---
+title: Triage
+description: Triage says what a Task is, so that the Project's Tracks can pick its Workflow.
+---
+
+import { Code } from '@astrojs/starlight/components'
+import Shot from '../../../components/Shot.astro'
+import assessment from '../../../assets/workflows/assessment.png'
+import triage from '../../../../media/pantry/workflows/triage.yaml?raw'
+
+Triage is a Workflow that reads a Task and says what it is: what kind of work, how much of it, and which parts of the Project it touches. That description is the Task's Assessment.
+
+Triage never picks the Workflow that does the work. It gives the Assessment, and your Project's [Tracks](/cdeck/workflows/tracks/) turn that into a Workflow.
+
+<Shot src={assessment} alt="The Card of the Task Write the help page for households. Under its title it reads docs, small, shopping-list, then rule 3, docs. Below, the form for the Assessment is open, with Kind, Effort, Areas and a reason." caption="The Card shows the Assessment and the Track it leads to. The form changes it." />
+
+## What an Assessment says
+
+| Part | How many | In Pantry |
+| --- | --- | --- |
+| **Kind** | One | `technical`, `human`, `design` or `docs` |
+| **Effort** | One | `trivial`, `small` or `large` |
+| **Areas** | Any number, or none | `recipes`, `shopping-list`, `sync` |
+
+**Kind** is the sort of work. `technical` and `human` exist in every Project, and you add your own. `human` is work only you can do, such as cooking six recipes to check the timings. Pantry added `design` for how a screen looks and `docs` for its help pages.
+
+**Effort** is how much work it is. The three names are the same in every Project. If the Agent judges sizes differently than you do, say in the prompt what each one means to you.
+
+**Areas** are the parts of the Project that need different care. A mistake in `sync` can lose a shopping list on somebody's phone, so Pantry wants to know when a Task touches it.
+
+You list the Kinds and Areas in the Project's settings, each with a description. The Agent chooses by those descriptions, so write them for a reader who doesn't know your code.
+
+## Run it
+
+Pick the Workflow once: **More**, **Edit project**, then **Triage** under **Tracks**. Without that pick, **Run** is disabled on a Task that has no Assessment.
+
+A Task without an Assessment is marked **untriaged** on its Card. Press **Run** and then **Dispatch**. When Triage has set the Assessment, its Run ends and the Workflow of the Task's Track begins as a new Run.
+
+:::caution
+Your one **Dispatch** approves both Runs. cdeck doesn't ask again before the second. If you want to be asked, use a Workflow that starts with a plan and a [Gate](/cdeck/steps/gate/).
+:::
+
+Two things keep the second Run from starting: the Track's Workflow is `human`, or the Assessment came from a model on your own machine. In the second case, press **Run** once more if you agree with it.
+
+## Read it, or change it by hand
+
+The Card shows the Assessment in one line, such as `docs · small · shopping-list → rule 3, docs`. Rest the pointer on the small button with the Track's name to see who set it and why. The Run page shows the same at its top.
+
+If Triage got it wrong, press that button. Choose the **Kind**, the **Effort** and the **Areas**, and press **Save Assessment**. **Clear Assessment** makes the Task untriaged again. Neither begins a Run, and both have to wait while the Task has an unfinished one.
+
+You can also set the first Assessment this way and never use Triage. An Agent in a Session can read an Assessment but not change it.
+
+## The Workflow file
+
+One read-only Agent step is enough:
+
+<Code code={triage} lang="yaml" title="triage.yaml" />
+
+`{{ kinds }}` and `{{ areas }}` put your lists, with their descriptions, in the prompt. cdeck also limits the Agent's answer to the names in those lists.
+
+`assess` is what makes this Workflow a Triage. When `outcome` is `routed`, cdeck saves the other fields as the Assessment. When the Agent answers `blocked`, nothing is saved, the Task stays untriaged, and the reason is in the Step's output on the Run page.
+
+## When a Task turns out bigger
+
+A Step in a later Workflow can have an `assess` block too. If its Agent finds that a `small` Task is really `large`, it can say so. That is an Escalate.
+
+- If the Task stays on the same Track, the new Assessment is saved and the Run goes on.
+- If the Track changes, the Run ends and a Gate shows you the old and new Assessment and the Workflow that would run. `go` begins it. `no` leaves the Task as it was.
+- If the new Track is `human`, there is no Gate. You get a Notification, and no Run begins.
+
+## Where to go next
+
+- Decide what each Assessment runs: [Tracks](/cdeck/workflows/tracks/).
+- See where Triage sits in the whole: [How it fits together](/cdeck/how-it-fits-together/).

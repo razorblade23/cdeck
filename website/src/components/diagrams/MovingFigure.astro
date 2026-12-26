@@ -1,0 +1,61 @@
+---
+// The frame of an animated diagram: its caption, and a way to hold it still. The SVG inside must be
+// complete without its animation, which is all a reader with reduced motion sees.
+interface Props {
+  caption: string
+}
+const { caption } = Astro.props
+---
+
+<figure class="moving not-content">
+  <div><slot /></div>
+  <figcaption>
+    <span>{caption}</span>
+    <label><input type="checkbox" />Pause</label>
+  </figcaption>
+</figure>
+
+<style>
+  figure {
+    margin-inline: 0;
+    padding: 1rem;
+    background: var(--sl-color-gray-6);
+    border: 1px solid var(--cdeck-raised-border);
+    border-radius: 14px;
+  }
+  div :global(svg) {
+    display: block;
+    width: 100%;
+    max-width: 34rem;
+    height: auto;
+    margin-inline: auto;
+    font-family: var(--sl-font);
+  }
+  figcaption {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    margin-top: 0.75rem;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+  label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.75rem;
+    cursor: pointer;
+  }
+  input {
+    accent-color: var(--sl-color-accent);
+  }
+  figure:has(input:checked) :global(svg *) {
+    animation-play-state: paused !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    label {
+      display: none;
+    }
+  }
+</style>

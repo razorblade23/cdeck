@@ -1,0 +1,95 @@
+---
+title: Tracks
+description: A Project's Tracks are rules that pick the Workflow for each Task.
+---
+
+import Shot from '../../../components/Shot.astro'
+import TaskToWorkflow from '../../../components/diagrams/TaskToWorkflow.astro'
+import areas from '../../../assets/workflows/areas.png'
+import kinds from '../../../assets/workflows/kinds.png'
+import rule from '../../../assets/workflows/track-rule.png'
+
+A Track is a rule that picks a Task's Workflow from its Assessment: its Kind, its Effort and its Areas. Each Project has a list of them. cdeck reads it from the top, and the first rule that matches wins.
+
+<TaskToWorkflow />
+
+An Assessment comes from [Triage](/cdeck/workflows/triage/), or you set it on the Card.
+
+## Start with one
+
+One Kind and one Track are enough. A new Project already has them: the Kind `technical`, and a last Track called `default` that matches every Task. Give `default` a Workflow, and every Task you assess as `technical` runs it.
+
+Add a second Track the first time you think "this one should have gone differently".
+
+## How a rule matches
+
+These are Pantry's Tracks, in order:
+
+| | Track | Matches | Workflow |
+| --- | --- | --- | --- |
+| 1 | `human` | Kind `human` | none |
+| 2 | `large` | Effort `large` | `split-and-build` |
+| 3 | `docs` | Kind `docs` | `quick-fix` |
+| 4 | `sync` | Area `sync` | `plan-first` |
+| 5 | `small` | Effort `trivial` or `small` | `quick-fix` |
+| 6 | `default` | Anything | `plan-first` |
+
+- A part with nothing ticked matches anything. `docs` doesn't care about Effort or Areas.
+- With several values ticked in one part, any one of them is enough.
+- With several parts filled in, each has to match. Kind `docs` and Area `sync` would mean documentation about sync only.
+
+The first and last rule are always there, and you can't move or remove them. `human` comes first, so work only you can do never goes to an Agent. `default` catches what no other rule did, and you only choose its Workflow. In a new Project that is `human` too, so nothing runs until you say what should.
+
+## Three Tasks, three Tracks
+
+**"Sync ticked items between phones"** is `technical`, `small`, `sync`. Rules 1 to 3 don't match. Rule 4 does, so it gets a plan and a Gate. Rule 5 would match too, but cdeck never gets there. That is why `sync` is above `small`: a small mistake in sync still deserves a plan.
+
+**"Shared shopping lists"** is `technical`, `large`, `shopping-list` and `sync`. It touches sync as well, but `large` comes first and it is split into Child Tasks.
+
+**"Cook six recipes and check the timings"** is `human`. The first rule takes it. **Run** is disabled on its Card, which says why.
+
+If a Task ends up on the wrong Track, look at the order first.
+
+## What Run does then
+
+**Run** on a Card opens a sheet with the Workflow of the Task's Track, and says which Track it is and why. **Dispatch** begins it. For an untriaged Task, Triage runs first and the Track's Workflow follows by itself.
+
+cdeck works the Track out each time it needs it. When you change the rules, every waiting Task follows the new ones at once. A Run that has begun keeps its Workflow.
+
+You can't put a Task on a Track yourself. Change its Assessment instead, or use **Run another Workflow…** on the Card for a single exception.
+
+## Set them up
+
+Open **More**, then **Edit project**. Nothing on that page counts until you press **Save**.
+
+1. **Describe your Kinds.** `technical` and `human` are built in: you can change what they mean, not their names. Press **Add a Kind** for work that needs another Workflow. If all your work goes the same way, skip this.
+
+   <Shot src={kinds} alt="The Kinds of Pantry, each with a description. technical and human are marked Built in. design and docs have a name field and buttons to move or remove them." caption="Triage reads these descriptions to choose a Kind." />
+
+2. **Name your Areas.** A new Project has none. Add only the parts you would treat differently, not every folder.
+
+   <Shot src={areas} alt="The Areas of Pantry: recipes, shopping-list and sync, each with a name and a description." caption="Three Areas are enough for Pantry." />
+
+3. **Pick your Triage Workflow** under **Tracks**, or leave it empty if you will set each Assessment by hand.
+
+4. **Choose a Workflow for `default`.** The list has the Workflows that name this Project.
+
+5. **Add a Track** for each exception. A new one lands just above `default`. Name it, tick what it should match, choose its Workflow, and move it up until it is above every wider rule.
+
+   <Shot src={rule} alt="The Track called sync in the Project's settings. No Kind and no Effort is ticked, so both read Any. The Area sync is ticked, and the Workflow is plan-first." caption="Rule 4 of Pantry: any Kind, any Effort, as long as the Task touches sync." />
+
+6. **Save.** If a rule can never match because one above it takes everything it would, cdeck saves it and tells you so on this page.
+
+A Kind or Area that a Task or a Track still uses can't be removed. That includes Tasks in Done.
+
+## Let an Agent draft them
+
+An Agent in a Session can propose all three lists. Ask it, for example, to read the repository and draft Kinds, Areas and Tracks for this Project with `cdeck project draft`.
+
+What it submits is a Draft and changes nothing. The Board shows **Draft** beside the Project's name. Press it to read the reason and what would change, including which waiting Tasks would move to another Track. **Open draft** puts the lists in the form, where you can edit them before you save. **Discard** throws them away.
+
+## Where to go next
+
+- Let an Agent assess your Tasks: [Triage](/cdeck/workflows/triage/).
+- Write the Workflows your Tracks pick: [The Workflow file](/cdeck/workflows/file/).
+- Put a decision of yours in a Workflow: [Gate](/cdeck/steps/gate/).

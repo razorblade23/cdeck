@@ -1,0 +1,190 @@
+---
+// A Task gets an Assessment, the Tracks are read from the top, and the first match names the
+// Workflow. The rules are Pantry's (website/media/seed.mjs).
+import MovingFigure from './MovingFigure.astro'
+
+const TRACKS = [
+  { name: 'human', when: 'Kind human', workflow: 'none' },
+  { name: 'large', when: 'Effort large', workflow: 'split-and-build' },
+  { name: 'docs', when: 'Kind docs', workflow: 'quick-fix' },
+  { name: 'sync', when: 'Area sync', workflow: 'plan-first' },
+  { name: 'small', when: 'trivial or small', workflow: 'quick-fix' },
+  { name: 'default', when: 'anything', workflow: 'plan-first' },
+]
+const MATCH = 3
+const top = (i: number) => 222 + i * 34
+---
+
+<MovingFigure caption="The first three rules don't match. The fourth does, so the last two are never read.">
+  <svg viewBox="0 0 400 506" role="img" aria-labelledby="task-to-workflow-title">
+    <title id="task-to-workflow-title">
+      The Task "Sync ticked items between phones" gets the Assessment technical, small, sync. Pantry's
+      Tracks are read from the top: human, large and docs don't match, and sync does. It runs the
+      Workflow plan-first.
+    </title>
+
+    <text class="label" x="20" y="16">Task</text>
+    <rect class="box" x="20" y="24" width="360" height="42" rx="10" />
+    <text class="strong" x="36" y="50">Sync ticked items between phones</text>
+    <path class="line" d="M200 66V92m-5 -6 5 6 5-6" />
+
+    <g class="assessment">
+      <text class="label" x="20" y="98">Assessment</text>
+      {
+        [
+          ['Kind', 'technical'],
+          ['Effort', 'small'],
+          ['Area', 'sync'],
+        ].map(([part, value], i) => (
+          <g transform={`translate(${20 + i * 123} 106)`}>
+            <rect class="chip" width="114" height="50" rx="10" />
+            <text class="small" x="12" y="20">{part}</text>
+            <text class="strong" x="12" y="39">{value}</text>
+          </g>
+        ))
+      }
+    </g>
+    <path class="line" d="M200 156V190m-5 -6 5 6 5-6" />
+
+    <text class="label" x="20" y="208">Tracks, read from the top</text>
+    <rect class="box" x="20" y="216" width="360" height="212" rx="10" />
+    <rect class="match" x="24" y={top(MATCH)} width="352" height="32" rx="7" />
+    <rect class="reader" x="24" y={top(0)} width="352" height="32" rx="7" />
+    {
+      TRACKS.map((track, i) => (
+        <g class:list={['rule', i < MATCH && `no no-${i}`, i > MATCH && 'unread']}>
+          <text class="small" x="36" y={top(i) + 21}>{i + 1}</text>
+          <text class="strong" x="56" y={top(i) + 21}>{track.name}</text>
+          <text class="text" x="128" y={top(i) + 21}>{track.when}</text>
+          <text class="text end" x="364" y={top(i) + 21}>{track.workflow}</text>
+        </g>
+      ))
+    }
+    <path class="line" d="M200 428V454m-5 -6 5 6 5-6" />
+
+    <g class="workflow">
+      <rect class="chosen" x="20" y="460" width="360" height="42" rx="10" />
+      <text class="small" x="36" y="486">Workflow</text>
+      <text class="strong" x="112" y="486">plan-first</text>
+    </g>
+  </svg>
+</MovingFigure>
+
+<style>
+  .box {
+    fill: var(--cdeck-raised);
+    stroke: var(--cdeck-raised-border);
+  }
+  .chip {
+    fill: var(--sl-color-accent-low);
+    stroke: var(--sl-color-gray-4);
+  }
+  .match,
+  .chosen {
+    fill: var(--cdeck-selected);
+    stroke: var(--sl-color-accent);
+  }
+  .reader {
+    fill: none;
+    stroke: var(--sl-color-gray-2);
+    opacity: 0;
+  }
+  .line {
+    fill: none;
+    stroke: var(--sl-color-gray-4);
+    stroke-width: 1.5;
+  }
+  text {
+    fill: var(--sl-color-gray-2);
+    font-size: 13px;
+  }
+  .label {
+    fill: var(--sl-color-gray-3);
+    font-weight: 600;
+  }
+  .small {
+    fill: var(--sl-color-gray-3);
+  }
+  .strong {
+    fill: var(--sl-color-white);
+    font-weight: 600;
+  }
+  .end {
+    text-anchor: end;
+  }
+  .no,
+  .unread {
+    opacity: 0.55;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .assessment,
+    .workflow,
+    .match,
+    .reader,
+    .no {
+      /* Longhands: the build makes a shorthand without a name `none`. */
+      animation-duration: 10s;
+      animation-iteration-count: infinite;
+    }
+    .assessment {
+      animation-name: assessment;
+    }
+    .reader {
+      animation-name: reader;
+    }
+    .no-0 {
+      animation-name: no-0;
+    }
+    .no-1 {
+      animation-name: no-1;
+    }
+    .no-2 {
+      animation-name: no-2;
+    }
+    .match {
+      animation-name: match;
+    }
+    .workflow {
+      animation-name: workflow;
+    }
+  }
+  @keyframes assessment {
+    0%, 6% { opacity: 0.15; }
+    12%, 97% { opacity: 1; }
+    100% { opacity: 0.15; }
+  }
+  @keyframes reader {
+    0%, 18% { opacity: 0; transform: translateY(0); }
+    21%, 28% { opacity: 1; transform: translateY(0); }
+    31%, 38% { transform: translateY(34px); }
+    41%, 48% { transform: translateY(68px); }
+    51%, 55% { opacity: 1; transform: translateY(102px); }
+    58%, 100% { opacity: 0; transform: translateY(102px); }
+  }
+  @keyframes no-0 {
+    0%, 26% { opacity: 1; }
+    30%, 97% { opacity: 0.55; }
+    100% { opacity: 1; }
+  }
+  @keyframes no-1 {
+    0%, 36% { opacity: 1; }
+    40%, 97% { opacity: 0.55; }
+    100% { opacity: 1; }
+  }
+  @keyframes no-2 {
+    0%, 46% { opacity: 1; }
+    50%, 97% { opacity: 0.55; }
+    100% { opacity: 1; }
+  }
+  @keyframes match {
+    0%, 52% { opacity: 0; }
+    57%, 97% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+  @keyframes workflow {
+    0%, 60% { opacity: 0.15; }
+    67%, 97% { opacity: 1; }
+    100% { opacity: 0.15; }
+  }
+</style>
