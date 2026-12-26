@@ -1,0 +1,110 @@
+---
+title: Task
+description: A Task step writes to the Task in cdeck. It sets Labels, adds a Note or creates Child Tasks.
+---
+
+import Shot from '../../../components/Shot.astro'
+import StepFields from '../../../components/StepFields.astro'
+import children from '../../../assets/parent-task.png'
+
+A Task step keeps a result on the Run's own Task: it adds and removes Labels, writes a Note, or creates Child Tasks from a list. No Agent is involved.
+
+```yaml
+- id: keep
+  type: task
+  add: [planned]
+  note: "The plan: {{ plan.plan }}"
+```
+
+## When to use one
+
+What an Agent returns stays on the Run page. Use a Task step when it should be on the Task, where you, the next Session and the next Run will see it. A new Run reads the Task's Notes through `{{ task }}`.
+
+It writes in cdeck only, and nothing on GitHub. To answer someone on the Issue, use an [Issue step](/cdeck/steps/issue/). To hear about a result without keeping it, use a [Notify step](/cdeck/steps/notify/).
+
+## What it needs
+
+At least one of `add`, `remove`, `note` or `create`. It works on every Task, with or without a GitHub Issue, and needs no Worktree.
+
+A step with `create` does nothing else. Use two Task steps if you also want a Label or a Note.
+
+## Labels and Notes
+
+Labels are written out in the file. `{{ }}` isn't filled in there, so an Agent can never choose a Label. To set one by an Agent's answer, put a Task step in each case of a [Condition](/cdeck/steps/condition/).
+
+A Label set this way doesn't start another Workflow, even one that has a Trigger for it. Only a Label you add yourself does that.
+
+A Note can hold values of earlier Steps. It is shown as written by cdeck, with a link to the Run. Retrying the step doesn't add it twice.
+
+## Creating Child Tasks from a list
+
+An Agent splits the work and returns a list. A Task step makes a Child Task of each item.
+
+<Shot src={children} alt="The Task Shared shopping lists with seven Child Tasks. Two are done. Two others are marked Blocked." caption="Seven Child Tasks made from one list. Blocked ones wait for another." />
+
+```yaml
+version: 2
+name: split
+description: Split a large Task into Child Tasks, once I have seen the list.
+projects: [Pantry]
+steps:
+  - id: plan
+    type: agent
+    changes_files: false
+    prompt: |
+      Split the Task below into Child Tasks that can each be built alone. Change nothing.
+      In blocked_by, give the places in the list, counted from 0, of the earlier
+      ones that must be finished first.
+      In summary, list every title with one line about it.
+
+      {{ task }}
+    output:
+      type: object
+      required: [summary, tasks]
+      properties:
+        summary: { type: string }
+        tasks:
+          type: array
+          items:
+            type: object
+            required: [title, body, blocked_by]
+            properties:
+              title: { type: string }
+              body: { type: string }
+              blocked_by: { type: array, items: { type: integer } }
+
+  - id: ok
+    type: gate
+    message: |
+      Create these Child Tasks?
+
+      {{ plan.summary }}
+    answers: [create, stop]
+    guard:
+      when: { answer: [create] }
+      otherwise: You stopped the Run at the list.
+
+  - id: make
+    type: task
+    create: { from: plan.tasks, add: [ready-for-agent], max: 12 }
+```
+
+**A [Gate](/cdeck/steps/gate/) must stand between the list and the Step that creates it.** Without one on every path, the Workflow is invalid: cdeck won't turn a list nobody saw into Tasks. It checks only that the Gate is there. Put the list in its `message`, as `{{ plan.summary }}` does here, and give `stop` a consequence with a Guard.
+
+The list comes from an Agent step, as a required array. Each item has a `title`, a `body` and optionally `blocked_by`, which can point only to items before it. The new Tasks appear in Later, in the order of the list, with the Labels under `add`.
+
+The whole list is checked first. If one item is wrong, or there are more than `max`, the step fails and nothing is created.
+
+## How it can end
+
+It succeeds at once, or it fails and writes nothing. Apart from a bad list, a Note that comes out empty is the usual reason. The Run then fails, and **Retry** tries the step again.
+
+The Agent's list isn't asked for again when you retry. If the list itself is wrong, Dispatch the Workflow afresh.
+
+## What later Steps can use
+
+There is no `{{ make.… }}` to read. A creating step has one use for later Steps: a [Delegate step](/cdeck/steps/delegate/) names it, as `tasks: make`, and begins a Run on each new Child Task.
+
+## Fields
+
+<StepFields kind="task" />

@@ -1,0 +1,123 @@
+---
+title: Condition
+description: A Condition reads a value an earlier Step gave and picks which Steps run next.
+---
+
+import Branches from '../../../components/diagrams/Branches.astro'
+import StepFields from '../../../components/StepFields.astro'
+
+A Condition reads one value from an earlier Step and runs the Steps you listed for it. It decides by itself and asks nobody.
+
+```yaml
+- id: by_verdict
+  type: condition
+  value: review.verdict
+  cases:
+    fix:
+      - id: repair
+        type: agent
+        prompt: "Fix this and commit: {{ review.findings }}"
+  otherwise: []
+```
+
+<Branches />
+
+## When to use one
+
+Use a Condition when the Run should do different work for different answers.
+
+| You want to | Use |
+| --- | --- |
+| Do different Steps, then carry on | A Condition |
+| Carry on or end the Run | A [Guard](/cdeck/workflows/connecting-steps/#end-early-with-a-guard), a few lines on the Step itself |
+| Do the same Steps again until they are right | A [Repeat step](/cdeck/steps/repeat/) |
+| Decide yourself | A [Gate](/cdeck/steps/gate/), alone or with a Condition after it |
+
+A Condition can't end the Run. Where the Run should stop, a **Guard** on the earlier Step does it: it names the values that let the Run go on, and any other ends the Run as Completed with your message.
+
+## What it needs
+
+`value` names a Step and a field, as `review.verdict`. The field must have a fixed list of values:
+
+- a required `enum` in the `output` of an [Agent](/cdeck/steps/agent/) or [Model](/cdeck/steps/model/) step
+- the `answer` of a Gate
+- the `outcome` of a [Join step](/cdeck/steps/join/)
+
+The Step must be certain to have run by then. One inside a branch of another Condition may have been skipped, so you can't read it after that branch.
+
+## How it matches
+
+A case matches if it is exactly the value. There are no patterns, no "greater than" and no "and". cdeck checks your cases against the list of values when it reads the file, so a misspelled case makes the Workflow invalid instead of never matching.
+
+`otherwise` is required, and runs when no case matches. Write `[]` if nothing should happen then.
+
+To test two values, put one Condition inside a branch of another. To treat two values alike, give one its own case and leave the other to `otherwise`, or have the earlier Step answer with fewer values.
+
+## What happens after a branch
+
+The Run goes on with the Step after the Condition, whichever branch it took. There is no jump and no "go to".
+
+It takes no time, and the Condition itself always succeeds if its value is there. The Run page names the case it took. The Steps of the other branches are marked Skipped. If a Step inside the branch fails, the Run fails there.
+
+A Condition passes on nothing of its own. Steps inside a branch can read each other and everything before the Condition. Steps after it can read only what came before it.
+
+## Example: fix only if the review says so
+
+The review answers `clean` or `fix`. On `fix` a second Agent repairs what it found. Both ways end at the same Notification.
+
+```yaml
+version: 2
+name: review-once
+description: Build the Task, review it, and fix what the review found.
+projects: [Pantry]
+steps:
+  - id: build
+    type: agent
+    prompt: |
+      Build this Task and commit your work.
+
+      {{ task }}
+
+  - id: review
+    type: agent
+    changes_files: false
+    prompt: |
+      Review the commits on this branch against the Task. Change nothing.
+
+      {{ task }}
+    output:
+      type: object
+      required: [verdict, findings]
+      properties:
+        verdict: { type: string, enum: [clean, fix] }
+        findings: { type: string }
+
+  - id: by_verdict
+    type: condition
+    value: review.verdict
+    cases:
+      fix:
+        - id: repair
+          type: agent
+          prompt: |
+            Fix what the review found and commit your work:
+
+            {{ review.findings }}
+    otherwise: []
+
+  - id: report
+    type: notify
+    message: "Built and reviewed. The first review said: {{ review.verdict }}."
+```
+
+`report` can name `review.verdict`, but nothing from `repair`, which may not have run.
+
+## Fields
+
+<StepFields kind="condition" />
+
+### The `guard` block
+
+On a Condition the field to test is `value`, and the Guard is read before a branch is taken.
+
+<StepFields kind="guard" />

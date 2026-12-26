@@ -12,11 +12,11 @@ interface Props {
 
 const { src, alt, caption } = Astro.props
 if (!alt?.trim()) throw new Error(`<Shot> needs alt text (${src.src})`)
-// A phone's screenshot is not stretched to the column's width.
-const tall = src.height > src.width
+// A phone's screenshot (390 px wide, taken at 2x) is not stretched to the column's width.
+const phone = src.width <= 780 && src.height > src.width
 ---
 
-<figure class:list={['shot', 'not-content', { tall }]}>
+<figure class:list={['shot', 'not-content', { phone }]}>
   <Image src={src} alt={alt} widths={[390, 780, 1440].filter((width) => width < src.width).concat(src.width)} sizes="(max-width: 50em) 100vw, 45rem" />
   {caption && <figcaption>{caption}</figcaption>}
 </figure>
@@ -25,7 +25,7 @@ const tall = src.height > src.width
   figure {
     margin-inline: 0;
   }
-  .tall {
+  .phone {
     max-width: 20rem;
     margin-inline: auto;
   }

@@ -1,0 +1,90 @@
+---
+title: Notify
+description: A Notify step sends you a Notification and the Run goes on.
+---
+
+import StepFields from '../../../components/StepFields.astro'
+
+A Notify step sends you a short message as a Notification. The Run doesn't wait for you to read it.
+
+```yaml
+- id: report
+  type: notify
+  message: Built and tested. The branch is yours to merge.
+```
+
+## When to use one
+
+Put one at the end of a Workflow. **A Run that completes tells you nothing by itself**, so without it you find out by looking.
+
+You don't need one for these, which notify you already:
+
+- the Run reaches a [Gate](/cdeck/steps/gate/), or an Agent has questions for you
+- the Run fails
+- a [Guard](/cdeck/workflows/connecting-steps/#end-early-with-a-guard) ends the Run, with the Guard's message
+- an Agent step is close to its time limit
+
+If you want an answer back, use a Gate. If the text should be kept, write it as a Note with a [Task step](/cdeck/steps/task/).
+
+## What it needs
+
+A `message`. To see it, turn on **Notifications** in at least one browser, from the bell in cdeck's header. With none turned on the Step still succeeds, and nobody hears it.
+
+## Write one short line
+
+The Notification has the Task as its title and your message under it, on one line of at most 200 characters. Line breaks become spaces and the rest is cut off. Pressing the Notification opens the Run page.
+
+Say whether you are needed, and leave the details to the Run page: "Two findings. Look before you merge." beats a pasted review. A value works well if it is short, such as `{{ review.verdict }}`.
+
+A new Notification from the same Run replaces the last one. If a Gate comes right after a Notify step, you will most likely see only the Gate's.
+
+## How it ends
+
+It succeeds as soon as the message is on its way, whether or not it arrives. The message isn't shown on the Run page, and later Steps have nothing to read from it.
+
+## Example: say which way it went
+
+The message differs by branch, so you know from the lock screen if you have to do something.
+
+```yaml
+version: 2
+name: check-help-page
+description: Compare a help page with the app and tell me if it is out of date.
+projects: [Pantry]
+steps:
+  - id: compare
+    type: agent
+    changes_files: false
+    prompt: |
+      Compare the help page this Task names with what the app does. Change nothing.
+
+      {{ task }}
+    output:
+      type: object
+      required: [state, differences]
+      properties:
+        state: { type: string, enum: [current, outdated] }
+        differences: { type: string }
+
+  - id: by_state
+    type: condition
+    value: compare.state
+    cases:
+      outdated:
+        - id: keep
+          type: task
+          note: "{{ compare.differences }}"
+        - id: tell_outdated
+          type: notify
+          message: The help page is out of date. The differences are in a Note on the Task.
+    otherwise:
+      - id: tell_current
+        type: notify
+        message: The help page is right. Nothing needs you.
+```
+
+The [Condition](/cdeck/steps/condition/) picks the message, and the long text goes into a Note.
+
+## Fields
+
+<StepFields kind="notify" />

@@ -1,0 +1,272 @@
+---
+title: Agent
+description: An Agent step puts Claude Code or Codex to work on the Task, on its own.
+---
+
+import Shot from '../../../components/Shot.astro'
+import StepFields from '../../../components/StepFields.astro'
+import running from '../../../assets/steps/agent.png'
+import asking from '../../../assets/steps/agent-asking.png'
+
+An Agent step starts Claude Code or Codex with a prompt you wrote and waits until it has finished. This is the Step that reads your code, plans, builds, reviews and fixes.
+
+```yaml
+- id: build
+  type: agent
+  prompt: |
+    Build this Task and commit your work.
+
+    {{ task }}
+```
+
+<Shot src={running} alt="The Agent step implement is Running, at 7 of 30 minutes, with buttons to add 15 or 30 minutes, a short log of what the Agent did, and a box named Steer this step." caption="A running Agent step: its time, its log, and a box to correct it as it works." />
+
+## When to use one
+
+Use an Agent step for anything that needs the repository or a tool. If all you need is one answer to one question, such as "is this risky?", a [Model step](/cdeck/steps/model/) is lighter: one prompt, no tools.
+
+You aren't there to watch an Agent step. If you want to talk the work through, start a Session on the Task instead.
+
+## What the Agent gets
+
+**Your prompt.** The Agent knows about the Task only what the prompt says. Write `{{ task }}` where you want the Task's text: its title, body and Notes, and on a Task linked to a GitHub Issue the Comments too. It is the text as it was when the Run began.
+
+**Values of earlier Steps**, such as `{{ plan.plan }}`. Each step starts a new conversation, so an Agent that builds knows the plan only if you pass it on.
+
+**A skill**, if you name one with `skill:`. The skill is invoked first and your prompt follows it. Claude Code finds the skills of your enabled plugins and those in `~/.claude/skills`, but not the ones in the repository's own `.claude/skills`.
+
+Files you attached to the Task can be read as well. Claude Code also loads the repository's `CLAUDE.md`.
+
+## Changing files, or only reading
+
+An Agent step may change files unless you write `changes_files: false`. Set that on every step that only plans or reviews.
+
+| | Changes files | `changes_files: false` |
+| --- | --- | --- |
+| Works in | The Task's Worktree, a checkout of its own | The Task's Worktree if there is one, else your own checkout |
+| Needs Parallel Sessions | Yes | No |
+| Runs at once in a Project | 1 | 3 |
+
+Nobody is watching, so cdeck never lets a step edit the checkout you work in. It needs a Worktree, and **Parallel Sessions**, a switch on the Project, gives each Task one. With the switch off, a Workflow with such a step can't be Dispatched. cdeck makes the Worktree when the step starts.
+
+A step without a Worktree reads your checkout as it is, unfinished edits included.
+
+:::tip
+Tell the Agent to commit. cdeck doesn't commit for it, and later Steps and the merge work from commits.
+:::
+
+A step that has to wait for a free place, or for a Session on the same Task to end, is Queued and starts by itself. The two numbers are defaults, which you can change in [cdeck's setup](https://github.com/razorblade23/cdeck/blob/main/docs/setup.md#workflows).
+
+## Handing on a result
+
+`output` says what the Agent must return, as a JSON Schema. Later Steps read each field by name.
+
+```yaml
+- id: review
+  type: agent
+  changes_files: false
+  prompt: |
+    Review the commits on this branch against the Task. Change nothing.
+
+    {{ task }}
+  output:
+    type: object
+    required: [verdict, findings]
+    properties:
+      verdict: { type: string, enum: [clean, fix] }
+      findings: { type: string }
+```
+
+The next prompt can now say `{{ review.findings }}`. For any field a [Condition](/cdeck/steps/condition/) or a [Guard](/cdeck/workflows/connecting-steps/#end-early-with-a-guard) reads, use a required `enum`, as `verdict` is here. Free text can't be matched.
+
+An output that doesn't fit the schema fails the step. Without `output`, later Steps have no fields to read.
+
+You can also let a result fail the step: `fails_on: { verdict: [fix] }` would.
+
+## Checking the work with Verify commands
+
+A prompt that says "run the tests" is a request. Verify commands are run by cdeck itself, in the Worktree, after the Agent has finished.
+
+```yaml
+- id: build
+  type: agent
+  prompt: |
+    Build this Task and commit your work.
+
+    {{ task }}
+  verify:
+    commands:
+      - { run: python3 -m unittest, dir: server }
+      - { run: npm test, dir: web }
+```
+
+All the commands run, even after one has failed. A change left uncommitted counts as a failure too. If anything failed, a new Attempt gets the errors and fixes them, then the commands run again. By default that happens at most twice; after that the step fails.
+
+When you retry such a step, the commands run first. You can fix the branch yourself in a Session, press **Retry**, and no Agent is needed.
+
+The commands reach only what the step does. A new Worktree has no `node_modules`, for example. Have cdeck copy it with a [`.worktreeinclude` file](https://github.com/razorblade23/cdeck/blob/main/docs/worktrees.md), or have the Agent install what the tests need, with a Grant for the network.
+
+## What it can reach
+
+An Agent step runs in a Sandbox. It can use its Worktree and the programs installed on your system. These are closed:
+
+- the network, apart from the Agent's own service, and web search
+- your home folder, except what the Agent itself needs
+- GitHub: the Agent can commit, but it has no login to push with
+
+A Grant opens part of that. You name it at the top of the file, and each step that needs it says so:
+
+```yaml
+version: 2
+name: update-packages
+projects: [Pantry]
+grants:
+  npm:
+    domains: [registry.npmjs.org]
+steps:
+  - id: update
+    type: agent
+    grants: [npm]
+    prompt: |
+      Update the packages in web/, run the tests and commit.
+
+      {{ task }}
+```
+
+A Grant can also open folders for reading, such as a toolchain in your home, or turn on web search. Folders known to hold keys and logins are always refused. An Agent can send what it reads to any domain you grant, so grant few.
+
+A Workflow can also give a step tools of its own through [MCP servers](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/spec.md#mcp-servers-adr-0058). Each runs in its own Sandbox.
+
+## Letting it ask you
+
+An Agent step can't stop halfway for a question. With `ask`, it returns its questions as its result, and cdeck brings them to you:
+
+```yaml
+- id: build
+  type: agent
+  prompt: |
+    Build the Task below and commit your work. If you need a decision from me,
+    return needs_info with your questions in summary, each with the answer you recommend.
+
+    {{ task }}
+  output:
+    type: object
+    required: [outcome, summary]
+    properties:
+      outcome: { type: string, enum: [done, needs_info] }
+      summary: { type: string }
+  ask: { when: { outcome: [needs_info] }, questions: summary }
+```
+
+<Shot src={asking} alt="The foot of a Run that is Asking. The Agent asks which of two offline changes wins and recommends the later one. Below are a box for your Answer and the buttons Answer, Go with recommended and Carry on without answering." caption="The Agent's question, with its own recommendation." />
+
+The Run is then **Asking**, and waits as long as you leave it. After your Answer the same step runs again in a new conversation, with the questions and your Answer added to its prompt. What it had already changed is still in the Worktree. **Carry on without answering** takes the result as it stands and goes to the next Step. See [When a Run waits for you](/cdeck/workflows/questions/) for each button.
+
+## Limits
+
+Each Attempt, one go of the step, has limits. You can set your own under `limits`.
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| Time (`minutes`) | 30 | 30 |
+| Spend (`usd`) | $5, an estimate | Not available |
+| Tokens (`tokens`) | Not available | 2,000,000 |
+| Turns (`turns`) | No limit | Not available |
+
+cdeck notifies you when a step gets close to its time limit. **+15 min** and **+30 min** on the Run page give it more while it runs.
+
+## Claude Code or Codex
+
+Claude Code runs the step unless you write `agent: codex` on it, or at the top of the file for all of them. Your default Agent for Sessions doesn't count here.
+
+One Agent can review the other's work: build with one, and set the other on the review step.
+
+Besides its limits, a Codex step differs in these ways:
+
+- You can't steer it. The box to correct a running step is there for Claude Code only.
+- It reports tokens but no cost, so its cost shows as not reported.
+- A Grant for it can't open Unix sockets or set a time for single commands.
+
+`model` picks the model. One you choose when you Dispatch the Run comes before it, for the steps of that model's Agent.
+
+## How it can end
+
+**Succeeded.** The Agent finished, its output fits, and the Verify commands passed. The Run goes on.
+
+**Failed.** The Run ends as Failed too, and you get a Notification. The Run page gives the reason. Common ones are a limit reached, an output that doesn't fit, Verify commands that still fail, and a Plan limit of your subscription.
+
+**Retry** starts the step again in a new conversation, and lets you raise its limits first. Earlier Steps are not repeated. See [When a Run fails](/cdeck/workflows/failed-run/).
+
+A step also fails if a branch or tag other than the Task's changed while it ran. If that change was yours, press **Accept these changes and carry on**.
+
+## Example: build, then review
+
+The first Agent builds and may ask. cdeck runs the tests. A second Agent, which hasn't seen the first one's reasoning, reviews the result, and a Guard ends the Run with the findings if there are any.
+
+```yaml
+version: 2
+name: build-and-review
+description: Build the Task, test it, then have it reviewed.
+projects: [Pantry]
+steps:
+  - id: build
+    type: agent
+    prompt: |
+      Build the Task below and commit your work. If you need a decision from me,
+      return needs_info with your questions in summary.
+
+      {{ task }}
+    output:
+      type: object
+      required: [outcome, summary]
+      properties:
+        outcome: { type: string, enum: [done, needs_info] }
+        summary: { type: string }
+    ask: { when: { outcome: [needs_info] }, questions: summary }
+    verify:
+      commands:
+        - { run: python3 -m unittest, dir: server }
+    limits: { minutes: 60, usd: 10 }
+
+  - id: review
+    type: agent
+    changes_files: false
+    prompt: |
+      Review the commits on this branch against the Task. Change nothing.
+      The Agent that built it says: {{ build.summary }}
+
+      {{ task }}
+    output:
+      type: object
+      required: [verdict, findings]
+      properties:
+        verdict: { type: string, enum: [clean, fix] }
+        findings: { type: string }
+    guard:
+      when: { verdict: [clean] }
+      otherwise: "The review found something: {{ review.findings }}"
+
+  - id: report
+    type: notify
+    message: Built, tested and reviewed. The branch is yours to merge.
+```
+
+To have the findings fixed instead of ending there, put a [Condition](/cdeck/steps/condition/) after the review, or both in a [Repeat step](/cdeck/steps/repeat/).
+
+An Agent step can also [write the Pull request's description](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/spec.md#writing-the-pull-requests-description-adr-0067) from the finished branch.
+
+## Fields
+
+<StepFields kind="agent" />
+
+### The `verify` block
+
+<StepFields kind="verify" />
+
+### A Grant
+
+<StepFields kind="grant" />
+
+### The `guard` block
+
+<StepFields kind="guard" />

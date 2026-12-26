@@ -1,0 +1,96 @@
+---
+// A Condition: the Run takes one branch, and both lead to the Step after it.
+import MovingFigure from './MovingFigure.astro'
+---
+
+<MovingFigure caption="The review said fix, so the Run takes that case. Either way it goes on to the Step after the Condition.">
+  <svg viewBox="0 0 400 330" role="img" aria-labelledby="branches-title">
+    <title id="branches-title">
+      The Step review answers fix. The Condition by_verdict has a case fix, which runs the Agent step
+      repair, and an otherwise, which has no Steps. The Run takes the case fix. Both branches end at the
+      Step report.
+    </title>
+
+    <path class="line" d="M200 50V84M200 128V152H103V178M200 152H297V260H200V274M103 222V260H200" />
+    <path class="taken" d="M200 50V84M200 128V152H103V178M103 222V260H200V274" />
+
+    <rect class="box" x="90" y="8" width="220" height="42" rx="10" />
+    <text class="strong" x="104" y="34">review</text>
+    <text class="end" x="296" y="34">verdict: fix</text>
+
+    <rect class="box" x="90" y="84" width="220" height="44" rx="10" />
+    <text class="strong" x="104" y="111">by_verdict</text>
+    <text class="end" x="296" y="111">Condition</text>
+
+    <text class="case" x="93" y="170">fix</text>
+    <text class="muted" x="307" y="170">otherwise</text>
+
+    <rect class="box" x="18" y="178" width="170" height="44" rx="10" />
+    <text class="strong" x="32" y="205">repair</text>
+    <text class="end" x="174" y="205">Agent</text>
+    <text class="muted" x="307" y="205">no Steps</text>
+
+    <rect class="box" x="90" y="274" width="220" height="44" rx="10" />
+    <text class="strong" x="104" y="301">report</text>
+    <text class="end" x="296" y="301">Notify</text>
+
+    <circle class="dot" r="6" aria-hidden="true" />
+  </svg>
+</MovingFigure>
+
+<style>
+  .box {
+    fill: var(--cdeck-raised);
+    stroke: var(--cdeck-raised-border);
+  }
+  .line,
+  .taken {
+    fill: none;
+    stroke: var(--sl-color-gray-4);
+    stroke-width: 1.5;
+  }
+  .line {
+    stroke-dasharray: 4 4;
+  }
+  .taken {
+    stroke: var(--sl-color-accent);
+    stroke-width: 2.5;
+  }
+  text {
+    fill: var(--sl-color-gray-2);
+    font-size: 13px;
+  }
+  .strong {
+    fill: var(--sl-color-white);
+    font-weight: 600;
+  }
+  .muted {
+    fill: var(--sl-color-gray-3);
+  }
+  .case {
+    fill: var(--sl-color-accent-high);
+    font-weight: 600;
+    text-anchor: end;
+  }
+  .end {
+    text-anchor: end;
+  }
+  .dot {
+    display: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .dot {
+      display: inline;
+      fill: var(--sl-color-accent-high);
+      offset-path: path('M200 50V152H103V260H200V274');
+      offset-rotate: 0deg;
+      animation: branch 7s ease-in-out infinite both;
+    }
+  }
+  @keyframes branch {
+    0% { offset-distance: 0%; opacity: 0; }
+    6% { offset-distance: 0%; opacity: 1; }
+    75% { offset-distance: 100%; opacity: 1; }
+    88%, 100% { offset-distance: 100%; opacity: 0; }
+  }
+</style>

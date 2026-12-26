@@ -25,12 +25,12 @@ A Gate stops the Run and asks you something. The Run stays there until you press
 
 ## When to use one
 
-Put a Gate where a wrong turn gets expensive: after an Agent has planned and before another one builds, or before a list of Child Tasks is created.
+Put a Gate where a wrong turn gets expensive: after an Agent has planned and before another one builds, or before [a list of Child Tasks is created](/cdeck/steps/task/#creating-child-tasks-from-a-list).
 
 Two other ways to decide don't need a Gate:
 
-- If an earlier Step already gave the answer, a Condition can read it and pick the branch without you.
-- If the Agent is the one with questions, let its Step ask you. The questions are then its own, and it carries on with your replies.
+- If an earlier Step already gave the answer, a [Condition](/cdeck/steps/condition/) can read it and pick the branch without you.
+- If the Agent is the one with questions, [let its Step ask you](/cdeck/steps/agent/#letting-it-ask-you). The questions are then its own, and it carries on with your replies.
 
 ## What it needs
 
@@ -56,8 +56,8 @@ Your answer is final. cdeck doesn't ask you to confirm it, and you can't take it
 
 **An answer changes nothing by itself.** With only a `message` and `answers`, the Run goes on to the next Step whichever button you press, even one called `stop`. Two things make an answer count:
 
-- A **Guard** on the Gate names the answers that let the Run go on. Any other answer ends the Run as Completed, and you get the Guard's message as a Notification. Guards need `version: 2` at the top of the file.
-- A **Condition** after the Gate reads `ok.answer` and runs different Steps for each answer.
+- A **[Guard](/cdeck/workflows/connecting-steps/#end-early-with-a-guard)** on the Gate names the answers that let the Run go on. Any other answer ends the Run as Completed, and you get the Guard's message as a Notification. Guards need `version: 2` at the top of the file.
+- A **[Condition](/cdeck/steps/condition/)** after the Gate reads `ok.answer` and runs different Steps for each answer.
 
 Use a Guard for go or stop. Use a Condition when both answers lead to more work.
 

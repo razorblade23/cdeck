@@ -1,0 +1,96 @@
+---
+title: Issue
+description: An Issue step posts a comment on the GitHub Issue the Task came from.
+---
+
+import StepFields from '../../../components/StepFields.astro'
+
+An Issue step posts one comment on the Task's GitHub Issue, and does nothing else there. It can't label, close or edit the Issue.
+
+```yaml
+- id: ask_reporter
+  type: issue
+  comment: Which phone and which version of Pantry did you see this on?
+```
+
+## When to use one
+
+Use it when someone outside cdeck should read something: a reporter who left out a detail, or people who wait for news.
+
+- For a question to you, let the [Agent step ask](/cdeck/steps/agent/#letting-it-ask-you) or use a [Gate](/cdeck/steps/gate/).
+- For Labels, Notes and Child Tasks in cdeck, use a [Task step](/cdeck/steps/task/).
+
+## What it needs
+
+A **Linked Task**, which is one that has a GitHub Issue. A Workflow with an Issue step anywhere in it can't be Dispatched on any other Task, even if the Run would never reach that Step.
+
+The Issue must still be open when the Step runs, and cdeck must be able to write to GitHub. It uses your own `gh` login, so the comment is posted under your name.
+
+:::caution
+The comment is public if the repository is. An Agent may have written it, so put a Gate before the Step and show the text there.
+:::
+
+## What gets posted
+
+Your text, with the values of earlier Steps filled in, and a last line that says cdeck posted it, with the Run and the Step. An `@name` in it notifies nobody: cdeck makes it plain text.
+
+The Step doesn't wait for a reply. The Run goes on at once. When the reply is there, Dispatch a new Run: its `{{ task }}` holds the Issue's comments as they are then.
+
+## How it can end
+
+It succeeds once the comment is on GitHub. It fails, and the Run with it, if the Issue has been closed or GitHub can't be reached. After **Retry** the same comment isn't posted twice.
+
+Later Steps have nothing to read from it.
+
+## Example: ask the reporter, once you agree
+
+A Model step looks for a missing detail. If there is one, you see the question before the reporter does.
+
+```yaml
+version: 2
+name: check-report
+description: Ask the reporter for what a bug report leaves out.
+projects: [Pantry]
+steps:
+  - id: check
+    type: model
+    prompt: |
+      Can someone reproduce this bug from the report alone? If not, write one short,
+      friendly comment that asks the reporter for what is missing.
+
+      {{ task }}
+    output:
+      type: object
+      required: [report, question]
+      properties:
+        report: { type: string, enum: [complete, incomplete] }
+        question: { type: string }
+    guard:
+      when: { report: [incomplete] }
+      otherwise: The report has what it needs.
+
+  - id: ok
+    type: gate
+    message: |
+      Post this on the Issue?
+
+      {{ check.question }}
+    answers: [post, skip]
+    guard:
+      when: { answer: [post] }
+      otherwise: Nothing was posted.
+
+  - id: ask_reporter
+    type: issue
+    comment: "{{ check.question }}"
+
+  - id: mark
+    type: task
+    add: [needs-info]
+```
+
+The last Step is a [Task step](/cdeck/steps/task/), so the Label is set in cdeck and not on GitHub.
+
+## Fields
+
+<StepFields kind="issue" />
