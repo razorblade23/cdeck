@@ -171,7 +171,7 @@ def _tip_to_keep(ctx: AgentSteps, db: Session, task: Task, at: Combining) -> str
     if missing:
         raise RuleViolation(
             "child_commit_missing",
-            f"{branch} no longer holds the commit of every combined Child Task. Missing: "
+            f"{branch_name} no longer holds the commit of every combined Child Task. Missing: "
             f"{', '.join(missing)}.",
         )
     return tip

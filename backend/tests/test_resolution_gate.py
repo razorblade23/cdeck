@@ -279,6 +279,7 @@ def test_go_is_refused_when_a_childs_commit_is_gone_from_the_branch(
 
     said = refused(client, parent, "child_commit_missing")
 
+    assert said.startswith(f"{parent.branch} no longer holds the commit of every combined")
     for child, tip in zip(parent.children, parent.tips, strict=True):
         assert f"T-{child['task_id']} {child['task_title']} ({tip[:8]})" in said
 
