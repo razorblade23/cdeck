@@ -6,7 +6,7 @@
 #   SCENES='cook-times run' sh website/media/record.sh DIRECTORY  some
 #
 # The raw recordings go to DIRECTORY, outside the repository: they hold paths of this machine. Then
-# `python3 website/media/scrub.py DIRECTORY` checks them and writes recordings/. See docs/README.md.
+# `python3 website/media/scrub.py DIRECTORY` checks them and writes recordings/. See docs/website.md.
 #
 # It runs in a throwaway cdeck (scripts/preview.sh), with a repository, tmux, PATH and git identity of
 # its own. `claude` gets your home, as that is where it finds its login, but none of your settings,

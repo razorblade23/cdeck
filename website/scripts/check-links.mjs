@@ -67,7 +67,7 @@ for (const [file, { url, tags }] of pages) {
 
 // What points to the site from outside it.
 const repository = fileURLToPath(new URL('../..', import.meta.url))
-for (const name of ['README.md', 'CONTRIBUTING.md', 'docs/README.md', 'frontend/src/docsSite.ts']) {
+for (const name of ['README.md', 'CONTRIBUTING.md', 'docs/README.md', 'docs/website.md', 'frontend/src/docsSite.ts']) {
   const text = readFileSync(join(repository, name), 'utf8')
   for (const [link] of text.matchAll(/https:\/\/razorblade23\.github\.io\/cdeck[^\s)>'"`]*/g)) {
     const found = problem(link, `${BASE}/`)

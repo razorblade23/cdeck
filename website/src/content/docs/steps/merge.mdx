@@ -45,8 +45,8 @@ cdeck pushes the branch and opens a Pull request, or takes the one that is open.
 
 - **They pass:** it merges, by the Project's **Merge method**.
 - **None appear within a minute:** it takes it that there are none, and merges.
-- **One fails:** the step fails and names the check.
-- **They still run after 60 minutes:** the step fails.
+- **One fails:** the Step fails and names the check.
+- **They still run after 60 minutes:** the Step fails.
 
 **Wait for checks**, next to the other switch, turns the waiting off. GitHub can then still refuse the merge.
 
@@ -63,13 +63,13 @@ A Merge step stops where it isn't sure. It fails, leaves the branch as it is and
 - the branch changes anything under `.github/`
 - GitHub can't be reached or refuses
 
-Put it right in a Session on the Task and press **Retry**. The step takes the branch as it is then. If you merged by hand meanwhile, it notices and goes on.
+Put it right in a Session on the Task and press **Retry**. The Step takes the branch as it is then. If you merged by hand meanwhile, it notices and goes on.
 
 For a change under `.github/`, a Retry fails again. Press **Merge** yourself.
 
 ## Let an Agent deal with it
 
-Two blocks let an Agent try before the step fails:
+Two blocks let an Agent try before the Step fails:
 
 ```yaml
 - id: ship
@@ -81,7 +81,7 @@ Two blocks let an Agent try before the step fails:
   fix_checks: {}
 ```
 
-**`resolve`** is for a Conflict with the default branch. An Agent resolves it, and cdeck runs the `verify` commands on the result. It is merged only if those commands or a GitHub check passed. If nothing tested it, the step is Skipped and you decide.
+**`resolve`** is for a Conflict with the default branch. An Agent resolves it, and cdeck runs the `verify` commands on the result. It is merged only if those commands or a GitHub check passed. If nothing tested it, the Step is Skipped and you decide.
 
 **`fix_checks`** is for failed checks. An Agent gets the end of their logs, fixes the cause and commits. cdeck pushes that and waits for the checks again.
 
@@ -91,11 +91,11 @@ Each gets two tries unless you set `rounds`. No Gate follows either of them, and
 
 `{{ ship.pull_request }}` is the address of the Pull request, and `{{ ship.merge_commit }}` the commit it made. There are also `head`, `method`, `fixes` and `resolved`.
 
-**A Skipped step gives no values.** A Notify step that names one would then fail the Run, so write a message that is true either way, as below.
+**A Skipped Step gives no values.** A Notify step that names one would then fail the Run, so write a message that is true either way, as below.
 
 ## Example: build, test, ask, merge
 
-The Agent's work is tested before the step succeeds. The Gate is optional: without it, nobody looks before the merge.
+The Agent's work is tested before the Step succeeds. The Gate is optional: without it, nobody looks before the merge.
 
 ```yaml
 version: 2

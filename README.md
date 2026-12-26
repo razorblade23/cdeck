@@ -43,7 +43,7 @@ Capitalised words such as Task, Project, Session, Run, Workflow and Desk are cde
 
 ### Workflows and automation
 
-- **Workflows.** Run a pipeline of [Agent steps on a Task](https://razorblade23.github.io/cdeck/workflows/file/), such as triage and then implement, with Gates where you approve, and [create and edit it in the browser](https://razorblade23.github.io/cdeck/workflows/file/#make-one-in-cdeck) as a tree of Steps.
+- **Workflows.** Write once in a file which [Agent steps to run on a Task](https://razorblade23.github.io/cdeck/workflows/file/), such as triage and then implement, with Gates where you approve, and [create and edit it in the browser](https://razorblade23.github.io/cdeck/workflows/file/#make-one-in-cdeck) as a tree of Steps.
 - **Sandboxed.** Every program of a Run, the Agent, its checks and its [MCP servers](docs/workflows/spec.md#mcp-servers-adr-0058), runs in a [Sandbox](docs/workflows/spec.md#the-sandbox-around-the-whole-agent-process-adr-0057) that reaches only what the Workflow file grants.
 - **Triage and Tracks.** Triage [assesses a Task](https://razorblade23.github.io/cdeck/workflows/triage/) (its Kind, Effort and Areas) and each Project's [Tracks](https://razorblade23.github.io/cdeck/workflows/tracks/) say which Workflow runs for it. [Run Next](https://razorblade23.github.io/cdeck/workflows/run/#start-several-at-once) starts the whole Next Column with one confirmation, and a big Task can be [broken down](docs/workflows/breakdown.md) into Child Tasks whose Runs are combined into one branch.
 - **Local models too.** A Model step can run on a [Backend](https://razorblade23.github.io/cdeck/steps/model/#running-it-on-a-local-model) such as Ollama instead of Claude, and falls back to Claude if it fails.

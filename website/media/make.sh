@@ -6,7 +6,7 @@
 #   sh website/media/make.sh              all shots
 #   ONLY=steps/gate sh website/media/make.sh    one shot, or all below a folder
 #
-# `make site-media` builds the frontend first. See docs/README.md.
+# `make site-media` builds the frontend first. See docs/website.md.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 fail() { echo "site-media: $*" >&2; exit 1; }

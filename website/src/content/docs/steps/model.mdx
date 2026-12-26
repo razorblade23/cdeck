@@ -53,7 +53,7 @@ These work in an Agent's prompt too.
 
 ## Running it on a local model
 
-A Model step runs on Claude unless it names a Backend: a model server of your own, such as [Ollama](https://ollama.com). Add one in **Settings**, under **Backends**, with a name, an address, a model and its context size. The step then uses the name:
+A Model step runs on Claude unless it names a Backend: a model server of your own, such as [Ollama](https://ollama.com). Add one in **Settings**, under **Backends**, with a name, an address, a model and its context size. The Step then uses the name:
 
 ```yaml
 - id: size
@@ -70,9 +70,9 @@ A Model step runs on Claude unless it names a Backend: a model server of your ow
       size: { type: string, enum: [small, large] }
 ```
 
-A local step costs nothing and doesn't draw on your Plan limits. By default one runs at a time. A Workflow that names a Backend you haven't added is invalid.
+A local Step costs nothing and doesn't draw on your Plan limits. By default one runs at a time. A Workflow that names a Backend you haven't added is invalid.
 
-**If the local model fails, cdeck asks Claude once.** That happens when the server doesn't answer, the time runs out, the answer doesn't fit the `output`, or the prompt is too long for the model. The Run page says why. The model for this is the Claude model you chose at Dispatch, else the step's `model`, else Haiku.
+**If the local model fails, cdeck asks Claude once.** That happens when the server doesn't answer, the time runs out, the answer doesn't fit the `output`, or the prompt is too long for the model. The Run page says why. The model for this is the Claude model you chose at Dispatch, else the Step's `model`, else Haiku.
 
 :::caution
 You can't turn this off. Don't count on a Backend to keep a Task's text on your machine: if the local model fails, the prompt goes to Claude.
@@ -82,7 +82,7 @@ You can't turn this off. Don't count on a Backend to keep a Task's text on your 
 
 On the Run page it looks like an Agent step, with its time and its cost. You can't steer it.
 
-If the answer fits the `output`, the step succeeds and the Run goes on. If it fails, on Claude too where it began locally, the Run fails and you get a Notification. **Retry** asks again, on the Backend first if the step names one.
+If the answer fits the `output`, the Step succeeds and the Run goes on. If it fails, on Claude too where it began locally, the Run fails and you get a Notification. **Retry** asks again, on the Backend first if the Step names one.
 
 A Model step can also ask you a question and wait for your Answer. `ask` works as it does on an [Agent step](/cdeck/steps/agent/#letting-it-ask-you).
 

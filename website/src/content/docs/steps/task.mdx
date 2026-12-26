@@ -26,7 +26,7 @@ It writes in cdeck only, and nothing on GitHub. To answer someone on the Issue, 
 
 At least one of `add`, `remove`, `note` or `create`. It works on every Task, with or without a GitHub Issue, and needs no Worktree.
 
-A step with `create` does nothing else. Use two Task steps if you also want a Label or a Note.
+A Step with `create` does nothing else. Use two Task steps if you also want a Label or a Note.
 
 ## Labels and Notes
 
@@ -34,7 +34,7 @@ Labels are written out in the file. `{{ }}` isn't filled in there, so an Agent c
 
 A Label set this way doesn't start another Workflow, even one that has a Trigger for it. Only a Label you add yourself does that.
 
-A Note can hold values of earlier Steps. It is shown as written by cdeck, with a link to the Run. Retrying the step doesn't add it twice.
+A Note can hold values of earlier Steps. It is shown as written by cdeck, with a link to the Run. Retrying the Step doesn't add it twice.
 
 ## Creating Child Tasks from a list
 
@@ -93,17 +93,17 @@ steps:
 
 The list comes from an Agent step, as a required array. Each item has a `title`, a `body` and optionally `blocked_by`, which can point only to items before it. The new Tasks appear in Later, in the order of the list, with the Labels under `add`.
 
-The whole list is checked first. If one item is wrong, or there are more than `max`, the step fails and nothing is created.
+The whole list is checked first. If one item is wrong, or there are more than `max`, the Step fails and nothing is created.
 
 ## How it can end
 
-It succeeds at once, or it fails and writes nothing. Apart from a bad list, a Note that comes out empty is the usual reason. The Run then fails, and **Retry** tries the step again.
+It succeeds at once, or it fails and writes nothing. Apart from a bad list, a Note that comes out empty is the usual reason. The Run then fails, and **Retry** tries the Step again.
 
 The Agent's list isn't asked for again when you retry. If the list itself is wrong, Dispatch the Workflow afresh.
 
 ## What later Steps can use
 
-There is no `{{ make.… }}` to read. A creating step has one use for later Steps: a [Delegate step](/cdeck/steps/delegate/) names it, as `tasks: make`, and begins a Run on each new Child Task.
+There is no `{{ make.… }}` to read. A creating Step has one use for later Steps: a [Delegate step](/cdeck/steps/delegate/) names it, as `tasks: make`, and begins a Run on each new Child Task.
 
 ## Fields
 

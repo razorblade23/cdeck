@@ -28,7 +28,7 @@ A Combine doesn't touch your default branch. That is what a [Merge step](/cdeck/
 
 - A [Join](/cdeck/steps/join/) before it on every path, named in `join`. The [chain up to there](/cdeck/steps/delegate/#example-split-and-build) is on the Delegate page.
 - **[Parallel Sessions](/cdeck/sessions/parallel/)** on in the Project. The Parent Task gets a Worktree if it has none.
-- Nothing uncommitted in that Worktree. cdeck fails the step rather than touch your changes.
+- Nothing uncommitted in that Worktree. cdeck fails the Step rather than touch your changes.
 
 ## What happens
 
@@ -40,7 +40,7 @@ Only Completed Child Runs are combined. A Cancelled one is left out, and the Run
 
 ## When branches conflict
 
-A **Conflict** is a merge git can't make alone, because two Child Runs changed the same lines. By default the step then fails. It names the files, and puts the branch back to where it was before the step.
+A **Conflict** is a merge git can't make alone, because two Child Runs changed the same lines. By default the Step then fails. It names the files, and puts the branch back to where it was before the Step.
 
 Open a [Session](/cdeck/sessions/start/) on the Parent Task, merge the branch it names, commit, and press **Retry**. What you merged isn't merged again.
 
@@ -60,7 +60,7 @@ The Agent knows what the Child Tasks on both sides were meant to do. It asks you
 **If an Agent resolved anything, a Gate always follows.** It isn't in your file and you can't leave it out. It shows each file with the Agent's reason:
 
 - `go` accepts the branch as it is.
-- `no` fails the step and puts the branch back. Add a note and press **Retry**, and the Agent gets your note on its next try.
+- `no` fails the Step and puts the branch back. Add a note and press **Retry**, and the Agent gets your note on its next try.
 
 With no Conflict there is no Agent and no Gate.
 

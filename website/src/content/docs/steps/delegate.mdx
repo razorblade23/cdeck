@@ -70,7 +70,7 @@ That last merge can meet a Conflict, where two branches changed the same lines. 
 
 ## While they run
 
-The step succeeds as soon as all Child Runs have begun. It doesn't wait for them. Without a Join, the Parent Run goes straight on and may end long before they do.
+The Step succeeds as soon as all Child Runs have begun. It doesn't wait for them. Without a Join, the Parent Run goes straight on and may end long before they do.
 
 <Shot src={parentRun} alt="The Run page of Shared shopping lists, At a Join. Under the Step build are seven Child Runs. Two are Completed, one is Running, one is Asking, two are Queued and one has Failed. Each line says what the Child Run starts from." caption="Under build, each Child Run has its state and what it builds on. Press one to open it." />
 
@@ -78,13 +78,13 @@ A Child Run asks you, fails and is retried like any Run. It must commit somethin
 
 **Cancel Run** on the Parent Run cancels the Child Runs that haven't ended. If you cancel one Child Run, those that build on it are cancelled too, and the others go on.
 
-## When the step itself fails
+## When the Step itself fails
 
-It checks everything before it begins anything. If the Workflow has become invalid, or a Child Task is already in Done or has another Run, the step fails and no Child Run begins. Put that right, then **Retry**.
+It checks everything before it begins anything. If the Workflow has become invalid, or a Child Task is already in Done or has another Run, the Step fails and no Child Run begins. Put that right, then **Retry**.
 
 ## What later Steps can use
 
-There is no `{{ build.… }}` to read. A Join names this step, as `delegate: build`, and gives you the results.
+There is no `{{ build.… }}` to read. A Join names this Step, as `delegate: build`, and gives you the results.
 
 ## Example: split and build
 

@@ -43,7 +43,7 @@ Adapted from [`human-writing`](https://github.com/pr-pm/prpm/blob/main/.claude/s
 - Show, then explain: a picture, a Workflow file or a command before the paragraph about it.
 - Every example runs. A Workflow in a page is a valid file or a valid Step, and uses the Pantry sample Project.
 - A list is for things that are parallel. An explanation is prose.
-- End with where to go next, never with a summary.
+- End with where to go next, never with a summary. A Step page ends with its field tables instead, and links other Steps where it speaks of them.
 - Each picture has alt text that says what to see in it.
 
 ## A Step page
@@ -57,8 +57,10 @@ In this order, each short:
 5. What happens while it runs, and what you see on the Run page.
 6. How it can end, and what the Run does then.
 7. What it passes on, and how a later Step reads it.
-8. The generated table of its fields.
-9. A worked example that connects it to other Steps.
+8. A worked example that connects it to other Steps.
+9. The generated table of its fields, which is for looking things up and ends the page.
+
+Leave out what has nothing to say: a Step that is over at once needs no part about its running.
 
 ## Before you finish
 
