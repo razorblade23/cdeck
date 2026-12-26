@@ -1,0 +1,120 @@
+---
+title: Combine
+description: A Combine merges the branches of the Child Runs onto the Parent Task's branch.
+---
+
+import ChildRuns from '../../../components/diagrams/ChildRuns.astro'
+import Shot from '../../../components/Shot.astro'
+import StepFields from '../../../components/StepFields.astro'
+import combined from '../../../assets/steps/combine.png'
+
+A Combine gathers what the Child Runs built. It merges their branches onto the branch of the Parent Task, so you review and merge one branch instead of many.
+
+```yaml
+- id: together
+  type: combine
+  join: wait
+```
+
+<ChildRuns at="combine" caption="Child Run 2 already holds the work of 1, so two merges are enough." />
+
+## When to use one
+
+Use it when the Child Tasks are parts of one change that should be reviewed, tested and merged together. Without it each Child Task keeps its own branch and you merge them one by one.
+
+A Combine doesn't touch your default branch. That is what a [Merge step](/cdeck/steps/merge/) does, or the **Merge** button on the Run page.
+
+## What it needs
+
+- A [Join](/cdeck/steps/join/) before it on every path, named in `join`. The [chain up to there](/cdeck/steps/delegate/#example-split-and-build) is on the Delegate page.
+- **Parallel Sessions** on in the Project. The Parent Task gets a Worktree if it has none.
+- Nothing uncommitted in that Worktree. cdeck fails the step rather than touch your changes.
+
+## What happens
+
+cdeck does this with git, and **no Agent runs**. It merges in the order of the list and keeps every commit. Nothing is rebased, squashed or pushed, and the branches of the Child Tasks stay as they are.
+
+Only Completed Child Runs are combined. A Cancelled one is left out, and the Run goes on without it. If that isn't what you want, check the Join's [`outcome`](/cdeck/steps/join/#example-stop-if-a-part-is-missing) first.
+
+<Shot src={combined} alt="The Run page of Plan the meals of a week, Completed. The Step together says combined onto cdeck/2-plan-the-meals-of-a-week and lists three Child Tasks." caption="The Step names the branch and the Child Tasks that are in it." />
+
+## When branches conflict
+
+A **Conflict** is a merge git can't make alone, because two Child Runs changed the same lines. By default the step then fails. It names the files, and puts the branch back to where it was before the step.
+
+Open a Session on the Parent Task, merge the branch it names, commit, and press **Retry**. What you merged isn't merged again.
+
+### Let an Agent resolve it
+
+With `resolve`, an Agent works on each Conflict first. `{}` means the default settings:
+
+```yaml
+- id: together
+  type: combine
+  join: wait
+  resolve: {}
+```
+
+The Agent knows what the Child Tasks on both sides were meant to do. It asks you if they contradict each other, and cdeck commits the result.
+
+**If an Agent resolved anything, a Gate always follows.** It isn't in your file and you can't leave it out. It shows each file with the Agent's reason:
+
+- `go` accepts the branch as it is.
+- `no` fails the step and puts the branch back. Add a note and press **Retry**, and the Agent gets your note on its next try.
+
+With no Conflict there is no Agent and no Gate.
+
+An Agent never resolves a Conflict in `.claude/`, `.codex/`, `.agents/` or `.mcp.json`. Those stay with you.
+
+## What later Steps can read
+
+| Value | What it holds |
+| --- | --- |
+| `{{ together.branch }}` | The Parent Task's branch |
+| `{{ together.tip }}` | Its newest commit |
+| `{{ together.combined }}` | The Child Tasks that are in it, one to a line |
+| `{{ together.left_out }}` | Those that were Cancelled |
+| `{{ together.resolved }}` | The Conflicts an Agent resolved, with their files |
+
+An Agent step after the Combine works in the Parent Task's Worktree, so it sees all the parts together.
+
+## Example: combine, review, report
+
+These Steps follow the Join. The review is the first time an Agent sees the whole.
+
+```yaml
+- id: together
+  type: combine
+  join: wait
+  resolve: {}
+
+- id: review
+  type: agent
+  changes_files: false
+  prompt: |
+    Review this branch against the Task below. It joins these parts, each built
+    alone, so look at where they meet:
+
+    {{ together.combined }}
+
+    {{ task }}
+  output:
+    type: object
+    required: [summary]
+    properties:
+      summary: { type: string }
+
+- id: report
+  type: notify
+  message: "{{ together.branch }} is ready. {{ review.summary }}"
+```
+
+When you merge that branch from cdeck, the Child Tasks in it move to Done with the Parent Task.
+
+## Fields
+
+<StepFields kind="combine" />
+
+### The `resolve` block
+
+<StepFields kind="resolve" />

@@ -1,0 +1,52 @@
+version: 2
+name: review-and-fix
+description: Build the Task, then review and fix it at most twice.
+projects: [Pantry]
+steps:
+  - id: build
+    type: agent
+    prompt: |
+      Build this Task and commit your work.
+
+      {{ task }}
+
+  - id: polish
+    type: repeat
+    max: 2
+    until: { value: review.verdict, in: [clean] }
+    guard:
+      when: { met: [true] }
+      otherwise: "Still not clean after {{ polish.pass }} Passes: {{ review.brief }}"
+    steps:
+      - id: review
+        type: agent
+        changes_files: false
+        prompt: |
+          Review the commits on this branch against the Task below. Change nothing.
+          This is Pass {{ polish.pass }}. Before it, the fixer said: {{ fix.summary }}
+
+          Answer clean, or fix with a brief for whoever fixes it.
+
+          {{ task }}
+        output:
+          type: object
+          required: [verdict, brief]
+          properties:
+            verdict: { type: string, enum: [clean, fix] }
+            brief: { type: string }
+
+      - id: fix
+        type: agent
+        prompt: |
+          Fix what the review found and commit your work:
+
+          {{ review.brief }}
+        output:
+          type: object
+          required: [summary]
+          properties:
+            summary: { type: string }
+
+  - id: report
+    type: notify
+    message: "Reviewed clean in Pass {{ polish.pass }}. The branch is yours to merge."

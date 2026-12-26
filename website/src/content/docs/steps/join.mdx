@@ -1,0 +1,95 @@
+---
+title: Join
+description: A Join waits until every Child Run has ended, then tells you how they went.
+---
+
+import ChildRuns from '../../../components/diagrams/ChildRuns.astro'
+import StepFields from '../../../components/StepFields.astro'
+
+A Join makes the Run wait for its Child Runs, the Runs a [Delegate step](/cdeck/steps/delegate/) began. When the last one has ended, it goes on and passes you their results.
+
+```yaml
+- id: wait
+  type: join
+  delegate: build
+```
+
+<ChildRuns at="join" caption="The Join holds the Parent Run until all three have Completed." />
+
+## When to use one
+
+Put it after a Delegate step whenever something comes after the Child Runs: a review of the whole, a Combine, or a Notification that all is built. Leave it out if the Parent Run has nothing more to do.
+
+It waits for Child Runs only. To wait for you, use a [Gate](/cdeck/steps/gate/).
+
+## What it needs
+
+A Delegate step before it on every path, named in `delegate`. The [whole chain](/cdeck/steps/delegate/#example-split-and-build) is on the Delegate page.
+
+## While it waits
+
+The Run is **At a Join**. It runs nothing and takes no place from its Child Runs. There is no time limit.
+
+It isn't waiting for you, so it doesn't appear under **Needs you** on the Desk. A Child Run that has failed or has a question does.
+
+## What ends the wait
+
+| A Child Run is | The Join |
+| --- | --- |
+| Completed | Counts it as done |
+| Cancelled | Counts it as ended, and the outcome says so |
+| Asking or At a Gate | Waits until you have answered |
+| Failed | **Waits until you act** |
+
+### When a Child Run fails
+
+The Join never skips a failed Child Run by itself. You have three ways on:
+
+- **Retry it** on its own Run page. The Join goes on once it has Completed. This works only while the Parent Run is unfinished.
+- **Do without it.** Move its Task to Done. cdeck gives the Child Run up and counts it as Cancelled, along with every Child Run that builds on it. The Join goes on with the rest.
+- **Cancel the Parent Run.** That cancels every Child Run that hasn't ended. If you change your mind, **Retry** on the Parent Run brings those back too, and it waits at the Join again.
+
+You can't retry a Child Run you cancelled yourself.
+
+## What later Steps can read
+
+| Value | What it holds |
+| --- | --- |
+| `{{ wait.outcome }}` | `completed` if every Child Run Completed, `some_cancelled` if any was Cancelled |
+| `{{ wait.summaries }}` | What the Child Runs reported, one to a line, in the order of the list |
+
+A summary is the `summary` field that the last Agent or Model step of a Child Run returned. A Child Run without that field is left out of the list, so give the Workflow you delegate to an `output` with a `summary`.
+
+## Example: stop if a part is missing
+
+A [Condition](/cdeck/steps/condition/) reads the outcome. If all is there, an Agent carries on from the summaries. If not, you are told.
+
+```yaml
+- id: wait
+  type: join
+  delegate: build
+
+- id: all_there
+  type: condition
+  value: wait.outcome
+  cases:
+    completed:
+      - id: notes
+        type: agent
+        changes_files: false
+        prompt: |
+          Write release notes for the people who cook with Pantry.
+          These parts were built:
+
+          {{ wait.summaries }}
+  otherwise:
+    - id: tell
+      type: notify
+      message: Some Child Tasks were cancelled. Look at the Run page.
+```
+
+The Agent has only the summaries. The code is still on the branches of the Child Tasks. To put it on one, go on to [Combine](/cdeck/steps/combine/).
+
+## Fields
+
+<StepFields kind="join" />

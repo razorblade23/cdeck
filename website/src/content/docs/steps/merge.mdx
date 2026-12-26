@@ -1,0 +1,143 @@
+---
+title: Merge
+description: A Merge step merges the Task's Pull request without you, if the Project allows it.
+---
+
+import StepFields from '../../../components/StepFields.astro'
+
+A Merge step brings the Task's branch into the default branch, through a Pull request on GitHub. It does this without asking you, so it works only in a Project where you have allowed it.
+
+```yaml
+- id: ship
+  type: merge
+```
+
+## When to use one
+
+Use it at the end of a Workflow whose checks you trust. If you want to look first, leave it out: a Completed Run has a **Merge** button that does the same when you press it. If you want to be asked during the Run, put a [Gate](/cdeck/steps/gate/) before the Merge step.
+
+To gather the branches of Child Runs, use a [Combine](/cdeck/steps/combine/). It doesn't touch the default branch.
+
+## What it needs
+
+- **Let Runs merge without you** on, in **Edit project** under **Merging**. It is off until you turn it on.
+- A GitHub repo for the Project, and `gh` logged in on the machine cdeck runs on.
+- Something to merge: an Agent step that changes files, or a Combine, before it on every path.
+- Nothing after it but [Condition](/cdeck/steps/condition/) and [Notify](/cdeck/steps/notify/) steps.
+
+:::caution
+With the switch on, code nobody has read can reach your default branch. The switch is for the whole Project, so it counts for every Workflow with a Merge step.
+:::
+
+## When it is Skipped
+
+If the Merge step isn't allowed to merge, it is Skipped. The Run goes on and Completes, and the Task waits for you with its **Merge** button. The Run page says why:
+
+- **Let Runs merge without you** is off. You can share a Workflow with a Merge step, and it does nothing in a Project that hasn't allowed it.
+- The Project has no GitHub repo. The **Merge** button still works there: it merges with git on your machine.
+- The Run is a Child Run. Its work goes through the Parent Run.
+- A Combine before it left a Child Task out.
+- An Agent resolved a Conflict and nothing tested the result.
+
+## While it runs
+
+cdeck pushes the branch and opens a Pull request, or takes the one that is open. Then it waits for the checks GitHub runs on that commit. The Run page says "waiting for checks".
+
+- **They pass:** it merges, by the Project's **Merge method**.
+- **None appear within a minute:** it takes it that there are none, and merges.
+- **One fails:** the step fails and names the check.
+- **They still run after 60 minutes:** the step fails.
+
+**Wait for checks**, next to the other switch, turns the waiting off. GitHub can then still refuse the merge.
+
+When the Run has ended, cdeck moves the Task to Done.
+
+## When it fails
+
+A Merge step stops where it isn't sure. It fails, leaves the branch as it is and lists the Run under **Needs you** if:
+
+- the branch conflicts with the default branch
+- a check failed
+- the Worktree has uncommitted work
+- someone added commits after the Run's last Step that changed files
+- the branch changes anything under `.github/`
+- GitHub can't be reached or refuses
+
+Put it right in a Session on the Task and press **Retry**. The step takes the branch as it is then. If you merged by hand meanwhile, it notices and goes on.
+
+For a change under `.github/`, a Retry fails again. Press **Merge** yourself.
+
+## Let an Agent deal with it
+
+Two blocks let an Agent try before the step fails:
+
+```yaml
+- id: ship
+  type: merge
+  resolve:
+    verify:
+      commands:
+        - run: python3 -m unittest
+  fix_checks: {}
+```
+
+**`resolve`** is for a Conflict with the default branch. An Agent resolves it, and cdeck runs the `verify` commands on the result. It is merged only if those commands or a GitHub check passed. If nothing tested it, the step is Skipped and you decide.
+
+**`fix_checks`** is for failed checks. An Agent gets the end of their logs, fixes the cause and commits. cdeck pushes that and waits for the checks again.
+
+Each gets two tries unless you set `rounds`. No Gate follows either of them, and the Agent can't ask you.
+
+## What later Steps can read
+
+`{{ ship.pull_request }}` is the address of the Pull request, and `{{ ship.merge_commit }}` the commit it made. There are also `head`, `method`, `fixes` and `resolved`.
+
+**A Skipped step gives no values.** A Notify step that names one would then fail the Run, so write a message that is true either way, as below.
+
+## Example: build, test, ask, merge
+
+The Agent's work is tested before the step succeeds. The Gate is optional: without it, nobody looks before the merge.
+
+```yaml
+version: 2
+name: build-and-merge
+description: Build the Task, test it, ask me, then merge it.
+projects: [Pantry]
+steps:
+  - id: build
+    type: agent
+    prompt: |
+      Build this Task and commit your work.
+
+      {{ task }}
+    output:
+      type: object
+      required: [summary]
+      properties:
+        summary: { type: string }
+    verify:
+      commands:
+        - run: python3 -m unittest
+
+  - id: ok
+    type: gate
+    message: |
+      Merge this?
+
+      {{ build.summary }}
+    answers: [merge, leave]
+    guard:
+      when: { answer: [merge] }
+      otherwise: Built but not merged. The branch waits for you.
+
+  - id: ship
+    type: merge
+    fix_checks: {}
+
+  - id: report
+    type: notify
+    message: Built and tested. Merged, or waiting for you if this Project doesn't let Runs merge.
+```
+
+## Fields
+
+<StepFields kind="merge" />
