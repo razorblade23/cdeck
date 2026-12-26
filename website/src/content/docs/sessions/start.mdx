@@ -1,0 +1,85 @@
+---
+title: Start, stop and resume a Session
+description: What a Session is, how to begin one, how to tell what it is doing, and how to pick it up again.
+---
+
+import Shot from '../../../components/Shot.astro'
+import board from '../../../assets/sessions/board.png'
+import handoff from '../../../assets/sessions/handoff.png'
+
+A **Session** is one live Agent, Claude Code or Codex, working on one Task while you talk to it. **Start** on a Card begins it with the Task's title and text as its first prompt.
+
+It is the same program you would run in a shell, with your own settings, skills and permission rules. cdeck adds no permissions. A Session isn't in a Sandbox, as the Agents of a [Run](/cdeck/workflows/run/) are.
+
+## Choose the model and the Agent
+
+The arrow beside **Start** opens two lists, **Agent** and **Model**. Leave them alone to use your defaults, which you set under **More**, then **Settings**. The **Agent** list appears only if you have both Claude Code and Codex.
+
+Both work the same way in cdeck. These things differ with Codex:
+
+- It says nothing about itself until you have sent a prompt.
+- A question it asks in plain text reads **Ready**, and so does a turn that failed.
+- `Ctrl+J` types a new line in its prompt.
+
+### Begin with a skill
+
+If you always open with the same skill, make it a **Starter skill** in **Settings**. **Start** then asks which one to use, or **No skill**, and sends the Task's text to it.
+
+### Begin with an empty prompt
+
+**New session**, at the top of **Now**, opens the Agent and sends it nothing. cdeck makes a Task for it, called "Claude Code session" or "Codex session". Rename it when you know what it became.
+
+## See what it is doing
+
+<Shot src={board} alt="The Board with four Cards in Now, each with a Session. One is Working in blue, two say Needs input in amber, and one is Ready in green." caption="Four Sessions. The two amber ones are waiting for an answer." />
+
+| State | What it means |
+| --- | --- |
+| **Working** | The Agent, or a subagent of its own, is busy. |
+| **Needs input** | It can't go on without you: a question, a permission or a plan to approve. With Claude Code also a turn that failed. |
+| **Ready** | Its turn is over. That doesn't mean the Task is finished. |
+
+You see the state on the Card and above the Terminal. **Needs input** and **Ready** also put the Session under **Needs you** on the Desk. If you allow Notifications, with the bell in the header, you get one when either has lasted 10 seconds.
+
+If you press Escape or answer **No** to a permission, Claude Code reports nothing. The old state then stays until your next prompt.
+
+## Watch the context and your limits
+
+The bar above the Terminal shows how full the Agent's context window is, such as **Context 42%**. Beside it are your plan's limits, **5h** and **Week**, once the Agent has reported them. Claude Code reports them only for claude.ai subscribers.
+
+## Leave it running
+
+The Session lives in tmux on your machine, not in the page. Close the browser, or stop cdeck, and it goes on. It ends when you press **Stop**, when the Agent exits or when the machine restarts.
+
+If you run cdeck as a service you wrote yourself, [set `KillMode=process`](https://github.com/razorblade23/cdeck/blob/main/docs/setup.md), or stopping cdeck stops the Sessions too. The setup wizard does this for you.
+
+## Stop, and resume later
+
+**Stop** ends the Session and leaves the Task where it is. cdeck then writes a **Handoff note**: where the work stands and what comes next.
+
+<Shot src={handoff} alt="A Task whose Session was stopped. The Handoff note says what was built and committed, and that no next step is needed. The buttons are Resume, Start fresh and Move." caption="The note is there for you to edit, or to clear." />
+
+The Session's own Agent writes the note from the last prompt and reply, in one short call to a small model. [You can turn that off](https://github.com/razorblade23/cdeck/blob/main/docs/handoff-notes.md).
+
+The Card then has two buttons:
+
+- **Resume** continues the same conversation, with the same Agent and model. The Agent remembers everything, and the context is as full as it was.
+- **Start fresh** begins a new conversation from the Task's text. The files are as the last Session left them. Use it when the old conversation went wrong or got too long. The Agent isn't given the Handoff note, so put what it must know in the Task.
+
+Claude Code deletes conversations after 30 days unless you change its settings. After that only **Start fresh** works.
+
+## Finish the Task
+
+Drag the Card to **Done**. If its Session is still open, cdeck asks:
+
+- **Stop** ends it.
+- **Keep it running** leaves it open on a Task in Done.
+- **Cancel** moves nothing.
+
+If the Task has a branch of its own, press **Merge** in the Task instead. That brings the work in and moves the Task to Done.
+
+## Where to go next
+
+- To type, paste and scroll in it: [The Terminal](/cdeck/sessions/terminal/).
+- To see one Task and nothing else: [Focus view](/cdeck/sessions/focus-view/).
+- To have more than one Session in a Project: [Parallel Sessions](/cdeck/sessions/parallel/).

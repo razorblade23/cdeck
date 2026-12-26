@@ -35,7 +35,7 @@ The example is one Workflow for Pantry, a recipe app, that grows in each section
 
 `build` starts when `plan` has succeeded. If `plan` fails, the Run ends there.
 
-This has a hole in it. Each Agent step is a new conversation, so `build` never sees the plan. **A later Step knows only what you pass to it**, and what earlier Steps left in the Task's Worktree.
+This has a hole in it. Each Agent step is a new conversation, so `build` never sees the plan. **A later Step knows only what you pass to it**, and what earlier Steps left in the Task's [Worktree](/cdeck/sessions/parallel/#what-each-task-gets).
 
 ## Pass a value on
 
@@ -203,7 +203,7 @@ The Steps come with ids your file doesn't use yet. The file is marked invalid un
 
 <Code code={whole} lang="yaml" title="plan-build-review.yaml" />
 
-`build` changes files, so the Project needs **Parallel Sessions** on.
+`build` changes files, so the Project needs **[Parallel Sessions](/cdeck/sessions/parallel/)** on.
 
 ## Next
 

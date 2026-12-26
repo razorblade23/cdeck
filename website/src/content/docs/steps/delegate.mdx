@@ -35,14 +35,14 @@ It never stands alone. Three earlier Steps prepare it, and up to two later ones 
 
 Use it for a Task too big for one Agent, when the parts can each be built and committed alone. For a second Agent on the same work, such as a reviewer, add another [Agent step](/cdeck/steps/agent/) instead.
 
-It works only on Child Tasks that the same Run created. If the Child Tasks already exist, use **Run children** on the Parent Task. That needs no Workflow file with a Delegate step.
+It works only on Child Tasks that the same Run created. If the Child Tasks already exist, use **[Run children](/cdeck/workflows/parent-task/#run-children)** on the Parent Task. That needs no Workflow file with a Delegate step.
 
 ## What it needs
 
 - `tasks` names the Task step with `create`. It must come first on every path.
 - `approved_by` names the Gate between the list and that Task step.
 - `workflow` is the file name of the Workflow each Child Run carries out, without `.yaml`. It must name the Project.
-- **Parallel Sessions** must be on in the Project if that Workflow changes files. Each Child Run then gets a branch and a Worktree of its own.
+- **[Parallel Sessions](/cdeck/sessions/parallel/)** must be on in the Project if that Workflow changes files. Each Child Run then gets a branch and a Worktree of its own.
 
 **Child Runs can't have Child Runs.** A Workflow with a Delegate step can't be the one you name here. Nor can one that sets an Assessment with `assess`, or one with an Issue step, as the new Child Tasks have no Issue.
 

@@ -24,7 +24,7 @@ Both open the same sheet.
 
 The Run keeps that text. A Note you add later isn't in it.
 
-A Workflow with a Step that changes files needs **Parallel Sessions** on for the Project. A Task can have one unfinished Run at a time.
+A Workflow with a Step that changes files needs **[Parallel Sessions](/cdeck/sessions/parallel/)** on for the Project. A Task can have one unfinished Run at a time.
 
 ### Start several at once
 
@@ -69,7 +69,7 @@ The **Queue** tab on the **Workflows** page shows a Project's waiting Runs, olde
 
 ## Find the work
 
-Agents that change files work in the Task's Worktree, on a branch named after the Task, such as `cdeck/5-sort-the-shopping-list-by-aisle`. A Run doesn't move the Card or touch your own checkout.
+Agents that change files work in the Task's [Worktree](/cdeck/sessions/parallel/#what-each-task-gets), on a branch named after the Task, such as `cdeck/5-sort-the-shopping-list-by-aisle`. A Run doesn't move the Card or touch your own checkout.
 
 When the Run has ended, its page offers **Merge**. If the Project has a GitHub repo, you can merge through a Pull request there, or press **Open draft** to open one and merge later. Without a repo, cdeck merges the branch with git.
 

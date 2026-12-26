@@ -20,11 +20,11 @@ Common reasons, and what to do:
 | --- | --- |
 | The step ran out of time. | Raise `minutes`, then retry. |
 | The step reached its spend limit. | Raise `usd`, then retry. |
-| A Verify command failed. | Fix the branch in a Session, then retry. The commands run again before any Agent does. |
+| A Verify command failed. | Fix the branch in a [Session](/cdeck/sessions/start/), then retry. The commands run again before any Agent does. |
 | The Agent finished without the structured output the step asks for. | Retry. If it happens again, say in the prompt what to return. |
 | The Agent could not go on because a Plan limit was reached. | Retry after the limit resets. |
 
-If the log isn't enough, **Resume in a Session** under the Attempt opens that very conversation in a Terminal, and you can ask the Agent yourself. It then has your usual permissions, not the Step's sandbox.
+If the log isn't enough, **Resume in a Session** under the Attempt opens that very conversation in a [Terminal](/cdeck/sessions/terminal/), and you can ask the Agent yourself. It then has your usual permissions, not the Step's sandbox.
 
 ## Retry
 

@@ -27,7 +27,7 @@ A Combine doesn't touch your default branch. That is what a [Merge step](/cdeck/
 ## What it needs
 
 - A [Join](/cdeck/steps/join/) before it on every path, named in `join`. The [chain up to there](/cdeck/steps/delegate/#example-split-and-build) is on the Delegate page.
-- **Parallel Sessions** on in the Project. The Parent Task gets a Worktree if it has none.
+- **[Parallel Sessions](/cdeck/sessions/parallel/)** on in the Project. The Parent Task gets a Worktree if it has none.
 - Nothing uncommitted in that Worktree. cdeck fails the step rather than touch your changes.
 
 ## What happens
@@ -42,7 +42,7 @@ Only Completed Child Runs are combined. A Cancelled one is left out, and the Run
 
 A **Conflict** is a merge git can't make alone, because two Child Runs changed the same lines. By default the step then fails. It names the files, and puts the branch back to where it was before the step.
 
-Open a Session on the Parent Task, merge the branch it names, commit, and press **Retry**. What you merged isn't merged again.
+Open a [Session](/cdeck/sessions/start/) on the Parent Task, merge the branch it names, commit, and press **Retry**. What you merged isn't merged again.
 
 ### Let an Agent resolve it
 

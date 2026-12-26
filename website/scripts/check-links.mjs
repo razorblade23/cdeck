@@ -1,5 +1,6 @@
 // Fails the build on a broken internal link in dist/: a page, file or anchor that isn't there, or a
-// link that forgets the base path. External links are not followed.
+// link that forgets the base path. Also those of the README and the app to the site. External links
+// are not followed.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -61,6 +62,16 @@ for (const [file, { url, tags }] of pages) {
       const found = problem(link, url)
       if (found) broken.push(`${relative(dist, file)}: ${link} (${found})`)
     }
+  }
+}
+
+// What points to the site from outside it.
+const repository = fileURLToPath(new URL('../..', import.meta.url))
+for (const name of ['README.md', 'CONTRIBUTING.md', 'docs/README.md', 'frontend/src/docsSite.ts']) {
+  const text = readFileSync(join(repository, name), 'utf8')
+  for (const [link] of text.matchAll(/https:\/\/razorblade23\.github\.io\/cdeck[^\s)>'"`]*/g)) {
+    const found = problem(link, `${BASE}/`)
+    if (found) broken.push(`${name}: ${link} (${found})`)
   }
 }
 

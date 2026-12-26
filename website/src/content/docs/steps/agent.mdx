@@ -25,7 +25,7 @@ An Agent step starts Claude Code or Codex with a prompt you wrote and waits unti
 
 Use an Agent step for anything that needs the repository or a tool. If all you need is one answer to one question, such as "is this risky?", a [Model step](/cdeck/steps/model/) is lighter: one prompt, no tools.
 
-You aren't there to watch an Agent step. If you want to talk the work through, start a Session on the Task instead.
+You aren't there to watch an Agent step. If you want to talk the work through, start a [Session](/cdeck/sessions/start/) on the Task instead.
 
 ## What the Agent gets
 
@@ -47,7 +47,7 @@ An Agent step may change files unless you write `changes_files: false`. Set that
 | Needs Parallel Sessions | Yes | No |
 | Runs at once in a Project | 1 | 3 |
 
-Nobody is watching, so cdeck never lets a step edit the checkout you work in. It needs a Worktree, and **Parallel Sessions**, a switch on the Project, gives each Task one. With the switch off, a Workflow with such a step can't be Dispatched. cdeck makes the Worktree when the step starts.
+Nobody is watching, so cdeck never lets a step edit the checkout you work in. It needs a Worktree, and **[Parallel Sessions](/cdeck/sessions/parallel/)**, a switch on the Project, gives each Task one. With the switch off, a Workflow with such a step can't be Dispatched. cdeck makes the Worktree when the step starts.
 
 A step without a Worktree reads your checkout as it is, unfinished edits included.
 
