@@ -2900,6 +2900,24 @@ button.run-track-reason[aria-expanded='true'] {
   font-size: 0.875rem;
 }
 
+/* A Parent Run's Child Runs, under Linked Runs and under the step that began them: rows apart, as
+   .run-stack has them, so that one button isn't pressed for another. */
+.run-children {
+  margin-block: 0;
+}
+
+.run-children button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+@media (max-width: 600px) {
+  .run-children button {
+    min-height: 2.75rem;
+  }
+}
+
 /* The timeline: each Step a dot on a line down the left, in its state's colour; the line ends at
    the last Step's dot. */
 .run-timeline {

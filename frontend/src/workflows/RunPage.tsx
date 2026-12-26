@@ -447,7 +447,7 @@ function RunLinksSection({ run }: { run: Run }) {
       {links.children.length > 0 && (
         <>
           <strong>Child Runs</strong>
-          <ol>
+          <ol className="run-stack run-children">
             {links.children.map((child) => (
               <li key={child.runId}>
                 <button
@@ -650,7 +650,7 @@ function GuardStopNote({ run, step }: { run: Run; step: RunStep }) {
 
 function ChildRuns({ lines }: { lines: ChildLine[] }) {
   return (
-    <ol className="run-children" aria-label="Child Runs">
+    <ol className="run-stack run-children" aria-label="Child Runs">
       {lines.map((line) => (
         <li key={line.runId}>
           <button type="button" onClick={() => openRun(line.runId)}>
