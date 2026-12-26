@@ -1,6 +1,6 @@
 # Gates are only for you, and answered in cdeck
 
-Status: partly replaced by ADR-0051: a Workflow's own Gate with exactly two answers, that no Delegate step names in `approved_by`, can also be answered from its Notification. Every other Gate, and every Asking, is answered only in cdeck.
+Status: partly replaced by ADR-0051: a Workflow's own Gate with exactly two answers, that no Delegate step names in `approved_by`, can also be answered from its Notification. Every other Gate, and every Asking, is answered only in cdeck. The message is rendered since T-1076: see the addendum.
 
 A Gate asks you and nobody else, and you answer it only in cdeck, on wide and phone layouts. A question for someone else, such as whoever wrote the Issue, ends the Run instead: a Workflow comments it, relabels and notifies, and once the reply arrives a new Run begins by your Dispatch or label. A reply may take weeks, an unfinished Run blocks its Task, and a Run holds only the text you approved (ADR-0013), so a paused Run couldn't take the reply in without a new Approval.
 
@@ -24,3 +24,7 @@ A Gate waits indefinitely, with no timeout, default answer or reminder, since an
 - A Task whose Gate you never answer takes no other Run until you answer or Cancel, or it reaches Done or is removed.
 - The Gate warns, without blocking, when the Issue's title, body or Comments differ from the Run's copy as of the last Sync. Files changed meanwhile aren't checked.
 - Text that is nearly right can only be let through or refused.
+
+## Addendum: the message is rendered as Markdown (T-1076)
+
+The Run page renders a Gate's message with the app's Markdown renderer instead of showing it as plain text, as Agents write plans in Markdown and you have to read them before you answer. Text read before an approval must not hide anything, so there the renderer drops and folds nothing: raw HTML shows as written, a link shows its address, and what Markdown would leave out is written as text ([where it is rendered](../markdown.md#where-it-is-rendered)). A Notification still has the message as plain text. Issue text you approve stays unrendered (ADR-0025).

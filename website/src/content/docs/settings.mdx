@@ -37,11 +37,11 @@ This page is about the Project you have open.
 - **[Parallel Sessions](/cdeck/sessions/parallel/)** gives each Task a branch and a checkout of its own. It is off in a new Project, and Workflows that change files need it.
 - **Kinds**, **Areas** and **[Tracks](/cdeck/workflows/tracks/)** decide which Workflow a Task gets.
 - **[Merging](/cdeck/merging/)** needs a GitHub repo. **Merge method** is a merge commit unless you choose another. **Let Runs merge without you** is off. **Wait for checks** is on, and makes a [Merge step](/cdeck/steps/merge/) wait for the checks on GitHub.
-- **Task numbers** has **Renumber…**, which numbers all Tasks of the Project afresh from 1. It shows you what would change first, and makes a backup.
+- **Task numbers** has **Renumber…**, which numbers all Tasks of the Project afresh from 1. It shows you what would change and makes a backup, then acts as soon as you confirm, without **Save**.
 
 ## The .env file
 
-The remaining settings are lines in a file called `.env`, in the `backend` directory of your cdeck clone. The setup wizard offers to make it. By hand, in the clone:
+The remaining settings are lines in a file called `.env`, in the `backend` directory of your cdeck clone. The setup wizard makes it. By hand, in the clone:
 
 ```sh
 cp -n .env.example backend/.env

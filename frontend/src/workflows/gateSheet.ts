@@ -106,11 +106,13 @@ export function gateSheet(dock: GateDock): GateSheet {
     })
   }
   const conflicts = dock.resolutions ? conflictsView(dock.resolutions, true) : null
+  // What cdeck asks in place of the Gate's message, at the Gates it adds itself.
+  const ownWords =
+    conflicts?.wants ??
+    (dock.trackChange ? `Change the Track: ${dock.trackChange.change}?` : null)
   return {
-    wants:
-      conflicts?.wants ??
-      (dock.trackChange ? `Change the Track: ${dock.trackChange.change}?` : dock.message),
-    wantsIsMessage: !conflicts && !dock.trackChange,
+    wants: ownWords ?? dock.message,
+    wantsIsMessage: ownWords === null,
     conflicts,
     effects: dock.effects.flatMap(({ answer, effect }) => (effect ? [{ answer, effect }] : [])),
     evidence,

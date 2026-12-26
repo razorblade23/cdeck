@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import { useDeskKeys } from '../shortcuts'
 import { useProjectRepo } from '../projects/api'
 import { Markdown } from '../markdown/Markdown'
+import { markUnseen, showsAsWritten } from '../markdown/markdown'
 import {
   useAccept,
   useAnswer,
@@ -247,6 +248,12 @@ export function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock
         {sheet.wantsIsMessage ? (
           <div className="run-gate-text">
             <Markdown text={sheet.wants} projectId={run.project_id} repo={repo} concealNothing />
+            {!showsAsWritten(sheet.wants) && (
+              <details>
+                <summary>As written</summary>
+                <p className="run-gate-message">{markUnseen(sheet.wants)}</p>
+              </details>
+            )}
           </div>
         ) : (
           <p className="run-gate-message">{sheet.wants}</p>

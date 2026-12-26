@@ -1,6 +1,7 @@
 import { mediaQuery } from './media'
 import { useSyncExternalStore } from 'react'
 import {
+  TIGHT_FOCUS_BAR_MAX_WIDTH,
   ONE_PANE_MAX_WIDTH,
   PANEL_OVER_BOARD_MAX_WIDTH,
   panesForWidth,
@@ -22,7 +23,7 @@ export const isNarrowScreen = narrowScreen.matches
 export const useNarrowScreen = narrowScreen.useMatches
 
 /** Whether the Focus view's bar, in the wide layout, has room for the buttons' icons only. */
-export const useTightFocusBar = mediaQuery('(max-width: 1000px)').useMatches
+export const useTightFocusBar = mediaQuery(`(max-width: ${TIGHT_FOCUS_BAR_MAX_WIDTH}px)`).useMatches
 
 const resizes = {
   subscribe(onChange: () => void) {

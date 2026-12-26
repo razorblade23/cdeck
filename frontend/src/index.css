@@ -3445,6 +3445,10 @@ button.run-track-reason[aria-expanded='true'] {
   overflow-wrap: anywhere;
 }
 
+.run-gate-text .markdown :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
 /* The Conflicts an Agent resolved, at their Gate and in the timeline once it is answered. */
 .run-resolutions,
 .run-resolutions > section {
@@ -6222,7 +6226,7 @@ button.run-track-reason[aria-expanded='true'] {
 }
 
 /* Everything pressed or typed in in a dock is a tap target. */
-.run-page.fits-phone .run-dock :is(button, input):not(:where(.task-reference)) {
+.run-page.fits-phone .run-dock :is(button, input):not(:where(.task-reference, .markdown input)) {
   min-height: 2.75rem;
   min-width: 2.75rem;
 }

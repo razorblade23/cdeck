@@ -6,6 +6,8 @@ export type Panes = 1 | 2 | 3
 export const ONE_PANE_MAX_WIDTH = 600
 /** The widest window, in px, where the Task panel lies over the board instead of in its place. */
 export const PANEL_OVER_BOARD_MAX_WIDTH = 900
+/** The widest window, in px, where the Focus view's bar has its buttons as icons only. */
+export const TIGHT_FOCUS_BAR_MAX_WIDTH = 1000
 /** The narrowest window, in px, with three panes. */
 export const THREE_PANES_MIN_WIDTH = 1200
 

@@ -7,9 +7,11 @@ import { unified } from 'unified'
 import {
   concealNothingRemarkPlugins,
   flattenMarkdown,
+  markUnseen,
   rehypePlugins,
   remarkPlugins,
   remarkRehypeOptions,
+  showsAsWritten,
   taskNumberOfHref,
 } from './markdown.ts'
 
@@ -459,6 +461,7 @@ test('before an approval, definitions and images show as written', () => {
   ].join('\n\n')
   const out = read(text)
   for (const written of [
+    'Text[^used].',
     '[unused]: http://u.example "hidden words"',
     'shown note',
     '[^unused]: unused note',
@@ -474,7 +477,28 @@ test('before an approval, definitions and images show as written', () => {
 test('before an approval, extra table cells and a fence info string show', () => {
   assert.match(shown('|a|\n|-|\n|1|extra cell|'), /<td>extra cell<\/td>/)
   assert.match(read('```sh and hidden words\nls\n```'), /sh and hidden words/)
-  assert.equal(shown('```sh\nls\n```'), html('```sh\nls\n```'))
+  assert.match(read('```rm-everything\nls\n```'), /rm-everything/)
+})
+
+test('before an approval, a list keeps the numbers written', () => {
+  assert.match(shown('1. a\n7. b'), /<li value="1">a<\/li>\n<li value="7">b<\/li>/)
+  assert.doesNotMatch(html('1. a\n7. b'), /value/)
+})
+
+test('before an approval, characters that hide or turn text show as their code', () => {
+  assert.match(read('[x](http://e.x/a\u202Egpj.exe)'), /a‹U\+202E›gpj\.exe/)
+  assert.match(read('a&#x202E;b `c\u200Bd`'), /a‹U\+202E›b c‹U\+200B›d/)
+  assert.equal(markUnseen('r\u200Dm \u{E0041}'), 'r‹U+200D›m ‹U+E0041›')
+  assert.equal(markUnseen('👩\u200D🍳 é'), '👩\u200D🍳 é')
+})
+
+test('says where markdown uses up characters of the text', () => {
+  for (const plain of ['Build it?', 'Post it?\n\nOn two\nlines, 2 * 3.']) {
+    assert.ok(showsAsWritten(plain), plain)
+  }
+  for (const changed of ['rm src/*.ts lib/*', 'edit __init__.py', 'a\\*b', '- a', '# a']) {
+    assert.ok(!showsAsWritten(changed), changed)
+  }
 })
 
 test('before an approval, plain lines keep their breaks', () => {

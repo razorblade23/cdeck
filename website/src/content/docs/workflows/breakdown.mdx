@@ -18,7 +18,7 @@ You are needed at these points:
 | The Child Tasks are listed | Read each one and press `go` or `no` |
 | The branch is ready | Read it and press **Merge** |
 
-In between, an Agent may still ask when something can't be decided without you, and a Run can fail. If an Agent had to resolve a Conflict between two parts, a Gate shows you how before the review.
+In between, an Agent may still ask when something can't be decided without you, and a Run can fail. If an Agent had to resolve a Conflict when the branches were combined, a Gate shows you how before the review.
 
 ## When to use it
 
@@ -47,11 +47,11 @@ It is written for Claude Code, and it takes more preparation than a Workflow of 
    cp -r docs/workflows/skills/breakdown-* ~/.claude/skills/
    ```
 
-3. **Make two Workflows.** Press **New Workflow**, choose the Starting point `breakdown` and tick your Project. Do it again with `implement`, which builds each Child Task. Keep both names: `breakdown` looks for a file called `implement`. If yours is taken, give the new one another name and write that in the `build` Step of `breakdown`.
+3. **Make two Workflows.** Press **New Workflow**, choose the Starting point `breakdown`, type `breakdown` as the file name and tick your Project. Press **Create**, read the list of what the file lets its Agents reach, then press **Confirm and create**. Do it again with `implement`, which builds each Child Task. `breakdown` looks for a file of that name. If you have one already, give the new one another name and write that in the `build` Step of `breakdown`.
 
 4. **Fit the Grants to your Project**, in both files. A [Grant](/cdeck/steps/agent/#what-it-can-reach) says what a sandboxed Agent can reach. The files have `python` and `node` as examples, and the path in `node` is that of one version of Node. Correct what you use. Remove the rest at the top of the file and from each Step that lists it.
 
-5. **Fill in your checks.** Both files hold a `verify` block that is commented out. Put in your lint and format commands and remove the `#` signs. Without it, only the Agents check their work.
+5. **Fill in your Verify commands.** Both files hold a `verify` block that is commented out. Put in your lint and format commands and remove the `#` signs. Without it, only the Agents check their work.
 
 Now press **Run another Workflow…** on a Task and choose `breakdown`. To have every large Task go this way, give the Project a [Track](/cdeck/workflows/tracks/) for Effort `large`.
 
@@ -97,7 +97,7 @@ The last Step is a [Merge step](/cdeck/steps/merge/). It is Skipped unless **Let
 
 The Run also ends as Completed, with a Notification that nothing was merged, when:
 
-- a Child Task was Cancelled. The rest is combined, but not reviewed or tested.
+- a Child Run was Cancelled. The rest is combined, but not reviewed or tested.
 - the second review still found something to fix. One more fix is made, which nobody reviews.
 - the review had a question for you and you carried on without answering.
 - the test suite failed.

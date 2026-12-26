@@ -27,7 +27,9 @@ from cdeck.workflows.read_paths import ReadPathPolicy
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 COLOUR = re.compile(r"#[0-9A-Fa-f]{6}")
-NO_REPO_FOR_MERGING = "This Project has no GitHub repo, so there is nothing to merge into."
+NO_REPO_FOR_MERGING = (
+    "This Project has no GitHub repo, so no Merge method applies and a Run can't merge."
+)
 
 
 def _clean_name(name: str) -> str:

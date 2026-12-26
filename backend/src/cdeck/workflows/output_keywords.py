@@ -57,7 +57,9 @@ _SCHEMAS = frozenset(  # one, or a list of them
 
 @cache
 def _keywords() -> frozenset[str]:
-    return frozenset(key for uri in _METASCHEMAS for key in REGISTRY[uri].contents["properties"])
+    known = {key for uri in _METASCHEMAS for key in REGISTRY[uri].contents["properties"]}
+    # OpenAPI's, which common validators take: a file that has it may work, so it is let through.
+    return frozenset(known | {"nullable"})
 
 
 def unknown(schema: Any) -> tuple[tuple[Any, ...], Any] | None:

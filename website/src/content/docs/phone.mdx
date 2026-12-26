@@ -18,13 +18,13 @@ cdeck keeps listening on `localhost` only. `tailscale serve` passes it on to you
 
 1. Install [Tailscale](https://tailscale.com/download) on your machine and on the phone, and log in to the same network on both.
 2. [Turn on HTTPS](https://tailscale.com/kb/1153/enabling-https) for that network. This puts the names of your machine and your network in a public log of certificates.
-3. In `backend/.env`, tell cdeck the full Tailscale name of your machine. Then restart cdeck.
+3. In [`backend/.env`](/cdeck/settings/#the-env-file), tell cdeck the full Tailscale name of your machine. Then restart cdeck.
 
    ```sh
    CDECK_ALLOWED_HOSTS=machine.tailnet-name.ts.net
    ```
 
-4. Pass cdeck on to the network:
+4. Pass cdeck on to the network. If you gave cdeck another port, use that one:
 
    ```sh
    sudo tailscale serve --bg 8420
