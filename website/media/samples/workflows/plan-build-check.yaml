@@ -1,0 +1,62 @@
+version: 2
+name: plan-build-check
+description: Plan the Task, ask me, build it, then have another Agent review it.
+projects: [Pantry]
+steps:
+  - id: plan
+    type: agent
+    changes_files: false
+    model: sonnet
+    prompt: |
+      Read the Task and the code it touches, and write a plan for it: at most five short steps,
+      as a numbered list, with no heading. Change nothing.
+
+      {{ task }}
+    output:
+      type: object
+      required: [plan]
+      properties:
+        plan: { type: string }
+
+  - id: ok
+    type: gate
+    message: |
+      Build this?
+
+      {{ plan.plan }}
+    answers:
+      - { answer: build, does: An Agent starts on the plan. }
+      - { answer: stop, does: The Run ends here. Nothing is changed. }
+    guard:
+      when: { answer: [build] }
+      otherwise: You stopped the Run at the plan.
+
+  - id: build
+    type: agent
+    model: sonnet
+    prompt: |
+      Carry out this plan, run the tests and commit your work:
+
+      {{ plan.plan }}
+
+      {{ task }}
+    output:
+      type: object
+      required: [summary]
+      properties:
+        summary: { type: string, description: "What you built, in one or two sentences." }
+
+  - id: review
+    type: agent
+    changes_files: false
+    model: sonnet
+    prompt: |
+      Review the last commit on this branch against the plan. Change nothing.
+
+      {{ plan.plan }}
+    output:
+      type: object
+      required: [verdict, summary]
+      properties:
+        verdict: { type: string, enum: [clean, fix] }
+        summary: { type: string, description: "What you checked and what you found, in one or two sentences." }

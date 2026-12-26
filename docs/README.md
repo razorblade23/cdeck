@@ -18,6 +18,19 @@ A video lasts 5 to 15 seconds and is at most 1 MB, or the command fails.
 Videos are made after the stills, one at a time, so a video that changes something should use a Task no other video needs.
 The sample is in `website/media/seed.mjs` and `website/media/pantry/`; the Gate page shows `pantry/workflows/plan-first.yaml` from there.
 
+A shot can name another sample than Pantry's own with `sample`, a file in `website/media/samples/` that exports `seed`.
+Each sample gets a cdeck of its own, so that what one adds to the Board shows in no other's pictures; `setUp` in `seed.mjs` gives it the Project to begin with.
+How many Tasks its Now holds is set in `website/media/make.sh`.
+The samples `sessions`, `parallel` and `one-session` have live Sessions, whose Terminals replay recordings of real ones (`website/media/recordings/`), so making the pictures needs no login.
+A shot of theirs puts a Session at a moment with `replay: { task, to }`, where `to` is a second of the recording, `end`, or a Session state; as an action of a video, with a `speed` too, it plays there.
+A recording has a width and a height of its own: the command prints the size of the open Terminal beside each still, and a shot's `size` should give it the 130 × 38 they were recorded at, or 43 × 44 on a phone.
+
+Record them again only when Claude Code looks different or the scenes change, as it runs the real `claude` with your login and uses some of your plan:
+
+1. `sh website/media/record.sh DIRECTORY`, with a directory outside the repository. `SCENES='cook-times run'` records only those; the scenes are in `record.mjs`, their Tasks in `samples/sessions.mjs`. It takes about two minutes, and runs no Agent unless `cdeck` in a Session reaches the throwaway cdeck. A Session that asks for something its scene doesn't expect is said to end `needs_input`: record that scene again.
+2. `python3 website/media/scrub.py DIRECTORY NAME ORGANISATION`, with the words of your Claude account. It takes the paths and the plan out, looks for anything personal on every screen and in the file, and writes `recordings/` only for those without.
+3. `make site-media ONLY=sessions`, and look at the pictures.
+
 Docs are written one sentence to a line, so that two edits to one paragraph seldom conflict.
 [Using Workflows](workflows/using.md) and the [Workflow spec](workflows/spec.md) already are; the others are not yet.
 

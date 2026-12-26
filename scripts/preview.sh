@@ -65,7 +65,7 @@ export PYTHONDONTWRITEBYTECODE=1
 CDECK_PORT=$("$PY" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 export CDECK_PORT CDECK_HOST=127.0.0.1 CDECK_DATABASE_URL="sqlite:///$S/cdeck.db"
 export CDECK_FRONTEND_DIST="$ROOT/frontend/dist" CDECK_BACKUP_ENABLED=false
-export CDECK_SYNC_TIMER_ENABLED=false CDECK_HANDOFF_SUMMARY=false
+export CDECK_SYNC_TIMER_ENABLED=false CDECK_HANDOFF_SUMMARY=${CDECK_HANDOFF_SUMMARY:-false}
 export URL="http://127.0.0.1:$CDECK_PORT" CDECK_URL="http://127.0.0.1:$CDECK_PORT"
 export SHOT="$ROOT/.claude/skills/impeccable/scripts/impeccable shot" SHOTS="$PWD/.impeccable/shots"
 

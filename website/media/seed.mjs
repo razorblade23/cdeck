@@ -7,6 +7,8 @@ import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
+import seedDispatch from './seeds/dispatch.mjs'
+
 const here = dirname(fileURLToPath(import.meta.url))
 
 const REASONS = {
@@ -168,11 +170,16 @@ const git = (directory, ...args) =>
     env: { ...process.env, GIT_AUTHOR_DATE: '2026-01-05T09:00:00Z', GIT_COMMITTER_DATE: '2026-01-05T09:00:00Z' },
   })
 
-/** Fills an empty cdeck with Pantry. Returns `{ tasks: {title: id}, runs: {title: id} }`. */
-export async function seed({ url, root, configHome, database }) {
+/**
+ * Pantry as a Project of an empty cdeck: its repository, Workflows, Kinds, Areas and Tracks, and what
+ * the stand-in `claude` does: in Runs (`agents`), and for the Handoff note of a Session (`notes`,
+ * `{reply, note}`). Every sample (samples/) begins with it. Returns the API and `task`,
+ * which adds a Task and keeps its id in `tasks`.
+ */
+export async function setUp({ url, root, configHome }, { files = REPOSITORY, agents = [], notes = [] }) {
   const call = api(url)
   const repository = join(root, 'home/projects/pantry')
-  for (const [name, text] of Object.entries(REPOSITORY)) {
+  for (const [name, text] of Object.entries(files)) {
     mkdirSync(dirname(join(repository, name)), { recursive: true })
     writeFileSync(join(repository, name), text)
   }
@@ -182,7 +189,7 @@ export async function seed({ url, root, configHome, database }) {
 
   const hold = join(root, 'hold')
   writeFileSync(hold, '')
-  writeFileSync(join(root, 'bin/behaviour.json'), JSON.stringify({ hold, agents: AGENTS }))
+  writeFileSync(join(root, 'bin/behaviour.json'), JSON.stringify({ hold, agents, notes }))
 
   const workflows = join(configHome, 'cdeck/workflows')
   mkdirSync(workflows, { recursive: true })
@@ -206,6 +213,12 @@ export async function seed({ url, root, configHome, database }) {
     for (const name of labels) await call('POST', `tasks/${id}/labels`, { name })
     return id
   }
+  return { call, project, tasks, task, repository }
+}
+
+/** Fills an empty cdeck with Pantry. Returns `{ tasks: {title: id}, runs: {title: id} }`. */
+export async function seed({ url, root, configHome, database }) {
+  const { call, project, tasks, task } = await setUp({ url, root, configHome }, { agents: AGENTS })
   const is = (kind, effort, ...areas) => ({ kind, effort, areas })
   const feature = { labels: ['enhancement'] }
   const bug = { labels: ['bug'] }
@@ -239,6 +252,8 @@ export async function seed({ url, root, configHome, database }) {
   await task('Ask testers which shops they use', 'done', is('human', 'trivial', 'shopping-list'))
   await task('Tick items with a swipe', 'done', { ...is('technical', 'small', 'shopping-list'), ...feature })
   await task('Dark theme for the kitchen at night', 'done', is('design', 'small', 'recipes'))
+
+  await seedDispatch({ call, tasks })
 
   const finish = (title) => call('POST', `tasks/${tasks[title]}/move`, { column: 'done', position: 0 })
 
@@ -299,7 +314,7 @@ const AGO = {
   [CHILDREN[6].title]: 55,
 }
 
-function age(path, tasks, runs) {
+export function age(path, tasks, runs, agos = AGO) {
   const db = new DatabaseSync(path)
   db.exec('pragma busy_timeout = 10000')
   const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString().replace('T', ' ').replace('Z', '000')
@@ -318,7 +333,7 @@ function age(path, tasks, runs) {
     set('task', 'id', id, { created_at: ago(4 * 1440 - i * 37), updated_at: ago(3 * 1440 - i * 37) }),
   )
   for (const [title, id] of Object.entries(runs)) {
-    const minutes = AGO[title] ?? 40
+    const minutes = agos[title] ?? 40
     set('run', 'id', id, {
       created_at: ago(minutes + 6),
       approved_at: ago(minutes + 6),

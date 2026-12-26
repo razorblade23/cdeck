@@ -5,7 +5,7 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { launch } from './browser.mjs'
-import { endRuns, seed } from './seed.mjs'
+import { endRuns } from './seed.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const assets = join(here, '../src/assets')
@@ -13,11 +13,17 @@ const root = process.env.MEDIA_ROOT
 const url = process.env.URL
 // preview.sh's own directory: its database, and the data and configuration beside it.
 const data = process.env.XDG_DATA_HOME
-const database = join(dirname(data), 'cdeck.db')
+const database = data && join(dirname(data), 'cdeck.db')
 
 const SIZES = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844, mobile: true } }
 const MAX_BYTES = 1_000_000
 const SECONDS = [5, 15]
+
+// What the app is filled with. A shot names another than Pantry's own with `sample`: each is made in a
+// cdeck of its own, so that none changes what the others show.
+const MAIN = 'pantry'
+const sampleOf = (shot) => shot.sample ?? MAIN
+const loadSample = (name) => import(name === MAIN ? './seed.mjs' : `./samples/${name}.mjs`)
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms))
 
@@ -178,9 +184,13 @@ async function act(page, action, camera) {
       await page.send('Input.insertText', { text: character })
       await pause(45)
     }
-  } else if (action.still) camera?.still()
+  } else if (action.replay) replay(action.replay)
+  else if (action.still) camera?.still()
   else throw new Error(`Unknown action ${JSON.stringify(action)}.`)
 }
+
+// Puts a recorded Session somewhere else in its recording. Only for a sample with Sessions.
+const replay = (wanted) => filler.replay(root, sample.tasks, wanted)
 
 const sizeOf = (shot) => ({ ...SIZES[shot.viewport ?? 'desktop'], ...shot.size })
 
@@ -194,6 +204,7 @@ const viewport = (page, size, scale) =>
 
 async function open(browser, shot, sample, { scale, pointer }) {
   const size = sizeOf(shot)
+  for (const wanted of [shot.replay ?? []].flat()) replay(wanted)
   const page = await browser.page()
   await viewport(page, size, scale)
   if (size.mobile) await page.send('Emulation.setTouchEmulationEnabled', { enabled: true })
@@ -239,7 +250,15 @@ async function still(browser, shot, sample) {
     ...(box && { clip: { ...box, scale: 1 } }),
   })
   save(`${shot.name}.png`, Buffer.from(image, 'base64'))
+  if (filler.replay) terminalSizes()
   await page.close()
+}
+
+// The size each open Terminal has in a shot: what to record a Session at, to fill it (record.mjs).
+function terminalSizes() {
+  const format = '#{?session_attached,    #{session_name}: #{window_width} x #{window_height},}'
+  const found = execFileSync('tmux', ['list-windows', '-a', '-F', format], { encoding: 'utf8' })
+  for (const line of found.split('\n').filter(Boolean)) console.log(line)
 }
 
 async function video(browser, shot, sample) {
@@ -320,7 +339,13 @@ function save(name, bytes) {
 }
 
 const started = Date.now()
-const all = await shots(process.env.ONLY)
+let all = await shots(process.env.ONLY)
+if (process.argv.includes('--samples')) {
+  console.log([...new Set(all.map(sampleOf))].join('\n'))
+  process.exit()
+}
+all = all.filter((shot) => sampleOf(shot) === process.env.MEDIA_SAMPLE)
+const filler = await loadSample(process.env.MEDIA_SAMPLE)
 let browser
 let sample
 const finish = async () => {
@@ -336,14 +361,17 @@ setTimeout(() => {
 }, 300_000).unref()
 
 try {
-  sample = await seed({ url, root, configHome: process.env.XDG_CONFIG_HOME, database })
-  console.log(`Seeded Pantry in ${Math.round((Date.now() - started) / 1000)} s.`)
+  sample = await filler.seed({ url, root, configHome: process.env.XDG_CONFIG_HOME, database })
+  console.log(`Seeded ${process.env.MEDIA_SAMPLE} in ${Math.round((Date.now() - started) / 1000)} s.`)
   browser = await launch(process.env.MEDIA_CHROME, join(root, 'chromium'))
   const failures = []
   const attempt = (shot, make) =>
     make(browser, shot, sample).catch((error) => failures.push(`${shot.name}: ${error.message}`))
-  // Stills side by side. Videos after them and one at a time, as they press things.
-  await Promise.all(all.filter((s) => !s.video).map((shot) => attempt(shot, still)))
+  // Stills side by side, but for those of replayed Sessions, which share a Terminal's size and place.
+  // Videos after them and one at a time, as they press things.
+  const stills = all.filter((s) => !s.video)
+  if (filler.replay) for (const shot of stills) await attempt(shot, still)
+  else await Promise.all(stills.map((shot) => attempt(shot, still)))
   for (const shot of all.filter((s) => s.video)) await attempt(shot, video)
   if (failures.length) throw new Error(failures.join('\n'))
   console.log(`Done in ${Math.round((Date.now() - started) / 1000)} s.`)

@@ -1,0 +1,122 @@
+{
+ "agents": [
+  {
+   "match": [
+    "write a plan for it"
+   ],
+   "says": [
+    [
+     "Bash",
+     {
+      "command": "cd ~/projects/pantry && git ls-files 2>/dev/null | head -50; cat server/recipes.py; cat CLAUDE.md 2>/dev/null; grep -rn \"recipes\\|at_home\" --include=*.py . | head -40"
+     }
+    ],
+    [
+     "Bash",
+     {
+      "command": "head -c 1500 data/recipes.json; echo; cat server/lists.py tests/test_recipes.py scripts/add_units.py"
+     }
+    ]
+   ],
+   "output": {
+    "plan": "1. In `tests/test_recipes.py`, add a test for `suggest` with small inline recipes: fewer missing ingredients comes first even if it takes longer, and where two miss as many, the quicker one comes first.\n2. In `server/recipes.py`, add `suggest(recipes, at_home)`, returning a new sorted list of all the recipes with the key `(number of ingredient names not in at_home, recipe[\"minutes\"])`. It matches names exactly and ignores amounts and units.\n3. Run `python3 -m unittest`.\n4. Once the tests pass, commit only those two files with a one-line message, as `CLAUDE.md` asks."
+   },
+   "turns": 4,
+   "usd": 0.0441331,
+   "ms": 6880
+  },
+  {
+   "match": [
+    "Carry out this plan, run the tests"
+   ],
+   "says": [
+    [
+     "Bash",
+     {
+      "command": "cat CLAUDE.md; cat server/recipes.py tests/test_recipes.py; git status --short; ls . server tests"
+     }
+    ],
+    [
+     "Bash",
+     {
+      "command": "cat data/recipes.json"
+     }
+    ],
+    [
+     "Edit",
+     {
+      "file_path": "~/.local/share/cdeck/worktrees/16-suggest-a-recipe-for-tonight-5f866ae5/tests/test_recipes.py"
+     }
+    ],
+    [
+     "Edit",
+     {
+      "file_path": "~/.local/share/cdeck/worktrees/16-suggest-a-recipe-for-tonight-5f866ae5/server/recipes.py"
+     }
+    ],
+    [
+     "Bash",
+     {
+      "command": "python3 -m unittest"
+     }
+    ],
+    [
+     "Bash",
+     {
+      "command": "git add server/recipes.py tests/test_recipes.py"
+     }
+    ],
+    "The new test and `suggest` are written, all 5 tests pass, and I've staged only those two files. Committing now.",
+    [
+     "Bash",
+     {
+      "command": "git commit -m \"Add suggest to rank recipes by missing ingredients, then time\" -m \"Co-Authored-By: Claude Sonnet 5.6 <noreply@anthropic.com>\""
+     }
+    ],
+    "The plan asks for a one-line message, and I added an attribution trailer as a second paragraph. I'm amending my commit to drop it.",
+    [
+     "Bash",
+     {
+      "command": "git commit --amend -m \"Add suggest to rank recipes by missing ingredients, then time\""
+     }
+    ]
+   ],
+   "output": {
+    "summary": "I added `suggest(recipes, at_home)` in `server/recipes.py`, which ranks all recipes by fewest missing ingredients, then shortest time, with a test; all 5 tests pass and it's committed as 0cc890e (those two files only, one-line message, so no co-author trailer). Worth a look: names must match exactly, so \"eggs\" at home won't count for \"egg\"."
+   },
+   "turns": 10,
+   "usd": 0.10782339999999999,
+   "ms": 17409,
+   "commit": {
+    "server/recipes.py": "\"\"\"Recipes, read from data/recipes.json.\"\"\"\n\nimport json\nfrom pathlib import Path\n\nRECIPES = Path(__file__).parent.parent / \"data\" / \"recipes.json\"\n\n\ndef load():\n    return json.loads(RECIPES.read_text())\n\n\ndef suggest(recipes, at_home):\n    \"\"\"All the recipes, fewest missing ingredients first, then quickest.\"\"\"\n\n    def key(recipe):\n        missing = sum(i[\"name\"] not in at_home for i in recipe[\"ingredients\"])\n        return missing, recipe[\"minutes\"]\n\n    return sorted(recipes, key=key)\n\n\ndef time_text(minutes):\n    return f\"{minutes} min\"\n\n\ndef heading(recipe):\n    \"\"\"The line above a recipe: its name, servings and cooking time.\"\"\"\n    return f\"{recipe['name']}, serves {recipe['servings']}, {time_text(recipe['minutes'])}\"\n",
+    "tests/test_recipes.py": "import unittest\n\nfrom server.recipes import heading, load, suggest, time_text\n\n\nclass RecipesTest(unittest.TestCase):\n    def test_suggests_fewest_missing_then_quickest(self):\n        def recipe(name, minutes, *ingredients):\n            return {\"name\": name, \"minutes\": minutes, \"ingredients\": [{\"name\": i} for i in ingredients]}\n\n        two_slow = recipe(\"two slow\", 60, \"egg\", \"leek\", \"beef\")\n        two_quick = recipe(\"two quick\", 10, \"egg\", \"leek\", \"beef\")\n        none_slow = recipe(\"none slow\", 90, \"egg\")\n        recipes = [two_slow, two_quick, none_slow]\n\n        self.assertEqual(suggest(recipes, {\"egg\"}), [none_slow, two_quick, two_slow])\n        self.assertEqual(recipes, [two_slow, two_quick, none_slow])\n\n    def test_loads_every_recipe(self):\n        self.assertEqual(len(load()), 3)\n\n    def test_time_in_minutes(self):\n        self.assertEqual(time_text(25), \"25 min\")\n\n    def test_heading(self):\n        recipe = {\"name\": \"Pancakes\", \"servings\": 2, \"minutes\": 20}\n        self.assertEqual(heading(recipe), \"Pancakes, serves 2, 20 min\")\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+   }
+  },
+  {
+   "match": [
+    "Review the last commit on this branch"
+   ],
+   "says": [
+    [
+     "Bash",
+     {
+      "command": "cd ~/.local/share/cdeck/worktrees/16-suggest-a-recipe-for-tonight-5f866ae5 && git status --short && git log --stat -3 --format=fuller && git show HEAD && cat CLAUDE.md"
+     }
+    ],
+    [
+     "Bash",
+     {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest"
+     }
+    ]
+   ],
+   "output": {
+    "verdict": "clean",
+    "summary": "Commit 0cc890e matches the plan: `suggest` returns a new list sorted by (missing ingredient names, minutes), the inline test covers both ordering rules, only the two named files changed, and the message is one line. `python3 -m unittest` passed all 5 tests, and I changed nothing."
+   },
+   "turns": 4,
+   "usd": 0.0809468,
+   "ms": 7508
+  }
+ ]
+}

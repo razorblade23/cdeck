@@ -2,8 +2,8 @@
 """Stands in for `claude` in the media's throwaway cdeck. No Agent is ever run.
 
 It reads the prompt cdeck writes to it, picks the first entry of `behaviour.json` (beside it, written
-by seed.mjs) whose `match` texts are all in the prompt, and prints that entry's stream. Anything
-else cdeck may ask of `claude` fails.
+by seed.mjs) whose `match` texts are all in the prompt, and prints that entry's stream. In a Session
+it replays a recording (replay.py). Anything else cdeck may ask of `claude` fails.
 """
 
 import json
@@ -16,8 +16,21 @@ here = os.path.dirname(os.path.abspath(__file__))
 argv = sys.argv[1:]
 with open(os.path.join(here, "calls.jsonl"), "a") as calls:
     calls.write(json.dumps(argv[:2]) + "\n")
-if "-p" not in argv or "--session-id" not in argv:
+if "--safe-mode" in argv:  # to condense the last exchange of a Session into its Handoff note
+    exchange = sys.stdin.read()
+    with open(os.path.join(here, "behaviour.json")) as file:
+        notes = json.load(file).get("notes", [])
+    note = next((n["note"] for n in notes if n["reply"] in exchange), None)
+    if note is None:
+        sys.exit(1)  # which leaves the start of the reply as the note
+    print(note)
+    sys.exit()
+if "--session-id" not in argv:
     sys.exit(1)
+if "-p" not in argv:
+    import replay
+
+    replay.main(argv, here)
 prompt = json.loads(sys.stdin.readline())["message"]["content"]
 with open(os.path.join(here, "behaviour.json")) as file:
     behaviour = json.load(file)
@@ -71,7 +84,7 @@ result = {
     "result": "done",
     "session_id": "s",
     "num_turns": found.get("turns", 6),
-    "duration_ms": 90000,
+    "duration_ms": found.get("ms", 90000),
     "total_cost_usd": found.get("usd", 0.21),
     "usage": {"input_tokens": 1200, "output_tokens": 900},
     "permission_denials": [],

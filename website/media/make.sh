@@ -24,20 +24,37 @@ CHROME=${CHROME:-$(command -v chromium || command -v chromium-browser || command
 T=$(mktemp -d "${TMPDIR:-/tmp}/pantry-media.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 trap 'exit 130' INT TERM
-mkdir -p "$T/home/projects/pantry" "$T/bin" "$T/tmp"
-# The tests' stand-ins: `srt` runs a command with no sandbox, which is safe for the fake Agent only.
-"$ROOT/backend/.venv/bin/python" -B -c 'import sys, pathlib
+
+# Makes the shots of one sample, in a cdeck, home and PATH of its own.
+make_sample() {
+  S="$T/$1"
+  mkdir -p "$S/home/projects/pantry" "$S/bin" "$S/tmp"
+  # The tests' stand-ins: `srt` runs a command with no sandbox, which is safe for the fake Agent only.
+  "$ROOT/backend/.venv/bin/python" -B -c 'import sys, pathlib
 sys.path.insert(0, sys.argv[1]); import stand_in_claude
-stand_in_claude.install(pathlib.Path(sys.argv[2]))' "$ROOT/backend/tests" "$T/bin"
-cp "$ROOT/website/media/fake-claude" "$T/bin/claude"
-printf '#!/bin/sh\nexit 1\n' > "$T/bin/codex"
-chmod +x "$T/bin/codex"
-ln -s "$NODE" "$T/bin/node"
-printf '[user]\n\tname = pantry-dev\n\temail = dev@pantry.invalid\n[init]\n\tdefaultBranch = main\n' > "$T/home/.gitconfig"
+stand_in_claude.install(pathlib.Path(sys.argv[2]))' "$ROOT/backend/tests" "$S/bin"
+  cp "$ROOT/website/media/fake-claude" "$S/bin/claude"
+  cp "$ROOT/website/media/replay.py" "$S/bin/replay.py"
+  printf '#!/bin/sh\nexit 1\n' > "$S/bin/codex"
+  chmod +x "$S/bin/codex"
+  ln -s "$NODE" "$S/bin/node"
+  printf '[user]\n\tname = pantry-dev\n\temail = dev@pantry.invalid\n[init]\n\tdefaultBranch = main\n' > "$S/home/.gitconfig"
+  # No tmux status line: it holds the time and the name of the machine.
+  echo 'set -g status off' > "$S/home/.tmux.conf"
+
+  # `env -i`: nothing of yours is passed on.
+  env -i HOME="$S/home" PATH="$S/bin:/usr/local/bin:/usr/bin:/bin" TMPDIR="$S/tmp" LANG=C.UTF-8 TZ=UTC \
+    PREVIEW_SAMPLES=0 MEDIA_ROOT="$S" MEDIA_SAMPLE="$1" MEDIA_CHROME="$CHROME" MEDIA_FFMPEG="$FFMPEG" \
+    MEDIA_FFPROBE="$FFPROBE" ONLY="${ONLY:-}" CDECK_HANDOFF_SUMMARY=true CDECK_WIP_LIMIT="$2" CDECK_AGENT_STEP_LIMIT=8 CDECK_READ_ONLY_STEP_LIMIT=8 \
+    sh scripts/preview.sh 'exec node website/media/make.mjs'
+}
 
 cd "$ROOT"
-# `env -i`: nothing of yours is passed on.
-env -i HOME="$T/home" PATH="$T/bin:/usr/local/bin:/usr/bin:/bin" TMPDIR="$T/tmp" LANG=C.UTF-8 TZ=UTC \
-  PREVIEW_SAMPLES=0 MEDIA_ROOT="$T" MEDIA_CHROME="$CHROME" MEDIA_FFMPEG="$FFMPEG" \
-  MEDIA_FFPROBE="$FFPROBE" ONLY="${ONLY:-}" CDECK_WIP_LIMIT=3 CDECK_AGENT_STEP_LIMIT=8 CDECK_READ_ONLY_STEP_LIMIT=8 \
-  sh scripts/preview.sh 'exec node website/media/make.mjs'
+SAMPLES=$(ONLY="${ONLY:-}" node website/media/make.mjs --samples)
+FAILED=0
+for SAMPLE in $SAMPLES; do
+  # Every live Session needs a place in Now.
+  case $SAMPLE in sessions) LIMIT=5 ;; parallel) LIMIT=4 ;; first-*) LIMIT=2 ;; *) LIMIT=3 ;; esac
+  make_sample "$SAMPLE" "$LIMIT" || FAILED=1
+done
+exit $FAILED
