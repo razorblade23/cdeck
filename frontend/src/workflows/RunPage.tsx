@@ -781,8 +781,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const steer = useSteer(runId)
   const [message, setMessage] = useRunDraft(runId, `steer:${attempt.id}`, '')
   const [open, setOpen] = useState(attempt.state === 'running')
-  const watching = attempt.state === 'running' && attempt.steering === 'pending'
-  const log = useAttemptLog(runId, attempt.id, open, watching)
+  const log = useAttemptLog(runId, attempt.id, open, attempt.state)
   const now = useNow(15_000)
   const figures = attemptFigures(attempt, now)
   const merge = mergeLine(attempt.merge)

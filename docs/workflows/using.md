@@ -307,7 +307,8 @@ An Agent step has a fold for each Attempt, named "Attempt N", or "Verify round N
 - turns and tokens, and the [Plan limit](#plan-limits) readings where there are any;
 - why it ended (in a sentence for a failed or unavailable verifying), and for one Stopped by Plan limit the reset time if known;
 - for one that [asked](#asking), its questions and your Answer, if you gave one;
-- the log, read-only: what the Agent said, the tools it used and what it was denied, and any [Steering message](#steering-a-running-step) you sent and any [time you added](#extending-a-running-steps-time) ("You added 15 min · limit now 75 min"), in line with their time;
+- the log, read-only: what the Agent said, the tools it used and what it was denied, and any [Steering message](#steering-a-running-step) you sent and any [time you added](#extending-a-running-steps-time) ("You added 15 min · limit now 75 min"), in line with their time.
+  While the Attempt is running and its log is open, the page reads the log every 2 seconds, and nothing while the page is hidden;
 - a composer, while the Attempt can be [steered](#steering-a-running-step);
 - **Resume in a Session**, once the Run has ended.
   After you confirm, the Task moves into Now, as for any [Resume](../sessions.md), and the Attempt's conversation continues under your usual Session permissions, no longer the Step's sandbox.
@@ -356,7 +357,7 @@ It widens nothing: Grants, limits, the sandbox, the output schema and `fails_on`
   It is **Pending** until the Agent's own stream shows it went into the conversation, then **Delivered**.
   Writing it to the Agent isn't enough.
 - The composer goes while a message is Pending, and comes back once it is Delivered, so there is at most one Pending message at a time, even where two are sent at once.
-  While one is Pending, the page reads the Run and the log every 2 seconds.
+  While one is Pending, the page reads the Run every 2 seconds, as it does an [open log](#the-run-page).
   On an Attempt that has ended, a message never shows as Pending: if nothing says the Agent took it in, it is Not delivered.
 - A message and the end of the step can cross.
   The step's supervisor closes the Agent's input at its first result that no written message is still waiting behind, and a message it hadn't written by then, or that comes later, is **Not delivered**: the log shows it so, and it never starts a Retry or anything else.
