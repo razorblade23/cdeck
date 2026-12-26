@@ -21,17 +21,27 @@ export function panesForWidth(width: number): Panes {
   return width < THREE_PANES_MIN_WIDTH ? 2 : 3
 }
 
-/**
- * What the Terminal page's bar has room for beside the Task's title, each less than the one before:
- * everything; its buttons as icons, and the plan limits of the Session's own Agent only; no plan
- * limits; and no model either.
- */
-export type TerminalBarRoom = 'all' | 'icons' | 'no-limits' | 'no-model'
+/** Which plan limits a bar shows: every Agent's, those of its Session's own Agent only, or none. */
+export type LimitsShown = 'all' | 'own' | 'none'
 
+/** What the Terminal page's bar has room for beside the Task's title. */
+export type TerminalBarRoom = {
+  iconsOnly: boolean
+  limits: LimitsShown
+  model: boolean
+  shortState: boolean // the Session state as an icon and its time
+}
+
+const WITH_WORDS: TerminalBarRoom = { iconsOnly: false, limits: 'all', model: true, shortState: false }
+const WITH_ICONS: TerminalBarRoom = { ...WITH_WORDS, iconsOnly: true, limits: 'own' }
+const WITHOUT_LIMITS: TerminalBarRoom = { ...WITH_ICONS, limits: 'none' }
+const WITHOUT_MODEL: TerminalBarRoom = { ...WITHOUT_LIMITS, model: false, shortState: true }
+
+/** The same object for the same room, as `useSyncExternalStore` needs. */
 export function terminalBarRoom(width: number): TerminalBarRoom {
-  if (width <= TERMINAL_BAR_NO_MODEL_MAX_WIDTH) return 'no-model'
-  if (width <= TERMINAL_BAR_NO_LIMITS_MAX_WIDTH) return 'no-limits'
-  return width <= TERMINAL_BAR_ICONS_MAX_WIDTH ? 'icons' : 'all'
+  if (width <= TERMINAL_BAR_NO_MODEL_MAX_WIDTH) return WITHOUT_MODEL
+  if (width <= TERMINAL_BAR_NO_LIMITS_MAX_WIDTH) return WITHOUT_LIMITS
+  return width <= TERMINAL_BAR_ICONS_MAX_WIDTH ? WITH_ICONS : WITH_WORDS
 }
 
 export type PanelPlacement = 'full' | 'over' | 'page'

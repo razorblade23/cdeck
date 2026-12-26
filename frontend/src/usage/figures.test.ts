@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   resetText,
-  sameAgentSessions,
   usageFigures,
   usageModel,
   type SessionUsage,
@@ -228,14 +227,19 @@ test('short labels name no Agent when one has figures', () => {
   assert.deepEqual(shortShown(sessions, 1), ['5h 23%'])
 })
 
-test("only the Sessions of the Agent of the Task's own are left, or all if it has none", () => {
+test("the plan limits can be left out, or be those of the Session's own Agent only", () => {
   const sessions = [
-    session(1, { five_hour: limit(10) }),
-    session(2, { five_hour: limit(20) }, 'codex'),
-    session(3, { five_hour: limit(30, 0) }),
+    session(1, { context_percentage: 5, five_hour: limit(10) }),
+    session(2, { context_percentage: 6, five_hour: limit(20) }, 'codex'),
   ]
+  const labels = (taskId: number, limitsShown: 'own' | 'none') =>
+    usageFigures(sessions, taskId, NOW, NAMES, false, limitsShown).map(
+      (figure) => `${figure.label} ${figure.percentage}%`,
+    )
 
-  assert.deepEqual(shown(sameAgentSessions(sessions, 1), 1), ['5h 30%'])
-  assert.deepEqual(shown(sameAgentSessions(sessions, 2), 2), ['5h 20%'])
-  assert.equal(sameAgentSessions(sessions, 9).length, 3)
+  assert.deepEqual(labels(1, 'own'), ['Context 5%', '5h 10%'])
+  assert.deepEqual(labels(2, 'own'), ['Context 6%', '5h 20%'])
+  assert.deepEqual(labels(2, 'none'), ['Context 6%'])
+  // A Task with no live Session has no Agent of its own to go by.
+  assert.deepEqual(labels(9, 'own'), ['Claude Code 5h 10%', 'Codex 5h 20%'])
 })

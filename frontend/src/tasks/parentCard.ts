@@ -1,7 +1,7 @@
 import type { Task } from './api'
 import type { IconName } from '../icons'
 import { runTone, type RowTone } from '../desk/deskView.ts'
-import { runListLabel, type RunState } from '../workflows/runStates.ts'
+import { isUnfinished, runListLabel } from '../workflows/runStates.ts'
 import { COLUMN_LABELS } from './columns.ts'
 import { taskNumber } from './taskNumber.ts'
 
@@ -64,9 +64,6 @@ export function placeName(task: Pick<Task, 'column' | 'parent_id'>): string {
   return COLUMN_LABELS[task.column]
 }
 
-/** The states of a Child Task's latest Run that its row says in place of where the Task is. */
-const ROW_RUN_STATES: RunState[] = ['queued', 'running', 'at_join', 'asking', 'at_gate', 'failed']
-
 /**
  * What a Child Task's row says at its end: the state of its latest Run, with the tone to colour it
  * by, while that Run is unfinished or Failed; else where the Task is, with no tone. A Task in Done
@@ -77,7 +74,7 @@ export function childPlace(
   parentId: number,
 ): { text: string; tone: RowTone | null } {
   const state = child.latest_run_state
-  if (child.column !== 'done' && state && ROW_RUN_STATES.includes(state)) {
+  if (child.column !== 'done' && state && (isUnfinished(state) || state === 'failed')) {
     return { text: runListLabel(state), tone: runTone(state) }
   }
   return { text: placeName({ column: child.column, parent_id: parentId }), tone: null }

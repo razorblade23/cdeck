@@ -53,7 +53,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
   useCloseConfirmation(!hasNoSession(status))
   const narrow = useNarrowScreen()
   const room = useTerminalBarRoom()
-  const iconsOnly = narrow || room !== 'all'
+  const iconsOnly = narrow || room.iconsOnly
   const slim = useKeyboardOpen()
   // In the phone layout, unless slim, the Session state and usage get a row of their own.
   const twoLines = narrow && !slim
@@ -140,12 +140,14 @@ export function TerminalView({ taskId }: { taskId: number }) {
           {task && <BarTitle title={task.title} project={project} />}
           {!twoLines && sessionTask && (
             <span className="bar-state">
-              <SessionStateMarker session={sessionTask} compact={narrow || room === 'no-model'} />
+              <SessionStateMarker session={sessionTask} compact={narrow || room.shortState} />
             </span>
           )}
         </div>
         <div className="bar-controls">
-          {!slim && !twoLines && <UsageReadout taskId={taskId} room={room} />}
+          {!slim && !twoLines && (
+            <UsageReadout taskId={taskId} limits={room.limits} withModel={room.model} />
+          )}
           <ReadOnlyToggle
             readOnly={readOnly}
             disabled={status !== null}

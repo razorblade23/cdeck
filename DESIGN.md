@@ -223,7 +223,7 @@ Width alone decides the layout, never the device or its input. The breakpoints l
 | 901 to 1199px | Two panes. An open Task takes the Board's place, in one column. |
 | 1200px and up | Three panes on the Desk: Desk, Run, Evidence. An open Task has two columns: what it says, and what you do with it on the right. |
 
-The bars over a Terminal have their own. The title says whose Session it is, so it is cut last: first the buttons lose their words, then the plan limits go, then the model.
+The bars over a Terminal have their own. On the Terminal page the title says whose Session it is, so it is cut last: first the buttons lose their words, then the plan limits go, then the model. The Focus view's bar has a title for each Task in Now, and cuts those before the figures.
 
 | Bar | Buttons as icons | No plan limits | No model |
 | --- | --- | --- | --- |

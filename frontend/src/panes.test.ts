@@ -47,10 +47,14 @@ test('a point is over a rect on its edges and inside, not outside', () => {
 })
 
 test("the Terminal page's bar gives up its words, then the plan limits, then the model", () => {
-  assert.equal(terminalBarRoom(1601), 'all')
-  assert.equal(terminalBarRoom(1600), 'icons')
-  assert.equal(terminalBarRoom(1201), 'icons')
-  assert.equal(terminalBarRoom(1200), 'no-limits')
-  assert.equal(terminalBarRoom(801), 'no-limits')
-  assert.equal(terminalBarRoom(800), 'no-model')
+  const shown = (width: number) => {
+    const { iconsOnly, limits, model, shortState } = terminalBarRoom(width)
+    return [iconsOnly, limits, model, shortState]
+  }
+  assert.deepEqual(shown(1601), [false, 'all', true, false])
+  assert.deepEqual(shown(1600), [true, 'own', true, false])
+  assert.deepEqual(shown(1201), [true, 'own', true, false])
+  assert.deepEqual(shown(1200), [true, 'none', true, false])
+  assert.deepEqual(shown(801), [true, 'none', true, false])
+  assert.deepEqual(shown(800), [true, 'none', false, true])
 })

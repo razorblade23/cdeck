@@ -3,8 +3,8 @@ import { agentName } from '../agents/agents'
 import { useAgents } from '../agents/api'
 import { useLiveSessions } from '../tasks/api'
 import { useNow } from '../useNow'
-import type { TerminalBarRoom } from '../panes'
-import { resetText, sameAgentSessions, usageFigures, usageModel } from './figures'
+import type { LimitsShown } from '../panes'
+import { resetText, usageFigures, usageModel } from './figures'
 
 type Item = { key: string; content: ReactNode; title?: string }
 
@@ -18,33 +18,31 @@ type Item = { key: string; content: ReactNode; title?: string }
  * `compact` is for the phone layout: smaller, with short labels (Ctx, 5h, Wk) that assistive
  * technology hears in full, and wrapping onto another line only when it must.
  *
- * `room` leaves out what the Terminal page's bar has no room for beside the title.
+ * `limits` and `withModel` leave out what a bar has no room for.
  */
 export function UsageReadout({
   taskId,
   style,
   compact = false,
   leading,
-  room = 'all',
+  limits = 'all',
+  withModel = true,
 }: {
   taskId?: number
   style?: CSSProperties
   compact?: boolean
   leading?: ReactNode
-  room?: TerminalBarRoom
+  limits?: LimitsShown
+  withModel?: boolean
 }) {
-  const live = useLiveSessions().data?.list ?? []
-  const sessions = room === 'all' ? live : sameAgentSessions(live, taskId)
+  const sessions = useLiveSessions().data?.list ?? []
   const now = useNow()
   const agents = useAgents().data
   const nameOf = (key: string) => agentName(agents, key)
-  const withLimits = room === 'all' || room === 'icons'
-  const figures = usageFigures(sessions, taskId, now, nameOf, compact).filter(
-    ({ resetsAt }) => withLimits || !resetsAt,
-  )
+  const figures = usageFigures(sessions, taskId, now, nameOf, compact, limits)
   // The same figures in full, in the same order, for what the short labels stand for.
-  const full = compact ? usageFigures(sessions, taskId, now, nameOf) : figures
-  const model = room === 'no-model' ? undefined : usageModel(sessions, taskId)
+  const full = compact ? usageFigures(sessions, taskId, now, nameOf, false, limits) : figures
+  const model = withModel ? usageModel(sessions, taskId) : undefined
   const items: Item[] = [
     ...(leading ? [{ key: 'leading', content: leading }] : []),
     ...(model ? [{ key: 'model', content: model }] : []),

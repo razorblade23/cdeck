@@ -103,6 +103,12 @@ def test_claude_is_asked_for_a_call_that_leaves_no_trace(tmp_path: Path, model: 
     assert "two" in argv[-1]  # the instructions
 
 
+def test_claude_is_told_to_claim_nothing_the_exchange_does_not_show(tmp_path: Path) -> None:
+    run = recorded(tmp_path, exchange())
+
+    assert "do not say that anything was not asked" in run["argv"][-1]
+
+
 def test_only_the_start_of_a_long_prompt_and_the_end_of_a_long_reply_are_sent(
     tmp_path: Path,
 ) -> None:

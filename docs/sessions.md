@@ -189,6 +189,8 @@ Codex has no subagents or background work to count. A Session has no state until
 
 The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](focus-view.md#focus-view) shows how much is used, in whole percent, such as **Context 42% · 5h 12% · Week 30%**:
 
+The Terminal page's bar leaves some of them out in a [narrower window](terminal.md#terminal).
+
 | Figure | Meaning |
 | --- | --- |
 | **Context** | The context window of the shown Task's Session. |
