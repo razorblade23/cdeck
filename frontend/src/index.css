@@ -7293,6 +7293,13 @@ input.switch:disabled {
   min-width: 0;
 }
 
+/* Beside the switch the figures keep the room they need, and wrap only once the titles are cut as
+   far as they go. */
+.focus-bar[data-layout='wide'] .usage-readout {
+  flex-basis: auto;
+  min-width: min-content;
+}
+
 .view-bar[data-layout='phone']:not(.focus-bar) > .usage-readout {
   order: 2;
   flex-basis: 100%;
@@ -7344,11 +7351,15 @@ input.switch:disabled {
   line-height: 1rem;
 }
 
-/* The Tasks in Now, as a segmented switch, in the wide layout. */
+/* The Tasks in Now, as a segmented switch, in the wide layout. Its titles give way before the
+   figures beside it do, each down to the width of a tap target. */
 .task-switcher {
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(2.75rem, auto);
+  flex: 0 100000 auto; /* all of the shrinking, or the figures wrap for a sliver of it */
   gap: 2px;
-  min-width: 0;
+  min-width: min-content;
   padding: 3px;
   background: var(--field-bg);
   border: 1px solid var(--line);

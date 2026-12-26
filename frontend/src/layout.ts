@@ -21,6 +21,9 @@ export const isNarrowScreen = narrowScreen.matches
  */
 export const useNarrowScreen = narrowScreen.useMatches
 
+/** Whether the Focus view's bar, in the wide layout, has room for the buttons' icons only. */
+export const useTightFocusBar = mediaQuery('(max-width: 1000px)').useMatches
+
 const resizes = {
   subscribe(onChange: () => void) {
     window.addEventListener('resize', onChange)
