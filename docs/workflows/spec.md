@@ -32,6 +32,9 @@ The reference pipeline every decision was tested against is the real one: `/tria
   Each Step kind in it has a `description`, an `x-use-when` line and an `examples` entry ([Step kinds](../step-kinds.md#what-each-kind-says-about-itself)).
   Unknown keys are errors.
   `description:` holds anything worth keeping.
+- A Step's `output` may hold only keywords of JSON Schema (Draft 2020-12 and the older ones of draft 7), at any depth and on every Step kind that takes it: a validator ignores a key it doesn't know, but the Agent refuses the schema when the Step runs.
+  Names under `properties` and the like, and the values of `enum`, `const`, `default` and `examples`, are not keywords.
+  The error names the Step, the field and the key, located there; where the key has no value, it says that an unquoted comma in a one-line mapping (`{ type: string, description: Short, clear }`) can cause this.
 - An invalid file is listed with its error and can't be Dispatched, with no fallback to an older version.
   The Workflows tab lists every file (`GET /api/workflows`, each with its `name` and its `file_name`, extension and all), [grouped by Project](using.md#the-workflows-tab); a Task's **Run another Workflow…** lists those that name its Project or whose `projects` can't be read.
   Files are read afresh whenever they are needed, and a Run keeps the copy it began with.

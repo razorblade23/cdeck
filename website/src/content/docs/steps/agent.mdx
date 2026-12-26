@@ -81,6 +81,8 @@ The next prompt can now say `{{ review.findings }}`. For any field a [Condition]
 
 An output that doesn't fit the schema fails the Step. Without `output`, later Steps have no fields to read.
 
+A key in `output` that JSON Schema doesn't know makes the file invalid. In a one-line mapping, put text with a comma in quotes, as in `{ type: string, description: "Short, clear" }`.
+
 You can also let a result fail the step: `fails_on: { verdict: [fix] }` would.
 
 ## Checking the work with Verify commands
