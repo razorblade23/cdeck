@@ -121,7 +121,7 @@ function cancelledWithParent(run: Run): number | null {
 /** The notice for a Run that reached a step that changes files, or null for one that did not. */
 function reviewNotice(run: Run): string | null {
   return run.reached_file_changing_step
-    ? "Review this Run's code like a stranger's pull request: an Agent that read an Issue wrote it."
+    ? "Review this Run's code like a stranger's pull request: an Agent wrote it."
     : null
 }
 
