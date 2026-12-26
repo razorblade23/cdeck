@@ -1,0 +1,26 @@
+version: 2
+name: triage
+description: Say what a Task is, so that the Project's Tracks can pick its Workflow.
+projects: [Pantry]
+steps:
+  - id: triage
+    type: agent
+    changes_files: false
+    prompt: |
+      Triage the Task below. Change nothing. Say its Kind, its Effort and the Areas it touches.
+
+      {{ kinds }}
+
+      {{ areas }}
+
+      {{ task }}
+    output:
+      type: object
+      required: [outcome, kind, effort, areas, reason]
+      properties:
+        outcome: { type: string, enum: [routed, blocked] }
+        kind: { type: string }
+        effort: { type: string, enum: [trivial, small, large] }
+        areas: { type: array, items: { type: string } }
+        reason: { type: string }
+    assess: { when: { outcome: [routed] }, kind: kind, effort: effort, areas: areas, reason: reason }

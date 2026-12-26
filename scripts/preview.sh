@@ -34,6 +34,10 @@
 #            $MERGE_UNTESTED (Skipped) $MERGE_FAILED
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
+# With PREVIEW_SAMPLES=0 it starts an empty cdeck, with no sample data or Workflow files, for a
+# caller that seeds its own (website/media/make.sh). Only $URL, $SHOT, $SHOTS,
+# $IMPECCABLE_BROWSER and `api` are then given.
+#
 # It needs `uv sync` in backend. The pages also need `npm ci && npm run build` in frontend, again
 # after each change.
 set -eu
@@ -74,6 +78,8 @@ if [ -n "$CHROME" ]; then
   export IMPECCABLE_BROWSER="$S/browser"
 fi
 
+SAMPLES=${PREVIEW_SAMPLES:-1}
+if [ "$SAMPLES" != 0 ]; then
 cat > "$S/config/cdeck/workflows/sample.yaml" <<'YAML'
 version: 1
 projects: [Sample]
@@ -120,6 +126,7 @@ steps:
       commands:
         - { run: npm test, dir: frontend }
 YAML
+fi
 git -C "$S/project" init -q
 
 (cd "$S" && exec "$ROOT/backend/.venv/bin/cdeck") > "$S/log" 2>&1 &
@@ -138,6 +145,11 @@ api() {
 }
 SH
 . "$S/api.sh"
+if [ "$SAMPLES" = 0 ]; then
+  mkdir -p "$SHOTS"
+  sh -c ". \"$S/api.sh\"; $1"
+  exit
+fi
 # Makes a Task from JSON and prints its number.
 task() { api POST projects/1/tasks "$1" | "$PY" -c 'import json, sys; print(json.load(sys.stdin)["id"])'; }
 

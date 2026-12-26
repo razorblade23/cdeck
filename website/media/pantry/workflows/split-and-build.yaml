@@ -1,0 +1,48 @@
+version: 2
+name: split-and-build
+description: Split a large Task into Child Tasks, ask me, then build each one.
+projects: [Pantry]
+steps:
+  - id: plan
+    type: agent
+    changes_files: false
+    prompt: |
+      Split the Task below into Child Tasks, each with a title, a body and the
+      earlier ones it is blocked by. Change nothing.
+
+      {{ task }}
+    output:
+      type: object
+      required: [summary, tasks]
+      properties:
+        summary: { type: string }
+        tasks: { type: array }
+
+  - id: ok
+    type: gate
+    message: |
+      Create these Child Tasks and build them?
+
+      {{ plan.summary }}
+    answers: [go, stop]
+    guard:
+      when: { answer: [go] }
+      otherwise: You stopped the Run at the list.
+
+  - id: make
+    type: task
+    create: { from: plan.tasks }
+
+  - id: build
+    type: delegate
+    tasks: make
+    workflow: implement
+    approved_by: ok
+
+  - id: wait
+    type: join
+    delegate: build
+
+  - id: report
+    type: notify
+    message: All Child Tasks are built.

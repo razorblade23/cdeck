@@ -1,4 +1,4 @@
-.PHONY: install dev-backend dev-frontend gen-api lint test test-full build serve site site-build
+.PHONY: install dev-backend dev-frontend gen-api lint test test-full build serve site site-build site-media
 
 install:
 	cd backend && uv sync
@@ -42,3 +42,8 @@ site:
 
 site-build:
 	cd website && npm ci && npm run build
+
+# The public docs' stills and videos, from the Pantry sample Project in a throwaway cdeck.
+# ONLY=steps/gate remakes one shot.
+site-media: build
+	ONLY="$(ONLY)" sh website/media/make.sh

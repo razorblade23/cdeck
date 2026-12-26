@@ -1,0 +1,14 @@
+version: 2
+name: quick-fix
+description: Make a small change and commit it.
+projects: [Pantry]
+steps:
+  - id: build
+    type: agent
+    prompt: |
+      Make this change and commit your work.
+
+      {{ task }}
+  - id: report
+    type: notify
+    message: The change is committed. Check it on the Run page.

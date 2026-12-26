@@ -8,6 +8,16 @@ Preview them with `cd website && npm ci && npm run dev` (or `make site`).
 Build them with `npm run build` (or `make site-build`), which also fails on a broken internal link.
 The field tables of the Step pages come from `backend/src/cdeck/workflows/schema.json`.
 
+`make site-media` makes every still and video of the site into `website/src/assets/`, to be committed; `make site-media ONLY=steps/gate` remakes one shot, or all below a folder.
+It builds the frontend and runs a throwaway cdeck (`scripts/preview.sh`) with the invented Pantry sample Project and a stand-in Agent, so it never touches your cdeck and runs no `claude` or `codex`.
+It needs `uv sync` in `backend`, `npm ci` in `frontend`, Node 22.13 or newer, ffmpeg with libx264, and Chromium. CI doesn't run it.
+A shot is one file below `website/media/shots/`, named as its picture is: `shots/steps/gate.mjs` makes `assets/steps/gate.png`.
+It gives the `page`, what must be on it before the picture (`ready`), and as needed a `viewport` (`desktop` or `phone`), a `size`, an element to `clip` to and `actions` (`click`, `type`, `wait`, `scroll`, `pause`).
+With `video: true` the actions are recorded, and one of them, `{ still: true }`, takes the still shown to readers who turn motion off.
+A video lasts 5 to 15 seconds and is at most 1 MB, or the command fails.
+Videos are made after the stills, one at a time, so a video that changes something should use a Task no other video needs.
+The sample is in `website/media/seed.mjs` and `website/media/pantry/`; the Gate page shows `pantry/workflows/plan-first.yaml` from there.
+
 Docs are written one sentence to a line, so that two edits to one paragraph seldom conflict.
 [Using Workflows](workflows/using.md) and the [Workflow spec](workflows/spec.md) already are; the others are not yet.
 
