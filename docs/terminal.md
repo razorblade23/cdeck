@@ -66,6 +66,8 @@ The mouse wheel, or with touch input [a swipe](#swipe-to-scroll), scrolls back t
 
 The Terminal is dark and shows 24-bit colour: cdeck starts Claude Code with `COLORTERM=truecolor` and `CLAUDE_CODE_TMUX_TRUECOLOR=1`, without which it keeps to 256 colours under tmux. A native terminal without 24-bit colour gets the nearest colours tmux can give it. Sessions already running keep what they had.
 
+Tables and code blocks wider than the Terminal are wrapped, and in a narrow one, as on a phone, Claude Code shows a table as a list. Its fullscreen renderer would otherwise cut them off with `…` and scroll them sideways with the mouse, which touch input can't do, so cdeck starts it with `CLAUDE_CODE_HORIZONTAL_SCROLL=0`. To have the sideways scrolling, set that variable to `1` in the environment Sessions inherit; cdeck then leaves it alone. A Session already running gets the wrapping once it is stopped and resumed.
+
 A Terminal is a `tmux attach` of its own, so tmux's key bindings work in it. It is not confined to its Task: those keys and Claude Code's shell mode reach the rest of this machine.
 
 ## Images and files
