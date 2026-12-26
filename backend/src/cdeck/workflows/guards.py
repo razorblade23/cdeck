@@ -26,15 +26,27 @@ from cdeck.workflows.run_context import RunContext
 from cdeck.workflows.run_lookup import step_definition, values_of
 
 
-def _matches(definition: dict[str, Any], step: Step, values: rendering.Values) -> bool:
-    (field, accepted), *_ = definition["guard"]["when"].items()
-    if definition["type"] == "condition":
-        value = values.get(definition["value"])
-    else:
-        value = (step.output or {}).get(field)
+def _accepts(definition: dict[str, Any], value: Any) -> bool:
+    (_, accepted), *_ = definition["guard"]["when"].items()
     return value is not None and rendering.as_text(value) in {
         rendering.as_text(a) for a in accepted
     }
+
+
+def _matches(definition: dict[str, Any], step: Step, values: rendering.Values) -> bool:
+    if definition["type"] == "condition":
+        return _accepts(definition, values.get(definition["value"]))
+    (field, _), *_ = definition["guard"]["when"].items()
+    return _accepts(definition, (step.output or {}).get(field))
+
+
+def stopped_answers(gate: dict[str, Any], names: list[str]) -> set[str]:
+    """Those of the Gate's answer names at which its Guard stops the Run; none where it has no
+    Guard.
+    """
+    if "guard" not in gate:
+        return set()
+    return {name for name in names if not _accepts(gate, name)}
 
 
 def _not_reached(run: Run, step: Step, steps: list[Step], reason: str) -> list[Step]:

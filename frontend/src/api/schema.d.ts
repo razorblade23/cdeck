@@ -2238,6 +2238,7 @@ export interface components {
         /**
          * AnswerEffectRead
          * @description What an Answer will do: cdeck's words where it knows, else the file's `does`, else None.
+         *     For an answer the Gate's Guard stops, the file's `does`, else that the Run ends.
          */
         AnswerEffectRead: {
             /** Answer */

@@ -82,6 +82,8 @@ The third Step changes files, so the Project needs **Parallel Sessions** on. The
 
 `does` is the line shown next to an answer at the Gate. It is only a description: here it's the Guard that ends the Run on `stop`.
 
+Leave `does` out, and an answer that the Guard stops reads "Ends the Run here." At the Gate a [Delegate](/cdeck/steps/delegate/) step names in `approved_by`, cdeck writes the line for the answers that lead to it: how many Child Tasks it will create, and which Workflow runs on each.
+
 ## Fields
 
 <StepFields kind="gate" />
