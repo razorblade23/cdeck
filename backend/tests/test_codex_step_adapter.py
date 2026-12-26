@@ -7,6 +7,7 @@ functions as the supervisor calls them.
 import ast
 import importlib.util
 import json
+import os
 import sys
 import time
 import tomllib
@@ -219,10 +220,11 @@ def test_grants_turn_into_no_override_or_flag_of_the_builder(built, tmp_path: Pa
 
     assert overrides(granted["argv"]) == overrides(plain["argv"])
     assert len(granted["argv"]) == len(plain["argv"]) and "--enable" not in granted["argv"]
-    no_places = {"TMPDIR": "", "XDG_CACHE_HOME": "", "npm_config_cache": ""}
+    # Its environment gets the granted folders on PATH alone, as a test below says.
+    no_places = {"TMPDIR": "", "XDG_CACHE_HOME": "", "npm_config_cache": "", "PATH": ""}
     assert granted["env"] | no_places == plain["env"] | no_places
     assert "example.com" not in json.dumps(granted)
-    assert str(tmp_path / "toolchain") not in json.dumps(granted)
+    assert str(tmp_path / "toolchain") not in json.dumps(granted | {"env": {}})
 
 
 def test_web_tools_turn_on_web_search_and_nothing_else(built) -> None:
@@ -337,6 +339,15 @@ def test_the_environment_is_cleaned_and_temporary_space_is_private(
     assert temporary == str(built.temporary)
     assert environment["XDG_CACHE_HOME"] == str(built.temporary / "cache")
     assert environment["npm_config_cache"] == str(built.temporary / "cache" / "npm")
+
+
+def test_what_a_grant_lets_it_read_is_found_after_everything_else(built) -> None:
+    plain = built()["env"]["PATH"]
+
+    path = built(grants={"read": ["~/.tools/v1"]})["env"]["PATH"]
+
+    granted = os.path.expanduser("~/.tools/v1")
+    assert path == os.pathsep.join([plain, granted, f"{granted}/bin"])
 
 
 def test_a_grants_caches_point_into_the_private_cache(built) -> None:

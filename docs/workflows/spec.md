@@ -1069,6 +1069,8 @@ An Ollama step runs no commands, so it needs no cache.
   - a name is one that decides what code runs, or that cdeck, the Agent or the Sandbox rely on, whatever its case, as the Agent could write what it points at and have it loaded outside its inner sandbox: `PATH`, `HOME`, `USER`, `LANG`, `TMPDIR`, `ENV`, `BASH_ENV`, `SHELL`, `ZDOTDIR`, `GCONV_PATH`, `LOCPATH`, `PAGER`, `EDITOR`, `VISUAL`, `MCP_TIMEOUT`, `npm_config_cache` (cdeck sets it), the proxy variables (everything ending in `_PROXY`), and everything beginning with `LD_`, `DYLD_`, `XDG_`, `BASH_`, `GIT_`, `NODE_`, `OPENSSL_`, `RIPGREP_`, `PERL5`, `RUBY`, `PYTHON`, `CLAUDE_`, `ANTHROPIC_`, `CODEX_`, `OPENAI_` or `CDECK_`;
   - two Grants of one Step give a name different paths.
 - A path under `read:` is absolute, `~` or starts with `~/`, and has none of `* ? [ ] { }`.
+  The folder itself and the `bin` in it are added to the end of the step's `PATH`, for its Agent and its commands, and nothing deeper.
+  So for a version manager that keeps each version in a folder of its own, as nvm does, grant that version's folder.
   It is refused where it is a protected location, is inside one or contains one, so `~`, `/`, `~/.config` and `~/.local` are all refused.
   It is judged both as written and with symlinks resolved, against each location as written and resolved, whether or not the location exists.
   Granted directories are not scanned.

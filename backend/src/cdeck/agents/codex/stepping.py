@@ -180,7 +180,7 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
     return {
         "argv": argv,
         "cwd": directory,
-        "env": _environment(temporary, codex, grants.get("caches") or {}),
+        "env": _environment(temporary, codex, grants),
         "stdin": request["prompt"],
         "close_stdin_on": None,  # closed once the prompt is in
         "gentle_signal": "SIGINT",  # Codex interrupts its turn, and exits
@@ -363,12 +363,15 @@ def _cache_variables(cache: str, caches: dict[str, str]) -> dict[str, str]:
     }
 
 
-def _environment(temporary: str, codex: str, caches: dict[str, str]) -> dict[str, str]:
+def _environment(temporary: str, codex: str, grants: dict[str, Any]) -> dict[str, str]:
     """All the Agent inherits: no `TMUX`, no API keys, no tokens, nothing that was in cdeck's own
     environment but what Codex needs to find its login and its own interpreter.
     """
     home = os.path.expanduser("~")
     path = [os.path.dirname(codex), *(os.path.expanduser(entry) for entry in FALLBACK_PATH)]
+    for granted in grants.get("read") or []:
+        granted = os.path.expanduser(granted)
+        path += [granted, os.path.join(granted, "bin")]
     environment = {
         "HOME": home,
         "USER": os.environ.get("USER", ""),
@@ -376,7 +379,7 @@ def _environment(temporary: str, codex: str, caches: dict[str, str]) -> dict[str
         "PATH": os.pathsep.join(path),
         "TMPDIR": temporary,
         # The supervisor creates these directories.
-        **_cache_variables(os.path.join(temporary, "cache"), caches),
+        **_cache_variables(os.path.join(temporary, "cache"), grants.get("caches") or {}),
         "CODEX_HOME": os.environ.get("CODEX_HOME", ""),
     }
     return {name: value for name, value in environment.items() if value}
