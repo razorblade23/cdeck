@@ -28,7 +28,7 @@ HOOK_TIMEOUT_SECONDS = 5
 # say, and that it is not to keep to 256 colours under tmux. Set for Claude Code's own process,
 # these reach it alone, not the other panes the user adds to the Session.
 COLOUR_ENVIRONMENT = {"COLORTERM": "truecolor", "CLAUDE_CODE_TMUX_TRUECOLOR": "1"}
-# Its fullscreen renderer cuts wide tables and code blocks off at the edge, to be scrolled sideways
+# Claude Code's fullscreen renderer cuts wide tables and code blocks off, to be scrolled sideways
 # with a mouse, which a phone can't do. With "0" it wraps them, as it did before 2.1.354.
 HORIZONTAL_SCROLL = "CLAUDE_CODE_HORIZONTAL_SCROLL"
 
