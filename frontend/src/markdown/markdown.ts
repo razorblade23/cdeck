@@ -286,8 +286,9 @@ export function rehypeLinkReferences(repo?: string) {
 /** The scheme of the link a `T-42` becomes, which the renderer turns into a link to the Task. */
 const TASK_REFERENCE_SCHEME = 'cdeck-task:'
 
-// `T-42`, not glued to a word or a path (as in `NOT-42` or `a/T-42`) or to more digits or letters.
-const TASK_NUMBER = /(?<![\w@#/&.-])T-(\d+)(?![\w-])/g
+// `T-42`, not glued to a word or a path (as in `NOT-42` or `a/T-42`) or to more digits or letters,
+// and not the beginning of a Worktree's branch name (as in `T-42/fix-it`).
+const TASK_NUMBER = /(?<![\w@#/&.-])T-(\d+)(?![\w-]|\/[a-z0-9])/g
 
 /** The Task number of a link made for a `T-42`, or null for any other `href`. */
 export function taskNumberOfHref(href: string): number | null {

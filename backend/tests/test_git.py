@@ -4,6 +4,7 @@ Those that say what any adapter does run against the fake the other tests use to
 behaves as the real one does.
 """
 
+import contextlib
 import logging
 import os
 import re
@@ -1845,6 +1846,20 @@ def test_a_deleted_worktree_whose_head_is_on_a_branch_gets_no_new_one(
 
     assert real.branches() == before
     assert worktree not in real.worktrees()
+
+
+@pytest.mark.parametrize("removal", REMOVALS)
+def test_a_rescue_branch_never_goes_without_its_prefix(real: World, removal: str) -> None:
+    worktree, _ = detached_commit(real)
+    git(real.repository, "update-ref", "-d", "refs/heads/cdeck/1")
+    real.repositories.make_branch(real.repository, "cdeck")  # no name under it can be had
+    shutil.rmtree(worktree)
+    before = real.branches()
+
+    with contextlib.suppress(GitError):
+        remove_registration(real, removal, worktree)
+
+    assert not [name for name in real.branches().keys() - before.keys() if "rescued" in name]
 
 
 @pytest.mark.parametrize("removal", REMOVALS)

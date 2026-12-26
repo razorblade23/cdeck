@@ -383,8 +383,14 @@ test('a T-number becomes a Task link, which a number inside code or a link does 
 })
 
 test('a T-number glued to a word, a path or more characters is not a reference', () => {
-  for (const text of ['NOT-42', 'a/T-42', 'T-42x', 'T-42-1', 'T-', 'T-0', '#T-42', 'x.T-42']) {
+  for (const text of ['NOT-42', 'a/T-42', 'T-42x', 'T-42-1', 'T-42/fix-it', 'T-', 'T-0', '#T-42', 'x.T-42']) {
     assert.doesNotMatch(html(text), /cdeck-task/, text)
+  }
+})
+
+test('a T-number before a slash is a reference unless it begins a branch name', () => {
+  for (const text of ['T-42/T-43', 'T-42/', 'T-42 / x']) {
+    assert.match(html(text), /<a href="cdeck-task:42">T-42<\/a>/, text)
   }
 })
 

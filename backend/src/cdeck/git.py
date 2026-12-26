@@ -617,6 +617,7 @@ WORKTREE_TIMEOUT_SECONDS = 120.0
 MERGE_TREE_VERSION = (2, 38)  # of the first git with `merge-tree --write-tree`
 NETWORK_TIMEOUT_SECONDS = 60.0  # for each command that talks to a remote
 RESCUE_PREFIX = "cdeck/"  # of a branch made to keep a commit of a deleted Worktree
+OLD_BRANCH_PREFIX = "cdeck/"  # of the branches cdeck made for Worktrees before `T-<number>/...`
 REMOTE = "origin"  # the one whose default branch a new branch starts from
 INCLUDE_FILE = ".worktreeinclude"  # names the ignored files a new Worktree gets copies of
 KILL_SECONDS = 1.0  # for a git told to stop to clean up after itself, before it is killed
@@ -755,6 +756,8 @@ class GitCli:
 
     def add_worktree(self, directory: str, branch: str, base: str | None = None) -> NewWorktree:
         commit = self._base(directory) if base is None else _commit(directory, base)
+        if _is_folder_a_branch(directory, branch, QUERY_TIMEOUT_SECONDS):
+            branch = branch.replace("/", "-")
         name = _make_branch(directory, branch, commit, self._ref_timeout_seconds)
         return self._check_out(directory, name, commit)
 
@@ -1571,13 +1574,10 @@ def _make_branch(
     timeout_seconds: float,
     query_timeout_seconds: float = QUERY_TIMEOUT_SECONDS,
 ) -> str:
-    """Make a new branch at the commit, named `branch`, with hyphens for its slashes if a branch
-    has the name of one of its folders, and with a number added if that is taken, and return its
-    name. Should git not get to its end, as when it takes too long or cdeck is
+    """Make a new branch at the commit, named `branch`, with a number added if that is taken,
+    and return its name. Should git not get to its end, as when it takes too long or cdeck is
     interrupted, the branch is removed if it was made, and no other name is tried.
     """
-    if _is_folder_a_branch(directory, branch, query_timeout_seconds):
-        branch = branch.replace("/", "-")
     name, number = branch, 1
     while True:
         if not _is_taken(directory, name, query_timeout_seconds):
@@ -1605,9 +1605,9 @@ def _make_branch(
 
 def _directory_name(branch: str) -> str:
     """What the directory of a Worktree with the branch is named after: the whole branch, as one
-    name, but for the prefix that the branches cdeck made before had.
+    name, but without the prefix of an old one.
     """
-    return branch.removeprefix(RESCUE_PREFIX).replace("/", "-")
+    return branch.removeprefix(OLD_BRANCH_PREFIX).replace("/", "-")
 
 
 def _is_folder_a_branch(directory: str, branch: str, timeout_seconds: float) -> bool:
