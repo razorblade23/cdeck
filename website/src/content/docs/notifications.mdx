@@ -1,0 +1,83 @@
+---
+title: Notifications
+description: Have your browser tell you when a Session or a Run needs you, even with cdeck closed.
+---
+
+cdeck can send a **Notification** to your computer or phone when an Agent waits for you. It arrives without a cdeck page open. You turn it on once in each browser.
+
+## Turn them on
+
+1. Open cdeck at `localhost` on its own machine, or over HTTPS from another device. [Use cdeck on your phone](/cdeck/phone/#connect-the-phone) shows how to get an HTTPS address.
+2. Press the struck-through bell in the header. On a phone, open **Menu** instead.
+3. Press **Enable notifications**, and allow them when the browser asks.
+4. Press **Send test notification**.
+
+If the browser can't do it, the same place says why. **Disable notifications** is there too, and turns them off for this browser only.
+
+`localhost` and your Tailscale address count as two, even in one browser. Turn them on at the address you use.
+
+## What you hear about
+
+**From a [Session](/cdeck/sessions/start/):** it has been **Needs input** or **Ready** for 10 seconds. If you answer within that time, nothing is sent.
+
+**From a [Run](/cdeck/workflows/run/):**
+
+- it reaches a [Gate](/cdeck/steps/gate/), or an Agent has questions
+- it fails, or is Cancelled by something other than you
+- an Agent step is close to its time limit
+- a [Notify step](/cdeck/steps/notify/) sends its message, or a [Guard](/cdeck/workflows/connecting-steps/#end-early-with-a-guard) ends the Run
+
+**A Run that completes sends nothing.** End its Workflow with a Notify step if you want to know.
+
+You also get one when an Agent submits a **Draft**, a proposed change to a Workflow or to a Project's settings that you review first.
+
+While you have a cdeck window in front of you, that browser stays quiet about Sessions. It still shows those about Runs and Drafts.
+
+## Answer a Gate from the Notification
+
+If a Gate has two answers, its Notification shows the Gate's message and a button for each. Press one, and the Run goes on without you opening cdeck. The Notification then changes to say what happened, such as "Answered build."
+
+You have to open cdeck to answer when:
+
+- the Gate has one answer, or more than two
+- cdeck added the Gate itself, for example after an Agent resolved a Conflict
+- the Gate approves the start of [Child Runs](/cdeck/steps/delegate/)
+- the Task's text has changed since the Run started: the button then takes you to the Run page
+- the Agent has questions
+- your browser shows no buttons, as Firefox on a computer
+
+The answer is final, as it is in cdeck. The Notification shows at most 200 characters of the message, so write what matters first. To add a Note to your answer, use the Run page.
+
+## Tap it, or let it go
+
+Tap the Notification to open the Session's Terminal or the Run page. One about the time limit takes you to the buttons for more time.
+
+Each Session and each Run has one Notification at a time, and a newer one replaces it. When you deal with the matter on one device, it disappears from the others. Opening cdeck clears all of them in that browser.
+
+## Which browsers work
+
+| Browser | Support |
+| --- | --- |
+| Firefox and Brave on a computer | Supported |
+| Chrome and Brave on Android | Supported |
+| Any other, Safari and iPhones included | May work, not promised |
+
+- **Brave on a computer** needs **Use Google services for push messaging**, in `brave://settings/privacy`.
+- **A browser that is fully closed on a computer** gets nothing. Expect to leave it running.
+- **Android** may hold a message back to save battery.
+- **Private windows** may not support Notifications at all.
+
+If they stop, open cdeck in that browser and look at the bell. After you block them or clear the site's data, you have to turn them on again in cdeck.
+
+## What leaves your machine
+
+A Notification goes through the push service of your browser's maker, such as Google or Mozilla. It is encrypted for your browser: the service sees when a message goes and to which browser, but can't read it.
+
+Inside are the title of the Task, the name of the Project and one line on what happened. For a Session that line never holds what the Agent wrote. For a Run it can hold text of yours or an Agent's: a Notify step's message, a Gate's message with its two answers, or the reason a Run failed. The questions of an Agent stay in cdeck.
+
+What arrives can show on your lock screen, so keep secrets out of these messages.
+
+## Where to go next
+
+- To write a message of your own: [Notify](/cdeck/steps/notify/).
+- To answer the rest: [Answer a Run](/cdeck/workflows/questions/).

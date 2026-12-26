@@ -1,0 +1,73 @@
+---
+title: Use cdeck on your phone
+description: Reach cdeck from your phone over Tailscale, put it on the home screen, and find your way around.
+---
+
+import Shot from '../../components/Shot.astro'
+import board from '../../assets/board-phone.png'
+
+Your phone opens the same cdeck as your computer, in a layout of its own. You connect the two with Tailscale, a private network of your own devices. The Agents keep running on your machine.
+
+:::danger[Never put cdeck on the internet]
+cdeck has no login, and its Terminal is a shell on your machine. Whoever can open the page can run commands as you. Don't forward a port to it, don't put it behind a public address, and never use `tailscale funnel`.
+:::
+
+## Connect the phone
+
+cdeck keeps listening on `localhost` only. `tailscale serve` passes it on to your own network, over HTTPS. The [setup wizard](/cdeck/get-started/#with-the-setup-wizard) can do the part on your machine for you.
+
+1. Install [Tailscale](https://tailscale.com/download) on your machine and on the phone, and log in to the same network on both.
+2. [Turn on HTTPS](https://tailscale.com/kb/1153/enabling-https) for that network. This puts the names of your machine and your network in a public log of certificates.
+3. In `backend/.env`, tell cdeck the full Tailscale name of your machine. Then restart cdeck.
+
+   ```sh
+   CDECK_ALLOWED_HOSTS=machine.tailnet-name.ts.net
+   ```
+
+4. Pass cdeck on to the network:
+
+   ```sh
+   sudo tailscale serve --bg 8420
+   ```
+
+5. On the phone, open `https://machine.tailnet-name.ts.net`.
+
+Everyone on your Tailscale network who can reach that address can use cdeck. If you share the network, restrict who reaches this machine.
+
+**"cdeck does not answer for this host name"** means that the name in step 3 is missing or misspelt, or that cdeck wasn't restarted. Write it without `https://` and without a port.
+
+Without HTTPS, the browser refuses copy and paste, Notifications and installing.
+
+## Put it on the home screen
+
+In Chrome on Android:
+
+1. Open cdeck's HTTPS address.
+2. Open the browser's menu (⋮), choose **Add to Home screen**, then **Install**.
+
+cdeck then opens full screen, like an app. It still needs Tailscale on and your machine awake: nothing works offline.
+
+[Turn on Notifications](/cdeck/notifications/) there, and the phone tells you when an Agent needs you.
+
+## Find your way around
+
+<Shot src={board} alt="The Board on a phone. Now holds two Cards, one of them At a Gate. The tabs Desk, Board and Workflows are at the bottom, and Capture idea, Sessions and Menu at the top." caption="The number on Desk is how many things wait for you." />
+
+The layout depends on the width: 600 pixels or less gets the one above. A phone held sideways may get the wide one.
+
+- **Desk**, **Board** and **Workflows** are the tabs at the bottom. **Menu** has the rest, such as the Focus view, the Inbox and **Edit project**.
+- **Now** stays at the top of the Board. Below it, tap **Next**, **Later** or **Done**, or swipe between them.
+- **Move** on a Card puts it in another Column. To change the order within a Column, hold the Card until it fades, then drag.
+- **Back** on Android closes an open Task or dialog before it leaves the page.
+- Pulling down doesn't reload. The page keeps itself up to date.
+
+A Run that waits for you opens on its question, with [the answers at the foot of the screen](/cdeck/workflows/questions/#from-your-phone).
+
+## Type to an Agent
+
+The Terminal has a row of keys that your phone's keyboard lacks, such as **Esc**, **Tab** and the arrows. While you type, cdeck hides most of the page to make room. [The Terminal on a phone](/cdeck/sessions/terminal/#on-a-phone) explains the keys.
+
+## Where to go next
+
+- To be told when something waits: [Notifications](/cdeck/notifications/).
+- To get your work into the default branch: [Worktrees and merging](/cdeck/merging/).

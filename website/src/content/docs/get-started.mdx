@@ -108,24 +108,7 @@ A Project runs one Session at a time. To run several, turn on **[Parallel Sessio
 
 ## Reach it from your phone
 
-[Tailscale](https://tailscale.com/download) makes a private network of your own devices. cdeck keeps listening on `localhost`, and `tailscale serve` passes it on to that network over HTTPS.
-
-1. Install Tailscale on this machine and on your phone, and [turn on HTTPS](https://tailscale.com/kb/1153/enabling-https). This puts the name of your machine in a public log of certificates.
-2. Tell cdeck its Tailscale name, with your own in place of this one, in `backend/.env`. Then restart cdeck.
-
-   ```sh
-   CDECK_ALLOWED_HOSTS=machine.tailnet-name.ts.net
-   ```
-
-3. Pass it on:
-
-   ```sh
-   sudo tailscale serve --bg 8420
-   ```
-
-Open `https://machine.tailnet-name.ts.net` on the phone. Everyone on your tailnet who can reach that address can use cdeck, so think of whom you share it with.
-
-Never use `tailscale funnel`. It puts cdeck on the internet.
+With [Tailscale](https://tailscale.com/download), a private network of your own devices, your phone opens the same cdeck over HTTPS. [Use cdeck on your phone](/cdeck/phone/) has the steps. Never use `tailscale funnel`: it puts cdeck on the internet.
 
 ## Before your first Workflow
 
