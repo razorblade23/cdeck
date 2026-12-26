@@ -35,3 +35,6 @@ htmlcov/
 # The public docs site (website/)
 website/dist/
 website/.astro/
+
+# A home a Sandbox test makes, with a copy of a real login; a killed run leaves it behind
+backend/tests/.whole-home-*/
