@@ -1,0 +1,156 @@
+---
+title: Get started
+description: Install cdeck, add a Project and start your first Session.
+---
+
+import Shot from '../../components/Shot.astro'
+import project from '../../assets/get-started/project.png'
+import task from '../../assets/get-started/task.png'
+import start from '../../assets/get-started/start.png'
+import terminal from '../../assets/sessions/terminal.png'
+
+Install cdeck on the machine that has your code, tell it where one project is, write down one Task and press **Start**. This page takes you that far. Workflows need a little more, which is [at the end](#before-your-first-workflow).
+
+:::danger[Never put cdeck on a public address]
+cdeck has no login, and its Terminal is a shell on your machine. Whoever can open the page can run commands as you. It listens on `127.0.0.1` only. Leave it so, and use [Tailscale](#reach-it-from-your-phone) for your other devices.
+:::
+
+## What you need
+
+- Linux, or Windows with WSL2. In WSL2, do everything below in the Ubuntu terminal.
+- `git`, `make`, `curl` and `tmux`
+- [uv](https://docs.astral.sh/uv/), which also installs Python if yours is older than 3.12
+- [Node](https://nodejs.org/en/download) 24 or newer, with npm
+- [Claude Code](https://claude.com/claude-code) or [Codex](https://github.com/openai/codex), logged in
+
+To bring in GitHub Issues you also need the [GitHub CLI](https://cli.github.com/), logged in with `gh auth login`. You can add it later.
+
+## Install it
+
+### With the setup wizard
+
+The wizard checks what you have, and asks before it installs anything that is missing:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/razorblade23/cdeck/main/scripts/setup-wizard.sh
+bash setup-wizard.sh
+```
+
+It clones cdeck, builds it, and at the end offers to start it. It also covers Workflows, Tailscale and a service that starts cdeck with your machine. Press Enter to skip those for now: you can run the wizard again.
+
+### By hand
+
+```sh
+git clone https://github.com/razorblade23/cdeck.git
+cd cdeck
+make install
+```
+
+## Start it
+
+In the directory cdeck was cloned into (`~/code/cdeck`, if you took the wizard's choice):
+
+```sh
+make serve
+```
+
+It builds the pages, then serves them. When it says `Uvicorn running on http://127.0.0.1:8420`, open [http://127.0.0.1:8420](http://127.0.0.1:8420).
+
+Stop it with `Ctrl+C`. Sessions keep running in tmux and are there again when you next start cdeck.
+
+## Add your first Project
+
+A **Project** is a directory with your code. cdeck opens on the form for the first one.
+
+<Shot src={project} alt="The form Create your first Project. Name is Pantry and Working directory is /home/you/code/pantry. GitHub repo is empty and marked Optional." caption="Pantry is the invented recipe app used on this site. Use a repository of your own." />
+
+**Working directory** must be a full path to a directory that exists. `~` doesn't work here.
+
+Fill in **GitHub repo** to have its open Issues appear as Tasks. Leave it empty to write your own. You can change it later: press the three dots in the header, then **Edit project**.
+
+## Write a first Task
+
+A **Task** is one piece of work. Press **Board** in the header, then **+** beside **Next**.
+
+<Shot src={task} alt="The Board with a form open in the Next Column. The title is Show cooking times in hours and minutes. The body says that 150 min should read 2 h 30 min." caption="The title and the body are what the Agent will be told." />
+
+Pick something small that you can check at a glance. Write it as you would type it to the Agent, then press **Add**.
+
+## Press Start
+
+**Start** is the violet button on the Card. The arrow beside it lets you pick another model, and another Agent if you have both.
+
+<Shot src={start} alt="The Board with one Card in Next. Its first button, a violet triangle, is Start." caption="The Card in Next, ready to start." />
+
+The Task moves to **Now**, and the Agent opens in a Terminal in your browser. This is a **Session**. It has been given the Task, so it begins at once.
+
+The first time in a directory, Claude Code asks whether you trust it. Answer in the Terminal. Later it asks for permissions as it does in any other terminal, since it runs with your own settings.
+
+<Shot src={terminal} alt="The Terminal of the Session. Claude Code has changed a function, added two tests, committed and said what to look at. The bar above says Ready." caption="Claude Code after its turn. Type at the bottom to go on." />
+
+The bar above the Terminal, the Card and the Desk all show how the Session is doing:
+
+- **Working**: leave it alone.
+- **Needs input**: it has a question or wants a permission.
+- **Ready**: its turn is over. Read what it did, or tell it what to do next.
+
+You can close the page. The Session goes on, and the **Desk** lists it when it needs you.
+
+## Find the work and finish
+
+The Agent worked in the Project's directory, so the changes are in your own checkout. Look at them with `git diff` or in your editor. If you want a commit, ask the Agent for one.
+
+Then drag the Card to **Done**. cdeck asks whether to stop the Session too: press **Stop**.
+
+If you aren't finished, leave the Task where it is and press **Stop** in the Terminal. cdeck writes a **Handoff note**, two lines on where the work stands, and **Resume** on the Card continues the same conversation. The note costs one short call to a small model.
+
+A Project runs one Session at a time. To run several, turn on **Parallel Sessions** under **Edit project**. Each Task then gets a branch and a checkout of its own, and a **Merge** button when the work is done.
+
+## Reach it from your phone
+
+[Tailscale](https://tailscale.com/download) makes a private network of your own devices. cdeck keeps listening on `localhost`, and `tailscale serve` passes it on to that network over HTTPS.
+
+1. Install Tailscale on this machine and on your phone, and [turn on HTTPS](https://tailscale.com/kb/1153/enabling-https). This puts the name of your machine in a public log of certificates.
+2. Tell cdeck its Tailscale name, with your own in place of this one, in `backend/.env`. Then restart cdeck.
+
+   ```sh
+   CDECK_ALLOWED_HOSTS=machine.tailnet-name.ts.net
+   ```
+
+3. Pass it on:
+
+   ```sh
+   sudo tailscale serve --bg 8420
+   ```
+
+Open `https://machine.tailnet-name.ts.net` on the phone. Everyone on your tailnet who can reach that address can use cdeck, so think of whom you share it with.
+
+Never use `tailscale funnel`. It puts cdeck on the internet.
+
+## Before your first Workflow
+
+A **Workflow** runs Agents without you watching, so each one runs in a Sandbox. Sessions don't use it. If you let the wizard set up the Sandbox, you only need the last point.
+
+1. Install the programs the Sandbox is made of. On Debian or Ubuntu:
+
+   ```sh
+   sudo apt install bubblewrap socat ripgrep
+   npm install -g @anthropic-ai/sandbox-runtime@0.0.84
+   ```
+
+2. Check that it works. This should print `ok`:
+
+   ```sh
+   echo '{"network":{"allowedDomains":[],"deniedDomains":[]},"filesystem":{"denyRead":[],"allowWrite":[],"denyWrite":[]}}' > /tmp/srt-check.json
+   srt --settings /tmp/srt-check.json -- echo ok
+   ```
+
+   If it doesn't on Ubuntu 23.10 or later, the system may be stopping `bubblewrap`. The wizard can add the rule that allows it, or [add it yourself](https://github.com/razorblade23/cdeck/blob/main/docs/setup.md#checking-the-sandbox).
+
+3. Turn on **Parallel Sessions** under **Edit project**. A Workflow that changes files needs it, and it needs a git repository.
+
+## Where to go next
+
+- To see how Tasks, Sessions and Workflows belong together: [How it fits together](/cdeck/how-it-fits-together/).
+- To build your first Workflow, one stage at a time: [the tutorial](/cdeck/tutorial/).
+- To change a setting, or keep cdeck running as a service: [Setup](https://github.com/razorblade23/cdeck/blob/main/docs/setup.md) on GitHub.

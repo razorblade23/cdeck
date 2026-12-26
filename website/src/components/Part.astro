@@ -1,0 +1,67 @@
+---
+// A part of the landing page: words beside a picture, or above it where there is no room.
+import { Image } from 'astro:assets'
+import type { ImageMetadata } from 'astro'
+
+interface Props {
+  /** One picture, or two of a phone. Each `alt` says what to see in it. */
+  pictures: { src: ImageMetadata; alt: string }[]
+}
+
+const { pictures } = Astro.props
+for (const { src, alt } of pictures) if (!alt?.trim()) throw new Error(`<Part> needs alt text (${src.src})`)
+const phones = pictures.length > 1
+// One that is taller than wide would dwarf the words at full width.
+const tall = !phones && pictures[0].src.height > pictures[0].src.width
+---
+
+<section class="part">
+  <div class="words"><slot /></div>
+  <div class:list={['pictures', 'not-content', { phones, tall }]}>
+    {
+      pictures.map(({ src, alt }) => (
+        <Image
+          src={src}
+          alt={alt}
+          widths={[390, 780, 1440].filter((width) => width < src.width).concat(src.width)}
+          sizes={phones ? '(max-width: 50em) 50vw, 18rem' : '(max-width: 60em) 100vw, 42rem'}
+        />
+      ))
+    }
+  </div>
+</section>
+
+<style>
+  .part {
+    display: grid;
+    gap: 1.25rem;
+    margin-top: 4rem !important;
+  }
+  .words {
+    max-width: 65ch;
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--cdeck-raised-border);
+    border-radius: 14px;
+    box-shadow: 0 2px 8px #0005;
+  }
+  .tall {
+    max-width: 29rem;
+  }
+  .phones {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    max-width: 37rem;
+  }
+  @media (min-width: 60rem) {
+    .part {
+      grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+      gap: 2.5rem;
+      align-items: start;
+    }
+  }
+</style>
