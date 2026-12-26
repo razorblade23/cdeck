@@ -5,6 +5,7 @@ import {
   canBegin,
   canRunChildren,
   chosenWorkflow,
+  combinedSentence,
   leftOutLine,
   mergeChoice,
   mergeRefused,
@@ -120,6 +121,17 @@ test('Merge says why it cannot be chosen and is never sent then, ticked or not',
     checked: false,
   })
   assert.equal(mergeChoice(undefined, true).available, false)
+})
+
+test('the combined work is told as one Pull request only where there is a GitHub repo', () => {
+  const without = (reason: string) => ({ merge_unavailable: { reason, message: 'm' } })
+  assert.equal(
+    combinedSentence(without('no_repo'), false),
+    'The work is combined on the Parent Task’s branch, for you to review. You can then Merge it yourself.',
+  )
+  for (const plan of [{ merge_unavailable: null }, without('switch_off')])
+    assert.match(combinedSentence(plan, false), /for you to review as one Pull request\.$/)
+  assert.match(combinedSentence({ merge_unavailable: null }, true), /merged into the default branch/)
 })
 
 test('only merge_unavailable is told as a refused Merge', () => {

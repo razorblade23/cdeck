@@ -9,6 +9,7 @@ import {
   buildsOn,
   canBegin,
   chosenWorkflow,
+  combinedSentence,
   leftOutLine,
   mergeChoice,
   mergeRefused,
@@ -105,9 +106,7 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
                   added or changed afterwards is not in the Run.
                 </p>
                 <p className="muted">
-                  {merge.checked
-                    ? 'The work is combined on the Parent Task’s branch and merged into the default branch when all children are done.'
-                    : 'The work is combined on the Parent Task’s branch, for you to review as one Pull request.'}
+                  {combinedSentence(found, merge.checked)}
                 </p>
                 <ol className="run-outline">
                   {found.children.map((child) => (
