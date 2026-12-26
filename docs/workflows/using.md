@@ -799,6 +799,7 @@ Some files open in the YAML view instead, which says why, and **Tree** stays una
 
 Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at the bottom.
 **Done**, Escape or Android's back button closes it.
+**Documentation**, at its head, opens the public page about that kind of Step in a new tab.
 
 | Step | What you can edit |
 | --- | --- |

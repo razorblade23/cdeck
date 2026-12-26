@@ -6339,6 +6339,23 @@ button.run-track-reason[aria-expanded='true'] {
   font-size: 0.875rem;
 }
 
+/* What the public docs say of the open Step's kind, at the head of its panel. */
+.step-docs {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  align-self: start;
+  gap: 0.4rem;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 600px) {
+  .step-docs {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+}
+
 /* The Project's name in a heading, after a dot in its colour. */
 .page-project {
   display: inline-flex;
