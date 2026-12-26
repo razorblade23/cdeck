@@ -10,7 +10,13 @@ const sidebar = [
   { label: 'Start here', items: ['index', 'get-started', 'how-it-fits-together'] },
   {
     label: 'Sessions',
-    items: ['sessions/start', 'sessions/terminal', 'sessions/focus-view', 'sessions/parallel'],
+    items: [
+      'sessions/start',
+      'sessions/terminal',
+      'sessions/focus-view',
+      'sessions/parallel',
+      'sessions/task-command',
+    ],
   },
   {
     label: 'Workflows',
@@ -23,6 +29,7 @@ const sidebar = [
       'workflows/tracks',
       'workflows/connecting-steps',
       'workflows/parent-task',
+      'workflows/breakdown',
     ],
   },
   {
@@ -37,6 +44,10 @@ const sidebar = [
     ],
   },
   { label: 'Tutorial', items: ['tutorial'] },
+  {
+    label: 'Use it every day',
+    items: ['merging', 'notifications', 'phone', 'settings', 'troubleshooting'],
+  },
 ]
 
 const pages = new URL('./src/content/docs/', import.meta.url)

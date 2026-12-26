@@ -1,0 +1,119 @@
+---
+title: Breaking down big Tasks
+description: The breakdown Workflow turns one large Task into one reviewed branch, with you answering questions and approving twice.
+---
+
+import Shot from '../../../components/Shot.astro'
+import questions from '../../../assets/workflows/questions.png'
+import parentRun from '../../../assets/parent-run.png'
+
+`breakdown` is a Workflow that comes with cdeck, for a Task too big for one Agent. It asks you questions until the design is settled, writes a spec and splits it into Child Tasks. After your approval it builds each one, combines them on one branch, and reviews and tests the whole.
+
+You are needed at these points:
+
+| When | What you do |
+| --- | --- |
+| The questions, in rounds | Answer, or press **Go with recommended** |
+| The spec is written | Read it and press `go` or `no` |
+| The Child Tasks are listed | Read each one and press `go` or `no` |
+| The branch is ready | Read it and press **Merge** |
+
+In between, an Agent may still ask when something can't be decided without you, and a Run can fail. If an Agent had to resolve a Conflict between two parts, a Gate shows you how before the review.
+
+## When to use it
+
+Use it when the Task is large **and** you haven't decided how it should work. The questions and the spec are what you get over a smaller Workflow.
+
+- The design is clear and only the splitting is left: write a shorter one, such as [`split-and-build`](/cdeck/steps/delegate/#example-split-and-build).
+- The Child Tasks exist already: use [**Run children**](/cdeck/workflows/parent-task/#run-children). `breakdown` always makes new ones.
+- You want to steer while it is built: [one Session](/cdeck/workflows/parent-task/#one-session-one-after-another) can do all the parts.
+
+## Set it up
+
+It is written for Claude Code, and it takes more preparation than a Workflow of your own.
+
+1. **Turn on [Parallel Sessions](/cdeck/sessions/parallel/)** for the Project, which must be a git repository. GitHub is optional.
+
+2. **Install the skills it calls.** Three come from a plugin. In Claude Code:
+
+   ```text
+   /plugin install mattpocock-skills@claude-plugins-official
+   ```
+
+   Three more are in the repository of cdeck. In the directory you cloned it into:
+
+   ```sh
+   mkdir -p ~/.claude/skills
+   cp -r docs/workflows/skills/breakdown-* ~/.claude/skills/
+   ```
+
+3. **Make two Workflows.** Press **New Workflow**, choose the Starting point `breakdown` and tick your Project. Do it again with `implement`, which builds each Child Task. Keep both names: `breakdown` looks for a file called `implement`. If yours is taken, give the new one another name and write that in the `build` Step of `breakdown`.
+
+4. **Fit the Grants to your Project**, in both files. A [Grant](/cdeck/steps/agent/#what-it-can-reach) says what a sandboxed Agent can reach. The files have `python` and `node` as examples, and the path in `node` is that of one version of Node. Correct what you use. Remove the rest at the top of the file and from each Step that lists it.
+
+5. **Fill in your checks.** Both files hold a `verify` block that is commented out. Put in your lint and format commands and remove the `#` signs. Without it, only the Agents check their work.
+
+Now press **Run another Workflow…** on a Task and choose `breakdown`. To have every large Task go this way, give the Project a [Track](/cdeck/workflows/tracks/) for Effort `large`.
+
+## The questions
+
+The first Agent reads your code and asks everything it can ask at that point. Your answers open new questions, so it comes back with another round, until nothing is left. Each question has a recommended answer.
+
+<Shot src={questions} alt="A Run that is Asking. The Agent asks which phone wins when both change an amount, and recommends the later change. Below are a box for your Answer and the buttons Answer, Go with recommended and Carry on without answering." caption="A question from a Child Run in Pantry. The rounds at the start come in the same form, several questions at a time." />
+
+Answer only what you see differently, and add "the rest as recommended". **Carry on without answering** ends the rounds, and the spec is written from what is settled so far.
+
+If the Agent finds that the Task isn't large, it says so, and [the Run can move to another Track](/cdeck/workflows/triage/#when-a-task-turns-out-bigger).
+
+## The two approvals
+
+**The spec.** It is in the output of the Step `spec`, on the Run page. On `go`, cdeck adds it to the Task as a Note and an Agent splits it.
+
+**The Child Tasks.** The Gate shows each one with its full text. The Agent that builds it gets that text and not the spec, so what is missing there will be missing in the code. Your `go` creates them and approves a Run on each.
+
+`no` ends the Run at either Gate. Neither has an answer for "change this", and no Agent reads a note you add there. To try again, write what should be different in the Task and run `breakdown` once more. It begins with the questions, but after a `no` to the Child Tasks it finds the spec among the Task's Notes.
+
+## While it builds
+
+Each Child Task gets a **Child Run** of `implement`, with a branch of its own. They go one at a time unless you [raise the limit](/cdeck/steps/delegate/#the-order-they-run-in).
+
+<Shot src={parentRun} alt="The Run page of Shared shopping lists, At a Join. Under the Step build are seven Child Runs: two Completed, one Running, one Asking, two Queued and one Failed." caption="Pantry's shorter Workflow at the same point. The Child Runs of breakdown are listed in the same way." />
+
+A Child Run that asks or fails is on the Desk under **Needs you**. Those that don't build on it carry on, but the branches are [combined](/cdeck/steps/combine/) only when every Child Run is Completed or Cancelled. So [one that failed](/cdeck/steps/join/#when-a-child-run-fails) holds up the end until you deal with it.
+
+Then, on the combined branch:
+
+1. An Agent reviews everything against the spec. A second one fixes what it found, and the review runs again. There are at most two rounds.
+2. Your full test suite runs once. The Child Runs ran only the tests for what they changed.
+3. An Agent writes the description for the Pull request.
+
+## What you get
+
+The Parent Task has one branch with all the work. Read it and press **Merge**. The Child Tasks in it move to Done with their Parent Task.
+
+The last Step is a [Merge step](/cdeck/steps/merge/). It is Skipped unless **Let Runs merge without you** is on in the Project. With that on, the branch is merged before you have read it.
+
+### Completed doesn't always mean ready
+
+The Run also ends as Completed, with a Notification that nothing was merged, when:
+
+- a Child Task was Cancelled. The rest is combined, but not reviewed or tested.
+- the second review still found something to fix. One more fix is made, which nobody reviews.
+- the review had a question for you and you carried on without answering.
+- the test suite failed.
+
+Go on from there in a [Session](/cdeck/sessions/start/) on the Parent Task, which works on the combined branch. If the suite couldn't be run at all, the Run fails instead, and you can **Retry** that Step.
+
+## What it costs
+
+Every Step and every Child Run is a new conversation that reads your code again. The review starts two more Agents. That is a lot of your plan for a Task that one Agent could have done.
+
+Each Attempt has a limit you can change in the files: 60 minutes and an estimated $10 for a Child Task or a fix, 30 minutes and $5 for a review. A Task with seven parts can reach the first limit seven times.
+
+The two approvals are the cheapest place to save. A Child Task you don't need costs a line to spot in the list, and a whole Run after it.
+
+## Where to go next
+
+- To compare this with the other ways: [Work through a Parent Task](/cdeck/workflows/parent-task/).
+- To build a shorter one of your own: [Delegate](/cdeck/steps/delegate/), [Join](/cdeck/steps/join/) and [Combine](/cdeck/steps/combine/).
+- To read what every Step does: [`breakdown` in detail](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/breakdown.md) on GitHub.

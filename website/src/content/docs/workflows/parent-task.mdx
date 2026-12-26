@@ -82,6 +82,8 @@ The Agent can then create, edit and finish Tasks without asking. The command ref
 
 That keeps an Agent from doing it by mistake. It is no lock. A Session runs as you, outside the Sandbox, and cdeck has no login, so a command you allow in a Session could reach cdeck another way.
 
+[The `cdeck task` command](/cdeck/sessions/task-command/) says what else it can do, and what it refuses.
+
 ## One Session, one after another
 
 One Agent does all the Child Tasks in one conversation, and finishes each in cdeck as it goes.
@@ -135,7 +137,7 @@ A Child Run that fails or asks appears on the Desk, and the rest that don't buil
 
 ## A Workflow that splits the Task
 
-Here the Run also writes the list. An Agent splits the Task, you approve the Child Tasks at a Gate, and each gets a Child Run.
+Here the Run also writes the list. An Agent splits the Task, you approve the Child Tasks at a Gate, and each gets a Child Run. If the design isn't settled yet, [`breakdown`](/cdeck/workflows/breakdown/) asks you about it first.
 
 <Shot src={parentRun} alt="The Run page of Shared shopping lists, At a Join. The Steps plan, ok, make and build have Succeeded. Under build are seven Child Runs: two Completed, one Running, one Asking, two Queued and one Failed." caption="One Run for the whole Task. Four Steps are done, and wait holds it until the Child Runs are." />
 

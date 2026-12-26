@@ -1,0 +1,162 @@
+---
+title: The cdeck task command
+description: How an Agent in a Session reads and changes your Tasks, and what cdeck refuses it.
+---
+
+`cdeck task` lets the Agent in a Session work with your Tasks: read one, create others, add a Note, finish what is done. You ask in your own words, and the Agent runs the command.
+
+```console
+$ cdeck task list --parent T-12
+T-13  open  -  Count what is in the pantry  [ready-for-agent]
+T-14  open  -  Leave what we have off the shopping list  [ready-for-agent]
+```
+
+cdeck puts the command into every Session. The Agent still needs your permission to run it, so [add the rule for Claude Code or Codex](/cdeck/workflows/parent-task/#let-the-agent-use-cdeck-task) first.
+
+Agents in a [Run](/cdeck/workflows/run/) don't have the command. There a [Task step](/cdeck/steps/task/) writes to the Task.
+
+## Create a Task
+
+```sh
+cdeck task create "Warn when the yeast is out of date" \
+  --label enhancement --body "Show it on the recipe, before the first step."
+```
+
+It prints the new number, such as `T-15`. The Task lands in **Later**. For a longer text, `--body -` reads from standard input.
+
+`--parent T-12` makes it a Child Task, and `--blocked-by T-13` makes it wait for another. The [page on Parent Tasks](/cdeck/workflows/parent-task/#make-the-child-tasks) has an example with both.
+
+## Read one
+
+```console
+$ cdeck task show T-14
+T-14: Leave what we have off the shopping list
+Issue: none (a Local Task)
+Column: open
+Labels: ready-for-agent
+Assessment: none (untriaged)
+Parent: T-12 Know what is in the pantry
+Child Tasks: none
+Blocked by (Blocked):
+  T-13  open  Count what is in the pantry
+Blocks: none
+
+Skip an ingredient if the pantry holds enough of it.
+
+Notes: none
+```
+
+A Session begins with the Task's title and text only. `show` is how its Agent gets to the Notes, and to the Comments of a Task that came from a GitHub Issue. Such a Task can also be named by its Issue, in quotes: `cdeck task show '#42'`.
+
+## List them
+
+```sh
+cdeck task list
+cdeck task list --column next --label bug
+cdeck task list --parent T-12 --ready
+```
+
+The first lists all Tasks of the Project that aren't in Done. The second narrows that down.
+
+`--ready` shows what can be picked up now. It leaves out a Task that is Blocked, has open Child Tasks, or is in the hands of another Session or a Run. With it, an Agent can work through a long list without your naming each Task.
+
+## Change one
+
+```sh
+cdeck task note T-13 "Counts by weight. Pieces come later."
+cdeck task label T-13 needs-info
+cdeck task move T-13 next
+cdeck task finish T-13
+```
+
+`finish` moves the Task to Done and leaves the Session running. `finish --wontfix` marks it as work you decided against. `edit` changes the title or text, `parent` and `block` change what a Task belongs to and waits for, and `cdeck task --help` lists the rest.
+
+What an Agent adds this way is marked as an Agent's, also when you type the command yourself.
+
+### Which Project it means
+
+`T-13` is a number within one Project. The command takes the Project from the directory it runs in, your checkout or a Task's Worktree. Elsewhere, add `--project Pantry`.
+
+## Make cdeck the issue tracker
+
+Skills that write specs or tickets need to know where to put them. `cdeck task guide` prints the answer for an Agent: how to do each thing an issue tracker does, with the exact command.
+
+Many skills look for that in a file of your repository, such as `docs/agents/issue-tracker.md`. Let it point to the guide:
+
+```text title="docs/agents/issue-tracker.md"
+# Issue tracker: cdeck
+
+Issues and specs live in cdeck as Tasks. Run `cdeck task guide` for how
+to do each operation.
+```
+
+If your skills don't read such a file, put the same two sentences in `CLAUDE.md` or `AGENTS.md`.
+
+The Tasks stay on your machine. Nothing is written to GitHub, and nobody else sees them.
+
+## Keep two Sessions off the same Task
+
+With several Sessions on one list, two Agents may pick the same Task. A **Claim** prevents that. It holds a Task for one Session:
+
+```sh
+cdeck task claim T-13
+```
+
+If another Session has the Task already, the command is refused and names it. `--ready` leaves Claimed Tasks out, and no Agent but the holder can finish one.
+
+Tell each Agent to claim a Task before it begins. It doesn't happen by itself.
+
+The Card then says **Claimed**. The Claim ends when the Task is finished or the Session ends, even by a crash. You can end it earlier with **Release** in the Task, and the Agent with `cdeck task claim T-13 --release`.
+
+A Claim doesn't keep the subagents of one Session apart. They all count as that Session.
+
+## What an Agent is refused
+
+cdeck answers with one line that says why, and changes nothing:
+
+```text wrap
+cdeck: An Agent may not finish T-12 while its Run 17 is unfinished (running), as finishing would cancel it; only you can.
+```
+
+| Yours alone | An Agent may |
+| --- | --- |
+| Put a Task in Now, or move one out of Now or Done | Move a Task between Later and Next |
+| Finish a Task with open Child Tasks or an unfinished Run | Finish any other, unless another Session is live on it or has Claimed it |
+| Start or stop a Session | Claim a Task for its own Session |
+| Begin, steer, retry or cancel a Run, or answer a Gate | Read a Run and its log |
+| Merge, open a Pull request, publish a Task as an Issue | Create a Task, with a parent and blockers |
+| Delete a Task, or edit or delete a Note | Add a Note, add and remove Labels |
+| Set an Assessment | Read it |
+| Change a Project's settings or a Workflow file | Submit a Draft of a Workflow, or of a Project's Kinds, Areas and Tracks |
+
+Nor can an Agent change a Task so that a Run waiting for it in the Queue would start or be cancelled. Removing a blocker can do that, and so can `wontfix`. A plain `finish` is allowed.
+
+The title and text of a Task from GitHub can't be edited here by anyone. Change the Issue.
+
+:::caution
+This keeps an Agent from doing these things by mistake. It is no lock. A Session runs as you, outside the Sandbox, and cdeck has no login, so an Agent in a Session could reach cdeck another way than this command.
+:::
+
+## Three more groups
+
+- `cdeck run` reads Runs. `cdeck run show T-13` says how the latest one went and why it failed.
+- `cdeck workflow` reads and checks Workflow files, and submits a Draft of one for you to save.
+- `cdeck project` does the same for a Project's [Kinds, Areas and Tracks](/cdeck/workflows/tracks/#let-an-agent-draft-them).
+
+Each needs a permission rule of its own, such as `Bash(cdeck run *)`.
+
+## Take your Tasks with you
+
+```sh
+cdeck task export --all --to ~/pantry-tasks
+```
+
+This writes every Task of the Project as a Markdown file with its text and Notes, Done included. Name a Task in place of `--all` to export one, and add `--with-children` for everything below it. Comments on GitHub are not in the files.
+
+The command is on the `PATH` of a Session only. In a terminal of your own, use its full path, `~/.local/share/cdeck/bin/cdeck`.
+
+## Where to go next
+
+- To have one Session finish many Tasks: [Work through a Parent Task](/cdeck/workflows/parent-task/#one-session-one-after-another).
+- To run several at once: [Parallel Sessions](/cdeck/sessions/parallel/).
+- For every option and message: [the command in detail](https://github.com/razorblade23/cdeck/blob/main/docs/task-command.md) on GitHub.
