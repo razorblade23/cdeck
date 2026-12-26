@@ -31,12 +31,12 @@ Capitalised words such as Task, Project, Session, Run, Workflow and Desk are cde
 - **See what is holding things up.** The [Blocked view](docs/board.md#the-blocked-view) maps a Project's blocked Tasks and what blocks them, and shows where to begin.
 - **GitHub Issues.** Syncs a Project's Issues onto its Board and shows their comments.
 - **Ideas.** Capture one in seconds without leaving what you are doing, and sort it later.
-- **Pick up where you left off** with automatic [Handoff notes](https://razorblade23.github.io/cdeck/sessions/start/) and a [Focus view](https://razorblade23.github.io/cdeck/sessions/focus-view/) of the current Task.
+- **Pick up where you left off** with automatic [Handoff notes](https://razorblade23.github.io/cdeck/sessions/start/#stop-and-resume-later) and a [Focus view](https://razorblade23.github.io/cdeck/sessions/focus-view/) of the current Task.
 
 ### Sessions and the terminal
 
-- **Claude Code per Task.** [Start, stop and resume a Session](https://razorblade23.github.io/cdeck/sessions/start/) from a Card, [open one with no prompt](https://razorblade23.github.io/cdeck/sessions/start/) for a Task made on the spot, or attach to it with `tmux`. [Choose the model](https://razorblade23.github.io/cdeck/sessions/start/) when you start a Session or a Workflow.
-- **The real terminal in your browser**, with [image and file uploads](https://razorblade23.github.io/cdeck/sessions/terminal/) and a read-only mode.
+- **Claude Code per Task.** [Start, stop and resume a Session](https://razorblade23.github.io/cdeck/sessions/start/) from a Card, [open one with no prompt](https://razorblade23.github.io/cdeck/sessions/start/#begin-with-an-empty-prompt) for a Task made on the spot, or attach to it with `tmux`. [Choose the model](https://razorblade23.github.io/cdeck/sessions/start/#choose-the-model-and-the-agent) when you start a Session or a Workflow.
+- **The real terminal in your browser**, with [image and file uploads](https://razorblade23.github.io/cdeck/sessions/terminal/#send-images-and-files) and a read-only mode.
 - **Several Tasks at once** in one Project, each in its own [git worktree](https://razorblade23.github.io/cdeck/sessions/parallel/), from which you can [open a draft Pull request](docs/worktrees.md#opening-a-pull-request) and [merge it](docs/worktrees.md#merging-a-task), by your press or, if you allow it, by a Run.
 - **Know when you are needed.** Each Session shows whether it is working, ready or needs input, and can [notify you](docs/notifications.md). The [Desk](docs/desk.md) lists every Session and Run waiting for you, across all Projects.
 - **Phone friendly.** A [phone layout](docs/phone.md), installable to your home screen.
@@ -45,9 +45,9 @@ Capitalised words such as Task, Project, Session, Run, Workflow and Desk are cde
 
 - **Workflows.** Run a pipeline of [Agent steps on a Task](https://razorblade23.github.io/cdeck/workflows/file/), such as triage and then implement, with Gates where you approve, and [create and edit it in the browser](https://razorblade23.github.io/cdeck/workflows/file/#make-one-in-cdeck) as a tree of Steps.
 - **Sandboxed.** Every program of a Run, the Agent, its checks and its [MCP servers](docs/workflows/spec.md#mcp-servers-adr-0058), runs in a [Sandbox](docs/workflows/spec.md#the-sandbox-around-the-whole-agent-process-adr-0057) that reaches only what the Workflow file grants.
-- **Triage and Tracks.** Triage [assesses a Task](https://razorblade23.github.io/cdeck/workflows/triage/) (its Kind, Effort and Areas) and each Project's [Tracks](https://razorblade23.github.io/cdeck/workflows/tracks/) say which Workflow runs for it. [Run Next](https://razorblade23.github.io/cdeck/workflows/run/) starts the whole Next Column with one confirmation, and a big Task can be [broken down](docs/workflows/breakdown.md) into Child Tasks whose Runs are combined into one branch.
+- **Triage and Tracks.** Triage [assesses a Task](https://razorblade23.github.io/cdeck/workflows/triage/) (its Kind, Effort and Areas) and each Project's [Tracks](https://razorblade23.github.io/cdeck/workflows/tracks/) say which Workflow runs for it. [Run Next](https://razorblade23.github.io/cdeck/workflows/run/#start-several-at-once) starts the whole Next Column with one confirmation, and a big Task can be [broken down](docs/workflows/breakdown.md) into Child Tasks whose Runs are combined into one branch.
 - **Local models too.** A Model step can run on a [Backend](https://razorblade23.github.io/cdeck/steps/model/#running-it-on-a-local-model) such as Ollama instead of Claude, and falls back to Claude if it fails.
-- **An issue tracker for your Agents.** A [`cdeck task`](docs/task-command.md) command lets an Agent in a Session create, read and finish Tasks, and `cdeck task guide` is the tracker document for a repository that tracks its work in cdeck, with GitHub Issues as one way work comes in.
+- **An issue tracker for your Agents.** A [`cdeck task`](docs/task-command.md) command lets an Agent in a Session create, read and finish Tasks, and [work through a Parent Task](https://razorblade23.github.io/cdeck/workflows/parent-task/), and `cdeck task guide` is the tracker document for a repository that tracks its work in cdeck, with GitHub Issues as one way work comes in.
 
 ## What it is not
 
@@ -100,7 +100,7 @@ Then open <http://127.0.0.1:8420>. The database (`backend/cdeck.db`) is created 
 1. **Create your first Project.** cdeck opens on that form. Give it a name and the absolute path of a checkout on this machine, such as `/home/you/code/my-app`. Add the GitHub repo as `owner/name` to have its open Issues synced onto the Board; leave it empty for a Board of your own Tasks only.
 2. **Add a Task.** On the Board (**Board** in the header), the **+** on a Column adds one. Synced Issues land on the Board by themselves within a few minutes, or at once with **Sync now**.
 3. **Start a Session.** Press **Start** on a Task's Card, which also moves it into **Now** (two Tasks at most by default, across all Projects). Claude Code opens in a terminal in your browser, in the Project's directory, with the Task as its prompt. You can also join it from any shell with the `tmux attach` command the Task shows.
-4. **Get back to it later.** The **Desk** lists every Session that is waiting for you. When a Session ends, its Task keeps a [Handoff note](https://razorblade23.github.io/cdeck/sessions/start/), and **Resume** continues the conversation.
+4. **Get back to it later.** The **Desk** lists every Session that is waiting for you. When a Session ends, its Task keeps a [Handoff note](https://razorblade23.github.io/cdeck/sessions/start/#stop-and-resume-later), and **Resume** continues the conversation.
 
 From there: turn on [Parallel Sessions](https://razorblade23.github.io/cdeck/sessions/parallel/) to work on several Tasks of one Project at once, each in its own git worktree, and set up [Notifications](docs/notifications.md). [Workflows](https://razorblade23.github.io/cdeck/workflows/file/) run Agent steps on a Task for you; they need [a little more setup](https://razorblade23.github.io/cdeck/get-started/#before-your-first-workflow).
 

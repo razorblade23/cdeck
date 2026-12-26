@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - "website/**"
+      # Its links to the site are checked.
+      - "README.md"
       # The field tables of the Step pages are built from it.
       - "backend/src/cdeck/workflows/schema.json"
       - ".github/workflows/website.yml"
