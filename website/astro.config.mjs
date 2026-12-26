@@ -1,32 +1,51 @@
+import { existsSync } from 'node:fs'
 import starlight from '@astrojs/starlight'
 import { defineConfig } from 'astro/config'
 import { codeTheme } from './src/styles/code-theme.mjs'
 
 const REPOSITORY = 'https://github.com/razorblade23/cdeck'
 
-// Add a page's slug to its group as you add the page. A group with no page yet is left out.
+// Every planned page. One that isn't written yet is left out, and so is a group with no page.
 const sidebar = [
-  { label: 'Start here', items: [{ label: 'Overview', link: '/' }] },
-  { label: 'Sessions', items: [] },
-  { label: 'Workflows', items: [] },
+  { label: 'Start here', items: ['index', 'get-started', 'how-it-fits-together'] },
+  {
+    label: 'Sessions',
+    items: ['sessions/start', 'sessions/terminal', 'sessions/focus-view', 'sessions/parallel'],
+  },
+  {
+    label: 'Workflows',
+    items: [
+      'workflows/file',
+      'workflows/run',
+      'workflows/questions',
+      'workflows/failed-run',
+      'workflows/triage',
+      'workflows/tracks',
+      'workflows/connecting-steps',
+      'workflows/parent-task',
+    ],
+  },
   {
     label: 'Steps',
     // The groups of the Workflow schema (`x-groups`).
     items: [
-      { label: 'Work', items: [] },
-      { label: 'Decide', items: ['steps/gate'] },
-      { label: 'Record', items: [] },
-      { label: 'Child Tasks', items: [] },
-      { label: 'Ship', items: [] },
+      { label: 'Work', items: ['steps/agent', 'steps/model'] },
+      { label: 'Decide', items: ['steps/condition', 'steps/gate', 'steps/repeat'] },
+      { label: 'Record', items: ['steps/task', 'steps/issue', 'steps/notify'] },
+      { label: 'Child Tasks', items: ['steps/delegate', 'steps/join', 'steps/combine'] },
+      { label: 'Ship', items: ['steps/merge'] },
     ],
   },
-  { label: 'Tutorial', items: [] },
+  { label: 'Tutorial', items: ['tutorial'] },
 ]
+
+const pages = new URL('./src/content/docs/', import.meta.url)
+const written = (slug) => ['.mdx', '.md'].some((end) => existsSync(new URL(slug + end, pages)))
 
 const withPages = (entries) =>
   entries
     .map((entry) => (entry.items ? { ...entry, items: withPages(entry.items) } : entry))
-    .filter((entry) => !entry.items || entry.items.length > 0)
+    .filter((entry) => (entry.items ? entry.items.length > 0 : written(entry)))
 
 export default defineConfig({
   site: 'https://razorblade23.github.io',
