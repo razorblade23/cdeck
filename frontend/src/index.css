@@ -1689,9 +1689,16 @@ a.panel-primary {
 
 .new-task .board-alert,
 .new-task .board-alert p,
+.note-form .board-alert,
+.note-form .board-alert p,
 .task-text-form .board-alert,
 .task-text-form .board-alert p {
   margin: 0;
+}
+
+.note-form {
+  display: grid;
+  gap: 0.5rem;
 }
 
 .new-task-actions {
@@ -1775,6 +1782,19 @@ a.panel-primary {
 .chosen-file-why {
   font-size: 0.875rem;
   overflow-wrap: anywhere;
+}
+
+/* In the Focus view too, whose Note forms are in no Task panel. */
+@media (max-width: 600px) {
+  .note-form .form-actions button {
+    min-height: 2.75rem;
+  }
+
+  .note-form .chosen-files .icon-button {
+    min-width: 2.75rem;
+    height: 2.75rem;
+    margin: 0;
+  }
 }
 
 /* These outrank the phone rules for a Card's icons. */

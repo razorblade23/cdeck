@@ -292,6 +292,7 @@ export function TaskPanel({
     timeline: (
       <Timeline
         taskId={task.id}
+        column={task.column}
         projectId={task.project_id}
         issueNumber={task.issue_number}
         issueUrl={task.issue_url}
@@ -411,7 +412,7 @@ function TaskTextForm({
     saveThenUpload(
       changes,
       (edit, then) => update.mutate(edit, { onSuccess: then }),
-      () => files.uploadTo(task.id),
+      () => files.uploadTo({ taskId: task.id }),
     )
   }
 

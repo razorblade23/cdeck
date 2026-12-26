@@ -8,24 +8,29 @@ import {
   useDeleteNote,
   useEditNote,
   useNotes,
+  type ColumnName,
   type Note,
 } from './api'
 import { openRun } from '../navigation'
 import { mergeTimeline, noteAuthor, visibleTimeline } from './timeline'
 import { ClampedBody } from './ClampedBody'
 import { TIMELINE_LINES } from './panelParts'
+import { ChosenFiles, FailedActions, FileButton, UploadOutcome } from './taskFiles'
 import { useReportUnsaved, type UnsavedText } from './unsavedText'
+import { useTaskFiles } from './useTaskFiles'
+import { useLeaveGuard } from '../workflows/useLeaveGuard'
 
 /**
  * A Task's timeline, oldest first: its Notes, which are only in cdeck and marked so, and, for a
  * Linked Task, its Issue's Comments, merged by time, all rendered as markdown. A long one shows
  * its first lines, and of 3 or more Comments only the newest until the earlier are asked for;
  * both stay as they are while this is shown, and not after. Notes can be
- * written, edited and deleted here. The Comments are read when this appears, so render it only
+ * written, edited and deleted here, with files attached, except in Done. The Comments are read when this appears, so render it only
  * where they are to be seen; if they can't be read, that is said here, and the Notes still show.
  */
 export function Timeline({
   taskId,
+  column,
   projectId,
   issueNumber,
   issueUrl,
@@ -34,6 +39,8 @@ export function Timeline({
   reportUnsaved,
 }: {
   taskId: number
+  /** The Task's Column, which says whether files can be attached to its Notes. */
+  column: ColumnName
   /** The Task's Project, where a `T-42` in the Notes and Comments is looked up. */
   projectId: number
   /** None for a Local Task, which has no Comments. */
@@ -144,6 +151,7 @@ export function Timeline({
               <NoteItem
                 key={`note-${entry.note.id}`}
                 note={entry.note}
+                column={column}
                 projectId={projectId}
                 repo={repo}
                 reportUnsaved={reportUnsaved}
@@ -183,7 +191,7 @@ export function Timeline({
           {hidden} hidden {hidden === 1 ? 'Comment' : 'Comments'} on GitHub
         </p>
       )}
-      <NoteForm taskId={taskId} reportUnsaved={reportUnsaved} />
+      <NoteForm taskId={taskId} column={column} reportUnsaved={reportUnsaved} />
     </section>
   )
 }
@@ -191,11 +199,13 @@ export function Timeline({
 /** One Note: who wrote it and when, marked as only in cdeck, with Edit and Delete. */
 function NoteItem({
   note,
+  column,
   projectId,
   repo,
   reportUnsaved,
 }: {
   note: Note
+  column: ColumnName
   projectId: number
   repo?: string
   reportUnsaved?: UnsavedText['report']
@@ -203,10 +213,6 @@ function NoteItem({
   const [editing, setEditing] = useState(false)
   const edit = useEditNote()
   const remove = useDeleteNote()
-
-  function submit(text: string) {
-    edit.mutate({ id: note.id, text }, { onSuccess: () => setEditing(false) })
-  }
 
   function confirmDelete() {
     if (window.confirm('Delete this Note?')) remove.mutate(note.id)
@@ -246,11 +252,15 @@ function NoteItem({
           initial={note.text}
           label="Edit Note"
           submitLabel="Save Note"
+          column={column}
           pending={edit.isPending}
           error={edit.error?.message}
+          savedNote="The Note was saved, but"
           reportUnsaved={reportUnsaved}
-          onSubmit={submit}
-          onCancel={() => {
+          onSubmit={(text, then) =>
+            edit.mutate({ id: note.id, text }, { onSuccess: () => then(note) })
+          }
+          onDone={() => {
             edit.reset()
             setEditing(false)
           }}
@@ -286,9 +296,11 @@ function NoteItem({
 /** Writing a new Note, which stays in cdeck. */
 function NoteForm({
   taskId,
+  column,
   reportUnsaved,
 }: {
   taskId: number
+  column: ColumnName
   reportUnsaved?: UnsavedText['report']
 }) {
   const add = useAddNote(taskId)
@@ -308,11 +320,13 @@ function NoteForm({
       initial=""
       label="New Note"
       submitLabel="Add Note"
+      column={column}
       pending={add.isPending}
       error={add.error?.message}
+      savedNote="The Note was added, but"
       reportUnsaved={reportUnsaved}
-      onSubmit={(text) => add.mutate(text, { onSuccess: () => setOpen(false) })}
-      onCancel={() => {
+      onSubmit={(text, then) => add.mutate(text, { onSuccess: then })}
+      onDone={() => {
         add.reset()
         setOpen(false)
       }}
@@ -320,60 +334,91 @@ function NoteForm({
   )
 }
 
+/**
+ * A Note's text, to write or to edit, with files to attach, which are uploaded once it is saved.
+ * From then on it can't be changed or cancelled.
+ */
 function NoteEditor({
   initial,
   label,
   submitLabel,
+  column,
   pending,
   error,
+  savedNote,
   reportUnsaved,
   onSubmit,
-  onCancel,
+  onDone,
 }: {
   initial: string
   label: string
   submitLabel: string
+  column: ColumnName
   pending: boolean
   error?: string
+  /** Says that the Note is saved, before the files that were not added to it. */
+  savedNote: string
   reportUnsaved?: UnsavedText['report']
-  onSubmit: (text: string) => void
-  onCancel: () => void
+  /** Saves the text, and calls `then` with the Note it is in. */
+  onSubmit: (text: string, then: (note: Note) => void) => void
+  onDone: () => void
 }) {
   const [text, setText] = useState(initial)
-  useReportUnsaved(text.trim() !== initial.trim(), reportUnsaved)
+  const files = useTaskFiles(pending, onDone, 'Note')
+  const { chosen, phase, sending } = files
+  const writing = phase.at === 'writing'
+  const listed = chosen.length > 0
+  // Once the Note is saved, only its files are left to lose, which `useTaskFiles` asks about.
+  useReportUnsaved(writing && (text.trim() !== initial.trim() || listed), reportUnsaved)
+  // Where nothing asks about unsaved text, as in the Focus view, chosen files are still asked about.
+  useLeaveGuard(
+    !reportUnsaved && writing && !sending && listed,
+    'Leave without the files chosen for the Note?',
+  )
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (text.trim()) onSubmit(text)
+    if (!writing || pending || !text.trim()) return // never a second Note
+    files.clearRefusals()
+    onSubmit(text, (note) => files.uploadTo({ taskId: note.task_id, noteId: note.id }))
   }
 
   return (
-    <form onSubmit={submit} style={{ display: 'grid', gap: '0.5rem' }}>
+    <form ref={files.form} onSubmit={submit} className="note-form">
       <textarea
         aria-label={label}
         placeholder="Markdown works. A Note stays in cdeck and never goes to GitHub."
         value={text}
         onChange={(e) => setText(e.target.value)}
+        readOnly={sending || !writing}
         rows={4}
         autoFocus
       />
-      <div style={{ display: 'flex', gap: '0.5rem' }}>
-        <button
-          type="submit"
-          data-variant="primary"
-          disabled={pending || !text.trim()}
-        >
-          {submitLabel}
-        </button>
-        <button type="button" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
+      <ChosenFiles files={files} />
       {error && (
         <p role="alert" style={{ margin: 0 }}>
           Could not save the Note: {error}
         </p>
       )}
+      <UploadOutcome files={files} savedNote={savedNote} />
+      <div className="form-actions">
+        {phase.at === 'failed' ? (
+          <FailedActions files={files} />
+        ) : (
+          <>
+            <button type="submit" data-variant="primary" disabled={sending || !text.trim()}>
+              {submitLabel}
+            </button>
+            <FileButton files={files} column={column} />
+            {writing && (
+              <button type="button" disabled={sending && listed} onClick={onDone}>
+                Cancel
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      {files.picker.input}
     </form>
   )
 }

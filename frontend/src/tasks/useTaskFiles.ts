@@ -2,28 +2,33 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { withinSize, type FailedUpload } from '../uploads/files'
 import { useFilePicker } from '../uploads/useFilePicker'
 import { useLeaveGuard } from '../workflows/useLeaveGuard'
-import { useAttachFiles } from './api'
+import { useAttachFiles, type FileTarget } from './api'
 
-/** A file chosen for the Task. The same one can be chosen twice, so each choice has its own id. */
+/** A file chosen in a form. The same one can be chosen twice, so each choice has its own id. */
 type Chosen = { id: number; file: File }
 
 /**
- * Where a form is: `writing` until its Task is made or saved, then `uploading` the files, one
+ * Where a form is: `writing` until its Task or Note is made or saved, then `uploading` the files, one
  * after another, and `failed` if any didn't arrive. From there on it never goes back.
  */
 type Phase =
   | { at: 'writing' }
   | { at: 'uploading' }
-  | { at: 'failed'; taskId: number; failed: FailedUpload[] }
+  | { at: 'failed'; target: FileTarget; failed: FailedUpload[] }
 
 /**
- * What the forms for a Task share about the files attached in them: choosing and removing them,
- * uploading them, retrying those that failed, and asking before they are left behind. `pending`
- * is whether the Task is being made or saved, and `onDone` closes the form. The form renders
+ * What the forms for a Task and for a Note share about the files attached in them: choosing and
+ * removing them, uploading them, retrying those that failed, and asking before they are left
+ * behind. `pending` is whether the Task or Note is being made or saved, `onDone` closes the form,
+ * and `into` is what the files are added to. The form renders
  * `ChosenFiles`, `UploadOutcome`, `FileButton`, `picker.input` and, once it has failed,
  * `FailedActions`.
  */
-export function useTaskFiles(pending: boolean, onDone: () => void) {
+export function useTaskFiles(
+  pending: boolean,
+  onDone: () => void,
+  into: 'Task' | 'Note' = 'Task',
+) {
   const attach = useAttachFiles()
   const [chosen, setChosen] = useState<Chosen[]>([])
   const [refusals, setRefusals] = useState<string[]>([]) // of the files chosen last
@@ -49,8 +54,8 @@ export function useTaskFiles(pending: boolean, onDone: () => void) {
   useLeaveGuard(
     phase.at === 'failed' || (sending && chosen.length > 0),
     phase.at === 'failed'
-      ? 'Leave without the files that were not added to the Task?'
-      : 'Files are still being added to the Task. Leave, and perhaps lose them?',
+      ? `Leave without the files that were not added to the ${into}?`
+      : `Files are still being added to the ${into}. Leave, and perhaps lose them?`,
   )
 
   // The control in use goes as the actions change. Focus elsewhere on the page is left there.
@@ -60,27 +65,27 @@ export function useTaskFiles(pending: boolean, onDone: () => void) {
     if (!focused || focused === document.body || form.current?.contains(focused)) next?.focus()
   }, [phase.at])
 
-  async function upload(taskId: number, files: File[]) {
+  async function upload(target: FileTarget, files: File[]) {
     setPhase({ at: 'uploading' })
-    const failed = await attach(taskId, files)
+    const failed = await attach(target, files)
     if (failed.length === 0) {
       onDone()
       return
     }
-    setPhase({ at: 'failed', taskId, failed })
+    setPhase({ at: 'failed', target, failed })
   }
 
-  /** Upload the listed files to the Task, which closes the form if there are none. */
-  function uploadTo(taskId: number) {
+  /** Upload the listed files to the target, which closes the form if there are none. */
+  function uploadTo(target: FileTarget) {
     const files = listed.current.map(({ file }) => file)
     if (files.length === 0) onDone()
-    else void upload(taskId, files)
+    else void upload(target, files)
   }
 
-  function retry(taskId: number, failed: FailedUpload[]) {
+  function retry(target: FileTarget, failed: FailedUpload[]) {
     // Only these are still listed.
     setChosen(failed.map(({ file }) => ({ id: nextId.current++, file })))
-    void upload(taskId, failed.map(({ file }) => file))
+    void upload(target, failed.map(({ file }) => file))
   }
 
   function remove(index: number) {
@@ -92,6 +97,7 @@ export function useTaskFiles(pending: boolean, onDone: () => void) {
   }
 
   return {
+    into,
     chosen,
     refusals,
     clearRefusals: () => setRefusals([]),

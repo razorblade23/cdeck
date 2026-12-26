@@ -25,7 +25,7 @@ export function NewTask(props: {
 
   function send(vars: TaskCreate) {
     create.mutate(vars, {
-      onSuccess: (task) => files.uploadTo(task.id),
+      onSuccess: (task) => files.uploadTo({ taskId: task.id }),
       onError: (error) => props.onRefusal(error, (more) => send({ ...vars, ...more })),
     })
   }

@@ -244,6 +244,7 @@ function Details({ task }: { task: NowTask }) {
       )}
       <Timeline
         taskId={task.id}
+        column={task.column}
         projectId={task.project_id}
         issueNumber={task.issue_number}
         issueUrl={task.issue_url}
