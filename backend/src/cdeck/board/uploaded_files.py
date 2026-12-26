@@ -1,6 +1,7 @@
 """The rules for uploaded files: how large one can be and what it is named. One sent to a Session
 is pasted as an image, which lasts as long as the Session, or as a file of the Task's. One attached
-to a Task is always a file of the Task's, and the Task's body names its path.
+to a Task or to one of its Notes is always a file of the Task's, and the body or the Note names
+its path.
 """
 
 import contextlib
@@ -12,7 +13,8 @@ from sqlalchemy import Engine
 from sqlmodel import Session
 
 from cdeck.board.errors import InvalidInput, RuleViolation, UpstreamFailure
-from cdeck.board.models import Task, utcnow
+from cdeck.board.models import Note, Task, utcnow
+from cdeck.board.notes import ensure_length, get_note_of
 from cdeck.board.task_lookup import get_same_task, get_task, identity_of
 from cdeck.db import database_file, lock_out_other_changes
 from cdeck.session_host import SessionHost, SessionHostError
@@ -61,15 +63,21 @@ def paste_upload(
 
 
 def attach_to_task(
-    engine: Engine, host: SessionHost, task_id: int, uploaded_name: str, content: bytes
+    engine: Engine,
+    host: SessionHost,
+    task_id: int,
+    uploaded_name: str,
+    content: bytes,
+    note_id: int | None = None,
 ) -> None:
     """Save an uploaded file of any type for the Task, and name its path at the end of the Task's
-    body. The Task needs no live Session. Refused for a Task that is Linked or in Done.
+    body, or with `note_id` at the end of that Note of the Task's. The Task needs no live Session.
+    Refused for a Task in Done, and, without a Note, for one that is Linked.
     """
     ensure_size(len(content))
     with Session(engine) as db:
         task = get_task(db, task_id)
-        _ensure_takes_files(task)
+        _ensure_takes_files(db, task, note_id)
         owner, identity = owner_of(task, scope_of(engine)), identity_of(task)
     # With no transaction open, as writing a large file can take a while.
     try:
@@ -78,12 +86,19 @@ def attach_to_task(
         raise UpstreamFailure("file_not_saved", str(error)) from error
     try:
         with Session(engine) as db:
-            lock_out_other_changes(db)  # the body must not change before this one is saved
+            lock_out_other_changes(db)  # the text must not change before this one is saved
             task = get_same_task(db, task_id, identity)
-            _ensure_takes_files(task)  # it may have been linked or finished meanwhile
-            task.body = _with_file(task.body, path)
-            task.updated_at = utcnow()
-            db.add(task)
+            # It may have been linked or finished meanwhile, or the Note deleted.
+            note = _ensure_takes_files(db, task, note_id)
+            if note is None:
+                task.body = _with_file(task.body, path)
+                task.updated_at = utcnow()
+                db.add(task)
+            else:
+                text = _with_file(note.text, path)
+                ensure_length(text)
+                note.text = text  # not an edit of yours, so `edited_at` stays
+                db.add(note)
             db.commit()
     except Exception:
         # Nothing would name the file. One that can't be removed goes with the Task's others.
@@ -92,8 +107,11 @@ def attach_to_task(
         raise
 
 
-def _ensure_takes_files(task: Task) -> None:
-    if task.issue_number is not None:
+def _ensure_takes_files(db: Session, task: Task, note_id: int | None) -> Note | None:
+    """Refuse a Task, or the Note named, that takes no file. Gives the Note, if one is named."""
+    note = None if note_id is None else get_note_of(db, task.id, note_id)
+    # A Note is only in cdeck, so a Linked Task's takes files too.
+    if note is None and task.issue_number is not None:
         raise RuleViolation(
             "task_linked",
             f"Issue #{task.issue_number} supplies this Task's body, so no file can be added to it.",
@@ -103,10 +121,11 @@ def _ensure_takes_files(task: Task) -> None:
         raise RuleViolation(
             "task_done", "This Task is in Done, where files aren't kept. Move it out of Done first."
         )
+    return note
 
 
 def _with_file(body: str | None, path: str) -> str:
-    """The body with a paragraph of its own at the end for the file."""
+    """The body, or a Note's text, with a paragraph of its own at the end for the file."""
     line = f"Attached file: `{path}`"
     if body is None or not body.strip():
         return line

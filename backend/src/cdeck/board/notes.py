@@ -25,15 +25,28 @@ def _clean(text: str) -> str:
     text = text.strip()
     if not text:
         raise InvalidInput("note_empty", "A Note needs some text.")
+    ensure_length(text)
+    return text
+
+
+def ensure_length(text: str) -> None:
+    """Refuse a Note's text if it is too long."""
     if len(text) > NOTE_MAX_LENGTH:
         raise InvalidInput("note_too_long", f"A Note takes at most {NOTE_MAX_LENGTH:,} characters.")
-    return text
 
 
 def _get_note(session: Session, note_id: int) -> Note:
     note = session.get(Note, note_id)
     if note is None:
         raise NotFound("note_not_found", f"Note {note_id} does not exist.")
+    return note
+
+
+def get_note_of(session: Session, task_id: int, note_id: int) -> Note:
+    """The Note, which must be one of this Task's."""
+    note = _get_note(session, note_id)
+    if note.task_id != task_id:
+        raise NotFound("note_not_found", f"Note {note_id} does not exist on this Task.")
     return note
 
 
