@@ -24,7 +24,7 @@ const sheetOf = (extra: object = {}) => gateSheet(gateDock(gate(extra))!)
 
 test('the sheet orders what the Run wants, what each Answer will do, the evidence, then the Answers', () => {
   const sheet = sheetOf()
-  assert.deepEqual(Object.keys(sheet), ['wants', 'conflicts', 'effects', 'evidence', 'answers'])
+  assert.deepEqual(Object.keys(sheet), ['wants', 'wantsIsMessage', 'conflicts', 'effects', 'evidence', 'answers'])
   assert.equal(sheet.wants, 'Post it?')
   assert.deepEqual(sheet.answers, ['go', 'no'])
 })
@@ -309,4 +309,21 @@ test('a Task merged into the default branch with no Run is named all the same', 
   const merged = { branch: 'main', children: [{ ...child(7, 'By hand'), run_id: null }] }
   const [shown] = viewOf({ resolutions: [resolution({ merged })] }).resolutions
   assert.deepEqual(shown.sides[0].children, ['T-7 By hand'])
+})
+
+test('only the Gate\u2019s own message is rendered as markdown', () => {
+  assert.equal(sheetOf().wantsIsMessage, true)
+  const moved = gateDock(
+    gate({
+      track_change: {
+        change: 'small to large',
+        rule: 'r',
+        reason: 'Big.',
+        workflow: 'Breakdown',
+        before: 'a',
+        after: 'b',
+      },
+    }),
+  )!
+  assert.equal(gateSheet(moved).wantsIsMessage, false)
 })

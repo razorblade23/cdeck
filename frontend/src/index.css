@@ -3435,6 +3435,16 @@ button.run-track-reason[aria-expanded='true'] {
   white-space: pre-wrap;
 }
 
+/* A Gate's rendered message. Its code wraps, so that none of it is read past. */
+.run-gate-text {
+  min-width: 0;
+}
+
+.run-gate-text .markdown pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* The Conflicts an Agent resolved, at their Gate and in the timeline once it is answered. */
 .run-resolutions,
 .run-resolutions > section {
@@ -6212,7 +6222,7 @@ button.run-track-reason[aria-expanded='true'] {
 }
 
 /* Everything pressed or typed in in a dock is a tap target. */
-.run-page.fits-phone .run-dock :is(button, input) {
+.run-page.fits-phone .run-dock :is(button, input):not(:where(.task-reference)) {
   min-height: 2.75rem;
   min-width: 2.75rem;
 }

@@ -60,3 +60,18 @@ test('T-7 stays plain text where that Project has no number 7', () => {
   assert.match(html, /See T-7\./)
   assert.doesNotMatch(html, /<button|Decoy|Another Project/)
 })
+
+test('text read before an approval keeps a diagram as its code', () => {
+  const html = renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Markdown, {
+        text: '```mermaid\ngraph TD %% hidden words\n```',
+        projectId: 3,
+        concealNothing: true,
+      }),
+    ),
+  )
+  assert.match(html, /<pre><code[^>]*>.*hidden words/s)
+})

@@ -6,13 +6,14 @@ cdeck renders GitHub-flavoured markdown wherever you read text written in it. Th
 
 - **Task body**, in the Task panel and under **Show details** in the [Focus view](focus-view.md#focus-view). A Linked Task's body is read-only. A Local Task's body shows rendered; **Edit**, beside the title in the panel, swaps in the title and the markdown text, with **Save** and **Cancel**. The panel shows the first lines of a long body, with [**Show all**](board.md#the-task-panel), measured as rendered, so a diagram counts at the height it is drawn.
 - **[Comments](comments.md)** of a Linked Task's Issue, and **[Notes](comments.md#notes)** on any Task.
+- **A Gate's message** on the [Run page](workflows/using.md#gates-and-answers), with nothing left out, as you read it before an Answer. Raw HTML, comments and `<details>` included, shows as written. A link shows its address after its text where the two differ, and its title. A link reference definition, an image and a footnote definition that nothing refers to show as written. A table shows every cell, a `mermaid` block stays code, a fence's info string shows where it holds more than the language, and code wraps. The texts cdeck writes in place of a message, at the Gate for a Track change and the one after an Agent resolved Conflicts, are plain text, and so is the message in a Notification.
 - **[Handoff notes](handoff-notes.md)** in the Task panel and the Focus view. A Card's two-line preview shows the note as plain text, with the markdown markers dropped.
 
 Ideas in the Inbox stay plain text.
 
 ## Where it is not
 
-Where you approve Issue text for an Agent, cdeck shows it exactly as written, unrendered: the **text you approve** on the [Dispatch](workflows/using.md#dispatch) sheet, and the list of Tasks at a Gate that a Delegate step names. Rendering could hide text you are approving, such as an HTML comment, a collapsed `<details>` or a link whose label is not its URL.
+Where you approve Issue text for an Agent, cdeck shows it exactly as written, unrendered: the **text you approve** on the [Dispatch](workflows/using.md#dispatch) sheet, and the list of Tasks at a Gate that a Delegate step names. Rendering could hide text you are approving, such as an HTML comment, a collapsed `<details>` or a link whose label is not its URL. A Gate's message is rendered all the same: an Agent's plan is hard to read as raw markdown, and there the renderer is told to leave nothing out ([above](#where-it-is-rendered)).
 
 ## What it supports
 

@@ -406,7 +406,7 @@ An extension made in the last instant before the old deadline may come too late,
 ## Gates and Answers
 
 At a Gate the page shows a sheet that puts the evidence first, in the phone layout in the **Gate** tab, with the timeline in **Run** beside it.
-In order: what the Run wants (the Gate's message); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Tracks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or for a Track change the Assessment before and after (open), the rule that matched, the reason and the Workflow that would run); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists.
+In order: what the Run wants (the Gate's message, rendered as [markdown with nothing left out](../markdown.md#where-it-is-rendered)); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Tracks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or for a Track change the Assessment before and after (open), the rule that matched, the reason and the Workflow that would run); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists.
 Pressing one answers at once, without a confirmation, and **the Answer is final**.
 The note goes with it, and later Steps can use both.
 A Gate with exactly two answers can also be answered from its [Notification](../notifications.md#answering-from-a-notification), with no note, unless it is an Approval for a Delegate step or one cdeck wrote itself.

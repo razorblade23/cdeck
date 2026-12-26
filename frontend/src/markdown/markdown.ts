@@ -1,6 +1,14 @@
 import GithubSlugger from 'github-slugger'
 import type { Element, ElementContent, Root as HastRoot } from 'hast'
-import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast'
+import type {
+  Definition,
+  FootnoteDefinition,
+  Link,
+  Nodes as MdastNodes,
+  PhrasingContent,
+  Root as MdastRoot,
+  RootContent,
+} from 'mdast'
 import { parseEntities } from 'parse-entities'
 import rehypeHighlight from 'rehype-highlight'
 import rehypeRaw from 'rehype-raw'
@@ -410,6 +418,115 @@ export function rehypePlugins(idPrefix: string, baseUrl?: string, repo?: string)
 
 /** Single line breaks are kept, as GitHub does in Issues and Comments. */
 export const remarkPlugins = [remarkGfm, remarkBreaks]
+
+/**
+ * Remark plugin for text read before an approval: nothing written is dropped or folded. What would
+ * not show is written as text instead: raw HTML, a link reference definition, a footnote definition
+ * that nothing shown refers to, and an image, each as written. A link is followed by its address
+ * where its text is not the address, and by its title; a fence by its info string where that holds
+ * more than the language; and a table gets a column for every cell.
+ */
+export function remarkConcealNothing() {
+  return (tree: MdastRoot, file: { value?: unknown }) => {
+    const source = String(file.value)
+    const written = ({ position }: MdastNodes): PhrasingContent => ({
+      type: 'text',
+      value: source.slice(position!.start.offset, position!.end.offset),
+    })
+
+    // As mdast-util-to-hast reads them: of two definitions of one label, the first counts.
+    const definitions = new Map<string, Definition>()
+    const footnotes = new Map<string, FootnoteDefinition>()
+    const collect = (node: MdastNodes) => {
+      if (node.type === 'definition' && !definitions.has(node.identifier)) {
+        definitions.set(node.identifier, node)
+      }
+      if (node.type === 'footnoteDefinition' && !footnotes.has(node.identifier)) {
+        footnotes.set(node.identifier, node)
+      }
+      if ('children' in node) node.children.forEach(collect)
+    }
+    collect(tree)
+
+    // The footnotes that show: referred to in the text, or in a footnote that shows.
+    const shown = new Set<FootnoteDefinition>()
+    const follow = (node: MdastNodes) => {
+      if (node.type === 'footnoteReference') {
+        const footnote = footnotes.get(node.identifier)
+        if (footnote && !shown.has(footnote)) {
+          shown.add(footnote)
+          footnote.children.forEach(follow)
+        }
+      } else if (node.type !== 'footnoteDefinition' && 'children' in node) {
+        node.children.forEach(follow)
+      }
+    }
+    follow(tree)
+
+    const addressed = (link: Link): PhrasingContent[] => {
+      const label = link.children.map(plain).join('')
+      // As autolinks are written: `http://…`, `a@b.c` and `www.…`.
+      const same =
+        label === link.url ||
+        `mailto:${label}` === link.url ||
+        (label.startsWith('www.') && `http://${label}` === link.url)
+      const value = [same ? '' : link.url, link.title ? `"${link.title}"` : '']
+        .filter(Boolean)
+        .join(' ')
+      if (!value) return [link]
+      // As code, so that nothing in the address is taken for a reference and linked.
+      return [
+        link,
+        { type: 'text', value: ' (' },
+        { type: 'inlineCode', value },
+        { type: 'text', value: ')' },
+      ]
+    }
+
+    const reveal = (node: RootContent, inFlow: boolean): RootContent[] => {
+      const asText = (text: PhrasingContent): RootContent[] =>
+        inFlow ? [{ type: 'paragraph', children: [text] }] : [text]
+      if (node.type === 'html') return asText({ type: 'text', value: node.value })
+      if (
+        node.type === 'definition' ||
+        node.type === 'image' ||
+        node.type === 'imageReference' ||
+        (node.type === 'footnoteDefinition' && !shown.has(node))
+      ) {
+        return asText(written(node))
+      }
+      if (node.type === 'code' && node.meta) {
+        const info: PhrasingContent = { type: 'inlineCode', value: `${node.lang} ${node.meta}` }
+        return [{ type: 'paragraph', children: [info] }, node]
+      }
+      if (node.type === 'table') {
+        // GFM drops the cells a row has beyond the header's: give each a column instead.
+        const columns = Math.max(...node.children.map((row) => row.children.length))
+        const header = node.children[0].children
+        while (header.length < columns) header.push({ type: 'tableCell', children: [] })
+        node.align = header.map((_, i) => node.align?.[i] ?? null)
+      }
+      if ('children' in node) revealChildren(node)
+      if (node.type === 'link') return addressed(node)
+      if (node.type === 'linkReference') {
+        const { url, title } = definitions.get(node.identifier)!
+        return addressed({ type: 'link', url, title, children: node.children })
+      }
+      return [node]
+    }
+
+    const revealChildren = (parent: Extract<MdastNodes, { children: unknown[] }>) => {
+      const inFlow = ['root', 'blockquote', 'listItem', 'footnoteDefinition'].includes(parent.type)
+      parent.children = parent.children.flatMap((child) =>
+        reveal(child as RootContent, inFlow),
+      ) as typeof parent.children
+    }
+    revealChildren(tree)
+  }
+}
+
+/** The plugins for text read before an approval. Line breaks are kept in what is revealed too. */
+export const concealNothingRemarkPlugins = [remarkGfm, remarkConcealNothing, remarkBreaks]
 
 /**
  * The text of raw HTML: comments dropped, each tag a space, entities decoded. Not trimmed, so that
