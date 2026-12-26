@@ -18,7 +18,8 @@ from cdeck.workflows.validation_context import ValidationContext
 
 WEBSITE = Path(__file__).parents[2] / "website"
 PAGES = WEBSITE / "src/content/docs"
-SAMPLE = WEBSITE / "media/pantry/workflows"
+# The files a page shows whole: Pantry's Workflows, and the stages of the tutorial.
+SHOWN = ("media/pantry/workflows", "media/tutorial")
 BLOCK = re.compile(r"^([ \t]*)```ya?ml\b([^\n]*)\n(.*?)^\1```", re.MULTILINE | re.DOTALL)
 
 CONTEXT = ValidationContext(
@@ -43,7 +44,11 @@ def problem(text: str) -> str | None:
 
 
 def examples() -> list:
-    found = [pytest.param(p.read_text(), id=p.name) for p in sorted(SAMPLE.glob("*.yaml"))]
+    found = [
+        pytest.param(p.read_text(), id=f"{Path(folder).name}/{p.name}")
+        for folder in SHOWN
+        for p in sorted((WEBSITE / folder).glob("*.yaml"))
+    ]
     for page in sorted([*PAGES.rglob("*.mdx"), *PAGES.rglob("*.md")]):
         text = page.read_text()
         for block in BLOCK.finditer(text):
@@ -59,6 +64,17 @@ def examples() -> list:
 @pytest.mark.parametrize("text", examples())
 def test_an_example_is_one_cdeck_accepts(text: str) -> None:
     assert problem(text) is None
+
+
+def test_each_stage_of_the_tutorial_keeps_the_steps_of_the_one_before() -> None:
+    stages = [
+        [step["id"] for step in yaml.safe_load(path.read_text())["steps"]]
+        for path in sorted((WEBSITE / "media/tutorial").glob("*.yaml"))
+    ]
+    assert len(stages) == 6
+    for before, after in zip(stages, stages[1:], strict=False):
+        assert [step for step in after if step in before] == before
+        assert len(after) == len(before) + 1
 
 
 def test_a_wrong_example_is_told() -> None:
