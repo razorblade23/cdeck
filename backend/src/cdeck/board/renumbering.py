@@ -19,8 +19,9 @@ from cdeck.db import lock_out_other_changes
 from cdeck.session_host import SessionHost
 
 # A `T-42` as the pages link it (`frontend/src/markdown/markdown.ts`): not glued to a word or a
-# path, as in `NOT-42`, `a/T-42` or a branch name. One in code counts too.
-_MENTION = re.compile(r"(?<![\w@#/&.-])T-(\d+)(?![\w-])", re.ASCII)
+# path, as in `NOT-42` or `a/T-42`, nor the beginning of a branch name, as in `T-42/fix-it`
+# (`branch_name` in `board/worktrees.py`). One in code counts too.
+_MENTION = re.compile(r"(?<![\w@#/&.-])T-(\d+)(?![\w-]|/[a-z0-9])", re.ASCII)
 
 KEEPS_OLD_NUMBERS = (
     "Commits and Pull requests",

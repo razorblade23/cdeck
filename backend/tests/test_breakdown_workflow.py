@@ -882,7 +882,7 @@ def test_gaps_are_fixed_reviewed_again_in_pass_2_and_the_suite_runs_on_the_fixed
     assert "Add B, which the spec asks for." in review_2
     # The fix changed files in the Parent Task's Worktree, where the combined branch is.
     [(parent_worktree, _)] = [m for m in git.merged if m[0] == calls[-4]["cwd"]]
-    assert Path(parent_worktree).name.startswith(f"{done['task_id']}-")
+    assert Path(parent_worktree).name.startswith(f"T-{done['task_id']}-")
     message = the_message(push_sender)
     assert "Review clean, full test suite passed" in message
     assert "fix" not in message.lower().replace("full", "")

@@ -27,13 +27,14 @@ from cdeck.workflows.occupancy import refuse_while_step_runs
 
 logger = logging.getLogger(__name__)
 
-BRANCH_PREFIX = "cdeck/"
 MAX_SLUG_CHARACTERS = 40
 
 
 def branch_name(task: Task) -> str:
-    """The name for the branch of a new Worktree of the Task: `cdeck/<task number>-<title slug>`."""
-    return BRANCH_PREFIX + "-".join(part for part in (str(task.number), _slug(task.title)) if part)
+    """The name for the branch of a new Worktree of the Task: `T-<task number>/<title slug>`,
+    or `T-<task number>` if the slug is empty. `WORKTREE_BRANCH` in `workflows/checks.py` knows it.
+    """
+    return "/".join(part for part in (f"T-{task.number}", _slug(task.title)) if part)
 
 
 def _slug(title: str) -> str:

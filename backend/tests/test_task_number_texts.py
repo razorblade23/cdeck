@@ -65,7 +65,7 @@ def test_a_new_branch_is_named_after_the_number_and_is_kept(
 ) -> None:
     project = switched_on(client, git, tmp_path)
     mine, other, numbers = two_tasks(client, project)
-    branch = f"cdeck/{numbers[mine['id']]}-draw-the-map"
+    branch = f"T-{numbers[mine['id']]}/draw-the-map"
 
     started(client, mine["id"])
 
@@ -94,7 +94,7 @@ def test_a_branch_name_another_project_has_taken_is_left_alone(
     mine = make_task(client, second["id"], "Draw the map")
     set_number(client, mine["id"], numbers[taken["id"]])
     started(client, taken["id"])
-    name = f"cdeck/{numbers[taken['id']]}-draw-the-map"
+    name = f"T-{numbers[taken['id']]}/draw-the-map"
     repository = Path(first["working_dir"])
     git.commit(directory(session_host))
     held = git.branches_of(repository)[name]
@@ -106,9 +106,27 @@ def test_a_branch_name_another_project_has_taken_is_left_alone(
     assert read(client, taken)["worktree_branch"] == name
 
 
-@pytest.mark.parametrize("branch", ["cdeck/7-draw-the-map", "cdeck/7-draw-the-map-2", "cdeck/7"])
+@pytest.mark.parametrize(
+    "branch",
+    [
+        "T-7/draw-the-map",
+        "T-7/draw-the-map-2",
+        "T-7",
+        "T-7-2",
+        "T-7-draw-the-map",  # where a branch `T-7` is in the way
+        "cdeck/T-7-draw-the-map-0a1b2c3d-rescued",
+        "cdeck/7-draw-the-map-0a1b2c3d-autostash",  # of a Worktree made before
+    ],
+)
 def test_making_such_a_branch_is_no_change_of_a_steps_own(branch: str) -> None:
     assert checks.ref_changes({}, {f"refs/heads/{branch}": "abc"}, None, None) == []
+
+
+@pytest.mark.parametrize(
+    "branch", ["T-7x", "T-x/draw", "feature/T-7/draw", "7-draw", "cdeck/draw", "cdeck/T-7x"]
+)
+def test_making_a_branch_that_only_looks_like_one_is_a_change(branch: str) -> None:
+    assert len(checks.ref_changes({}, {f"refs/heads/{branch}": "abc"}, None, None)) == 1
 
 
 # --- Refusals and merge messages -----------------------------------------------------------

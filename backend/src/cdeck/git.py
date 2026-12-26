@@ -272,7 +272,9 @@ class Git(Protocol):
     def add_worktree(self, directory: str, branch: str, base: str | None = None) -> NewWorktree:
         """Make a new branch, and a Worktree of the repository of the checkout holding the
         directory with it checked out, in a new directory outside the repository. The branch is
-        named `branch`, with a number added if that name is taken. It starts at the commit
+        named `branch`, with a number added if that name is taken, and with hyphens for its
+        slashes if a branch has the name of one of its folders (git can't have both `T-1` and
+        `T-1/title`). It starts at the commit
         that the ref or commit `base` leads to, or, if `base` is None, at `default_base`. The
         Worktree gets copies of the files git
         ignores in the checkout that the `.worktreeinclude` at its top matches. No branch,
@@ -615,6 +617,7 @@ WORKTREE_TIMEOUT_SECONDS = 120.0
 MERGE_TREE_VERSION = (2, 38)  # of the first git with `merge-tree --write-tree`
 NETWORK_TIMEOUT_SECONDS = 60.0  # for each command that talks to a remote
 RESCUE_PREFIX = "cdeck/"  # of a branch made to keep a commit of a deleted Worktree
+OLD_BRANCH_PREFIX = "cdeck/"  # of the branches cdeck made for Worktrees before `T-<number>/...`
 REMOTE = "origin"  # the one whose default branch a new branch starts from
 INCLUDE_FILE = ".worktreeinclude"  # names the ignored files a new Worktree gets copies of
 KILL_SECONDS = 1.0  # for a git told to stop to clean up after itself, before it is killed
@@ -753,6 +756,8 @@ class GitCli:
 
     def add_worktree(self, directory: str, branch: str, base: str | None = None) -> NewWorktree:
         commit = self._base(directory) if base is None else _commit(directory, base)
+        if _is_folder_a_branch(directory, branch, QUERY_TIMEOUT_SECONDS):
+            branch = branch.replace("/", "-")
         name = _make_branch(directory, branch, commit, self._ref_timeout_seconds)
         return self._check_out(directory, name, commit)
 
@@ -773,7 +778,7 @@ class GitCli:
         """
         path = None
         try:
-            path = self._make_directory(branch.rsplit("/", 1)[-1])
+            path = self._make_directory(_directory_name(branch))
             _run(
                 directory,
                 *("worktree", "add", "--quiet", "--", path, branch),
@@ -1596,6 +1601,27 @@ def _make_branch(
                 raise
         number += 1
         name = f"{branch}-{number}"
+
+
+def _directory_name(branch: str) -> str:
+    """What the directory of a Worktree with the branch is named after: the whole branch, as one
+    name, but without the prefix of an old one.
+    """
+    return branch.removeprefix(OLD_BRANCH_PREFIX).replace("/", "-")
+
+
+def _is_folder_a_branch(directory: str, branch: str, timeout_seconds: float) -> bool:
+    """Whether a branch has the name of a folder the branch would be in."""
+    parts = branch.split("/")
+    folders = [f"refs/heads/{'/'.join(parts[:end])}" for end in range(1, len(parts))]
+    if not folders:
+        return False
+    listed = _run(
+        directory,
+        *("for-each-ref", "--format=%(refname)", *folders),
+        timeout_seconds=timeout_seconds,
+    )
+    return not set(folders).isdisjoint(listed.splitlines())  # those under them are listed too
 
 
 def _is_taken(directory: str, branch: str, timeout_seconds: float) -> bool:

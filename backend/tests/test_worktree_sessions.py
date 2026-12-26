@@ -31,15 +31,15 @@ def test_with_the_switch_on_a_start_runs_in_a_new_worktree_on_the_tasks_own_bran
     worktree = directory(session_host)
     assert worktree.is_dir()
     assert worktree == git.worktrees_directory / worktree.name  # not in the repository
-    assert git.branch_of(worktree) == f"cdeck/{task['id']}-fix-the-login-redirect"
+    assert git.branch_of(worktree) == f"T-{task['id']}/fix-the-login-redirect"
     assert git.head_of(worktree) == git.head_of(Path(project["working_dir"]))
 
 
 @pytest.mark.parametrize(
     ("title", "slug"),
     [
-        ("  Café déjà vu — 2.0  ", "-cafe-deja-vu-2-0"),
-        ("a" * 39 + " bcd", "-" + "a" * 39),
+        ("  Café déjà vu — 2.0  ", "/cafe-deja-vu-2-0"),
+        ("a" * 39 + " bcd", "/" + "a" * 39),
         ("修复 !!!", ""),
     ],
     ids=["accents and punctuation", "long", "nothing in ASCII"],
@@ -56,7 +56,7 @@ def test_the_branch_of_a_worktree_is_named_after_the_task(
 
     started(client, task["id"])
 
-    assert git.branch_of(directory(session_host)) == f"cdeck/{task['id']}{slug}"
+    assert git.branch_of(directory(session_host)) == f"T-{task['id']}{slug}"
 
 
 def test_later_sessions_of_a_task_run_in_its_one_worktree_with_what_it_holds(
@@ -77,7 +77,7 @@ def test_later_sessions_of_a_task_run_in_its_one_worktree_with_what_it_holds(
 
     assert directory(session_host) == worktree
     assert (worktree / "uncommitted.txt").read_text() == "half done"
-    assert git.branch_of(worktree) == f"cdeck/{task['id']}-first-title"
+    assert git.branch_of(worktree) == f"T-{task['id']}/first-title"
     assert len(git.added) == 1
 
 
@@ -110,7 +110,7 @@ def test_a_task_with_the_id_of_a_deleted_one_takes_over_nothing_of_it(
     assert new_worktree != old_worktree
     # The id came back, but the number did not.
     assert new["number"] != old["number"]
-    assert git.branch_of(new_worktree) == f"cdeck/{new['number']}-same-title" != old_branch
+    assert git.branch_of(new_worktree) == f"T-{new['number']}/same-title" != old_branch
     assert old_branch in git.branches_of(Path(project["working_dir"]))
 
 

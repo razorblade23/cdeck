@@ -30,7 +30,7 @@ def test_a_task_with_a_worktree_shows_its_directory_and_branch(
 
     [made] = git.added
     shown = client.get(f"/api/tasks/{task['id']}").json()
-    assert worktree_shown(shown) == (made.path, f"cdeck/{task['id']}-fix-the-login")
+    assert worktree_shown(shown) == (made.path, f"T-{task['id']}/fix-the-login")
 
 
 def test_a_task_without_a_worktree_shows_neither(client: TestClient, project: dict) -> None:

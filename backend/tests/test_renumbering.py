@@ -159,11 +159,11 @@ def test_mentions_of_the_projects_tasks_are_rewritten_in_one_pass(
     # 5 -> 1, 6 -> 2, 4 -> 3
     body = (
         "After T-5, T-6 and T-4. `T-5`\n```\nT-6\n```\n"
-        "Not NOT-5, a/T-5, x.T-5, #T-5, T-5x, T-5-moon, T-55 or T-1."
+        "Not NOT-5, a/T-5, x.T-5, #T-5, T-5x, T-5-moon, T-5/moon, T-55 or T-1."
     )
     rewritten = (
         "After T-1, T-2 and T-3. `T-1`\n```\nT-2\n```\n"
-        "Not NOT-5, a/T-5, x.T-5, #T-5, T-5x, T-5-moon, T-55 or T-1."
+        "Not NOT-5, a/T-5, x.T-5, #T-5, T-5x, T-5-moon, T-5/moon, T-55 or T-1."
     )
     patched = client.patch(f"/api/tasks/{tides['id']}", json={"title": "Before T-6", "body": body})
     assert patched.status_code == 200, patched.text

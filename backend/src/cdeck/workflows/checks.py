@@ -16,9 +16,11 @@ CONFIGURATION_FILES = (".mcp.json",)
 CONFIGURATION_DIRECTORIES = (".claude", ".codex", ".agents")
 
 
-# The branch cdeck makes for a Task's Worktree (`branch_name` in `board/worktrees.py`). One made
-# for another Task while a step runs is not the step's doing, so a new one is not a change.
-WORKTREE_BRANCH = re.compile(r"refs/heads/cdeck/\d+(-|$)")
+# The branches cdeck makes: for a Task's Worktree (`branch_name` in `board/worktrees.py`; a hyphen
+# follows the number where git adds one or can't have the slash), and to keep a commit of a deleted
+# Worktree (`RESCUE_PREFIX` in `git.py`), named after its directory. One made for another Task while
+# a step runs is not the step's doing, so a new one is not a change.
+WORKTREE_BRANCH = re.compile(r"refs/heads/(T-\d+([/-]|$)|cdeck/(T-)?\d+(-|$))")
 
 HEADS = "refs/heads/"
 

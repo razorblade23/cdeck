@@ -7,7 +7,7 @@ import shutil
 from collections.abc import Callable, Container, Sequence
 from dataclasses import dataclass
 from itertools import count
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from cdeck.git import (
     BranchConflicts,
@@ -640,6 +640,9 @@ class FakeGit:
 
     def add_worktree(self, directory: str, branch: str, base: str | None = None) -> NewWorktree:
         repository = self._begin_adding(directory)
+        folders = [str(folder) for folder in PurePosixPath(branch).parents]
+        if any((repository, folder) in self.branches for folder in folders):
+            branch = branch.replace("/", "-")
         name, number = branch, 1
         while (repository, name) in self.branches or self._is_checked_out(repository, name):
             number += 1
@@ -698,7 +701,7 @@ class FakeGit:
     def _check_out(
         self, repository: Path, directory: str, branch: str, base: str | None
     ) -> NewWorktree:
-        name = branch.rsplit("/", 1)[-1]
+        name = branch.removeprefix("cdeck/").replace("/", "-")
         path = self.worktrees_directory / f"{name}-{next(self._numbers):08x}"
         path.mkdir(parents=True)
         (path / ".git").write_text(f"gitdir: {repository}\n")

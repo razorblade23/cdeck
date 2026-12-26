@@ -239,8 +239,8 @@ def test_two_projects_in_one_repository_both_start_their_t_1_in_a_worktree(
 
     first, second = [read(client, f"/api/tasks/{t['id']}") for t in made]
     assert (first["worktree_branch"], second["worktree_branch"]) == (
-        "cdeck/1-draw-the-map",
-        "cdeck/1-draw-the-map-2",
+        "T-1/draw-the-map",
+        "T-1/draw-the-map-2",
     )
     assert first["worktree_path"] != second["worktree_path"]
     untouched = read(client, f"/api/projects/{atlas['id']}/tasks/by-number/1")
