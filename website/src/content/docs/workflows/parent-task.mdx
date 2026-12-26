@@ -78,7 +78,9 @@ For Codex, whose sandbox otherwise blocks the command, write this in `.codex/rul
 prefix_rule(pattern = ["cdeck", "task"], decision = "allow")
 ```
 
-The Agent can then create, edit and finish Tasks without asking. It can't delete one, begin a Run or answer a Gate. cdeck refuses those from an Agent.
+The Agent can then create, edit and finish Tasks without asking. The command refuses to delete a Task, begin a Run or answer a Gate: those are yours.
+
+That keeps an Agent from doing it by mistake. It is no lock. A Session runs as you, outside the Sandbox, and cdeck has no login, so a command you allow in a Session could reach cdeck another way.
 
 ## One Session, one after another
 

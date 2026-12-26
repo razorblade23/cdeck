@@ -18,7 +18,7 @@ A Task step keeps a result on the Run's own Task: it adds and removes Labels, wr
 
 ## When to use one
 
-What an Agent returns stays on the Run page. Use a Task step when it should be on the Task, where you, the next Session and the next Run will see it. A new Run reads the Task's Notes through `{{ task }}`.
+What an Agent returns stays on the Run page. Use a Task step when it should be on the Task, where you and the next Run will see it. A new Run reads the Task's Notes through `{{ task }}`. A Session isn't given them: its Agent sees the Notes if it runs `cdeck task show`.
 
 It writes in cdeck only, and nothing on GitHub. To answer someone on the Issue, use an [Issue step](/cdeck/steps/issue/). To hear about a result without keeping it, use a [Notify step](/cdeck/steps/notify/).
 

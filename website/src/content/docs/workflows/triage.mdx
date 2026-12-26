@@ -40,7 +40,13 @@ A Task without an Assessment is marked **untriaged** on its Card. Press **Run** 
 Your one **Dispatch** approves both Runs. cdeck doesn't ask again before the second. If you want to be asked, use a Workflow that starts with a plan and a [Gate](/cdeck/steps/gate/).
 :::
 
-Two things keep the second Run from starting: the Track's Workflow is `human`, or the Assessment came from a model on your own machine. In the second case, press **Run** once more if you agree with it.
+The second Run doesn't start by itself if:
+
+- the Track's Workflow is `human`: the Task is yours
+- the Track has no Workflow that can run, which the Card then says
+- the Assessment came from a model on your own machine: press **Run** once more if you agree with it
+
+If the Task is Blocked, the second Run waits in the Queue.
 
 ## Read it, or change it by hand
 

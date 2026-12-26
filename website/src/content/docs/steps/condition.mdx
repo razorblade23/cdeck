@@ -57,7 +57,7 @@ To test two values, put one Condition inside a branch of another. To treat two v
 
 The Run goes on with the Step after the Condition, whichever branch it took. There is no jump and no "go to".
 
-It takes no time, and the Condition itself always succeeds if its value is there. The Run page names the case it took. The Steps of the other branches are marked Skipped. If a Step inside the branch fails, the Run fails there.
+It takes no time, and the Condition itself always succeeds if its value is there. The Run page names the case it took, and says nothing if it took `otherwise`. The Steps of the other branches are marked Skipped. If a Step inside the branch fails, the Run fails there.
 
 A Condition passes on nothing of its own. Steps inside a branch can read each other and everything before the Condition. Steps after it can read only what came before it.
 

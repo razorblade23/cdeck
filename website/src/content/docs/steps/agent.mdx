@@ -110,9 +110,15 @@ The commands reach only what the Step does. A new Worktree has no `node_modules`
 
 An Agent step runs in a Sandbox. It can use its Worktree and the programs installed on your system. These are closed:
 
-- the network, apart from the Agent's own service, and web search
-- your home folder, except what the Agent itself needs
+- the network, apart from the Agent's own service
+- web search
+- home folders, yours included, except what the Agent itself needs
+- `/tmp`, `/var`, `/run`, `/srv`, and what is mounted under `/mnt` or `/media`
 - GitHub: the Agent can commit, but it has no login to push with
+
+**The rest of the disk can be read**, such as `/etc`, `/opt` or a drive mounted at `/data`. Don't keep secrets there that every program of yours can read.
+
+A Step that changes files can also write to the repository's git data, which all its branches share. cdeck therefore compares the branches and tags before and after, and [fails the Step](/cdeck/workflows/failed-run/#accept-changed-branches) if one changed that shouldn't have.
 
 A Grant opens part of that. You name it at the top of the file, and each Step that needs it says so:
 
@@ -197,7 +203,7 @@ Besides its limits, a Codex step differs in these ways:
 
 **Retry** starts the Step again in a new conversation, and lets you raise its limits first. Earlier Steps are not repeated. See [When a Run fails](/cdeck/workflows/failed-run/).
 
-A Step also fails if a branch or tag other than the Task's changed while it ran. If that change was yours, press **Accept these changes and carry on**.
+A Step also fails if a branch or tag that isn't the Task's changed while it ran. Commits that another Task's Agent made on its own branch meanwhile don't count. If the change was yours, press **Accept these changes and carry on**.
 
 ## Example: build, then review
 
