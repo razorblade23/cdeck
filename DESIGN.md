@@ -325,7 +325,7 @@ On the well's ground with a `button-border` edge, the label over the field in 60
 
 ### File list
 
-The files a Task's forms have chosen (**+** and **Edit**, from `frontend/src/tasks/taskFiles.tsx`): a row each in `chosen-files`, with a line between rows. A row (`chosen-file`) is the name in full, wrapping where it must, then its size in `muted` with tabular figures, and at its right end a **Remove** icon button, 2.75rem square in the phone layout. Past 15rem the list scrolls, so that the form's buttons stay near. A refused file is not listed, and why shows under the list (`role="alert"`). While they upload, a muted **Uploading…** (`upload-status`) stands under the list. Those that failed (`failed-files`) are listed again, each with its reason under its name, after a line saying what was saved.
+The files a form has chosen (a Task's **+** and **Edit**, **Add a Note** and a Note's **Edit**, from `frontend/src/tasks/taskFiles.tsx`): a row each in `chosen-files`, with a line between rows. A row (`chosen-file`) is the name in full, wrapping where it must, then its size in `muted` with tabular figures, and at its right end a **Remove** icon button, 2.75rem square in the phone layout. Past 15rem the list scrolls, so that the form's buttons stay near. A refused file is not listed, and why shows under the list (`role="alert"`). While they upload, a muted **Uploading…** (`upload-status`) stands under the list. Those that failed (`failed-files`) are listed again, each with its reason under its name, after a line saying what was saved.
 
 ### Navigation
 
