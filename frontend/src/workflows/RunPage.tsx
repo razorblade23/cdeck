@@ -34,6 +34,7 @@ import { useNow } from '../useNow'
 import { isTimeLimitWanted, onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
   checksWaitLine,
+  branchTaken,
   combineView,
   mergeLine,
   mergeView,
@@ -488,6 +489,7 @@ function TrackReason({ why }: { why: string }) {
 }
 
 function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineRow }) {
+  const taken = branchTaken(step)
   const combined = combineView(step)
   const resolved = resolvedLines(step)
   const shownAtGate = resolutionsAfterGate(step)
@@ -504,9 +506,9 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           {step.state}
         </span>
       </div>
-      {step.type === 'condition' && step.branch && (
+      {taken && (
         <p className="run-step-note">
-          took <strong>{step.branch}</strong>
+          took <strong>{taken}</strong>
         </p>
       )}
       {combined && (
