@@ -34,6 +34,7 @@ import { useNow } from '../useNow'
 import { isTimeLimitWanted, onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
   checksWaitLine,
+  branchTaken,
   combineView,
   mergeLine,
   mergeView,
@@ -447,7 +448,7 @@ function RunLinksSection({ run }: { run: Run }) {
       {links.children.length > 0 && (
         <>
           <strong>Child Runs</strong>
-          <ol>
+          <ol className="run-stack run-children">
             {links.children.map((child) => (
               <li key={child.runId}>
                 <button
@@ -488,6 +489,7 @@ function TrackReason({ why }: { why: string }) {
 }
 
 function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineRow }) {
+  const taken = branchTaken(step)
   const combined = combineView(step)
   const resolved = resolvedLines(step)
   const shownAtGate = resolutionsAfterGate(step)
@@ -504,9 +506,9 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           {step.state}
         </span>
       </div>
-      {step.type === 'condition' && step.branch && (
+      {taken && (
         <p className="run-step-note">
-          took <strong>{step.branch}</strong>
+          took <strong>{taken}</strong>
         </p>
       )}
       {combined && (
@@ -650,7 +652,7 @@ function GuardStopNote({ run, step }: { run: Run; step: RunStep }) {
 
 function ChildRuns({ lines }: { lines: ChildLine[] }) {
   return (
-    <ol className="run-children" aria-label="Child Runs">
+    <ol className="run-stack run-children" aria-label="Child Runs">
       {lines.map((line) => (
         <li key={line.runId}>
           <button type="button" onClick={() => openRun(line.runId)}>
@@ -781,8 +783,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const steer = useSteer(runId)
   const [message, setMessage] = useRunDraft(runId, `steer:${attempt.id}`, '')
   const [open, setOpen] = useState(attempt.state === 'running')
-  const watching = attempt.state === 'running' && attempt.steering === 'pending'
-  const log = useAttemptLog(runId, attempt.id, open, watching)
+  const log = useAttemptLog(runId, attempt.id, open, attempt.state)
   const now = useNow(15_000)
   const figures = attemptFigures(attempt, now)
   const merge = mergeLine(attempt.merge)

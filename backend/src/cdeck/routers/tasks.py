@@ -65,7 +65,7 @@ from cdeck.routers.deps import (
 from cdeck.routers.projects import SyncStatusRead
 from cdeck.session_host import SessionHost, SessionState
 from cdeck.workflows import queued_runs
-from cdeck.workflows.models import Run
+from cdeck.workflows.models import Run, RunState
 from cdeck.workflows.occupancy import unfinished_task_ids
 
 router = APIRouter(tags=["tasks"])
@@ -90,6 +90,12 @@ class TaskChoiceRead(BaseModel):
     number: int
     title: str
     column: ColumnName
+
+
+class ChildTaskRead(TaskChoiceRead):
+    """A Child Task in the list of its Parent Task."""
+
+    latest_run_state: RunState | None  # of its latest Run; None for a Task with no Run
 
 
 class ChildProgress(BaseModel):
@@ -147,7 +153,7 @@ class TaskRead(BaseModel):
     ancestor_ids: list[int] = []  # every Task above it, the top one first
     ancestor_numbers: list[int] = []  # their numbers, in the same order
     ancestors: list[TaskChoiceRead] = []  # the same Tasks with their titles and Columns
-    children: list[TaskChoiceRead] = []  # its Child Tasks, oldest first
+    children: list[ChildTaskRead] = []  # its Child Tasks, oldest first
     child_progress: ChildProgress | None = None  # None for a Task with no Child Tasks
     inside: InsideRead | None = None  # None for a Task with no Child Tasks
     blocked_child_ids: list[int] = []  # of its Child Tasks, those that are Blocked
@@ -446,7 +452,9 @@ def _tree_fields(
     tree = task_tree.TaskTree.load(db, projects)
     waits = blockers.Blockers.load(db, projects, tree)
     below = {d for task_id, _ in ids for d in tree.descendants(task_id)}
-    needs_you, in_progress = _runs_below(db, below)
+    latest_runs = _latest_runs_of(db, below)
+    needs_you = {i for i, (run, task) in latest_runs.items() if desk.needs_you(run, task)}
+    in_progress = {i for i, (run, _) in latest_runs.items() if run.state in IN_PROGRESS}
     needs_you |= {
         task_id for task_id, reported in states.reported.items() if reported.state in WAITING
     }
@@ -464,7 +472,7 @@ def _tree_fields(
             "ancestor_ids": [a.id for a in ancestors],
             "ancestor_numbers": [a.number for a in ancestors],
             "ancestors": [_choice_read(a) for a in ancestors],
-            "children": [_choice_read(c) for c in tree.children(task_id)],
+            "children": [_child_read(c, latest_runs.get(c.id)) for c in tree.children(task_id)],
             "child_progress": progress and ChildProgress(done=progress.done, total=progress.total),
             "inside": inside and InsideRead(**asdict(inside)),
             "blocked_child_ids": [c.id for c in blocked_children],
@@ -478,27 +486,26 @@ def _tree_fields(
     return fields
 
 
-def _runs_below(db: Session, task_ids: set[int]) -> tuple[set[int], set[int]]:
-    """Of these Tasks, those whose latest Run needs you and those whose latest Run is in progress,
-    in one read.
-    """
+def _latest_runs_of(db: Session, task_ids: set[int]) -> dict[int, tuple[Run, Task]]:
+    """The latest Run of each of these Tasks that has one, with its Task, in one read."""
     if not task_ids:
-        return set(), set()
+        return {}
     rows = db.exec(
         select(Run, Task)
         .join(Task, col(Task.id) == col(Run.task_id))
         .where(col(Run.task_id).in_(task_ids))
         .order_by(col(Run.id))
     )
-    latest = {run.task_id: (run, task) for run, task in rows}
-    return (
-        {task_id for task_id, (run, task) in latest.items() if desk.needs_you(run, task)},
-        {task_id for task_id, (run, _) in latest.items() if run.state in IN_PROGRESS},
-    )
+    return {run.task_id: (run, task) for run, task in rows}
 
 
 def _choice_read(task: task_tree.Node | Task) -> TaskChoiceRead:
     return TaskChoiceRead(id=task.id, number=task.number, title=task.title, column=task.column)
+
+
+def _child_read(child: task_tree.Node, latest: tuple[Run, Task] | None) -> ChildTaskRead:
+    state = latest[0].state if latest else None
+    return ChildTaskRead(**_choice_read(child).model_dump(), latest_run_state=state)
 
 
 def _blocker_read(blocker: blockers.Blocker) -> BlockerRead:

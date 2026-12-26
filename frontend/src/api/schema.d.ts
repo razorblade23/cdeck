@@ -39,6 +39,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/opening-worktrees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Opening Worktrees
+         * @description For `cdeck task`, to tell the Project of a Worktree while its Session is still opening.
+         */
+        get: operations["list_opening_worktrees_api_projects_opening_worktrees_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -2629,6 +2649,25 @@ export interface components {
             queued_for: ("stopping" | "cap" | "read_only_cap" | "ceiling" | "session" | "worktree" | "plan_limit" | "blocker" | "task_blocked") | null;
         };
         /**
+         * ChildTaskRead
+         * @description A Child Task in the list of its Parent Task.
+         */
+        ChildTaskRead: {
+            /** Id */
+            id: number;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /**
+             * Column
+             * @enum {string}
+             */
+            column: "now" | "next" | "later" | "done";
+            /** Latest Run State */
+            latest_run_state: ("queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled") | null;
+        };
+        /**
          * ClaimRead
          * @description Whose Claim a Task is under: the Session on another (or its own) Task.
          */
@@ -3533,7 +3572,7 @@ export interface components {
              * Children
              * @default []
              */
-            children: components["schemas"]["TaskChoiceRead"][];
+            children: components["schemas"]["ChildTaskRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
             inside?: components["schemas"]["InsideRead"] | null;
             /**
@@ -3650,6 +3689,16 @@ export interface components {
         OldBranchRead: {
             /** Blockers */
             blockers: components["schemas"]["BlockerLink"][];
+        };
+        /**
+         * OpeningWorktreeRead
+         * @description A Worktree made for an opening still under way, which its Task doesn't have yet.
+         */
+        OpeningWorktreeRead: {
+            /** Project Id */
+            project_id: number;
+            /** Path */
+            path: string;
         };
         /** OutlineBranch */
         OutlineBranch: {
@@ -4835,7 +4884,7 @@ export interface components {
              * Children
              * @default []
              */
-            children: components["schemas"]["TaskChoiceRead"][];
+            children: components["schemas"]["ChildTaskRead"][];
             child_progress?: components["schemas"]["ChildProgress"] | null;
             inside?: components["schemas"]["InsideRead"] | null;
             /**
@@ -5473,6 +5522,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_opening_worktrees_api_projects_opening_worktrees_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpeningWorktreeRead"][];
                 };
             };
         };

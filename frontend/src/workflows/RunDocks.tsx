@@ -1,5 +1,8 @@
 import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import { useDeskKeys } from '../shortcuts'
+import { useProjectRepo } from '../projects/api'
+import { Markdown } from '../markdown/Markdown'
+import { markUnseen, showsAsWritten } from '../markdown/markdown'
 import {
   useAccept,
   useAnswer,
@@ -236,12 +239,25 @@ export function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock
   }
 
   const sheet = gateSheet(dock)
+  const repo = useProjectRepo(run.project_id)
   const pass = waitingPass(run.steps, dock.stepKey)
   return (
     <footer className="run-dock" data-kind="gate" aria-label="At a Gate">
       <div className="run-gate-sheet">
         {pass && <p className="muted">{pass}</p>}
-        <p className="run-gate-message">{sheet.wants}</p>
+        {sheet.wantsIsMessage ? (
+          <div className="run-gate-text">
+            <Markdown text={sheet.wants} projectId={run.project_id} repo={repo} concealNothing />
+            {!showsAsWritten(sheet.wants) && (
+              <details>
+                <summary>As written</summary>
+                <p className="run-gate-message">{markUnseen(sheet.wants)}</p>
+              </details>
+            )}
+          </div>
+        ) : (
+          <p className="run-gate-message">{sheet.wants}</p>
+        )}
         {sheet.effects.length > 0 && (
           <dl className="run-gate-effects" aria-label="What each Answer will do">
             {sheet.effects.map(({ answer, effect }) => (

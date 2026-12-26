@@ -21,7 +21,13 @@ from jsonschema.exceptions import best_match
 from cdeck.agents.registry import CLAUDE_CODE_MODELS
 from cdeck.board.routing import EFFORTS
 from cdeck.data_dir import config_directory
-from cdeck.workflows import guard_rules, moved_issue_keys, moved_track_key, versions
+from cdeck.workflows import (
+    guard_rules,
+    moved_issue_keys,
+    moved_track_key,
+    output_keywords,
+    versions,
+)
 from cdeck.workflows.step_children import child_lists
 from cdeck.workflows.validation_context import ValidationContext
 
@@ -469,6 +475,8 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
                 f"Step {step['id']!r}: `output.required` must be a list.",
                 (*path, "output", "required"),
             )
+        if problem := _output_keyword_problem(step, path):
+            return problem
     for path, step, settings in agent_settings:
         if problem := _agent_problem(document, step["id"], settings, path):
             return problem
@@ -559,6 +567,23 @@ _REFUSED_CACHE_PREFIXES = (
     "OPENAI_",
     "CDECK_",
 )
+
+
+def _output_keyword_problem(step: dict, path: _Path) -> _Problem | None:
+    """A key in the Step's `output` schema that is no keyword of JSON Schema, at any depth."""
+    found = output_keywords.unknown(step.get("output"))
+    if found is None:
+        return None
+    (*holder, key), value = found
+    message = (
+        f"Step {step['id']!r}: `{_where(('output', *holder))}` has `{_enum_text(key)}`, which is "
+        "not a JSON Schema keyword."
+    )
+    if value is None:
+        message += (
+            " An unquoted comma in a one-line mapping can cause this: put the text in quotes."
+        )
+    return _Problem(message, (*path, "output", *holder, key))
 
 
 def _cache_entry_problem(name: str, path: str) -> str | None:

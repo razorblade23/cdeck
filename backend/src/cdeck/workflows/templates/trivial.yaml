@@ -39,7 +39,7 @@ grants:
     read: [~/.local/bin, ~/.local/share/uv/python]
   node:
     domains: [registry.npmjs.org]
-    read: [~/.nvm/versions/node]
+    read: [~/.nvm/versions/node/v24.0.0]  # if your Node is from nvm: the folder of your version
   tests:
     unix_sockets: true
     command_minutes: 45

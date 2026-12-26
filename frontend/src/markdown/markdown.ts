@@ -1,6 +1,13 @@
 import GithubSlugger from 'github-slugger'
 import type { Element, ElementContent, Root as HastRoot } from 'hast'
-import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast'
+import type {
+  Definition,
+  Link,
+  Nodes as MdastNodes,
+  PhrasingContent,
+  Root as MdastRoot,
+  RootContent,
+} from 'mdast'
 import { parseEntities } from 'parse-entities'
 import rehypeHighlight from 'rehype-highlight'
 import rehypeRaw from 'rehype-raw'
@@ -410,6 +417,140 @@ export function rehypePlugins(idPrefix: string, baseUrl?: string, repo?: string)
 
 /** Single line breaks are kept, as GitHub does in Issues and Comments. */
 export const remarkPlugins = [remarkGfm, remarkBreaks]
+
+/**
+ * Characters that show nothing or turn the text around them, such as U+202E, which makes an address
+ * read backwards. The joiners between letters or emoji are left alone, but not beside ASCII.
+ */
+const UNSEEN =
+  /[\u00AD\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u206F\uFEFF\u{E0000}-\u{E007F}]|(?<=[\x21-\x7E])[\u200C\u200D]|[\u200C\u200D](?=[\x21-\x7E])/gu
+
+/** The text with each such character written as its code, `‹U+202E›`. */
+export const markUnseen = (text: string) =>
+  text.replace(
+    UNSEEN,
+    (c) => `‹U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}›`,
+  )
+
+/**
+ * Remark plugin for text read before an approval: nothing written is dropped or folded. What would
+ * not show is written as text instead: raw HTML, a link reference definition, a footnote and its
+ * mark, and an image, each as written, and unseen characters by their code. A link is followed by
+ * its address where its text is not the address, and by its title; a fence by its info string; a
+ * list keeps the numbers written; and a table gets a column for every cell. The characters Markdown
+ * itself uses up, such as the stars of `*this*`, are for `showsAsWritten` to tell.
+ */
+export function remarkConcealNothing() {
+  return (tree: MdastRoot, file: { value?: unknown }) => {
+    const source = String(file.value)
+    const written = ({ position }: MdastNodes): PhrasingContent => ({
+      type: 'text',
+      value: source.slice(position!.start.offset, position!.end.offset),
+    })
+
+    // As mdast-util-to-hast reads them: of two definitions of one label, the first counts.
+    const definitions = new Map<string, Definition>()
+    const collect = (node: MdastNodes) => {
+      if (node.type === 'definition' && !definitions.has(node.identifier)) {
+        definitions.set(node.identifier, node)
+      }
+      if ('children' in node) node.children.forEach(collect)
+    }
+    collect(tree)
+
+    const addressed = (link: Link): PhrasingContent[] => {
+      const label = link.children.map(plain).join('')
+      // As autolinks are written: `http://…`, `a@b.c` and `www.…`.
+      const same =
+        label === link.url ||
+        `mailto:${label}` === link.url ||
+        (label.startsWith('www.') && `http://${label}` === link.url)
+      const value = [same ? '' : link.url, link.title ? `"${link.title}"` : '']
+        .filter(Boolean)
+        .join(' ')
+      if (!value) return [link]
+      // As code, so that nothing in the address is taken for a reference and linked.
+      return [
+        link,
+        { type: 'text', value: ' (' },
+        { type: 'inlineCode', value },
+        { type: 'text', value: ')' },
+      ]
+    }
+
+    const reveal = (node: RootContent, inFlow: boolean): RootContent[] => {
+      const asText = (text: PhrasingContent): RootContent[] =>
+        inFlow ? [{ type: 'paragraph', children: [text] }] : [text]
+      if (node.type === 'html') return asText({ type: 'text', value: node.value })
+      if (
+        node.type === 'definition' ||
+        node.type === 'image' ||
+        node.type === 'imageReference' ||
+        node.type === 'footnoteDefinition' ||
+        node.type === 'footnoteReference'
+      ) {
+        return asText(written(node))
+      }
+      if (node.type === 'code' && node.lang) {
+        const value = [node.lang, node.meta].filter(Boolean).join(' ')
+        const info: PhrasingContent = { type: 'inlineCode', value }
+        return [{ type: 'paragraph', children: [info] }, node]
+      }
+      if (node.type === 'list' && node.ordered) {
+        // Markdown counts on from the first number, whatever the others are.
+        for (const item of node.children) {
+          const value = String(parseInt(source.slice(item.position!.start.offset), 10))
+          item.data = { ...item.data, hProperties: { value } }
+        }
+      }
+      if (node.type === 'table') {
+        // GFM drops the cells a row has beyond the header's: give each a column instead.
+        const columns = Math.max(...node.children.map((row) => row.children.length))
+        const header = node.children[0].children
+        while (header.length < columns) header.push({ type: 'tableCell', children: [] })
+        node.align = header.map((_, i) => node.align?.[i] ?? null)
+      }
+      if ('children' in node) revealChildren(node)
+      if (node.type === 'link') return addressed(node)
+      if (node.type === 'linkReference') {
+        const { url, title } = definitions.get(node.identifier)!
+        return addressed({ type: 'link', url, title, children: node.children })
+      }
+      return [node]
+    }
+
+    const revealChildren = (parent: Extract<MdastNodes, { children: unknown[] }>) => {
+      const inFlow = ['root', 'blockquote', 'listItem'].includes(parent.type)
+      parent.children = parent.children.flatMap((child) =>
+        reveal(child as RootContent, inFlow),
+      ) as typeof parent.children
+    }
+    revealChildren(tree)
+
+    const mark = (node: MdastNodes) => {
+      if ('value' in node) node.value = markUnseen(node.value)
+      if ('children' in node) node.children.forEach(mark)
+    }
+    mark(tree)
+  }
+}
+
+/**
+ * Whether Markdown leaves the text as it was written: paragraphs only, none of whose characters it
+ * takes for markup. Where it doesn't, the text as written is worth showing too, before an approval.
+ */
+export function showsAsWritten(text: string): boolean {
+  const same = (node: MdastNodes): boolean => {
+    if (node.type === 'text') {
+      return node.value === text.slice(node.position!.start.offset, node.position!.end.offset)
+    }
+    return (node.type === 'root' || node.type === 'paragraph') && node.children.every(same)
+  }
+  return same(parser.parse(text) as MdastRoot)
+}
+
+/** The plugins for text read before an approval. Line breaks are kept in what is revealed too. */
+export const concealNothingRemarkPlugins = [remarkGfm, remarkConcealNothing, remarkBreaks]
 
 /**
  * The text of raw HTML: comments dropped, each tag a space, entities decoded. Not trimmed, so that

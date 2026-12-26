@@ -12,7 +12,7 @@ A Run fails when one of its Steps does. Nothing is retried by itself: the Run wa
 
 ## Find out why
 
-The reason stands at the bottom of the page. Open **Details** on the failed Step, then the line of the Attempt, for the Agent's log: what it said, which tools it used and what it was denied.
+The reason stands at the bottom of the page. Open **Details** on the failed Step, then the line of the Attempt, for the Agent's log: what it said, which tools it used and what it was denied. If the Sandbox or a program is to blame, [Troubleshooting](/cdeck/troubleshooting/#while-a-run-works) has the fix.
 
 Common reasons, and what to do:
 
@@ -58,7 +58,7 @@ There is nothing to retry. Do what the message says, then Dispatch again if you 
 
 Agent steps use the same 5-hour and weekly limits of your plan as your Sessions do. When one runs out in the middle of a Step, the Run fails, and the Attempt shows when the limit resets if the Agent said so. cdeck doesn't wait and carry on for you.
 
-To keep some of your plan for yourself, set `CDECK_PLAN_HOLD_PERCENT`. At `80`, no new Agent step starts while a limit reads 80% or more. The Runs wait as Queued and go on after the reset. A Step that is already running isn't stopped.
+To keep some of your plan for yourself, set [`CDECK_PLAN_HOLD_PERCENT`](/cdeck/settings/#how-much-runs-at-once). At `80`, no new Agent step starts while a limit reads 80% or more. The Runs wait as Queued and go on after the reset. A Step that is already running isn't stopped.
 
 ## Next
 

@@ -37,7 +37,7 @@ SKIP_TEXT = {
         "This is a Child Run: its work reaches the default branch through its Parent Run, so "
         "it merges nothing itself."
     ),
-    "no_repo": "The Project has no GitHub repo, so there is nothing to merge into.",
+    "no_repo": "The Project has no GitHub repo, and a Run can't merge without one.",
     "switch_off": (
         "The Project does not let Runs merge without you (Let Runs merge without you is off), "
         "so nothing was merged. The Task waits To review: Merge it yourself."

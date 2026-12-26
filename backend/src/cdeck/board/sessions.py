@@ -16,7 +16,7 @@ from sqlmodel import Session, col, select
 
 from cdeck.agents.launcher import Launcher
 from cdeck.agents.registry import CLAUDE_CODE, Agent
-from cdeck.board import default_agent, default_model, now_holds, task_numbers
+from cdeck.board import default_agent, default_model, now_holds, opening_worktrees, task_numbers
 from cdeck.board.comments import read_comments_for_start
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
@@ -950,11 +950,14 @@ def _runs_before_swap(
 class _WorktreeAttempt:
     """The Worktree an opening makes for its Task, if it makes one. It becomes the Task's only if
     the opening succeeds; else it is discarded, unless a Session may still be running in it.
+
+    It is among the `opening_worktrees` from when it is made until the attempt is over.
     """
 
     def __init__(self, db: Session, git: Git, task_id: int) -> None:
         self._db, self._git, self._task_id = db, git, task_id
         self.made: NewWorktree | None = None  # and not yet the Task's
+        self._opening: opening_worktrees.OpeningWorktree | None = None
 
     def make(self, project: Project, task: Task) -> None:
         """Make a Worktree for the Task, read under the write lock, which is given up: making one
@@ -962,23 +965,36 @@ class _WorktreeAttempt:
         may be read between this and the next round of checks.
         """
         wanted = (project.working_dir, branch_name(task), task.worktree_branch, task.worktree_path)
+        project_id = project.id  # read before the rollback, which expires it
         self._db.rollback()
         self.made = add_worktree(self._git, self._task_id, *wanted)
+        self._opening = opening_worktrees.add(project_id, self.made.path)
 
     def keep(self) -> None:
-        """The Task has been given the Worktree, which is not to be discarded."""
+        """The Task has been given the Worktree, which is not to be discarded. Call only once that
+        is committed, so that the Worktree is never known from neither place.
+        """
+        self._forget()
         self.made = None
 
     def leave(self) -> None:
         """Leave the Worktree, which no Task has, as a Session may still be running in it."""
         if self.made is not None:
             _log_left_worktree(self.made)
+            self._forget()
             self.made = None
 
     def discard(self) -> None:
         if self.made is not None:
-            self._db.rollback()  # nor is it removed under a lock
-            self._git.discard_worktree(self.made)
+            try:
+                self._db.rollback()  # nor is it removed under a lock
+                self._git.discard_worktree(self.made)
+            finally:
+                self._forget()
+
+    def _forget(self) -> None:
+        if self._opening is not None:
+            opening_worktrees.remove(self._opening)
 
 
 @contextmanager

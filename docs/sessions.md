@@ -95,7 +95,7 @@ The **Default Agent** section lists the installed Agents, Claude Code until you 
 
 ### Default model
 
-The **Default model** section comes first, with one list for each installed Agent: **Claude Code model**, and **Codex model** when Codex is installed. Each Agent has its own Default model, and one Agent's never applies to another. A list offers **Claude Code's own** (or **Codex's own**), which leaves the choice to the Agent and your own settings, then each model that Agent offers: for Claude Code, Opus, Sonnet and Haiku. Codex's are the visible models it lists itself; if Codex can't be asked, its list shows only its own. A change is saved at once, and a model the Agent doesn't offer is refused (`unknown_model`). What was saved before Codex had its own is Claude Code's.
+The **Default model** section comes after **Default Agent**, with one list for each installed Agent: **Claude Code model**, and **Codex model** when Codex is installed. Each Agent has its own Default model, and one Agent's never applies to another. A list offers **Claude Code's own** (or **Codex's own**), which leaves the choice to the Agent and your own settings, then each model that Agent offers: for Claude Code, Opus, Sonnet and Haiku. Codex's are the visible models it lists itself; if Codex can't be asked, its list shows only its own. A change is saved at once, and a model the Agent doesn't offer is refused (`unknown_model`). What was saved before Codex had its own is Claude Code's.
 
 The Default model is what a Task or a Workflow of that Agent runs with when its model is left on **Default**, so wherever a model is chosen, **Default** says what it stands for, such as **Default (Opus)**, or **Default (Claude Code's own)** with none set. Those labels follow a change straight away. A Default model that its Agent no longer offers is shown as **<id> (no longer offered)**, still saved but treated as unset when a Session or an Agent step is launched, so that the Agent's own model is used.
 
@@ -188,6 +188,8 @@ Codex has no subagents or background work to count. A Session has no state until
 ## Context use and plan limits
 
 The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](focus-view.md#focus-view) shows how much is used, in whole percent, such as **Context 42% · 5h 12% · Week 30%**:
+
+The Terminal page's bar leaves some of them out in a [narrower window](terminal.md#terminal).
 
 | Figure | Meaning |
 | --- | --- |

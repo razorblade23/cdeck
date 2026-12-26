@@ -10,12 +10,14 @@ import {
   reasonWords,
   endedBy,
   logLines,
+  logPollMs,
   steeringPending,
   steeringComposer,
   steeringProblem,
   STEERING_LIMIT,
   planLimitLines,
 } from './attemptLines.ts'
+import { FAST_POLL_MS, SLOW_POLL_MS } from '../polling.ts'
 
 const attempt = {
   cost_usd: 0.0123,
@@ -326,4 +328,11 @@ test('the Verify failure reasons have words of their own', () => {
   assert.equal(endedBy('verify_failed'), 'A Verify command failed.')
   assert.equal(endedBy('verify_unavailable'), 'The Verify commands could not be run in a sandbox.')
   assert.equal(endedBy('time_limit'), 'Ended by: time limit')
+})
+
+test('the log of a running Attempt is read often, that of an ended one is not', () => {
+  assert.equal(logPollMs('running'), FAST_POLL_MS)
+  for (const state of ['succeeded', 'failed', 'cancelled', 'stopped_by_plan_limit']) {
+    assert.equal(logPollMs(state), SLOW_POLL_MS)
+  }
 })

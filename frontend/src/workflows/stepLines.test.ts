@@ -4,6 +4,7 @@ import type { RunStep } from './api.ts'
 import { aRun, aStep } from './fixtures/run.ts'
 import {
   acceptOffer,
+  branchTaken,
   combineView,
   mergeLine,
   stepLabel,
@@ -207,6 +208,17 @@ test('the step cdeck adds for a Child Run’s blockers is labelled for what it d
   assert.equal(stepLabel({ key: 'cdeck:resolve', type: 'resolve' }), 'Resolving the Conflict')
   assert.equal(stepLabel({ key: 'cdeck:blockers:2', type: 'blockers' }), 'Merging blockers')
   assert.equal(stepLabel({ key: 'build', type: 'agent' }), 'agent')
+})
+
+test('a Condition says the branch it took, the case or otherwise', () => {
+  const condition = (overrides = {}) => aStep({ type: 'condition', state: 'succeeded', ...overrides })
+  assert.equal(branchTaken(condition({ branch: 'go' })), 'go')
+  assert.equal(branchTaken(condition({ took_otherwise: true })), 'otherwise')
+  assert.equal(branchTaken(condition({ branch: 'otherwise' })), 'otherwise')
+  assert.equal(branchTaken(condition({ took_otherwise: true, pass_number: 2 })), 'otherwise')
+  assert.equal(branchTaken(condition({ state: 'skipped' })), null)
+  assert.equal(branchTaken(condition({ state: 'failed' })), null)
+  assert.equal(branchTaken(aStep()), null)
 })
 
 test('an Attempt of a Combine step says which merge it is for', () => {

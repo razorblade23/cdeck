@@ -62,6 +62,17 @@ export function stepsNotReached(steps: StepSource[], outline: OutlineSource[]): 
 /** What the Run page says of a Combine step that Completed: the branch and what it holds. */
 type CombineView = { branch: string; combined: string[]; leftOut: string[] }
 
+type BranchSource = { type: string; branch?: string | null; took_otherwise?: boolean }
+
+/**
+ * The branch a Condition took, the case it matched or `otherwise`; null for any other step, and
+ * for a Condition that took none (Skipped or Failed).
+ */
+export function branchTaken(step: BranchSource): string | null {
+  if (step.type !== 'condition') return null
+  return step.took_otherwise ? 'otherwise' : (step.branch ?? null)
+}
+
 type OutputSource = {
   type: string
   state?: string

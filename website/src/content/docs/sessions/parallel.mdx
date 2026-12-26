@@ -52,7 +52,7 @@ Agents in Worktrees still share one machine. Two dev servers on the same port, o
 
 **Now** holds two Tasks at most, across all your Projects. Starting a third asks which one should make room. The limit is there because each Session comes back to you with questions and with code to read.
 
-To raise it, set `CDECK_WIP_LIMIT` in `backend/.env` and restart cdeck. The Board above has it at 4. For more work with less to answer, use [Runs](/cdeck/workflows/run/), which don't count towards Now.
+To raise it, set [`CDECK_WIP_LIMIT`](/cdeck/settings/#how-much-runs-at-once) in `backend/.env` and restart cdeck. The Board above has it at 4. For more work with less to answer, use [Runs](/cdeck/workflows/run/), which don't count towards Now.
 
 ## Bring the work back
 
@@ -62,7 +62,7 @@ Then press **Merge** in the Task. In a Project with a GitHub repo it goes throug
 
 The second branch you merge may have changed the same lines as the first. That is a **Conflict**, and **Merge** is refused. The dialog offers **Let an Agent resolve it**, once you have stopped the Task's Session, or you resolve it in the Session.
 
-A Worktree with uncommitted work is kept, and the Task says so. [Worktrees and merging](https://github.com/razorblade23/cdeck/blob/main/docs/worktrees.md) on GitHub has the details.
+A Worktree with uncommitted work is kept, and the Task says so. [Worktrees and merging](/cdeck/merging/) has the details.
 
 ## Where to go next
 

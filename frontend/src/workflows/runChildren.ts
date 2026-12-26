@@ -68,6 +68,21 @@ export function mergeChoice(
   return { available, reason, checked: available && ticked }
 }
 
+/**
+ * Where the combined work goes, as the dialog says it: `merging` is whether **Merge when all
+ * children are done** is ticked and possible. A Project with no GitHub repo has no Pull requests.
+ */
+export function combinedSentence(
+  plan: Pick<RunChildrenPlan, 'merge_unavailable'>,
+  merging: boolean,
+): string {
+  const combined = 'The work is combined on the Parent Task’s branch'
+  if (merging) return `${combined} and merged into the default branch when all children are done.`
+  if (plan.merge_unavailable?.reason === 'no_repo')
+    return `${combined}, for you to review. You can then Merge it yourself.`
+  return `${combined}, for you to review as one Pull request.`
+}
+
 /** Whether the request was refused because Merge can no longer be chosen. */
 export function mergeRefused(error: unknown): boolean {
   return (error as { reason?: string } | null)?.reason === 'merge_unavailable'

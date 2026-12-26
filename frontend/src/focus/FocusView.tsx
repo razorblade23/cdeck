@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties } from 'react'
 import { flushSync } from 'react-dom'
 import { QuickCapture } from '../ideas/QuickCapture'
-import { useNarrowScreen } from '../layout'
+import { useNarrowScreen, useTightFocusBar } from '../layout'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useProjects, type Project } from '../projects/api'
 import { pickProject, readLastProjectId } from '../projects/lastProject'
@@ -101,6 +101,8 @@ export function FocusView() {
   useShortcut('i', () => setCapturing(true), canCapture)
   const screen = useRef<ScreenHandle>(null)
   const narrow = useNarrowScreen()
+  const tight = useTightFocusBar()
+  const iconsOnly = narrow || tight
   const keyboardOpen = useKeyboardOpen()
   // Of the messages about moves and Sessions, above the current Task.
   const alertStyle: CSSProperties = {
@@ -168,7 +170,7 @@ export function FocusView() {
         <BarButton
           icon="arrowLeft"
           label="Back to board"
-          narrow={narrow}
+          narrow={iconsOnly}
           onClick={() => navigate(BOARD_PATH)}
         />
         {!narrow && current && now.length > 1 && (
@@ -195,12 +197,12 @@ export function FocusView() {
           <BarButton
             icon="lightbulb"
             label="Capture idea"
-            narrow={narrow}
+            narrow={iconsOnly}
             disabled={!canCapture}
             onClick={() => setCapturing(true)}
           />
           <SessionsMenu
-            icon={narrow}
+            icon={iconsOnly}
             showInPlace={showInPlace}
             onClose={focusScreen}
             onOpenTerminal={focusScreen}

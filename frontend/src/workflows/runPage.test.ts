@@ -62,7 +62,7 @@ test('a Failed Run offered a Retry shows its header, the cost and the failure do
         'Cancel the Run of Pipeline on “Fix it”? Its Agent step is stopped, and what it had done stays as it is.',
     },
     notes: {
-      review: "Review this Run's code like a stranger's pull request: an Agent that read an Issue wrote it.",
+      review: "Review this Run's code like a stranger's pull request: an Agent wrote it.",
       cancelled: null,
       queued: null,
       model: 'Model: opus',

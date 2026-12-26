@@ -1,0 +1,104 @@
+---
+title: Settings
+description: What you can change in cdeck, where to change it, and what it affects.
+---
+
+cdeck works without changing anything. What you can change is in three places:
+
+| Place | What it holds | When it counts |
+| --- | --- | --- |
+| **More**, then **Settings** | Your Agents, their models and skills, for all Projects | At once |
+| **More**, then **Edit project** | One Project: its directory, its Tracks, how it merges | When you press **Save** |
+| The file `backend/.env` | Limits, network and costs, for all of cdeck | When you restart cdeck |
+
+**More** is the three dots in the header. On a phone it is called **Menu**.
+
+[Notifications](/cdeck/notifications/) are in none of them. You turn those on in each browser.
+
+## The Settings page
+
+**Default Agent** is the one a [Session](/cdeck/sessions/start/) starts with when you don't choose another: Claude Code, until you pick Codex. It doesn't count for Workflows, where [the file names the Agent](/cdeck/steps/agent/#claude-code-or-codex).
+
+**Default model** has a list for each Agent you have installed. It is the model a Session or a Run gets if you leave its model on **Default**. **Claude Code's own** leaves the choice to Claude Code.
+
+**Backends** are model servers of your own, such as Ollama, for [Model steps](/cdeck/steps/model/#running-it-on-a-local-model). Two settings below them belong to it:
+
+- **Local Attempts at once** is how many Model steps may use your Backends at the same time, 1 by default.
+- **Activity lines** has a Backend sum up in one line what a running Agent step is doing. It is off by default. What the Agent says and does goes to that Backend, so choose one you trust with it.
+
+**Starter skills** are the skills that **Start** offers to begin with. Open **Global** or a Project, and switch on the ones you use.
+
+## Edit project
+
+This page is about the Project you have open.
+
+- **Name**, **Colour** and **Working directory**. The directory must be a full path, and can't change while a Task of the Project has a Worktree. Workflow files name a Project by its **Name**, so if you rename it, change it in your files too.
+- **GitHub repo** brings in the open Issues as Tasks. If you empty it, those Tasks stay in cdeck but are no longer tied to their Issues.
+- **[Parallel Sessions](/cdeck/sessions/parallel/)** gives each Task a branch and a checkout of its own. It is off in a new Project, and Workflows that change files need it.
+- **Kinds**, **Areas** and **[Tracks](/cdeck/workflows/tracks/)** decide which Workflow a Task gets.
+- **[Merging](/cdeck/merging/)** needs a GitHub repo. **Merge method** is a merge commit unless you choose another. **Let Runs merge without you** is off. **Wait for checks** is on, and makes a [Merge step](/cdeck/steps/merge/) wait for the checks on GitHub.
+- **Task numbers** has **Renumber…**, which numbers all Tasks of the Project afresh from 1. It shows you what would change and makes a backup, then acts as soon as you confirm, without **Save**.
+
+## The .env file
+
+The remaining settings are lines in a file called `.env`, in the `backend` directory of your cdeck clone. The setup wizard makes it. By hand, in the clone:
+
+```sh
+cp -n .env.example backend/.env
+```
+
+Each line is a name and a value:
+
+```sh title="backend/.env"
+CDECK_WIP_LIMIT=3
+CDECK_PLAN_HOLD_PERCENT=80
+```
+
+**Restart cdeck after a change.** Your Sessions keep running meanwhile. If the wizard set cdeck up as a service, that is `systemctl --user restart cdeck`.
+
+cdeck won't start with a value it can't use, and says which one. A misspelt name is ignored without a word, so check that first if a setting does nothing. If your shell sets a variable of the same name, that wins over the file.
+
+### How much runs at once
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `CDECK_WIP_LIMIT` | `2` | How many Tasks **Now** holds, across all Projects |
+| `CDECK_AGENT_STEP_LIMIT` | `1` | How many Agent steps that change files run at once in each Project |
+| `CDECK_READ_ONLY_STEP_LIMIT` | `3` | The same for steps that only read, such as Triage |
+| `CDECK_AGENT_STEP_CEILING` | not set | The most steps of both sorts at once, in all Projects together |
+| `CDECK_PLAN_HOLD_PERCENT` | not set | Starts no new Agent step while a limit of your plan is this full, from 1 to 100 |
+
+A step over a limit waits as [Queued](/cdeck/workflows/run/#when-it-says-queued) and starts by itself. Sessions count only towards Now.
+
+Raise these slowly. Agents at work at the same time share one machine and one plan. To leave the last two unset, leave the line out: an empty value is refused.
+
+### Your Sessions
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `CDECK_CLAUDE_ARGS` | empty | Adds arguments to `claude` in every Session, such as `--permission-mode plan` |
+| `CDECK_CODEX_ARGS` | empty | The same for `codex` |
+| `CDECK_HANDOFF_SUMMARY` | `true` | Has a small model write the [Handoff note](/cdeck/sessions/start/#stop-and-resume-later). With `false` the note is the start of the Agent's last reply, and costs nothing |
+| `CDECK_HANDOFF_MODEL` | `haiku` | The model that writes it after a Claude Code Session |
+| `CDECK_CODEX_HANDOFF_MODEL` | `gpt-6-luna` | The model that writes it after a Codex Session |
+| `CDECK_NOTIFICATION_DELAY_SECONDS` | `10` | How long a Session waits for you before you get a Notification |
+
+The arguments are for Sessions only. The Agents of a Run don't get them.
+
+### Network, GitHub and backups
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `CDECK_PORT` | `8420` | The port cdeck listens on |
+| `CDECK_ALLOWED_HOSTS` | empty | Other names cdeck may be opened under, separated by commas, such as [your Tailscale name](/cdeck/phone/#connect-the-phone) |
+| `CDECK_SYNC_INTERVAL_SECONDS` | `300` | How often cdeck reads your Issues from GitHub |
+| `CDECK_BACKUP_DIR` | `backups`, beside the database | Where the daily backups go. cdeck keeps the newest 14 |
+
+:::danger[Leave CDECK_HOST alone]
+`CDECK_HOST` is the address cdeck listens on, `127.0.0.1` by default. cdeck has no login, so on a wider address anyone who can reach it can run commands as you. To reach it from other devices, [use Tailscale](/cdeck/phone/#connect-the-phone).
+:::
+
+## Where to go next
+
+- For every setting, and how to restore a backup: [Setup](https://github.com/razorblade23/cdeck/blob/main/docs/setup.md#settings) on GitHub.
+- When a change has no effect or cdeck won't start: [Troubleshooting](/cdeck/troubleshooting/).

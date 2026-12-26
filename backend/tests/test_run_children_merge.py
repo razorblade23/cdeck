@@ -81,6 +81,7 @@ def test_the_plan_says_why_merge_cannot_be_chosen_when_the_project_has_no_repo(
     plan = plan_of(client, parent["id"])
 
     assert plan["merge_unavailable"]["reason"] == "no_repo"
+    assert "a Run can't merge without one" in plan["merge_unavailable"]["message"]
     assert plan["refusal"] is None
 
 

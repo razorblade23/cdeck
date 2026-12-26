@@ -3,8 +3,12 @@
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlmodel import Session
 from test_projects import make_project
 from test_tasks import board, make_task
+
+from cdeck.workflows.models import Run, RunState
 
 AGENT = {"X-Cdeck-Author": "agent"}
 
@@ -40,7 +44,13 @@ def test_a_task_is_put_under_a_parent_and_listed_with_its_column(
 
     shown = read(client, parent["id"])
     assert shown["children"] == [
-        {"id": child["id"], "number": child["number"], "title": "ticket", "column": "later"}
+        {
+            "id": child["id"],
+            "number": child["number"],
+            "title": "ticket",
+            "column": "later",
+            "latest_run_state": None,
+        }
     ]
     assert shown["child_progress"] == {"done": 0, "total": 1}
     assert read(client, child["id"])["ancestor_ids"] == [parent["id"]]
@@ -251,3 +261,73 @@ def test_you_may_move_a_child_task_out_of_done_and_it_is_stored_as_open(
         assert reopened.json()["column"] == "later"
         assert reopened.json()["finished_at"] is None
     assert [t["id"] for t in board(client, pid)["later"]] == [parent["id"]]
+
+
+def add_run(client: TestClient, task_id: int, state: RunState) -> None:
+    """Store a Run of the Task in this state, as the latest one."""
+    with Session(client.app.state.engine) as db:
+        db.add(
+            Run(
+                task_id=task_id,
+                workflow_id="w",
+                workflow_name="Work",
+                workflow={},
+                state=state,
+                task_title="The task",
+            )
+        )
+        db.commit()
+
+
+def child_with_runs(client: TestClient, pid: int, parent_id: int, *states: RunState) -> int:
+    child = make_task(client, pid, column="later", parent_id=parent_id)["id"]
+    for state in states:
+        add_run(client, child, state)
+    return child
+
+
+def test_each_child_task_is_listed_with_the_state_of_its_latest_run(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid)["id"]
+    expected = {
+        child_with_runs(client, pid, parent): None,
+        child_with_runs(client, pid, parent, "asking"): "asking",
+        child_with_runs(client, pid, parent, "failed", "running"): "running",
+        child_with_runs(client, pid, parent, "completed"): "completed",
+    }
+
+    listed = read(client, parent)["children"]
+
+    assert {c["id"]: c["latest_run_state"] for c in listed} == expected
+    on_board = client.get(f"/api/projects/{pid}/tasks").json()
+    [from_list] = [t for t in on_board if t["id"] == parent]
+    assert from_list["children"] == listed
+
+
+def test_listing_tasks_reads_no_more_for_more_child_tasks(
+    client: TestClient, tmp_path: Path
+) -> None:
+    pid = project(client, tmp_path)
+    parent = make_task(client, pid)["id"]
+    child_with_runs(client, pid, parent, "running")
+    statements: list[str] = []
+
+    def count() -> int:
+        def seen(conn, cursor, statement: str, *args) -> None:
+            statements.append(statement)
+
+        statements.clear()
+        event.listen(client.app.state.engine, "after_cursor_execute", seen)
+        try:
+            assert read(client, parent)["children"]
+        finally:
+            event.remove(client.app.state.engine, "after_cursor_execute", seen)
+        return len(statements)
+
+    with_one = count()
+    for _ in range(4):
+        child_with_runs(client, pid, parent, "failed", "queued")
+
+    assert count() == with_one

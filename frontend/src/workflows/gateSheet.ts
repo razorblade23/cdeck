@@ -59,6 +59,8 @@ export type ResolutionsView = {
 /** The parts of the sheet, in the order they are shown. */
 export type GateSheet = {
   wants: string
+  /** Whether `wants` is the Gate's own message, to render, not a text cdeck wrote in its place. */
+  wantsIsMessage: boolean
   /** The Conflicts an Agent resolved, at the Gate cdeck adds after the Combine step; else null. */
   conflicts: ResolutionsView | null
   effects: { answer: string; effect: string }[]
@@ -104,10 +106,13 @@ export function gateSheet(dock: GateDock): GateSheet {
     })
   }
   const conflicts = dock.resolutions ? conflictsView(dock.resolutions, true) : null
+  // What cdeck asks in place of the Gate's message, at the Gates it adds itself.
+  const ownWords =
+    conflicts?.wants ??
+    (dock.trackChange ? `Change the Track: ${dock.trackChange.change}?` : null)
   return {
-    wants:
-      conflicts?.wants ??
-      (dock.trackChange ? `Change the Track: ${dock.trackChange.change}?` : dock.message),
+    wants: ownWords ?? dock.message,
+    wantsIsMessage: ownWords === null,
     conflicts,
     effects: dock.effects.flatMap(({ answer, effect }) => (effect ? [{ answer, effect }] : [])),
     evidence,

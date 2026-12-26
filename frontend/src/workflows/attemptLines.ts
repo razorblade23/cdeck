@@ -1,6 +1,7 @@
 /** What the Run page says of an Attempt: its figures, its log, its Steering and its Verify round. */
 // The `.ts` extension lets node's test runner load this file.
 import type { components } from '../api/schema'
+import { FAST_POLL_MS, SLOW_POLL_MS } from '../polling.ts'
 import { formatDuration, minutesText, runningTime, usd, type RunningTime } from './runSummary.ts'
 
 /** The live time of an Attempt while it runs; null once it has ended. */
@@ -144,6 +145,12 @@ type LogLine = {
  */
 export const steeringComposer = (attempt: { can_steer: boolean; steering?: string | null }) =>
   attempt.can_steer && attempt.steering !== 'pending'
+
+/**
+ * How often an open log of an Attempt is read: its events are written without a change being
+ * pushed, so often while it is running.
+ */
+export const logPollMs = (state: string) => (state === 'running' ? FAST_POLL_MS : SLOW_POLL_MS)
 
 /** Whether a running Attempt of the Run has a Steering message Pending, which is worth watching. */
 export const steeringPending = (run: {

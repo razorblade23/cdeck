@@ -5,18 +5,27 @@ import remarkParse from 'remark-parse'
 import remarkRehype from 'remark-rehype'
 import { unified } from 'unified'
 import {
+  concealNothingRemarkPlugins,
   flattenMarkdown,
+  markUnseen,
   rehypePlugins,
   remarkPlugins,
   remarkRehypeOptions,
+  showsAsWritten,
   taskNumberOfHref,
 } from './markdown.ts'
 
-function html(text: string, idPrefix = 'a', baseUrl?: string, repo?: string): string {
+function html(
+  text: string,
+  idPrefix = 'a',
+  baseUrl?: string,
+  repo?: string,
+  plugins = remarkPlugins,
+): string {
   return String(
     unified()
       .use(remarkParse)
-      .use(remarkPlugins)
+      .use(plugins)
       .use(remarkRehype, {
         allowDangerousHtml: true,
         ...remarkRehypeOptions,
@@ -390,4 +399,115 @@ test('taskNumberOfHref reads only the link a T-number becomes', () => {
   assert.equal(taskNumberOfHref('cdeck-task:0'), null)
   assert.equal(taskNumberOfHref('cdeck-task:x'), null)
   assert.equal(taskNumberOfHref('https://x.y/42'), null)
+})
+
+/** As read before an approval. */
+const shown = (text: string) =>
+  html(text, 'a', undefined, 'o/r', concealNothingRemarkPlugins as never)
+
+/** What can be read of it: tags dropped, the few entities here decoded. */
+const read = (text: string) =>
+  shown(text)
+    .replace(/<[^>]*>/g, '')
+    .replace(/&#x3C;/g, '<')
+    .replace(/&#x26;/g, '&')
+
+test('before an approval, raw HTML shows as written', () => {
+  const text = [
+    'Plan <!-- inline secret --> here',
+    '<!-- block secret -->',
+    '<details>\n<summary>More</summary>\nfolded secret\n</details>',
+    '- <script>alert(1)</script>\n- a<br>b',
+  ].join('\n\n')
+  const out = read(text)
+  for (const written of [
+    '<!-- inline secret -->',
+    '<!-- block secret -->',
+    '<details>',
+    '<summary>More</summary>',
+    'folded secret',
+    '<script>alert(1)</script>',
+    'a<br>b',
+  ]) {
+    assert.ok(out.includes(written), written)
+  }
+  assert.doesNotMatch(shown(text), /<details|<script/)
+})
+
+test('before an approval, a link shows its address where its text differs, and its title', () => {
+  assert.match(
+    shown('[https://good.example](https://evil.example)'),
+    /good\.example<\/a> \(<code>https:\/\/evil\.example<\/code>\)/,
+  )
+  assert.match(read('[a](http://x.y "the title")'), /a \(http:\/\/x\.y "the title"\)/)
+  assert.match(read('[a][r]\n\n[r]: http://x.y/z'), /a \(http:\/\/x\.y\/z\)/)
+  // Where the sanitizer or a missing base drops the link, the address is still there.
+  assert.match(read('[a](javascript:alert(1))'), /a \(javascript:alert\(1\)\)/)
+  assert.match(read('[T-1](../x#12)'), /T-1 \(\.\.\/x#12\)/)
+  for (const same of ['http://x.y', '<a@b.co>', 'www.x.y', 'T-42 and #12']) {
+    assert.doesNotMatch(shown(same), /\(/, same)
+  }
+})
+
+test('before an approval, definitions and images show as written', () => {
+  const text = [
+    'Text[^used].',
+    '[unused]: http://u.example "hidden words"',
+    '[^used]: shown note',
+    '[^unused]: unused note[^inner]',
+    '[^inner]: inner note',
+    '[^used]: second note',
+    '![alt](http://i.example/c.png "cap") [![b](badge.svg)](http://ci.example)',
+  ].join('\n\n')
+  const out = read(text)
+  for (const written of [
+    'Text[^used].',
+    '[unused]: http://u.example "hidden words"',
+    'shown note',
+    '[^unused]: unused note',
+    '[^inner]: inner note',
+    '[^used]: second note',
+    '![alt](http://i.example/c.png "cap")',
+    '![b](badge.svg) (http://ci.example)',
+  ]) {
+    assert.ok(out.includes(written), written)
+  }
+})
+
+test('before an approval, extra table cells and a fence info string show', () => {
+  assert.match(shown('|a|\n|-|\n|1|extra cell|'), /<td>extra cell<\/td>/)
+  assert.match(read('```sh and hidden words\nls\n```'), /sh and hidden words/)
+  assert.match(read('```rm-everything\nls\n```'), /rm-everything/)
+})
+
+test('before an approval, a list keeps the numbers written', () => {
+  assert.match(shown('1. a\n7. b'), /<li value="1">a<\/li>\n<li value="7">b<\/li>/)
+  assert.doesNotMatch(html('1. a\n7. b'), /value/)
+})
+
+test('before an approval, characters that hide or turn text show as their code', () => {
+  assert.match(read('[x](http://e.x/a\u202Egpj.exe)'), /a‹U\+202E›gpj\.exe/)
+  assert.match(read('a&#x202E;b `c\u200Bd`'), /a‹U\+202E›b c‹U\+200B›d/)
+  assert.equal(markUnseen('r\u200Dm \u{E0041}'), 'r‹U+200D›m ‹U+E0041›')
+  assert.equal(markUnseen('👩\u200D🍳 é'), '👩\u200D🍳 é')
+})
+
+test('says where markdown uses up characters of the text', () => {
+  for (const plain of ['Build it?', 'Post it?\n\nOn two\nlines, 2 * 3.']) {
+    assert.ok(showsAsWritten(plain), plain)
+  }
+  for (const changed of ['rm src/*.ts lib/*', 'edit __init__.py', 'a\\*b', '- a', '# a']) {
+    assert.ok(!showsAsWritten(changed), changed)
+  }
+})
+
+test('before an approval, plain lines keep their breaks', () => {
+  assert.match(shown('a\nb'), /<p>a<br>\nb<\/p>/)
+  assert.match(shown('<!-- a\nb -->'), /a<br>\nb/)
+})
+
+test('elsewhere, hidden text stays hidden and no address is added', () => {
+  assert.doesNotMatch(html('a <!-- hidden -->'), /hidden/)
+  assert.match(html('<details><summary>S</summary>b</details>'), /<details>/)
+  assert.doesNotMatch(html('[a](http://x.y)'), /\(/)
 })

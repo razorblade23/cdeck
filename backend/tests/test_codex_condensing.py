@@ -94,6 +94,12 @@ def test_the_exchange_is_given_on_standard_input_and_in_no_argument(tmp_path: Pa
     assert not [word for word in run["argv"] if "PARSER" in word or "TESTS" in word]
 
 
+def test_codex_is_told_to_claim_nothing_the_exchange_does_not_show(tmp_path: Path) -> None:
+    run = recorded(tmp_path, exchange())
+
+    assert "do not say that anything was not asked" in run["stdin"]
+
+
 def test_only_the_start_of_a_long_prompt_and_the_end_of_a_long_reply_are_sent(
     tmp_path: Path,
 ) -> None:

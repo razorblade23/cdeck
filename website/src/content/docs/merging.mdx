@@ -1,0 +1,91 @@
+---
+title: Worktrees and merging
+description: Bring a Task's branch into your default branch, with or without GitHub, and deal with Conflicts.
+---
+
+import Shot from '../../components/Shot.astro'
+import dialog from '../../assets/merging.png'
+
+A Task's work stays on its own branch until you press **Merge**. cdeck then brings it into the default branch, through a Pull request if the Project has a GitHub repo and with git if it hasn't, and moves the Task to Done.
+
+<Shot src={dialog} alt="Over the page of a Completed Run lies the dialog Merge this Task's branch? It says that the branch goes into main in the main checkout with a merge commit, and that this cannot be taken back. The buttons are Merge and Cancel." caption="Merge in a Project without a GitHub repo. It says where the work will go." />
+
+## Where the work is
+
+With [Parallel Sessions](/cdeck/sessions/parallel/) on, each Task gets a **Worktree**: a checkout of its own, on a branch of its own. Sessions and Runs of the Task all work there. To read or try the work before you merge, copy the directory from the **Worktree** row in the Task.
+
+Without a Worktree, the Agent worked in your own checkout. There is no branch to merge, and no **Merge** button.
+
+## Before you press Merge
+
+**Merge** is in the Task, and on the page of a Run whose Agent changed files. Opening its dialog changes nothing. It is disabled, and says why, while:
+
+- the Task has an unfinished Run
+- the branch has no new commits
+
+Only commits are merged. cdeck never commits for you, so if the dialog warns about uncommitted work, ask the Agent for a commit first.
+
+Other warnings, such as a failed check on GitHub, don't stop you either. Read them: a merge can't be taken back from cdeck.
+
+## With a GitHub repo
+
+cdeck does this through the [GitHub CLI](https://cli.github.com/), which must be logged in.
+
+- **Merge** pushes the branch, opens a Pull request and merges it at once. You can edit the title and the description first. If a Pull request is open already, that one is merged.
+- **Open draft** pushes the branch and opens a draft Pull request, for others to review or for GitHub's checks to run. Come back and press **Merge** later.
+
+For a Task that came from an Issue, the description begins with `Closes #` and its number, so that GitHub closes the Issue too.
+
+The **Merge method** (merge commit, squash or rebase) starts at the one in **Edit project**, under **Merging**. You can pick another in the dialog. cdeck doesn't get around GitHub's rules: if a required check or review is missing, GitHub refuses and the dialog shows its words.
+
+You can also merge the Pull request on GitHub. The next Sync, every five minutes unless you changed that, moves the Task to Done.
+
+## Without a GitHub repo
+
+**Merge** makes a **Local merge**: always a merge commit, made with git 2.38 or newer. Where it goes depends on the remote called `origin`.
+
+- **No `origin`:** into the branch your own checkout is on, so check that first. Your files are updated. Uncommitted changes of yours are kept, and if they are in the way, nothing is merged.
+- **An `origin` elsewhere, such as GitLab:** into its default branch, which cdeck then pushes. Your own checkout isn't touched, so pull to get the work.
+
+There is no Pull request and no check. You are the only one who looks.
+
+## When there is a Conflict
+
+A **Conflict** means that the Task's branch and the default branch changed the same lines. It often comes with the second of two parallel Tasks. **Merge** is refused, and nothing is changed. There are two ways on:
+
+- **Let an Agent resolve it**, in the dialog. It starts a Run that merges the default branch into the Task's branch and resolves the Conflict there. **It doesn't merge the Task.** When the Run has ended, read the result and press **Merge**.
+- **Resolve it in a Session.** Tell the Task's Agent to merge the default branch into its own and commit.
+
+The first needs the [Sandbox](/cdeck/get-started/#before-your-first-workflow), which every Run does, and Parallel Sessions on, no open Session on the Task and nothing uncommitted in its Worktree. If it can't be done, the dialog says why. Conflicts in the Agents' own settings, such as `.claude/`, and in `.github/` are always yours.
+
+If the dialog says **Not tested**, no test has passed on what the Agent resolved. Run the tests yourself before you merge. If the Task's Workflow has a Merge step with [`resolve`](/cdeck/steps/merge/#let-an-agent-deal-with-it), its `verify` commands run here too.
+
+To have fewer Conflicts, don't work side by side on Tasks that touch the same files.
+
+## Let Runs merge without you
+
+A Workflow can end with a [Merge step](/cdeck/steps/merge/), which merges the Task's Pull request with no press from you. It does so only if you turn on **Let Runs merge without you**, in **Edit project** under **Merging**. It is off by default and needs a GitHub repo.
+
+:::caution
+**Code that nobody has read can then reach your default branch**, and whatever deploys from there. The switch counts for every Workflow of the Project that has a Merge step. The Task's text steers the Agent, and other people may have written parts of it.
+:::
+
+Before you turn it on:
+
+- Have tests that would catch a bad change, in the Agent step's `verify` commands or in GitHub's checks.
+- Leave **Wait for checks** on. If GitHub runs no checks at all, the step merges without any.
+- Protect the default branch on GitHub if some changes must have a review. cdeck never overrides that rule.
+- Put a [Gate](/cdeck/steps/gate/) before the Merge step if you want the last word.
+
+## What happens to the Worktree
+
+When a Task goes to Done, cdeck removes its Worktree, along with files git ignores in it, such as installed packages. **The branch stays**, and cdeck never deletes one.
+
+The Worktree is kept while the Task's Session is open, and if it holds uncommitted work. The Task then says so. Commit or discard the work, then press **Remove Worktree** in the **Worktree** row. If work would be lost, cdeck asks first.
+
+If you start the Task again later, it gets a new Worktree on the same branch.
+
+## Where to go next
+
+- To merge the parts of a large Task: [Work through a Parent Task](/cdeck/workflows/parent-task/#finish-the-parent-task).
+- For the rare cases: [Worktrees and merging](https://github.com/razorblade23/cdeck/blob/main/docs/worktrees.md) on GitHub.

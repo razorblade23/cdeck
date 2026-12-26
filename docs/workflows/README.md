@@ -122,9 +122,11 @@ The examples are not self-contained. Before a first Run:
    they run in, and uncomment it. Without it cdeck itself runs no check after the Agent. Their `python` and `node`
    Grants are examples for those toolchains: replace them with what your Project needs, in the steps' `grants:` too.
 5. **Check the machine-specific paths.** The `node` grant's read path in `trivial.yaml`, `small.yaml`,
-   `breakdown.yaml` and `implement.yaml` is where nvm keeps every Node it installs (`~/.nvm/versions/node`),
-   as the [setup wizard](../../scripts/setup-wizard.sh) does. A Node from your distribution, under `/usr`,
-   is readable without it; a Node elsewhere needs its directory, such as the one `dirname $(dirname $(which node))` prints.
+   `breakdown.yaml` and `implement.yaml` is an example of a Node from nvm, as the
+   [setup wizard](../../scripts/setup-wizard.sh) installs it. Put in the folder of your version, which
+   `dirname $(dirname $(which node))` prints, and change it when you change versions. The folder above it,
+   with every version, is not enough: a step's programs would not find `node` or `npm`
+   ([why](spec.md#grants-and-values)). A Node from your distribution, under `/usr`, needs no path.
 6. **Do not grant a cache folder.** Each step gets a [private, writable cache](spec.md#grants-and-values),
    so tools that follow XDG, such as `uv`, and npm work without help. A `read` path such as
    `~/.cache/uv` mounts your real folder read-only, which makes the tool fail with "Read-only file

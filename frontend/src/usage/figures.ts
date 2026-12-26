@@ -1,4 +1,5 @@
 import type { components } from '../api/schema.d.ts'
+import type { LimitsShown } from '../panes.ts'
 
 type LiveSession = components['schemas']['LiveSessionRead']
 
@@ -18,6 +19,8 @@ const LIMITS = [
 /** The Agent a Session with no key of its own is taken to run: what older responses meant. */
 const FALLBACK_AGENT = 'claude-code'
 
+const agentOf = (session: SessionUsage) => session.agent ?? FALLBACK_AGENT
+
 /**
  * The figures to show at `now`, in epoch milliseconds, beside the Task `taskId`: the context use
  * of its live Session, and each plan limit. The limits are the account's for each Agent, which
@@ -26,7 +29,8 @@ const FALLBACK_AGENT = 'claude-code'
  * Session's Agent first. A limit past its reset time is left out, as is anything unknown.
  *
  * With `short`, the labels are Ctx, 5h and Wk, and of the figures of each Agent, where more than
- * one has any, only its first carries its name.
+ * one has any, only its first carries its name. `limitsShown` leaves out the limits of the other
+ * Agents (`own`), unless the Task has no live Session, or all of them (`none`).
  */
 export function usageFigures(
   sessions: SessionUsage[],
@@ -34,15 +38,17 @@ export function usageFigures(
   now: number,
   agentName: (key: string) => string = (key) => key,
   short = false,
+  limitsShown: LimitsShown = 'all',
 ): Figure[] {
   const figures: Figure[] = []
   const own = sessions.find((s) => s.task_id === taskId)
   const context = own?.usage?.context_percentage
   if (context != null) figures.push({ label: short ? 'Ctx' : 'Context', percentage: context })
-  const ownAgent = own ? (own.agent ?? FALLBACK_AGENT) : undefined
-  const agents = [...new Set(sessions.map((s) => s.agent ?? FALLBACK_AGENT))].sort(
-    (a, b) => Number(b === ownAgent) - Number(a === ownAgent) || a.localeCompare(b),
-  )
+  if (limitsShown === 'none') return figures
+  const ownAgent = own ? agentOf(own) : undefined
+  const agents = [...new Set(sessions.map(agentOf))]
+    .filter((agent) => limitsShown === 'all' || !ownAgent || agent === ownAgent)
+    .sort((a, b) => Number(b === ownAgent) - Number(a === ownAgent) || a.localeCompare(b))
   const limits = agents.map((agent) => ({
     agent,
     found: limitsOf(sessions, agent, now, short),
@@ -71,7 +77,7 @@ function limitsOf(
   const found: Figure[] = []
   for (const { key, label, short: shortLabel } of LIMITS) {
     const [latest] = sessions
-      .filter((s) => (s.agent ?? FALLBACK_AGENT) === agent)
+      .filter((s) => (agentOf(s)) === agent)
       .flatMap((s) => s.usage?.[key] ?? [])
       .filter((limit) => Date.parse(limit.resets_at) > now)
       .sort((a, b) => Date.parse(b.reported_at) - Date.parse(a.reported_at))

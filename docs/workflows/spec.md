@@ -32,6 +32,9 @@ The reference pipeline every decision was tested against is the real one: `/tria
   Each Step kind in it has a `description`, an `x-use-when` line and an `examples` entry ([Step kinds](../step-kinds.md#what-each-kind-says-about-itself)).
   Unknown keys are errors.
   `description:` holds anything worth keeping.
+- A Step's `output` may hold only keywords of JSON Schema (Draft 2020-12 and the older ones of draft 7), at any depth and on every Step kind that takes it: a validator ignores a key it doesn't know, but the Agent refuses the schema when the Step runs.
+  Names under `properties` and the like, and the values of `enum`, `const`, `default` and `examples`, are not keywords.
+  The error names the Step, the field and the key, located there; where the key has no value, it says that an unquoted comma in a one-line mapping (`{ type: string, description: Short, clear }`) can cause this.
 - An invalid file is listed with its error and can't be Dispatched, with no fallback to an older version.
   The Workflows tab lists every file (`GET /api/workflows`, each with its `name` and its `file_name`, extension and all), [grouped by Project](using.md#the-workflows-tab); a Task's **Run another Workflow…** lists those that name its Project or whose `projects` can't be read.
   Files are read afresh whenever they are needed, and a Run keeps the copy it began with.
@@ -1066,6 +1069,8 @@ An Ollama step runs no commands, so it needs no cache.
   - a name is one that decides what code runs, or that cdeck, the Agent or the Sandbox rely on, whatever its case, as the Agent could write what it points at and have it loaded outside its inner sandbox: `PATH`, `HOME`, `USER`, `LANG`, `TMPDIR`, `ENV`, `BASH_ENV`, `SHELL`, `ZDOTDIR`, `GCONV_PATH`, `LOCPATH`, `PAGER`, `EDITOR`, `VISUAL`, `MCP_TIMEOUT`, `npm_config_cache` (cdeck sets it), the proxy variables (everything ending in `_PROXY`), and everything beginning with `LD_`, `DYLD_`, `XDG_`, `BASH_`, `GIT_`, `NODE_`, `OPENSSL_`, `RIPGREP_`, `PERL5`, `RUBY`, `PYTHON`, `CLAUDE_`, `ANTHROPIC_`, `CODEX_`, `OPENAI_` or `CDECK_`;
   - two Grants of one Step give a name different paths.
 - A path under `read:` is absolute, `~` or starts with `~/`, and has none of `* ? [ ] { }`.
+  The folder itself and the `bin` in it are added to the end of the step's `PATH`, for its Agent and its commands, and nothing deeper.
+  So for a version manager that keeps each version in a folder of its own, as nvm does, grant that version's folder.
   It is refused where it is a protected location, is inside one or contains one, so `~`, `/`, `~/.config` and `~/.local` are all refused.
   It is judged both as written and with symlinks resolved, against each location as written and resolved, whether or not the location exists.
   Granted directories are not scanned.

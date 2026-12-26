@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { insideMarkers, issueStillOpen, parentNotes, placeName, underParent } from './parentCard.ts'
+import { childPlace, insideMarkers, issueStillOpen, parentNotes, placeName, underParent } from './parentCard.ts'
 
 test('a Task with nothing below it, or nothing going on there, has no markers', () => {
   assert.deepEqual(insideMarkers({ inside: null }), [])
@@ -108,4 +108,29 @@ test('nothing about an Issue for a Task not in Done, a Local Task or a closed Is
     issueStillOpen({ column: 'done', issue_url: null, issue_number: null, issue_state: null }),
     null,
   )
+})
+
+test('a Child Task with a Run that is unfinished or Failed says its state, with its tone', () => {
+  const says = (latest_run_state: Parameters<typeof childPlace>[0]['latest_run_state']) =>
+    childPlace({ column: 'later', latest_run_state }, 1)
+  assert.deepEqual(says('queued'), { text: 'Queued', tone: 'quiet' })
+  assert.deepEqual(says('running'), { text: 'Running', tone: 'active' })
+  assert.deepEqual(says('at_join'), { text: 'At a Join', tone: 'active' })
+  assert.deepEqual(says('asking'), { text: 'Has questions', tone: 'gate' })
+  assert.deepEqual(says('at_gate'), { text: 'At a Gate', tone: 'gate' })
+  assert.deepEqual(says('failed'), { text: 'Failed', tone: 'failed' })
+})
+
+test('a Child Task says where it is with no Run to say, and Done whatever its Run', () => {
+  for (const latest_run_state of [null, 'completed', 'cancelled'] as const) {
+    assert.deepEqual(childPlace({ column: 'later', latest_run_state }, 1), {
+      text: 'Open',
+      tone: null,
+    })
+    assert.equal(childPlace({ column: 'now', latest_run_state }, 1).text, 'Now')
+  }
+  assert.deepEqual(childPlace({ column: 'done', latest_run_state: 'failed' }, 1), {
+    text: 'Done',
+    tone: null,
+  })
 })

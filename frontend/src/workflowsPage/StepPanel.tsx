@@ -1,4 +1,6 @@
 import { type ComponentType, useId, useMemo } from 'react'
+import { stepDocsUrl } from '../docsSite'
+import { Icon } from '../icons'
 import { ProblemText } from '../workflows/ProblemText'
 import { panelSlot } from '../workflows/errorPlace'
 import { useWorkflowSchema } from '../workflows/fileApi'
@@ -38,6 +40,10 @@ export function StepPanel({
   const Fields = STEP_EDITORS[step.kind] as ComponentType<{ source: Source; step: TreeStep }>
   return (
     <SidePanel title={`${stepCard(step).kind} ${step.id}`} onClose={onClose}>
+      <a className="step-docs" href={stepDocsUrl(step.kind)} target="_blank" rel="noreferrer">
+        <Icon name="book" />
+        Documentation
+      </a>
       {/* By where the Step stands, not its id, so that the field keeps the focus as it is renamed. */}
       <StepId key={JSON.stringify(step.path)} source={source} id={step.id} />
       {/* Fields of its own for each Step, so that none carries over what another was told. */}

@@ -1,11 +1,14 @@
 import { mediaQuery } from './media'
 import { useSyncExternalStore } from 'react'
 import {
+  TIGHT_FOCUS_BAR_MAX_WIDTH,
   ONE_PANE_MAX_WIDTH,
   PANEL_OVER_BOARD_MAX_WIDTH,
   panesForWidth,
   type PanelPlacement,
   type Panes,
+  terminalBarRoom,
+  type TerminalBarRoom,
 } from './panes'
 
 /** The widest window, in px, that gets the phone layout: above any phone held upright. */
@@ -21,6 +24,9 @@ export const isNarrowScreen = narrowScreen.matches
  */
 export const useNarrowScreen = narrowScreen.useMatches
 
+/** Whether the Focus view's bar, in the wide layout, has room for the buttons' icons only. */
+export const useTightFocusBar = mediaQuery(`(max-width: ${TIGHT_FOCUS_BAR_MAX_WIDTH}px)`).useMatches
+
 const resizes = {
   subscribe(onChange: () => void) {
     window.addEventListener('resize', onChange)
@@ -34,6 +40,10 @@ const resizes = {
  */
 export const usePanes = (): Panes =>
   useSyncExternalStore(resizes.subscribe, () => panesForWidth(window.innerWidth))
+
+/** What the Terminal page's bar has room for at this width, in the wide layout. */
+export const useTerminalBarRoom = (): TerminalBarRoom =>
+  useSyncExternalStore(resizes.subscribe, () => terminalBarRoom(window.innerWidth))
 
 const overBoardScreen = mediaQuery(`(max-width: ${PANEL_OVER_BOARD_MAX_WIDTH}px)`)
 

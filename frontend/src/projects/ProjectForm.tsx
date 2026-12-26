@@ -348,8 +348,9 @@ function MergingPanel(props: {
         <MergeMethodField {...props} />
       ) : (
         <Callout tone="warning" role="status">
-          Unavailable: this Project has no GitHub repo, so there is nothing to merge into. Give it
-          one above, save, and come back.
+          Unavailable: this Project has no GitHub repo, so a Run can&apos;t merge and no merge method
+          applies. You can still Merge a Task&apos;s branch yourself. For these settings, give the
+          Project a GitHub repo above, save, and come back.
         </Callout>
       )}
     </Panel>

@@ -7,7 +7,14 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel
 from sqlmodel import col, select
 
-from cdeck.board import merging, projects, sync, track_workflow, workflow_listing
+from cdeck.board import (
+    merging,
+    opening_worktrees,
+    projects,
+    sync,
+    track_workflow,
+    workflow_listing,
+)
 from cdeck.board.models import Task
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import (
@@ -137,6 +144,13 @@ class ParallelSessionsRead(BaseModel):
     unavailable_reason: str | None
 
 
+class OpeningWorktreeRead(BaseModel):
+    """A Worktree made for an opening still under way, which its Task doesn't have yet."""
+
+    project_id: int
+    path: str
+
+
 class SyncStatusRead(BaseModel):
     last_synced_at: datetime | None
     last_error: str | None
@@ -168,6 +182,15 @@ FirstSyncDep = Annotated[Callable[[int], None], Depends(get_first_sync)]
 @router.get("", response_model=list[ProjectRead])
 def list_projects(session: SessionDep, archived: bool = False):
     return projects.list_projects(session, archived=archived)
+
+
+@router.get("/opening-worktrees", response_model=list[OpeningWorktreeRead])
+def list_opening_worktrees():
+    """For `cdeck task`, to tell the Project of a Worktree while its Session is still opening."""
+    return [
+        OpeningWorktreeRead(project_id=o.project_id, path=o.path)
+        for o in opening_worktrees.under_way()
+    ]
 
 
 @router.post(

@@ -1,6 +1,12 @@
 import { useId, type MouseEvent } from 'react'
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown'
-import { rehypePlugins, remarkPlugins, remarkRehypeOptions, taskNumberOfHref } from './markdown'
+import {
+  concealNothingRemarkPlugins,
+  rehypePlugins,
+  remarkPlugins,
+  remarkRehypeOptions,
+  taskNumberOfHref,
+} from './markdown'
 import { mermaidSource } from './mermaid'
 import { MermaidDiagram } from './Mermaid'
 import { TaskReference } from './TaskReference'
@@ -58,28 +64,33 @@ const components: Components = {
  * `T-42` opens the Task with that number in the text's Project (`projectId`), or stays text when
  * that Project has none.
  * A `mermaid` block is drawn as a diagram, with Mermaid loaded on first use.
+ * `concealNothing` is for text read before an approval: nothing written is dropped or folded, so raw
+ * HTML shows as written, a link shows its address and a `mermaid` block stays code.
  */
 export function Markdown({
   text,
   projectId,
   baseUrl,
   repo,
+  concealNothing = false,
 }: {
   text: string
   /** The Project the text belongs to. */
   projectId: number
   baseUrl?: string
   repo?: string
+  concealNothing?: boolean
 }) {
   const idPrefix = useId()
   return (
     <div className="markdown" onClick={scrollToFragment}>
       <TextProject.Provider value={projectId}>
         <ReactMarkdown
-          remarkPlugins={remarkPlugins}
+          remarkPlugins={concealNothing ? concealNothingRemarkPlugins : remarkPlugins}
           rehypePlugins={rehypePlugins(idPrefix, baseUrl, repo)}
           remarkRehypeOptions={remarkRehypeOptions}
-          components={components}
+          // A diagram would drop its source's comments, so there it stays code.
+          components={concealNothing ? { a: components.a } : components}
           // Keeps the link a `T-42` was made into, which the default drops as of no known scheme.
           urlTransform={(url) => (taskNumberOfHref(url) !== null ? url : defaultUrlTransform(url))}
         >

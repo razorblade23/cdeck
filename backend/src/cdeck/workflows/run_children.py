@@ -269,7 +269,11 @@ def _merge_unavailable(
     than being in Done (a Merge would leave it out of what is merged).
     """
     if project.github_repo is None:
-        return ("no_repo", "The Project has no GitHub repo, so there is nothing to merge into.")
+        return (
+            "no_repo",
+            "The Project has no GitHub repo, and a Run can't merge without one. You can merge "
+            "the Parent Task's branch yourself.",
+        )
     if not project.merge_without_you:
         return (
             "switch_off",

@@ -24,8 +24,8 @@ import {
   type RunChildrenStart,
   steerRun,
 } from './runRequests'
-import { SLOW_POLL_MS, STEERING_POLL_MS } from '../polling'
-import { steeringPending } from './attemptLines'
+import { FAST_POLL_MS, SLOW_POLL_MS } from '../polling'
+import { logPollMs, steeringPending } from './attemptLines'
 import type { RaisedLimits } from './failureDock'
 import { notesByTask } from './triggerNotes'
 import type { components } from '../api/schema'
@@ -251,7 +251,7 @@ export function useRun(runId: number) {
     queryKey: ['runs', runId],
     queryFn: () => apiGet<Run>(`/runs/${runId}`),
     refetchInterval: (query) =>
-      query.state.data && steeringPending(query.state.data) ? STEERING_POLL_MS : SLOW_POLL_MS,
+      query.state.data && steeringPending(query.state.data) ? FAST_POLL_MS : SLOW_POLL_MS,
   })
 }
 
@@ -273,17 +273,18 @@ export function useTaskRuns(taskId: number) {
 }
 
 /**
- * The log of an Attempt, read-only, while it is open; every 2 s while `watching` its Pending
- * Steering message.
+ * The log of an Attempt, read-only, while it is open; every 2 s while the Attempt is running. That
+ * covers watching a Pending Steering message, which only a running Attempt has. Its end is a change
+ * the server pushes, which reads the log once more. Nothing is polled while the page is hidden.
  */
 export function useAttemptLog(
   runId: number,
   attemptId: number,
   enabled: boolean,
-  watching = false,
+  state: string,
 ) {
   return useQuery({
-    refetchInterval: watching ? STEERING_POLL_MS : SLOW_POLL_MS,
+    refetchInterval: logPollMs(state),
     queryKey: ['runs', runId, 'attempts', attemptId, 'log'],
     queryFn: () =>
       apiGet<{ events: { [key: string]: unknown }[] }>(
