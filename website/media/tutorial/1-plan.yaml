@@ -1,0 +1,18 @@
+version: 2
+name: plan-and-build
+description: Plan the Task.
+projects: [Pantry]
+
+steps:
+  - id: plan
+    type: agent
+    changes_files: false
+    prompt: |
+      Read the Task and write a short plan for it. Change nothing.
+
+      {{ task }}
+    output:
+      type: object
+      required: [plan]
+      properties:
+        plan: { type: string }

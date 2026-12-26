@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Stands in for `claude` in the media's throwaway cdeck. No Agent is ever run.
+
+It reads the prompt cdeck writes to it, picks the first entry of `behaviour.json` (beside it, written
+by seed.mjs) whose `match` texts are all in the prompt, and prints that entry's stream. In a Session
+it replays a recording (replay.py). Anything else cdeck may ask of `claude` fails.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+here = os.path.dirname(os.path.abspath(__file__))
+argv = sys.argv[1:]
+with open(os.path.join(here, "calls.jsonl"), "a") as calls:
+    calls.write(json.dumps(argv[:2]) + "\n")
+if "--safe-mode" in argv:  # to condense the last exchange of a Session into its Handoff note
+    exchange = sys.stdin.read()
+    with open(os.path.join(here, "behaviour.json")) as file:
+        notes = json.load(file).get("notes", [])
+    note = next((n["note"] for n in notes if n["reply"] in exchange), None)
+    if note is None:
+        sys.exit(1)  # which leaves the start of the reply as the note
+    print(note)
+    sys.exit()
+if "--session-id" not in argv:
+    sys.exit(1)
+if "-p" not in argv:
+    import replay
+
+    replay.main(argv, here)
+prompt = json.loads(sys.stdin.readline())["message"]["content"]
+with open(os.path.join(here, "behaviour.json")) as file:
+    behaviour = json.load(file)
+found = next(
+    (e for e in behaviour["agents"] if all(t in prompt for t in e["match"])), None
+)
+if found is None:
+    sys.exit("The sample has no behaviour for this prompt.")
+
+
+def say(event):
+    print(json.dumps(event), flush=True)
+
+
+say({"type": "system", "subtype": "init", "session_id": "s", "skills": []})
+for number, line in enumerate(found.get("says", [])):
+    time.sleep(found.get("pause", 0))
+    block = (
+        {"type": "text", "text": line}
+        if isinstance(line, str)
+        else {"type": "tool_use", "id": f"t{number}", "name": line[0], "input": line[1]}
+    )
+    say({"type": "assistant", "message": {"content": [block]}})
+
+if found.get("holds"):
+    # Stays Running until the media command ends, which deletes the file.
+    end = time.time() + 600
+    while os.path.exists(behaviour["hold"]) and time.time() < end:
+        time.sleep(0.1)
+    sys.exit(1)
+
+if commit := found.get("commit"):
+    for name, text in commit.items():
+        os.makedirs(os.path.dirname(name) or ".", exist_ok=True)
+        with open(name, "w") as file:
+            file.write(text)
+    subprocess.run(["git", "add", "--", *commit], check=True, capture_output=True)
+    # A fixed time, so that the commit reads the same each time the media are made.
+    when = "2026-01-06T09:00:00Z"
+    subprocess.run(
+        ["git", "commit", "-qm", "Work of the sample"],
+        env=os.environ | {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when},
+        check=True,
+        capture_output=True,
+    )
+
+result = {
+    "type": "result",
+    "subtype": "success",
+    "is_error": False,
+    "result": "done",
+    "session_id": "s",
+    "num_turns": found.get("turns", 6),
+    "duration_ms": found.get("ms", 90000),
+    "total_cost_usd": found.get("usd", 0.21),
+    "usage": {"input_tokens": 1200, "output_tokens": 900},
+    "permission_denials": [],
+}
+if "output" in found:
+    result["structured_output"] = found["output"]
+result.update(found.get("result", {}))
+say(result)

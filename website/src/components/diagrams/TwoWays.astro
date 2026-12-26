@@ -1,0 +1,144 @@
+---
+// One Task of a Project, and the two ways to its branch: a Session, or a Track, a Workflow and a Run.
+import MovingFigure from './MovingFigure.astro'
+---
+
+<MovingFigure caption="On the left you work with the Agent. On the right a Run does the work and stops where it needs you.">
+  <svg viewBox="0 0 400 470" role="img" aria-labelledby="two-ways-title">
+    <title id="two-ways-title">
+      Inside the Project Pantry, the Task "Scale a recipe to any number of servings" can go two ways.
+      In a Session you talk with the Agent in a Terminal. Or a Track picks a Workflow, and a Run
+      carries it out, waiting on you at a Gate. Both leave commits on the Task's branch, which you
+      merge.
+    </title>
+
+    <rect class="project" x="1" y="1" width="398" height="468" rx="14" />
+    <text class="label" x="18" y="26">Project: Pantry</text>
+
+    <rect class="box" x="18" y="38" width="364" height="54" rx="10" />
+    <text class="small" x="32" y="59">Task</text>
+    <text class="strong" x="32" y="79">Scale a recipe to any number of servings</text>
+
+    <path class="line" d="M103 92V178m-5-6 5 6 5-6" />
+    <path class="line" d="M297 92V124m-5-6 5 6 5-6" />
+
+    <rect class="box" x="18" y="184" width="170" height="146" rx="10" />
+    <text class="strong" x="32" y="208">Session</text>
+    <text x="32" y="232">You and the Agent</text>
+    <text x="32" y="250">talk in a Terminal.</text>
+    <circle class="wait" cx="37" cy="307" r="4" />
+    <text class="amber" x="48" y="312">waits on you</text>
+
+    <rect class="box" x="212" y="130" width="170" height="42" rx="10" />
+    <text class="strong" x="226" y="156">Track</text>
+    <text class="end" x="368" y="156">picks</text>
+    <path class="line" d="M297 172V184" />
+    <rect class="box" x="212" y="184" width="170" height="42" rx="10" />
+    <text class="strong" x="226" y="210">Workflow</text>
+    <text class="end" x="368" y="210">the Steps</text>
+    <path class="line" d="M297 226V238" />
+    <rect class="box" x="212" y="238" width="170" height="92" rx="10" />
+    <text class="strong" x="226" y="262">Run</text>
+    <text x="226" y="284">Does the Steps.</text>
+    <circle class="wait" cx="231" cy="307" r="4" />
+    <text class="amber" x="242" y="312">waits at a Gate</text>
+
+    <path class="line" d="M103 330V362m-5-6 5 6 5-6M297 330V362m-5-6 5 6 5-6" />
+    <rect class="box" x="18" y="368" width="364" height="42" rx="10" />
+    <text class="strong" x="32" y="394">The Task's branch</text>
+    <text class="end" x="368" y="394">commits to review</text>
+
+    <path class="line" d="M200 410V424m-5-6 5 6 5-6" />
+    <text class="merged" x="200" y="450">You merge it: the Task is Done</text>
+
+    <g class="dots" aria-hidden="true">
+      <circle class="dot session" r="6" />
+      <circle class="dot run" r="6" />
+    </g>
+  </svg>
+</MovingFigure>
+
+<style>
+  .project {
+    fill: var(--sl-color-black);
+    stroke: var(--sl-color-gray-5);
+  }
+  .box {
+    fill: var(--cdeck-raised);
+    stroke: var(--cdeck-raised-border);
+  }
+  .line {
+    fill: none;
+    stroke: var(--sl-color-gray-4);
+    stroke-width: 1.5;
+  }
+  text {
+    fill: var(--sl-color-gray-2);
+    font-size: 13px;
+  }
+  .label,
+  .small {
+    fill: var(--sl-color-gray-3);
+  }
+  .label,
+  .strong,
+  .merged {
+    font-weight: 600;
+  }
+  .strong,
+  .merged {
+    fill: var(--sl-color-white);
+  }
+  .end {
+    text-anchor: end;
+  }
+  .merged {
+    text-anchor: middle;
+  }
+  .amber,
+  .wait {
+    fill: #fbbf24;
+  }
+  .dots {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dots {
+      display: inline;
+    }
+    .dot {
+      fill: var(--sl-color-accent-high);
+      offset-rotate: 0deg;
+      /* Longhands: the build makes a shorthand without a name `none`. */
+      animation-duration: 14s;
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+    }
+    .session {
+      offset-path: path('M103 92V184L165 210V290L103 330V368H200V424');
+      animation-name: session;
+    }
+    .run {
+      offset-path: path('M297 92V238L350 284L297 330V368H200V424');
+      animation-name: run;
+    }
+  }
+  /* Each takes half of the loop, and rests where it waits on you. */
+  @keyframes session {
+    0% { offset-distance: 0%; opacity: 0; }
+    3% { opacity: 1; }
+    15%, 30% { offset-distance: 43.5%; fill: #fbbf24; }
+    14%, 31% { fill: var(--sl-color-accent-high); }
+    44% { offset-distance: 100%; opacity: 1; }
+    47%, 100% { offset-distance: 100%; opacity: 0; }
+  }
+  @keyframes run {
+    0%, 50% { offset-distance: 0%; opacity: 0; }
+    53% { opacity: 1; }
+    66%, 80% { offset-distance: 45.3%; fill: #fbbf24; }
+    65%, 81% { fill: var(--sl-color-accent-high); }
+    94% { offset-distance: 100%; opacity: 1; }
+    97%, 100% { offset-distance: 100%; opacity: 0; }
+  }
+</style>

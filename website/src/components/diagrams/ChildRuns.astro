@@ -1,0 +1,166 @@
+---
+// Child Runs going out from a Delegate step, one waiting for the one it builds on, and coming back
+// at a Join and a Combine. `at` marks the Step the page is about. At rest it shows the end.
+import MovingFigure from './MovingFigure.astro'
+
+interface Props {
+  at: 'delegate' | 'join' | 'combine'
+  caption: string
+}
+
+const { at, caption } = Astro.props
+
+// When each thing happens, in percent of one go of 12 seconds.
+const runs = [
+  { n: 1, x: 12, y: 92, height: 54, starts: 12, ends: 30 },
+  { n: 2, x: 12, y: 182, height: 72, starts: 36, ends: 58, note: 'builds on 1' },
+  { n: 3, x: 218, y: 92, height: 54, starts: 12, ends: 44 },
+]
+const wires = [
+  { d: 'M180 48 C180 74 77 66 77 92', from: 4, to: 12 },
+  { d: 'M180 48 C180 74 283 66 283 92', from: 4, to: 12 },
+  { d: 'M77 146 V182', from: 30, to: 36 },
+  { d: 'M283 146 V232 C283 270 180 256 180 292', from: 44, to: 52 },
+  { d: 'M77 254 C77 280 180 266 180 292', from: 58, to: 64 },
+  { d: 'M180 326 V366', from: 68, to: 74 },
+]
+const steps = [
+  { name: 'delegate', y: 14 },
+  { name: 'join', y: 292 },
+  { name: 'combine', y: 366 },
+]
+
+// Shown from one moment to another, with no fade between.
+const shown = (name: string, from: number, to: number) =>
+  `@keyframes ${name} { 0%, ${Math.max(from - 0.1, 0)}% { opacity: ${from ? 0 : 1} } ${from}%, ${to - 0.1}% { opacity: 1 } ${to}%, 100% { opacity: ${to === 100 ? 1 : 0} } }`
+const drawn = ({ from, to }: (typeof wires)[number], i: number) =>
+  `@keyframes cr-wire-${i} { 0%, ${from}% { stroke-dashoffset: 1; opacity: 0 } ${from + 0.1}% { stroke-dashoffset: 1; opacity: 1 } ${to}%, 100% { stroke-dashoffset: 0; opacity: 1 } }`
+const keyframes = [
+  ...wires.map(drawn),
+  ...runs.flatMap(({ n, starts, ends }) => [
+    shown(`cr-queued-${n}`, 0, starts),
+    shown(`cr-running-${n}`, starts, ends),
+    shown(`cr-completed-${n}`, ends, 100),
+  ]),
+].join('\n')
+const states = ['Queued', 'Running', 'Completed']
+---
+
+<MovingFigure caption={caption}>
+  <svg
+    viewBox="0 0 360 414"
+    role="img"
+    aria-label="A Delegate step begins three Child Runs. 1 and 3 run side by side. 2 is Queued until 1 has Completed, then builds on its work. The Join waits until all three have Completed, then the Combine merges their branches into one."
+  >
+    <style is:inline set:html={keyframes}></style>
+    {wires.map(({ d }) => <path d={d} />)}
+    {wires.map(({ d }, i) => <path class="flow" d={d} pathLength="1" style={`animation-name: cr-wire-${i}`} />)}
+    {
+      runs.map(({ n, x, y, height, note }) => (
+        <g transform={`translate(${x} ${y})`}>
+          <rect class="run" width="130" height={height} rx="10" />
+          <text class="name" x="12" y="22">{`Child Run ${n}`}</text>
+          {note && (
+            <text class="note" x="12" y="40">
+              {note}
+            </text>
+          )}
+          {states.map((state) => (
+            <g class={`state ${state.toLowerCase()}`} style={`animation-name: cr-${state.toLowerCase()}-${n}`}>
+              <rect width="130" height={height} rx="10" />
+              <text x="12" y={height - 12}>
+                {state}
+              </text>
+            </g>
+          ))}
+        </g>
+      ))
+    }
+    {
+      steps.map(({ name, y }) => (
+        <g class:list={['step', { here: name === at }]} transform={`translate(125 ${y})`}>
+          <rect width="110" height="34" rx="17" />
+          <text x="55" y="22">
+            {name}
+          </text>
+        </g>
+      ))
+    }
+  </svg>
+</MovingFigure>
+
+<style>
+  svg {
+    max-width: 25rem !important;
+  }
+  path {
+    fill: none;
+    stroke: var(--sl-color-hairline-light);
+    stroke-width: 2;
+  }
+  .flow {
+    stroke: var(--sl-color-accent);
+    stroke-dasharray: 1;
+  }
+  text {
+    fill: var(--sl-color-gray-1);
+    font-size: 14px;
+  }
+  .run {
+    fill: var(--cdeck-raised);
+  }
+  .name {
+    font-weight: 600;
+  }
+  .note {
+    font-size: 13px;
+    fill: var(--sl-color-gray-3);
+  }
+  .state {
+    --state: var(--sl-color-gray-3);
+  }
+  .state:not(.completed) {
+    opacity: 0;
+  }
+  .running {
+    --state: var(--cdeck-link);
+  }
+  .completed {
+    --state: var(--sl-color-green);
+  }
+  .state rect {
+    fill: none;
+    stroke: var(--state);
+    stroke-width: 1.5;
+  }
+  .state text {
+    font-size: 13px;
+    fill: var(--state);
+  }
+  .step rect {
+    fill: var(--sl-color-accent-low);
+    stroke: var(--sl-color-gray-4);
+  }
+  .step text {
+    text-anchor: middle;
+    fill: var(--sl-color-accent-high);
+    font-family: var(--sl-font-mono);
+  }
+  .here rect {
+    stroke: var(--sl-color-accent);
+    stroke-width: 3;
+  }
+  .here text {
+    fill: var(--sl-color-white);
+    font-weight: 700;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .flow,
+    .state {
+      /* Written apart: the name is on each element, and a short form without one is dropped. */
+      animation-duration: 12s;
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+    }
+  }
+</style>

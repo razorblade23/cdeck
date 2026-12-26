@@ -1,0 +1,35 @@
+---
+title: Focus view
+description: One Task with its notes and its Terminal, and nothing else on the screen.
+---
+
+import Shot from '../../../components/Shot.astro'
+import focus from '../../../assets/sessions/focus.png'
+
+The Focus view shows one Task from **Now**, with its Terminal on the same page. The Board and everything on it are gone. Press `f` on the Board, or **Focus view** in the header.
+
+<Shot src={focus} alt="The Focus view of Show cooking times in hours and minutes. Its title and state are at the top, then an empty Handoff note, then the Terminal with Claude Code changing a file." caption="The Task, its Handoff note, and the Session." />
+
+Use it when you have chosen what to work on. A full Board invites you to start something else.
+
+## What you can do there
+
+- **Work in the Session.** The [Terminal](/cdeck/sessions/terminal/) has the same keys here, and **Stop** and **Read-only** are above it. Without a Session, **Start** or **Resume** is in its place.
+- **Read what the Task says.** **Show details** opens its text, the Notes on it and the link to its Issue.
+- **Edit the Handoff note**, the short text on where the work stands. When the Session ends, the note takes the place of the Terminal.
+- **Put a stray thought away.** **Capture idea** saves it to the Inbox, and you stay where you are. `i` does the same while the cursor isn't in the Terminal.
+- **Finish.** **Done** moves the Task to Done. If the Session is still open, cdeck asks whether to stop it. The next Task in Now then takes its place.
+
+When Now is empty, the Focus view offers the first Task from **Next**, with **Pull into Now**.
+
+## Switch to another Task
+
+You start at the top Task of Now. If there are more, the bar has a button for each. On a phone, **Switch Task** goes to the next one. The Session you leave keeps running, and a note you were typing is kept until you leave the Focus view.
+
+**Sessions** in the bar lists all your live Sessions, those that need you first. It shows no number: from here you see that another one waits only when you open the list.
+
+**Back to board** or the browser's back button takes you out.
+
+## Where to go next
+
+- To let several Tasks of one Project go on at once: [Parallel Sessions](/cdeck/sessions/parallel/).

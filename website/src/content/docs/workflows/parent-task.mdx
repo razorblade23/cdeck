@@ -1,0 +1,170 @@
+---
+title: Work through a Parent Task
+description: Four ways to get many Child Tasks done, and when to choose which.
+---
+
+import Shot from '../../../components/Shot.astro'
+import Video from '../../../components/Video.astro'
+import parentTask from '../../../assets/parent-task.png'
+import parentRun from '../../../assets/parent-run.png'
+import working from '../../../assets/sessions/child-tasks.mp4'
+import workingStill from '../../../assets/sessions/child-tasks.png'
+import parallel from '../../../assets/sessions/parallel.png'
+import runChildren from '../../../assets/workflows/run-children.png'
+
+A Task too big for one go becomes a **Parent Task**, with smaller **Child Tasks** inside it. You can then give all of them to one Agent, or each to its own.
+
+<Shot src={parentTask} alt="The Task Shared shopping lists with seven Child Tasks. Two are done, three are Open and two are Blocked." caption="One Card on the Board, seven Child Tasks inside. Two are done and two wait for another." />
+
+## Which way to choose
+
+| Way | Choose it when |
+| --- | --- |
+| [One Session](#one-session-one-after-another) | The parts are small and build on each other |
+| [Parallel Sessions](#several-sessions-at-once) | A few parts are independent, and you want a say in each |
+| [Run children](#run-children) | The Child Tasks are there, and clear enough to build unattended |
+| [A Workflow that splits](#a-workflow-that-splits-the-task) | You split large Tasks often |
+
+**Your attention.** Parallel Sessions ask the most: each one has its own questions, and you merge each part. One Session is one conversation, which you can steer. The two ways with Runs ask for one approval, then for an answer where an Agent has a question or a Run fails, and leave you one branch to read.
+
+**Cost.** One Session reads your code once, but its context fills up as it goes. In the other three ways every part begins a new conversation and reads the code again. The Workflow also pays for an Agent that makes the list.
+
+**Conflicts.** They happen where two parts change the same lines. One Session has none between its parts. With Parallel Sessions they show when you merge the second part, and in a Run when the branches are combined. Parts that touch the same files belong in one Session, or one after the other.
+
+If you aren't sure, begin with one Session. It needs no setup beyond one permission rule.
+
+## Make the Child Tasks
+
+**By hand.** Open the Task and press **Add a Child Task**. Type a title and press **Add**. Open the new one to give it a text. An Agent that gets only this Child Task knows only what is written there.
+
+**With an Agent in a Session.** Start a Session on the large Task and ask:
+
+```text wrap
+Read the code, then split this Task into Child Tasks that can each be built and tested alone. Show me the list first. When I agree, create them with `cdeck task create`. Run `cdeck task guide` to see how.
+```
+
+The Agent runs commands such as these:
+
+```sh
+cdeck task create "Count what is in the pantry" \
+  --parent T-12 --label ready-for-agent
+cdeck task create "Leave what we have off the shopping list" \
+  --parent T-12 --label ready-for-agent --blocked-by T-13
+```
+
+**With a Workflow.** A [Task step](/cdeck/steps/task/#creating-child-tasks-from-a-list) creates them from a list an Agent wrote.
+
+### Say what has to come first
+
+If one Child Task needs the work of another, set that under **Blocked by** in the Task. It is then **Blocked** until the other is in Done. Runs keep to this order by themselves. A Session does if you tell it to, and **Start** on a Blocked Task warns you first.
+
+Leave the rest unblocked. Every blocker you add makes something wait.
+
+### Let the Agent use `cdeck task`
+
+cdeck puts the `cdeck` command into every Session, but the Agent still needs your permission to run it. For Claude Code, add a rule to `.claude/settings.json` in your repository, and commit it so that Worktrees have it too:
+
+```json title=".claude/settings.json"
+{
+  "permissions": {
+    "allow": ["Bash(cdeck task *)"]
+  }
+}
+```
+
+For Codex, whose sandbox otherwise blocks the command, write this in `.codex/rules/cdeck.rules` of a trusted project:
+
+```text title=".codex/rules/cdeck.rules"
+prefix_rule(pattern = ["cdeck", "task"], decision = "allow")
+```
+
+The Agent can then create, edit and finish Tasks without asking. The command refuses to delete a Task, begin a Run or answer a Gate: those are yours.
+
+That keeps an Agent from doing it by mistake. It is no lock. A Session runs as you, outside the Sandbox, and cdeck has no login, so a command you allow in a Session could reach cdeck another way.
+
+## One Session, one after another
+
+One Agent does all the Child Tasks in one conversation, and finishes each in cdeck as it goes.
+
+<Video src={working} still={workingStill} alt="A Terminal in which Claude Code builds a Child Task and runs cdeck task finish. Then the Parent Task on the Board, where the bar goes from two of three done to three of three." caption="A recorded Session with three Child Tasks, played three times as fast. You follow it on the Parent Task." />
+
+1. Allow `cdeck task`, as [above](#let-the-agent-use-cdeck-task). For an Agent that shouldn't stop to ask, also allow your test command and `git commit`.
+2. Tell it how to work, in the text of the **Parent Task**. The Agent gets that text and nothing about the Child Tasks, so name them. This is the one in the video:
+
+   ```text wrap
+   A recipe as plain text for the printer, in a new `server/printing.py`. Its Child Tasks, T-9, T-10 and T-11, build it in parts.
+
+   Work through them in that order. For each one: read it with `cdeck task show`, build it with one test, run the tests, commit, then finish it with `cdeck task finish` before you begin the next.
+   ```
+
+3. Press **Start** on the Parent Task, not on a Child Task.
+
+With many Child Tasks, don't list them. Write "take the first one that `cdeck task list --parent T-8 --ready` shows, until there are none". That leaves out the Blocked ones until their turn.
+
+All the work is in one place, with a commit for each part. If the context fills up, stop and press **Start fresh**: the finished Child Tasks are in Done, so the next conversation carries on with the rest.
+
+## Several Sessions at once
+
+Each Child Task gets a Session, a Worktree and a branch of its own, and you go from one to the next.
+
+<Shot src={parallel} alt="The Board with three Child Tasks in Now, each with a Session that is Working and the line Under T-12 Know what is in the pantry." caption="A Child Task has a Card of its own only while it is in Now." />
+
+1. Turn on [**Parallel Sessions**](/cdeck/sessions/parallel/) for the Project.
+2. Now holds two Tasks unless you [raise the limit](/cdeck/sessions/parallel/#keep-now-small).
+3. Open the Parent Task, open a Child Task that isn't Blocked, and press **Start**. Do the same for the next.
+4. When one is good, press **Merge** in that Child Task. It moves to Done and frees those it blocked.
+
+**Merge a blocker before you start what builds on it.** A new Worktree starts from the default branch, so it doesn't have work that is still on another Task's branch.
+
+## Run children
+
+cdeck runs one Workflow on every Child Task that is ready, in the order their blockers set, and combines the results on the Parent Task's branch. You need no Workflow made for splitting.
+
+<Shot src={runChildren} alt="The dialog Run children. It lists three Child Tasks, the last of which builds on the first, then the Workflow implement and two unticked boxes: Merge when all children are done, and Let an Agent resolve conflicts." caption="Press a Child Task to read the exact text its Agent will get." />
+
+1. Turn on **Parallel Sessions**, and have a Workflow that builds and commits one Task, such as [`implement`](/cdeck/steps/delegate/#example-split-and-build).
+2. Give each Child Task the Label `ready-for-agent`. Those without it are left out, and so are those that have a Session open.
+3. Open the Parent Task and press **Run children**. Read the list, pick the Workflow, and decide whether an Agent may resolve Conflicts.
+4. Press **Run children** in the dialog. That is your approval for all of them.
+
+Each Child Task gets a Run of its own, a **Child Run**. One that builds on another starts from its branch, so nothing has to be merged in between. The others could run side by side, but **by default they go one at a time**. [`CDECK_AGENT_STEP_LIMIT`](https://github.com/razorblade23/cdeck/blob/main/docs/setup.md#workflows) raises that.
+
+A Child Run that fails or asks appears on the Desk, and the rest that don't build on it go on. At the end you have one branch to read.
+
+**Merge when all children are done** also merges that branch, unread. It needs a GitHub repo and **Let Runs merge without you** in the Project's settings.
+
+## A Workflow that splits the Task
+
+Here the Run also writes the list. An Agent splits the Task, you approve the Child Tasks at a Gate, and each gets a Child Run.
+
+<Shot src={parentRun} alt="The Run page of Shared shopping lists, At a Join. The Steps plan, ok, make and build have Succeeded. Under build are seven Child Runs: two Completed, one Running, one Asking, two Queued and one Failed." caption="One Run for the whole Task. Four Steps are done, and wait holds it until the Child Runs are." />
+
+1. Take [`split-and-build`](/cdeck/steps/delegate/#example-split-and-build) and the `implement` it uses.
+2. To get one branch instead of seven, add a [Combine](/cdeck/steps/combine/) after `wait`:
+
+   ```yaml
+   - id: together
+     type: combine
+     join: wait
+     resolve: {}
+   ```
+
+3. Press **Run** on the large Task, or **Run another Workflow…** if its [Track](/cdeck/workflows/tracks/) picks a different one. A Track can send every `large` Task here.
+4. At the Gate, read each Child Task as if you had to build it. **This is where you save the most**: a bad split costs as many Runs as it has parts.
+
+The Run makes new Child Tasks. If the Task has some already, use **Run children**.
+
+## Finish the Parent Task
+
+When the last Child Task is in Done, the Card says **All Child Tasks are done. Finish it when you are ready.** The Parent Task never moves by itself.
+
+- **After one Session with Parallel Sessions on**, or **after a Run that combined the work**, the Parent Task has the branch. Read it and press **Merge** there. The combined Child Tasks move to Done, then the Parent Task.
+- **After one Session in your own checkout**, the commits are there already. Move the Card to **Done**.
+- **After several Sessions**, you have merged each part. Move the Card to **Done**.
+
+If you finish it while Child Tasks are still open, cdeck asks. **Leave it open** changes nothing. **Finish them as wontfix** moves them to Done too, marked as work you decided against.
+
+## Where to go next
+
+- To see how the parts of such a Workflow fit: [Delegate](/cdeck/steps/delegate/), [Join](/cdeck/steps/join/) and [Combine](/cdeck/steps/combine/).
+- To handle a Child Run that failed: [When a Run fails](/cdeck/workflows/failed-run/).

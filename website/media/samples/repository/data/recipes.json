@@ -1,0 +1,35 @@
+[
+  {
+    "name": "Beef stew",
+    "servings": 4,
+    "minutes": 150,
+    "ingredients": [
+      { "name": "beef", "amount": 800, "unit": "g" },
+      { "name": "onion", "amount": 2 },
+      { "name": "stock", "amount": 1, "unit": "l" }
+    ],
+    "steps": ["Brown the beef.", "Add the onion and the stock.", "Simmer for two hours."]
+  },
+  {
+    "name": "Pancakes",
+    "servings": 2,
+    "minutes": 20,
+    "ingredients": [
+      { "name": "flour", "amount": 150, "unit": "g" },
+      { "name": "egg", "amount": 2 },
+      { "name": "milk", "amount": 300, "unit": "ml" }
+    ],
+    "steps": ["Whisk everything.", "Fry thin pancakes in a hot pan."]
+  },
+  {
+    "name": "Leek soup",
+    "servings": 4,
+    "minutes": 45,
+    "ingredients": [
+      { "name": "leek", "amount": 3 },
+      { "name": "potato", "amount": 2 },
+      { "name": "milk", "amount": 200, "unit": "ml" }
+    ],
+    "steps": ["Soften the leeks.", "Add the potatoes and water.", "Blend, then add the milk."]
+  }
+]

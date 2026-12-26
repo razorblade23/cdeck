@@ -1,0 +1,43 @@
+version: 2
+name: plan-and-build
+description: Plan the Task, ask me, then build and test it.
+projects: [Pantry]
+
+steps:
+  - id: plan
+    type: agent
+    changes_files: false
+    prompt: |
+      Read the Task and write a short plan for it. Change nothing.
+
+      {{ task }}
+    output:
+      type: object
+      required: [plan]
+      properties:
+        plan: { type: string }
+
+  - id: ok
+    type: gate
+    message: |
+      Build this?
+
+      {{ plan.plan }}
+    answers: [build, stop]
+    guard:
+      when: { answer: [build] }
+      otherwise: You stopped the Run at the plan.
+
+  - id: build
+    type: agent
+    prompt: |
+      Carry out this plan and commit your work:
+
+      {{ plan.plan }}
+
+      A note from me, which may be empty: {{ ok.note }}
+
+      {{ task }}
+    verify:
+      commands:
+        - run: python3 -m unittest

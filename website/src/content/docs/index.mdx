@@ -1,0 +1,92 @@
+---
+title: cdeck
+description: A kanban board on your own machine, with a coding Agent behind each Task.
+template: splash
+hero:
+  title: A kanban board with a coding Agent behind each Task
+  tagline: cdeck is for one person who has coding Agents at work on several projects. It runs on your own machine, beside your repositories, and shows you which Agent is waiting for you.
+  actions:
+    - text: Get started
+      link: /cdeck/get-started/
+      variant: primary
+    - text: How it fits together
+      link: /cdeck/how-it-fits-together/
+      variant: secondary
+---
+
+import Opening from '../../components/Opening.astro'
+import Part from '../../components/Part.astro'
+import board from '../../assets/board.png'
+import boardPhone from '../../assets/board-phone.png'
+import desk from '../../assets/desk.png'
+import deskPhone from '../../assets/index/desk-phone.png'
+import terminal from '../../assets/sessions/terminal.png'
+import terminalPhone from '../../assets/sessions/terminal-phone.png'
+import gate from '../../assets/steps/gate.png'
+
+<Opening
+  wide={board}
+  phone={boardPhone}
+  alt="The Board of a recipe app called Pantry. Now holds two Cards, one of them marked At a Gate in amber. Next, Later and Done are below."
+/>
+
+<Part pictures={[{ src: desk, alt: 'The Desk. Needs you lists three Tasks: one has questions, one failed and one is at a Gate. The last is open beside the list, with its plan and the buttons build and stop.' }]}>
+
+## See what needs you
+
+cdeck opens on the **Desk**. It lists every Agent that has a question, has failed or has finished its turn, across all your projects. Open one, answer it, and go back to what you were doing.
+
+The Board keeps your own part small. **Now** holds two Tasks at most, unless you change the limit.
+
+[How it fits together](/cdeck/how-it-fits-together/)
+
+</Part>
+
+<Part pictures={[{ src: terminal, alt: 'A Terminal in the browser. Claude Code has changed a function, added two tests and committed. The bar above says Ready.' }]}>
+
+## Work with the Agent in a Session
+
+Press **Start** on a Task, and Claude Code or Codex opens in a Terminal in your browser with the Task as its prompt. That is a [Session](/cdeck/sessions/start/).
+
+It runs in tmux on your machine. Close the browser and it carries on. Join it from any shell with `tmux attach`.
+
+[Start your first Session](/cdeck/get-started/#press-start)
+
+</Part>
+
+<Part pictures={[{ src: gate, alt: 'A Run waiting at a Gate. It shows a plan in three points, asks Build this? and offers the buttons build and stop.' }]}>
+
+## Or let it follow a Workflow
+
+A Workflow is a file of steps you write once and use for many Tasks, such as plan, build, review. Its Agents run in a Sandbox, where their commands have no network unless the file allows it.
+
+Put a Gate where you want to decide. The work stops there until you answer.
+
+[Build your first Workflow](/cdeck/tutorial/)
+
+</Part>
+
+<Part
+  pictures={[
+    { src: deskPhone, alt: 'The Desk on a phone, with the Tasks that need you at the top.' },
+    { src: terminalPhone, alt: 'A Session on a phone. The Agent asks which order a shopping list should have and offers three to choose from.' },
+  ]}
+>
+
+## Answer from your phone
+
+The Desk, the Board, a Run and [the Terminal](/cdeck/sessions/terminal/#on-a-phone) all have a phone layout. You reach them over Tailscale, a private network between your own devices.
+
+[Reach cdeck from your phone](/cdeck/get-started/#reach-it-from-your-phone)
+
+</Part>
+
+## What it is not
+
+- **Not for teams.** One copy has one user. There are no accounts or permissions.
+- **Not a hosted service.** You run it yourself, on Linux, or in WSL2 on Windows. macOS is not supported.
+- **Not a project management suite.** It has no sprints, estimates or reports. GitHub Issues can come in, but the Tasks are cdeck's own.
+
+:::danger[Never put cdeck on a public address]
+cdeck has no login, and its Terminal is a shell on your machine. Whoever can open the page can run commands as you. Keep it on `localhost`, or on [a private network](/cdeck/get-started/#reach-it-from-your-phone).
+:::

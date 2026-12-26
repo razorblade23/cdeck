@@ -34,6 +34,10 @@
 #            $MERGE_UNTESTED (Skipped) $MERGE_FAILED
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
+# With PREVIEW_SAMPLES=0 it starts an empty cdeck, with no sample data or Workflow files, for a
+# caller that seeds its own (website/media/make.sh). Only $URL, $SHOT, $SHOTS,
+# $IMPECCABLE_BROWSER and `api` are then given.
+#
 # It needs `uv sync` in backend. The pages also need `npm ci && npm run build` in frontend, again
 # after each change.
 set -eu
@@ -61,7 +65,7 @@ export PYTHONDONTWRITEBYTECODE=1
 CDECK_PORT=$("$PY" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 export CDECK_PORT CDECK_HOST=127.0.0.1 CDECK_DATABASE_URL="sqlite:///$S/cdeck.db"
 export CDECK_FRONTEND_DIST="$ROOT/frontend/dist" CDECK_BACKUP_ENABLED=false
-export CDECK_SYNC_TIMER_ENABLED=false CDECK_HANDOFF_SUMMARY=false
+export CDECK_SYNC_TIMER_ENABLED=false CDECK_HANDOFF_SUMMARY=${CDECK_HANDOFF_SUMMARY:-false}
 export URL="http://127.0.0.1:$CDECK_PORT" CDECK_URL="http://127.0.0.1:$CDECK_PORT"
 export SHOT="$ROOT/.claude/skills/impeccable/scripts/impeccable shot" SHOTS="$PWD/.impeccable/shots"
 
@@ -74,6 +78,8 @@ if [ -n "$CHROME" ]; then
   export IMPECCABLE_BROWSER="$S/browser"
 fi
 
+SAMPLES=${PREVIEW_SAMPLES:-1}
+if [ "$SAMPLES" != 0 ]; then
 cat > "$S/config/cdeck/workflows/sample.yaml" <<'YAML'
 version: 1
 projects: [Sample]
@@ -120,6 +126,7 @@ steps:
       commands:
         - { run: npm test, dir: frontend }
 YAML
+fi
 git -C "$S/project" init -q
 
 (cd "$S" && exec "$ROOT/backend/.venv/bin/cdeck") > "$S/log" 2>&1 &
@@ -127,7 +134,8 @@ P=$!
 i=0
 until curl -sf "$URL/api/projects" > /dev/null; do
   i=$((i + 1))
-  if [ $i -ge 60 ] || ! kill -0 "$P" 2>/dev/null; then cat "$S/log" >&2; exit 1; fi
+  if ! kill -0 "$P" 2>/dev/null; then echo "The throwaway cdeck ended as it started:" >&2; cat "$S/log" >&2; exit 1; fi
+  if [ $i -ge 60 ]; then echo "The throwaway cdeck did not answer at $URL within 60 tries:" >&2; cat "$S/log" >&2; exit 1; fi
   sleep 0.5
 done
 
@@ -138,6 +146,11 @@ api() {
 }
 SH
 . "$S/api.sh"
+if [ "$SAMPLES" = 0 ]; then
+  mkdir -p "$SHOTS"
+  sh -c ". \"$S/api.sh\"; $1"
+  exit
+fi
 # Makes a Task from JSON and prints its number.
 task() { api POST projects/1/tasks "$1" | "$PY" -c 'import json, sys; print(json.load(sys.stdin)["id"])'; }
 

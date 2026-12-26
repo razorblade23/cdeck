@@ -4,7 +4,8 @@ name: CI
 on:
   pull_request:
     # Not all of docs/: tests read the reference Workflow files there.
-    paths-ignore: ["**/*.md", "docs/images/**"]
+    # website/ has a check of its own (website.yml); it reads schema.json, not the other way round.
+    paths-ignore: ["**/*.md", "docs/images/**", "website/**"]
   workflow_dispatch:
 
 permissions:

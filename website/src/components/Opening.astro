@@ -1,0 +1,84 @@
+---
+// The landing page's first picture: a wide one, or on a phone the same page in the phone layout.
+import { Image } from 'astro:assets'
+import type { ImageMetadata } from 'astro'
+
+interface Props {
+  wide: ImageMetadata
+  phone: ImageMetadata
+  /** What to see in both. */
+  alt: string
+}
+
+const { wide, phone, alt } = Astro.props
+---
+
+<div class="opening not-content">
+  <Image src={wide} alt={alt} class="wide" loading="eager" widths={[1080, 1440, wide.width]} sizes="68rem" />
+  <Image src={phone} alt={alt} class="phone" widths={[390, phone.width]} sizes="22rem" />
+</div>
+
+<style>
+  img {
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--cdeck-raised-border);
+    border-radius: 14px;
+    box-shadow: 0 2px 8px #0005;
+  }
+  .wide {
+    display: none;
+  }
+  .phone {
+    display: block;
+    max-width: 22rem;
+    margin-inline: auto;
+  }
+  @media (min-width: 40rem) {
+    .wide {
+      display: block;
+    }
+    .phone {
+      display: none;
+    }
+  }
+</style>
+
+<style is:global>
+  /* The landing page's own head: quiet, to the left, with the picture close below. */
+  [data-has-hero] .hero {
+    display: block;
+    padding-block: 1.5rem 0.5rem;
+  }
+  [data-has-hero] .hero .stack {
+    gap: 1.25rem;
+    text-align: start;
+  }
+  [data-has-hero] .hero .copy {
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+  [data-has-hero] .hero .copy > * {
+    max-width: 65ch;
+  }
+  [data-has-hero] .hero h1 {
+    font-size: var(--sl-text-h1);
+    font-weight: 700;
+    text-wrap: balance;
+  }
+  [data-has-hero] .hero .tagline {
+    font-size: 1.125rem;
+    line-height: 1.6;
+  }
+  [data-has-hero] .hero .actions {
+    gap: 1rem;
+    justify-content: flex-start;
+  }
+  [data-has-hero] .hero .sl-link-button.secondary {
+    border-color: var(--cdeck-control-border);
+    background: var(--cdeck-raised);
+  }
+  [data-has-hero] .sl-markdown-content > .sl-heading-wrapper {
+    margin-top: 4rem;
+  }
+</style>

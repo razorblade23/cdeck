@@ -1,0 +1,81 @@
+version: 2
+name: plan-and-build
+description: Plan the Task, ask me, then build, test and review it.
+projects: [Pantry]
+
+steps:
+  - id: plan
+    type: agent
+    changes_files: false
+    prompt: |
+      Read the Task and write a short plan for it. Change nothing.
+
+      {{ task }}
+    output:
+      type: object
+      required: [plan]
+      properties:
+        plan: { type: string }
+
+  - id: ok
+    type: gate
+    message: |
+      Build this?
+
+      {{ plan.plan }}
+    answers: [build, stop]
+    guard:
+      when: { answer: [build] }
+      otherwise: You stopped the Run at the plan.
+
+  - id: build
+    type: agent
+    prompt: |
+      Carry out this plan and commit your work:
+
+      {{ plan.plan }}
+
+      A note from me, which may be empty: {{ ok.note }}
+
+      {{ task }}
+    verify:
+      commands:
+        - run: python3 -m unittest
+
+  - id: polish
+    type: repeat
+    max: 2
+    until: { value: review.verdict, in: [clean] }
+    guard:
+      when: { met: [true] }
+      otherwise: The review still finds problems. Look at the Run page.
+    steps:
+      - id: review
+        type: agent
+        changes_files: false
+        prompt: |
+          Review the commits on this branch against the Task and the plan.
+          Change nothing. This is Pass {{ polish.pass }}. Answer clean, or fix
+          with what is wrong and where.
+
+          {{ plan.plan }}
+
+          {{ task }}
+        output:
+          type: object
+          required: [verdict, findings]
+          properties:
+            verdict: { type: string, enum: [clean, fix] }
+            findings: { type: string }
+
+      - id: fix
+        type: agent
+        prompt: |
+          Fix what the review found and commit your work:
+
+          {{ review.findings }}
+
+          {{ task }}
+        verify:
+          commands:
+            - run: python3 -m unittest

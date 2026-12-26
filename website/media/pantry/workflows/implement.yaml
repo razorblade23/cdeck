@@ -1,0 +1,20 @@
+version: 2
+name: implement
+description: Build one Child Task and commit it.
+projects: [Pantry]
+steps:
+  - id: build
+    type: agent
+    limits: { turns: 80 }
+    prompt: |
+      Build the Task below and commit your work. If you need a decision from me,
+      return needs_info with your questions in summary.
+
+      {{ task }}
+    output:
+      type: object
+      required: [outcome, summary]
+      properties:
+        outcome: { type: string, enum: [done, needs_info] }
+        summary: { type: string }
+    ask: { when: { outcome: [needs_info] }, questions: summary }

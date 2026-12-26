@@ -1,0 +1,29 @@
+version: 2
+name: plan-and-build
+description: Plan the Task and ask me.
+projects: [Pantry]
+
+steps:
+  - id: plan
+    type: agent
+    changes_files: false
+    prompt: |
+      Read the Task and write a short plan for it. Change nothing.
+
+      {{ task }}
+    output:
+      type: object
+      required: [plan]
+      properties:
+        plan: { type: string }
+
+  - id: ok
+    type: gate
+    message: |
+      Build this?
+
+      {{ plan.plan }}
+    answers: [build, stop]
+    guard:
+      when: { answer: [build] }
+      otherwise: You stopped the Run at the plan.

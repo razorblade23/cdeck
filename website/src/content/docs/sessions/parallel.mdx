@@ -1,0 +1,69 @@
+---
+title: Parallel Sessions
+description: Several Agents at work in one Project, each in a checkout of its own.
+---
+
+import Shot from '../../../components/Shot.astro'
+import parallel from '../../../assets/sessions/parallel.png'
+
+A Project runs one Session at a time, because all its Tasks share your checkout and two Agents would edit the same files. Turn on **Parallel Sessions** and each Task gets a checkout and a branch of its own, so several Agents can work at once.
+
+<Shot src={parallel} alt="The Board with three Cards in Now, all Working. Each says it is under the Task Know what is in the pantry." caption="Three Sessions in one Project. None sees the others' unfinished files." />
+
+Without it, **Start** on a second Task offers **Stop it and continue**, which stops the first Session.
+
+## Turn it on
+
+Open **More**, then **Edit project**, turn on **Parallel Sessions** and save. The Project must be a git repository. Sessions that are already open stay where they are.
+
+[Workflows](/cdeck/workflows/file/) that change files need this switch too.
+
+## What each Task gets
+
+The first **Start** makes a **Worktree**: a second checkout of the same repository, outside your own. Its branch is named after the Task, such as `cdeck/13-count-what-is-in-the-pantry`. It starts from the newest default branch on `origin`, or from your current commit if there is no `origin`.
+
+Every later Session of the Task works there, and so do its Runs. Your own checkout stays as it is. The Task's **Worktree** row shows the directory and the branch, to copy.
+
+## What a new Worktree lacks
+
+It holds what is committed, and nothing else:
+
+- **Not your unfinished changes**, nor new files you haven't added to git. Commit them first if the Agent needs them.
+- **Not what git ignores**, such as `node_modules`, a virtual environment or `.env`. cdeck runs no install command.
+
+For the second kind, put a file called `.worktreeinclude` at the top of your checkout. It lists ignored files to copy into each new Worktree, written as in `.gitignore`:
+
+```text title=".worktreeinclude"
+.env
+config/secrets/
+```
+
+For packages, tell the Agent in the Task or in your `CLAUDE.md` or `AGENTS.md` how to install them.
+
+Agents in Worktrees still share one machine. Two dev servers on the same port, or two test runs on one database, get in each other's way.
+
+## See them all
+
+- The **Desk** lists those that need you.
+- **Sessions**, the icon of stacked layers in the header, lists every live Session of all Projects.
+- The **Board** has each one's Card in **Now**.
+
+## Keep Now small
+
+**Now** holds two Tasks at most, across all your Projects. Starting a third asks which one should make room. The limit is there because each Session comes back to you with questions and with code to read.
+
+To raise it, set `CDECK_WIP_LIMIT` in `backend/.env` and restart cdeck. The Board above has it at 4. For more work with less to answer, use [Runs](/cdeck/workflows/run/), which don't count towards Now.
+
+## Bring the work back
+
+The work is on the Task's branch once the Agent has committed it. cdeck never commits for a Session, so ask for a commit if there is none.
+
+Then press **Merge** in the Task. In a Project with a GitHub repo it goes through a Pull request, or you press **Open draft** to open one and merge later. Without a repo, cdeck merges with git. The Task moves to Done. Its Worktree is removed once no Session is open in it, and the branch stays.
+
+The second branch you merge may have changed the same lines as the first. That is a **Conflict**, and **Merge** is refused. The dialog offers **Let an Agent resolve it**, once you have stopped the Task's Session, or you resolve it in the Session.
+
+A Worktree with uncommitted work is kept, and the Task says so. [Worktrees and merging](https://github.com/razorblade23/cdeck/blob/main/docs/worktrees.md) on GitHub has the details.
+
+## Where to go next
+
+- To split one large Task over several Sessions: [Work through a Parent Task](/cdeck/workflows/parent-task/).

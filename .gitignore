@@ -31,3 +31,7 @@ frontend/dist/
 coverage.json
 coverage-data/
 htmlcov/
+
+# The public docs site (website/)
+website/dist/
+website/.astro/

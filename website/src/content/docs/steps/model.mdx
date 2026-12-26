@@ -1,0 +1,152 @@
+---
+title: Model
+description: A Model step asks a model one question and gets one structured answer.
+---
+
+import StepFields from '../../../components/StepFields.astro'
+
+A Model step sends one prompt to a model and gets one answer, in the shape you ask for. It has no tools: it can't open a file, run a command or change anything.
+
+```yaml
+- id: size
+  type: model
+  prompt: |
+    Is this Task small or large? Large means it needs a plan first.
+
+    {{ task }}
+  output:
+    type: object
+    required: [size]
+    properties:
+      size: { type: string, enum: [small, large] }
+```
+
+## When to use one
+
+Use it for a judgement the text alone can answer: sorting a Task, spotting a missing detail, putting a long result into three lines.
+
+| | Model step | [Agent step](/cdeck/steps/agent/) |
+| --- | --- | --- |
+| Tools | None | Reads and changes files, runs commands |
+| Knows | What the prompt says | The prompt, and what it finds in the repository |
+| Runs on | Claude, or a local model | Claude Code or Codex |
+| `output` | Required | Optional |
+| Limit | Time | Time, and spend or tokens |
+
+If the answer depends on what the code looks like, use an Agent step with `changes_files: false`.
+
+## What it needs
+
+Only a prompt and an `output`. It needs no Worktree and no Parallel Sessions.
+
+As it can't look anything up, put what it should know in the prompt. cdeck can fill in some of that:
+
+| Write | To give it |
+| --- | --- |
+| `{{ task }}` | The Task's title, body, Notes and Comments |
+| `{{ open_issues }}` | The Project's other open Issues |
+| `{{ files }}` | The names of the files in the repository, 300 at most |
+| `{{ commits }}` | The last 20 commits |
+| `{{ glossary }}` | The start of `GLOSSARY.md`, if the repository has one |
+
+These work in an Agent's prompt too.
+
+## Running it on a local model
+
+A Model step runs on Claude unless it names a Backend: a model server of your own, such as [Ollama](https://ollama.com). Add one in **Settings**, under **Backends**, with a name, an address, a model and its context size. The Step then uses the name:
+
+```yaml
+- id: size
+  type: model
+  backend: local
+  prompt: |
+    Is this Task small or large?
+
+    {{ task }}
+  output:
+    type: object
+    required: [size]
+    properties:
+      size: { type: string, enum: [small, large] }
+```
+
+A local Step costs nothing and doesn't draw on your Plan limits. By default one runs at a time. A Workflow that names a Backend you haven't added is invalid.
+
+**If the local model fails, cdeck asks Claude once.** That happens when the server doesn't answer, the time runs out, the answer doesn't fit the `output`, or the prompt is too long for the model. The Run page says why. The model for this is the Claude model you chose at Dispatch, else the Step's `model`, else Haiku.
+
+:::caution
+You can't turn this off. Don't count on a Backend to keep a Task's text on your machine: if the local model fails, the prompt goes to Claude.
+:::
+
+## While it runs, and how it ends
+
+On the Run page it looks like an Agent step, with its time and its cost. You can't steer it.
+
+If the answer fits the `output`, the Step succeeds and the Run goes on. If it fails, on Claude too where it began locally, the Run fails and you get a Notification. **Retry** asks again, on the Backend first if the Step names one.
+
+A Model step can also ask you a question and wait for your Answer. `ask` works as it does on an [Agent step](/cdeck/steps/agent/#letting-it-ask-you).
+
+## What later Steps can read
+
+Every field of the `output`, as `{{ size.size }}`. Make a field a required `enum` if a Condition or a Guard is to read it.
+
+## Example: plan only what is large
+
+A local model sorts the Task. A large one gets a plan for you to read; a small one is built at once.
+
+```yaml
+version: 2
+name: sort-then-work
+description: Plan a large Task, build a small one.
+projects: [Pantry]
+steps:
+  - id: size
+    type: model
+    backend: local
+    prompt: |
+      Is this Task small or large? Small is one screen or one function.
+      Large is anything that changes how recipes or lists are stored.
+
+      {{ task }}
+    output:
+      type: object
+      required: [size, why]
+      properties:
+        size: { type: string, enum: [small, large] }
+        why: { type: string }
+
+  - id: by_size
+    type: condition
+    value: size.size
+    cases:
+      small:
+        - id: build
+          type: agent
+          prompt: |
+            Build this Task and commit your work.
+
+            {{ task }}
+    otherwise:
+      - id: plan
+        type: agent
+        changes_files: false
+        prompt: |
+          Write a plan for this Task. Change nothing.
+          It was judged large because: {{ size.why }}
+
+          {{ task }}
+        output:
+          type: object
+          required: [plan]
+          properties:
+            plan: { type: string }
+      - id: keep
+        type: task
+        note: "{{ plan.plan }}"
+```
+
+The [Condition](/cdeck/steps/condition/) picks the branch, and a [Task step](/cdeck/steps/task/) keeps the plan as a Note.
+
+## Fields
+
+<StepFields kind="model" />

@@ -1,0 +1,317 @@
+---
+title: Build your first Workflow
+description: Build one Workflow in five stages, on your own code, and run it after each.
+---
+
+import { Code, TabItem, Tabs } from '@astrojs/starlight/components'
+import Shot from '../../components/Shot.astro'
+import plan from '../../assets/tutorial/plan.png'
+import build from '../../assets/tutorial/build.png'
+import done from '../../assets/tutorial/done.png'
+import one from '../../../media/tutorial/1-plan.yaml?raw'
+import two from '../../../media/tutorial/2-ask.yaml?raw'
+import three from '../../../media/tutorial/3-build.yaml?raw'
+import four from '../../../media/tutorial/4-review.yaml?raw'
+import five from '../../../media/tutorial/5-tell.yaml?raw'
+import six from '../../../media/tutorial/6-merge.yaml?raw'
+
+You build one Workflow file, in your own Project. It starts as a single Agent that writes a plan. By the fifth stage it plans, asks you, builds, tests, reviews and tells you when the work is ready to merge. You start a Run after each stage, so you see what each part does before you add the next.
+
+## Before you start
+
+You need:
+
+- **A Project in cdeck**, in a git repository.
+- **The Sandbox working**, which every Agent step runs in, and from stage 3 **Parallel Sessions** on, which gives each Task a Worktree, a checkout of its own. [Before your first Workflow](/cdeck/get-started/#before-your-first-workflow) shows how to set up both.
+- **Three small Tasks you really want done**, one of them for stages 1 to 3. Pick changes you could make yourself in half an hour and check at a glance: a wrong label, a missing check on some input, a small bug you can describe. Write in the Task what should be different afterwards.
+
+Each stage puts real Agents to work on your plan. Stages 1 and 2 start one Agent per Run, and stage 3 starts two. From stage 4 it can be six, and more if your tests fail and an Agent is sent back. The Run page shows what each one used. By default, one go of a Claude Code step stops at 30 minutes or an estimated $5.
+
+## What to change for your Project
+
+The files here are written for Pantry, an invented recipe app. Two things in them are yours to change.
+
+**The Project's name**, in every file. Write it as it stands in cdeck:
+
+```yaml fragment
+projects: [Your Project]
+```
+
+**The Verify commands**, from stage 3. Pantry's are `python3 -m unittest`. Yours are whatever tells you that your code still works. A Worktree holds only what is committed, so the command may have to install packages first. An Agent step can't reach the network or your home folder either, unless a Grant at the top of the file opens a part of it. For example:
+
+<Tabs>
+<TabItem label="Node, with npm">
+
+```yaml fragment
+grants:
+  tools:
+    domains: [registry.npmjs.org]
+    # Only if your Node is from nvm. Use your version.
+    read: [~/.nvm/versions/node/v24.0.0]
+
+# in each Step that has verify
+    grants: [tools]
+    verify:
+      commands:
+        - run: npm ci && npm test
+```
+
+</TabItem>
+<TabItem label="Python, with uv">
+
+```yaml fragment
+grants:
+  tools:
+    domains: [pypi.org, files.pythonhosted.org]
+    read: [~/.local/bin, ~/.local/share/uv/python]
+
+# in each Step that has verify
+    grants: [tools]
+    verify:
+      commands:
+        - run: uv run pytest
+```
+
+</TabItem>
+<TabItem label="Rust, with rustup">
+
+```yaml fragment
+grants:
+  tools:
+    domains: [index.crates.io, static.crates.io]
+    read: [~/.cargo/bin, ~/.rustup]
+    caches: { CARGO_HOME: cargo }
+
+# in each Step that has verify
+    grants: [tools]
+    verify:
+      commands:
+        - run: cargo test
+```
+
+</TabItem>
+</Tabs>
+
+If the code is in a folder of the repository, add `dir:` with its path under `run:`. If you have no tests, use another command that fails when something is broken, such as a build or a linter. With neither, leave out the `verify` block.
+
+:::tip
+Try the command in a fresh clone first. If it works there and `git status` is clean afterwards, it suits a Worktree.
+:::
+
+## Stage 1: an Agent that plans
+
+Open **Workflows**, then the **Workflows** tab, and press **New Workflow**. Name the file `plan-and-build`, tick your Project, keep **Minimal file** and press **Create**. Switch the editor to **YAML**, replace what is there with this, and change the Project's name:
+
+<Code code={one} lang="yaml" title="plan-and-build.yaml" />
+
+The editor says **Valid**. Press **Save**.
+
+`{{ task }}` puts your Task's text into the prompt. `changes_files: false` keeps the Agent from editing anything. `output` makes it return a field called `plan`, which the next stage needs.
+
+**Run it.** On the Card of your first Task, choose **Run another Workflow…** and pick `plan-and-build`. Read the text you approve and press **Dispatch**. Press the line with the Run's state on the Card to follow it.
+
+**What you should see.** The Step `plan` is Running, with a log of what the Agent reads. Then it is Succeeded and the Run is **Completed**. Open **Details**, then **Result**:
+
+<Shot src={plan} alt="A Completed Run with one Step, plan, which has Succeeded. Its Details are open, and under Result is a plan field with three numbered points on one line, separated by backslash n." caption="The plan is there, as raw data. Your code is unchanged." />
+
+If the plan misses the point, look at your Task first. The Agent knows only what the Task and your repository tell it.
+
+## Stage 2: it asks you
+
+A plan is more useful if you read it before anything happens. Add a [Gate](/cdeck/steps/gate/) at the end of the file, indented like `plan`:
+
+```yaml
+- id: ok
+  type: gate
+  message: |
+    Build this?
+
+    {{ plan.plan }}
+  answers: [build, stop]
+  guard:
+    when: { answer: [build] }
+    otherwise: You stopped the Run at the plan.
+```
+
+`{{ plan.plan }}` is the field `plan` of the Step `plan`. The `guard` makes `stop` mean stop: any answer but `build` ends the Run there. Without it, the Run would go on whichever button you press.
+
+If you would rather copy the whole file at each stage, open it here and change the Project's name again:
+
+<details>
+<summary>The whole file after stage 2</summary>
+<Code code={two} lang="yaml" title="plan-and-build.yaml" />
+</details>
+
+**Run it** on the same Task. A new Run always takes the file as you last saved it.
+
+**What you should see.** After the plan, the Run is **At a Gate** and appears on the Desk under **Needs you**. The Run page shows the plan, readable this time, with the buttons **build** and **stop**. Press **stop**.
+
+The Run is Completed. Under `ok` it says "The Guard of this step stopped the Run", with your message. There is nothing after the Gate yet, so `build` would have ended the Run as well. Next you give it something to do.
+
+## Stage 3: it builds, and cdeck tests
+
+Turn on **Parallel Sessions** if you haven't. Then add an Agent that carries out the plan:
+
+```yaml
+- id: build
+  type: agent
+  prompt: |
+    Carry out this plan and commit your work:
+
+    {{ plan.plan }}
+
+    A note from me, which may be empty: {{ ok.note }}
+
+    {{ task }}
+  verify:
+    commands:
+      - run: python3 -m unittest
+```
+
+Put your own commands under `verify`, and your Grant if you need one. With a new Grant, **Save** lists what it opens, and you press **Confirm and save**.
+
+This Agent didn't see the first one at work. It gets the plan and your note because the prompt hands them on. When it has finished, cdeck runs the commands itself, so you don't have to take the Agent's word for it.
+
+<details>
+<summary>The whole file after stage 3</summary>
+<Code code={three} lang="yaml" title="plan-and-build.yaml" />
+</details>
+
+**Run it** on the same Task once more. At the Gate, write a note if the plan needs a correction, and press **build**.
+
+**What you should see.** The Step `build` is Running. If the commands pass the first time, it has one Attempt. If one fails, `build` stays at work: another Agent gets the errors and fixes them, and cdeck runs the commands again. That is a **Verify round**, and there are two at most.
+
+<Shot src={build} alt="The Step build has Succeeded after two Attempts. Attempt 1 failed, and the output of python3 -m unittest shows why: 1 h 0 min is not 1 h. Verify round 1 of 2 succeeded, and the last line says 1 command passed." caption="The first Attempt left a test failing. One Verify round put it right." />
+
+The Run is Completed and stands on the Desk under **To review**. The work is on a branch of its own, named after the Task, and your checkout hasn't changed. The Run page lists the changed files, beside the Steps or, on a narrower screen, under **Evidence**, and read the diff with git or your editor.
+
+If you like it, press **Merge** on the Run page. If you don't, leave it: nothing has reached your default branch.
+
+## Stage 4: another Agent reviews
+
+Passing tests say little about whether the Task was done well. A second pair of eyes helps, and so does someone to fix what they find. A [Repeat](/cdeck/steps/repeat/) holds both:
+
+```yaml
+- id: polish
+  type: repeat
+  max: 2
+  until: { value: review.verdict, in: [clean] }
+  guard:
+    when: { met: [true] }
+    otherwise: The review still finds problems. Look at the Run page.
+  steps:
+    - id: review
+      type: agent
+      changes_files: false
+      prompt: |
+        Review the commits on this branch against the Task and the plan.
+        Change nothing. This is Pass {{ polish.pass }}. Answer clean, or fix
+        with what is wrong and where.
+
+        {{ plan.plan }}
+
+        {{ task }}
+      output:
+        type: object
+        required: [verdict, findings]
+        properties:
+          verdict: { type: string, enum: [clean, fix] }
+          findings: { type: string }
+
+    - id: fix
+      type: agent
+      prompt: |
+        Fix what the review found and commit your work:
+
+        {{ review.findings }}
+
+        {{ task }}
+      verify:
+        commands:
+          - run: python3 -m unittest
+```
+
+The review answers `clean` or `fix`. On `clean` the Repeat ends. On `fix` the second Agent repairs the work, your commands run again, and a new review looks at the result. `fix` changes code, so it needs the same commands and Grant as `build`.
+
+<details>
+<summary>The whole file after stage 4</summary>
+<Code code={four} lang="yaml" title="plan-and-build.yaml" />
+</details>
+
+**Run it** on your second Task. A new Task starts from your default branch, as it is on `origin` if you have one. If it builds on the first Task, merge that first.
+
+**What you should see.** Below `polish` there is a **Pass** for each time round, at most two. If the first review is clean, `fix` is Skipped. If not, open **Details** and **Result** of `review` to read what it found, and Pass 2 to see if the fix was good enough.
+
+If the second review isn't clean either, the last fix runs and the Guard ends the Run. It is Completed, with your message. Nobody has reviewed that last fix, so read it with more care.
+
+## Stage 5: it tells you, and you merge
+
+A Run that completes sends you nothing. Add a [Notify](/cdeck/steps/notify/) step as the last one:
+
+```yaml
+- id: report
+  type: notify
+  message: Tested and reviewed. The branch is yours to merge.
+```
+
+It is outside the Repeat, with `- id:` as far left as that of `polish`. To receive the message, turn on **Notifications** from the bell in cdeck's header.
+
+<details>
+<summary>The whole file after stage 5</summary>
+<Code code={five} lang="yaml" title="plan-and-build.yaml" />
+</details>
+
+**Run it** on your third Task. Answer the Gate, then do something else.
+
+**What you should see.** One Notification asks for your answer at the Gate, and another says that the branch is yours. Press it to open the Run:
+
+<Shot src={done} alt="A Completed Run. plan, ok, build and polish have Succeeded. In Pass 1 of 2 the review succeeded and fix was Skipped. report succeeded. The button Merge is near the top." caption="Reviewed clean in the first Pass, so there was nothing to fix." />
+
+Read the code as you would a stranger's pull request, then press **Merge**. In a Project with a GitHub repo it goes through a Pull request. Otherwise cdeck merges the branch with git. The Task moves to Done.
+
+That is a complete Workflow. You decide twice: on the plan, and on the merge.
+
+## Optional: let it merge too
+
+Stay at stage 5 until you have read the result of enough Runs to know what this Workflow gets wrong. If you then find that you merge without changing anything, a [Merge step](/cdeck/steps/merge/) can do it. Put it before `report`, and change the message so that it is true either way:
+
+```yaml
+- id: ship
+  type: merge
+
+- id: report
+  type: notify
+  message: Tested and reviewed. Merged, or waiting for you to merge it.
+```
+
+<details>
+<summary>The whole file with a Merge step</summary>
+<Code code={six} lang="yaml" title="plan-and-build.yaml" />
+</details>
+
+It merges only if the Project has a GitHub repo, `gh` is logged in on cdeck's machine, and you turn on **Let Runs merge without you** in **Edit project**, under **Merging**.
+
+:::caution
+With that switch on, code that no person has read reaches your default branch. You approved a plan at the Gate, not the code. Your tests and an Agent's review are all that stands between a mistake and everyone who uses that branch. The switch also counts for every other Workflow of the Project that has a Merge step.
+:::
+
+**What you should see.** `ship` waits for the checks GitHub runs, if there are any, and then shows the Pull request it merged. The Task moves to Done. With the switch off, or without a GitHub repo, `ship` is Skipped and says why. The Run still completes, and **Merge** is there for you to press.
+
+## When a stage doesn't go as shown
+
+| What you see | What to do |
+| --- | --- |
+| The file is marked invalid | Read the error. The usual causes are a Project name that isn't exactly cdeck's, and a Step that isn't indented like the others. Compare with the whole file. |
+| The Workflow isn't offered on the Card | Its `projects` doesn't name this Task's Project, or you haven't saved it. |
+| Stage 3 can't be Dispatched | Turn on **Parallel Sessions**. |
+| Every Agent step fails at once | [Check the Sandbox](/cdeck/get-started/#before-your-first-workflow). |
+| A Verify command isn't found, or can't download | The tool is in your home folder or needs the network. [Add a Grant](/cdeck/steps/agent/#what-it-can-reach). |
+| Verify lists uncommitted files | Your command leaves files behind. Add them to `.gitignore` and commit that. |
+
+If the Run is **Failed**, its page gives the reason at the bottom. [When a Run fails](/cdeck/workflows/failed-run/) explains the choices. A Retry uses the file as it was when the Run began, so after you change the file, Dispatch the Task again.
+
+## Next
+
+- [Connect Steps](/cdeck/workflows/connecting-steps/) in other ways, such as a Gate only for risky plans.
+- [Let an Agent ask you](/cdeck/steps/agent/#letting-it-ask-you) when the Task leaves something open.
+- [Add a Track](/cdeck/workflows/tracks/), so that **Run** on a Card picks this Workflow by itself.

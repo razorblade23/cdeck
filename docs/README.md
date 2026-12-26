@@ -1,6 +1,10 @@
 # cdeck documentation
 
-How cdeck behaves and how it works. For what it is and how to get started, see the [README](../README.md).
+How cdeck behaves and how it works, written for Agents and contributors, edge cases included.
+For what it is and how to get started, see the [README](../README.md).
+
+The public docs, for people who use cdeck, are a site of their own in [`website/`](../website/), published at <https://razorblade23.github.io/cdeck/> ([ADR-0069](adr/0069-the-public-docs-are-written-apart-from-docs.md)).
+[The public docs](website.md) says how they are built, how their pictures are made and what keeps them right.
 
 Docs are written one sentence to a line, so that two edits to one paragraph seldom conflict.
 [Using Workflows](workflows/using.md) and the [Workflow spec](workflows/spec.md) already are; the others are not yet.
@@ -41,6 +45,7 @@ Docs are written one sentence to a line, so that two edits to one paragraph seld
 - [Step kinds](step-kinds.md): how a Run reaches the code of a Step, and what adding a Step kind takes.
 - [Testing](testing.md): fast and heavy tests, the lock on heavy runs, who runs what, and the weekly coverage report.
 - [Coding standards](../CODING_STANDARDS.md): what a change must meet before it is done, and what a review checks.
+- [The public docs](website.md): previewing and building the site in `website/`, its pictures and videos, and the recorded Sessions.
 - [Working beside other Agents](agents/parallel-work.md): previews, API types, migration and ADR numbers, and merges, with several worktrees and a live cdeck on one machine.
 
 ## Design

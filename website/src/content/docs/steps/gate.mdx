@@ -1,0 +1,91 @@
+---
+title: Gate
+description: A Gate stops the Run and waits for your answer.
+---
+
+import { Code } from '@astrojs/starlight/components'
+import Shot from '../../../components/Shot.astro'
+import StepFields from '../../../components/StepFields.astro'
+import Video from '../../../components/Video.astro'
+import gate from '../../../assets/steps/gate.png'
+import answering from '../../../assets/steps/gate-answer.mp4'
+import answeringStill from '../../../assets/steps/gate-answer.png'
+import planFirst from '../../../../media/pantry/workflows/plan-first.yaml?raw'
+
+A Gate stops the Run and asks you something. The Run stays there until you press one of the answers you wrote in the Workflow.
+
+```yaml
+- id: ok
+  type: gate
+  message: Build this?
+  answers: [build, stop]
+```
+
+<Shot src={gate} alt="A Run waiting at a Gate. The plan Step above it reads Succeeded. The sheet shows the plan, says what build and stop will each do, then offers a note and the two buttons." caption="Your message comes first, then what each answer does, then the buttons." />
+
+## When to use one
+
+Put a Gate where a wrong turn gets expensive: after an Agent has planned and before another one builds, or before [a list of Child Tasks is created](/cdeck/steps/task/#creating-child-tasks-from-a-list).
+
+Two other ways to decide don't need a Gate:
+
+- If an earlier Step already gave the answer, a [Condition](/cdeck/steps/condition/) can read it and pick the branch without you.
+- If the Agent is the one with questions, [let its Step ask you](/cdeck/steps/agent/#letting-it-ask-you). The questions are then its own, and it carries on with your replies.
+
+## What it needs
+
+Nothing but a `message` and at least one answer. A Gate works in any Project, on any Task, and can be the first Step in the file.
+
+The message can show what an earlier Step wrote, as `{{ plan.plan }}` does in the example below. It appears as plain text, so Markdown in it is not formatted.
+
+## While it waits
+
+cdeck sends you a Notification, and the Run appears under **Needs you** on the Desk. Its state reads **At a Gate**.
+
+You answer on the Run page. If the Gate has exactly two answers, the Notification usually has a button for each, so you can answer without opening cdeck. You can't add a note that way.
+
+<Video src={answering} still={answeringStill} alt="On the Desk, a Run At a Gate is opened from Needs you. A note is typed under the plan, build is pressed, and the Run goes on to the next Step." caption="Open the Run from the Desk, add a note, press build, and the Run goes on." />
+
+A Gate has no time limit and sends no reminder. While it waits, its Task can't have another Run.
+
+:::caution
+Your answer is final. cdeck doesn't ask you to confirm it, and you can't take it back.
+:::
+
+## Give each answer a consequence
+
+**An answer changes nothing by itself.** With only a `message` and `answers`, the Run goes on to the next Step whichever button you press, even one called `stop`. Two things make an answer count:
+
+- A **[Guard](/cdeck/workflows/connecting-steps/#end-early-with-a-guard)** on the Gate names the answers that let the Run go on. Any other answer ends the Run as Completed, and you get the Guard's message as a Notification. Guards need `version: 2` at the top of the file.
+- A **[Condition](/cdeck/steps/condition/)** after the Gate reads `ok.answer` and runs different Steps for each answer.
+
+Use a Guard for go or stop. Use a Condition when both answers lead to more work.
+
+You can also press **Cancel Run** instead of answering. If you retry that Run later, it waits at the same Gate again.
+
+## What later Steps can read
+
+| Value | What it holds |
+| --- | --- |
+| `{{ ok.answer }}` | The name of the answer you pressed |
+| `{{ ok.note }}` | What you typed under **Note (optional)**, or nothing |
+
+The note is the quickest way to correct an Agent. Press `build`, write "round to whole eggs", and pass the note to the next prompt.
+
+## Example: plan, ask, build
+
+An Agent plans without touching a file. You read the plan at the Gate. On `build` a second Agent carries it out, with your note. On `stop` the Run ends there.
+
+<Code code={planFirst} lang="yaml" title="plan-first.yaml" />
+
+The third Step changes files, so the Project needs **Parallel Sessions** on. The Gate itself doesn't.
+
+`does` is the line shown next to an answer at the Gate. It is only a description: here it's the Guard that ends the Run on `stop`.
+
+## Fields
+
+<StepFields kind="gate" />
+
+### The `guard` block
+
+<StepFields kind="guard" />

@@ -52,15 +52,15 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "domains": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "domains": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Domains the step may reach, such as `example.com` or `*.example.com`, or one port of one IPv4 address, such as `172.18.0.5:8080`." },
         "read": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
           "description": "Absolute or `~/` paths, without glob characters. None may be, be inside or contain a place that holds credentials, cdeck's own files or a runtime directory."
         },
-        "web_tools": { "type": "boolean" },
-        "unix_sockets": { "type": "boolean" },
-        "command_minutes": { "type": "number", "exclusiveMinimum": 0 },
+        "web_tools": { "type": "boolean", "description": "True lets the Agent search and read the web with its own web tools." },
+        "unix_sockets": { "type": "boolean", "description": "True lets the step open Unix sockets. Codex steps can't be granted this." },
+        "command_minutes": { "type": "number", "exclusiveMinimum": 0, "description": "How long one command of the Agent may run, in minutes. The longest among the step's Grants counts. Codex steps can't be granted this." },
         "caches": {
           "type": "object",
           "additionalProperties": { "type": "string" },
@@ -105,8 +105,8 @@
       "type": "object",
       "required": ["id", "type"],
       "properties": {
-        "id": { "$ref": "#/$defs/name" },
-        "type": { "enum": ["agent", "model", "condition", "issue", "task", "notify", "gate", "delegate", "join", "combine", "merge", "repeat"] }
+        "id": { "$ref": "#/$defs/name", "description": "The step's name, unique in the file. Later steps use it to read its output. It starts with a letter and has letters, digits, `_` and `-`." },
+        "type": { "enum": ["agent", "model", "condition", "issue", "task", "notify", "gate", "delegate", "join", "combine", "merge", "repeat"], "description": "The kind of step." }
       },
       "allOf": [
         { "if": { "properties": { "type": { "const": "agent" } } }, "then": { "$ref": "#/$defs/agent" } },
@@ -137,12 +137,12 @@
             "minItems": 1,
             "items": { "type": ["string", "boolean", "number"] }
           },
-          "description": "One field of the step's output and the values that let the Run carry on, such as {outcome: [done]}. On a Gate the field is `answer`; on a Condition it is `value`; on a Repeat it is `met`, with `true` or `false`."
+          "description": "One field of the step's output and the values that let the Run carry on, such as `{outcome: [done]}`. On a Gate the field is `answer`; on a Condition it is `value`; on a Repeat it is `met`, with `true` or `false`."
         },
         "otherwise": {
           "type": "string",
           "minLength": 1,
-          "description": "The message sent as the Run's Notification when the Guard does not match. It may name values, such as {{ implement.outcome }}."
+          "description": "The message sent as the Run's Notification when the Guard does not match. It may name values, such as `{{ implement.outcome }}`."
         }
       },
       "description": "A condition for the Run to carry on after the step (version 2 only). When it does not match, the Run ends Completed, the message goes out as a Notification and the later steps are Skipped."
@@ -156,10 +156,10 @@
       "properties": {
         "id": true,
         "type": true,
-        "guard": { "$ref": "#/$defs/guard" },
+        "guard": { "$ref": "#/$defs/guard", "description": "Lets the Run carry on after this step only if a field of its `output` has one of the values you list. Version 2 only." },
         "agent": { "enum": ["claude-code", "codex"], "description": "The Agent that runs the step: the file's `agent`, else Claude Code (ADR-0030)." },
-        "skill": { "type": "string", "minLength": 1 },
-        "prompt": { "type": "string" },
+        "skill": { "type": "string", "minLength": 1, "description": "The name of a skill to run: the Agent gets it with the `prompt` after it. Claude Code finds the skills of your enabled plugins and your own in `~/.claude/skills`, not those of the repository." },
+        "prompt": { "type": "string", "description": "What the Agent is told to do. It may name values, such as `{{ task }}` or `{{ plan.summary }}`. The Task's text is in it only where you write `{{ task }}`." },
         "changes_files": { "type": "boolean", "description": "True unless said." },
         "output": {
           "type": "object",
@@ -167,7 +167,7 @@
           "properties": { "type": { "const": "object" } },
           "description": "A JSON Schema with a top-level object. A field a Condition reads is a required enum."
         },
-        "grants": { "type": "array", "items": { "$ref": "#/$defs/name" } },
+        "grants": { "type": "array", "items": { "$ref": "#/$defs/name" }, "description": "Names of the file's `grants` that widen what the step may reach. They add up." },
         "mcp_servers": {
           "type": "array",
           "items": { "$ref": "#/$defs/name" },
@@ -177,13 +177,14 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "minutes": { "type": "number", "exclusiveMinimum": 0 },
-            "usd": { "type": "number", "exclusiveMinimum": 0 },
-            "turns": { "type": "integer", "minimum": 1 },
+            "minutes": { "type": "number", "exclusiveMinimum": 0, "description": "The most time, in minutes. 30 unless said." },
+            "usd": { "type": "number", "exclusiveMinimum": 0, "description": "Claude Code only: the most to spend, in US dollars. 5 unless said." },
+            "turns": { "type": "integer", "minimum": 1, "description": "Claude Code only: the most turns the Agent may take. No limit unless said." },
             "tokens": { "type": "integer", "minimum": 1, "description": "Codex only, in place of `usd`: the most tokens the step may use. 2,000,000 unless said." }
-          }
+          },
+          "description": "The most one Attempt may use. Claude Code takes `minutes`, `usd` and `turns`; Codex takes `minutes` and `tokens`."
         },
-        "model": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1, "description": "The model the step's Agent runs with. A model you choose for that Agent at Dispatch comes first. Left out, the Agent's Default model in Settings." },
         "pull_request": {
           "type": "object",
           "additionalProperties": false,
@@ -274,7 +275,7 @@
           },
           "description": "When the output assesses the Task: its Kind, Effort and Areas (ADR-0061). Triage gives a Kind and an Effort; the Project's Tracks decide the Workflow. Not allowed in a Workflow that a Delegate step runs."
         },
-        "verify": { "$ref": "#/$defs/verify" }
+        "verify": { "$ref": "#/$defs/verify", "description": "Commands cdeck runs in the Worktree after the Agent. If one fails, the Agent is sent back to fix it. Only on a step that changes files." }
       }
     },
     "verify": {
@@ -297,10 +298,11 @@
               "run": { "type": "string", "minLength": 1, "description": "Run with `sh -c`, as written: nothing in it is filled in." },
               "dir": { "type": "string", "minLength": 1, "default": ".", "description": "Where to run it: a path relative to the Worktree's root, which it may not leave." }
             }
-          }
+          },
+          "description": "The Verify commands, 1 to 10. cdeck runs them in order, all of them even if one fails."
         }
       },
-      "description": "Verify commands, which cdeck is to run in the Task's Worktree after the step's Agent. Only for an Agent step that changes files, and a Merge step's `resolve`; the Agent, Grants and limits are those of the step or the block that holds them."
+      "description": "Verify commands, which cdeck runs in the Task's Worktree after the step's Agent. Only for an Agent step that changes files, and a Merge step's `resolve`; the Agent, Grants and limits are those of the step or the block that holds them."
     },
     "model": {
       "type": "object",
@@ -312,19 +314,20 @@
       "properties": {
         "id": true,
         "type": true,
-        "guard": { "$ref": "#/$defs/guard" },
-        "prompt": { "type": "string" },
-        "output": { "$ref": "#/$defs/agent/properties/output" },
+        "guard": { "$ref": "#/$defs/guard", "description": "Lets the Run carry on after this step only if a field of its `output` has one of the values you list. Version 2 only." },
+        "prompt": { "type": "string", "description": "What the model is asked. It has no tools, so put in it what it needs to know. It may name values, such as `{{ task }}` or `{{ plan.summary }}`." },
+        "output": { "$ref": "#/$defs/agent/properties/output", "description": "A JSON Schema with a top-level object: the shape of the answer. A field a Condition reads is a required enum." },
         "limits": {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "minutes": { "type": "number", "exclusiveMinimum": 0 } }
+          "properties": { "minutes": { "type": "number", "exclusiveMinimum": 0, "description": "The most time, in minutes. 30 unless said." } },
+          "description": "The most one Attempt may use. A Model step has a time limit only."
         },
         "backend": { "$ref": "#/$defs/name", "description": "A Backend set in cdeck's Settings, never an address. Left out, the step runs on Claude." },
-        "model": { "$ref": "#/$defs/agent/properties/model" },
-        "fails_on": { "$ref": "#/$defs/agent/properties/fails_on" },
-        "ask": { "$ref": "#/$defs/agent/properties/ask" },
-        "assess": { "$ref": "#/$defs/agent/properties/assess" }
+        "model": { "$ref": "#/$defs/agent/properties/model", "description": "The model to ask. A model you choose at Dispatch comes first. Left out, the Default model in Settings. A step with a `backend` always uses the Backend's model." },
+        "fails_on": { "$ref": "#/$defs/agent/properties/fails_on", "description": "Output fields and the values that fail the step, such as `{outcome: [blocked]}`." },
+        "ask": { "$ref": "#/$defs/agent/properties/ask", "description": "When the answer means the model has questions only you can answer. The Run is then Asking, and your Answer runs the step again." },
+        "assess": { "$ref": "#/$defs/agent/properties/assess", "description": "When the answer assesses the Task, as Triage does: its Kind, Effort and Areas. Not allowed in a Workflow that a Delegate step runs." }
       }
     },
     "condition": {
@@ -337,10 +340,10 @@
       "properties": {
         "id": true,
         "type": true,
-        "guard": { "$ref": "#/$defs/guard" },
-        "value": { "type": "string", "x-names-step": true, "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$" },
-        "cases": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/stepList" } },
-        "otherwise": { "$ref": "#/$defs/stepList" }
+        "guard": { "$ref": "#/$defs/guard", "description": "Lets the Run carry on after this step only if `value` is one of the values you list. Version 2 only." },
+        "value": { "type": "string", "x-names-step": true, "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$", "description": "The value to look at, as `<step>.<field>`, of an earlier step that is certain to have run." },
+        "cases": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/stepList" }, "description": "For each value you expect, the steps to run when `value` is exactly that." },
+        "otherwise": { "$ref": "#/$defs/stepList", "description": "The steps to run when no case matches. Write `[]` for none." }
       }
     },
     "issue": {
@@ -353,7 +356,7 @@
       "properties": {
         "id": true,
         "type": true,
-        "comment": { "type": "string", "minLength": 1 }
+        "comment": { "type": "string", "minLength": 1, "description": "The Comment to post on the Task's Issue. It may name values, such as `{{ plan.summary }}`." }
       }
     },
     "task": {
@@ -413,16 +416,16 @@
       "x-use-when": "You want to hear that the Run got somewhere, with no answer needed.",
       "examples": [{"id": "tell", "type": "notify", "message": "The Run has reached this point."}],
       "required": ["message"],
-      "properties": { "id": true, "type": true, "message": { "type": "string", "minLength": 1 } }
+      "properties": { "id": true, "type": true, "message": { "type": "string", "minLength": 1, "description": "What the Notification says. It is shown as one line of at most 200 characters, and may name values of earlier steps." } }
     },
     "resolve": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "grants": { "$ref": "#/$defs/agent/properties/grants" },
+        "grants": { "$ref": "#/$defs/agent/properties/grants", "description": "Names of the file's `grants` for the Agent that resolves the Conflicts." },
         "limits": { "$ref": "#/$defs/agent/properties/limits", "description": "For each Attempt, with an Agent step's defaults." },
-        "agent": { "$ref": "#/$defs/agent/properties/agent" },
-        "model": { "$ref": "#/$defs/agent/properties/model" }
+        "agent": { "$ref": "#/$defs/agent/properties/agent", "description": "The Agent that resolves the Conflicts. Left out, the file's `agent`, else Claude Code." },
+        "model": { "$ref": "#/$defs/agent/properties/model", "description": "The model that Agent runs with. A model you choose for that Agent at Dispatch comes first. Left out, the Agent's Default model in Settings." }
       }
     },
     "delegate": {
@@ -540,7 +543,7 @@
       "properties": {
         "id": true,
         "type": true,
-        "guard": { "$ref": "#/$defs/guard" },
+        "guard": { "$ref": "#/$defs/guard", "description": "Lets the Run carry on after the Repeat only if `met` has one of the values you list. With it, a Repeat that spends `max` without a match no longer fails." },
         "max": { "type": "integer", "minimum": 1, "maximum": 3, "description": "How many Passes at most, from 1 to 3." },
         "until": {
           "type": "object",
@@ -565,8 +568,8 @@
       "properties": {
         "id": true,
         "type": true,
-        "guard": { "$ref": "#/$defs/guard" },
-        "message": { "type": "string", "minLength": 1 },
+        "guard": { "$ref": "#/$defs/guard", "description": "Lets the Run carry on after the Gate only if your `answer` is one of the values you list. Version 2 only." },
+        "message": { "type": "string", "minLength": 1, "description": "What the Gate asks you. It may name values of earlier steps, such as `{{ plan.summary }}`." },
         "answers": {
           "type": "array",
           "minItems": 1,
@@ -587,7 +590,7 @@
               }
             ]
           },
-          "description": "What you can answer, each as its name or as {answer, does}. Names are unique."
+          "description": "What you can answer, each as its name or as `{answer, does}`. Names are unique."
         }
       }
     }

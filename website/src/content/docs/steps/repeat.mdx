@@ -1,0 +1,106 @@
+---
+title: Repeat
+description: A Repeat runs its own Steps again until a value matches, three times at most.
+---
+
+import { Code } from '@astrojs/starlight/components'
+import Shot from '../../../components/Shot.astro'
+import StepFields from '../../../components/StepFields.astro'
+import passes from '../../../assets/steps/repeat.png'
+import reviewAndFix from '../../../../media/pantry/workflows/review-and-fix.yaml?raw'
+
+A Repeat holds Steps of its own and runs them again and again, until one of them gives the answer you wait for. Each time through is called a **Pass**.
+
+```yaml
+- id: polish
+  type: repeat
+  max: 2
+  until: { value: review.verdict, in: [clean] }
+  steps:
+    - id: review
+      type: agent
+      changes_files: false
+      prompt: Review the commits on this branch. Change nothing.
+      output:
+        type: object
+        required: [verdict, brief]
+        properties:
+          verdict: { type: string, enum: [clean, fix] }
+          brief: { type: string }
+    - id: fix
+      type: agent
+      prompt: "Fix this and commit your work: {{ review.brief }}"
+```
+
+This reviews the work and fixes it, then reviews the fix. It ends when a review says `clean`, or after two Passes.
+
+## When to use one
+
+Use it when the result of one Step decides whether to do the work again. A review and its fix is the usual case. A draft and a [Gate](/cdeck/steps/gate/) works too: you get a new draft each time you don't say yes.
+
+Two other cases don't need it:
+
+- To run tests and fix what fails, give the [Agent step](/cdeck/steps/agent/) a `verify` block.
+- To choose between two ways once, use a [Condition](/cdeck/steps/condition/).
+
+## What it needs
+
+`version: 2` at the top of the file, and three fields:
+
+- **`steps`** is what one Pass does. It can hold Agent, Model, Condition, Gate and Notify steps. Steps that create Tasks, write to GitHub, begin Child Runs or merge can't be repeated, and a Repeat can't hold another one.
+- **`until`** names a field and the values that end the Repeat. The field belongs to an Agent, Model or Gate step directly in `steps`, not inside a Condition. It needs an `enum`, a fixed list of what it can be. For a Gate it is `answer`.
+- **`max`** is the most Passes there can be: 1, 2 or 3.
+
+## While it runs
+
+cdeck checks `until` **right after the Step it names**, not at the end of the Pass. In the example a `clean` review ends the Repeat at once, and `fix` is Skipped.
+
+<Shot src={passes} alt="The Run page of Tick items with a swipe. The Step polish has two Passes. In Pass 1, review and fix Succeeded. In Pass 2, review Succeeded and fix was Skipped, because review.verdict matched." caption="The first review found something. The second was clean, so there was nothing left to fix." />
+
+Each Pass keeps its own results on the Run page. A Gate in a Repeat asks you again in every Pass, and an earlier answer doesn't count for it.
+
+If a Step fails in a Pass, the Run fails. **Retry** carries on in the same Pass.
+
+## When `max` is spent
+
+If the last Pass ends without a match, **the Repeat fails and the Run with it**. That Run can't be retried, as no Pass is left.
+
+To end it calmly, add a Guard. It reads `met`, which is `true` if `until` matched:
+
+```yaml fragment
+guard:
+  when: { met: [true] }
+  otherwise: "Still not clean after {{ polish.pass }} Passes: {{ review.brief }}"
+```
+
+The Run then ends as Completed and you get that message. Later Steps, such as a Merge, don't run.
+
+With the review first, the last fix is never reviewed. Look at it yourself before you merge.
+
+## What Steps can read
+
+| Value | What it holds |
+| --- | --- |
+| `{{ polish.pass }}` | The number of this Pass. After the Repeat, how many ran |
+| `{{ polish.met }}` | `true` or `false`: whether `until` matched |
+| `{{ review.brief }}` | A field of a Step inside, from its latest Pass |
+
+A Step can also read one that comes after it in the Pass. It then gets the value from the Pass before. In the example below `review` reads `{{ fix.summary }}`: nothing in Pass 1, and in Pass 2 what the fixer said.
+
+After the Repeat you can read the Steps up to the one `until` names, since those ran in every Pass. That is `review` here, but not `fix`.
+
+## Example: build, then review and fix
+
+Each review is a new Agent in a new conversation, so it doesn't judge its own work. `fix.summary` tells it what was done about the last findings.
+
+<Code code={reviewAndFix} lang="yaml" title="review-and-fix.yaml" />
+
+To merge without you after a clean review, put a [Merge step](/cdeck/steps/merge/) before `report`.
+
+## Fields
+
+<StepFields kind="repeat" />
+
+### The `guard` block
+
+<StepFields kind="guard" />

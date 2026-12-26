@@ -1,0 +1,72 @@
+---
+title: When a Run waits for you
+description: A Run waits for you at a Gate, or when its Agent has questions.
+---
+
+import Shot from '../../../components/Shot.astro'
+import questions from '../../../assets/workflows/questions.png'
+import phone from '../../../assets/workflows/questions-phone.png'
+
+A Run stops for you in two places: at a **Gate**, which the Workflow put there, and when it is **Asking**, because the Agent needs a decision from you. Both show in amber on the Card and under **Needs you** on the Desk, and both send a Notification.
+
+| | At a Gate | Asking |
+| --- | --- | --- |
+| Whose question | Yours, written in the file | The Agent's, about this Task |
+| How you answer | Press a button, with a note if you like | Type a reply |
+| What happens then | The Run goes on | The same Step runs again with your reply |
+
+## At a Gate
+
+Read the message, add a note if you want one, and press an answer. The [Gate page](/cdeck/steps/gate/) shows how to write one and what each answer can lead to.
+
+## When an Agent has questions
+
+<Shot src={questions} alt="The Run page of Merge changes made offline, in state Asking. The Agent asks which phone wins when both change an amount, and recommends the later change. Below are a box for your answer and three buttons." caption="The question comes with a recommendation, because an Agent wrote both." />
+
+- **Answer** sends what you typed.
+- **Go with recommended** tells the Agent to do what it recommended. Anything you typed goes with it, such as an exception. cdeck can't tell whether the Agent recommended anything, so read first.
+- **Carry on without answering** goes to the next Step with what the Agent has. Your text isn't sent.
+
+After the first two, the Step starts again in a new conversation. It gets its prompt, its questions and your replies. In its [Worktree](/cdeck/sessions/parallel/#what-each-task-gets) it finds the files as it left them. It may ask again, as often as it needs to.
+
+### Let a Step ask
+
+An Agent step asks only if its file says how. This one gives its answer an `outcome`, and `ask` says that `needs_info` means there are questions in `summary`:
+
+```yaml
+- id: build
+  type: agent
+  prompt: |
+    Build the Task below and commit your work. If you need a decision from me,
+    return needs_info with your questions in summary, each with a recommendation.
+
+    {{ task }}
+  output:
+    type: object
+    required: [outcome, summary]
+    properties:
+      outcome: { type: string, enum: [done, needs_info] }
+      summary: { type: string }
+  ask: { when: { outcome: [needs_info] }, questions: summary }
+```
+
+Ask for a recommendation in the prompt, or **Go with recommended** has nothing to go on.
+
+## From your phone
+
+The Run page opens on what waits, with the buttons at the foot. The **Run** tab beside it holds the Steps and the log.
+
+<Shot src={phone} alt="The same questions on a phone. The Questions tab is open beside Run. The answer box and the three buttons stand at the bottom of the screen." />
+
+If a Gate has two answers, its Notification usually has a button for each, so you can answer without opening cdeck. Questions always need the page.
+
+## Take your time
+
+A waiting Run has no time limit and sends no reminder. It takes no place from other Runs. Its own Task can't have another Run until you answer or press **Cancel Run**.
+
+Every answer is final and takes effect at once. cdeck doesn't ask you to confirm.
+
+## Next
+
+- [Follow and steer a Run](/cdeck/workflows/run/) while it works.
+- [Deal with a Run that failed](/cdeck/workflows/failed-run/).

@@ -1,0 +1,124 @@
+---
+title: Delegate
+description: A Delegate step begins a Run of another Workflow on each Child Task you approved.
+---
+
+import { Code } from '@astrojs/starlight/components'
+import ChildRuns from '../../../components/diagrams/ChildRuns.astro'
+import Shot from '../../../components/Shot.astro'
+import StepFields from '../../../components/StepFields.astro'
+import parentRun from '../../../assets/parent-run.png'
+import splitAndBuild from '../../../../media/pantry/workflows/split-and-build.yaml?raw'
+
+A Delegate step hands Child Tasks to another Workflow. It begins one Run on each of them, called a **Child Run**. The Run it belongs to is then their **Parent Run**.
+
+```yaml
+- id: build
+  type: delegate
+  tasks: make
+  workflow: implement
+  approved_by: ok
+```
+
+It never stands alone. Three earlier Steps prepare it, and up to two later ones bring the work back:
+
+1. An Agent step writes a list of smaller Tasks.
+2. A [Gate](/cdeck/steps/gate/) shows you the list.
+3. A [Task step](/cdeck/steps/task/) creates the Child Tasks. Here it is called `make`.
+4. **Delegate** begins a Child Run on each.
+5. A [Join](/cdeck/steps/join/) waits for them all.
+6. A [Combine](/cdeck/steps/combine/) merges their branches into one.
+
+<ChildRuns at="delegate" caption="Child Run 2 is blocked by 1, so it waits, then builds on its work. 3 depends on neither." />
+
+## When to use one
+
+Use it for a Task too big for one Agent, when the parts can each be built and committed alone. For a second Agent on the same work, such as a reviewer, add another [Agent step](/cdeck/steps/agent/) instead.
+
+It works only on Child Tasks that the same Run created. If the Child Tasks already exist, use **[Run children](/cdeck/workflows/parent-task/#run-children)** on the Parent Task. That needs no Workflow file with a Delegate step.
+
+## What it needs
+
+- `tasks` names the Task step with `create`. It must come first on every path.
+- `approved_by` names the Gate between the list and that Task step.
+- `workflow` is the file name of the Workflow each Child Run carries out, without `.yaml`. It must name the Project.
+- **[Parallel Sessions](/cdeck/sessions/parallel/)** must be on in the Project if that Workflow changes files. Each Child Run then gets a branch and a Worktree of its own.
+
+**Child Runs can't have Child Runs.** A Workflow with a Delegate step can't be the one you name here. Nor can one that sets an Assessment with `assess`, or one with an Issue step, as the new Child Tasks have no Issue.
+
+## What your answer approves
+
+Your answer at the `approved_by` Gate is the only approval. It covers every Child Run, and you aren't asked again before each one.
+
+So this Gate shows more than its message. cdeck lists each Child Task with its full text, names the Workflow, and says how many will run at a time. The Notification for it has no answer buttons: you have to open the list.
+
+A Child Run works from the title and body you saw there. If you edit the Child Task or add a Note later, that Run doesn't see it.
+
+## The order they run in
+
+Child Runs begin in the order of the list. If an item has a `blocked_by`, its Child Run waits until those of its blockers have Completed.
+
+The others can run side by side, but **by default one at a time**. The limit is `CDECK_AGENT_STEP_LIMIT`, the number of file-changing Agent steps a Project may run at once. It is 1 until you raise it. The rest wait as Queued.
+
+## What each one starts from
+
+- With no blocker, a Child Run starts from the default branch.
+- With one, it starts from that Child Run's branch, so the earlier work is there.
+- With several, cdeck starts from the first and merges the others in.
+
+That last merge can meet a Conflict, where two branches changed the same lines. The Child Run then fails, and you resolve it in a Session. With `resolve: {}` on the Delegate step, an Agent tries first. It can't ask you anything, and no Gate follows.
+
+## While they run
+
+The Step succeeds as soon as all Child Runs have begun. It doesn't wait for them. Without a Join, the Parent Run goes straight on and may end long before they do.
+
+<Shot src={parentRun} alt="The Run page of Shared shopping lists, At a Join. Under the Step build are seven Child Runs. Two are Completed, one is Running, one is Asking, two are Queued and one has Failed. Each line says what the Child Run starts from." caption="Under build, each Child Run has its state and what it builds on. Press one to open it." />
+
+A Child Run asks you, fails and is retried like any Run. It must commit something: one that ends with no commit of its own counts as Failed. So a Workflow that only reads can't be used here.
+
+**Cancel Run** on the Parent Run cancels the Child Runs that haven't ended. If you cancel one Child Run, those that build on it are cancelled too, and the others go on.
+
+## When the Step itself fails
+
+It checks everything before it begins anything. If the Workflow has become invalid, or a Child Task is already in Done or has another Run, the Step fails and no Child Run begins. Put that right, then **Retry**.
+
+## What later Steps can use
+
+There is no `{{ build.… }}` to read. A Join names this Step, as `delegate: build`, and gives you the results.
+
+## Example: split and build
+
+An Agent splits the Task and you read the list. On `go` the Child Tasks are created and built, and the Run waits for them.
+
+<Code code={splitAndBuild} lang="yaml" title="split-and-build.yaml" />
+
+The Workflow it delegates to is an ordinary one:
+
+```yaml
+version: 2
+name: implement
+description: Build one Child Task and commit it.
+projects: [Pantry]
+steps:
+  - id: build
+    type: agent
+    prompt: |
+      Build the Task below and commit your work.
+
+      {{ task }}
+    output:
+      type: object
+      required: [summary]
+      properties:
+        summary: { type: string }
+```
+
+When this Run ends, each Child Task has its own branch, and you merge them one by one. To get one branch for all of it, add a [Combine](/cdeck/steps/combine/) after `wait`.
+
+## Fields
+
+<StepFields kind="delegate" />
+
+### The `resolve` block
+
+<StepFields kind="resolve" />

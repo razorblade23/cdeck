@@ -1,0 +1,81 @@
+---
+title: The Terminal
+description: Type, paste, scroll and look on in a Session, from a computer or a phone.
+---
+
+import Shot from '../../../components/Shot.astro'
+import asking from '../../../assets/sessions/needs-input.png'
+import phone from '../../../assets/sessions/terminal-phone.png'
+
+The Terminal shows a Session in your browser. It is the Agent's own interface, so you type, answer and interrupt as you would in a shell. Open it with **Open terminal** on the Card or in the Task.
+
+<Shot src={asking} alt="The Terminal of a Session that needs input. Claude Code asks to run a script and offers four answers. The bar above has Read-only, Stop, Capture idea and Sessions." caption="A permission prompt. Press a number, or Enter for the marked answer." />
+
+**Sessions** in the bar lists every live Session of all your Projects, those that need you first, so you can go from one to the next.
+
+## Keys that differ
+
+| Key | What it does |
+| --- | --- |
+| `Shift+Enter` | Starts a new line without sending. |
+| `Ctrl+V` | Pastes text, or files if the clipboard holds no text. |
+| `Ctrl+C` | Copies what you selected in the browser. With nothing selected it interrupts the Agent. |
+
+On macOS, copy and paste with `Cmd`. Keys the browser keeps for itself, such as `Ctrl+W`, never reach the Agent.
+
+## Scroll, select and copy
+
+The mouse wheel scrolls back through the conversation. Scroll to the bottom again before you type.
+
+Drag to select, and the text is copied when you let go. To select as in any other page, hold `Shift` while you drag (`Option` on macOS), then press `Ctrl+C`.
+
+Copy and paste need `localhost` or HTTPS. Over plain HTTP the browser refuses them.
+
+## Send images and files
+
+Paste a screenshot, or drop files onto the Terminal. cdeck puts each file on the machine the Agent runs on and types its path into the prompt. Add your text and press Enter yourself.
+
+- Any file up to 30 MB works, but not folders.
+- **Answer an open question first.** An image pasted while the Agent waits for a permission or an answer is lost.
+- The Agent may ask for permission before it reads a file that isn't an image.
+
+## On a phone
+
+<Shot src={phone} alt="The Terminal on a phone. The Agent asks which order a shopping list should have. Under it is a row of keys: Select text, Esc, Tab, Shift+Tab and arrows." caption="Swipe the row of keys sideways for the rest." />
+
+A row of keys below the Terminal has those your phone's keyboard lacks:
+
+- **Esc**, **Tab**, **Shift+Tab** and the arrows, enough to answer most prompts.
+- **Ctrl**: tap it, then type a letter. **Ctrl+C** has a key of its own.
+- **Newline** starts a new line. Enter sends.
+- **Paste** and **File** send text, pictures and files.
+- **Select text** shows the screen as plain text you can press and hold to copy.
+
+Swipe on the Terminal to scroll.
+
+## Look without touching
+
+Turn on **Read-only** in the bar, a lock on a phone. Nothing you type, paste or drop reaches the Agent, so a stray key can't answer a permission prompt. You can still scroll. It holds for this page only and is off again after a reload.
+
+## Open it in several places
+
+The same Session can be open on your computer, your phone and in a shell at once. All of them show the same screen and can type. It takes the size of the one used last, so it may look cut off on a phone until you type there.
+
+To join from a shell on the machine, copy the command from the Task or the **Sessions** list:
+
+```sh
+tmux attach -t '=task-8'
+```
+
+The number in it is cdeck's own and can differ from the Task's `T-` number. Leave with `Ctrl+B`, then `D`. The Session goes on.
+
+## When it ends
+
+The last screen stays with **Session ended** above it, until you close the page. **Resume** is there too. cdeck doesn't save what was on the screen, but **Resume** brings the conversation back.
+
+If the connection drops, the Terminal says **Reconnecting…** and comes back by itself.
+
+## Where to go next
+
+- To know what the states in the bar mean: [Start, stop and resume a Session](/cdeck/sessions/start/#see-what-it-is-doing).
+- To use cdeck from your phone: [Reach it from your phone](/cdeck/get-started/#reach-it-from-your-phone).

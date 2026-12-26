@@ -1,0 +1,77 @@
+version: 2
+name: plan-build-review
+description: Plan the Task, ask me if it is risky, build it, then review and fix it.
+projects: [Pantry]
+steps:
+  - id: plan
+    type: agent
+    changes_files: false
+    prompt: |
+      Read the Task and write a short plan for it. Change nothing.
+      The risk is high if the plan touches stored recipes or lists.
+
+      {{ task }}
+    output:
+      type: object
+      required: [plan, risk]
+      properties:
+        plan: { type: string }
+        risk: { type: string, enum: [low, high] }
+
+  - id: by_risk
+    type: condition
+    value: plan.risk
+    cases:
+      high:
+        - id: ok
+          type: gate
+          message: |
+            This plan is risky. Build it?
+
+            {{ plan.plan }}
+          answers: [build, stop]
+          guard:
+            when: { answer: [build] }
+            otherwise: You stopped the Run at the plan.
+    otherwise: []
+
+  - id: build
+    type: agent
+    prompt: |
+      Carry out this plan and commit your work:
+
+      {{ plan.plan }}
+
+      {{ task }}
+
+  - id: polish
+    type: repeat
+    max: 2
+    until: { value: review.verdict, in: [clean] }
+    steps:
+      - id: review
+        type: agent
+        changes_files: false
+        prompt: |
+          Review the commits on this branch against the plan. Change nothing.
+
+          {{ plan.plan }}
+        output:
+          type: object
+          required: [verdict, findings]
+          properties:
+            verdict: { type: string, enum: [clean, fix] }
+            findings: { type: string }
+      - id: fix
+        type: agent
+        prompt: |
+          Fix what the review found and commit your work:
+
+          {{ review.findings }}
+    guard:
+      when: { met: [true] }
+      otherwise: The review still finds problems. Look at the Run page.
+
+  - id: report
+    type: notify
+    message: Built and reviewed. The work is ready for you to look at.

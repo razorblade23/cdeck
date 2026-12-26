@@ -1,0 +1,69 @@
+name: Website
+
+# The public docs (website/, ADR-0069). A Pull request builds them and checks their links; a push
+# to main publishes them on GitHub Pages.
+on:
+  pull_request:
+    paths:
+      - "website/**"
+      # Its links to the site are checked.
+      - "README.md"
+      # The field tables of the Step pages are built from it.
+      - "backend/src/cdeck/workflows/schema.json"
+      - ".github/workflows/website.yml"
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - "backend/src/cdeck/workflows/schema.json"
+      - ".github/workflows/website.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push ends the build of the one before. A publication under way is let finish.
+concurrency:
+  group: website-${{ github.event_name == 'pull_request' && github.ref || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Build and check links
+        working-directory: website
+        run: |
+          npm ci
+          npm run build
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Check the pages' Workflow examples and the recordings
+        working-directory: backend
+        run: uv run --locked pytest tests/test_website_examples.py tests/test_website_recordings.py
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: website/dist
+
+  deploy:
+    # Also keeps a run started by hand from publishing another branch.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
