@@ -39,6 +39,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/opening-worktrees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Opening Worktrees
+         * @description For `cdeck task`, to tell the Project of a Worktree while its Session is still opening.
+         */
+        get: operations["list_opening_worktrees_api_projects_opening_worktrees_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -3651,6 +3671,16 @@ export interface components {
             /** Blockers */
             blockers: components["schemas"]["BlockerLink"][];
         };
+        /**
+         * OpeningWorktreeRead
+         * @description A Worktree made for an opening still under way, which its Task doesn't have yet.
+         */
+        OpeningWorktreeRead: {
+            /** Project Id */
+            project_id: number;
+            /** Path */
+            path: string;
+        };
         /** OutlineBranch */
         OutlineBranch: {
             /** Name */
@@ -5473,6 +5503,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_opening_worktrees_api_projects_opening_worktrees_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpeningWorktreeRead"][];
                 };
             };
         };

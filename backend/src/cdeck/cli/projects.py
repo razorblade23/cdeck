@@ -15,7 +15,14 @@ def resolve_project(ctx: Context, name: str | None) -> dict[str, Any]:
     if name is not None:
         return _named(ctx, projects, name)
     cwd = os.path.realpath(ctx.cwd)
-    found = _by_directory(projects, cwd) or _by_worktree(ctx, projects, cwd)
+    found = (
+        _by_directory(projects, cwd)
+        or _by_worktree(ctx, projects, cwd)
+        or _by_opening(ctx, projects, cwd)
+        # An opening may have ended since the Tasks were read: it stores the Worktree on its
+        # Task before it is no longer listed, so the Tasks read now have it.
+        or _by_worktree(ctx, projects, cwd)
+    )
     if found is not None:
         return found
     raise CliError(
@@ -45,6 +52,14 @@ def _by_worktree(ctx: Context, projects: list[dict], cwd: str) -> dict[str, Any]
             worktree = task.get("worktree_path")
             if worktree and _is_within(cwd, os.path.realpath(worktree)):
                 return project
+    return None
+
+
+def _by_opening(ctx: Context, projects: list[dict], cwd: str) -> dict[str, Any] | None:
+    """By the Worktree of a Session still opening, which no Task has yet."""
+    for opening in ctx.api.get("/projects/opening-worktrees"):
+        if _is_within(cwd, os.path.realpath(opening["path"])):
+            return next((p for p in projects if p["id"] == opening["project_id"]), None)
     return None
 
 
