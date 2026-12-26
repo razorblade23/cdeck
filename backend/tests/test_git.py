@@ -208,6 +208,31 @@ def test_a_taken_branch_name_gets_a_number_and_what_had_it_is_left(world: World)
     }
 
 
+def test_a_branch_named_like_the_folder_of_the_new_one_makes_it_do_without(world: World) -> None:
+    world.repositories.make_branch(world.repository, "T-1")
+
+    made = [world.adapter.add_worktree(str(world.repository), "T-1/title") for _ in range(2)]
+
+    assert [worktree.branch for worktree in made] == ["T-1-title", "T-1-title-2"]
+
+
+@pytest.mark.parametrize(
+    ("branch", "name"),
+    [("T-42/fix-it", "T-42-fix-it"), ("T-42", "T-42"), ("cdeck/42-fix-it", "42-fix-it")],
+)
+def test_the_directory_of_a_worktree_is_named_after_its_branch_and_not_nested(
+    world: World, branch: str, name: str
+) -> None:
+    first = Path(world.adapter.add_worktree(str(world.repository), branch).path)
+    shutil.rmtree(first)
+    again = world.adapter.restore_worktree(str(world.repository), branch, str(first))
+
+    assert again is not None
+    for path in (first, Path(again.path)):
+        assert re.fullmatch(re.escape(name) + "-[0-9a-f]{8}", path.name)
+    assert first.parent == Path(again.path).parent
+
+
 def test_a_folder_of_the_checkout_has_its_counterpart_in_the_worktree(world: World) -> None:
     world.repositories.commit_folder(world.repository, "apps/web")
     folder = world.repository / "apps" / "web"
@@ -678,19 +703,15 @@ def test_a_branch_made_as_cdeck_is_interrupted_is_removed(real: World, tmp_path:
     assert_nothing_made(real)
 
 
-@pytest.mark.parametrize("in_the_way", ["cdeck", "cdeck/1/deeper"])
-def test_a_branch_in_the_way_of_the_name_is_left(real: World, in_the_way: str) -> None:
+@pytest.mark.parametrize(
+    ("in_the_way", "name"), [("cdeck", "cdeck-1"), ("cdeck/1/deeper", "cdeck/1-2")]
+)
+def test_a_branch_in_the_way_of_the_name_is_left(real: World, in_the_way: str, name: str) -> None:
     real.repositories.make_branch(real.repository, in_the_way)
     before = real.repositories.branches_of(real.repository)
 
-    if in_the_way == "cdeck":  # no name under it can be had
-        with pytest.raises(GitError):
-            real.adapter.add_worktree(str(real.repository), "cdeck/1")
-        assert real.repositories.worktrees_of(real.repository) == []
-        assert real.repositories.branches_of(real.repository) == before
-    else:
-        assert real.adapter.add_worktree(str(real.repository), "cdeck/1").branch == "cdeck/1-2"
-        assert real.repositories.branches_of(real.repository).items() >= before.items()
+    assert real.adapter.add_worktree(str(real.repository), "cdeck/1").branch == name
+    assert real.repositories.branches_of(real.repository).items() >= before.items()
 
 
 def test_a_worktree_removed_by_hand_keeps_its_branch_name_and_registration(real: World) -> None:

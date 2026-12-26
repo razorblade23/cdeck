@@ -109,7 +109,7 @@ def test_a_stacked_child_fails_with_no_fallback_if_its_blockers_branch_is_gone_o
     assert branch in step["failure_message"]
     assert failed["base"] is None
     # No Worktree was made for it, from the default branch or any other.
-    assert all(not w.branch.startswith(f"cdeck/{second['task_id']}-") for w in git.added)
+    assert all(not w.branch.startswith(f"T-{second['task_id']}/") for w in git.added)
 
 
 def test_a_child_that_completes_with_nothing_ahead_of_the_default_branch_fails(
@@ -152,7 +152,7 @@ def test_a_stacked_child_that_adds_nothing_to_its_blockers_branch_fails(
     assert failed["state"] == "failed"
     [step] = [s for s in failed["steps"] if s["state"] == "failed"]
     assert step["failure_reason"] == "nothing_committed"
-    [made] = [w for w in git.added if w.branch.startswith(f"cdeck/{second['task_id']}-")]
+    [made] = [w for w in git.added if w.branch.startswith(f"T-{second['task_id']}/")]
     assert failed["base"] == made.base == tip_of(git, tmp_path, git.added[0].branch)
 
 

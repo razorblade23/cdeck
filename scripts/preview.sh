@@ -466,7 +466,7 @@ def difference(path, text="@@ -1,2 +1,2 @@\n same\n-theirs\n+both of them", what
 
 FILES = ["src/settings/a_module_with_a_long_name_to_wrap_on_a_phone.py", "docs/settings.md"]
 
-def merging(made, branch="cdeck/12-settings-page"):
+def merging(made, branch="T-12/settings-page"):
     merged = [{"index": 0, "task_id": 1, "run_id": None, "issue_number": None,
                "title": "Sample Task merged by hand, so with no Run", "commit": "0" * 40}]
     conflict = {"commit": "c" * 40, "into": "d" * 40, "paths": FILES, "tree": "e" * 40, "markers": {}}
@@ -513,7 +513,7 @@ for name, of in resolving.items():
         attempt(step, merging=json.dumps(merging(made)), cost_usd=0.6, turns=14)
     else:
         change("step", step, state="failed", finished_at=ago(3), output={"fixes": [], "resolved": []},
-               failure_reason="merge_conflict", failure_message="Merging main into cdeck/12-settings-page conflicts in "
+               failure_reason="merge_conflict", failure_message="Merging main into T-12/settings-page conflicts in "
                + ", ".join(FILES) + ". The Agent could not resolve it: the two sides contradict each other on the default value.")
         attempt(step, state="failed", reason="merge_conflict", merging=json.dumps(merging(None)), cost_usd=0.6, turns=14)
 

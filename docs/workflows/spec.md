@@ -1295,6 +1295,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   Those files are the repository's `info/exclude` and every `.gitignore` except those in a folder that the rules of the folders above it ignore (a `.gitignore` that ignores itself counts, a file that can't be read counts as its own state).
   An Attempt made before cdeck kept the rules is checked in full.
   If git can't be read the Step fails as `checks_unavailable`.
+  A new branch is not a change if it is [named as cdeck names a Worktree's](../worktrees.md#where-worktrees-and-branches-are-made), or as one that keeps a commit of a deleted Worktree ([ADR-0008](../adr/0008-cdeck-owns-one-worktree-per-task.md)): another Task may get one meanwhile.
   A branch is not a change if it is the `worktree_branch` of another Task in the same Project that was busy during the Attempt and the move only added commits, that is, the old tip is in the new branch (ADR-0035).
   The moves of a branch that a Combine step made itself, a put-back included, are no change either, and commits added between them count only where its Task was busy (ADR-0038).
   A Task was busy if an Attempt of it overlapped this one in time, a Combine step of it was carried out in that time, or it had a live Session or a cancelled step still stopping as this Attempt began or as it ended.

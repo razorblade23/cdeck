@@ -81,12 +81,12 @@ def test_a_new_branch_is_made_only_if_the_tasks_branch_is_gone(
     git.commit(repository)
     client.patch(f"/api/tasks/{task['id']}", json={"title": "second title"})
     shutil.rmtree(old)
-    git.delete_branch(repository, f"cdeck/{task['id']}-first-title")
+    git.delete_branch(repository, f"T-{task['id']}/first-title")
 
     resumed(client, task["id"])
 
     made = directory(session_host)
-    assert git.branch_of(made) == f"cdeck/{task['id']}-second-title"
+    assert git.branch_of(made) == f"T-{task['id']}/second-title"
     assert git.head_of(made) == git.head_of(repository)
     assert git.worktrees_of(repository) == [made]
     assert list(git.branches_of(repository)) == [git.branch_of(made)]

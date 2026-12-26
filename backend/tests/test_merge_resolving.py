@@ -173,7 +173,7 @@ class Resolving:
     @property
     def pushed(self) -> str | None:
         """Where the branch is on `origin`, None if it was never pushed."""
-        listed = run_git(self.origin, "for-each-ref", "--format=%(objectname)", "refs/heads/cdeck")
+        listed = run_git(self.origin, "for-each-ref", "--format=%(objectname)", "refs/heads/T-*/**")
         return listed or None
 
     def parents(self, commit: str) -> list[str]:

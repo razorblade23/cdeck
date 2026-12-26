@@ -266,7 +266,7 @@ def test_with_parallel_sessions_the_session_runs_in_a_worktree_of_the_new_task(
 
     [launch] = session_host.launches
     assert task["worktree_path"] == launch.working_dir
-    assert git.branch_of(Path(launch.working_dir)) == f"cdeck/{task['id']}-claude-code-session"
+    assert git.branch_of(Path(launch.working_dir)) == f"T-{task['id']}/claude-code-session"
 
 
 @pytest.mark.parallel_sessions

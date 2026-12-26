@@ -272,7 +272,9 @@ class Git(Protocol):
     def add_worktree(self, directory: str, branch: str, base: str | None = None) -> NewWorktree:
         """Make a new branch, and a Worktree of the repository of the checkout holding the
         directory with it checked out, in a new directory outside the repository. The branch is
-        named `branch`, with a number added if that name is taken. It starts at the commit
+        named `branch`, with a number added if that name is taken, and with hyphens for its
+        slashes if a branch has the name of one of its folders (git can't have both `T-1` and
+        `T-1/title`). It starts at the commit
         that the ref or commit `base` leads to, or, if `base` is None, at `default_base`. The
         Worktree gets copies of the files git
         ignores in the checkout that the `.worktreeinclude` at its top matches. No branch,
@@ -773,7 +775,7 @@ class GitCli:
         """
         path = None
         try:
-            path = self._make_directory(branch.rsplit("/", 1)[-1])
+            path = self._make_directory(_directory_name(branch))
             _run(
                 directory,
                 *("worktree", "add", "--quiet", "--", path, branch),
@@ -1569,10 +1571,13 @@ def _make_branch(
     timeout_seconds: float,
     query_timeout_seconds: float = QUERY_TIMEOUT_SECONDS,
 ) -> str:
-    """Make a new branch at the commit, named `branch`, with a number added if that is taken,
-    and return its name. Should git not get to its end, as when it takes too long or cdeck is
+    """Make a new branch at the commit, named `branch`, with hyphens for its slashes if a branch
+    has the name of one of its folders, and with a number added if that is taken, and return its
+    name. Should git not get to its end, as when it takes too long or cdeck is
     interrupted, the branch is removed if it was made, and no other name is tried.
     """
+    if _is_folder_a_branch(directory, branch, query_timeout_seconds):
+        branch = branch.replace("/", "-")
     name, number = branch, 1
     while True:
         if not _is_taken(directory, name, query_timeout_seconds):
@@ -1596,6 +1601,27 @@ def _make_branch(
                 raise
         number += 1
         name = f"{branch}-{number}"
+
+
+def _directory_name(branch: str) -> str:
+    """What the directory of a Worktree with the branch is named after: the whole branch, as one
+    name, but for the prefix that the branches cdeck made before had.
+    """
+    return branch.removeprefix(RESCUE_PREFIX).replace("/", "-")
+
+
+def _is_folder_a_branch(directory: str, branch: str, timeout_seconds: float) -> bool:
+    """Whether a branch has the name of a folder the branch would be in."""
+    parts = branch.split("/")
+    folders = [f"refs/heads/{'/'.join(parts[:end])}" for end in range(1, len(parts))]
+    if not folders:
+        return False
+    listed = _run(
+        directory,
+        *("for-each-ref", "--format=%(refname)", *folders),
+        timeout_seconds=timeout_seconds,
+    )
+    return not set(folders).isdisjoint(listed.splitlines())  # those under them are listed too
 
 
 def _is_taken(directory: str, branch: str, timeout_seconds: float) -> bool:
