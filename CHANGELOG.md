@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Wrap wide tables in the Terminal instead of cutting them off ([#683](https://github.com/razorblade23/cdeck/pull/683))
 - More public docs pages, and the app problems found while writing them ([#682](https://github.com/razorblade23/cdeck/pull/682))
 - Say what an answer the Gate's Guard stops really does ([#681](https://github.com/razorblade23/cdeck/pull/681))
 - Public docs: a site for people who use cdeck ([#680](https://github.com/razorblade23/cdeck/pull/680))

@@ -1246,10 +1246,14 @@ def test_joining_a_viewer_with_a_tmux_that_cannot_be_queried_is_an_error(
 
 @pytest.mark.parametrize(
     "chosen",
-    [{}, {"CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1"}],
-    ids=["no-choice", "the-users-renderer"],
+    [
+        {},
+        {"CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN": "1"},
+        {"CLAUDE_CODE_HORIZONTAL_SCROLL": "1"},
+    ],
+    ids=["no-choice", "the-users-renderer", "the-users-sideways-scrolling"],
 )
-def test_claude_is_told_to_use_24_bit_colour_and_nothing_about_its_renderer(
+def test_claude_is_told_to_use_24_bit_colour_and_wrap_tables_and_nothing_about_its_renderer(
     tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, chosen: dict[str, str]
 ) -> None:
     # This process may itself run under Claude Code.
@@ -1264,7 +1268,12 @@ def test_claude_is_told_to_use_24_bit_colour_and_nothing_about_its_renderer(
 
     error = failed_launch(tmux.host(claude_command=claude, watch_seconds=10), tmp_path)
 
-    expected = {**chosen, "CLAUDE_CODE_TMUX_TRUECOLOR": "1", "COLORTERM": "truecolor"}
+    expected = {
+        "CLAUDE_CODE_HORIZONTAL_SCROLL": "0",
+        **chosen,
+        "CLAUDE_CODE_TMUX_TRUECOLOR": "1",
+        "COLORTERM": "truecolor",
+    }
     assert (error.output or "").splitlines() == sorted(f"{k}={v}" for k, v in expected.items())
 
 
