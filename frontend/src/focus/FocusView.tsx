@@ -5,6 +5,7 @@ import { useNarrowScreen, useTightFocusBar } from '../layout'
 import { BOARD_PATH, navigate } from '../navigation'
 import { useProjects, type Project } from '../projects/api'
 import { pickProject, readLastProjectId } from '../projects/lastProject'
+import { mayLeave } from '../leaveGuard'
 import { useShortcut } from '../shortcuts'
 import {
   useFocusBoard,
@@ -24,6 +25,7 @@ import { IconButton } from '../IconButton'
 import { BarButton } from '../page'
 import { UsageReadout } from '../usage/UsageReadout'
 import { CurrentTask } from './CurrentTask'
+import { mayShowTask } from './leaving'
 
 /**
  * The Focus view, filling the window: only the current Task, which is the top one in Now unless you
@@ -121,6 +123,7 @@ export function FocusView() {
   }
 
   function switchTo(taskId: number) {
+    if (!mayShowTask(taskId, currentId)) return
     if (taskId !== currentId) setAskedFor(taskId)
     setSwitchedToId(taskId)
   }
@@ -244,7 +247,10 @@ export function FocusView() {
               takesKeys={shown.takesKeys}
               noteDrafts={noteDrafts}
               finishDisabled={finish.isPending}
-              onFinish={(stopSession) => finishCurrent(current.id, stopSession)}
+              onFinish={(stopSession) => {
+                // Asked here, once: `finishCurrent` calls itself again after each refusal.
+                if (mayLeave()) finishCurrent(current.id, stopSession)
+              }}
             />
           </>
         ) : board.isPlaceholderData ? (

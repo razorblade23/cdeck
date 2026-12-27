@@ -39,7 +39,7 @@ export function ChosenFiles({ files }: { files: TaskFiles }) {
  * did happen, if anything, before the list, such as "The Task was added, but".
  */
 export function UploadOutcome({ files, savedNote }: { files: TaskFiles; savedNote?: string }) {
-  const { phase, status } = files
+  const { phase, status, into } = files
   if (phase.at === 'uploading') {
     return (
       <p ref={status} role="status" tabIndex={-1} className="upload-status">
@@ -54,7 +54,7 @@ export function UploadOutcome({ files, savedNote }: { files: TaskFiles; savedNot
       <p className="board-alert">
         {savedNote
           ? `${savedNote} ${one ? 'this file was not:' : 'these files were not:'}`
-          : `${one ? 'This file was' : 'These files were'} not added to the Task:`}
+          : `${one ? 'This file was' : 'These files were'} not added to the ${into}:`}
       </p>
       <ul className="chosen-files">
         {phase.failed.map(({ file, why }, index) => (
@@ -92,7 +92,7 @@ export function FailedActions({ files }: { files: TaskFiles }) {
         ref={tryAgain}
         type="button"
         data-variant="primary"
-        onClick={() => retry(phase.taskId, phase.failed)}
+        onClick={() => retry(phase.target, phase.failed)}
       >
         Try again
       </button>

@@ -17,6 +17,7 @@ import { IconButton } from '../IconButton'
 import { ProjectTag } from '../page'
 import { TaskNumber } from '../tasks/TaskNumber'
 import { FocusTerminal } from './FocusTerminal'
+import { mayToggleDetails } from './leaving'
 
 type Props = {
   task: NowTask
@@ -78,6 +79,10 @@ export function CurrentTask({
   // Where the Terminal puts its controls in the phone layout, once that has been made.
   const [controlsSlot, setControlsSlot] = useState<HTMLElement | null>(null)
 
+  function toggleDetails() {
+    if (mayToggleDetails(detailsOpen)) setDetailsOpen(!detailsOpen)
+  }
+
   function cancelDone() {
     setAskingStop(false)
     screen.current?.focus() // so that the next key goes to Claude Code again
@@ -117,13 +122,13 @@ export function CurrentTask({
               icon="chevronDown"
               label={detailsOpen ? 'Hide details' : 'Show details'}
               expanded={detailsOpen}
-              onClick={() => setDetailsOpen((open) => !open)}
+              onClick={toggleDetails}
             />
           ) : (
             <button
               className="details-toggle"
               aria-expanded={detailsOpen}
-              onClick={() => setDetailsOpen((open) => !open)}
+              onClick={toggleDetails}
             >
               <Icon name="chevronDown" className="details-chevron" />
               {detailsOpen ? 'Hide details' : 'Show details'}
@@ -244,6 +249,7 @@ function Details({ task }: { task: NowTask }) {
       )}
       <Timeline
         taskId={task.id}
+        column={task.column}
         projectId={task.project_id}
         issueNumber={task.issue_number}
         issueUrl={task.issue_url}

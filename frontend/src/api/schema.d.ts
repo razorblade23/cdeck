@@ -1880,7 +1880,8 @@ export interface paths {
         /**
          * Attach File
          * @description Keep the file that is the request's body for the Task, and name its path at the end of the
-         *     Task's body. `name` is the uploaded file's.
+         *     Task's body, or with `note_id` at the end of that Note of the Task's. `name` is the uploaded
+         *     file's.
          */
         post: operations["attach_file_api_tasks__task_id__files_post"];
         delete?: never;
@@ -9103,6 +9104,7 @@ export interface operations {
         parameters: {
             query?: {
                 name?: string;
+                note_id?: number | null;
             };
             header?: {
                 "x-cdeck-author"?: components["schemas"]["Author"];

@@ -19,9 +19,15 @@ router = APIRouter(tags=["tasks"])
     dependencies=[user_only("attach a file to a Task")],
     openapi_extra=FILE_BODY,
 )
-async def attach_file(request: Request, task_id: int, name: Annotated[str, Query()] = "") -> None:
+async def attach_file(
+    request: Request,
+    task_id: int,
+    name: Annotated[str, Query()] = "",
+    note_id: int | None = None,
+) -> None:
     """Keep the file that is the request's body for the Task, and name its path at the end of the
-    Task's body. `name` is the uploaded file's.
+    Task's body, or with `note_id` at the end of that Note of the Task's. `name` is the uploaded
+    file's.
     """
     try:
         content = await read_file(request)
@@ -29,5 +35,11 @@ async def attach_file(request: Request, task_id: int, name: Annotated[str, Query
         return  # nobody is left to answer, and a file cut short is not kept
     state = request.app.state
     await run_in_threadpool(
-        uploaded_files.attach_to_task, state.engine, state.session_host, task_id, name, content
+        uploaded_files.attach_to_task,
+        state.engine,
+        state.session_host,
+        task_id,
+        name,
+        content,
+        note_id,
     )

@@ -255,21 +255,28 @@ export function useCreateTask(projectId: number) {
   })
 }
 
+/** What files are attached to: a Task, or with `noteId` one of its Notes. */
+export type FileTarget = { taskId: number; noteId?: number }
+
 /**
- * Upload files for a Task, one after another, each named in its body as it arrives. Gives those
- * that failed, and why. It goes on should whatever asked for it leave the screen.
+ * Upload files for a Task, one after another, each named in its body, or in the Note, as it
+ * arrives. Gives those that failed, and why. It goes on should whatever asked for it leave the
+ * screen.
  */
 export function useAttachFiles() {
-  const refetchBoards = useRefetchBoards()
+  const queryClient = useQueryClient()
   return useCallback(
-    async (taskId: number, files: File[]) => {
+    async ({ taskId, noteId }: FileTarget, files: File[]) => {
+      const query: Record<string, string> = noteId === undefined ? {} : { note_id: String(noteId) }
       const failed = await uploadInOrder(files, (file) =>
-        uploadFile(`/tasks/${taskId}/files`, file),
+        uploadFile(`/tasks/${taskId}/files`, file, query),
       )
-      refetchBoards() // which show the Task's new body
+      // Which show the new body or Note. A Note's is waited for, so that it is not edited as it was.
+      const refetched = queryClient.invalidateQueries({ queryKey: allBoards })
+      if (noteId !== undefined) await refetched
       return failed
     },
-    [refetchBoards],
+    [queryClient],
   )
 }
 

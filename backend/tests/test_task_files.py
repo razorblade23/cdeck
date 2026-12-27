@@ -18,6 +18,7 @@ from test_terminal_files import PDF, app_client, kept  # noqa: F401
 from test_terminal_images import LIMIT, PNG
 from workflow_helpers import write_workflow
 
+from cdeck.board.notes import NOTE_MAX_LENGTH
 from cdeck.workflows import records
 from cdeck.workflows.read_paths import ReadPathPolicy
 
@@ -28,10 +29,24 @@ def attach(
     content: bytes = PDF,
     name: str = "report.pdf",
     headers: dict[str, str] | None = None,
+    note_id: int | None = None,
 ):
+    params: dict[str, str | int] = {"name": name}
+    if note_id is not None:
+        params["note_id"] = note_id
     return client.post(
-        f"/api/tasks/{task_id}/files", params={"name": name}, content=content, headers=headers
+        f"/api/tasks/{task_id}/files", params=params, content=content, headers=headers
     )
+
+
+def add_note(client: TestClient, task_id: int, text: str = "See this.") -> int:
+    response = client.post(f"/api/tasks/{task_id}/notes", json={"text": text})
+    assert response.status_code == 201
+    return response.json()["id"]
+
+
+def notes_of(client: TestClient, task_id: int) -> list[dict]:
+    return client.get(f"/api/tasks/{task_id}/notes").json()
 
 
 def body_of(client: TestClient, task_id: int) -> str | None:
@@ -188,6 +203,115 @@ def test_a_file_is_kept_until_the_task_is_in_done_or_deleted(
         assert app_client.delete(f"/api/tasks/{task_id}").status_code == 204
 
     assert kept(session_host) == 0
+
+
+# --- files of a Note ----------------------------------------------------------------------------
+
+
+def test_a_file_is_named_at_the_end_of_the_note_and_the_task_is_left_alone(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> None:
+    task_id = make_task(client, project["id"], "a", body="What to do.")["id"]
+    note_id = add_note(client, task_id)
+
+    assert attach(client, task_id, note_id=note_id).status_code == 204
+
+    [file] = session_host.files
+    [note] = notes_of(client, task_id)
+    assert note["text"] == f"See this.\n\nAttached file: `{file.path}`"
+    assert note["edited_at"] is None
+    assert body_of(client, task_id) == "What to do."
+
+
+def test_files_are_added_to_a_note_in_order_and_an_edit_stays_marked_as_it_was(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    note_id = add_note(client, task_id)
+    other = add_note(client, task_id, "Another.")
+    edited = client.patch(f"/api/notes/{note_id}", json={"text": "Edited."}).json()
+
+    attach(client, task_id, name="one.log", note_id=note_id)
+    attach(client, task_id, name="two.log", note_id=note_id)
+
+    one, two = (file.path for file in session_host.files)
+    first, second = notes_of(client, task_id)
+    assert first["text"] == f"Edited.\n\nAttached file: `{one}`\n\nAttached file: `{two}`"
+    assert first["edited_at"] == edited["edited_at"]
+    assert (second["id"], second["text"]) == (other, "Another.")
+
+
+def test_a_note_of_a_linked_task_takes_files(
+    client: TestClient, session_host: FakeSessionHost, github: FakeGitHub, tmp_path: Path
+) -> None:
+    project = make_synced_project(client, tmp_path)
+    github.open_issue(REPO, 7, "From GitHub")
+    sync(client, project["id"])
+    [task] = client.get(f"/api/projects/{project['id']}/tasks").json()
+    note_id = add_note(client, task["id"])
+
+    assert attach(client, task["id"], note_id=note_id).status_code == 204
+
+    [file] = session_host.files
+    assert notes_of(client, task["id"])[0]["text"].endswith(f"Attached file: `{file.path}`")
+
+
+def test_a_note_of_a_task_in_done_takes_no_file(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    note_id = add_note(client, task_id)
+    moved(client, task_id, "done")
+
+    assert refused(attach(client, task_id, note_id=note_id), session_host) == (409, "task_done")
+
+
+def test_an_agent_may_not_attach_a_file_to_a_note(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    note_id = add_note(client, task_id)
+
+    response = attach(client, task_id, note_id=note_id, headers={"X-Cdeck-Author": "agent"})
+
+    assert refused(response, session_host) == (403, "agent_forbidden")
+
+
+@pytest.mark.parametrize("whose", ["nobody's", "another Task's"])
+def test_a_note_that_is_not_the_tasks_is_refused(
+    client: TestClient, session_host: FakeSessionHost, project: dict, task_id: int, whose: str
+) -> None:
+    other = make_task(client, project["id"], "b")["id"]
+    note_id = 404 if whose == "nobody's" else add_note(client, other)
+
+    response = attach(client, task_id, note_id=note_id)
+
+    assert refused(response, session_host) == (404, "note_not_found")
+    assert [note["text"] for note in notes_of(client, other)] in ([], ["See this."])
+
+
+def test_a_note_without_room_for_the_path_is_refused(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    text = "x" * NOTE_MAX_LENGTH
+    note_id = add_note(client, task_id, text)
+
+    response = attach(client, task_id, note_id=note_id)
+
+    assert refused(response, session_host) == (422, "note_too_long")
+    assert notes_of(client, task_id)[0]["text"] == text
+
+
+@pytest.mark.parametrize("change", ["done", "deleted"])
+def test_a_file_is_removed_again_if_the_note_stops_taking_files_while_it_is_saved(
+    client: TestClient, session_host: FakeSessionHost, task_id: int, change: str
+) -> None:
+    note_id = add_note(client, task_id)
+    session_host.during_save = lambda: (
+        moved(client, task_id, "done")
+        if change == "done"
+        else client.delete(f"/api/notes/{note_id}")
+    )
+
+    expected = (409, "task_done") if change == "done" else (404, "note_not_found")
+    assert refused(attach(client, task_id, note_id=note_id), session_host) == expected
 
 
 # --- what an Agent step may read ----------------------------------------------------------------
