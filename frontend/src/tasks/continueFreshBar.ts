@@ -14,9 +14,6 @@ export type ContinueFreshBar = {
   shown: boolean
 }
 
-/** The states a Continue fresh ends in with nothing left to show for it in a bar. */
-const OVER = ['note_saved', 'done']
-
 const NOTHING: ContinueFreshBar = { full: false, shown: false }
 
 /**
@@ -34,10 +31,10 @@ export function continueFreshBar(
   const context = session.usage?.context_percentage
   const full = !!setting?.shown && context != null && context >= setting.percentage
   // Any other state is one under way, or one that needs you.
-  const state: string | undefined = progress?.state
+  const state = progress?.state
   const going =
     state !== undefined &&
-    !OVER.includes(state) &&
+    state !== 'done' &&
     !(state === 'stopped' && progress?.reason?.code === 'cancelled')
   return { full, shown: full || going }
 }

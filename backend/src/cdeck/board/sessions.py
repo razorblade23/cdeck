@@ -12,6 +12,7 @@ from datetime import datetime
 from functools import partial
 from typing import Any
 
+from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from cdeck.agents.launcher import Launcher
@@ -292,6 +293,21 @@ def starting_prompt(
         taken = len("\n\n".join(parts).encode("utf-8", "surrogatepass"))
         parts += _comment_parts(comments, launcher.max_prompt_bytes - taken)
     return "\n\n".join(parts)
+
+
+def prompt_of_start(
+    engine: Engine, github: GitHub, agents: Mapping[str, Agent], task_id: int
+) -> str:
+    """What a Start of the Task would send the Agent of its Session, without a Starter skill. The
+    Comments of a Linked Task's Issue are read from GitHub for it, which can take a while.
+    """
+    with Session(engine) as db:
+        task = get_task(db, task_id)
+        launcher = default_agent.launcher_of(agents, task.agent)
+        comments = None
+        if task.issue_number is not None:
+            comments = read_comments_for_start(db, github, task_id)
+        return starting_prompt(launcher, get_task(db, task_id), comments)
 
 
 def _comment_parts(comments: Comments | None, room: int) -> list[str]:

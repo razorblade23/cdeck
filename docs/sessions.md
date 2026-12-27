@@ -201,19 +201,28 @@ They also record since when that holds, by which cdeck tells a turn that has end
 | `agent_unsupported` | The Session's Agent doesn't support it: Codex. |
 | `watch_off` | The Session watch is off (`CDECK_SESSION_WATCH_ENABLED=false`), so cdeck can't follow the Session. |
 | `no_key` | An earlier version of cdeck launched the Session, so it saves no replies. Stop and Resume it. |
-| `under_way` | The Agent is writing the handoff already. |
+| `under_way` | One is under way on the Session already. |
 | `needs_input` | The Session is in **Needs input**, a failed turn included. |
 | `mid_turn` | The main agent's turn is under way. A Session that doesn't report it, as one launched by an earlier version of cdeck until a hook of this version says, can be pressed only in **Ready**. |
+| `note_not_sent` | The conversation was cleared and the Note [didn't get through](#sending-the-note-again). |
 
 Claude Code reports nothing as you interrupt it with Escape, so after an interrupted reply the turn still counts as under way, and the refusal stays `mid_turn`, until a later turn ends or a conversation is started, resumed or cleared.
 
 #### Writing the Continuation Note
 
-So far Continue fresh ends with the Note: the conversation isn't cleared yet, so its button in the Task panel says **Write a Continuation Note**. It shows for a Task with a live Session of an Agent that supports it, and is disabled, with the reason under it, while it can't be pressed.
+**Continue fresh** is one press that runs to the end by itself: the Agent writes a handoff, cdeck saves it on the Task as a Note, clears the conversation and sends the fresh one the Task with that Note, in the same Session and Terminal. The button in the Task panel shows for a Task with a live Session of an Agent that supports it, and is disabled, with the reason under it, while it can't be pressed. While one is under way, every open page shows how far it is:
 
-A press types cdeck's own prompt for a handoff into the Session, the same for every Project. A half-typed draft of yours is kept. If you have stashed a draft yourself, or the pane is too narrow to tell, nothing is typed and the press is refused with the reason. The button then reads **Writing the handoff…**, on every open page, with **Cancel** beside it. The reply to that prompt becomes a Note by the Agent, whole, if it opens with the line `# Continuation Note` and says something below it. Older ones stay. **Continuation Note saved.** then stands under the button until the next press or the Session's end.
+| The button reads | `state` | What is going on |
+| --- | --- | --- |
+| **Writing the handoff…**, with **Cancel** | `writing_handoff` | The Agent writes the handoff, then cdeck saves it. |
+| **Clearing the conversation…** | `clearing` | cdeck has typed `/clear` and waits for the new conversation. |
+| **Sending the Note…** | `sending_note` | cdeck has typed the next prompt and waits until the Agent reports it as sent. |
 
-There is no time limit. It stops with the reason under the button, saves no Note and leaves the Session as it is, when:
+Then **Continued from the Continuation Note.** stands under the button (`done`) until the next press or the Session's end.
+
+A press types cdeck's own prompt for a handoff into the Session, the same for every Project. A half-typed draft of yours is kept, over all three things cdeck types. If you have stashed a draft yourself, or the pane is too narrow to tell, nothing is typed and the press is refused with the reason. The reply to that prompt becomes a Note by the Agent, whole, if it opens with the line `# Continuation Note` and says something below it. Older ones stay.
+
+Writing the handoff has no time limit. It stops with the reason under the button, saves no Note and leaves the Session as it is, when:
 
 | `code` | What happened |
 | --- | --- |
@@ -226,14 +235,49 @@ There is no time limit. It stops with the reason under the button, saves no Note
 | `note_not_saved` | The Note couldn't be saved, such as one over 200,000 characters. |
 | `cdeck_failed` | cdeck couldn't read what the Session saved. |
 
-If the Session ends meanwhile, a page that was showing the progress says so where the button was; no Note is saved.
+#### Clearing and going on
+
+Before it clears, cdeck puts the next prompt together and then looks at the Session once more. The prompt is what a Start sends for the Task, with a Linked Task's Comments read as a Start reads them and without a Starter skill, then the whole Note, then a few lines that say to go on from it, that the conversation was cleared, and that results of the background work listed there still arrive and are the Agent's own.
+
+It stops with the Note saved and nothing cleared (`stopped`, with the `note_id`), and the reason says so, when:
+
+| `code` | What happened |
+| --- | --- |
+| `cancelled` | You pressed **Cancel** before `/clear` was typed. Later a Cancel changes nothing. |
+| `other_prompt` | A prompt was sent since the one the Note was saved from. |
+| `mid_turn` | The main agent is at work again. |
+| `needs_input` | The Session is in **Needs input**. |
+| `clear_not_typed` | `/clear` couldn't be typed, as when you stashed a draft meanwhile. |
+| `cdeck_failed` | cdeck failed, such as at putting the next prompt together. |
+
+After `/clear` is typed, the Session has 10 seconds to report a new conversation. If it doesn't, it stops with `not_cleared`: cdeck can't tell whether the conversation was cleared, so look in the Terminal. Nothing more is typed.
+
+Then cdeck types the prompt and gives the Agent 10 seconds to report it as sent. If a turn is under way in the new conversation, as when a background result arrived first, Claude Code queues the prompt, and the time doesn't run until that turn is over. After an interrupted turn, which Claude Code doesn't report, it waits until a later turn ends.
+
+#### Sending the Note again
+
+If the prompt doesn't get through after the conversation was cleared, the progress is `note_not_sent`, and in place of **Continue fresh** the panel shows the reason and **Send the Continuation Note**:
+
+| `code` | What happened |
+| --- | --- |
+| `needs_input` | The Session was in **Needs input**, so nothing was typed. |
+| `prompt_not_typed` | The prompt couldn't be typed, such as with a stashed draft. |
+| `not_confirmed` | The Agent didn't report it in time. Look in the Terminal before you send it again. |
+| `cdeck_failed` | cdeck failed to send it. |
+
+It sends the same kind of prompt, without a handoff and a clear, with the Task's newest Note by the Agent that opens with the heading. `POST /api/tasks/{id}/continue-fresh/send-note` does it, and is refused with `nothing_to_send` unless the progress is `note_not_sent`, with `mid_turn` or `needs_input` while the Agent is at work or waits for you, so that a queued prompt isn't sent twice, and with `no_note` if the Note was deleted.
+
+The offer goes once a prompt is sent in that conversation: if it is the one with the Note after all, the progress reads `done`, and otherwise it is gone. A report of background work that arrived before the failure doesn't count.
+
+If the Session ends at any point, nothing more is typed, and a page that was showing the progress says so where the button was. A Note already saved stays.
 
 - **An interrupted reply:** interrupting it with Escape isn't reported, so it goes on reading **Writing the handoff…** until you press **Cancel**, or your next prompt stops it. Nothing is saved from it. Dismissing a prompt with Escape leaves **Needs input**, which has stopped it already.
 - **Background work that finishes** makes Claude Code send a prompt of its own, a `<task-notification>` and nothing else, which isn't taken for one of yours. If it comes before the handoff prompt, or is taken into the turn that writes the handoff, cdeck waits on. If you send such a text yourself, it counts as background work.
 - **Which reply is meant** is told by the prompt it answers and by its time, so an earlier handoff is never saved again. Claude Code reports a long pasted prompt inside `<pasted_content>` (seen with 2.1.358), which cdeck looks through. The reply is only read, so the [Handoff note](handoff-notes.md) at the Session's end is made as ever, from the last exchange, which may then be the handoff.
-- **After a restart of cdeck** nothing goes on by itself: the progress is kept in memory only, and belongs to the one Session.
+- **After a restart of cdeck** nothing goes on by itself: the progress is kept in memory only, and belongs to the one Session. A restart between the clear and the prompt leaves a fresh conversation with nothing sent in it; the Task panel still has the Note.
+- **Claims and Resume:** it is the same Session, so it keeps its [Claims](task-command.md#claims), and once the prompt is sent, Resume continues the fresh conversation.
 
-`POST /api/tasks/{id}/continue-fresh` presses it and `DELETE` cancels it, for you only: an Agent is refused with `agent_forbidden`. How it goes is in `continue_fresh.progress` of the live Session: `null`, or a `state` (`writing_handoff`, `note_saved` or `stopped`), the `reason` it stopped and the `note_id` of the Note. The Session watch looks at it each time it looks at the Sessions.
+`POST /api/tasks/{id}/continue-fresh` presses it and `DELETE` cancels it, for you only: an Agent is refused with `agent_forbidden`. How it goes is in `continue_fresh.progress` of the live Session: `null`, or a `state` (`writing_handoff`, `clearing`, `sending_note`, `done`, `stopped` or `note_not_sent`), the `reason` of the last two and the `note_id` of the Note, once saved. The Session watch looks at it each time it looks at the Sessions.
 
 #### The offer in the bars
 
@@ -241,7 +285,7 @@ The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](foc
 
 While the button can't be pressed it stays, dimmed. Why is in its tooltip, which shows on hover, on keyboard focus and by holding it, and is read out with it.
 
-Whatever the percentage and with the offer switched off, the bar shows one that is under way, with its words and **Cancel**, and one that failed, with the reason in a line under the bar, until the next press or the Session's end. A refused press shows its reason there too. Of one you cancelled, or that went well, it says nothing: only assistive technology hears it. When the Session ends the bar drops it all; the Task panel is what says that the Session ended while the handoff was being written.
+Whatever the percentage and with the offer switched off, the bar shows one that is under way, with its words and **Cancel**, and one that failed, with the reason in a line under the bar, until the next press or the Session's end. If the Note [didn't get through](#sending-the-note-again), **Send the Continuation Note** stands there instead of **Continue fresh**. A refused press shows its reason there too. Of one you cancelled, or that went well, it says nothing: only assistive technology hears it. When the Session ends the bar drops it all; the Task panel is what says that the Session ended while the handoff was being written.
 
 While the [on-screen keyboard is open](phone.md#while-the-on-screen-keyboard-is-open), none of this shows.
 

@@ -742,15 +742,38 @@ export interface paths {
         put?: never;
         /**
          * Start Continue Fresh
-         * @description Ask the Agent of the Task's live Session for a handoff, to be saved as a Continuation Note.
-         *     How it goes is in `continue_fresh` of the live Sessions. Refused if it can't be pressed now.
+         * @description Ask the Agent of the Task's live Session for a handoff, save it as a Continuation Note,
+         *     clear the conversation and send the fresh one the Task and the Note. How it goes is in
+         *     `continue_fresh` of the live Sessions. Refused if it can't be pressed now.
          */
         post: operations["start_continue_fresh_api_tasks__task_id__continue_fresh_post"];
         /**
          * Cancel Continue Fresh
-         * @description Stop waiting for the handoff. The Agent isn't interrupted, and none under way is no error.
+         * @description Stop waiting for the handoff, and clear nothing. The Agent isn't interrupted. None under way
+         *     is no error, and once the conversation is being cleared nothing changes.
          */
         delete: operations["cancel_continue_fresh_api_tasks__task_id__continue_fresh_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/continue-fresh/send-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Continuation Note
+         * @description Send the newest Continuation Note to the cleared conversation again. Only while the
+         *     progress is `note_not_sent`.
+         */
+        post: operations["send_continuation_note_api_tasks__task_id__continue_fresh_send_note_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2842,7 +2865,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "writing_handoff" | "note_saved" | "stopped";
+            state: "writing_handoff" | "clearing" | "sending_note" | "done" | "stopped" | "note_not_sent";
             reason: components["schemas"]["ContinueFreshStop"] | null;
             /** Note Id */
             note_id: number | null;
@@ -2860,7 +2883,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "agent_unsupported" | "watch_off" | "no_key" | "under_way" | "needs_input" | "mid_turn";
+            code: "agent_unsupported" | "watch_off" | "no_key" | "under_way" | "needs_input" | "mid_turn" | "note_not_sent";
             /** Message */
             message: string;
         };
@@ -2870,7 +2893,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "cancelled" | "other_prompt" | "out_of_date" | "turn_ended" | "needs_input" | "not_a_handoff" | "note_not_saved" | "cdeck_failed";
+            code: "cancelled" | "other_prompt" | "out_of_date" | "turn_ended" | "needs_input" | "not_a_handoff" | "note_not_saved" | "mid_turn" | "clear_not_typed" | "not_cleared" | "prompt_not_typed" | "not_confirmed" | "cdeck_failed";
             /** Message */
             message: string;
         };
@@ -7190,6 +7213,37 @@ export interface operations {
         };
     };
     cancel_continue_fresh_api_tasks__task_id__continue_fresh_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_continuation_note_api_tasks__task_id__continue_fresh_send_note_post: {
         parameters: {
             query?: never;
             header?: {

@@ -39,7 +39,7 @@ class ContinueFreshStop(BaseModel):
 
 class ContinueFreshProgress(BaseModel):
     state: ProgressState
-    reason: ContinueFreshStop | None  # why it stopped; None in any other state
+    reason: ContinueFreshStop | None  # only if it `stopped` or is `note_not_sent`
     note_id: int | None  # of the Continuation Note, once it is saved
 
 
@@ -78,8 +78,9 @@ def list_live_sessions(
     dependencies=[user_only("continue a Session fresh")],
 )
 def start_continue_fresh(task_id: int, continue_freshes: ContinueFreshesDep) -> None:
-    """Ask the Agent of the Task's live Session for a handoff, to be saved as a Continuation Note.
-    How it goes is in `continue_fresh` of the live Sessions. Refused if it can't be pressed now.
+    """Ask the Agent of the Task's live Session for a handoff, save it as a Continuation Note,
+    clear the conversation and send the fresh one the Task and the Note. How it goes is in
+    `continue_fresh` of the live Sessions. Refused if it can't be pressed now.
     """
     continue_freshes.start(task_id)
 
@@ -90,5 +91,19 @@ def start_continue_fresh(task_id: int, continue_freshes: ContinueFreshesDep) -> 
     dependencies=[user_only("cancel a Continue fresh")],
 )
 def cancel_continue_fresh(task_id: int, continue_freshes: ContinueFreshesDep) -> None:
-    """Stop waiting for the handoff. The Agent isn't interrupted, and none under way is no error."""
+    """Stop waiting for the handoff, and clear nothing. The Agent isn't interrupted. None under way
+    is no error, and once the conversation is being cleared nothing changes.
+    """
     continue_freshes.cancel(task_id)
+
+
+@router.post(
+    "/tasks/{task_id}/continue-fresh/send-note",
+    status_code=204,
+    dependencies=[user_only("send a Continuation Note")],
+)
+def send_continuation_note(task_id: int, continue_freshes: ContinueFreshesDep) -> None:
+    """Send the newest Continuation Note to the cleared conversation again. Only while the
+    progress is `note_not_sent`.
+    """
+    continue_freshes.send_note(task_id)

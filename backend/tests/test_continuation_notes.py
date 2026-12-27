@@ -1,10 +1,12 @@
 """Continue fresh from the press to the Continuation Note, over HTTP: what is typed into the
-Session, what becomes a Note, and how it stops before that.
+Session, what becomes a Note, and how it stops before that. What follows the Note is in
+`test_continue_fresh_clear.py`.
 """
 
 import re
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -23,6 +25,7 @@ from test_sync_timer import wait_until
 from test_tasks import make_task
 
 from cdeck.agents.registry import CODEX, codex_agent
+from cdeck.board import continue_fresh as continue_fresh_module
 from cdeck.board import notes
 from cdeck.board.continuation_note import HANDOFF_PROMPT
 from cdeck.config import Settings
@@ -34,6 +37,26 @@ REPORT = "<task-notification>\n<task-id>b7x2</task-id>\n</task-notification>"
 # As Claude Code reports a longer text that was pasted.
 AS_REPORTED = f'\n\n<pasted_content id="1f0b">\n{HANDOFF_PROMPT}\n</pasted_content id="1f0b">\n'
 WRITING = {"state": "writing_handoff", "reason": None, "note_id": None}
+
+
+def stand_in(host: FakeSessionHost) -> Callable[[int, str], None]:
+    """What the Agent does about what follows the handoff: it clears, and takes the next prompt."""
+    conversations = count(1)
+
+    def react(task: int, text: str) -> None:
+        if text == "/clear":
+            host.report_conversation(task, None)
+        elif text != HANDOFF_PROMPT:
+            host.begin_turn(task, text)
+            host.report_conversation(task, f"fresh-{next(conversations)}")
+            host.end_turn(task, "Going on.")
+
+    return react
+
+
+@pytest.fixture(autouse=True)
+def quick_looks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(continue_fresh_module, "POLL_SECONDS", 0.005)
 
 
 @pytest.fixture
@@ -55,7 +78,9 @@ def task_id(client: TestClient, session_host: FakeSessionHost, tmp_path: Path) -
     task = make_task(client, project["id"], "Answer the bank")["id"]
     started(client, task)
     session_host.begin_turn(task, "go on")
+    session_host.report_conversation(task, "first-conversation")
     session_host.end_turn(task, "Done with the first letter.")
+    session_host.when_typed = stand_in(session_host)
     return task
 
 
@@ -79,6 +104,16 @@ def continue_fresh(client: TestClient) -> dict:
 
 def progress(client: TestClient) -> dict | None:
     return continue_fresh(client)["progress"]
+
+
+def state(client: TestClient) -> str | None:
+    found = progress(client)
+    return None if found is None else found["state"]
+
+
+def done(client: TestClient) -> None:
+    look(client)
+    wait_until(lambda: state(client) == "done")
 
 
 def look(client: TestClient, times: int = 3) -> None:
@@ -125,12 +160,8 @@ def test_one_press_asks_for_a_handoff_and_saves_it_whole_as_a_note_by_the_agent(
 
     [note] = client.get(f"/api/tasks/{task_id}/notes").json()
     assert (note["text"], note["author"]) == (HANDOFF, "agent")
-    assert continue_fresh(client) == {
-        "available": True,
-        "refusal": None,
-        "progress": {"state": "note_saved", "reason": None, "note_id": note["id"]},
-    }
-    assert typed(session_host, task_id) == [HANDOFF_PROMPT]  # nothing is cleared
+    done(client)
+    assert progress(client) == {"state": "done", "reason": None, "note_id": note["id"]}
     assert len(session_host.live_sessions()) == 1
 
 
@@ -169,10 +200,12 @@ def test_each_press_adds_a_note_and_never_saves_an_earlier_reply_again(
     pressed(client, task_id)
     session_host.begin_turn(task_id, HANDOFF_PROMPT)
     session_host.end_turn(task_id, HANDOFF)
-    look(client)
+    done(client)
 
+    # A second press finds the exchange that the first one's handoff left, too.
+    session_host.finish_turn(task_id, HANDOFF, HANDOFF_PROMPT)
     pressed(client, task_id)
-    look(client)  # the exchange of the first press looks just like that of the second
+    look(client)  # which looks just like the reply to the second
     session_host.save_prompt(task_id, HANDOFF_PROMPT)
     look(client)  # the hook has saved the prompt, but not yet reported the turn
     session_host.begin_turn(task_id, HANDOFF_PROMPT)
@@ -191,7 +224,7 @@ def test_a_second_press_that_fails_does_not_save_the_first_reply_again(
     pressed(client, task_id)
     session_host.begin_turn(task_id, HANDOFF_PROMPT)
     session_host.end_turn(task_id, HANDOFF)
-    look(client)
+    done(client)
 
     pressed(client, task_id)
     session_host.begin_turn(task_id, HANDOFF_PROMPT)
@@ -242,9 +275,9 @@ def test_a_cancel_with_none_under_way_changes_nothing(
     pressed(client, task_id)
     session_host.begin_turn(task_id, HANDOFF_PROMPT)
     session_host.end_turn(task_id, HANDOFF)
-    look(client)
+    done(client)
     assert cancel(client, task_id).status_code == 204
-    assert progress(client)["state"] == "note_saved"
+    assert state(client) == "done"
 
 
 def test_a_cancel_while_the_prompt_is_being_typed_counts(

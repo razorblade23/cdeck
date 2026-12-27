@@ -34,9 +34,9 @@
 #            $MERGE_UNTESTED (Skipped) $MERGE_FAILED
 #   live_session   adds the Task $LIVE with a live Session in Ready, of a stand-in Agent that reports
 #            through cdeck's own hook: a prompt typed into it, as Continue fresh does, begins a turn,
-#            which ends once you call `reply TEXT`, with that reply. `context PERCENT` has it report
-#            its Context use, with a model and plan limits, as Claude Code's status line does, and
-#            `context ''` that its Context use is unknown
+#            which ends once you call `reply TEXT`, with that reply. `/clear` begins a new
+#            conversation. `context PERCENT` has it report its Context use, with a model and plan
+#            limits, as Claude Code's status line does, and `context ''` that it is unknown
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # With PREVIEW_SAMPLES=0 it starts an empty cdeck, with no sample data or Workflow files, for a
@@ -338,8 +338,10 @@ root, home, task = sys.argv[1], pathlib.Path(sys.argv[2]), sys.argv[3]
 hook = f"{root}/backend/src/cdeck/agents/claude_code/session_hook.py"
 saving = [shutil.which("tmux"), str(home / "data/cdeck/exchanges"), task.zfill(32), task, str(time.time())]
 
+conversation = 1
+
 def report(name, **fields):
-    event = json.dumps({"hook_event_name": name, "session_id": "stand-in", **fields})
+    event = json.dumps({"hook_event_name": name, "session_id": f"stand-in-{conversation}", **fields})
     subprocess.run([sys.executable, "-S", hook, *saving], input=event, text=True, check=True)
 
 status_line = f"{root}/backend/src/cdeck/agents/claude_code/session_status_line.py"
@@ -370,6 +372,11 @@ while True:
     if typed.endswith(b"\r") and typed.count(b"\033[200~") == typed.count(b"\033[201~"):
         prompt = typed.replace(b"\033[200~", b"").replace(b"\033[201~", b"").replace(b"\x13", b"")
         prompt, typed = prompt.decode().rstrip("\r").replace("\r", "\n"), b""
+        if prompt == "/clear":  # which Claude Code reports as a new conversation, not a prompt
+            conversation += 1
+            report("SessionStart", source="clear")
+            print("\033[2J\033[H> ", end="", flush=True)
+            continue
         report("UserPromptSubmit", prompt=prompt)
         print(prompt.replace("\n", "\r\n"), end="\r\n\r\nWorking...\r\n", flush=True)
     if (home / "context").exists():

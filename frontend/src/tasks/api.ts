@@ -501,6 +501,15 @@ export function useContinueFresh(taskId: number) {
   })
 }
 
+/** Send the newest Continuation Note to the conversation that was cleared for it. */
+export function useSendContinuationNote(taskId: number) {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: () => apiPost<void>(`/tasks/${taskId}/continue-fresh/send-note`, undefined),
+    onSettled: refetchBoards,
+  })
+}
+
 /** Stop waiting for the handoff. The Agent isn't interrupted. */
 export function useCancelContinueFresh(taskId: number) {
   const refetchBoards = useRefetchBoardsWhenSettled()

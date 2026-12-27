@@ -1,6 +1,7 @@
-"""The Continuation Note (ADR-0072): what cdeck asks the Agent for, and how it knows the answer.
+"""The Continuation Note (ADR-0072): what cdeck asks the Agent for, how it knows the answer, and
+what it sends the fresh conversation.
 
-The prompt is the same for every Project, so it names no tool, directory or skill of any one.
+The prompts are the same for every Project, so they name no tool, directory or skill of any one.
 """
 
 HEADING = "# Continuation Note"  # what a handoff opens with, on a line of its own
@@ -29,6 +30,18 @@ only knows of it from here. If there is none, say so.
 Refer to specs, commits and files by name rather than repeating what they say. Leave out \
 passwords, keys and other secrets. Start no new work, and use no tool you don't need for writing \
 this. Don't ask me anything: if something is open, write it down as open."""
+
+
+# What the prompt to the fresh conversation ends with, after the Note.
+GO_ON = """\
+Go on with the Task from the Continuation Note above. The conversation you wrote it in has been \
+cleared. The background work it lists is still yours: its results will arrive here, so use them as \
+the Note says instead of starting that work again."""
+
+
+def fresh_prompt(starting: str, note: str) -> str:
+    """What the cleared conversation is sent. `starting` is what a Start would send the Agent."""
+    return f"{starting}\n\n{note}\n\n{GO_ON}"
 
 
 def is_continuation_note(text: str) -> bool:

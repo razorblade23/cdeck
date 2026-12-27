@@ -169,6 +169,13 @@ class Attachment(Protocol):
         ...
 
 
+def typeable(text: str) -> str:
+    """The text as `SessionHost.type_prompt` types it."""
+    # An escape could end the bracketed paste early, and the rest be typed as keys.
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return text.replace("\x1b", "").replace("\x9b", "")
+
+
 class SessionHost(Protocol):
     def launch(
         self,
@@ -659,9 +666,7 @@ class TmuxSessionHost:
             self._paste(pane.id, path)
 
     def type_prompt(self, task_id: int, text: str, stash_keys: tuple[str, ...] = ()) -> None:
-        # An escape could end the bracketed paste early, and the rest be typed as keys.
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
-        text = text.replace("\x1b", "").replace("\x9b", "")
+        text = typeable(text)
         pane = self._pane_to_paste_into(task_id)
         with self._typing_into(pane.id):
             try:

@@ -22,6 +22,9 @@ from cdeck.board import (
     watch,
     worktrees,
 )
+from cdeck.board import (
+    sessions as board_sessions,
+)
 from cdeck.board.models import utcnow
 from cdeck.changes import Changes, PublishRequestedChanges, closed_on_shutdown
 from cdeck.config import Settings, get_settings
@@ -314,6 +317,7 @@ def create_app(
         app.state.stopping.clear()
         with (
             closed_on_shutdown(app.state.changes, app.state.stopping),
+            app.state.continue_freshes.running(),  # before the watch, so that it ends after it
             daily_backups(app, settings),
             sync_timer(app, settings),
             session_watch(app, settings),
@@ -349,6 +353,9 @@ def create_app(
         app.state.session_host,
         app.state.agents,
         lambda: app.state.changes.publish(),
+        lambda task_id: board_sessions.prompt_of_start(
+            app.state.engine, app.state.github, app.state.agents, task_id
+        ),
         watched=settings.session_watch_enabled,
     )
     agent.require_condenser()  # Claude Code's, which the Agents are not to be without

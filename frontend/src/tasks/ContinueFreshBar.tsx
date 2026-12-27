@@ -1,6 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { IconButton } from '../IconButton'
-import { useCancelContinueFresh, useContinueFresh, useLiveSessions } from './api'
+import {
+  useCancelContinueFresh,
+  useContinueFresh,
+  useLiveSessions,
+  useSendContinuationNote,
+} from './api'
 import { continueFreshView } from './continueFresh'
 import { continueFreshBar } from './continueFreshBar'
 import { useContinueFreshOffer } from './continueFreshOfferApi'
@@ -22,36 +27,44 @@ export function useContinueFreshBar(taskId: number | undefined): {
   // Never pressed without a Task, as there is then no button.
   const press = useContinueFresh(taskId ?? 0)
   const cancel = useCancelContinueFresh(taskId ?? 0)
+  const send = useSendContinuationNote(taskId ?? 0)
   // A refusal belongs to the Task it was pressed on, which the Focus view can switch from.
   const [pressedOn, setPressedOn] = useState<number>()
   const { full, shown } = continueFreshBar(session, setting)
   // A bar says nothing of a Session that has ended, so what was being written doesn't matter.
   const view = shown ? continueFreshView(session, false) : null
-  const button = view?.button
-  const error = view && pressedOn === taskId ? (press.error ?? cancel.error) : null
+  const button = view?.button ?? view?.send
+  const pressing = view?.send ? send : press
+  const error = view && pressedOn === taskId ? (press.error ?? cancel.error ?? send.error) : null
   const failure = error?.message ?? (view?.outcome?.failed ? view.outcome.text : null)
   // Nothing you have to act on, so only a screen reader is told.
   const news = view?.outcome && !view.outcome.failed ? view.outcome.text : null
 
   const control = view && button && (
-    <span className="continue-fresh-offer" data-busy={view.cancel || undefined}>
+    <span className="continue-fresh-offer" data-busy={view.busy || undefined}>
       <IconButton
         label={button.label}
         detail={button.why}
-        disabled={button.disabled || press.isPending}
+        disabled={button.disabled || pressing.isPending}
         onClick={() => {
           setPressedOn(taskId)
           cancel.reset()
-          press.mutate()
+          press.reset()
+          send.reset()
+          pressing.mutate()
         }}
       >
         {button.label}
       </IconButton>
       {view.cancel && (
-        <button type="button" disabled={cancel.isPending} onClick={() => {
+        <button
+          type="button"
+          disabled={cancel.isPending}
+          onClick={() => {
             setPressedOn(taskId)
             cancel.mutate()
-          }}>
+          }}
+        >
           {cancel.isPending ? 'Cancelling…' : 'Cancel'}
         </button>
       )}
@@ -61,7 +74,7 @@ export function useContinueFreshBar(taskId: number | undefined): {
     <div className={failure ? 'continue-fresh-line' : 'sr-only'}>
       {/* Always there, so that a screen reader is told of what comes to stand in it. */}
       <p role="status">
-        <span className="sr-only">{view?.cancel ? button?.label : news}</span>
+        <span className="sr-only">{view?.busy ? button?.label : news}</span>
       </p>
       {failure && <p role="alert">{failure}</p>}
     </div>

@@ -72,7 +72,6 @@ test('one under way or failed shows whatever the threshold and the switch', () =
 test('one you cancelled, or that ended well, needs nothing from you', () => {
   for (const progress of [
     stopped('cancelled'),
-    { state: 'note_saved', reason: null },
     { state: 'done', reason: null },
   ]) {
     assert.equal(continueFreshBar(session(3, progress), AT_70).shown, false)

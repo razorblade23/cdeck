@@ -22,11 +22,12 @@ test('a Task without a live Session shows nothing', () => {
   assert.equal(continueFreshView(undefined, false), null)
 })
 
-test('a Session that can be pressed has the button alone, which says nothing of clearing', () => {
+const nothing = { button: null, cancel: false, busy: false, send: null, outcome: null }
+
+test('a Session that can be pressed has the button alone', () => {
   assert.deepEqual(continueFreshView(session({}), false), {
-    button: { label: 'Write a Continuation Note', disabled: false, why: null },
-    cancel: false,
-    outcome: null,
+    ...nothing,
+    button: { label: 'Continue fresh', disabled: false, why: null },
   })
 })
 
@@ -38,7 +39,7 @@ test('a Session of an Agent that does not support it shows nothing', () => {
 test('where it cannot be pressed, the button is disabled with the reason', () => {
   const view = continueFreshView(session({ available: false, refusal: midTurn }), false)
   assert.deepEqual(view?.button, {
-    label: 'Write a Continuation Note',
+    label: 'Continue fresh',
     disabled: true,
     why: 'Wait until Claude Code has ended its turn.',
   })
@@ -54,18 +55,70 @@ test('while the handoff is written the button says so, with Cancel', () => {
     true,
   )
   assert.deepEqual(view, {
+    ...nothing,
     button: { label: 'Writing the handoff…', disabled: true, why: null },
     cancel: true,
-    outcome: null,
+    busy: true,
   })
 })
 
-test('a saved Note is said quietly, and it can be pressed again', () => {
+test('once the Note is saved, the button says what cdeck does, without Cancel', () => {
+  const labels = [
+    ['clearing', 'Clearing the conversation…'],
+    ['sending_note', 'Sending the Note…'],
+  ] as const
+  for (const [state, label] of labels) {
+    const refusal = { code: 'under_way', message: 'Under way already.' } as const
+    const progress = { state, reason: null, note_id: 7 }
+    const view = continueFreshView(session({ available: false, refusal, progress }), true)
+    assert.deepEqual(view, {
+      ...nothing,
+      button: { label, disabled: true, why: null },
+      busy: true,
+    })
+  }
+})
+
+const notSent: State['progress'] = {
+  state: 'note_not_sent',
+  reason: { code: 'not_confirmed', message: "The Continuation Note wasn't sent." },
+  note_id: 7,
+}
+
+test('a Note that was not sent can be sent, in place of Continue fresh', () => {
+  const refusal = { code: 'note_not_sent', message: 'Send it first.' } as const
   const view = continueFreshView(
-    session({ progress: { state: 'note_saved', reason: null, note_id: 7 } }),
+    session({ available: false, refusal, progress: notSent }),
     true,
   )
-  assert.deepEqual(view?.outcome, { text: 'Continuation Note saved.', failed: false })
+  assert.deepEqual(view, {
+    ...nothing,
+    send: { label: 'Send the Continuation Note', disabled: false, why: null },
+    outcome: { text: "The Continuation Note wasn't sent.", failed: true },
+  })
+})
+
+test('a Note is not sent while the Agent is at work, with the reason', () => {
+  const view = continueFreshView(
+    session({ available: false, refusal: midTurn, progress: notSent }),
+    true,
+  )
+  assert.deepEqual(view?.send, {
+    label: 'Send the Continuation Note',
+    disabled: true,
+    why: midTurn.message,
+  })
+})
+
+test('one that is done is said quietly, and it can be pressed again', () => {
+  const view = continueFreshView(
+    session({ progress: { state: 'done', reason: null, note_id: 7 } }),
+    true,
+  )
+  assert.deepEqual(view?.outcome, {
+    text: 'Continued from the Continuation Note.',
+    failed: false,
+  })
   assert.equal(view?.button?.disabled, false)
 })
 
@@ -90,10 +143,9 @@ test('a Cancel is not shown as a failure', () => {
   assert.deepEqual(view?.outcome, { text: 'Cancelled, so no Note is saved.', failed: false })
 })
 
-test('a Session that ended while the handoff was written says so, without a button', () => {
+test('a Session that ended while one was under way says so, without a button', () => {
   assert.deepEqual(continueFreshView(undefined, true), {
-    button: null,
-    cancel: false,
-    outcome: { text: 'The Session ended while the handoff was being written.', failed: true },
+    ...nothing,
+    outcome: { text: 'The Session ended before Continue fresh was finished.', failed: true },
   })
 })

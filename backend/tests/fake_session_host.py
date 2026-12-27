@@ -166,6 +166,9 @@ class FakeSessionHost:
         self.during_stop: Callable[[], object] | None = None
         self.during_save: Callable[[], object] | None = None  # a file is being saved
         self.during_typing: Callable[[], object] | None = None  # a prompt is being typed
+        # Called every time, with the Task and the text, once `type_prompt` has typed it: what the
+        # Agent does about it.
+        self.when_typed: Callable[[int, str], object] | None = None
         # Called once, as an exchange is about to be discarded.
         self.during_discard: Callable[[], object] | None = None
 
@@ -393,6 +396,8 @@ class FakeSessionHost:
             if self.typing_failure is not None:
                 raise SessionHostError(self.typing_failure)
             self.typed_prompts.setdefault(task_id, []).append(TypedPrompt(text, stash_keys))
+        if self.when_typed is not None:
+            self.when_typed(task_id, text)
 
     def paste_image(self, task_id: int, name: str, content: bytes) -> None:
         if self.paste_failure is not None:
