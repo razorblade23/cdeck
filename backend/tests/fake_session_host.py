@@ -29,6 +29,12 @@ class Launch:
 
 
 @dataclass(frozen=True)
+class TypedPrompt:
+    text: str
+    stash_keys: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class KeptImage:
     task_id: int
     path: str
@@ -126,6 +132,8 @@ class FakeSessionHost:
         # Held while images are pasted or removed and while a Session's are let go, as the app
         # removes them in a thread of its own.
         self._images_lock = Lock()
+        # What `type_prompt` has typed into each Task's Sessions, in order.
+        self.typed_prompts: dict[int, list[TypedPrompt]] = {}
         # Set to make every paste of an image or a file fail with this message.
         self.paste_failure: str | None = None
         self.save_failure: str | None = None  # of `save_file`
@@ -327,6 +335,12 @@ class FakeSessionHost:
             attachment.exit()  # as `tmux attach` to a session that isn't there
         self.attachments.append(attachment)
         return attachment
+
+    def type_prompt(self, task_id: int, text: str, stash_keys: tuple[str, ...] = ()) -> None:
+        with self._images_lock:
+            if task_id not in self._live:
+                raise SessionHostError("The Session is no longer live.")
+            self.typed_prompts.setdefault(task_id, []).append(TypedPrompt(text, stash_keys))
 
     def paste_image(self, task_id: int, name: str, content: bytes) -> None:
         if self.paste_failure is not None:

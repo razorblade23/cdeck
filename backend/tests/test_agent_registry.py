@@ -10,7 +10,14 @@ from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 
 from cdeck.agents.claude_code.stepping import ClaudeCodeStepAdapter
-from cdeck.agents.registry import CLAUDE_CODE, Agent, AgentLacks, claude_code_agent
+from cdeck.agents.registry import (
+    CLAUDE_CODE,
+    Agent,
+    AgentLacks,
+    ContinueFreshKeys,
+    claude_code_agent,
+    codex_agent,
+)
 from cdeck.config import Settings
 from cdeck.main import create_app
 
@@ -40,6 +47,13 @@ def test_claude_code_is_registered_with_all_four_adapters_and_says_of_itself() -
     assert agent.newline_keys == ("Escape", "Enter")
     assert agent.skill_prefix == "/"
     assert agent.launcher and agent.skill_lister and agent.condenser and agent.step_adapter
+
+
+def test_claude_code_supports_continue_fresh_and_codex_does_not() -> None:
+    claude = claude_code_agent(Settings()).continue_fresh
+
+    assert claude == ContinueFreshKeys(clear_command="/clear", stash_keys=("C-s",))
+    assert codex_agent(Settings()).continue_fresh is None
 
 
 def test_a_missing_adapter_fails_with_a_message_naming_it_and_the_agent() -> None:
