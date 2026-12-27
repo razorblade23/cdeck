@@ -1,6 +1,6 @@
 # Workflow reviews are an orchestrator that runs the two-axis review and briefs one fixer
 
-Status: accepted. Amends ADR-0046, a decision numbered after it only because ADR-0046 was renumbered from 0044 when 0044 turned out to be taken twice.
+Status: accepted. Amends ADR-0046, a decision numbered after it only because ADR-0046 was renumbered from 0044 when 0044 turned out to be taken twice. Amended by [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md), not yet built: what blocks, and how each finding ends.
 
 In an interactive Session the orchestrator runs the code review (Standards and Spec, two reviewers), judges every finding itself, and sends the ones worth fixing as one agent brief to a single fixer. A Workflow's review step only reported gaps (ADR-0046), so every finding reached the fixer unjudged, and the Standards axis was never run. The `trivial` Workflow now has the same shape, and its `small` and Breakdown counterparts reuse the prompt and the output.
 

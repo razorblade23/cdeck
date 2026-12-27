@@ -286,6 +286,22 @@ _Avoid_: Loop, cycle
 One running of a Repeat step's own Steps. Each Pass is new work: an Answer given in one holds only for it.
 _Avoid_: Iteration, loop, round (which is a Verify round), Attempt (which is one go of a single Step)
 
+**Finding**:
+One thing a review says about a change. It is judged Blocking, a Tidy-up or neither, and ends with one Disposition.
+_Avoid_: Issue (which is on GitHub), comment, concern
+
+**Blocking**:
+Said of a Finding that keeps its change from being merged: wrong behaviour with a trigger, a path and a wrong outcome, an unmet point of the spec, a missing test that would let wrong code pass, or a secret.
+_Avoid_: Blocked (which is about a Task), critical, major
+
+**Tidy-up**:
+A true Finding about the change that is not Blocking and is cheap to fix, such as a document the change made false. It is fixed without another review.
+_Avoid_: Polish, nit, minor
+
+**Disposition**:
+How a Finding ended: fixed, rejected or deferred, with the reason. A deferred one is real wrong behaviour older than the change, or a Blocking one that you put off, and becomes a Task.
+_Avoid_: Mark, resolution (which is about Conflicts), status
+
 **Pattern**:
 A few Steps that are often used together, already wired to one another, that you add to a Workflow in one go, such as a Gate with a Condition on its Answer.
 _Avoid_: Recipe, snippet, macro, template (that is a Starting point)
