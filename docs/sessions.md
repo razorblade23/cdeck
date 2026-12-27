@@ -87,7 +87,7 @@ The Comments, with their quoting and the line introducing them, take at most 50 
 
 ## Settings
 
-**Settings**, under **More**, the three dots in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model** say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start), and when the bars [offer Continue fresh](#continue-fresh-offer). cdeck saves them. **Back to board** leaves the page.
+**Settings**, under **More**, the three dots in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model**, say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start), and when the bars [offer Continue fresh](#continue-fresh-offer). cdeck saves them. **Back to board** leaves the page.
 
 ### Default Agent
 
@@ -241,7 +241,7 @@ The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](foc
 
 While the button can't be pressed it stays, dimmed. Why is in its tooltip, which shows on hover, on keyboard focus and by holding it, and is read out with it.
 
-Whatever the percentage and with the offer switched off, the bar shows one that is under way, with its words and **Cancel**, and one that failed, with the reason in a line under the bar, until the next press or the Session's end. A refused press shows its reason there too. A bar says nothing of one you cancelled, or that saved its Note, once Context is below the percentage. When the Session ends the bar drops it all; the Task panel is what says that the Session ended while the handoff was being written.
+Whatever the percentage and with the offer switched off, the bar shows one that is under way, with its words and **Cancel**, and one that failed, with the reason in a line under the bar, until the next press or the Session's end. A refused press shows its reason there too. Of one you cancelled, or that went well, it says nothing: only assistive technology hears it. When the Session ends the bar drops it all; the Task panel is what says that the Session ended while the handoff was being written.
 
 While the [on-screen keyboard is open](phone.md#while-the-on-screen-keyboard-is-open), none of this shows.
 

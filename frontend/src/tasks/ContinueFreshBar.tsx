@@ -30,6 +30,7 @@ export function useContinueFreshBar(taskId: number | undefined): {
   const button = view?.button
   const error = view && pressedOn === taskId ? (press.error ?? cancel.error) : null
   const failure = error?.message ?? (view?.outcome?.failed ? view.outcome.text : null)
+  // Nothing you have to act on, so only a screen reader is told.
   const news = view?.outcome && !view.outcome.failed ? view.outcome.text : null
 
   const control = view && button && (
@@ -57,11 +58,10 @@ export function useContinueFreshBar(taskId: number | undefined): {
     </span>
   )
   const line = (
-    <div className={failure || news ? 'continue-fresh-line' : 'sr-only'}>
+    <div className={failure ? 'continue-fresh-line' : 'sr-only'}>
       {/* Always there, so that a screen reader is told of what comes to stand in it. */}
       <p role="status">
-        {view?.cancel && <span className="sr-only">{button?.label}</span>}
-        {news}
+        <span className="sr-only">{view?.cancel ? button?.label : news}</span>
       </p>
       {failure && <p role="alert">{failure}</p>}
     </div>
