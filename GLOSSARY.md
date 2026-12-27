@@ -286,12 +286,16 @@ _Avoid_: Loop, cycle
 One running of a Repeat step's own Steps. Each Pass is new work: an Answer given in one holds only for it.
 _Avoid_: Iteration, loop, round (which is a Verify round), Attempt (which is one go of a single Step)
 
+**Goal**:
+What one change is for: what is different afterwards, and for whom. With what is out of scope, it is part of the text a review judges the change against: the Task's own, its agent brief or its spec. It is fixed before any code is written, and from then on only you change it.
+_Avoid_: Summary, objective, intent, "Not a goal" (say out of scope)
+
 **Finding**:
 One thing a review says about a change. It is judged Blocking, a Tidy-up or neither, and ends with one Disposition.
 _Avoid_: Issue (which is on GitHub), comment, concern
 
 **Blocking**:
-Said of a Finding that keeps its change from being merged: wrong behaviour with a trigger, a path and a wrong outcome, an unmet point of the spec, a missing test that would let wrong code pass, or a secret.
+Said of a Finding that keeps its change from being merged: wrong behaviour with a trigger, a path and a wrong outcome, an unmet point of the spec, something a user would notice that the Goal didn't ask for, a missing test that would let wrong code pass, or a secret.
 _Avoid_: Blocked (which is about a Task), critical, major
 
 **Tidy-up**:
