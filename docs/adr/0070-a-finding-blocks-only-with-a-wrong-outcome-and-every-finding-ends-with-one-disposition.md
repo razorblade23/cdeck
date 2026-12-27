@@ -1,6 +1,6 @@
 # A finding blocks only with a wrong outcome, and every finding ends with one disposition
 
-Status: accepted (T-1095), not built. Amends [ADR-0045](0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md). It is part of the review ladder (T-920), whose spec will say how it is built.
+Status: accepted (T-1095), not built. Amends [ADR-0045](0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md). Amended by [ADR-0071](0071-a-changes-goal-is-part-of-the-text-it-is-judged-against-and-only-you-change-it.md): work nobody asked for blocks too. It is part of the review ladder (T-920), whose spec will say how it is built.
 
 The review of a Run marked findings `fix`, `reject` or `defer`, with no bar for `fix`. Of 49 first reviews that asked for a fix, 19 named only documents, smells or lint, and each cost a fix and a second full review. The fixer had to fix every item, right or wrong, and a deferred finding ended as a line in a Notification.
 
