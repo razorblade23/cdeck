@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Add "File" button to Note on Tasks? ([#685](https://github.com/razorblade23/cdeck/pull/685))
 - Name a Worktree's branch T-<number>/<title>, without cdeck/ ([#684](https://github.com/razorblade23/cdeck/pull/684))
 - Wrap wide tables in the Terminal instead of cutting them off ([#683](https://github.com/razorblade23/cdeck/pull/683))
 - More public docs pages, and the app problems found while writing them ([#682](https://github.com/razorblade23/cdeck/pull/682))
