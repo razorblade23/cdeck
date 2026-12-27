@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Decide what a change's Goal is and who may change it ([#687](https://github.com/razorblade23/cdeck/pull/687))
 - Decide what blocks a merge and how each review finding ends ([#686](https://github.com/razorblade23/cdeck/pull/686))
 - Add "File" button to Note on Tasks? ([#685](https://github.com/razorblade23/cdeck/pull/685))
 - Name a Worktree's branch T-<number>/<title>, without cdeck/ ([#684](https://github.com/razorblade23/cdeck/pull/684))
