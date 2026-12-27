@@ -6,6 +6,7 @@ import { BOARD_PATH, navigate } from '../navigation'
 import { useProjects } from '../projects/api'
 import { rememberProject } from '../projects/lastProject'
 import { sessionOffer, useTask } from '../tasks/api'
+import { useContinueFreshBar } from '../tasks/ContinueFreshBar'
 import { SessionError, StopSession } from '../tasks/SessionControls'
 import { SessionStateMarker } from '../tasks/SessionStateMarker'
 import { SessionsMenu } from '../tasks/SessionsMenu'
@@ -57,6 +58,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
   const slim = useKeyboardOpen()
   // In the phone layout, unless slim, the Session state and usage get a row of their own.
   const twoLines = narrow && !slim
+  const continueFresh = useContinueFreshBar(taskId)
 
   // The Task, if its Session is shown, for its state.
   const sessionTask = task?.has_session && !hasNoSession(status) ? task : undefined
@@ -146,7 +148,13 @@ export function TerminalView({ taskId }: { taskId: number }) {
         </div>
         <div className="bar-controls">
           {!slim && !twoLines && (
-            <UsageReadout taskId={taskId} limits={room.limits} withModel={room.model} />
+            <UsageReadout
+              taskId={taskId}
+              limits={room.limits}
+              withModel={room.model}
+              full={continueFresh.full}
+              beside={continueFresh.control}
+            />
           )}
           <ReadOnlyToggle
             readOnly={readOnly}
@@ -189,9 +197,12 @@ export function TerminalView({ taskId }: { taskId: number }) {
             taskId={taskId}
             compact
             leading={sessionTask && <SessionStateMarker session={sessionTask} compact />}
+            full={continueFresh.full}
+            beside={continueFresh.control}
           />
         )}
       </header>
+      {!slim && continueFresh.line}
       <main style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <TerminalPane
           screenKey={opened}

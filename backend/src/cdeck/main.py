@@ -34,6 +34,7 @@ from cdeck.routers import (
     agents,
     backends,
     backups,
+    continue_fresh_offer,
     desk,
     dispatch_sheet,
     events,
@@ -88,6 +89,7 @@ api.include_router(project_drafts.router)
 api.include_router(tasks.router)
 api.include_router(ideas.router)
 api.include_router(sessions.router)
+api.include_router(continue_fresh_offer.router)
 api.include_router(events.router)
 api.include_router(skills.router)
 api.include_router(terminal.uploads)

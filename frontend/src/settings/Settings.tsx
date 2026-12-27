@@ -9,6 +9,11 @@ import { projectColourStyle } from '../projects/colour'
 import type { Project } from '../projects/api'
 import { useModels } from '../tasks/api'
 import {
+  useContinueFreshOffer,
+  useSetContinueFreshPercentage,
+  useSetContinueFreshShown,
+} from '../tasks/continueFreshOfferApi'
+import {
   type AgentModels,
   defaultModelOptions,
   fromOptionValue,
@@ -45,6 +50,7 @@ export function Settings({ projects, onClose }: { projects: Project[]; onClose: 
           <DefaultAgent />
           <DefaultModel />
         </div>
+        <ContinueFreshOffer />
         <Backends />
         <StarterSkills projects={projects} />
       </div>
@@ -153,6 +159,88 @@ function DefaultAgent() {
         </select>
       )}
       {set.error && <p role="alert">Could not save the Default Agent: {set.error.message}</p>}
+    </Panel>
+  )
+}
+
+/**
+ * Whether the bars over a Terminal offer Continue fresh, and from which Context use. A change is
+ * saved at once: the switch as you flip it, the percentage as you leave the field or press Enter.
+ */
+function ContinueFreshOffer() {
+  const offer = useContinueFreshOffer()
+  const setShown = useSetContinueFreshShown()
+  const setPercentage = useSetContinueFreshPercentage()
+  // What is typed and not yet saved, a refused value too.
+  const [typed, setTyped] = useState<string | null>(null)
+  const saved = offer.data
+
+  function save() {
+    if (typed === null || !saved) return
+    // Nothing typed is no number, rather than 0, and is refused with the same words.
+    const percentage = typed.trim() === '' ? NaN : Number(typed)
+    if (percentage === saved.percentage) {
+      setTyped(null)
+      setPercentage.reset()
+    } else setPercentage.mutate(percentage, { onSuccess: () => setTyped(null) })
+  }
+
+  return (
+    <Panel
+      id="continue-fresh"
+      icon="note"
+      title="Continue fresh"
+      description="Offer Continue fresh beside the Context figure once a Session’s context is this full, in any Project. The Task panel has it at any time."
+    >
+      {offer.error && <p role="alert">Could not load the setting: {offer.error.message}</p>}
+      {saved && (
+        <div className="fields">
+          <label className="setting-row">
+            <span className="setting-text">
+              <span className="setting-label">Offer it in the bars</span>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              className="switch"
+              checked={setShown.isPending ? setShown.variables : saved.shown}
+              disabled={setShown.isPending}
+              onChange={(e) => setShown.mutate(e.target.checked)}
+            />
+          </label>
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault()
+              save()
+            }}
+          >
+            <label className="field">
+              <span className="field-label">Context use, in percent</span>
+              <input
+                type="number"
+                className="percentage-field"
+                inputMode="numeric"
+                min={1}
+                max={100}
+                value={typed ?? String(saved.percentage)}
+                aria-describedby="continue-fresh-percentage-help"
+                aria-invalid={setPercentage.error ? true : undefined}
+                onChange={(e) => setTyped(e.target.value)}
+                onBlur={save}
+              />
+            </label>
+            {setPercentage.error && (
+              <p role="alert">Could not save: {setPercentage.error.message}</p>
+            )}
+            <p id="continue-fresh-percentage-help" className="field-hint">
+              The percentage is of the auto-compact window, or of the model’s whole window with
+              auto-compact off, so the same figure can mean quite different amounts.
+            </p>
+          </form>
+        </div>
+      )}
+      {setShown.error && <p role="alert">Could not save: {setShown.error.message}</p>}
     </Panel>
   )
 }

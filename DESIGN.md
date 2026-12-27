@@ -223,7 +223,7 @@ Width alone decides the layout, never the device or its input. The breakpoints l
 | 901 to 1199px | Two panes. An open Task takes the Board's place, in one column. |
 | 1200px and up | Three panes on the Desk: Desk, Run, Evidence. An open Task has two columns: what it says, and what you do with it on the right. |
 
-The bars over a Terminal have their own. On the Terminal page the title says whose Session it is, so it is cut last: first the buttons lose their words, then the plan limits go, then the model. The Focus view's bar has a title for each Task in Now, and cuts those before the figures.
+The bars over a Terminal have their own. On the Terminal page the title says whose Session it is, so it is cut last: first the buttons lose their words, then the plan limits go, then the model. Only the offer of Continue fresh (the [Context offer](#context-offer-signature)) stays when there is no more to give up, and the title is cut for it. The Focus view's bar has a title for each Task in Now, and cuts those before the figures.
 
 | Bar | Buttons as icons | No plan limits | No model |
 | --- | --- | --- | --- |
@@ -346,6 +346,10 @@ The class `loading-line` on a status line (`role="status"`) draws a small ring a
 ### Session state (signature)
 
 Working and Running are blue text, Ready is green text, and **Needs input** alone is filled amber with dark text, so that stalled work catches the eye before anything else on a Card.
+
+### Context offer (signature)
+
+In a bar over a Terminal, once Context use reaches the percentage you set, the Context figure is amber (`warning`, past a limit you set) in 600, with **Context is getting full** for assistive technology, and **Continue fresh** stands beside it: a chip button with a 45% amber edge and `text` words, 2rem tall, 2.75rem in the phone layout. The words beside the figure are what keep colour from being alone. Disabled, it is an `IconButton` with its reason as `detail`. While under way it reads what is going on, muted and with no edge, with a plain **Cancel** button. A failure is a centred line in `danger` under the bar. No divider stands after the button. The Focus view's bar takes a second row for it in the phone layout.
 
 ### Run timeline (signature)
 

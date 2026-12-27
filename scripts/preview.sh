@@ -34,7 +34,9 @@
 #            $MERGE_UNTESTED (Skipped) $MERGE_FAILED
 #   live_session   adds the Task $LIVE with a live Session in Ready, of a stand-in Agent that reports
 #            through cdeck's own hook: a prompt typed into it, as Continue fresh does, begins a turn,
-#            which ends once you call `reply TEXT`, with that reply
+#            which ends once you call `reply TEXT`, with that reply. `context PERCENT` has it report
+#            its Context use, with a model and plan limits, as Claude Code's status line does, and
+#            `context ''` that its Context use is unknown
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # With PREVIEW_SAMPLES=0 it starts an empty cdeck, with no sample data or Workflow files, for a
@@ -324,6 +326,10 @@ live_session() {
   timeout 20 sh -c 'until [ -e "$S/agent-ready" ]; do sleep 0.1; done'
 }
 reply() { printf '%s' "\$1" > "$S/reply.tmp"; mv "$S/reply.tmp" "$S/reply"; }
+context() {
+  printf '%s' "\$1" > "$S/context.tmp"; mv "$S/context.tmp" "$S/context"
+  timeout 20 sh -c 'while [ -e "$S/context" ]; do sleep 0.1; done'
+}
 SH
 cat > "$S/agent.py" <<'PYTHON'
 import json, os, pathlib, select, shutil, subprocess, sys, time, tty
@@ -335,6 +341,16 @@ saving = [shutil.which("tmux"), str(home / "data/cdeck/exchanges"), task.zfill(3
 def report(name, **fields):
     event = json.dumps({"hook_event_name": name, "session_id": "stand-in", **fields})
     subprocess.run([sys.executable, "-S", hook, *saving], input=event, text=True, check=True)
+
+status_line = f"{root}/backend/src/cdeck/agents/claude_code/session_status_line.py"
+
+def report_usage(percent):
+    used = float(percent) if percent else None
+    window = {"current_usage": {"input_tokens": 1} if percent else None, "used_percentage": used}
+    reset = time.time() + 3600
+    limits = {name: {"used_percentage": of, "resets_at": reset} for name, of in (("five_hour", 12), ("seven_day", 30))}
+    data = json.dumps({"model": {"display_name": "Opus 5"}, "context_window": window, "rate_limits": limits})
+    subprocess.run([sys.executable, "-S", status_line, shutil.which("tmux"), "", "", ""], input=data, text=True, check=True)
 
 def marked():
     shown = ["tmux", "display-message", "-p", "-t", os.environ["TMUX_PANE"], "#{@cdeck_claude}"]
@@ -356,6 +372,9 @@ while True:
         prompt, typed = prompt.decode().rstrip("\r").replace("\r", "\n"), b""
         report("UserPromptSubmit", prompt=prompt)
         print(prompt.replace("\n", "\r\n"), end="\r\n\r\nWorking...\r\n", flush=True)
+    if (home / "context").exists():
+        report_usage((home / "context").read_text())
+        (home / "context").unlink()
     if (home / "reply").exists():
         reply = (home / "reply").read_text()
         (home / "reply").unlink()

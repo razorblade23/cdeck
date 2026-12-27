@@ -87,7 +87,7 @@ The Comments, with their quoting and the line introducing them, take at most 50 
 
 ## Settings
 
-**Settings**, under **More**, the three dots in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model** and say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start). cdeck saves both. **Back to board** leaves the page.
+**Settings**, under **More**, the three dots in the header (in its **Menu** in the [phone layout](phone.md#phone-layout)), is where you choose the **Default Agent** and the **Default model** say which of your Agents' skills are **Starter skills**, those [offered at Start](#starter-skills-at-start), and when the bars [offer Continue fresh](#continue-fresh-offer). cdeck saves them. **Back to board** leaves the page.
 
 ### Default Agent
 
@@ -98,6 +98,15 @@ The **Default Agent** section lists the installed Agents, Claude Code until you 
 The **Default model** section comes after **Default Agent**, with one list for each installed Agent: **Claude Code model**, and **Codex model** when Codex is installed. Each Agent has its own Default model, and one Agent's never applies to another. A list offers **Claude Code's own** (or **Codex's own**), which leaves the choice to the Agent and your own settings, then each model that Agent offers: for Claude Code, Opus, Sonnet and Haiku. Codex's are the visible models it lists itself; if Codex can't be asked, its list shows only its own. A change is saved at once, and a model the Agent doesn't offer is refused (`unknown_model`). What was saved before Codex had its own is Claude Code's.
 
 The Default model is what a Task or a Workflow of that Agent runs with when its model is left on **Default**, so wherever a model is chosen, **Default** says what it stands for, such as **Default (Opus)**, or **Default (Claude Code's own)** with none set. Those labels follow a change straight away. A Default model that its Agent no longer offers is shown as **<id> (no longer offered)**, still saved but treated as unset when a Session or an Agent step is launched, so that the Agent's own model is used.
+
+### Continue fresh offer
+
+The **Continue fresh** section sets [the offer in the bars](#the-offer-in-the-bars), one setting for every Project and every Agent that supports it:
+
+- **Offer it in the bars**, on until you switch it off. With it off, no figure turns amber and no button appears beside it; the Task panel keeps the action.
+- **Context use, in percent**, a whole number from 1 to 100, 70 until you change it. It is saved as you leave the field or press Enter, and anything else is refused under it. The percentage is of the auto-compact window, or of the model's whole window with auto-compact off, so the same figure can mean quite different amounts.
+
+Both reach open pages without a reload. `GET /api/continue-fresh-offer` gives `shown` and `percentage`; `PUT /api/continue-fresh-offer/shown` and `PUT /api/continue-fresh-offer/percentage` set each, for you only: an Agent is refused with `agent_forbidden`, and anything but a whole number from 1 to 100 with `percentage_invalid`.
 
 ### Starter skills
 
@@ -225,6 +234,16 @@ If the Session ends meanwhile, a page that was showing the progress says so wher
 - **After a restart of cdeck** nothing goes on by itself: the progress is kept in memory only, and belongs to the one Session.
 
 `POST /api/tasks/{id}/continue-fresh` presses it and `DELETE` cancels it, for you only: an Agent is refused with `agent_forbidden`. How it goes is in `continue_fresh.progress` of the live Session: `null`, or a `state` (`writing_handoff`, `note_saved` or `stopped`), the `reason` it stopped and the `note_id` of the Note. The Session watch looks at it each time it looks at the Sessions.
+
+#### The offer in the bars
+
+The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](focus-view.md#focus-view) offers Continue fresh once the shown Task's **Context** is at or above the percentage in [Settings](#continue-fresh-offer), 70 until you change it: the figure turns amber, assistive technology hears **Context is getting full** after it, and **Continue fresh** stands beside it. It comes and goes by itself as Context changes, and goes while Context is unknown. It has no dismiss, shows on no Card and not on the Desk, and sends no [Notification](notifications.md). A Codex Session has neither.
+
+While the button can't be pressed it stays, dimmed. Why is in its tooltip, which shows on hover, on keyboard focus and by holding it, and is read out with it.
+
+Whatever the percentage and with the offer switched off, the bar shows one that is under way, with its words and **Cancel**, and one that failed, with the reason in a line under the bar, until the next press or the Session's end. A refused press shows its reason there too. A bar says nothing of one you cancelled, or that saved its Note, once Context is below the percentage. When the Session ends the bar drops it all; the Task panel is what says that the Session ended while the handoff was being written.
+
+While the [on-screen keyboard is open](phone.md#while-the-on-screen-keyboard-is-open), none of this shows.
 
 ### Codex Sessions
 

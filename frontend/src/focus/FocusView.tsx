@@ -14,6 +14,7 @@ import {
   type Task,
   type TaskMove,
 } from '../tasks/api'
+import { useContinueFreshBar } from '../tasks/ContinueFreshBar'
 import { useNoteDrafts } from '../tasks/noteDrafts'
 import { SessionsMenu } from '../tasks/SessionsMenu'
 import { SessionStateMarker } from '../tasks/SessionStateMarker'
@@ -106,6 +107,7 @@ export function FocusView() {
   const tight = useTightFocusBar()
   const iconsOnly = narrow || tight
   const keyboardOpen = useKeyboardOpen()
+  const continueFresh = useContinueFreshBar(current?.id)
   // Of the messages about moves and Sessions, above the current Task.
   const alertStyle: CSSProperties = {
     display: keyboardOpen ? 'none' : undefined,
@@ -182,6 +184,8 @@ export function FocusView() {
         <UsageReadout
           taskId={current?.id}
           compact={narrow}
+          full={continueFresh.full}
+          beside={continueFresh.control}
           leading={
             narrow && current?.has_session ? (
               <SessionStateMarker session={current} compact />
@@ -212,6 +216,7 @@ export function FocusView() {
           />
         </div>
       </header>
+      {!keyboardOpen && continueFresh.line}
       {/* Inert during capture, so that a Terminal appearing meanwhile, as after a Start, doesn't
           take the typing. */}
       <main

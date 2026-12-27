@@ -106,6 +106,8 @@ While the current Task has a live Session, its Terminal gets nearly the whole sc
 
 The [Terminal](terminal.md#terminal) page's bar has two rows. The first holds **Back to board**, as an arrow, the Project's name over the title, **Read-only**, **Stop**, **Capture idea**, as a light bulb, and **Sessions**; the whole bar turns amber while **Read-only** is on. A refusal to **Stop** takes a line of its own under them. The second holds the Session state, then the model and the usage figures in short, and is left out when there is nothing to show.
 
+While either bar [offers Continue fresh](sessions.md#the-offer-in-the-bars), or shows one under way or failed, **Continue fresh** (with **Cancel** while it is under way) stands beside **Ctx**, at least 44px tall, and the figures wrap as they must. The Focus view's bar then has two rows like the Terminal page's, its icons above and the figures below. Why it can't be pressed shows as you hold it. How it failed is a line under the bar.
+
 ## While the on-screen keyboard is open
 
 With touch input, at any width, typing into a Terminal leaves only a slim top bar, the Terminal and the [key bar](terminal.md#key-bar), in the Focus view and on the Terminal page. The top bar shows the title and the Session state, and a read-only Terminal keeps its warning, shortened to a lock and **Read-only**. Close the keyboard, such as with Android's back button, to bring the rest back.

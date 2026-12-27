@@ -756,6 +756,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/continue-fresh-offer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Offer */
+        get: operations["get_offer_api_continue_fresh_offer_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/continue-fresh-offer/shown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Shown */
+        put: operations["set_shown_api_continue_fresh_offer_shown_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/continue-fresh-offer/percentage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Percentage
+         * @description Refused with `percentage_invalid` unless it is a whole number from 1 to 100.
+         */
+        put: operations["set_percentage_api_continue_fresh_offer_percentage_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -2764,6 +2818,23 @@ export interface components {
             branch: string;
             /** Children */
             children: components["schemas"]["ConflictChildRead"][];
+        };
+        /** ContinueFreshOfferPercentageSet */
+        ContinueFreshOfferPercentageSet: {
+            /** Percentage */
+            percentage: number;
+        };
+        /** ContinueFreshOfferRead */
+        ContinueFreshOfferRead: {
+            /** Shown */
+            shown: boolean;
+            /** Percentage */
+            percentage: number;
+        };
+        /** ContinueFreshOfferShownSet */
+        ContinueFreshOfferShownSet: {
+            /** Shown */
+            shown: boolean;
         };
         /** ContinueFreshProgress */
         ContinueFreshProgress: {
@@ -7130,6 +7201,92 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_offer_api_continue_fresh_offer_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContinueFreshOfferRead"];
+                };
+            };
+        };
+    };
+    set_shown_api_continue_fresh_offer_shown_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContinueFreshOfferShownSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_percentage_api_continue_fresh_offer_percentage_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContinueFreshOfferPercentageSet"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {
