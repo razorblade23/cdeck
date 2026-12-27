@@ -12,7 +12,7 @@ from sqlmodel import col, select
 
 from cdeck.board import blockers, sessions
 from cdeck.board.models import Project, Task, Track, as_utc
-from cdeck.routers.deps import SessionDep, SessionHostDep
+from cdeck.routers.deps import AgentsDep, SessionDep, SessionHostDep, SessionWatchedDep
 from cdeck.session_host import SessionState
 from cdeck.workflows import activity, cancelling, extending, queue_wait
 from cdeck.workflows.models import AGENT_STEP_TYPES, Attempt, Run, RunState, Step, WaitingFor
@@ -352,7 +352,9 @@ def _name_parents(db: Db, items: list) -> None:
 
 
 @router.get("/desk", response_model=DeskRead)
-def read_desk(session: SessionDep, host: SessionHostDep):
+def read_desk(
+    session: SessionDep, host: SessionHostDep, agents: AgentsDep, watched: SessionWatchedDep
+):
     """Needs you (the Runs that need you, then the Sessions waiting on you), In progress and To
     review.
     """
@@ -370,7 +372,7 @@ def read_desk(session: SessionDep, host: SessionHostDep):
                 None if live.session_state_since is None else as_utc(live.session_state_since)
             ),
         )
-        for live in sessions.list_live(session, host)
+        for live in sessions.list_live(session, host, agents, watched)
         if live.session_state in WAITING_SESSION_STATES and live.project_id not in archived
     ]
     desk = DeskRead(

@@ -44,6 +44,7 @@ from cdeck.agents.launcher import (
 from cdeck.agents.reporting import (
     AGENT_PANE,
     CONVERSATION,
+    MAIN_TURN,
     RECORD,
     STATE,
     USAGE,
@@ -129,6 +130,9 @@ class LiveSession:
     # The key that tells this Session from a later one on the same Task (tmux `@cdeck_key`); None
     # for a Session launched by an earlier version of cdeck that has not been given one.
     key: str | None = None
+    # Whether the main agent's turn is over, also while its subagents keep the state at Working;
+    # None if the Session doesn't report it.
+    main_turn_over: bool | None = None
 
 
 def keys_of(live: Iterable[LiveSession]) -> dict[int, str]:
@@ -342,7 +346,7 @@ STARTED = "@cdeck_started"
 # empty for none. One launched by an earlier version of cdeck has none.
 MODEL = "@cdeck_model"
 # The records the Agent's programs keep on its pane.
-RECORDS = (STATE, CONVERSATION, USAGE, RECORD)
+RECORDS = (STATE, CONVERSATION, USAGE, RECORD, MAIN_TURN)
 # The tmux session options cdeck sets, on its own Sessions only, whatever the user's config says.
 # With the mouse on, the wheel scrolls back through what the Agent printed, or reaches it if it
 # takes the mouse itself. With `detach-on-destroy` on, a viewer of an ended Session is not moved to
@@ -425,14 +429,15 @@ class _AgentPane:
     window_id: str  # such as `@5`
     created: str  # when its tmux session was, in Unix time
     own_session: str  # the tmux session's `OWN_SESSION`, empty unless set
-    # The values of the options `STARTED`, `STATE`, `CONVERSATION`, `SESSION_KEY`, `USAGE` and
-    # `MODEL`, each empty unless set.
+    # The values of the options `STARTED`, `STATE`, `CONVERSATION`, `SESSION_KEY`, `USAGE`,
+    # `MODEL` and `MAIN_TURN`, each empty unless set.
     started: str
     state: str
     conversation: str
     key: str
     usage: str
     model: str
+    main_turn: str
     session_name: str
 
     @property
@@ -554,6 +559,7 @@ class TmuxSessionHost:
                     None if self._is_home(pane) else pane.target,
                     pane.model or None,
                     pane.key or None,
+                    reporting.decode_main_turn(pane.main_turn),
                 )
             )
         return found
@@ -769,7 +775,10 @@ class TmuxSessionHost:
         """
         # The name comes last, as it may hold spaces. A space is the delimiter because tmux
         # prints a tab as `_` in a non-UTF-8 locale.
-        names = (AGENT_PANE, OWN_SESSION, STARTED, STATE, CONVERSATION, SESSION_KEY, USAGE, MODEL)
+        names = (
+            *(AGENT_PANE, OWN_SESSION, STARTED, STATE, CONVERSATION, SESSION_KEY, USAGE, MODEL),
+            MAIN_TURN,
+        )
         options = " ".join(f"#{{{name}}}" for name in names)
         fields = (
             "#{pane_dead} #{pane_id} #{session_id} #{window_id} #{session_created} "

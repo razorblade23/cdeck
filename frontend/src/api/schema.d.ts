@@ -2740,6 +2740,22 @@ export interface components {
             /** Children */
             children: components["schemas"]["ConflictChildRead"][];
         };
+        /** ContinueFreshRead */
+        ContinueFreshRead: {
+            /** Available */
+            available: boolean;
+            refusal: components["schemas"]["ContinueFreshRefusal"] | null;
+        };
+        /** ContinueFreshRefusal */
+        ContinueFreshRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "agent_unsupported" | "watch_off" | "needs_input" | "mid_turn";
+            /** Message */
+            message: string;
+        };
         /** DefaultAgentSet */
         DefaultAgentSet: {
             /** Agent */
@@ -3235,6 +3251,7 @@ export interface components {
             usage: components["schemas"]["UsageRead"] | null;
             /** Agent */
             agent: string;
+            continue_fresh: components["schemas"]["ContinueFreshRead"];
         };
         /** LocalCapSet */
         LocalCapSet: {

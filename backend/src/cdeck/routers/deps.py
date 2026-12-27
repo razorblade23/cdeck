@@ -45,6 +45,11 @@ def get_push_sender(request: Request) -> PushSender:
     return request.app.state.push_sender
 
 
+def get_session_watched(request: Request) -> bool:
+    """Whether the Session watch is on."""
+    return request.app.state.session_watched
+
+
 def get_wip_limit(request: Request) -> int:
     """How many Tasks Now may hold at once."""
     return request.app.state.wip_limit
@@ -73,6 +78,7 @@ GitDep = Annotated[Git, Depends(get_git)]
 ChangedDep = Annotated[Callable[[], object], Depends(get_changed)]
 PushSenderDep = Annotated[PushSender, Depends(get_push_sender)]
 RunsDep = Annotated[Runs, Depends(get_runs)]
+SessionWatchedDep = Annotated[bool, Depends(get_session_watched)]
 WipLimitDep = Annotated[int, Depends(get_wip_limit)]
 DraftNotifierDep = Annotated[DraftNotifier, Depends(get_draft_notifier)]
 ReadPathsDep = Annotated[ReadPathPolicy, Depends(get_read_paths)]

@@ -58,6 +58,14 @@ def test_the_live_sessions_of_all_projects_are_listed(
         "session_state_since": None,
         "usage": None,
         "agent": "claude-code",
+        # `conftest.py` turns the Session watch off.
+        "continue_fresh": {
+            "available": False,
+            "refusal": {
+                "code": "watch_off",
+                "message": "The Session watch is off, so cdeck can't follow this Session.",
+            },
+        },
     }
     assert (second["task_title"], second["project_name"]) == ("b", "two")
     assert datetime.fromisoformat(first["started_at"]) == session_host.started_at(a["id"])

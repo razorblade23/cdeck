@@ -323,6 +323,7 @@ def create_app(
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.stopping = stopping
     app.state.wip_limit = settings.wip_limit
+    app.state.session_watched = settings.session_watch_enabled
     app.state.backup_dir = settings.backup_dir
     app.state.backup_status = database_backups.BackupStatus()
     app.state.engine = make_engine(settings.database_url)

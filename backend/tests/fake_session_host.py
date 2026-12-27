@@ -106,6 +106,8 @@ class FakeSessionHost:
         self._conversations: dict[int, str] = {}
         self._models: dict[int, str] = {}  # each live Session's model, unless it has none
         self._usage: dict[int, Usage] = {}
+        # Whether each live Session's main turn is over, unless it has not said.
+        self._main_turn_over: dict[int, bool] = {}
         self._shared: set[int] = set()
         self._keys: dict[int, str] = {}  # each live Session's key, which a new one never shares
         self._key_numbers = count(1)
@@ -199,6 +201,7 @@ class FakeSessionHost:
         self._conversations.pop(task_id, None)
         self._models.pop(task_id, None)
         self._usage.pop(task_id, None)
+        self._main_turn_over.pop(task_id, None)
         self._shared.discard(task_id)
         self._keys[task_id] = f"key-{next(self._key_numbers)}"
 
@@ -221,6 +224,11 @@ class FakeSessionHost:
         if since is None and last is not None and last.state == state:
             return
         self._reported[task_id] = ReportedState(state, since or datetime.now(UTC))
+
+    def report_main_turn(self, task_id: int, over: bool) -> None:
+        """Have the Task's live Session report whether its main agent's turn is over."""
+        assert task_id in self._live
+        self._main_turn_over[task_id] = over
 
     def report_conversation(self, task_id: int, conversation_id: str | None) -> None:
         """Have the Task's live Session report the conversation it is in, once a prompt has been
@@ -297,6 +305,7 @@ class FakeSessionHost:
                 task_id in self._shared,
                 model=self._models.get(task_id),
                 key=self._keys.get(task_id),
+                main_turn_over=self._main_turn_over.get(task_id),
             )
             for task_id, started in self._live.items()
         ]

@@ -6,7 +6,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from cdeck.board import sessions
-from cdeck.routers.deps import SessionDep, SessionHostDep
+from cdeck.board.continue_fresh import RefusalCode
+from cdeck.routers.deps import AgentsDep, SessionDep, SessionHostDep, SessionWatchedDep
 from cdeck.session_host import SessionState
 
 router = APIRouter(tags=["sessions"])
@@ -25,6 +26,16 @@ class UsageRead(BaseModel):
     model: str | None = None  # of the Session; None while unknown
 
 
+class ContinueFreshRefusal(BaseModel):
+    code: RefusalCode
+    message: str  # plain English, ready to show
+
+
+class ContinueFreshRead(BaseModel):
+    available: bool  # whether Continue fresh can be pressed
+    refusal: ContinueFreshRefusal | None  # why not; None if it can
+
+
 class LiveSessionRead(BaseModel):
     task_id: int
     task_number: int
@@ -38,8 +49,11 @@ class LiveSessionRead(BaseModel):
     session_state_since: datetime | None  # when that state began; None without one
     usage: UsageRead | None  # None while the Session has reported none
     agent: str  # the key of the Agent the Session runs
+    continue_fresh: ContinueFreshRead
 
 
 @router.get("/sessions", response_model=list[LiveSessionRead])
-def list_live_sessions(session: SessionDep, host: SessionHostDep):
-    return sessions.list_live(session, host)
+def list_live_sessions(
+    session: SessionDep, host: SessionHostDep, agents: AgentsDep, watched: SessionWatchedDep
+):
+    return sessions.list_live(session, host, agents, watched)

@@ -16,7 +16,14 @@ from sqlmodel import Session, col, select
 
 from cdeck.agents.launcher import Launcher
 from cdeck.agents.registry import CLAUDE_CODE, Agent
-from cdeck.board import default_agent, default_model, now_holds, opening_worktrees, task_numbers
+from cdeck.board import (
+    continue_fresh,
+    default_agent,
+    default_model,
+    now_holds,
+    opening_worktrees,
+    task_numbers,
+)
 from cdeck.board.comments import read_comments_for_start
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
@@ -148,6 +155,7 @@ class ListedSession:
     session_state_since: datetime | None
     usage: Usage | None
     agent: str  # the key of the Agent of the Task's last conversation, which the Session runs
+    continue_fresh: continue_fresh.ContinueFresh
 
 
 def _sessions_unreadable(undone: str, why: str) -> UpstreamFailure:
@@ -170,12 +178,15 @@ def _listing_rank(live: LiveSession) -> tuple[int, datetime]:
     return _LISTING_ORDER.index(live.reported.state), live.reported.since
 
 
-def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
+def list_live(
+    db: Session, host: SessionHost, agents: Mapping[str, Agent], watched: bool
+) -> list[ListedSession]:
     """The live Sessions of all Projects: those in Needs input first, then Ready, then Working,
     then those that have reported nothing. Within each, the one longest in its state comes first,
     and of those that have reported nothing the one that started earliest.
 
     One the host reports for a Task that doesn't exist is not cdeck's, and is left out.
+    `watched` is whether the Session watch is on.
     """
     try:
         live = {s.task_id: s for s in host.live_sessions()}
@@ -198,6 +209,7 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
             **state_fields(live[task.id].reported),
             usage=live[task.id].usage,
             agent=task.agent,
+            continue_fresh=continue_fresh.of_session(agents[task.agent], live[task.id], watched),
         )
         for task, project in found
     ]

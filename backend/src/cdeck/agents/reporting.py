@@ -29,6 +29,9 @@ STATE = "@cdeck_state"
 # A tmux pane option holding the id of the Agent's current conversation once a prompt has been
 # sent in it; empty until then.
 CONVERSATION = "@cdeck_conversation"
+# A tmux pane option holding whether the main agent's turn is over, as `encode_main_turn` writes
+# it; empty while unknown.
+MAIN_TURN = "@cdeck_main_turn"
 # A tmux pane option holding what the adapter needs for its next report, in its own format, which
 # the Session host only moves about.
 RECORD = "@cdeck_record"
@@ -106,6 +109,20 @@ def decode_state(value: str) -> tuple[SessionState, float] | None:
     if state not in get_args(SessionState):
         return None
     return cast("SessionState", state), float(since)
+
+
+def encode_main_turn(over: bool | None) -> str:
+    """The value of the `MAIN_TURN` option; empty for None, as when nothing says."""
+    if over is None:
+        return ""
+    return "over" if over else "under_way"
+
+
+def decode_main_turn(value: str) -> bool | None:
+    """Whether the value of a `MAIN_TURN` option says the turn is over; None if it says
+    nothing.
+    """
+    return {"over": True, "under_way": False}.get(value)
 
 
 def encode_usage(record: UsageRecord) -> str:

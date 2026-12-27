@@ -218,6 +218,20 @@ def test_a_change_of_session_state_is_announced(
     events.expect_message()
 
 
+def test_the_main_turn_ending_while_the_session_still_works_is_announced(
+    session_host: FakeSessionHost, events: EventStream
+) -> None:
+    session_host.open(1)
+    session_host.report(1, "working")
+    session_host.report_main_turn(1, False)
+    events.expect_message()
+    events.expect_quiet()
+
+    session_host.report_main_turn(1, True)
+
+    events.expect_message()
+
+
 def test_a_change_of_usage_is_announced(session_host: FakeSessionHost, events: EventStream) -> None:
     session_host.open(1)
     events.expect_message()

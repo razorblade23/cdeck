@@ -95,6 +95,9 @@ class Record(TypedDict):
     subagent_work: list[str]  # ids of the subagents, and of those tasks, that are still going
     # Whether any of that has been going since the last manual compaction began.
     subagent_work_in_compaction: bool
+    # Whether the main agent's turn is over, which neither `activity` nor the state tells while
+    # subagents work. None in a record an earlier version of cdeck began, until an event says.
+    main_turn_over: bool | None
 
 
 def record_after(before: Record | None, event: dict) -> Record | None:
@@ -110,11 +113,13 @@ def record_after(before: Record | None, event: dict) -> Record | None:
             after = _empty_record()
             after["subagent_tasks"], after["subagent_work"] = subagent_tasks, subagent_work
             after["activity"] = "ready"
+            after["main_turn_over"] = True
             after["conversation"] = event.get("session_id")
     elif name == PROMPT_SUBMITTED:
         after["conversation"] = event.get("session_id")
         after["prompted"] = True
         after["activity"] = "working"
+        after["main_turn_over"] = False
         after["failed"] = False
         _clear_prompts(after, None)
     elif name == TURN_ENDED and agent is None:  # the main agent's turn
@@ -127,6 +132,7 @@ def record_after(before: Record | None, event: dict) -> Record | None:
             if task.get("type") == "subagent" or task.get("id") in after["subagent_tasks"]
         ]
         after["activity"] = "working" if after["subagent_work"] else "ready"
+        after["main_turn_over"] = True
         # Should it end during a compaction, what it finds is what counts.
         after["subagent_work_in_compaction"] = bool(after["subagent_work"])
         # The main agent's prompts go, and those of agents no longer running: nothing else may
@@ -136,6 +142,8 @@ def record_after(before: Record | None, event: dict) -> Record | None:
     elif name == TURN_FAILED:
         after["failed"] = True
         _at_work(after)
+        if agent is None:
+            after["main_turn_over"] = True
     elif name == SUBAGENT_BEGAN:
         # One without a type is an agent Claude Code runs for its own ends, as after every turn.
         if event.get("agent_type"):
@@ -150,12 +158,14 @@ def record_after(before: Record | None, event: dict) -> Record | None:
         if event.get("trigger") == "manual":
             if name == COMPACTION_BEGAN:  # the user is back, as with a prompt
                 after["activity"] = "working"
+                after["main_turn_over"] = False
                 after["failed"] = False
                 _clear_prompts(after, None)
                 after["subagent_work_in_compaction"] = bool(after["subagent_work"])
             else:
                 # What ended meanwhile counts too: a turn's end is what says nothing is left.
                 after["activity"] = "working" if after["subagent_work_in_compaction"] else "ready"
+                after["main_turn_over"] = True
     elif name == PERMISSION_ASKED:
         _ask(after, _tool_prompt(agent, event))
     elif name == INPUT_ASKED:
@@ -170,13 +180,13 @@ def record_after(before: Record | None, event: dict) -> Record | None:
     elif name in TOOL_ENDED:
         _answer(after, _tool_prompt(agent, event))
         if agent is None:
-            after["activity"] = "working"
+            _main_agent_at_work(after)
         else:
             _note_subagent_task(after, event)
     elif name == BATCH_ENDED:
         _clear_prompts(after, agent)
         if agent is None:
-            after["activity"] = "working"
+            _main_agent_at_work(after)
     return None if after["activity"] is None else after
 
 
@@ -204,6 +214,7 @@ def _decode_record(value: str) -> Record:
     record.setdefault("subagent_tasks", [])
     record.setdefault("subagent_work", [])
     record.setdefault("subagent_work_in_compaction", False)
+    record.setdefault("main_turn_over", None)
     for prompt in record["prompts"]:
         if prompt["request"] is not None:  # an array in JSON
             prompt["request"] = InputRequest(*prompt["request"])
@@ -220,6 +231,7 @@ def _empty_record() -> Record:
         subagent_tasks=[],
         subagent_work=[],
         subagent_work_in_compaction=False,
+        main_turn_over=None,
     )
 
 
@@ -228,6 +240,12 @@ def _at_work(record: Record) -> None:
     for something or have a turn fail.
     """
     record["activity"] = record["activity"] or "working"
+
+
+def _main_agent_at_work(record: Record) -> None:
+    """Note that a tool of the main agent's has run, so its turn is under way."""
+    record["activity"] = "working"
+    record["main_turn_over"] = False
 
 
 def _tool_prompt(agent: str | None, event: dict) -> Prompt:
@@ -318,6 +336,7 @@ def record_event(tmux: str, event: dict) -> None:
             return
         changes = {reporting.RECORD: _encode_record(after)}
         changes[reporting.CONVERSATION] = prompted_conversation(after) or ""
+        changes[reporting.MAIN_TURN] = reporting.encode_main_turn(after["main_turn_over"])
         now = state_of(after)
         shown = reporting.decode_state(state)
         # Written even when it stays, with its time: what was read may still be on the tmux

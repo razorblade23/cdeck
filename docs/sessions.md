@@ -175,6 +175,25 @@ Claude Code doesn't report everything, so a few cases mislead:
 
 There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on Claude's tmux pane, so that it moves with it, and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, not follow a `/compact`, or read **Ready** while a resumed subagent works.
 
+### The main turn, and Continue fresh
+
+A Session reads **Working** while subagents run, also once the main agent's turn is over. So beside the state, the hooks record whether that turn is over, which changes no state, sends no [Notification](notifications.md) and leaves the Desk alone:
+
+- **Over** once the turn ends, also when it fails, once a conversation is started, resumed or cleared, and once a `/compact` of yours has finished.
+- **Under way** from a prompt, including the one Claude Code sends itself when background work finishes, from a tool call of the main agent's, and while a `/compact` of yours runs.
+- A subagent's events and automatic compaction change nothing.
+
+`GET /api/sessions` gives each live Session `continue_fresh`: whether [Continue fresh](adr/0072-continue-fresh-clears-the-running-conversation-instead-of-restarting-the-session.md) can be pressed on it (`available`) and, if not, a `refusal` with a `code` and a `message` to show. There is no button for it yet. Where several apply, the first of these is given:
+
+| `code` | When |
+| --- | --- |
+| `agent_unsupported` | The Session's Agent doesn't support it: Codex. |
+| `watch_off` | The Session watch is off (`CDECK_SESSION_WATCH_ENABLED=false`), so cdeck can't follow the Session. |
+| `needs_input` | The Session is in **Needs input**, a failed turn included. |
+| `mid_turn` | The main agent's turn is under way. A Session that doesn't report it, as one launched by an earlier version of cdeck until a hook of this version says, can be pressed only in **Ready**. |
+
+Claude Code reports nothing as you interrupt it with Escape, so after an interrupted reply the turn still counts as under way, and the refusal stays `mid_turn`, until a later turn ends or a conversation is started, resumed or cleared.
+
 ### Codex Sessions
 
 A Codex Session reports the same three states, from the events Codex's hooks report, which cdeck passes with `codex -c hooks.<Event>=…` and `--dangerously-bypass-hook-trust`, for that launch only. They run beside your own Codex hooks and write to no file of yours.
