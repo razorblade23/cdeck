@@ -11,8 +11,10 @@ from cdeck.session_host import (
     SHARED_SESSION_MESSAGE,
     Conversation,
     Exchange,
+    LastTurn,
     LiveSession,
     ReportedState,
+    SentPrompt,
     SessionHostError,
     SessionState,
     Usage,
@@ -107,7 +109,8 @@ class FakeSessionHost:
         self._models: dict[int, str] = {}  # each live Session's model, unless it has none
         self._usage: dict[int, Usage] = {}
         # Whether each live Session's main turn is over, unless it has not said.
-        self._main_turn_over: dict[int, bool] = {}
+        self._main_turn_over: dict[int, tuple[bool, datetime]] = {}
+        self._prompts: dict[int, SentPrompt] = {}  # sent last in each live Session
         self._shared: set[int] = set()
         self._keys: dict[int, str] = {}  # each live Session's key, which a new one never shares
         self._key_numbers = count(1)
@@ -139,6 +142,8 @@ class FakeSessionHost:
         # Set to make every paste of an image or a file fail with this message.
         self.paste_failure: str | None = None
         self.save_failure: str | None = None  # of `save_file`
+        self.typing_failure: str | None = None  # of `type_prompt`
+        self.last_turn_failure: Exception | None = None  # what `last_turn` raises
         # Set to make every attach fail with this message.
         self.attach_failure: str | None = None
         # Set to make every launch fail with this message, and `launch_output` to have it be
@@ -160,6 +165,7 @@ class FakeSessionHost:
         self.during_listing: Callable[[], object] | None = None
         self.during_stop: Callable[[], object] | None = None
         self.during_save: Callable[[], object] | None = None  # a file is being saved
+        self.during_typing: Callable[[], object] | None = None  # a prompt is being typed
         # Called once, as an exchange is about to be discarded.
         self.during_discard: Callable[[], object] | None = None
 
@@ -202,6 +208,7 @@ class FakeSessionHost:
         self._models.pop(task_id, None)
         self._usage.pop(task_id, None)
         self._main_turn_over.pop(task_id, None)
+        self._prompts.pop(task_id, None)
         self._shared.discard(task_id)
         self._keys[task_id] = f"key-{next(self._key_numbers)}"
 
@@ -228,7 +235,30 @@ class FakeSessionHost:
     def report_main_turn(self, task_id: int, over: bool) -> None:
         """Have the Task's live Session report whether its main agent's turn is over."""
         assert task_id in self._live
-        self._main_turn_over[task_id] = over
+        if self._main_turn_over.get(task_id, (None,))[0] is not over:
+            self._main_turn_over[task_id] = (over, datetime.now(UTC))
+
+    def save_prompt(self, task_id: int, prompt: str) -> None:
+        """Have the Task's live Session save the prompt sent in it, but report nothing yet, as a
+        hook does that is still at work.
+        """
+        assert task_id in self._live
+        self._prompts[task_id] = SentPrompt(prompt, datetime.now(UTC))
+
+    def begin_turn(self, task_id: int, prompt: str) -> None:
+        """Have a prompt be sent in the Task's live Session, and its turn be under way."""
+        self.save_prompt(task_id, prompt)
+        self.report(task_id, "working")
+        self.report_main_turn(task_id, False)
+
+    def end_turn(self, task_id: int, reply: str | None, state: SessionState = "ready") -> None:
+        """Have the turn of the prompt sent last end, with this reply or without one, leaving the
+        Session in this state.
+        """
+        if reply is not None:
+            self.finish_turn(task_id, reply, self._prompts[task_id].text)
+        self.report(task_id, state)
+        self.report_main_turn(task_id, True)
 
     def report_conversation(self, task_id: int, conversation_id: str | None) -> None:
         """Have the Task's live Session report the conversation it is in, once a prompt has been
@@ -295,6 +325,7 @@ class FakeSessionHost:
             hook()
         if self.listing_failure is not None:
             raise SessionHostError(self.listing_failure)
+        main_turns = {id: self._main_turn_over.get(id, (None, None)) for id in self._live}
         return [
             LiveSession(
                 task_id,
@@ -305,7 +336,8 @@ class FakeSessionHost:
                 task_id in self._shared,
                 model=self._models.get(task_id),
                 key=self._keys.get(task_id),
-                main_turn_over=self._main_turn_over.get(task_id),
+                main_turn_over=main_turns[task_id][0],
+                main_turn_since=main_turns[task_id][1],
             )
             for task_id, started in self._live.items()
         ]
@@ -325,6 +357,12 @@ class FakeSessionHost:
         if self.exchanges_withheld:
             return []
         return list(self._ended_exchanges.values())
+
+    def last_turn(self, key: str) -> LastTurn:
+        if self.last_turn_failure is not None:
+            raise self.last_turn_failure
+        [task_id] = [task_id for task_id, own in self._keys.items() if own == key]
+        return LastTurn(self._prompts.get(task_id), self._exchanges.get(task_id))
 
     def discard_exchange(self, exchange: Exchange) -> None:
         hook, self.during_discard = self.during_discard, None
@@ -346,9 +384,14 @@ class FakeSessionHost:
         return attachment
 
     def type_prompt(self, task_id: int, text: str, stash_keys: tuple[str, ...] = ()) -> None:
+        hook, self.during_typing = self.during_typing, None
+        if hook is not None:
+            hook()
         with self._images_lock:
             if task_id not in self._live:
                 raise SessionHostError("The Session is no longer live.")
+            if self.typing_failure is not None:
+                raise SessionHostError(self.typing_failure)
             self.typed_prompts.setdefault(task_id, []).append(TypedPrompt(text, stash_keys))
 
     def paste_image(self, task_id: int, name: str, content: bytes) -> None:

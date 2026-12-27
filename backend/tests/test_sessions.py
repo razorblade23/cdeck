@@ -65,6 +65,7 @@ def test_the_live_sessions_of_all_projects_are_listed(
                 "code": "watch_off",
                 "message": "The Session watch is off, so cdeck can't follow this Session.",
             },
+            "progress": None,
         },
     }
     assert (second["task_title"], second["project_name"]) == ("b", "two")

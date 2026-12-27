@@ -17,6 +17,8 @@ from cdeck.session_errors import SessionHostError
 
 logger = logging.getLogger(__name__)
 
+DAMAGED = (ValueError, KeyError, TypeError, AttributeError)  # what reading a damaged file raises
+
 # The name of a file a Session saves: its key, then what the file is.
 SAVED_NAME = re.compile(
     rf"([0-9a-f]{{32}})({re.escape(EXCHANGE_SUFFIX)}|{re.escape(PROMPT_SUFFIX)}"
@@ -27,7 +29,7 @@ SAVED_NAME = re.compile(
 @dataclass(frozen=True)
 class Exchange:
     """One prompt and the Agent's reply to it, from the last finished turn of the Agent itself, not
-    of a subagent, in a Session that has ended.
+    of a subagent, in a Session.
     """
 
     task_id: int
@@ -39,10 +41,28 @@ class Exchange:
     id: str  # the Session host's name for it
 
 
+@dataclass(frozen=True)
+class SentPrompt:
+    """The prompt sent last in a Session, by you, by cdeck or by the Agent itself."""
+
+    text: str
+    sent_at: datetime  # UTC
+
+
+@dataclass(frozen=True)
+class LastTurn:
+    """What a live Session has saved of its main agent's turns. If the prompt was sent after the
+    exchange finished, its turn is under way, or ended without a reply.
+    """
+
+    prompt: SentPrompt | None = None  # None if none has been sent
+    exchange: Exchange | None = None  # of the last turn that ended with a reply
+
+
 class ExchangeFiles:
     """The files in one directory, cdeck's own: by default one in the user's data directory.
 
-    Its methods raise SessionHostError if the files can't be listed or removed.
+    Its methods raise SessionHostError if the files can't be listed, read or removed.
     """
 
     def __init__(self, directory: str | os.PathLike[str] | None = None) -> None:
@@ -66,6 +86,18 @@ class ExchangeFiles:
                 elif exchange := self._read(key):
                     ended.append(exchange)
         return ended
+
+    def last_turn(self, key: str) -> LastTurn:
+        """What the live Session with this key has saved. It all stays as it is."""
+        # In this order: a prompt sent in between then shows as newer than the exchange.
+        try:
+            content = self._content(key + EXCHANGE_SUFFIX)
+            exchange = None if content is None else _exchange(key, content)
+            return LastTurn(self._prompt(key), exchange)
+        except OSError as error:
+            raise SessionHostError(f"Could not read the saved exchange: {error}") from error
+        except DAMAGED as error:
+            raise SessionHostError("The saved exchange is damaged.") from error
 
     def discard(self, exchange: Exchange) -> None:
         """Remove the exchange. One already gone is not an error."""
@@ -91,27 +123,36 @@ class ExchangeFiles:
         """
         name = key + EXCHANGE_SUFFIX
         try:
-            with open(os.path.join(self.directory, name), "rb") as file:
-                content = file.read()
-        except FileNotFoundError:
-            return None
+            content = self._content(name)
         except OSError:
             logger.exception("Could not read the saved exchange %s", name)
             return None
+        if content is None:
+            return None
         try:
-            saved: SavedExchange = json.loads(content)
-            return Exchange(
-                task_id=saved["task_id"],
-                prompt=_valid_text(saved["prompt"]),
-                reply=_valid_text(saved["reply"]),
-                finished_at=datetime.fromtimestamp(saved["finished_at"], UTC),
-                session_launched_at=datetime.fromtimestamp(saved["launched_at"], UTC),
-                id=key,
-            )
-        except (ValueError, KeyError, TypeError, AttributeError):
+            return _exchange(key, content)
+        except DAMAGED:
             logger.warning("Removing the damaged saved exchange %s", name)
             self._remove(name)
             return None
+
+    def _content(self, name: str) -> bytes | None:
+        """What a saved file holds; None if there is no such file."""
+        try:
+            with open(os.path.join(self.directory, name), "rb") as file:
+                return file.read()
+        except FileNotFoundError:
+            return None
+
+    def _prompt(self, key: str) -> SentPrompt | None:
+        try:
+            with open(os.path.join(self.directory, key + PROMPT_SUFFIX), "rb") as file:
+                # Of the file that is open, as another may take its place meanwhile.
+                sent_at = os.fstat(file.fileno()).st_mtime
+                text = _valid_text(json.load(file))
+        except FileNotFoundError:
+            return None
+        return SentPrompt(text, datetime.fromtimestamp(sent_at, UTC))
 
     def _remove(self, name: str) -> None:
         """Remove a saved file, if it is still there."""
@@ -119,6 +160,21 @@ class ExchangeFiles:
             remove_if_there(os.path.join(self.directory, name))
         except OSError as error:
             raise SessionHostError(f"Could not remove a saved exchange: {error}") from error
+
+
+def _exchange(key: str, content: bytes) -> Exchange:
+    """The exchange a Session with this key saved as this; raises one of `DAMAGED` if it holds
+    none.
+    """
+    saved: SavedExchange = json.loads(content)
+    return Exchange(
+        task_id=saved["task_id"],
+        prompt=_valid_text(saved["prompt"]),
+        reply=_valid_text(saved["reply"]),
+        finished_at=datetime.fromtimestamp(saved["finished_at"], UTC),
+        session_launched_at=datetime.fromtimestamp(saved["launched_at"], UTC),
+        id=key,
+    )
 
 
 def remove_if_there(path: str) -> None:

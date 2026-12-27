@@ -179,14 +179,13 @@ def _listing_rank(live: LiveSession) -> tuple[int, datetime]:
 
 
 def list_live(
-    db: Session, host: SessionHost, agents: Mapping[str, Agent], watched: bool
+    db: Session, host: SessionHost, continue_freshes: continue_fresh.ContinueFreshes
 ) -> list[ListedSession]:
     """The live Sessions of all Projects: those in Needs input first, then Ready, then Working,
     then those that have reported nothing. Within each, the one longest in its state comes first,
     and of those that have reported nothing the one that started earliest.
 
     One the host reports for a Task that doesn't exist is not cdeck's, and is left out.
-    `watched` is whether the Session watch is on.
     """
     try:
         live = {s.task_id: s for s in host.live_sessions()}
@@ -209,7 +208,7 @@ def list_live(
             **state_fields(live[task.id].reported),
             usage=live[task.id].usage,
             agent=task.agent,
-            continue_fresh=continue_fresh.of_session(agents[task.agent], live[task.id], watched),
+            continue_fresh=continue_freshes.of_session(task.agent, live[task.id]),
         )
         for task, project in found
     ]

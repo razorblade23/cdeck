@@ -6,8 +6,9 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from cdeck.board import sessions
-from cdeck.board.continue_fresh import RefusalCode
-from cdeck.routers.deps import AgentsDep, SessionDep, SessionHostDep, SessionWatchedDep
+from cdeck.board.continue_fresh import ProgressState, RefusalCode, StopCode
+from cdeck.routers.agent_rules import user_only
+from cdeck.routers.deps import ContinueFreshesDep, SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
 
 router = APIRouter(tags=["sessions"])
@@ -31,9 +32,21 @@ class ContinueFreshRefusal(BaseModel):
     message: str  # plain English, ready to show
 
 
+class ContinueFreshStop(BaseModel):
+    code: StopCode
+    message: str  # plain English, ready to show
+
+
+class ContinueFreshProgress(BaseModel):
+    state: ProgressState
+    reason: ContinueFreshStop | None  # why it stopped; None in any other state
+    note_id: int | None  # of the Continuation Note, once it is saved
+
+
 class ContinueFreshRead(BaseModel):
     available: bool  # whether Continue fresh can be pressed
     refusal: ContinueFreshRefusal | None  # why not; None if it can
+    progress: ContinueFreshProgress | None  # of the last one pressed on this Session, if any
 
 
 class LiveSessionRead(BaseModel):
@@ -54,6 +67,28 @@ class LiveSessionRead(BaseModel):
 
 @router.get("/sessions", response_model=list[LiveSessionRead])
 def list_live_sessions(
-    session: SessionDep, host: SessionHostDep, agents: AgentsDep, watched: SessionWatchedDep
+    session: SessionDep, host: SessionHostDep, continue_freshes: ContinueFreshesDep
 ):
-    return sessions.list_live(session, host, agents, watched)
+    return sessions.list_live(session, host, continue_freshes)
+
+
+@router.post(
+    "/tasks/{task_id}/continue-fresh",
+    status_code=204,
+    dependencies=[user_only("continue a Session fresh")],
+)
+def start_continue_fresh(task_id: int, continue_freshes: ContinueFreshesDep) -> None:
+    """Ask the Agent of the Task's live Session for a handoff, to be saved as a Continuation Note.
+    How it goes is in `continue_fresh` of the live Sessions. Refused if it can't be pressed now.
+    """
+    continue_freshes.start(task_id)
+
+
+@router.delete(
+    "/tasks/{task_id}/continue-fresh",
+    status_code=204,
+    dependencies=[user_only("cancel a Continue fresh")],
+)
+def cancel_continue_fresh(task_id: int, continue_freshes: ContinueFreshesDep) -> None:
+    """Stop waiting for the handoff. The Agent isn't interrupted, and none under way is no error."""
+    continue_freshes.cancel(task_id)

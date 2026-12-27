@@ -731,6 +731,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/continue-fresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Continue Fresh
+         * @description Ask the Agent of the Task's live Session for a handoff, to be saved as a Continuation Note.
+         *     How it goes is in `continue_fresh` of the live Sessions. Refused if it can't be pressed now.
+         */
+        post: operations["start_continue_fresh_api_tasks__task_id__continue_fresh_post"];
+        /**
+         * Cancel Continue Fresh
+         * @description Stop waiting for the handoff. The Agent isn't interrupted, and none under way is no error.
+         */
+        delete: operations["cancel_continue_fresh_api_tasks__task_id__continue_fresh_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -2740,11 +2765,23 @@ export interface components {
             /** Children */
             children: components["schemas"]["ConflictChildRead"][];
         };
+        /** ContinueFreshProgress */
+        ContinueFreshProgress: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "writing_handoff" | "note_saved" | "stopped";
+            reason: components["schemas"]["ContinueFreshStop"] | null;
+            /** Note Id */
+            note_id: number | null;
+        };
         /** ContinueFreshRead */
         ContinueFreshRead: {
             /** Available */
             available: boolean;
             refusal: components["schemas"]["ContinueFreshRefusal"] | null;
+            progress: components["schemas"]["ContinueFreshProgress"] | null;
         };
         /** ContinueFreshRefusal */
         ContinueFreshRefusal: {
@@ -2752,7 +2789,17 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "agent_unsupported" | "watch_off" | "needs_input" | "mid_turn";
+            code: "agent_unsupported" | "watch_off" | "no_key" | "under_way" | "needs_input" | "mid_turn";
+            /** Message */
+            message: string;
+        };
+        /** ContinueFreshStop */
+        ContinueFreshStop: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "cancelled" | "other_prompt" | "out_of_date" | "turn_ended" | "needs_input" | "not_a_handoff" | "note_not_saved" | "cdeck_failed";
             /** Message */
             message: string;
         };
@@ -7036,6 +7083,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveSessionRead"][];
+                };
+            };
+        };
+    };
+    start_continue_fresh_api_tasks__task_id__continue_fresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_continue_fresh_api_tasks__task_id__continue_fresh_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

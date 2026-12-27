@@ -26,6 +26,7 @@ import {
 } from './api'
 import { Timeline } from './Timeline'
 import { ClampedBody } from './ClampedBody'
+import { ContinueFresh } from './ContinueFresh'
 import { CopyableText } from './CopyableText'
 import { FoldRow } from './Fold'
 import { HandoffNoteSection } from './HandoffNote'
@@ -260,6 +261,7 @@ export function TaskPanel({
           inPanel
           beside={<MoveButton task={task} moving={moving} />}
         />
+        <ContinueFresh key={task.id} taskId={task.id} />
         {alerts}
       </div>
     ),

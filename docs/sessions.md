@@ -183,16 +183,48 @@ A Session reads **Working** while subagents run, also once the main agent's turn
 - **Under way** from a prompt, including the one Claude Code sends itself when background work finishes, from a tool call of the main agent's, and while a `/compact` of yours runs.
 - A subagent's events and automatic compaction change nothing.
 
-`GET /api/sessions` gives each live Session `continue_fresh`: whether [Continue fresh](adr/0072-continue-fresh-clears-the-running-conversation-instead-of-restarting-the-session.md) can be pressed on it (`available`) and, if not, a `refusal` with a `code` and a `message` to show. There is no button for it yet. Where several apply, the first of these is given:
+They also record since when that holds, by which cdeck tells a turn that has ended from one before the last prompt.
+
+`GET /api/sessions` gives each live Session `continue_fresh`: whether [Continue fresh](adr/0072-continue-fresh-clears-the-running-conversation-instead-of-restarting-the-session.md) can be pressed on it (`available`) and, if not, a `refusal` with a `code` and a `message` to show. Where several apply, the first of these is given:
 
 | `code` | When |
 | --- | --- |
 | `agent_unsupported` | The Session's Agent doesn't support it: Codex. |
 | `watch_off` | The Session watch is off (`CDECK_SESSION_WATCH_ENABLED=false`), so cdeck can't follow the Session. |
+| `no_key` | An earlier version of cdeck launched the Session, so it saves no replies. Stop and Resume it. |
+| `under_way` | The Agent is writing the handoff already. |
 | `needs_input` | The Session is in **Needs input**, a failed turn included. |
 | `mid_turn` | The main agent's turn is under way. A Session that doesn't report it, as one launched by an earlier version of cdeck until a hook of this version says, can be pressed only in **Ready**. |
 
 Claude Code reports nothing as you interrupt it with Escape, so after an interrupted reply the turn still counts as under way, and the refusal stays `mid_turn`, until a later turn ends or a conversation is started, resumed or cleared.
+
+#### Writing the Continuation Note
+
+So far Continue fresh ends with the Note: the conversation isn't cleared yet, so its button in the Task panel says **Write a Continuation Note**. It shows for a Task with a live Session of an Agent that supports it, and is disabled, with the reason under it, while it can't be pressed.
+
+A press types cdeck's own prompt for a handoff into the Session, the same for every Project. A half-typed draft of yours is kept. If you have stashed a draft yourself, or the pane is too narrow to tell, nothing is typed and the press is refused with the reason. The button then reads **Writing the handoff…**, on every open page, with **Cancel** beside it. The reply to that prompt becomes a Note by the Agent, whole, if it opens with the line `# Continuation Note` and says something below it. Older ones stay. **Continuation Note saved.** then stands under the button until the next press or the Session's end.
+
+There is no time limit. It stops with the reason under the button, saves no Note and leaves the Session as it is, when:
+
+| `code` | What happened |
+| --- | --- |
+| `cancelled` | You pressed **Cancel**. That ends cdeck's waiting only: the Agent isn't interrupted, and nothing is typed. |
+| `other_prompt` | Another prompt was sent before the handoff was saved, such as one of yours. |
+| `out_of_date` | Background work reported back in a turn after the handoff, which may so be out of date. Press again. |
+| `turn_ended` | The turn failed, or ended without a reply, as when you clear the conversation. |
+| `needs_input` | The Session went to **Needs input** before the handoff was written, for a subagent's prompt too. |
+| `not_a_handoff` | The reply doesn't open with the heading. |
+| `note_not_saved` | The Note couldn't be saved, such as one over 200,000 characters. |
+| `cdeck_failed` | cdeck couldn't read what the Session saved. |
+
+If the Session ends meanwhile, a page that was showing the progress says so where the button was; no Note is saved.
+
+- **An interrupted reply:** interrupting it with Escape isn't reported, so it goes on reading **Writing the handoff…** until you press **Cancel**, or your next prompt stops it. Nothing is saved from it. Dismissing a prompt with Escape leaves **Needs input**, which has stopped it already.
+- **Background work that finishes** makes Claude Code send a prompt of its own, a `<task-notification>` and nothing else, which isn't taken for one of yours. If it comes before the handoff prompt, or is taken into the turn that writes the handoff, cdeck waits on. If you send such a text yourself, it counts as background work.
+- **Which reply is meant** is told by the prompt it answers and by its time, so an earlier handoff is never saved again. Claude Code reports a long pasted prompt inside `<pasted_content>` (seen with 2.1.358), which cdeck looks through. The reply is only read, so the [Handoff note](handoff-notes.md) at the Session's end is made as ever, from the last exchange, which may then be the handoff.
+- **After a restart of cdeck** nothing goes on by itself: the progress is kept in memory only, and belongs to the one Session.
+
+`POST /api/tasks/{id}/continue-fresh` presses it and `DELETE` cancels it, for you only: an Agent is refused with `agent_forbidden`. How it goes is in `continue_fresh.progress` of the live Session: `null`, or a `state` (`writing_handoff`, `note_saved` or `stopped`), the `reason` it stopped and the `note_id` of the Note. The Session watch looks at it each time it looks at the Sessions.
 
 ### Codex Sessions
 

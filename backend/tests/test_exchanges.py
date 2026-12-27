@@ -36,7 +36,7 @@ from tmux_server import Tmux, new, project_dir
 
 from cdeck import session_hook
 from cdeck.agents.claude_code.session_hook import EVENTS
-from cdeck.session_host import SessionHostError
+from cdeck.session_host import LastTurn, SessionHostError
 
 
 def replied(reply: str, *background: dict[str, str], **fields: Any) -> dict[str, Any]:
@@ -101,6 +101,62 @@ def test_however_a_session_ends_its_last_exchange_is_handed_over(
     slack = timedelta(seconds=0.001)  # the times pass through a float
     assert before - slack <= exchange.finished_at <= after + slack
     assert before - timedelta(seconds=30) <= exchange.session_launched_at <= before + slack
+
+
+def test_the_last_turn_of_a_live_session_can_be_read_and_is_still_handed_over_once_it_ends(
+    tmux: Tmux, session: Session
+) -> None:
+    key = session.listed().key
+    assert key is not None
+    assert session.host.last_turn(key) == LastTurn()
+
+    session.report(prompt_submitted("one"))
+    begun = session.host.last_turn(key)
+    assert begun.prompt is not None and begun.exchange is None
+    assert begun.prompt.text == "one"
+    assert session.listed().main_turn_over is False
+
+    session.report(replied("first"))
+    ended, since = session.host.last_turn(key), session.listed().main_turn_since
+    assert ended.prompt == begun.prompt
+    assert ended.exchange is not None and since is not None
+    assert (ended.exchange.prompt, ended.exchange.reply) == ("one", "first")
+    # In this order, by which a turn that has ended is told from one of before the prompt.
+    assert begun.prompt.sent_at < ended.exchange.finished_at < since
+
+    session.report(prompt_submitted("two"), turn_failed())
+    failed, since = session.host.last_turn(key), session.listed().main_turn_since
+    assert failed.exchange == ended.exchange
+    assert failed.prompt is not None and since is not None
+    assert (failed.prompt.text, failed.prompt.sent_at < since) == ("two", True)
+    assert failed.prompt.sent_at > ended.exchange.finished_at
+
+    end(tmux, session)
+    assert handed_over(tmux) == [(1, "one", "first")]
+
+
+def test_the_main_turns_time_stays_while_it_is_over(session: Session) -> None:
+    session.report(prompt_submitted(), replied("done"))
+    since = session.listed().main_turn_since
+
+    session.report(session_start("clear"), subagent_ended(SUBAGENT))
+
+    assert since is not None
+    assert session.listed().main_turn_since == since
+
+
+@pytest.mark.parametrize("damage", ["{", "[]", '{"task_id": 1}'])
+def test_a_damaged_exchange_of_a_live_session_is_reported_and_left(
+    tmux: Tmux, session: Session, damage: str
+) -> None:
+    session.report(*finished_turn("one", "first"))
+    [saved] = [path for path in saved_files(tmux) if path.suffix == ".json"]
+    saved.write_text(damage)
+
+    with pytest.raises(SessionHostError, match="damaged"):
+        session.host.last_turn(saved.stem)
+
+    assert saved.read_text() == damage
 
 
 def test_nothing_is_handed_over_of_a_live_session(tmux: Tmux, session: Session) -> None:

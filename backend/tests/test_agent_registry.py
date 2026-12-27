@@ -14,7 +14,6 @@ from cdeck.agents.registry import (
     CLAUDE_CODE,
     Agent,
     AgentLacks,
-    ContinueFreshKeys,
     claude_code_agent,
     codex_agent,
 )
@@ -52,8 +51,50 @@ def test_claude_code_is_registered_with_all_four_adapters_and_says_of_itself() -
 def test_claude_code_supports_continue_fresh_and_codex_does_not() -> None:
     claude = claude_code_agent(Settings()).continue_fresh
 
-    assert claude == ContinueFreshKeys(clear_command="/clear", stash_keys=("C-s",))
+    assert claude is not None
+    assert (claude.clear_command, claude.stash_keys) == ("/clear", ("C-s",))
     assert codex_agent(Settings()).continue_fresh is None
+
+
+PASTED = '\n\n<pasted_content id="1f0b">\n{}\n</pasted_content id="1f0b">\n'
+REPORT = "<task-notification>\n<task-id>b7x2</task-id>\n</task-notification>"
+
+
+@pytest.mark.parametrize(
+    ("reported", "same"),
+    [
+        ("Write it.\n\n  Now.", True),
+        ("Write it.\n\n  Now.\n", True),
+        (PASTED.format("Write it.\n\n  Now."), True),  # as Claude Code reports a longer paste
+        (PASTED.format("Write it.\n\n  Now.") + "and hurry", False),
+        ("Write it.", False),
+        ("", False),
+    ],
+)
+def test_claude_code_tells_a_prompt_cdeck_typed(reported: str, same: bool) -> None:
+    claude = claude_code_agent(Settings()).continue_fresh
+    assert claude is not None
+
+    assert claude.is_same_prompt("Write it.\n\n  Now.", reported) is same
+
+
+@pytest.mark.parametrize(
+    ("reported", "by_itself"),
+    [
+        (REPORT, True),
+        (f"{REPORT}\n{REPORT}\n", True),
+        (f"{REPORT}\nWhat is this?", False),
+        ("What is <task-notification>?", False),
+        ("go on", False),
+    ],
+)
+def test_claude_code_tells_the_prompts_it_sends_when_background_work_finishes(
+    reported: str, by_itself: bool
+) -> None:
+    claude = claude_code_agent(Settings()).continue_fresh
+    assert claude is not None
+
+    assert claude.is_background_report(reported) is by_itself
 
 
 def test_a_missing_adapter_fails_with_a_message_naming_it_and_the_agent() -> None:

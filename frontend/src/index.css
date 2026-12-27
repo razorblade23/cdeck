@@ -733,6 +733,40 @@ a.panel-primary {
   }
 }
 
+/* Continue fresh in the Task panel: a quiet button, and under it why not, or how it went. */
+.continue-fresh-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.continue-fresh-row > button {
+  min-height: 2.75rem;
+}
+
+/* It says what goes on, so it is not dimmed as a disabled one is. */
+.continue-fresh-row > button[data-busy] {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* An empty one is still there for a screen reader, and takes no room. */
+.continue-fresh > p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.continue-fresh > p:not(:empty) {
+  margin-top: 0.25rem;
+}
+
+.continue-fresh > p[role='alert'] {
+  color: var(--danger);
+}
+
 /* A part of the panel that folds: its heading is one button across the panel, whose icon is in
    line with the text around it while its ground reaches further. */
 .fold-heading {

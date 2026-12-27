@@ -324,19 +324,23 @@ def save_exchange(destination: reporting.ExchangeDestination, event: dict) -> No
 def record_event(tmux: str, event: dict) -> None:
     """Bring the record on the tmux pane this runs in up to date with the event, if it is the
     Agent's pane of one of cdeck's Sessions, and with it the Session state and the conversation.
-    The state's time stays unless the state changes.
+    The state's time stays unless the state changes, and so does the main turn's.
     """
-    with reporting.own_pane(tmux, reporting.STATE, reporting.RECORD) as found:
+    options = (reporting.STATE, reporting.RECORD, reporting.MAIN_TURN)
+    with reporting.own_pane(tmux, *options) as found:
         if found is None:
             return
-        pane, [state, recorded] = found
+        pane, [state, recorded, main_turn] = found
         before = _decode_record(recorded) if recorded else None
         after = record_after(before, event)
         if after is None or after == before:
             return
         changes = {reporting.RECORD: _encode_record(after)}
         changes[reporting.CONVERSATION] = prompted_conversation(after) or ""
-        changes[reporting.MAIN_TURN] = reporting.encode_main_turn(after["main_turn_over"])
+        shown_turn = reporting.decode_main_turn(main_turn)
+        if shown_turn is None or shown_turn[0] != after["main_turn_over"]:
+            main_turn = reporting.encode_main_turn(after["main_turn_over"], time.time())
+        changes[reporting.MAIN_TURN] = main_turn
         now = state_of(after)
         shown = reporting.decode_state(state)
         # Written even when it stays, with its time: what was read may still be on the tmux

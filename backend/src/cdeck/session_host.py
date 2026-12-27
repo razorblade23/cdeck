@@ -51,7 +51,7 @@ from cdeck.agents.reporting import (
     ExchangeDestination,
     SessionState,
 )
-from cdeck.exchange_files import Exchange, ExchangeFiles, remove_if_there
+from cdeck.exchange_files import Exchange, ExchangeFiles, LastTurn, SentPrompt, remove_if_there
 from cdeck.saved_files import SESSION_DIRECTORY, TASK_DIRECTORY, SavedFiles
 from cdeck.session_command import ensure_command_directory
 from cdeck.session_errors import SessionHostError
@@ -63,12 +63,14 @@ __all__ = [
     "Attachment",
     "Conversation",
     "Exchange",
+    "LastTurn",
     "LimitUse",
     "LiveSession",
     "NewConversation",
     "ReportedState",
     "ResumedConversation",
     "SHARED_SESSION_MESSAGE",
+    "SentPrompt",
     "SessionHost",
     "SessionHostError",
     "SessionState",
@@ -133,6 +135,7 @@ class LiveSession:
     # Whether the main agent's turn is over, also while its subagents keep the state at Working;
     # None if the Session doesn't report it.
     main_turn_over: bool | None = None
+    main_turn_since: datetime | None = None  # UTC; since when that holds; None if it is None
 
 
 def keys_of(live: Iterable[LiveSession]) -> dict[int, str]:
@@ -209,6 +212,15 @@ class SessionHost(Protocol):
 
         Raises SessionHostError if the Sessions can't be queried, as it then can't tell which
         have ended.
+        """
+        ...
+
+    def last_turn(self, key: str) -> LastTurn:
+        """What the live Session with this key has saved of the prompt sent last and of its last
+        finished turn. Reading it changes nothing: once the Session has ended, its exchange is
+        among `ended_exchanges` as if it had never been read.
+
+        Raises SessionHostError if it can't be read.
         """
         ...
 
@@ -548,6 +560,7 @@ class TmuxSessionHost:
         found = []
         for task_id in sorted({pane.task_id for pane in live}):
             pane, shared = self._viewed(task_id, live)
+            over, since = reporting.decode_main_turn(pane.main_turn) or (None, None)
             found.append(
                 LiveSession(
                     task_id,
@@ -559,7 +572,8 @@ class TmuxSessionHost:
                     None if self._is_home(pane) else pane.target,
                     pane.model or None,
                     pane.key or None,
-                    reporting.decode_main_turn(pane.main_turn),
+                    over,
+                    None if since is None else datetime.fromtimestamp(since, UTC),
                 )
             )
         return found
@@ -575,6 +589,9 @@ class TmuxSessionHost:
 
     def ended_exchanges(self) -> list[Exchange]:
         return self._exchanges.ended(self._live_keys)
+
+    def last_turn(self, key: str) -> LastTurn:
+        return self._exchanges.last_turn(key)
 
     def discard_exchange(self, exchange: Exchange) -> None:
         self._exchanges.discard(exchange)

@@ -14,6 +14,7 @@ from cdeck.board import (
     backups as database_backups,
 )
 from cdeck.board import (
+    continue_fresh,
     file_cleanup,
     handoff_pickup,
     session_notifications,
@@ -192,8 +193,8 @@ def daily_backups(app: FastAPI, settings: Settings) -> AbstractContextManager[No
 
 def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
     """Watch the Session host, unless that is turned off, while the app runs, sending
-    Notifications of the Sessions it finds waiting on you, and removing the Worktrees of Done
-    Tasks whose Sessions it finds ended.
+    Notifications of the Sessions it finds waiting on you, removing the Worktrees of Done Tasks
+    whose Sessions it finds ended, and following each Continue fresh under way.
     """
     if not settings.session_watch_enabled:
         return nullcontext()
@@ -213,6 +214,7 @@ def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[No
             app.state.git,
             app.state.changes.publish,
         ),
+        app.state.continue_freshes.follow,
         settings.session_watch_interval_seconds,
     )
     return background_thread("session-watch", run)
@@ -323,7 +325,6 @@ def create_app(
     app = FastAPI(title="cdeck", lifespan=lifespan)
     app.state.stopping = stopping
     app.state.wip_limit = settings.wip_limit
-    app.state.session_watched = settings.session_watch_enabled
     app.state.backup_dir = settings.backup_dir
     app.state.backup_status = database_backups.BackupStatus()
     app.state.engine = make_engine(settings.database_url)
@@ -340,6 +341,13 @@ def create_app(
         app.state.launcher,
         launchers={key: a.launcher for key, a in app.state.agents.items() if a.launcher},
         cdeck_url=settings.local_url,
+    )
+    app.state.continue_freshes = continue_fresh.ContinueFreshes(
+        app.state.engine,
+        app.state.session_host,
+        app.state.agents,
+        lambda: app.state.changes.publish(),
+        watched=settings.session_watch_enabled,
     )
     agent.require_condenser()  # Claude Code's, which the Agents are not to be without
     app.state.push_sender = push_sender or WebPushSender()

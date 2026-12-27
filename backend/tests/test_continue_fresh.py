@@ -19,7 +19,7 @@ from cdeck.config import Settings
 from cdeck.main import create_app
 from cdeck.session_host import SessionState
 
-AVAILABLE = {"available": True, "refusal": None}
+AVAILABLE = {"available": True, "refusal": None, "progress": None}
 
 
 @pytest.fixture
@@ -77,6 +77,7 @@ def test_it_cannot_be_pressed_while_the_main_turn_is_under_way(
     assert continue_fresh(client) == {
         "available": False,
         "refusal": {"code": "mid_turn", "message": "Wait until Claude Code has ended its turn."},
+        "progress": None,
     }
 
 
@@ -117,6 +118,7 @@ def test_it_cannot_be_pressed_in_an_agent_that_does_not_support_it(
             "code": "agent_unsupported",
             "message": "Continue fresh doesn't work with Codex yet.",
         },
+        "progress": None,
     }
 
 
