@@ -395,16 +395,26 @@ def test_a_running_item_waits_for_nothing(client: TestClient, tmp_path: Path) ->
     assert item["queued_for"] is None
 
 
-def test_a_run_of_a_task_whose_effort_is_trivial_is_not_in_progress_but_still_needs_you(
+@pytest.mark.parametrize("state", ["queued", "running", "at_join"])
+def test_a_run_of_a_task_whose_effort_is_trivial_is_in_progress(
+    client: TestClient, tmp_path: Path, state: str
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    task = make_task(client, project["id"])
+    add_run(client, task, "completed", ("triage", "read"))
+    run = add_run(client, task, state, ("implement", "agent"), track="trivial", assessment=TRIVIAL)
+
+    found = section(client, "in_progress")
+
+    assert [(r["run_id"], r["state"], r["track"]) for r in found] == [(run, state, "trivial")]
+
+
+def test_a_failed_run_of_a_task_whose_effort_is_trivial_needs_you(
     client: TestClient, tmp_path: Path
 ) -> None:
     project = make_project(client, tmp_path, "mine")
-    quiet, loud = (
-        make_task(client, project["id"], "quiet"),
-        make_task(client, project["id"], "loud"),
-    )
-    add_run(client, quiet, "running", ("build", "agent"), assessment=TRIVIAL)
-    failed = add_run(client, loud, "failed", ("build", "agent"), assessment=TRIVIAL)
+    task = make_task(client, project["id"])
+    failed = add_run(client, task, "failed", ("build", "agent"), assessment=TRIVIAL)
 
     assert section(client, "in_progress") == []
     assert [r["run_id"] for r in needing(client)] == [failed]
