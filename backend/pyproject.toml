@@ -1,6 +1,6 @@
 [project]
 name = "cdeck"
-version = "0.1.0"
+version = "0.2.0"
 description = "Personal dev dashboard: kanban board with a Claude Code session behind each task."
 license = "MIT"
 requires-python = ">=3.12"

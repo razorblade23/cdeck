@@ -4,6 +4,8 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-28
+
 - Make releases with a version tag from the changelog workflow ([#691](https://github.com/razorblade23/cdeck/pull/691))
 - Bug in workflows ([#690](https://github.com/razorblade23/cdeck/pull/690))
 - Continuation Note improvements ([#689](https://github.com/razorblade23/cdeck/pull/689))
