@@ -1,6 +1,6 @@
 # Continue fresh clears the running conversation instead of restarting the Session
 
-Status: accepted (T-1111), not built.
+Status: accepted (T-1111), built, and tried with a real Claude Code 2.1.358 (T-1118).
 
 A Session whose Context use is high works better from a fresh conversation, but the old one holds what the Agent has learned. **Continue fresh** has the Agent write a handoff as its reply, saves that reply on the Task as a **Continuation Note**, sends `/clear` to the running Agent and then sends the Task's text with the full Note. You start it with a press; cdeck only offers it, more prominently once Context use reaches a threshold you set.
 
@@ -11,6 +11,8 @@ cdeck sends `/clear` rather than ending the Session, because of what becomes of 
 | Ending the process, as Stop does | died at once | lost |
 | `/clear` | ran to its end | arrived in the new conversation |
 | `/compact` | ran to its end | arrived, and the Agent knew what it was |
+
+A background shell of the main agent's outlives `/clear` in the same way (T-1118).
 
 After `/clear` the new conversation knew nothing of the subagent and disowned its result. So the Continuation Note must list the background work still running, what it was asked and what to do with its result.
 

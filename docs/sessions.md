@@ -228,7 +228,7 @@ Writing the handoff has no time limit. It stops with the reason under the button
 | --- | --- |
 | `cancelled` | You pressed **Cancel**. That ends cdeck's waiting only: the Agent isn't interrupted, and nothing is typed. |
 | `other_prompt` | Another prompt was sent before the handoff was saved, such as one of yours. |
-| `out_of_date` | Background work reported back in a turn after the handoff, which may so be out of date. Press again. |
+| `out_of_date` | Background work reported back in a turn after the handoff, which may so be out of date. Press again. This is what comes of any subagent or shell that ends while the handoff is written. |
 | `turn_ended` | The turn failed, or ended without a reply, as when you clear the conversation. |
 | `needs_input` | The Session went to **Needs input** before the handoff was written, for a subagent's prompt too. |
 | `not_a_handoff` | The reply doesn't open with the heading. |
@@ -237,22 +237,25 @@ Writing the handoff has no time limit. It stops with the reason under the button
 
 #### Clearing and going on
 
-Before it clears, cdeck puts the next prompt together and then looks at the Session once more. The prompt is what a Start sends for the Task, with a Linked Task's Comments read as a Start reads them and without a Starter skill, then the whole Note, then a few lines that say to go on from it, that the conversation was cleared, and that results of the background work listed there still arrive and are the Agent's own.
+Before it clears, cdeck puts the next prompt together and then watches the Session for one second more, as Claude Code reports what ended in the background only after the turn. The prompt is what a Start sends for the Task, with a Linked Task's Comments read as a Start reads them and without a Starter skill, then the whole Note, then a few lines that say to go on from it, that the conversation was cleared, and that results of the background work listed there still arrive and are the Agent's own.
 
 It stops with the Note saved and nothing cleared (`stopped`, with the `note_id`), and the reason says so, when:
 
 | `code` | What happened |
 | --- | --- |
 | `cancelled` | You pressed **Cancel** before `/clear` was typed. Later a Cancel changes nothing. |
-| `other_prompt` | A prompt was sent since the one the Note was saved from. |
+| `other_prompt` | A prompt of yours was sent since the one the Note was saved from. |
+| `out_of_date` | Background work reported back since then. |
 | `mid_turn` | The main agent is at work again. |
 | `needs_input` | The Session is in **Needs input**. |
 | `clear_not_typed` | `/clear` couldn't be typed, as when you stashed a draft meanwhile. |
 | `cdeck_failed` | cdeck failed, such as at putting the next prompt together. |
 
+Background work that reports in the second or so it takes to type `/clear` is lost to the fresh conversation: Claude Code answers the report in the old one and only then clears, while the Note still lists the work as running.
+
 After `/clear` is typed, the Session has 10 seconds to report a new conversation. If it doesn't, it stops with `not_cleared`: cdeck can't tell whether the conversation was cleared, so look in the Terminal. Nothing more is typed.
 
-Then cdeck types the prompt and gives the Agent 10 seconds to report it as sent. If a turn is under way in the new conversation, as when a background result arrived first, Claude Code queues the prompt, and the time doesn't run until that turn is over. After an interrupted turn, which Claude Code doesn't report, it waits until a later turn ends.
+Then cdeck types the prompt and gives the Agent 10 seconds to report it as sent. If a turn is under way in the new conversation, as when a background result arrived first, Claude Code queues the prompt. Version 2.1.358 reports it as sent even so; should one not, the time doesn't run until that turn is over. After an interrupted turn, which Claude Code doesn't report, it waits until a later turn ends.
 
 #### Sending the Note again
 
@@ -272,8 +275,9 @@ The offer goes once a prompt is sent in that conversation: if it is the one with
 If the Session ends at any point, nothing more is typed, and a page that was showing the progress says so where the button was. A Note already saved stays.
 
 - **An interrupted reply:** interrupting it with Escape isn't reported, so it goes on reading **Writing the handoff…** until you press **Cancel**, or your next prompt stops it. Nothing is saved from it. Dismissing a prompt with Escape leaves **Needs input**, which has stopped it already.
-- **Background work that finishes** makes Claude Code send a prompt of its own, a `<task-notification>` and nothing else, which isn't taken for one of yours. If it comes before the handoff prompt, or is taken into the turn that writes the handoff, cdeck waits on. If you send such a text yourself, it counts as background work.
-- **Which reply is meant** is told by the prompt it answers and by its time, so an earlier handoff is never saved again. Claude Code reports a long pasted prompt inside `<pasted_content>` (seen with 2.1.358), which cdeck looks through. The reply is only read, so the [Handoff note](handoff-notes.md) at the Session's end is made as ever, from the last exchange, which may then be the handoff.
+- **Background work goes on through the clear**, a subagent and a shell of the main agent's alike, and its result arrives in the fresh conversation.
+- **Background work that finishes** makes Claude Code send a prompt of its own, which isn't taken for one of yours: an `<agent-message>` for a subagent, a `<task-notification>` for a shell, and nothing else in it (seen with 2.1.358). One that finishes while the handoff is written is reported within a tenth of a second after that turn, in a turn of its own. If the report comes before the handoff prompt, cdeck waits on. If you send such a text yourself, it counts as background work.
+- **Which reply is meant** is told by the prompt it answers and by its time, so an earlier handoff is never saved again. Claude Code reports a long pasted prompt inside `<pasted_content>`, with tabs made spaces, accents composed, invisible characters left out and such tags in the text itself escaped (seen with 2.1.358). So cdeck compares only the letters and digits. The reply is only read, so the [Handoff note](handoff-notes.md) at the Session's end is made as ever, from the last exchange, which may then be the handoff.
 - **After a restart of cdeck** nothing goes on by itself: the progress is kept in memory only, and belongs to the one Session. A restart between the clear and the prompt leaves a fresh conversation with nothing sent in it; the Task panel still has the Note.
 - **Claims and Resume:** it is the same Session, so it keeps its [Claims](task-command.md#claims), and once the prompt is sent, Resume continues the fresh conversation.
 

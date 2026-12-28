@@ -8,6 +8,7 @@ Port 8420, `~/.local/share/cdeck`, `~/.config/cdeck`, `backend/cdeck.db` in the 
 
 - **See a page or call the API:** `sh scripts/preview.sh 'COMMANDS'` runs a throwaway cdeck with sample data on a free port, and stops it. The head of the script lists what your commands get. Extend its sample data there if a state is missing, rather than writing a script of your own.
 - **Start cdeck another way** only if the preview can't do it. First set `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `TMUX_TMPDIR`, `CDECK_DATABASE_URL`, `CDECK_PORT`, `CDECK_BACKUP_ENABLED=false` and `CDECK_SYNC_TIMER_ENABLED=false`. Start `backend/.venv/bin/cdeck` itself: with `uv run cdeck`, `$!` is uv's pid, and stopping it can leave the server running.
+- **Run the real `claude` in a throwaway cdeck** only with a tmux server you started first, without `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` and with `DISABLE_AUTOUPDATER=1`, as a Session gets its environment from that server. With `XDG_DATA_HOME` moved, Claude Code installs itself there and points the user's `~/.local/bin/claude` at the copy, which breaks their `claude` once you delete the directory. Check `readlink ~/.local/bin/claude` before and after.
 - **Stop a process** by the pid you saved when you started it. A pid found by searching `ps` or `ss` for a port number has already been another program's.
 - **`cdeck` on the `PATH`** is the user's live one. Use it for `cdeck task` only.
 - **GitHub:** tests and trials use the fakes in `backend/tests/`.

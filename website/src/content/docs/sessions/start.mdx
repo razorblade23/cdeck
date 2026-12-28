@@ -47,6 +47,25 @@ If you press Escape or answer **No** to a permission, Claude Code reports nothin
 
 The bar above the Terminal shows how full the Agent's context window is, such as **Context 42%**. Beside it are your plan's limits, **5h** and **Week**, once the Agent has reported them. Claude Code reports them only for claude.ai subscribers. In a window up to 1200 pixels wide, the Terminal page leaves the limits out to keep the Task's title readable. A phone shows them in a row of their own.
 
+## Continue fresh when the context fills up
+
+An Agent whose context is nearly full works better from a fresh conversation, but the old one holds what it has learned. When **Context** reaches 70%, the figure turns amber and **Continue fresh** appears beside it. One press does all of this, in the same Session:
+
+1. The Agent writes a handoff: where the work stands, what was decided, what comes next and what still runs in the background.
+2. cdeck saves it on the Task as a **Continuation Note**.
+3. cdeck clears the conversation, then sends the Agent the Task's text and that Note, and the Agent goes on.
+
+You don't have to wait for 70%. The Task has **Continue fresh** whenever a Claude Code Session is live. Codex Sessions don't have it.
+
+- **It waits for the Agent's turn to end.** Until then the button is dimmed and says why. Subagents may still be running.
+- **Background work goes on.** Subagents and shells keep running, and their results arrive in the fresh conversation. If one finishes while the handoff is being written, cdeck stops and asks you to press again, as the handoff may be out of date.
+- **A half-typed prompt is kept.** It is back in the prompt at the end. If you stashed a draft with `Ctrl+S`, send it or bring it back first.
+- **You can change your mind.** **Cancel**, or a prompt of your own, stops it while the handoff is being written. The conversation then stays as it is. After Escape, press **Cancel** too.
+
+If the Note doesn't reach the Agent after the conversation was cleared, cdeck says why and offers **Send the Continuation Note**. The Note is on the Task either way, and so are the earlier ones.
+
+You can [change the 70%, or turn the offer off](/cdeck/settings/#the-settings-page).
+
 ## Leave it running
 
 The Session lives in tmux on your machine, not in the page. Close the browser, or stop cdeck, and it goes on. It ends when you press **Stop**, when the Agent exits or when the machine restarts.
@@ -64,7 +83,7 @@ The Session's own Agent writes the note from the last prompt and reply, in one s
 The Card then has two buttons:
 
 - **Resume** continues the same conversation, with the same Agent and model. The Agent remembers everything, and the context is as full as it was.
-- **Start fresh** begins a new conversation from the Task's text. The files are as the last Session left them. Use it when the old conversation went wrong or got too long. The Agent isn't given the Handoff note, so put what it must know in the Task.
+- **Start fresh** begins a new conversation from the Task's text. The files are as the last Session left them. Use it when the old conversation went wrong. If it only got long, [Continue fresh](#continue-fresh-when-the-context-fills-up) while the Session is live keeps what the Agent learned. The Agent isn't given the Handoff note, so put what it must know in the Task.
 
 Claude Code deletes conversations after 30 days unless you change its settings. After that only **Start fresh** works.
 
