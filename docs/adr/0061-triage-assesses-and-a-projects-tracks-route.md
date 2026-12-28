@@ -1,6 +1,6 @@
 # Triage assesses a Task, and a Project's Tracks route it
 
-Status: accepted, all built. Supersedes ADR-0043. Amends ADR-0026 and ADR-0036. Amended by [ADR-0064](0064-each-project-has-its-own-kinds.md): Kinds are each Project's own list, in Edit project, not one global list in Settings.
+Status: accepted, all built. Supersedes ADR-0043. Amends ADR-0026 and ADR-0036. Amended by [ADR-0064](0064-each-project-has-its-own-kinds.md): Kinds are each Project's own list, in Edit project, not one global list in Settings. Amended by T-1123: the Desk no longer leaves `trivial` Runs out of In progress (see the addendum).
 
 A Track used to be both what the model said about a Task and the path it took, from one global list. That cannot express "anything touching `finance` needs you, a typo in `docs` can run alone", which differs per Project and cuts across size. So the model now only describes, and each Project decides.
 
@@ -40,3 +40,7 @@ Triage setting the first Assessment passes its Approval on once, as before, and 
 ## Addendum: Kinds are each Project's own
 
 Above, Kinds are a global list in Settings, held by any Project that uses one. [ADR-0064](0064-each-project-has-its-own-kinds.md) changed that: each Project has its own Kinds, edited on Edit project beside its Areas and Tracks, and only that Project's Tasks and Tracks keep one from being removed.
+
+## Addendum: the Desk lists `trivial` Runs (T-1123)
+
+Above, the Desk leaves Runs of Tasks whose Effort is `trivial` out of In progress. T-1123 dropped that, because a Run under way was missing from the Desk while the Workflows page showed it. The Desk now lists them like any other Run.

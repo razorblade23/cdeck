@@ -508,7 +508,7 @@ Said of a Desk item that waits on you: a Session that is Waiting on you, or a Ta
 _Avoid_: Waiting on you (which is about a Session alone), attention, blocked
 
 **In progress**:
-Said of a Desk item whose Run is Running or At a Join. A Run of a Task whose Effort is `trivial` is never listed so.
+Said of a Desk item whose Run is Running or At a Join.
 _Avoid_: Working (a Session state), active, running
 
 **Queued** (Desk section):
