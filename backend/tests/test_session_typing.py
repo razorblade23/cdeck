@@ -4,6 +4,7 @@ Against the real Session host on a private tmux server, with a stand-in for `cla
 
 import threading
 from collections.abc import Callable
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -168,6 +169,24 @@ def test_a_session_that_ends_while_being_typed_into_is_said_to_have_ended(
 
 def test_nothing_is_typed_while_the_agent_holds_a_stashed_draft(tmux: Tmux, tmp_path: Path) -> None:
     host = stashing_session(tmux, tmp_path)
+
+    with pytest.raises(SessionHostError, match="A draft is stashed"):
+        host.type_prompt(1, "say ok", STASH)
+
+    assert read_so_far(tmux) == b""
+
+
+def test_a_notice_off_the_screen_for_a_moment_still_keeps_the_draft(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = stashing_session(tmux, tmp_path)
+    shows, looks = ClaudeCodeLauncher.shows_stashed_draft, count()
+    # As when a viewer makes the pane smaller: the Agent has to draw the notice again.
+    monkeypatch.setattr(
+        ClaudeCodeLauncher,
+        "shows_stashed_draft",
+        lambda self, screen: next(looks) >= 2 and shows(self, screen),
+    )
 
     with pytest.raises(SessionHostError, match="A draft is stashed"):
         host.type_prompt(1, "say ok", STASH)

@@ -344,6 +344,9 @@ SETTINGS_KEPT_SECONDS = 60.0  # for which saved settings stay, live Session or n
 STASH_SECONDS = 0.2  # for an Agent to have put a draft aside before the paste arrives
 SUBMIT_SECONDS = 0.4  # for it to have taken the paste in before the Enter that submits it
 REDRAW_SECONDS = 1.0  # for the screen to stop showing a draft that a send has just brought back
+# How long the screen must have shown no stashed draft: as the pane is resized, the notice of one is
+# off the screen until the Agent has drawn it again, and several viewers can resize it in a row.
+NO_STASH_SECONDS = 0.3
 NARROWEST_READABLE_COLUMNS = 30  # in a narrower pane the notice of a stashed draft may be cut
 READ_BYTES = 65_536  # the most of a viewer's output taken at once
 CLOSE_SECONDS = 2.0  # for a viewer's client to end by itself, before it is killed
@@ -964,11 +967,12 @@ class TmuxSessionHost:
     def _ensure_nothing_stashed(self, pane: str) -> None:
         """Raise SessionHostError unless the pane's screen shows that the Agent holds no stashed
         draft. With one, the stash keys would bring it back into an empty prompt, to be sent with
-        the text, or replace it with the draft that is there. A screen that still shows one is
-        read again for a moment, as it may not yet be redrawn after a send.
+        the text, or replace it with the draft that is there. The screen is read again for a
+        moment, whether it shows one or not, as it may not yet be redrawn after a send or a resize.
         """
         launchers = (self._launcher, *self._launchers.values())
-        deadline = time.monotonic() + REDRAW_SECONDS
+        last_shown = time.monotonic()  # as far as can be told: it may have been until now
+        deadline = last_shown + REDRAW_SECONDS
         while True:
             result = self._tmux(
                 *("display-message", "-p", "-t", pane, "#{pane_width}"),
@@ -982,9 +986,14 @@ class TmuxSessionHost:
                     "The Session's pane is too narrow to see whether a draft is stashed. Widen "
                     "it, then try again."
                 )
+            now = time.monotonic()
             if not any(launcher.shows_stashed_draft(screen) for launcher in launchers):
-                return
-            if time.monotonic() >= deadline:
+                if now - last_shown >= NO_STASH_SECONDS:
+                    return
+                time.sleep(WATCH_INTERVAL_SECONDS)
+                continue
+            last_shown = now
+            if now >= deadline:
                 raise SessionHostError(
                     "A draft is stashed in the Session's prompt, and typing now could lose it. "
                     "Send it or bring it back into the prompt, then try again."
