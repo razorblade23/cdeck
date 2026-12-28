@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 _PATH = Path(__file__).resolve().parents[2] / "scripts" / "changelog.py"
 _spec = importlib.util.spec_from_file_location("changelog_script", _PATH)
 assert _spec and _spec.loader
@@ -53,3 +55,32 @@ def test_creates_missing_unreleased_before_first_heading():
 def test_creates_unreleased_at_end_without_headings():
     got = changelog.add_entry("Intro.\n", "Thing", 7, URL)
     assert got == f"Intro.\n\n## Unreleased\n\n- Thing ([#7]({URL}))\n"
+
+
+def test_release_renames_unreleased_and_starts_an_empty_one():
+    text = "Intro.\n\n## Unreleased\n\n- New.\n\n## 0.1.0 - 2026-12-21\n\n- Old.\n"
+    got = changelog.release(text, "0.2.0", "2026-12-28")
+    assert got == (
+        "Intro.\n\n## Unreleased\n\n## 0.2.0 - 2026-12-28\n\n- New.\n\n"
+        "## 0.1.0 - 2026-12-21\n\n- Old.\n"
+    )
+
+
+def test_an_entry_after_a_release_goes_under_the_new_unreleased():
+    text = changelog.release("## Unreleased\n\n- New.\n", "0.2.0", "2026-12-28")
+    got = changelog.add_entry(text, "Later", 7, URL)
+    assert got == (f"## Unreleased\n\n- Later ([#7]({URL}))\n\n## 0.2.0 - 2026-12-28\n\n- New.\n")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "## Unreleased\n",
+        "## Unreleased\n\n## 0.1.0 - 2026-12-21\n\n- Old.\n",
+        "## 0.1.0 - 2026-12-21\n\n- Old.\n",
+        "## Unreleased\n\n- New.\n\n## 0.2.0 - 2026-12-27\n\n- Old.\n",
+    ],
+)
+def test_release_refuses_when_there_is_nothing_to_release_or_the_version_exists(text):
+    with pytest.raises(ValueError):
+        changelog.release(text, "0.2.0", "2026-12-28")

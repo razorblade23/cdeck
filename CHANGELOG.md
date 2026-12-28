@@ -1,6 +1,6 @@
 # Changelog
 
-What changed in cdeck, newest first. Each merged Pull request adds its title under **Unreleased** by itself, through [`.github/workflows/changelog.yml`](.github/workflows/changelog.yml); a Pull request labelled `skip-changelog` is left out. A release renames **Unreleased** to its version and date and starts a new, empty **Unreleased** above it.
+What changed in cdeck, newest first. Each merged Pull request adds its title under **Unreleased** by itself, through [`.github/workflows/changelog.yml`](.github/workflows/changelog.yml); a Pull request labelled `skip-changelog` is left out. A [release](docs/testing.md#releases) renames **Unreleased** to its version and date, starts a new, empty **Unreleased** above it, and is tagged `v<version>`.
 
 ## Unreleased
 

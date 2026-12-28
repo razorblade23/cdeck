@@ -116,6 +116,16 @@ The `skip-changelog` label leaves a Pull request out, if it is there before the 
 
 Don't move it to `pull_request_target`: GitHub blocks that event on public repositories unless an Actions policy allows it. Such a run ends as `startup_failure`, and only the run's web page says why.
 
+### Releases
+
+cdeck's version is the one in `backend/pyproject.toml`, and each release has a tag of that name with a `v`, such as `v0.2.0`. 0.1.0 came before the tags and has none.
+
+To make a release: **Actions → Changelog → Run workflow** on `main`, or `gh workflow run changelog.yml -f bump=minor`. `bump` is the part of the version to raise: `patch` for fixes only, `minor` for anything new, `major` when you decide so.
+
+The same workflow then raises the version in `backend/pyproject.toml` and `backend/uv.lock`, renames **Unreleased** in `CHANGELOG.md` to the version and date with a new, empty **Unreleased** above it, and pushes that commit to `main` together with its tag. It fails and pushes nothing if nothing is unreleased, or if `main` moved while it ran; in the second case, run it again. It runs no tests, so release a `main` whose Pull requests were green.
+
+Wait for the changelog run of the last merge before you start a release. Otherwise its Pull request can be in the tag but listed under the next version.
+
 ## Coverage
 
 The coverage workflow (`.github/workflows/coverage.yml`) measures the branch coverage of the backend's `cdeck` package over all backend tests, and the line coverage of the frontend's `src/` over all its tests. It only reports: there is no threshold, and nothing goes to an outside service.
