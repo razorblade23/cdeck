@@ -1,8 +1,8 @@
 """The record format in which an Agent reports on a Session, which an adapter's programs inside the
 Session write and the Session host reads: the Session state, the conversation and the usage on the
-Agent's tmux pane, so that they travel with it (ADR-0005), and the exchange of the last finished
-turn in a file (ADR-0006). Names saying "claude" are stored already, and so stay as they are
-(ADR-0009).
+Agent's tmux pane, so that they travel with it (ADR-0005), and in files the exchange of the last
+finished turn (ADR-0006) and a log of the last turns (ADR-0072). Names saying "claude" are stored
+already, and so stay as they are (ADR-0009).
 
 Programs inside a Session run without installed packages. So this imports only the standard
 library, and little of it.
@@ -48,11 +48,16 @@ MAX_MODEL_LENGTH = 100  # of a model's name, past which it is nonsense
 TMUX_TIMEOUT_SECONDS = 2
 
 # The files a Session saves, each named `<the Session's key><one of these>`: the exchange of the
-# last finished turn, as a `SavedExchange` in JSON, and the prompt sent last, as a JSON string,
-# which waits for its turn to finish.
+# last finished turn, as a `SavedExchange` in JSON; the prompt sent last, as a JSON string, which
+# waits for its turn to finish; and the log of its last turns, as a JSON array of `SavedTurn`.
 EXCHANGE_SUFFIX = ".json"
 PROMPT_SUFFIX = ".prompt"
+TURNS_SUFFIX = ".turns"
 DRAFT_SUFFIX = ".tmp"  # of a file being written, after the id of the process writing it
+
+# What the log of turns keeps at most: the oldest go first, but the newest always stays whole.
+MAX_TURNS = 50
+MAX_TURNS_LENGTH = 2_000_000  # characters of prompts and replies together
 
 
 class LimitRecord(TypedDict):
@@ -78,6 +83,18 @@ class SavedExchange(TypedDict):
     prompt: str
     reply: str
     finished_at: float  # Unix time; when the turn finished
+
+
+class SavedTurn(TypedDict):
+    """A prompt of the main agent's, in the log of turns. One that came in while a turn was under
+    way has an entry of its own, and the reply is then with the last of them.
+    """
+
+    prompt: str
+    sent_at: float  # Unix time
+    conversation: str | None  # the id of the one it was sent in
+    reply: str | None  # None until its turn has finished with one
+    finished_at: float | None  # Unix time; when it did
 
 
 class ExchangeDestination(NamedTuple):
@@ -210,6 +227,71 @@ def save_exchange(destination: ExchangeDestination, reply: str | None) -> None:
     _write_private(destination, EXCHANGE_SUFFIX, exchange)
 
 
+def log_prompt(destination: ExchangeDestination, prompt: str, conversation: str | None) -> None:
+    """Add the prompt just sent to the log of turns."""
+    with _logged_turns(destination) as turns:
+        turns.append(
+            SavedTurn(
+                prompt=prompt,
+                sent_at=time.time(),
+                conversation=conversation,
+                reply=None,
+                finished_at=None,
+            )
+        )
+
+
+def log_reply(destination: ExchangeDestination, reply: str | None) -> None:
+    """Add the reply of the turn that has just finished to the prompt logged last. Without a reply
+    or such a prompt, the log stays as it is.
+    """
+    if not reply or not reply.strip():
+        return
+    with _logged_turns(destination) as turns:
+        if turns:
+            turns[-1]["reply"] = reply
+            turns[-1]["finished_at"] = time.time()
+
+
+@contextlib.contextmanager
+def _logged_turns(destination: ExchangeDestination) -> Generator[list[SavedTurn]]:
+    """The turns in the Session's log, which are saved as they are on leaving, within the bounds.
+    Programs that log at the same time take turns to be in here, so that neither loses the other's.
+    """
+    _make_directory(destination)
+    # Locked by the directory, which needs no file of its own and is let go of however one ends.
+    lock = os.open(destination.directory, os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        turns = _read_turns(destination)
+        yield turns
+        length = sum(len(turn["prompt"]) + len(turn["reply"] or "") for turn in turns)
+        while len(turns) > MAX_TURNS or (len(turns) > 1 and length > MAX_TURNS_LENGTH):
+            oldest = turns.pop(0)
+            length -= len(oldest["prompt"]) + len(oldest["reply"] or "")
+        _write_private(destination, TURNS_SUFFIX, turns)
+    finally:
+        os.close(lock)
+
+
+def _read_turns(destination: ExchangeDestination) -> list[SavedTurn]:
+    """The turns logged so far. A damaged log is begun anew, as nothing would be logged else."""
+    try:
+        with open(destination.path(TURNS_SUFFIX), encoding="ascii") as file:
+            return [
+                SavedTurn(
+                    prompt=turn["prompt"],
+                    sent_at=turn["sent_at"],
+                    conversation=turn["conversation"],
+                    reply=turn["reply"],
+                    finished_at=turn["finished_at"],
+                )
+                for turn in json.load(file)
+            ]
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        return []
+
+
 def _pending_prompt(destination: ExchangeDestination) -> str:
     """The prompt sent last; empty if none has been reported."""
     try:
@@ -221,14 +303,18 @@ def _pending_prompt(destination: ExchangeDestination) -> str:
 
 def _write_private(destination: ExchangeDestination, suffix: str, content: object) -> None:
     """Replace one of the Session's files, all at once, by one only the user can read."""
-    os.makedirs(destination.directory, mode=0o700, exist_ok=True)
-    os.chmod(destination.directory, 0o700)  # whatever the umask, or if it was there already
+    _make_directory(destination)
     draft = destination.path(f".{os.getpid()}{DRAFT_SUFFIX}")
     handle = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with open(handle, "w", encoding="ascii") as file:
         os.fchmod(handle, 0o600)
         json.dump(content, file)  # escapes everything that isn't ASCII
     os.replace(draft, destination.path(suffix))
+
+
+def _make_directory(destination: ExchangeDestination) -> None:
+    os.makedirs(destination.directory, mode=0o700, exist_ok=True)
+    os.chmod(destination.directory, 0o700)  # whatever the umask, or if it was there already
 
 
 @contextlib.contextmanager

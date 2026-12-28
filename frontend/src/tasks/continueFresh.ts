@@ -29,11 +29,13 @@ export type ContinueFreshView = {
 export const PRESS_LABEL = 'Continue fresh'
 export const SEND_LABEL = 'Send the Continuation Note'
 export const WRITING_LABEL = 'Writing the handoff…'
+export const ENDING_LABEL = 'Waiting for the turn to end…'
 export const CLEARING_LABEL = 'Clearing the conversation…'
 export const SENDING_LABEL = 'Sending the Note…'
 
 const UNDER_WAY = {
   writing_handoff: WRITING_LABEL,
+  ending_turn: ENDING_LABEL,
   clearing: CLEARING_LABEL,
   sending_note: SENDING_LABEL,
 }
@@ -72,7 +74,7 @@ export function continueFreshView(
     return {
       ...NOTHING,
       button: { label: underWay, disabled: true, why: null },
-      cancel: progress?.state === 'writing_handoff',
+      cancel: progress?.state === 'writing_handoff' || progress?.state === 'ending_turn',
       busy: true,
     }
   }

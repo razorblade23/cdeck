@@ -58,6 +58,7 @@ test('one under way or failed shows whatever the threshold and the switch', () =
   const off = { shown: false, percentage: 70 }
   for (const progress of [
     { state: 'writing_handoff', reason: null },
+    { state: 'ending_turn', reason: null },
     { state: 'clearing', reason: null },
     { state: 'sending_note', reason: null },
     { state: 'note_not_sent', reason: null },

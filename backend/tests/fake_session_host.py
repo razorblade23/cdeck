@@ -2,7 +2,7 @@ import asyncio
 import os
 from collections import deque
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from itertools import chain, count
 from threading import Lock
@@ -11,12 +11,11 @@ from cdeck.session_host import (
     SHARED_SESSION_MESSAGE,
     Conversation,
     Exchange,
-    LastTurn,
     LiveSession,
     ReportedState,
-    SentPrompt,
     SessionHostError,
     SessionState,
+    Turn,
     Usage,
 )
 
@@ -110,7 +109,10 @@ class FakeSessionHost:
         self._usage: dict[int, Usage] = {}
         # Whether each live Session's main turn is over, unless it has not said.
         self._main_turn_over: dict[int, tuple[bool, datetime]] = {}
-        self._prompts: dict[int, SentPrompt] = {}  # sent last in each live Session
+        self._turns: dict[int, list[Turn]] = {}  # the log of each live Session
+        # The conversation each live Session is in, reported or not.
+        self._current: dict[int, str] = {}
+        self._conversation_numbers = count(1)
         self._shared: set[int] = set()
         self._keys: dict[int, str] = {}  # each live Session's key, which a new one never shares
         self._key_numbers = count(1)
@@ -143,7 +145,7 @@ class FakeSessionHost:
         self.paste_failure: str | None = None
         self.save_failure: str | None = None  # of `save_file`
         self.typing_failure: str | None = None  # of `type_prompt`
-        self.last_turn_failure: Exception | None = None  # what `last_turn` raises
+        self.turns_failure: Exception | None = None  # what `turns` raises
         # Set to make every attach fail with this message.
         self.attach_failure: str | None = None
         # Set to make every launch fail with this message, and `launch_output` to have it be
@@ -211,7 +213,8 @@ class FakeSessionHost:
         self._models.pop(task_id, None)
         self._usage.pop(task_id, None)
         self._main_turn_over.pop(task_id, None)
-        self._prompts.pop(task_id, None)
+        self._turns[task_id] = []
+        self._current[task_id] = f"conversation-{next(self._conversation_numbers)}"
         self._shared.discard(task_id)
         self._keys[task_id] = f"key-{next(self._key_numbers)}"
 
@@ -242,15 +245,21 @@ class FakeSessionHost:
             self._main_turn_over[task_id] = (over, datetime.now(UTC))
 
     def save_prompt(self, task_id: int, prompt: str) -> None:
-        """Have the Task's live Session save the prompt sent in it, but report nothing yet, as a
+        """Have the Task's live Session log the prompt sent in it, but report nothing yet, as a
         hook does that is still at work.
         """
         assert task_id in self._live
-        self._prompts[task_id] = SentPrompt(prompt, datetime.now(UTC))
+        turn = Turn(prompt, datetime.now(UTC), self._current[task_id])
+        self._turns[task_id].append(turn)
+
+    def forget_turns(self, task_id: int) -> None:
+        """Have the log of the Task's live Session begin anew, as one that was damaged does."""
+        self._turns[task_id] = []
 
     def begin_turn(self, task_id: int, prompt: str) -> None:
         """Have a prompt be sent in the Task's live Session, and its turn be under way."""
         self.save_prompt(task_id, prompt)
+        self._conversations[task_id] = self._current[task_id]
         self.report(task_id, "working")
         self.report_main_turn(task_id, False)
 
@@ -259,7 +268,9 @@ class FakeSessionHost:
         Session in this state.
         """
         if reply is not None:
-            self.finish_turn(task_id, reply, self._prompts[task_id].text)
+            turns = self._turns[task_id]
+            turns[-1] = replace(turns[-1], reply=reply, finished_at=datetime.now(UTC))
+            self.finish_turn(task_id, reply, turns[-1].prompt)
         self.report(task_id, state)
         self.report_main_turn(task_id, True)
 
@@ -270,8 +281,9 @@ class FakeSessionHost:
         assert task_id in self._live
         if conversation_id is None:
             self._conversations.pop(task_id, None)
+            self._current[task_id] = f"conversation-{next(self._conversation_numbers)}"
         else:
-            self._conversations[task_id] = conversation_id
+            self._conversations[task_id] = self._current[task_id] = conversation_id
 
     def started_at(self, task_id: int) -> datetime:
         """When the Task's live Session started."""
@@ -361,11 +373,11 @@ class FakeSessionHost:
             return []
         return list(self._ended_exchanges.values())
 
-    def last_turn(self, key: str) -> LastTurn:
-        if self.last_turn_failure is not None:
-            raise self.last_turn_failure
+    def turns(self, key: str) -> list[Turn]:
+        if self.turns_failure is not None:
+            raise self.turns_failure
         [task_id] = [task_id for task_id, own in self._keys.items() if own == key]
-        return LastTurn(self._prompts.get(task_id), self._exchanges.get(task_id))
+        return list(self._turns[task_id])
 
     def discard_exchange(self, exchange: Exchange) -> None:
         hook, self.during_discard = self.during_discard, None

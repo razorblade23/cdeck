@@ -1,7 +1,7 @@
 """One of the Claude Code adapter's programs that run inside a Session: the hook cdeck gives its
 `claude`, which records the Session state and the conversation on the Agent's tmux pane
-(ADR-0005), and saves the exchange of the last finished turn in a file (ADR-0006), both through
-`cdeck.agents.reporting`.
+(ADR-0005), and saves the exchange of the last finished turn (ADR-0006) and a log of the last
+turns (ADR-0072) in files, all through `cdeck.agents.reporting`.
 
 Claude Code runs this file as a program, with cdeck's interpreter, for each event it names, with
 the event as JSON on standard input and waits for it. So it imports only the standard library and
@@ -311,14 +311,17 @@ def save_exchange(destination: reporting.ExchangeDestination, event: dict) -> No
     """Save what the event tells of an exchange of the main agent: a prompt as it is sent, and the
     exchange once its turn has finished with a reply, in place of the one before. Nothing else
     touches what is saved, so a turn that fails or is interrupted leaves the exchange before it.
+    Both go into the log of turns too, whatever the prompt is: cdeck tells what sent it.
     """
     if event.get("agent_id") is not None:  # a subagent's
         return
     name = event.get("hook_event_name")
     if name == PROMPT_SUBMITTED:
         reporting.save_prompt(destination, event.get("prompt", ""))
+        reporting.log_prompt(destination, event.get("prompt", ""), event.get("session_id"))
     elif name == TURN_ENDED:
         reporting.save_exchange(destination, event.get("last_assistant_message"))
+        reporting.log_reply(destination, event.get("last_assistant_message"))
 
 
 def record_event(tmux: str, event: dict) -> None:

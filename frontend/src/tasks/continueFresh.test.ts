@@ -62,7 +62,19 @@ test('while the handoff is written the button says so, with Cancel', () => {
   })
 })
 
-test('once the Note is saved, the button says what cdeck does, without Cancel', () => {
+test('while a turn after the handoff goes on the button says so, with Cancel', () => {
+  const refusal = { code: 'under_way', message: 'Under way already.' } as const
+  const progress = { state: 'ending_turn', reason: null, note_id: 7 } as const
+  const view = continueFreshView(session({ available: false, refusal, progress }), true)
+  assert.deepEqual(view, {
+    ...nothing,
+    button: { label: 'Waiting for the turn to end…', disabled: true, why: null },
+    cancel: true,
+    busy: true,
+  })
+})
+
+test('once it clears, the button says what cdeck does, without Cancel', () => {
   const labels = [
     ['clearing', 'Clearing the conversation…'],
     ['sending_note', 'Sending the Note…'],

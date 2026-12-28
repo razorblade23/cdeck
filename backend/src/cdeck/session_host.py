@@ -25,7 +25,7 @@ import sys
 import tempfile
 import termios
 import time
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cached_property, partial
@@ -51,7 +51,7 @@ from cdeck.agents.reporting import (
     ExchangeDestination,
     SessionState,
 )
-from cdeck.exchange_files import Exchange, ExchangeFiles, LastTurn, SentPrompt, remove_if_there
+from cdeck.exchange_files import Exchange, ExchangeFiles, Turn, remove_if_there
 from cdeck.saved_files import SESSION_DIRECTORY, TASK_DIRECTORY, SavedFiles
 from cdeck.session_command import ensure_command_directory
 from cdeck.session_errors import SessionHostError
@@ -63,18 +63,17 @@ __all__ = [
     "Attachment",
     "Conversation",
     "Exchange",
-    "LastTurn",
     "LimitUse",
     "LiveSession",
     "NewConversation",
     "ReportedState",
     "ResumedConversation",
     "SHARED_SESSION_MESSAGE",
-    "SentPrompt",
     "SessionHost",
     "SessionHostError",
     "SessionState",
     "TmuxSessionHost",
+    "Turn",
     "Usage",
 ]
 
@@ -222,12 +221,12 @@ class SessionHost(Protocol):
         """
         ...
 
-    def last_turn(self, key: str) -> LastTurn:
-        """What the live Session with this key has saved of the prompt sent last and of its last
-        finished turn. Reading it changes nothing: once the Session has ended, its exchange is
-        among `ended_exchanges` as if it had never been read.
+    def turns(self, key: str) -> Sequence[Turn]:
+        """The last turns of the main agent of the live Session with this key, the oldest first:
+        only so many are kept, and none of before the Session's hooks began to log them. Reading
+        them changes nothing. They are gone once the Session has ended.
 
-        Raises SessionHostError if it can't be read.
+        Raises SessionHostError if they can't be read.
         """
         ...
 
@@ -600,8 +599,8 @@ class TmuxSessionHost:
     def ended_exchanges(self) -> list[Exchange]:
         return self._exchanges.ended(self._live_keys)
 
-    def last_turn(self, key: str) -> LastTurn:
-        return self._exchanges.last_turn(key)
+    def turns(self, key: str) -> list[Turn]:
+        return self._exchanges.turns(key)
 
     def discard_exchange(self, exchange: Exchange) -> None:
         self._exchanges.discard(exchange)

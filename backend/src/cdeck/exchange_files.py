@@ -11,7 +11,14 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from cdeck.agents.reporting import DRAFT_SUFFIX, EXCHANGE_SUFFIX, PROMPT_SUFFIX, SavedExchange
+from cdeck.agents.reporting import (
+    DRAFT_SUFFIX,
+    EXCHANGE_SUFFIX,
+    PROMPT_SUFFIX,
+    TURNS_SUFFIX,
+    SavedExchange,
+    SavedTurn,
+)
 from cdeck.data_dir import data_directory
 from cdeck.session_errors import SessionHostError
 
@@ -22,7 +29,7 @@ DAMAGED = (ValueError, KeyError, TypeError, AttributeError)  # what reading a da
 # The name of a file a Session saves: its key, then what the file is.
 SAVED_NAME = re.compile(
     rf"([0-9a-f]{{32}})({re.escape(EXCHANGE_SUFFIX)}|{re.escape(PROMPT_SUFFIX)}"
-    rf"|\.[0-9]+{re.escape(DRAFT_SUFFIX)})"
+    rf"|{re.escape(TURNS_SUFFIX)}|\.[0-9]+{re.escape(DRAFT_SUFFIX)})"
 )
 
 
@@ -42,21 +49,17 @@ class Exchange:
 
 
 @dataclass(frozen=True)
-class SentPrompt:
-    """The prompt sent last in a Session, by you, by cdeck or by the Agent itself."""
-
-    text: str
-    sent_at: datetime  # UTC
-
-
-@dataclass(frozen=True)
-class LastTurn:
-    """What a live Session has saved of its main agent's turns. If the prompt was sent after the
-    exchange finished, its turn is under way, or ended without a reply.
+class Turn:
+    """A prompt sent to the main agent of a Session, by you, by cdeck or by the Agent itself, and
+    the reply to it. One without a reply is under way, ended without any, or was taken into the
+    turn of the one before it: the reply to both is then with the last.
     """
 
-    prompt: SentPrompt | None = None  # None if none has been sent
-    exchange: Exchange | None = None  # of the last turn that ended with a reply
+    prompt: str
+    sent_at: datetime  # UTC
+    conversation_id: str | None  # of the conversation it was sent in
+    reply: str | None = None  # never blank
+    finished_at: datetime | None = None  # UTC; when its turn finished, if with a reply
 
 
 class ExchangeFiles:
@@ -81,23 +84,22 @@ class ExchangeFiles:
         for key in saved.keys() - set(live_keys()):
             for name in saved[key]:
                 if name != key + EXCHANGE_SUFFIX:
-                    # A prompt whose turn never finished, or a file never finished writing.
+                    # The log of turns, a prompt whose turn never finished, or a file never
+                    # finished writing.
                     self._remove(name)
                 elif exchange := self._read(key):
                     ended.append(exchange)
         return ended
 
-    def last_turn(self, key: str) -> LastTurn:
-        """What the live Session with this key has saved. It all stays as it is."""
-        # In this order: a prompt sent in between then shows as newer than the exchange.
+    def turns(self, key: str) -> list[Turn]:
+        """The turns in the log of the live Session with this key, which stays as it is."""
         try:
-            content = self._content(key + EXCHANGE_SUFFIX)
-            exchange = None if content is None else _exchange(key, content)
-            return LastTurn(self._prompt(key), exchange)
+            content = self._content(key + TURNS_SUFFIX)
+            return [] if content is None else [_turn(saved) for saved in json.loads(content)]
         except OSError as error:
-            raise SessionHostError(f"Could not read the saved exchange: {error}") from error
+            raise SessionHostError(f"Could not read the Session's saved turns: {error}") from error
         except DAMAGED as error:
-            raise SessionHostError("The saved exchange is damaged.") from error
+            raise SessionHostError("The Session's saved turns are damaged.") from error
 
     def discard(self, exchange: Exchange) -> None:
         """Remove the exchange. One already gone is not an error."""
@@ -144,16 +146,6 @@ class ExchangeFiles:
         except FileNotFoundError:
             return None
 
-    def _prompt(self, key: str) -> SentPrompt | None:
-        try:
-            with open(os.path.join(self.directory, key + PROMPT_SUFFIX), "rb") as file:
-                # Of the file that is open, as another may take its place meanwhile.
-                sent_at = os.fstat(file.fileno()).st_mtime
-                text = _valid_text(json.load(file))
-        except FileNotFoundError:
-            return None
-        return SentPrompt(text, datetime.fromtimestamp(sent_at, UTC))
-
     def _remove(self, name: str) -> None:
         """Remove a saved file, if it is still there."""
         try:
@@ -174,6 +166,18 @@ def _exchange(key: str, content: bytes) -> Exchange:
         finished_at=datetime.fromtimestamp(saved["finished_at"], UTC),
         session_launched_at=datetime.fromtimestamp(saved["launched_at"], UTC),
         id=key,
+    )
+
+
+def _turn(saved: SavedTurn) -> Turn:
+    """The turn logged as this; raises one of `DAMAGED` if it is none."""
+    reply, finished_at = saved["reply"], saved["finished_at"]
+    return Turn(
+        prompt=_valid_text(saved["prompt"]),
+        sent_at=datetime.fromtimestamp(saved["sent_at"], UTC),
+        conversation_id=saved["conversation"],
+        reply=None if reply is None else _valid_text(reply),
+        finished_at=None if finished_at is None else datetime.fromtimestamp(finished_at, UTC),
     )
 
 

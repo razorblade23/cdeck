@@ -2865,7 +2865,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "writing_handoff" | "clearing" | "sending_note" | "done" | "stopped" | "note_not_sent";
+            state: "writing_handoff" | "ending_turn" | "clearing" | "sending_note" | "done" | "stopped" | "note_not_sent";
             reason: components["schemas"]["ContinueFreshStop"] | null;
             /** Note Id */
             note_id: number | null;
@@ -2893,7 +2893,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "cancelled" | "other_prompt" | "out_of_date" | "turn_ended" | "needs_input" | "not_a_handoff" | "note_not_saved" | "mid_turn" | "clear_not_typed" | "not_cleared" | "prompt_not_typed" | "not_confirmed" | "cdeck_failed";
+            code: "cancelled" | "other_prompt" | "other_conversation" | "turn_ended" | "needs_input" | "not_a_handoff" | "note_not_saved" | "mid_turn" | "clear_not_typed" | "not_cleared" | "prompt_not_typed" | "not_confirmed" | "cdeck_failed";
             /** Message */
             message: string;
         };

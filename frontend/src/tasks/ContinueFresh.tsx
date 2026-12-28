@@ -11,7 +11,7 @@ import { continueFreshView, isWriting } from './continueFresh'
 /**
  * Continue fresh for a Task with a live Session, in its panel: the button, with why it can't be
  * pressed or how the last one ended under it. While one is under way the button says what cdeck is
- * doing, with **Cancel** as long as the handoff is written, and after a Note that didn't get through
+ * doing, with **Cancel** until the conversation is being cleared, and after a Note that didn't get through
  * it sends it again. Nothing for an Agent that doesn't support it. Key it by the Task.
  */
 export function ContinueFresh({ taskId }: { taskId: number }) {

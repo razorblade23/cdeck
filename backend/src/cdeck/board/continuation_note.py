@@ -4,6 +4,9 @@ what it sends the fresh conversation.
 The prompts are the same for every Project, so they name no tool, directory or skill of any one.
 """
 
+from collections.abc import Sequence
+from typing import NamedTuple
+
 HEADING = "# Continuation Note"  # what a handoff opens with, on a line of its own
 
 HANDOFF_PROMPT = f"""\
@@ -29,19 +32,57 @@ only knows of it from here. If there is none, say so.
 
 Refer to specs, commits and files by name rather than repeating what they say. Leave out \
 passwords, keys and other secrets. Start no new work, and use no tool you don't need for writing \
-this. Don't ask me anything: if something is open, write it down as open."""
+this. Don't ask me anything: if something is open, write it down as open.
+
+If background work reports back after the handoff, only acknowledge it, in a line. Don't act on \
+it, whatever was to be done with it: cdeck passes the report on to the fresh conversation, which \
+does that."""
 
 
 # What the prompt to the fresh conversation ends with, after the Note.
 GO_ON = """\
-Go on with the Task from the Continuation Note above. The conversation you wrote it in has been \
-cleared. The background work it lists is still yours: its results will arrive here, so use them as \
-the Note says instead of starting that work again."""
+Go on with the Task from where the Continuation Note above leaves it, not from its beginning. The \
+conversation you wrote it in has been cleared, but what it says was done or started still is. So \
+don't start any of the background work it lists again, even where the Task says to start it. That \
+work is still yours: its results will arrive here, unless they are above already. Use them as the \
+Note says."""
+
+# What comes before the reports that are passed on.
+REPORTED_SINCE = """\
+# Reported since the Continuation Note
+
+This background work reported back after the Note above was written, so where the two differ, this \
+is what holds. A result that is here won't arrive again, so use it from here."""
+
+# What is said if some may be missing there.
+MAYBE_MORE = """\
+cdeck couldn't read everything that came in after the Note above was written. Background work it \
+lists as running may have ended, with its result lost: check on it before you wait for it."""
 
 
-def fresh_prompt(starting: str, note: str) -> str:
-    """What the cleared conversation is sent. `starting` is what a Start would send the Agent."""
-    return f"{starting}\n\n{note}\n\n{GO_ON}"
+class Report(NamedTuple):
+    """What background work reported to the conversation that was cleared."""
+
+    text: str  # as the Agent was given it
+    answer: str | None  # what the Agent replied; None if nothing, or to a later one along with it
+
+
+def fresh_prompt(
+    starting: str, note: str, reports: Sequence[Report] = (), all_known: bool = True
+) -> str:
+    """What the cleared conversation is sent. `starting` is what a Start would send the Agent, and
+    `reports` what came in after the Note, which may not be all unless `all_known`.
+    """
+    parts = [starting, note]
+    if reports:
+        parts.append(REPORTED_SINCE)
+    for number, report in enumerate(reports, 1):
+        parts.append(f"## Report {number}\n\n{report.text.strip()}")
+        if report.answer is not None:
+            parts.append(f"What you had answered by then:\n\n{report.answer.strip()}")
+    if not all_known:
+        parts.append(MAYBE_MORE)
+    return "\n\n".join([*parts, GO_ON])
 
 
 def is_continuation_note(text: str) -> bool:

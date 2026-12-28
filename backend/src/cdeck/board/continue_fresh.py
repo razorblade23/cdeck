@@ -3,20 +3,21 @@ Session, how far one under way has come, and what is typed into the Session on t
 
 First the Agent is asked for a handoff, which the Session watch waits for (`follow`) and saves on
 the Task as a Continuation Note. A thread of its own does the rest, so that the watch isn't held
-up: it clears the conversation and sends the fresh one the Task and the Note.
+up: it waits until the main turn is over, clears the conversation and sends the fresh one the Task,
+the Note, and what background work reported between the handoff and the clear.
 
-What it is told of a Session is what the Session's hooks save: the prompt sent last, the last
-exchange, the conversation, and since when the main turn is over. Those are looked at again and
-again, so more than one thing can have happened between two looks, and a decision goes by the times
-in them, never by what an earlier look saw. How far each has come is kept in memory only, so that
-after a restart nothing goes on by itself.
+What it is told of a Session is what the Session's hooks save: a log of its last turns, the
+conversation, and since when the main turn is over. More than one thing can have happened between
+two looks at those, but the log holds it all. The Session is always looked at before its log, which
+the hooks write first, so the log is never behind. How far each has come is kept in memory only, so
+that after a restart nothing goes on by itself.
 """
 
 import logging
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from threading import Event, Lock, Thread
 from time import monotonic
 from typing import Literal
@@ -27,29 +28,29 @@ from sqlmodel import Session, col, select
 from cdeck.agents.registry import Agent, ContinueFreshKeys
 from cdeck.board import notes, task_numbers
 from cdeck.board.authors import Author
-from cdeck.board.continuation_note import HANDOFF_PROMPT, fresh_prompt, is_continuation_note
+from cdeck.board.continuation_note import (
+    HANDOFF_PROMPT,
+    Report,
+    fresh_prompt,
+    is_continuation_note,
+)
 from cdeck.board.errors import DomainError, RuleViolation, UpstreamFailure
 from cdeck.board.models import Note
 from cdeck.board.task_lookup import get_task
-from cdeck.session_host import (
-    LastTurn,
-    LiveSession,
-    SentPrompt,
-    SessionHost,
-    SessionHostError,
-    typeable,
-)
+from cdeck.session_host import LiveSession, SessionHost, SessionHostError, Turn, typeable
 
 logger = logging.getLogger(__name__)
 
-# How long the turn that wrote the handoff must have been over, with nothing sent since, before the
-# clear is typed: what finished in the background during that turn is reported right after it.
+# How long the main turn must have been over before the clear is typed. What finished in the
+# background during a turn is reported right after it, and begins the next: nothing would be lost,
+# but what cdeck types into a turn could answer a permission prompt of it.
 SETTLE_SECONDS = 1.0
 # How long the clear has to begin a new conversation, and then the Agent to report the prompt with
 # the Note as sent, which a turn under way doesn't count towards. And how often both are looked at.
 CLEAR_SECONDS = 10.0
 SENT_SECONDS = 10.0
 POLL_SECONDS = 0.2
+TURN_POLL_SECONDS = 1.0  # while a turn is waited for before the clear, which can take long
 # For the threads under way to end once the app stops.
 STOP_SECONDS = 5.0
 
@@ -62,16 +63,23 @@ RefusalCode = Literal[
     "mid_turn",
     "note_not_sent",
 ]
-# How far one has come, in order: the first three are under way. `done` and `stopped` are how it
+# How far one has come, in order: the first four are under way. `done` and `stopped` are how it
 # ends before and at its end, and `note_not_sent` how it fails once the conversation is cleared.
 ProgressState = Literal[
-    "writing_handoff", "clearing", "sending_note", "done", "stopped", "note_not_sent"
+    "writing_handoff",
+    "ending_turn",
+    "clearing",
+    "sending_note",
+    "done",
+    "stopped",
+    "note_not_sent",
 ]
-UNDER_WAY: tuple[ProgressState, ...] = ("writing_handoff", "clearing", "sending_note")
+CANCELLABLE: tuple[ProgressState, ...] = ("writing_handoff", "ending_turn")
+UNDER_WAY: tuple[ProgressState, ...] = (*CANCELLABLE, "clearing", "sending_note")
 StopCode = Literal[
     "cancelled",
     "other_prompt",
-    "out_of_date",
+    "other_conversation",
     "turn_ended",
     "needs_input",
     "not_a_handoff",
@@ -127,18 +135,16 @@ class _Pressed:
     agent: str  # what messages call the Agent
     keys: ContinueFreshKeys
     progress: Progress
+    pressed_at: datetime  # UTC. What was sent before says nothing of this one.
     typed: bool = False  # whether the handoff prompt has been typed into the Session
-    before: LastTurn = LastTurn()  # what the Session had saved just before that
-    # Whether the Session has reported the handoff prompt as sent.
-    asked: bool = False
-    # When the report of background work was sent whose turn an earlier look found over.
-    report_over: datetime | None = None
-    saved_from: SentPrompt | None = None  # the prompt sent last when the Note was saved
+    asked: Turn | None = None  # the turn of the handoff prompt, once the Session has logged it
+    written: Turn | None = None  # the turn whose reply was the handoff, once that is saved
     note: str = ""  # the text of the Continuation Note, once saved
-    # The prompt with the Note, once it is put together.
-    fresh: str = ""
-    # The prompt sent last that says nothing of the one with the Note.
-    seen: SentPrompt | None = None
+    # What background work reported after the handoff prompt in the conversation it was sent in,
+    # and whether that is known to be all.
+    reports: Sequence[Report] = ()
+    all_known: bool = True
+    fresh: str = ""  # the prompt with the Note, once it is put together
 
 
 def refusal(
@@ -245,11 +251,12 @@ class ContinueFreshes:
         """Ask the Agent of the Task's live Session for a handoff, which `follow` then waits for.
         Refused, with nothing typed, if it can't be pressed now.
         """
+        pressed_at = datetime.now(UTC)  # before the Session is looked at, so nothing is missed
         agent, live = self._find(task_id)
-        key, pressed = self._begin(agent, live[task_id], {s.key for s in live.values()})
+        live_keys = {session.key for session in live.values()}
+        key, pressed = self._begin(agent, live[task_id], live_keys, pressed_at)
         self._changed()  # typing takes a second, in which other pages are to show it already
         try:
-            pressed.before = self._host.last_turn(key)
             self._host.type_prompt(task_id, HANDOFF_PROMPT, pressed.keys.stash_keys)
             pressed.typed = True
         except SessionHostError as error:
@@ -276,7 +283,7 @@ class ContinueFreshes:
         return agent, live
 
     def _begin(
-        self, agent: Agent, live: LiveSession, live_keys: set[str | None]
+        self, agent: Agent, live: LiveSession, live_keys: set[str | None], pressed_at: datetime
     ) -> tuple[str, _Pressed]:
         with self._lock:
             before = self._pressed.get(live.key or "")
@@ -288,21 +295,25 @@ class ContinueFreshes:
             for ended in self._pressed.keys() - live_keys:
                 del self._pressed[ended]
             pressed = _Pressed(
-                live.task_id, agent.display_name, agent.continue_fresh, Progress("writing_handoff")
+                live.task_id,
+                agent.display_name,
+                agent.continue_fresh,
+                Progress("writing_handoff"),
+                pressed_at,
             )
             self._pressed[live.key] = pressed
             return live.key, pressed
 
     def cancel(self, task_id: int) -> None:
-        """Stop waiting for the handoff in the Task's Session, or keep the conversation that was
-        about to be cleared. The Agent isn't interrupted. With none under way, as when it has just
+        """Stop waiting for the handoff in the Task's Session, or for the turn after it to end, and
+        keep the conversation. The Agent isn't interrupted. With none under way, as when it has just
         ended, or once it is clearing, nothing changes.
         """
         with Session(self._engine) as db:
             get_task(db, task_id)  # refuses a Task that doesn't exist
         with self._lock:
             for pressed in self._pressed.values():
-                if pressed.task_id == task_id and pressed.progress.state == "writing_handoff":
+                if pressed.task_id == task_id and pressed.progress.state in CANCELLABLE:
                     note_id = pressed.progress.note_id
                     message = (
                         f"Cancelled, so no Note is saved. {pressed.agent} may still finish its "
@@ -336,15 +347,15 @@ class ContinueFreshes:
                     "mid_turn", f"Wait until {name} has ended its turn.", task_id=task_id
                 )
             try:
-                turn = self._host.last_turn(key)
+                turns = self._host.turns(key)
             except SessionHostError as error:
                 raise UpstreamFailure(
                     "sessions_unreadable", f"Could not check for the Session: {error}"
                 ) from error
-            settled = self._settle(key, pressed, turn)
+            settled = self._settle(key, pressed, turns)
             if not settled:
                 note = self._newest_note(task_id)
-                pressed.note, pressed.seen = note.text, turn.prompt
+                pressed.note = note.text
                 pressed.progress = Progress("sending_note", note_id=note.id)
         self._changed()
         if settled:
@@ -362,17 +373,17 @@ class ContinueFreshes:
             "no_note", "This Task has no Continuation Note to send.", task_id=task_id
         )
 
-    def _settle(self, key: str, pressed: _Pressed, turn: LastTurn) -> bool:
+    def _settle(self, key: str, pressed: _Pressed, turns: Sequence[Turn]) -> bool:
         """With the lock held, for one that is `note_not_sent`: once a prompt has been sent in the
-        conversation, `done` if it was the one with the Note, and else forgotten. Returns whether
-        it has.
+        fresh conversation, `done` if it was the one with the Note, and else forgotten. Returns
+        whether it has. A report of background work is no such prompt.
         """
-        if not _is_newer(turn.prompt, pressed.seen):
-            return False
-        if _is_delivered(pressed, turn):
+        if _is_delivered(pressed, turns):
             pressed.progress = Progress("done", note_id=pressed.progress.note_id)
-        else:
+        elif _own_prompt(pressed, _since_clear(pressed, turns)):
             self._pressed.pop(key, None)
+        else:
+            return False
         return True
 
     def follow(self) -> None:
@@ -400,12 +411,12 @@ class ContinueFreshes:
 
     def _follow_one(self, key: str, pressed: _Pressed, live: LiveSession | None) -> bool:
         """Returns whether its progress has changed."""
-        turn: LastTurn | Exception = LastTurn()
+        turns: Sequence[Turn] | Exception = ()
         try:
             if live is not None:
-                turn = self._host.last_turn(key)
+                turns = self._host.turns(key)
         except Exception as error:
-            turn = error  # dealt with below, unless it was cancelled meanwhile
+            turns = error  # dealt with below, unless it was cancelled meanwhile
         with self._lock:
             if not _is_followed(pressed.progress):  # cancelled or gone on meanwhile
                 return False
@@ -414,11 +425,11 @@ class ContinueFreshes:
                 self._forget_ended(key, pressed)
                 return True
             if pressed.progress.state == "note_not_sent":
-                return not isinstance(turn, Exception) and self._settle(key, pressed, turn)
+                return not isinstance(turns, Exception) and self._settle(key, pressed, turns)
             try:
-                if isinstance(turn, Exception):
-                    raise turn
-                progress = self._next(pressed, live, turn)
+                if isinstance(turns, Exception):
+                    raise turns
+                progress = self._next(pressed, live, turns)
             except SessionHostError as error:
                 progress = _stopped("cdeck_failed", f"No Note was saved. {error}")
             except Exception:  # the Session is left alone, whatever went wrong
@@ -444,52 +455,49 @@ class ContinueFreshes:
         )
         self._pressed.pop(key, None)
 
-    def _next(self, pressed: _Pressed, live: LiveSession, turn: LastTurn) -> Progress | None:
+    def _next(self, pressed: _Pressed, live: LiveSession, turns: Sequence[Turn]) -> Progress | None:
         """What a look at the Session makes of the progress; None to wait on."""
         name = pressed.agent
-        prompt = turn.prompt if turn.prompt != pressed.before.prompt else None
-        exchange = turn.exchange if turn.exchange != pressed.before.exchange else None
-        is_ours = pressed.keys.is_same_prompt
-        needs_input = live.reported is not None and live.reported.state == "needs_input"
-        if prompt is not None:
-            ours = is_ours(HANDOFF_PROMPT, prompt.text)
-            # A turn after the one that wrote the handoff may have begun, or be over, by now.
-            written = exchange is not None and is_ours(HANDOFF_PROMPT, exchange.prompt)
-            pressed.asked = pressed.asked or ours or written
-            if not ours and not pressed.keys.is_background_report(prompt.text):
-                return _stopped(
-                    "other_prompt",
-                    "Another prompt was sent before the handoff was saved, so no Note was saved. "
-                    f"Press again once {name} has ended its turn.",
-                )
-            over_since = _main_turn_over_since(live)
+        ours = pressed.keys.is_same_prompt
+        since = [turn for turn in turns if turn.sent_at >= pressed.pressed_at]
+        asked = next((turn for turn in since if ours(HANDOFF_PROMPT, turn.prompt)), None)
+        if _own_prompt(pressed, [turn for turn in since if turn is not asked]):
+            return _stopped(
+                "other_prompt",
+                "Another prompt was sent before the handoff was saved, so no Note was saved. "
+                f"Press again once {name} has ended its turn.",
+            )
+        over_since = _main_turn_over_since(live)
+        if asked is not None:
+            pressed.asked = asked
+            # The reply is with a report that came while the handoff was written, if one did.
+            answers = since[since.index(asked) :]
+            for turn in answers:
+                if turn.reply is not None and is_continuation_note(turn.reply):
+                    return self._save(pressed, turn, turn.reply)
             # Before the hook reports a prompt, the turn still reads as over from before it.
-            over = over_since is not None and over_since >= prompt.sent_at
-            replied = exchange is not None and exchange.finished_at >= prompt.sent_at
-            if over and replied and exchange and is_continuation_note(exchange.reply):
-                pressed.saved_from = prompt
-                # Also in answer to a report of background work: one that arrives while the
-                # handoff is written becomes part of its turn, and is then the prompt sent last.
-                return self._save(pressed, exchange.reply)
-            if not ours and self._is_past_handoff(pressed, prompt.sent_at, over, written):
-                return _stopped(
-                    "out_of_date",
-                    "Background work reported back before the handoff was saved, so it may be out "
-                    "of date. No Note was saved. Press again.",
-                )
-            if ours and over and replied:
-                return _stopped(
-                    "not_a_handoff",
-                    f"{name} replied with something other than a handoff, so no Note was saved. "
-                    "Read its reply in the Terminal.",
-                )
-            if ours and over:
+            if over_since is not None and over_since >= answers[-1].sent_at:
+                if asked.reply is not None:
+                    return _stopped(
+                        "not_a_handoff",
+                        f"{name} replied with something other than a handoff, so no Note was "
+                        "saved. Read its reply in the Terminal.",
+                    )
                 return _stopped(
                     "turn_ended",
                     f"{name}'s turn ended without a handoff, so no Note was saved. Look in the "
                     "Terminal, then press again.",
                 )
-        if needs_input:
+        elif pressed.asked is not None or (
+            # A turn has come and gone, and the log knows nothing of it.
+            not since and over_since is not None and over_since > pressed.pressed_at
+        ):
+            return _stopped(
+                "cdeck_failed",
+                f"No Note was saved, as the Session didn't save what {name} replied. Look in the "
+                "Terminal.",
+            )
+        if live.reported is not None and live.reported.state == "needs_input":
             return _stopped(
                 "needs_input",
                 f"{name} needs your input, so no Note was saved. See to it in the Terminal, then "
@@ -497,18 +505,9 @@ class ContinueFreshes:
             )
         return None
 
-    def _is_past_handoff(
-        self, pressed: _Pressed, sent_at: datetime, over: bool, written: bool
-    ) -> bool:
-        """Whether a report of background work, the prompt sent last and at `sent_at`, came after
-        the turn that was to write the handoff. `over` is whether the turn of the report is.
-        """
-        # One that arrives just before the handoff prompt has a turn first, and the handoff prompt
-        # is sent as soon as that is over. So if it isn't by the next look, it came and went.
-        seen_over, pressed.report_over = pressed.report_over, sent_at if over else None
-        return written or (over and (pressed.asked or seen_over == sent_at))
-
-    def _save(self, pressed: _Pressed, reply: str) -> Progress:
+    def _save(self, pressed: _Pressed, written: Turn, reply: str) -> Progress:
+        """Save the reply of this turn as the Note."""
+        pressed.written = written
         try:
             with Session(self._engine) as db:
                 note = notes.add_note(db, pressed.task_id, reply, Author.AGENT)
@@ -543,14 +542,19 @@ class ContinueFreshes:
         self._threads.append(thread)
 
     def _clear_and_send(self, key: str, pressed: _Pressed, stop: Event) -> None:
-        """Clear the conversation, once the Note is saved, and send the fresh one the Note. Never
-        raises.
+        """Clear the conversation, once the Note is saved and the main turn is over, and send the
+        fresh one the Note. Never raises.
         """
         try:
-            # Before the clear, so that a failure to build it leaves the conversation alone.
-            pressed.fresh = self._fresh_prompt(pressed)
-            before = self._begin_clear(key, pressed, stop)
+            if self._when_over(key, pressed, stop) is None:
+                return
+            # Before the clear, so that a failure leaves the conversation alone, but only now, as
+            # the wait may have been long. It can take a while itself, so the turn is looked at
+            # again after it.
+            starting = self._starting(pressed.task_id)
+            before = self._when_over(key, pressed, stop, then="clearing")
             if before is not None and self._clear(key, pressed, before, stop):
+                self._put_together(pressed, starting)
                 self._send(key, pressed, stop)
         except Exception:
             logger.exception(
@@ -576,7 +580,7 @@ class ContinueFreshes:
     def _send_again(self, key: str, pressed: _Pressed, stop: Event) -> None:
         """Send the Note to the conversation cleared earlier. Never raises."""
         try:
-            pressed.fresh = self._fresh_prompt(pressed)
+            self._put_together(pressed, self._starting(pressed.task_id))
             self._send(key, pressed, stop)
         except Exception:
             logger.exception(
@@ -585,68 +589,114 @@ class ContinueFreshes:
             )
             self._not_sent(key, pressed, "cdeck_failed", _UNSENT_FAILED)
 
-    def _fresh_prompt(self, pressed: _Pressed) -> str:
+    def _put_together(self, pressed: _Pressed, starting: str) -> None:
+        prompt = fresh_prompt(starting, pressed.note, pressed.reports, pressed.all_known)
         # As it will be typed, so that it is told when the Agent reports it.
-        return typeable(fresh_prompt(self._starting(pressed.task_id), pressed.note))
+        pressed.fresh = typeable(prompt)
 
-    def _begin_clear(self, key: str, pressed: _Pressed, stop: Event) -> LiveSession | None:
-        """Look at the Session until it has settled, and go to `clearing` if it may still be
-        cleared. Returns the Session as it was then, or None if nothing is to be typed.
+    def _when_over(
+        self, key: str, pressed: _Pressed, stop: Event, then: ProgressState | None = None
+    ) -> LiveSession | None:
+        """Wait until the main turn has been over for a moment, however long it takes, and go to the
+        state `then`, if one is given, before anybody can cancel. Returns the Session as it was
+        then, or None if nothing is to be typed.
         """
-        settled = monotonic() + SETTLE_SECONDS
-        while True:
-            is_last = monotonic() >= settled
-            live = self._session(key)
+        while not stop.is_set():
+            try:
+                live = self._session(key)
+            except SessionHostError:  # which says nothing of the Session
+                stop.wait(TURN_POLL_SECONDS)
+                continue
             if live is None:
                 self._ended(key, pressed)
                 return None
-            turn = self._host.last_turn(key)
-            kept = self._reason_to_keep(pressed, live, turn)
+            turns = self._host.turns(key)
+            kept = self._reason_to_keep(pressed, live, turns)
             if kept is not None:
                 self._end(pressed, kept.code, kept.message)
                 return None
-            if is_last:
-                break
-            stop.wait(POLL_SECONDS)
-            if pressed.progress.state != "writing_handoff" or stop.is_set():  # cancelled
-                return None
-        with self._lock:
-            if pressed.progress.state != "writing_handoff" or stop.is_set():
-                return None
-            pressed.progress = replace(pressed.progress, state="clearing")
-            pressed.seen = turn.prompt  # as `/clear` is no prompt the Agent reports
-        self._changed()
-        return live
+            self._note_reports(pressed, turns)
+            over_since = _main_turn_over_since(live)
+            is_over = over_since is not None and over_since >= turns[-1].sent_at
+            settled = (
+                over_since is not None
+                and is_over
+                and datetime.now(UTC) - over_since >= timedelta(seconds=SETTLE_SECONDS)
+            )
+            with self._lock:
+                before = pressed.progress
+                if before.state not in CANCELLABLE or stop.is_set():
+                    return None
+                if settled and then is not None:
+                    pressed.progress = replace(before, state=then)
+                elif not is_over:
+                    pressed.progress = replace(before, state="ending_turn")
+                changed = pressed.progress != before
+            if changed:
+                self._changed()
+            if settled:
+                return live
+            stop.wait(POLL_SECONDS if is_over else TURN_POLL_SECONDS)
+        return None
 
     def _reason_to_keep(
-        self, pressed: _Pressed, live: LiveSession, turn: LastTurn
+        self, pressed: _Pressed, live: LiveSession, turns: Sequence[Turn]
     ) -> StopReason | None:
-        """Why the conversation stays, though the Note is saved; None if it may be cleared."""
+        """Why the conversation stays, though the Note is saved; None if it may be cleared once the
+        main turn is over.
+        """
         name = pressed.agent
+        asked = pressed.asked
         if live.reported is not None and live.reported.state == "needs_input":
             return StopReason(
                 "needs_input",
                 f"{_KEPT}, as {name} needs your input. See to it in the Terminal, then press "
                 "again.",
             )
-        if turn.prompt != pressed.saved_from:
-            if turn.prompt is not None and pressed.keys.is_background_report(turn.prompt.text):
-                return StopReason(
-                    "out_of_date",
-                    f"{_KEPT}, as background work reported back meanwhile, so the Note may be "
-                    f"out of date. Press again once {name} has ended its turn.",
-                )
+        later = _after(asked, turns)
+        if asked is None or later is None:
+            return StopReason(
+                "cdeck_failed",
+                f"{_KEPT}, as the Session no longer says what came in after it. Press again once "
+                f"{name} has ended its turn.",
+            )
+        if _own_prompt(pressed, later):
             return StopReason(
                 "other_prompt",
                 f"{_KEPT}, as another prompt was sent meanwhile. Press again once {name} has "
                 "ended its turn.",
             )
-        if _main_turn_over_since(live) is None:
+        if live.conversation_id != asked.conversation_id:
+            return StopReason(
+                "other_conversation",
+                "The Continuation Note is saved, but the Session is in another conversation by "
+                "now, so cdeck didn't clear it or send the Note.",
+            )
+        finished_at, since = turns[-1].finished_at, live.main_turn_since
+        if live.main_turn_over is False and finished_at and since and since > finished_at:
+            # At something no prompt began, so nothing would tell the fresh conversation of it.
             return StopReason(
                 "mid_turn",
                 f"{_KEPT}, as {name} is at work again. Press again once it has ended its turn.",
             )
         return None
+
+    def _note_reports(self, pressed: _Pressed, turns: Sequence[Turn]) -> None:
+        """Note what background work has reported after the handoff prompt. If the log no longer
+        goes back that far, what was noted before stays.
+        """
+        asked, written = pressed.asked, pressed.written
+        later = _after(asked, turns)
+        pressed.all_known = later is not None
+        if asked is None or later is None:
+            return
+        pressed.reports = [
+            # The handoff is no answer to one that came while it was written.
+            Report(turn.prompt, None if _is_same_turn(turn, written) else turn.reply)
+            for turn in later
+            if turn.conversation_id == asked.conversation_id
+            and pressed.keys.is_background_report(turn.prompt)
+        ]
 
     def _clear(self, key: str, pressed: _Pressed, before: LiveSession, stop: Event) -> bool:
         """Type the clear command, and wait for the new conversation. Returns whether it came."""
@@ -660,30 +710,69 @@ class ContinueFreshes:
             else:
                 self._end(pressed, "clear_not_typed", f"{_KEPT}. {error}")
             return False
-        deadline = monotonic() + CLEAR_SECONDS
+        cleared = self._wait_for(
+            lambda live: live.conversation_id != before.conversation_id,
+            CLEAR_SECONDS,
+            key,
+            pressed,
+            stop,
+        )
+        if cleared is False:
+            self._end(
+                pressed,
+                "not_cleared",
+                "The conversation didn't clear in time, and cdeck can't tell whether it is "
+                "cleared, so look in the Terminal. The Continuation Note is saved.",
+            )
+        if not cleared:
+            return False
+        # What came in while the clear was typed had its turn first, which is in the log by now.
+        try:
+            self._note_reports(pressed, self._host.turns(key))
+        except Exception:  # the fresh conversation is told, as there is no way back
+            logger.exception(
+                "Could not read what was reported before the clear in the Session of %s",
+                task_numbers.log_name(self._engine, pressed.task_id),
+            )
+            pressed.all_known = False
+        with self._lock:
+            pressed.progress = replace(pressed.progress, state="sending_note")
+        self._changed()
+        return True
+
+    def _wait_for(
+        self,
+        is_so: Callable[[LiveSession], bool],
+        seconds: float,
+        key: str,
+        pressed: _Pressed,
+        stop: Event,
+    ) -> bool | None:
+        """Look at the Session until this is so of it, for as many seconds. What is typed during a
+        turn the Agent queues until that is over, so a turn under way doesn't count towards them.
+        Returns whether it became so in time; None if the Session or the app ended first.
+        """
+        left, looked = seconds, monotonic()
         while not stop.is_set():
+            at_work = False
             try:
                 live = self._session(key)
+                if live is None:
+                    self._ended(key, pressed)
+                    return None
+                at_work = live.main_turn_over is False
+                if is_so(live):
+                    return True
             except SessionHostError:
-                live = before  # which says nothing of the Session
-            if live is None:
-                self._ended(key, pressed)
-                return False
-            if live.conversation_id != before.conversation_id:
-                with self._lock:
-                    pressed.progress = replace(pressed.progress, state="sending_note")
-                self._changed()
-                return True
-            if monotonic() >= deadline:
-                self._end(
-                    pressed,
-                    "not_cleared",
-                    "The conversation didn't clear in time, and cdeck can't tell whether it is "
-                    "cleared, so look in the Terminal. The Continuation Note is saved.",
-                )
+                pass  # asked again, while there is time
+            now = monotonic()
+            if not at_work:
+                left -= now - looked
+            looked = now
+            if left <= 0:
                 return False
             stop.wait(POLL_SECONDS)
-        return False
+        return None
 
     def _send(self, key: str, pressed: _Pressed, stop: Event) -> None:
         """Type the prompt with the Note, and wait until the Agent reports it as sent."""
@@ -710,37 +799,25 @@ class ContinueFreshes:
             else:
                 self._not_sent(key, pressed, "prompt_not_typed", f"{_UNSENT}. {error}")
             return
-        left, looked = SENT_SECONDS, monotonic()
-        while not stop.is_set():
-            at_work = False
-            try:
-                live = self._session(key)
-                if live is None:
-                    self._ended(key, pressed)
-                    return
-                at_work = live.main_turn_over is False
-                if _is_delivered(pressed, self._host.last_turn(key)):
-                    with self._lock:
-                        pressed.progress = Progress("done", note_id=pressed.progress.note_id)
-                    self._changed()
-                    return
-            except SessionHostError:
-                pass  # asked again, while there is time
-            now = monotonic()
-            # A prompt sent during a turn is queued by the Agent until the turn is over.
-            if not at_work:
-                left -= now - looked
-            looked = now
-            if left <= 0:
-                self._not_sent(
-                    key,
-                    pressed,
-                    "not_confirmed",
-                    f"{_UNSENT}, or {pressed.agent} didn't report it. Look in the Terminal before "
-                    "you send it again.",
-                )
-                return
-            stop.wait(POLL_SECONDS)
+        sent = self._wait_for(
+            lambda _: _is_delivered(pressed, self._host.turns(key)),
+            SENT_SECONDS,
+            key,
+            pressed,
+            stop,
+        )
+        if sent:
+            with self._lock:
+                pressed.progress = Progress("done", note_id=pressed.progress.note_id)
+            self._changed()
+        elif sent is False:
+            self._not_sent(
+                key,
+                pressed,
+                "not_confirmed",
+                f"{_UNSENT}, or {pressed.agent} didn't report it. Look in the Terminal before "
+                "you send it again.",
+            )
 
     def _session(self, key: str) -> LiveSession | None:
         """The live Session with this key; None once it has ended."""
@@ -767,14 +844,7 @@ class ContinueFreshes:
         self._changed()
 
     def _not_sent(self, key: str, pressed: _Pressed, code: StopCode, message: str) -> None:
-        try:
-            prompt = self._host.last_turn(key).prompt
-        except Exception:
-            prompt = None
         with self._lock:
-            # A report of background work that came first is not to take the offer away.
-            if prompt is not None and pressed.keys.is_background_report(prompt.text):
-                pressed.seen = prompt
             pressed.progress = Progress(
                 "note_not_sent", StopReason(code, message), pressed.progress.note_id
             )
@@ -796,21 +866,42 @@ def _is_followed(progress: Progress) -> bool:
     return progress.state == "note_not_sent"
 
 
-def _is_newer(prompt: SentPrompt | None, than: SentPrompt | None) -> bool:
-    return prompt is not None and (than is None or prompt.sent_at > than.sent_at)
+def _is_same_turn(turn: Turn, other: Turn | None) -> bool:
+    """Whether they are one turn, which may have got its reply between two looks at it."""
+    return other is not None and turn.sent_at == other.sent_at
 
 
-def _is_delivered(pressed: _Pressed, turn: LastTurn) -> bool:
-    """Whether the Agent has reported the prompt with the Note as sent since `pressed.seen`."""
-    ours = pressed.keys.is_same_prompt
-    prompt, exchange = turn.prompt, turn.exchange
-    if prompt is not None and _is_newer(prompt, pressed.seen) and ours(pressed.fresh, prompt.text):
-        return True
-    since = None if pressed.seen is None else pressed.seen.sent_at
-    return (
-        exchange is not None
-        and (since is None or exchange.finished_at > since)
-        and ours(pressed.fresh, exchange.prompt)
+def _after(asked: Turn | None, turns: Sequence[Turn]) -> list[Turn] | None:
+    """The turns after that of the handoff prompt; None if the log doesn't hold that one, so that
+    any of them may be missing.
+    """
+    if not any(_is_same_turn(turn, asked) for turn in turns):
+        return None
+    return [turn for turn in turns if asked is not None and turn.sent_at > asked.sent_at]
+
+
+def _own_prompt(pressed: _Pressed, turns: Sequence[Turn]) -> bool:
+    """Whether any of the turns was begun by something else than background work."""
+    return not all(pressed.keys.is_background_report(turn.prompt) for turn in turns)
+
+
+def _since_clear(pressed: _Pressed, turns: Sequence[Turn]) -> list[Turn]:
+    """The turns of the conversation that took the place of the cleared one."""
+    asked = pressed.asked
+    return [
+        turn
+        for turn in turns
+        if asked is not None
+        and turn.sent_at > asked.sent_at
+        and turn.conversation_id != asked.conversation_id
+    ]
+
+
+def _is_delivered(pressed: _Pressed, turns: Sequence[Turn]) -> bool:
+    """Whether the prompt with the Note has been sent in the fresh conversation."""
+    return pressed.fresh != "" and any(
+        pressed.keys.is_same_prompt(pressed.fresh, turn.prompt)
+        for turn in _since_clear(pressed, turns)
     )
 
 

@@ -17,6 +17,7 @@ from cdeck.agents.registry import (
     claude_code_agent,
     codex_agent,
 )
+from cdeck.board.continuation_note import Report, fresh_prompt
 from cdeck.config import Settings
 from cdeck.main import create_app
 
@@ -119,6 +120,17 @@ def test_claude_code_tells_the_prompts_it_sends_when_background_work_finishes(
     assert claude is not None
 
     assert claude.is_background_report(reported) is by_itself
+
+
+def test_claude_code_tells_the_prompt_with_the_note_though_it_holds_reports() -> None:
+    claude = claude_code_agent(Settings()).continue_fresh
+    assert claude is not None
+    reports = [Report(HAND_BACK, "Got it."), Report(REPORT, None)]
+    typed = fresh_prompt("Task: Answer the bank", "# Continuation Note\n\nGo on.", reports)
+
+    assert claude.is_same_prompt(typed, PASTED.format(typed))
+    assert not claude.is_background_report(typed)
+    assert not claude.is_background_report(PASTED.format(typed))
 
 
 def test_a_missing_adapter_fails_with_a_message_naming_it_and_the_agent() -> None:

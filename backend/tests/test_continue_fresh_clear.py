@@ -41,7 +41,8 @@ from test_tasks import make_task
 
 from cdeck.board import continue_fresh as continue_fresh_module
 from cdeck.board import sessions as board_sessions
-from cdeck.board.continuation_note import GO_ON, HANDOFF_PROMPT
+from cdeck.board.continuation_note import GO_ON, HANDOFF_PROMPT, MAYBE_MORE, REPORTED_SINCE
+from cdeck.session_host import SessionHostError
 
 __all__ = ["client", "quick_looks", "task_id"]  # fixtures
 
@@ -204,25 +205,281 @@ def test_it_looks_again_before_it_clears(
     assert typed(session_host, task_id) == [HANDOFF_PROMPT]
 
 
-@pytest.mark.parametrize("report", [REPORT, HAND_BACK])
-def test_background_work_that_ended_during_the_handoff_and_reports_after_it_keeps_the_conversation(
+def fresh_prompt_with(*reported: str) -> str:
+    since = "\n\n".join([REPORTED_SINCE, *reported])
+    return f"Task: Answer the bank\n\n{HANDOFF}\n\n{since}\n\n{GO_ON}"
+
+
+def test_reports_after_the_handoff_are_passed_on_once_each_with_what_the_agent_answered(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    pressed(client, task_id)
+    session_host.begin_turn(task_id, HANDOFF_PROMPT)
+    session_host.end_turn(task_id, HANDOFF)
+    session_host.begin_turn(task_id, HAND_BACK)
+    session_host.end_turn(task_id, "Noted: done.")
+    session_host.begin_turn(task_id, REPORT)
+    session_host.save_prompt(task_id, HAND_BACK)  # which the turn under way takes in
+    session_host.end_turn(task_id, "Both noted.")
+
+    done(client)
+
+    assert typed(session_host, task_id) == [
+        HANDOFF_PROMPT,
+        "/clear",
+        fresh_prompt_with(
+            f"## Report 1\n\n{HAND_BACK}",
+            "What you had answered by then:\n\nNoted: done.",
+            f"## Report 2\n\n{REPORT}",
+            f"## Report 3\n\n{HAND_BACK}",
+            "What you had answered by then:\n\nBoth noted.",
+        ),
+    ]
+    assert note_texts(client, task_id) == [HANDOFF]
+
+
+def test_a_report_taken_into_the_turn_of_the_handoff_is_passed_on_without_the_handoff_again(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    pressed(client, task_id)
+    session_host.begin_turn(task_id, HANDOFF_PROMPT)
+    session_host.save_prompt(task_id, REPORT)
+    session_host.end_turn(task_id, HANDOFF)
+
+    done(client)
+
+    assert typed(session_host, task_id)[-1] == fresh_prompt_with(f"## Report 1\n\n{REPORT}")
+
+
+def test_a_report_from_before_the_handoff_prompt_is_not_passed_on(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    pressed(client, task_id)
+    session_host.begin_turn(task_id, REPORT)
+    session_host.end_turn(task_id, "Got it.")
+    session_host.begin_turn(task_id, HANDOFF_PROMPT)
+    session_host.end_turn(task_id, HANDOFF)
+
+    done(client)
+
+    assert typed(session_host, task_id)[-1] == FRESH
+
+
+def waiting_for_the_turn(
+    client: TestClient, host: FakeSessionHost, task: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Have background work report once the Note is saved, and its turn be under way."""
+    before_the_look(monkeypatch, lambda: host.begin_turn(task, REPORT))
+    hand_off(client, host, task)
+    reaches(client, "ending_turn")
+
+
+def test_it_waits_for_the_turn_of_a_report_to_end_and_then_goes_on(
     client: TestClient,
     session_host: FakeSessionHost,
     task_id: int,
     monkeypatch: pytest.MonkeyPatch,
-    report: str,
 ) -> None:
-    # Claude Code sends the report a moment after the turn, when the Note may be saved already.
-    monkeypatch.setattr(continue_fresh_module, "SETTLE_SECONDS", 30)
+    waiting_for_the_turn(client, session_host, task_id, monkeypatch)
+    found = progress(client)
+    assert found is not None and found["reason"] is None and found["note_id"] is not None
+    assert continue_fresh(client)["refusal"]["code"] == "under_way"
+    time.sleep(0.05)
+    assert typed(session_host, task_id) == [HANDOFF_PROMPT]
+
+    session_host.end_turn(task_id, "Got it.")
+
+    done(client)
+    assert typed(session_host, task_id)[-1] == fresh_prompt_with(
+        f"## Report 1\n\n{REPORT}", "What you had answered by then:\n\nGot it."
+    )
+
+
+def test_it_clears_only_once_the_turn_has_been_over_for_a_moment(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    task_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As Claude Code reports what ended meanwhile a moment after the turn.
+    monkeypatch.setattr(continue_fresh_module, "SETTLE_SECONDS", 0.5)
+    hand_off(client, session_host, task_id)
+    time.sleep(0.1)
+    assert typed(session_host, task_id) == [HANDOFF_PROMPT]
+
+    session_host.begin_turn(task_id, REPORT)
+    reaches(client, "ending_turn")
+    session_host.end_turn(task_id, "Got it.")
+    time.sleep(0.1)
+    assert typed(session_host, task_id) == [HANDOFF_PROMPT]
+
+    done(client)
+
+
+def cancels(client: TestClient, host: FakeSessionHost, task: int) -> None:
+    assert cancel(client, task).status_code == 204
+
+
+def sends_a_prompt(client: TestClient, host: FakeSessionHost, task: int) -> None:
+    host.save_prompt(task, "wait, one more thing")
+
+
+def is_asked(client: TestClient, host: FakeSessionHost, task: int) -> None:
+    host.report(task, "needs_input")
+
+
+def begins_another_conversation(client: TestClient, host: FakeSessionHost, task: int) -> None:
+    host.end_turn(task, "Got it.")
+    host.report_conversation(task, None)
+
+
+def loses_its_log(client: TestClient, host: FakeSessionHost, task: int) -> None:
+    host.forget_turns(task)
+
+
+def has_an_unreadable_log(client: TestClient, host: FakeSessionHost, task: int) -> None:
+    host.turns_failure = SessionHostError("The Session's saved turns are damaged.")
+
+
+@pytest.mark.parametrize(
+    ("meanwhile", "code"),
+    [
+        (cancels, "cancelled"),
+        (sends_a_prompt, "other_prompt"),
+        (is_asked, "needs_input"),
+        (begins_another_conversation, "other_conversation"),
+        (loses_its_log, "cdeck_failed"),
+        (has_an_unreadable_log, "cdeck_failed"),
+    ],
+)
+def test_it_can_still_be_stopped_while_it_waits_for_the_turn_to_end(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    task_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+    meanwhile: Callable[[TestClient, FakeSessionHost, int], None],
+    code: str,
+) -> None:
+    # Long enough for the last of what happens to be there before anything is typed.
+    monkeypatch.setattr(continue_fresh_module, "SETTLE_SECONDS", 0.1)
+    waiting_for_the_turn(client, session_host, task_id, monkeypatch)
+
+    meanwhile(client, session_host, task_id)
+
+    assert reason(client, task_id, "stopped")[0] == code
+    time.sleep(0.05)
+    assert typed(session_host, task_id) == [HANDOFF_PROMPT]
+
+
+def test_sessions_that_cannot_be_listed_for_a_moment_do_not_stop_the_wait(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    task_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waiting_for_the_turn(client, session_host, task_id, monkeypatch)
+    session_host.listing_failure = "tmux is busy"
+    time.sleep(0.05)
+    session_host.listing_failure = None
+
+    session_host.end_turn(task_id, "Got it.")
+
+    done(client)
+
+
+def reporting_as_it_clears(
+    host: FakeSessionHost, report: Callable[[int], object], before_the_note: Callable[[int], object]
+) -> None:
+    """Background work reports as `/clear` is typed, which the Agent queues until that turn is
+    over: `report` is what comes of that turn, and `before_the_note` what the fresh conversation
+    begins with.
+    """
+    react = stand_in(host)
+
+    def typed_into(task: int, text: str) -> None:
+        if text == "/clear":
+            host.begin_turn(task, HAND_BACK)
+            report(task)
+        react(task, text)
+        if text == "/clear":
+            before_the_note(task)
+
+    host.when_typed = typed_into
+
+
+def test_a_report_as_the_clear_is_typed_is_passed_on_and_one_after_it_is_not_repeated(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    def in_the_fresh_one(task: int) -> None:
+        session_host.begin_turn(task, REPORT)
+        session_host.end_turn(task, "I know nothing of this.")
+
+    reporting_as_it_clears(
+        session_host, lambda task: session_host.end_turn(task, "Got it."), in_the_fresh_one
+    )
 
     hand_off(client, session_host, task_id)
-    assert (progress(client) or {})["note_id"] is not None
-    session_host.begin_turn(task_id, report)
+    done(client)
 
-    found, message = reason(client, task_id, "stopped")
-    assert found == "out_of_date"
-    assert "Press again" in message
-    assert typed(session_host, task_id) == [HANDOFF_PROMPT]
+    assert typed(session_host, task_id)[-1] == fresh_prompt_with(
+        f"## Report 1\n\n{HAND_BACK}", "What you had answered by then:\n\nGot it."
+    )
+
+
+def test_the_time_for_the_clear_does_not_run_while_a_turn_is_under_way(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    task_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(continue_fresh_module, "CLEAR_SECONDS", 0.1)
+    react = stand_in(session_host)
+    session_host.when_typed = lambda task, _: session_host.begin_turn(task, REPORT)
+    hand_off(client, session_host, task_id)
+    wait_until(lambda: typed(session_host, task_id)[1:] == ["/clear"])
+
+    time.sleep(0.3)  # several times what it has
+    assert state(client) == "clearing"
+
+    session_host.when_typed = react
+    session_host.end_turn(task_id, "Got it.")
+    react(task_id, "/clear")
+    done(client)
+    assert "Got it." in typed(session_host, task_id)[-1]
+
+
+@pytest.mark.parametrize("lost", ["begun_anew", "unreadable"])
+def test_a_log_lost_as_the_conversation_clears_is_told_to_the_fresh_one(
+    client: TestClient, session_host: FakeSessionHost, task_id: int, lost: str
+) -> None:
+    def lose(task: int) -> None:
+        if lost == "begun_anew":
+            session_host.forget_turns(task)
+        else:
+            session_host.turns_failure = SessionHostError("The saved turns are damaged.")
+
+    react = stand_in(session_host)
+
+    def typed_into(task: int, text: str) -> None:
+        if text not in ("/clear", HANDOFF_PROMPT):
+            session_host.turns_failure = None
+        react(task, text)
+        if text == "/clear":
+            lose(task)
+
+    session_host.when_typed = typed_into
+    pressed(client, task_id)
+    session_host.begin_turn(task_id, HANDOFF_PROMPT)
+    session_host.end_turn(task_id, HANDOFF)
+    session_host.begin_turn(task_id, REPORT)
+    session_host.end_turn(task_id, "Got it.")
+
+    done(client)
+
+    # What was seen before is passed on all the same.
+    assert typed(session_host, task_id)[-1] == fresh_prompt_with(
+        f"## Report 1\n\n{REPORT}", "What you had answered by then:\n\nGot it.", MAYBE_MORE
+    )
 
 
 def test_a_cancel_while_the_session_settles_keeps_the_conversation(
@@ -314,7 +571,7 @@ def test_a_conversation_that_does_not_clear_in_time_is_a_failure(
     assert typed(session_host, task_id) == [HANDOFF_PROMPT, "/clear"]
 
 
-@pytest.mark.parametrize("at", ["before_the_clear", "clearing", "sending_note"])
+@pytest.mark.parametrize("at", ["before_the_clear", "ending_turn", "clearing", "sending_note"])
 def test_it_ends_with_its_session(
     client: TestClient,
     session_host: FakeSessionHost,
@@ -325,8 +582,12 @@ def test_it_ends_with_its_session(
     session_host.when_typed = None
     if at == "before_the_clear":
         before_the_look(monkeypatch, lambda: session_host.end(task_id))
-    hand_off(client, session_host, task_id)
-    if at != "before_the_clear":
+    if at == "ending_turn":
+        waiting_for_the_turn(client, session_host, task_id, monkeypatch)
+        session_host.end(task_id)
+    else:
+        hand_off(client, session_host, task_id)
+    if at in ("clearing", "sending_note"):
         wait_until(lambda: len(typed(session_host, task_id)) == 2)
         if at == "sending_note":
             session_host.report_conversation(task_id, None)
@@ -337,7 +598,7 @@ def test_it_ends_with_its_session(
     wait_until(lambda: not any(thread.is_alive() for thread in pressed_ones._threads))
     session_host.open(task_id)
     assert continue_fresh(client)["progress"] is None
-    expected = {"before_the_clear": 1, "clearing": 2, "sending_note": 3}[at]
+    expected = {"before_the_clear": 1, "ending_turn": 1, "clearing": 2, "sending_note": 3}[at]
     assert len(typed(session_host, task_id)) == expected
 
 
@@ -437,6 +698,27 @@ def test_sending_the_note_again_sends_the_newest_one_alone(
     assert send_note(client, task_id).json()["reason"] == "nothing_to_send"
 
 
+def test_sending_the_note_again_passes_the_reports_on_too(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    def stashed(_: int) -> None:
+        session_host.typing_failure = "You have a stashed draft."
+
+    reporting_as_it_clears(
+        session_host, lambda task: session_host.end_turn(task, "Got it."), stashed
+    )
+    hand_off(client, session_host, task_id)
+    reaches(client, "note_not_sent")
+    session_host.typing_failure = None
+
+    sent(client, task_id)
+
+    done(client)
+    assert typed(session_host, task_id)[-1] == fresh_prompt_with(
+        f"## Report 1\n\n{HAND_BACK}", "What you had answered by then:\n\nGot it."
+    )
+
+
 def test_a_note_is_not_sent_again_while_the_agent_is_at_work(
     client: TestClient,
     session_host: FakeSessionHost,
@@ -485,7 +767,7 @@ def test_a_note_that_turns_out_to_have_been_sent_is_done(
     assert state(client) == "done"
 
 
-def test_a_report_of_background_work_that_came_first_keeps_the_offer(
+def test_a_report_of_background_work_keeps_the_offer(
     client: TestClient, session_host: FakeSessionHost, task_id: int
 ) -> None:
     def report_then_stash(task: int) -> None:
@@ -498,7 +780,10 @@ def test_a_report_of_background_work_that_came_first_keeps_the_offer(
     reaches(client, "note_not_sent")
     # The report came after the clear and before the prompt could be typed.
     look(client)
+    assert state(client) == "note_not_sent"
 
+    session_host.begin_turn(task_id, HAND_BACK)  # and so does one that comes later
+    look(client)
     assert state(client) == "note_not_sent"
 
 

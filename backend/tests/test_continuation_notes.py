@@ -59,6 +59,7 @@ def stand_in(host: FakeSessionHost) -> Callable[[int, str], None]:
 @pytest.fixture(autouse=True)
 def quick_looks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(continue_fresh_module, "POLL_SECONDS", 0.005)
+    monkeypatch.setattr(continue_fresh_module, "TURN_POLL_SECONDS", 0.005)
     monkeypatch.setattr(continue_fresh_module, "SETTLE_SECONDS", 0)
 
 
@@ -211,7 +212,8 @@ def test_each_press_adds_a_note_and_never_saves_an_earlier_reply_again(
     look(client)  # which looks just like the reply to the second
     session_host.save_prompt(task_id, HANDOFF_PROMPT)
     look(client)  # the hook has saved the prompt, but not yet reported the turn
-    session_host.begin_turn(task_id, HANDOFF_PROMPT)
+    session_host.report(task_id, "working")
+    session_host.report_main_turn(task_id, False)
     look(client)
     assert progress(client) == WRITING
     assert note_texts(client, task_id) == [HANDOFF]
@@ -365,20 +367,21 @@ def heading_that_goes_on(host: FakeSessionHost, task: int) -> None:
     host.end_turn(task, "# Continuation Notes, and why I can't write one\n\nWell.")
 
 
-def background_turn_under_way(host: FakeSessionHost, task: int) -> None:
-    host.begin_turn(task, HANDOFF_PROMPT)
-    host.end_turn(task, HANDOFF)
+def background_turn_and_question(host: FakeSessionHost, task: int) -> None:
+    question_instead(host, task)
     host.begin_turn(task, REPORT)
+    host.end_turn(task, "Got it.")
 
 
-def background_turn_over(host: FakeSessionHost, task: int) -> None:
-    background_turn_under_way(host, task)
-    host.end_turn(task, "The subagent is done.")
+def turns_not_logged(host: FakeSessionHost, task: int) -> None:
+    host.report_main_turn(task, False)
+    host.report_main_turn(task, True)
 
 
-def background_turn_without_a_reply(host: FakeSessionHost, task: int) -> None:
-    background_turn_under_way(host, task)
-    host.end_turn(task, None)
+def log_begun_anew(host: FakeSessionHost, task: int) -> None:
+    host.begin_turn(task, HANDOFF_PROMPT)
+    host.forget_turns(task)
+    host.report_main_turn(task, True)
 
 
 def note_too_long(host: FakeSessionHost, task: int) -> None:
@@ -402,9 +405,9 @@ def note_too_long(host: FakeSessionHost, task: int) -> None:
         (heading_not_first, "not_a_handoff"),
         (heading_only, "not_a_handoff"),
         (heading_that_goes_on, "not_a_handoff"),
-        (background_turn_under_way, "out_of_date"),
-        (background_turn_over, "out_of_date"),
-        (background_turn_without_a_reply, "out_of_date"),
+        (background_turn_and_question, "not_a_handoff"),
+        (turns_not_logged, "cdeck_failed"),
+        (log_begun_anew, "cdeck_failed"),
         (note_too_long, "note_not_saved"),
     ],
 )
@@ -432,8 +435,8 @@ def test_it_can_be_pressed_again_after_it_stopped(
     client: TestClient, session_host: FakeSessionHost, task_id: int
 ) -> None:
     pressed(client, task_id)
-    background_turn_over(session_host, task_id)
-    assert stopped(client, task_id) == "out_of_date"
+    question_instead(session_host, task_id)
+    assert stopped(client, task_id) == "not_a_handoff"
 
     pressed(client, task_id)
     assert progress(client) == WRITING
@@ -442,6 +445,42 @@ def test_it_can_be_pressed_again_after_it_stopped(
     look(client)
 
     assert note_texts(client, task_id) == [HANDOFF]
+
+
+def report_under_way(host: FakeSessionHost, task: int) -> None:
+    host.begin_turn(task, REPORT)
+
+
+def report_answered(host: FakeSessionHost, task: int) -> None:
+    host.begin_turn(task, REPORT)
+    host.end_turn(task, "Got it.")
+
+
+def report_unanswered(host: FakeSessionHost, task: int) -> None:
+    host.begin_turn(task, REPORT)
+    host.end_turn(task, None)
+
+
+@pytest.mark.parametrize("after", [report_under_way, report_answered, report_unanswered])
+def test_a_handoff_that_is_no_longer_the_last_exchange_at_the_first_look_is_saved_whole(
+    tmp_path: Path, github: FakeGitHub, session_host: FakeSessionHost, after: Turns
+) -> None:
+    with watching_app(
+        tmp_path, github, session_host, session_watch_interval_seconds=3600
+    ) as client:
+        task = make_task(client, make_project(client, tmp_path)["id"])["id"]
+        started(client, task)
+        session_host.begin_turn(task, "go on")
+        session_host.end_turn(task, "Done.")
+        pressed(client, task)
+        session_host.begin_turn(task, HANDOFF_PROMPT)
+        session_host.end_turn(task, HANDOFF)
+        after(session_host, task)
+
+        look(client)
+
+        assert note_texts(client, task) == [HANDOFF]
+        assert progress(client)["state"] != "stopped"
 
 
 def test_background_work_that_reports_before_the_handoff_is_asked_for_does_not_stop_it(
@@ -617,7 +656,7 @@ def test_a_failure_of_cdecks_own_stops_it_with_a_reason(
 ) -> None:
     pressed(client, task_id)
     if fails == "reading":
-        session_host.last_turn_failure = RuntimeError("boom")
+        session_host.turns_failure = RuntimeError("boom")
     else:
 
         def fail(*args: object) -> None:
