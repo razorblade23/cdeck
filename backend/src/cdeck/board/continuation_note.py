@@ -21,14 +21,22 @@ The first line of your reply must be exactly this heading, with nothing before i
 Below it, under headings of your own, say:
 
 - The goal, and where the work stands.
+- What the user asked for, in their own words, with every correction and rule given along the way, \
+such as what to leave alone or what to ask about first.
 - What was decided, and why.
 - What was tried and didn't work.
 - The next steps, in order.
 - Changes that are not committed yet, and where they are.
-- Skills worth using for what is left.
+- Skills in use: every skill whose instructions you have been working by, even if you think it is \
+no longer needed, and say that they are to be loaded again first, before anything else. Then any \
+other skill worth using for what is left.
 - Background work still running: every subagent and every background shell, with what it was \
 asked and what to do with its result. Its result will arrive in the fresh conversation, which \
 only knows of it from here. If there is none, say so.
+
+Give times as clock times, such as "started 09:31, done around 09:41", not as time passed since \
+something: the fresh conversation doesn't know when that was. Find out the time if you don't know \
+it.
 
 Refer to specs, commits and files by name rather than repeating what they say. Leave out \
 passwords, keys and other secrets. Start no new work, and use no tool you don't need for writing \
