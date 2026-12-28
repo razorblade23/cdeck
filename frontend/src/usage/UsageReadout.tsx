@@ -114,7 +114,8 @@ export function UsageReadout({
             // A divider after every item but the last, so none is left stray; the gap is
             // either side of it, and a wrapped line just ends with one.
             paddingInline: compact ? '0.3rem' : '0.4rem',
-            // None by a button, whose own edge parts it from what follows.
+            // None by a button: it would be as tall as that, unlike the others, and the button's
+            // own room parts it from what follows.
             borderRight:
               index < items.length - 1 && !pressed
                 ? '1px solid color-mix(in srgb, currentColor 35%, transparent)'

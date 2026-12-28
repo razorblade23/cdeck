@@ -7423,6 +7423,17 @@ input.switch:disabled {
   gap: 0.25rem 0.5rem;
 }
 
+/* The offer is an icon, whose own padding is gap enough: closer to its figure than to the next. */
+.usage-context:has(.icon-button:not(.chip-button)) {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
+/* Inside its edge, or the focus ring would cross the figure. */
+.usage-context .icon-button:not(.chip-button):focus-visible {
+  outline-offset: -2px;
+}
+
 .usage-context [data-full] {
   color: var(--warning);
   font-weight: 600;
@@ -7436,6 +7447,7 @@ input.switch:disabled {
   gap: 0.25rem 0.5rem;
 }
 
+/* In words: what goes on while one is under way, and a Note to send again. */
 .view-bar .continue-fresh-offer .icon-button.chip-button {
   height: auto;
   min-height: 2rem;
