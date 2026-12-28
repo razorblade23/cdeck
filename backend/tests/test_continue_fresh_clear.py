@@ -42,7 +42,13 @@ from test_tasks import make_task
 
 from cdeck.board import continue_fresh as continue_fresh_module
 from cdeck.board import sessions as board_sessions
-from cdeck.board.continuation_note import GO_ON, HANDOFF_PROMPT, MAYBE_MORE, REPORTED_SINCE
+from cdeck.board.continuation_note import (
+    CAME_IN_SINCE,
+    GO_ON,
+    HANDOFF_PROMPT,
+    MAYBE_MORE,
+    UNANSWERED,
+)
 from cdeck.session_host import SessionHostError, Turn
 
 __all__ = ["client", "quick_looks", "task_id"]  # fixtures
@@ -207,8 +213,16 @@ def test_it_looks_again_before_it_clears(
     assert typed(session_host, task_id) == [HANDOFF_PROMPT]
 
 
+def a_report(number: int, text: str) -> str:
+    return f"## {number}. A report of background work\n\n{text}"
+
+
+def answered(reply: str) -> str:
+    return f"What you had answered by then:\n\n{reply}"
+
+
 def fresh_prompt_with(*reported: str) -> str:
-    since = "\n\n".join([REPORTED_SINCE, *reported])
+    since = "\n\n".join([CAME_IN_SINCE, *reported])
     return f"Task: Answer the bank\n\n{HANDOFF}\n\n{since}\n\n{GO_ON}"
 
 
@@ -230,11 +244,11 @@ def test_reports_after_the_handoff_are_passed_on_once_each_with_what_the_agent_a
         HANDOFF_PROMPT,
         "/clear",
         fresh_prompt_with(
-            f"## Report 1\n\n{HAND_BACK}",
-            "What you had answered by then:\n\nNoted: done.",
-            f"## Report 2\n\n{REPORT}",
-            f"## Report 3\n\n{HAND_BACK}",
-            "What you had answered by then:\n\nBoth noted.",
+            a_report(1, HAND_BACK),
+            answered("Noted: done."),
+            a_report(2, REPORT),
+            a_report(3, HAND_BACK),
+            answered("Both noted."),
         ),
     ]
     assert note_texts(client, task_id) == [HANDOFF]
@@ -250,7 +264,7 @@ def test_a_report_taken_into_the_turn_of_the_handoff_is_passed_on_without_the_ha
 
     done(client)
 
-    assert typed(session_host, task_id)[-1] == fresh_prompt_with(f"## Report 1\n\n{REPORT}")
+    assert typed(session_host, task_id)[-1] == fresh_prompt_with(a_report(1, REPORT))
 
 
 def test_a_report_from_before_the_handoff_prompt_is_not_passed_on(
@@ -294,7 +308,8 @@ def test_it_waits_for_the_turn_of_a_report_to_end_and_then_goes_on(
 
     done(client)
     assert typed(session_host, task_id)[-1] == fresh_prompt_with(
-        f"## Report 1\n\n{REPORT}", "What you had answered by then:\n\nGot it."
+        a_report(1, REPORT),
+        answered("Got it."),
     )
 
 
@@ -425,8 +440,162 @@ def test_a_report_as_the_clear_is_typed_is_passed_on_and_one_after_it_is_not_rep
     done(client)
 
     assert typed(session_host, task_id)[-1] == fresh_prompt_with(
-        f"## Report 1\n\n{HAND_BACK}", "What you had answered by then:\n\nGot it."
+        a_report(1, HAND_BACK),
+        answered("Got it."),
     )
+
+
+MINE = "Also thank them."
+
+
+def own_prompt_as_it_clears(
+    host: FakeSessionHost, answers: list[str | None], repeated: bool = False
+) -> None:
+    """You send a prompt as `/clear` is typed, during the turn of a report. `answers` are the
+    replies to the two, and with `repeated` yours comes behind the clear, so that the Agent logs it
+    again as its turn begins in the fresh conversation.
+    """
+    react = stand_in(host)
+
+    def typed_into(task: int, text: str) -> None:
+        if text != "/clear":
+            react(task, text)
+            return
+        host.begin_turn(task, REPORT)
+        if not repeated:
+            host.end_turn(task, answers[0])
+        host.begin_turn(task, MINE)
+        host.end_turn(task, answers[0] if repeated else answers[1])
+        react(task, text)
+        if repeated:
+            host.begin_turn(task, MINE)
+            host.end_turn(task, answers[1])
+
+    host.when_typed = typed_into
+
+
+@pytest.mark.parametrize("answer", ["Thanked them.", None])
+def test_a_prompt_of_yours_as_the_clear_is_typed_is_passed_on(
+    client: TestClient, session_host: FakeSessionHost, task_id: int, answer: str | None
+) -> None:
+    own_prompt_as_it_clears(session_host, ["Got it.", answer])
+
+    hand_off(client, session_host, task_id)
+    done(client)
+
+    assert typed(session_host, task_id)[-1] == fresh_prompt_with(
+        a_report(1, REPORT),
+        answered("Got it."),
+        f"## 2. A prompt of mine\n\n{MINE}",
+        UNANSWERED if answer is None else answered(answer),
+    )
+
+
+def test_a_prompt_of_yours_queued_behind_the_clear_is_not_repeated(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    own_prompt_as_it_clears(session_host, ["Got it.", "Thanked them."], repeated=True)
+
+    hand_off(client, session_host, task_id)
+    done(client)
+
+    # The reply logged with it was to the report, whose turn it was typed into.
+    assert typed(session_host, task_id)[-1] == fresh_prompt_with(
+        a_report(1, REPORT),
+        answered("Got it."),
+    )
+
+
+def test_the_note_is_not_typed_into_a_turn_under_way(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    task_id: int,
+) -> None:
+    failing_after_the_clear(session_host, lambda task: session_host.begin_turn(task, REPORT))
+    hand_off(client, session_host, task_id)
+    reaches(client, "sending_note")
+    time.sleep(0.1)
+    assert typed(session_host, task_id) == [HANDOFF_PROMPT, "/clear"]
+
+    session_host.when_typed = stand_in(session_host)
+    session_host.end_turn(task_id, "I know nothing of this.")
+
+    done(client)
+    assert typed(session_host, task_id)[-1] == FRESH
+
+
+def test_an_agent_that_needs_you_in_a_turn_before_the_note_keeps_it_from_being_sent(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    failing_after_the_clear(session_host, lambda task: session_host.begin_turn(task, MINE))
+    hand_off(client, session_host, task_id)
+    reaches(client, "sending_note")
+
+    session_host.report(task_id, "needs_input")
+
+    assert reason(client, task_id, "note_not_sent")[0] == "needs_input"
+    look(client)  # the prompt of yours came before that, so the offer stays
+    assert state(client) == "note_not_sent"
+    assert typed(session_host, task_id) == [HANDOFF_PROMPT, "/clear"]
+
+
+@pytest.mark.parametrize("prompt", [MINE, REPORT])
+def test_a_prompt_of_yours_while_the_note_is_put_together_again_is_not_typed_over(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    task_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+    prompt: str,
+) -> None:
+    not_delivered(client, session_host, task_id, monkeypatch)
+    session_host.when_typed = stand_in(session_host)
+
+    def turn() -> None:
+        session_host.begin_turn(task_id, prompt)
+        session_host.end_turn(task_id, "All right.")
+
+    before_the_look(monkeypatch, turn)
+    sent(client, task_id)
+
+    if prompt == REPORT:  # which is no reason not to send it
+        done(client)
+        assert len(typed(session_host, task_id)) == 4
+    else:
+        wait_until(lambda: progress(client) is None)
+        time.sleep(0.05)
+        assert len(typed(session_host, task_id)) == 3
+
+
+@pytest.mark.parametrize("at", ["/clear", "the Note"])
+def test_an_agent_that_asks_for_input_as_cdeck_types_is_not_answered(
+    client: TestClient, session_host: FakeSessionHost, task_id: int, at: str
+) -> None:
+    def ask() -> None:
+        session_host.report(task_id, "needs_input")
+
+    react = stand_in(session_host)
+
+    def typed_into(task: int, text: str) -> None:
+        react(task, text)
+        if at == "the Note" and text == "/clear":
+            session_host.during_typing = ask
+
+    session_host.when_typed = typed_into
+    pressed(client, task_id)
+    if at == "/clear":
+        session_host.during_typing = ask
+    session_host.begin_turn(task_id, HANDOFF_PROMPT)
+    session_host.end_turn(task_id, HANDOFF)
+
+    if at == "/clear":
+        code, message = reason(client, task_id, "stopped")
+        assert code == "clear_not_typed"
+        assert "was not cleared" in message
+    else:
+        code, message = reason(client, task_id, "note_not_sent")
+        assert code == "prompt_not_typed"
+    assert "asked for your input" in message
+    assert typed(session_host, task_id) == [HANDOFF_PROMPT, "/clear"][: 1 if at == "/clear" else 2]
 
 
 def test_the_time_for_the_clear_does_not_run_while_a_turn_is_under_way(
@@ -481,7 +650,9 @@ def test_a_log_lost_as_the_conversation_clears_is_told_to_the_fresh_one(
 
     # What was seen before is passed on all the same.
     assert typed(session_host, task_id)[-1] == fresh_prompt_with(
-        f"## Report 1\n\n{REPORT}", "What you had answered by then:\n\nGot it.", MAYBE_MORE
+        a_report(1, REPORT),
+        answered("Got it."),
+        MAYBE_MORE,
     )
 
 
@@ -666,9 +837,17 @@ def test_the_time_does_not_run_while_a_report_of_background_work_has_its_turn(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(continue_fresh_module, "SENT_SECONDS", 0.1)
-    failing_after_the_clear(session_host, lambda task: session_host.begin_turn(task, REPORT))
+    react = stand_in(session_host)
+
+    def typed_into(task: int, text: str) -> None:
+        if text == "/clear":
+            react(task, text)
+        elif text != HANDOFF_PROMPT:  # it comes just before the Note, which the Agent then queues
+            session_host.begin_turn(task, REPORT)
+
+    session_host.when_typed = typed_into
     hand_off(client, session_host, task_id)
-    wait_until(lambda: len(typed(session_host, task_id)) == 3)  # where the Agent queues it
+    wait_until(lambda: len(typed(session_host, task_id)) == 3)
 
     time.sleep(0.3)  # several times what it has
     assert state(client) == "sending_note"
@@ -718,7 +897,8 @@ def test_sending_the_note_again_passes_the_reports_on_too(
 
     done(client)
     assert typed(session_host, task_id)[-1] == fresh_prompt_with(
-        f"## Report 1\n\n{HAND_BACK}", "What you had answered by then:\n\nGot it."
+        a_report(1, HAND_BACK),
+        answered("Got it."),
     )
 
 
@@ -741,8 +921,9 @@ def test_the_app_is_not_held_up_while_the_log_is_read_to_send_the_note_again(
     sent(client, task_id)
     monkeypatch.setattr(session_host, "turns", turns)
 
-    # None for one of the watch that is not answered yet.
-    assert True in (gone := [other.got_through for other in others]) and False not in gone
+    for other in others:
+        other.response()
+    assert others and False not in [other.got_through for other in others]
 
 
 def test_a_note_is_not_sent_again_while_the_agent_is_at_work(

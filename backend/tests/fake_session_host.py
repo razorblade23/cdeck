@@ -8,6 +8,7 @@ from itertools import chain, count
 from threading import Lock
 
 from cdeck.session_host import (
+    ASKS_FIRST,
     SHARED_SESSION_MESSAGE,
     Conversation,
     Exchange,
@@ -407,6 +408,9 @@ class FakeSessionHost:
                 raise SessionHostError("The Session is no longer live.")
             if self.typing_failure is not None:
                 raise SessionHostError(self.typing_failure)
+            reported = self._reported.get(task_id)
+            if reported is not None and reported.state == "needs_input":
+                raise SessionHostError(f"{ASKS_FIRST}, so cdeck typed nothing.")
             self.typed_prompts.setdefault(task_id, []).append(TypedPrompt(text, stash_keys))
         if self.when_typed is not None:
             self.when_typed(task_id, text)

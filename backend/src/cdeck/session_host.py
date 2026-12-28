@@ -86,6 +86,11 @@ SHARED_SESSION_MESSAGE = (
 )
 
 
+# What an error of `type_prompt` says that stopped it in Needs input.
+ASKS_FIRST = "The Agent asked for your input"
+STASHED_DRAFT = " If you had typed something there, it is stashed until your next prompt."
+
+
 @dataclass(frozen=True)
 class ReportedState:
     """The Session state a Session has reported, and when it began."""
@@ -277,8 +282,11 @@ class SessionHost(Protocol):
         The Agent holds one draft only: while it holds one already, nothing is typed. Without
         them, a half-typed draft is sent along with the text.
 
+        In Needs input nothing is pressed or pasted, however far it has come, as an Enter could
+        answer what the Agent asks: the error then says what may be left in the prompt.
+
         Raises SessionHostError if there is no live Session, the Agent already holds a stashed
-        draft, or the text can't be typed.
+        draft or needs input, or the text can't be typed.
         """
         ...
 
@@ -366,6 +374,8 @@ STARTED = "@cdeck_started"
 # A tmux pane option on the Agent's pane holding the id of the model the Session was launched with,
 # empty for none. One launched by an earlier version of cdeck has none.
 MODEL = "@cdeck_model"
+# Whether the Agent of a pane has reported that it needs input, as a tmux format: 1 or 0.
+NEEDS_INPUT = f"#{{m:needs_input*,#{{{STATE}}}}}"
 # The records the Agent's programs keep on its pane.
 RECORDS = (STATE, CONVERSATION, USAGE, RECORD, MAIN_TURN)
 # The tmux session options cdeck sets, on its own Sessions only, whatever the user's config says.
@@ -674,11 +684,19 @@ class TmuxSessionHost:
             try:
                 if stash_keys:
                     self._ensure_nothing_stashed(pane.id)
-                    self._press(pane.id, *stash_keys)
+                    if not self._press(pane.id, *stash_keys):
+                        raise SessionHostError(f"{ASKS_FIRST}, so cdeck typed nothing.")
                     time.sleep(STASH_SECONDS)
-                self._paste(pane.id, text)
+                if not self._paste(pane.id, text, unless_asked=True):
+                    left = STASHED_DRAFT if stash_keys else ""
+                    raise SessionHostError(f"{ASKS_FIRST}, so cdeck typed nothing.{left}")
                 time.sleep(SUBMIT_SECONDS)
-                self._press(pane.id, "Enter")
+                if not self._press(pane.id, "Enter"):
+                    left = STASHED_DRAFT if stash_keys else ""
+                    raise SessionHostError(
+                        f"{ASKS_FIRST}, so cdeck didn't send what it had pasted. That may still "
+                        f"stand in the prompt: delete it there.{left}"
+                    )
             except SessionHostError:
                 self._pane_to_paste_into(task_id)  # says so if it is because the Session ended
                 raise
@@ -999,37 +1017,66 @@ class TmuxSessionHost:
                 )
             time.sleep(WATCH_INTERVAL_SECONDS)
 
-    def _press(self, pane: str, *keys: str) -> None:
+    def _press(self, pane: str, *keys: str) -> bool:
         """Press these keys, named as tmux names them, in the pane, which leaves any mode first.
+        Returns whether it did: not if the Agent needs input.
 
         Raises SessionHostError if tmux can't.
         """
-        result = self._tmux(
-            *("copy-mode", "-q", "-t", pane), *(";", "send-keys", "-t", pane, *keys)
-        )
-        if result.returncode != 0:
-            raise _tmux_failure(result)
+        return self._unless_asked(pane, [["send-keys", "-t", pane, *keys]])
 
-    def _paste(self, pane: str, text: str) -> None:
+    def _paste(self, pane: str, text: str, unless_asked: bool = False) -> bool:
         """Paste the text into the pane, bracketed if the program there asks for that. Nothing
-        is added to it. A pane in a mode, as after scrolling back, leaves it.
+        is added to it. A pane in a mode, as after scrolling back, leaves it. Returns whether it
+        did: with `unless_asked`, not if the Agent needs input.
 
         Raises SessionHostError if tmux can't.
         """
         buffer = f"cdeck-{uuid4().hex}"  # of its own, as pastes may overlap
+        # By standard input, as the text may be longer than an argument may be.
+        load = ("load-buffer", "-b", buffer, "-")
+        paste = ["paste-buffer", "-p", "-d", "-b", buffer, "-t", pane]
+        pasted = False
+        try:
+            if unless_asked:
+                pasted = self._unless_asked(pane, [paste], first=load, input=text)
+            else:
+                # In a mode, such as copy mode, tmux would not know that the program asks for
+                # brackets. In one command with the paste, so that nothing comes between them.
+                leave = ("copy-mode", "-q", "-t", pane)
+                result = self._tmux(*load, ";", *leave, ";", *paste, input=text)
+                if result.returncode != 0:
+                    raise _tmux_failure(result)
+                pasted = True
+        finally:
+            if not pasted:
+                with contextlib.suppress(SessionHostError):
+                    self._tmux("delete-buffer", "-b", buffer)
+        return pasted
+
+    def _unless_asked(
+        self,
+        pane: str,
+        commands: list[list[str]],
+        first: tuple[str, ...] = (),
+        input: str = "",
+    ) -> bool:
+        """Have the pane leave any mode and run these tmux commands, unless its Agent needs input
+        by then. Returns whether they were run. `first` is run in any case, with this input.
+
+        tmux looks at the state and runs them in one go, so nothing reported comes in between.
+
+        Raises SessionHostError if tmux can't.
+        """
+        run = " ; ".join(map(shlex.join, [["copy-mode", "-q", "-t", pane], *commands]))
         result = self._tmux(
-            # By standard input, as the text may be longer than an argument may be.
-            *("load-buffer", "-b", buffer, "-"),
-            # In a mode, such as copy mode, tmux would not know that the program asks for
-            # brackets. In one command with the paste, so that nothing comes between them.
-            *(";", "copy-mode", "-q", "-t", pane),
-            *(";", "paste-buffer", "-p", "-d", "-b", buffer, "-t", pane),
-            input=text,
+            *((*first, ";") if first else ()),
+            *("if-shell", "-F", "-t", pane, NEEDS_INPUT, "display-message -p asked", run),
+            input=input,
         )
         if result.returncode != 0:
-            with contextlib.suppress(SessionHostError):
-                self._tmux("delete-buffer", "-b", buffer)
             raise _tmux_failure(result)
+        return result.stdout.strip() != "asked"
 
     def _open(
         self, destination: ExchangeDestination, spec: str, working_dir: str, model: str | None

@@ -244,13 +244,33 @@ def log_prompt(destination: ExchangeDestination, prompt: str, conversation: str 
 def log_reply(destination: ExchangeDestination, reply: str | None) -> None:
     """Add the reply of the turn that has just finished to the prompt logged last. Without a reply
     or such a prompt, the log stays as it is.
+
+    A prompt sent during a turn is logged as it is typed. If the turn didn't take it in, the reply
+    to that turn is logged with it, and then its own: the first goes to the turn it was of.
     """
     if not reply or not reply.strip():
         return
     with _logged_turns(destination) as turns:
         if turns:
-            turns[-1]["reply"] = reply
-            turns[-1]["finished_at"] = time.time()
+            last = turns[-1]
+            if last["reply"] is not None:
+                _give_back_reply(turns)
+            last["reply"] = reply
+            last["finished_at"] = time.time()
+
+
+def _give_back_reply(turns: list[SavedTurn]) -> None:
+    """Move the reply logged with the last prompt to the first of those just before it that have
+    none, if there are any.
+    """
+    last = turns[-1]
+    first = None
+    for turn in reversed(turns[:-1]):
+        if turn["reply"] is not None or turn["conversation"] != last["conversation"]:
+            break
+        first = turn
+    if first is not None:
+        first["reply"], first["finished_at"] = last["reply"], last["finished_at"]
 
 
 @contextlib.contextmanager

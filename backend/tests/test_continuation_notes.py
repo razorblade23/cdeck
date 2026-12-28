@@ -507,6 +507,22 @@ def test_background_work_that_reports_before_the_handoff_is_asked_for_does_not_s
     assert note_texts(client, task_id) == [HANDOFF]
 
 
+def test_the_reply_to_the_turn_the_handoff_prompt_was_typed_into_is_not_taken_for_the_handoff(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    pressed(client, task_id)
+    session_host.begin_turn(task_id, REPORT)
+    session_host.save_prompt(task_id, HANDOFF_PROMPT)  # queued until that turn is over
+    session_host.end_turn(task_id, "Got it.")
+    look(client)
+    assert progress(client) == WRITING
+
+    session_host.end_turn(task_id, HANDOFF)
+    look(client)
+
+    assert note_texts(client, task_id) == [HANDOFF]
+
+
 def test_background_work_that_reports_while_the_handoff_is_written_becomes_part_of_it(
     client: TestClient, session_host: FakeSessionHost, task_id: int
 ) -> None:

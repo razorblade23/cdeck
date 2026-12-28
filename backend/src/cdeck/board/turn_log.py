@@ -7,7 +7,7 @@ itself, as background work had something to tell.
 
 from collections.abc import Callable, Sequence
 
-from cdeck.board.continuation_note import Report
+from cdeck.board.continuation_note import PassedOn
 from cdeck.session_host import Turn
 
 IsReport = Callable[[str], bool]
@@ -36,22 +36,31 @@ def has_own_prompt(turns: Sequence[Turn], is_report: IsReport) -> bool:
     return not all(is_report(turn.prompt) for turn in turns)
 
 
-def reports_after(
+def passed_on(
     asked: Turn, written: Turn | None, turns: Sequence[Turn], is_report: IsReport
-) -> list[Report] | None:
-    """What background work reported after `asked` in its conversation, with what the Agent
-    answered; None if the log no longer goes back that far. `written` is the turn whose reply was
-    the handoff.
+) -> list[PassedOn] | None:
+    """What came in after `asked` in its conversation, with what the Agent answered; None if the
+    log no longer goes back that far. `written` is the turn whose reply was the handoff.
     """
     later = after(asked, turns)
     if later is None:
         return None
-    return [
-        # The handoff is no answer to one that came while it was written.
-        Report(turn.prompt, None if is_same_turn(turn, written) else turn.reply)
-        for turn in later
-        if turn.conversation_id == asked.conversation_id and is_report(turn.prompt)
-    ]
+    # A prompt queued behind the clear is logged as it is typed, and again as its turn begins in
+    # the fresh conversation, which so has it already.
+    repeated = {turn.prompt for turn in since_clear(asked, turns)}
+    found: list[PassedOn] = []
+    for turn in later:
+        if turn.conversation_id != asked.conversation_id:
+            continue
+        # The handoff is no answer to what came in while it was written.
+        answer = None if is_same_turn(turn, written) else turn.reply
+        is_own = not is_report(turn.prompt)
+        if not is_own or turn.prompt not in repeated:
+            found.append(PassedOn(turn.prompt, answer, is_own))
+        elif found and found[-1].answer is None:
+            # It was typed during the turn of the one before, whose reply was then logged with it.
+            found[-1] = found[-1]._replace(answer=answer)
+    return found
 
 
 def is_same_turn(turn: Turn, other: Turn | None) -> bool:

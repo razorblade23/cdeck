@@ -231,13 +231,13 @@ Claude Code reports nothing as you interrupt it with Escape, so after an interru
 | The button reads | `state` | What is going on |
 | --- | --- | --- |
 | **Writing the handoff…**, with **Cancel** | `writing_handoff` | The Agent writes the handoff, then cdeck saves it. |
-| **Waiting for the turn to end…**, with **Cancel** | `ending_turn` | The Note is saved, and the Agent is answering [background work that reported back](#background-work-that-reports-back) meanwhile. |
+| **Waiting for the turn to end…**, with **Cancel** | `ending_turn` | The Note is saved, and the Agent is answering [background work that reported back](#what-comes-in-meanwhile) meanwhile. |
 | **Clearing the conversation…** | `clearing` | cdeck has typed `/clear` and waits for the new conversation. |
-| **Sending the Note…** | `sending_note` | cdeck has typed the next prompt and waits until the Agent reports it as sent. |
+| **Sending the Note…** | `sending_note` | cdeck waits until the fresh conversation can take the prompt with the Note, types it and waits until the Agent reports it as sent. |
 
 Then **Continued from the Continuation Note.** stands under the button (`done`) until the next press or the Session's end.
 
-A press types cdeck's own prompt for a handoff into the Session, the same for every Project. A half-typed draft of yours is kept, over all three things cdeck types. If you have stashed a draft yourself, or the pane is too narrow to tell, nothing is typed and the press is refused with the reason. The reply to that prompt becomes a Note by the Agent, whole, if it opens with the line `# Continuation Note` and says something below it. Older ones stay.
+A press types cdeck's own prompt for a handoff into the Session, the same for every Project. A half-typed draft of yours is kept, over all three things cdeck types. If you have stashed a draft yourself, the pane is too narrow to tell, or [the Agent asks for input meanwhile](#typing-into-the-session), it isn't sent and the press is refused with the reason. The reply to that prompt becomes a Note by the Agent, whole, if it opens with the line `# Continuation Note` and says something below it. Older ones stay.
 
 Writing the handoff has no time limit. It stops with the reason under the button, saves no Note and leaves the Session as it is, when:
 
@@ -255,7 +255,7 @@ Writing the handoff has no time limit. It stops with the reason under the button
 
 cdeck clears the conversation once the main turn has been over for a second. Claude Code reports what ended in the background within a tenth of a second after a turn, which begins the next one, and what cdeck types into a turn could answer a permission prompt of it. While a turn is under way it waits, without a time limit, until you press **Cancel**.
 
-The prompt to the fresh conversation is what a Start sends for the Task, with a Linked Task's Comments read as a Start reads them and without a Starter skill, then the whole Note, then [what background work reported since](#background-work-that-reports-back), then a few lines that say to go on from the Note, that the conversation was cleared, not to start the background work listed there again, and that its results still arrive and are the Agent's own.
+The prompt to the fresh conversation is what a Start sends for the Task, with a Linked Task's Comments read as a Start reads them and without a Starter skill, then the whole Note, then [what came in since](#what-comes-in-meanwhile), then a few lines that say to go on from the Note, that the conversation was cleared, not to start the background work listed there again, and that its results still arrive and are the Agent's own.
 
 It stops with the Note saved and nothing cleared (`stopped`, with the `note_id`), and the reason says so, when:
 
@@ -266,12 +266,27 @@ It stops with the Note saved and nothing cleared (`stopped`, with the `note_id`)
 | `other_conversation` | The Session is in another conversation, as when you typed `/clear` yourself. The Note isn't sent there. |
 | `mid_turn` | The main agent is at work again though no prompt was sent, as during a `/compact` of yours. |
 | `needs_input` | The Session is in **Needs input**, such as for a permission the Agent asks for as it answers a report. |
-| `clear_not_typed` | `/clear` couldn't be typed, as when you stashed a draft meanwhile. |
+| `clear_not_typed` | `/clear` couldn't be sent, as when you stashed a draft meanwhile or the Agent asked for input just then. |
 | `cdeck_failed` | cdeck failed, such as at putting the next prompt together, or can no longer tell what came in after the handoff. |
 
 After `/clear` is typed, the Session has 10 seconds to report a new conversation. If a turn is under way, as when a report came in just as `/clear` was typed, Claude Code queues it until that turn is over, and the time doesn't run. If the Session doesn't report one in time, it stops with `not_cleared`: cdeck can't tell whether the conversation was cleared, so look in the Terminal. Nothing more is typed.
 
-Then cdeck types the prompt and gives the Agent 10 seconds to report it as sent. If a turn is under way in the new conversation, as when a background result arrived first, Claude Code queues the prompt. Version 2.1.358 reports it as sent even so; should one not, the time doesn't run until that turn is over. After an interrupted turn, which Claude Code doesn't report, it waits until a later turn ends.
+If a turn is under way in the new conversation, as when a background result arrived first or a prompt of yours was queued behind `/clear`, cdeck waits until it has been over for a second, however long it takes. After an interrupted turn, which Claude Code doesn't report, it waits until a later turn ends. Then it types the prompt and gives the Agent 10 seconds to report it as sent. Should a turn begin just then, the Agent queues the prompt, and the time doesn't run until that turn is over.
+
+### Typing into the Session
+
+From cdeck's last look at a Session to the Enter that sends a prompt it takes one to two seconds, in which a subagent can ask for a permission. The Enter could then answer it. So tmux looks at the reported state itself, in one go with each thing cdeck does: pressing `Ctrl+S`, pasting and pressing Enter. In **Needs input** nothing more is pressed, and the reason says so. If the text was pasted already it may still stand in the prompt, so delete it there, and what you had typed yourself may be stashed until your next prompt.
+
+What Claude Code 2.1.358 does with a permission prompt of a subagent open, when each is typed into it all the same:
+
+| Typed | What happened |
+| --- | --- |
+| Enter alone | The permission was given. |
+| `Ctrl+S` with nothing in the prompt, a paste, Enter, as cdeck types | The paste was lost and the permission was given. |
+| A paste, then Enter | The text went into the prompt and was sent. The permission prompt stayed. |
+| Enter, with the text pasted before the permission prompt came | The text was sent. The permission prompt stayed. |
+
+What remains is the moment between the permission prompt appearing and the hook having reported it, a small fraction of a second.
 
 ### Sending the Note again
 
@@ -279,16 +294,16 @@ If the prompt doesn't get through after the conversation was cleared, the progre
 
 | `code` | What happened |
 | --- | --- |
-| `needs_input` | The Session was in **Needs input**, so nothing was typed. |
-| `prompt_not_typed` | The prompt couldn't be typed, such as with a stashed draft. |
+| `needs_input` | The Session went to **Needs input** before the prompt was typed, so nothing was. |
+| `prompt_not_typed` | The prompt couldn't be sent, such as with a stashed draft, or as the Agent [asked for input](#typing-into-the-session) just then. |
 | `not_confirmed` | The Agent didn't report it in time. Look in the Terminal before you send it again. |
 | `cdeck_failed` | cdeck failed to send it. |
 
 It sends the same kind of prompt, without a handoff and a clear, with the Task's newest Note by the Agent that opens with the heading. `POST /api/tasks/{id}/continue-fresh/send-note` does it, and is refused with `nothing_to_send` unless the progress is `note_not_sent`, with `mid_turn` or `needs_input` while the Agent is at work or waits for you, so that a queued prompt isn't sent twice, and with `no_note` if the Note was deleted.
 
-It passes on the same reports of background work. The offer goes once a prompt is sent in that conversation: if it is the one with the Note after all, the progress reads `done`, and otherwise it is gone. A report of background work doesn't count.
+It passes on [the same things](#what-comes-in-meanwhile), and waits for a turn under way as before. The offer goes once a prompt is sent in that conversation after the failure: if it is the one with the Note after all, the progress reads `done`, and otherwise it is gone. That holds too if you send one while cdeck puts its prompt together, which is then not typed. A report of background work doesn't count.
 
-### Background work that reports back
+### What comes in meanwhile
 
 A subagent or shell that ends makes Claude Code send a prompt of its own, which isn't taken for one of yours: an `<agent-message>` for a subagent, a `<task-notification>` for a shell, and nothing else in it. If you send such a text yourself, it counts as background work. What becomes of it depends on when it comes:
 
@@ -298,11 +313,13 @@ A subagent or shell that ends makes Claude Code send a prompt of its own, which 
 | From then on, until the conversation is cleared, also while `/clear` is being typed | The Agent answers it in the old conversation. cdeck waits for that turn, then gives the fresh conversation the report after the Note. |
 | In the fresh conversation | It is there already, so it isn't repeated. |
 
-Each report is passed on once, in the order they came, word for word, with what the Agent answered to it, under a heading that says it came in after the Note and wins over it. Several can be answered by one reply, which then stands after the last of them. The Note itself stays as the Agent wrote it. The handoff prompt asks the Agent only to acknowledge such a report, but it may act on it all the same: its answer then says what it did.
+**A prompt of yours** stops it, until `/clear` is typed. One sent later can't stop it any more. If the old conversation still gets it, it is passed on like a report, marked as yours: with the Agent's answer, or, without one, with the request to do now what it asks. One you send behind the queued `/clear` goes to the fresh conversation by itself, before the Note.
 
-To know all this, Claude Code's hook keeps a **log of turns** for each Session: every prompt of the main agent with its time and conversation, and the reply with its time once the turn ended with one. It holds the last 50, and at most 2 million characters. It is the file `<the Session's key>.turns` beside the [saved exchange](handoff-notes.md), readable only by you, and is removed once the Session has ended. The hook logs every prompt alike; cdeck tells what is a report.
+Each is passed on once, in the order they came, word for word, with what the Agent answered to it, under a heading that says it came in after the Note and wins over it. Several can be answered by one reply, which then stands after the last of them. The Note itself stays as the Agent wrote it. The handoff prompt asks the Agent only to acknowledge such a report, but it may act on it all the same: its answer then says what it did.
 
-A log that can't be read, or that no longer goes back to the handoff prompt, may hide a report. Before the clear that stops it, as `cdeck_failed`. After the clear the Note is sent with the reports seen until then, and the prompt tells the Agent that something may be missing, so that it checks on the work the Note lists before it waits for it. In a Session launched by an earlier version of cdeck the log begins with the first prompt after the update, which is enough, as only what follows the press counts.
+To know all this, Claude Code's hook keeps a **log of turns** for each Session: every prompt of the main agent with its time and conversation, and the reply with its time once the turn ended with one. A prompt sent during a turn is logged as it is typed. If the turn doesn't take it in, the log has the reply to that turn with it until its own comes, and one behind `/clear` is logged again in the fresh conversation; cdeck allows for both. It holds the last 50, and at most 2 million characters. It is the file `<the Session's key>.turns` beside the [saved exchange](handoff-notes.md), readable only by you, and is removed once the Session has ended. The hook logs every prompt alike; cdeck tells what is a report.
+
+A log that can't be read, or that no longer goes back to the handoff prompt, may hide a report. Before the clear that stops it, as `cdeck_failed`. After the clear the Note is sent with what was seen until then, and the prompt tells the Agent that something may be missing, so that it checks on the work the Note lists before it waits for it. In a Session launched by an earlier version of cdeck the log begins with the first prompt after the update, which is enough, as only what follows the press counts.
 
 ### Other things to know
 

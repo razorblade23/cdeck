@@ -155,6 +155,21 @@ def test_a_prompt_that_a_turn_takes_in_is_logged_and_the_reply_is_with_it(
     assert logged(session) == [("one", None), ("two", "both")]
 
 
+def test_each_reply_goes_to_its_own_turn_though_the_prompts_were_sent_during_the_first(
+    session: Session,
+) -> None:
+    # As Claude Code reports prompts typed during a turn that takes none of them in.
+    session.report(prompt_submitted("one"), prompt_submitted("two"), prompt_submitted("three"))
+
+    session.report(replied("first"))
+    session.report(replied("second"))
+    assert logged(session) == [("one", "first"), ("two", None), ("three", "second")]
+    session.report(replied("third"))
+    assert logged(session) == [("one", "first"), ("two", "second"), ("three", "third")]
+    session.report(replied("and more"))  # as when a Stop hook of yours has Claude carry on
+    assert logged(session)[-1] == ("three", "and more")
+
+
 def test_subagents_and_turns_without_a_reply_leave_the_log_as_it_is(session: Session) -> None:
     session.report(
         prompt_submitted("one"),

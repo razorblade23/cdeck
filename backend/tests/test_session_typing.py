@@ -14,6 +14,7 @@ from test_session_images import PASTEABLE, launch, typed
 from test_sync_timer import wait_until
 from tmux_server import Tmux, new, project_dir
 
+from cdeck import session_host
 from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
 from cdeck.agents.codex.launching import CodexLauncher
 from cdeck.session_host import SessionHostError, TmuxSessionHost
@@ -147,6 +148,64 @@ def test_a_pane_the_user_has_moved_is_typed_into(tmux: Tmux, tmp_path: Path) -> 
     host.type_prompt(1, "say ok", STASH)
 
     assert typed(tmux, prompt("say ok", stashed=True)) == prompt("say ok", stashed=True)
+
+
+def ask_for_input(tmux: Tmux) -> None:
+    """Have the Agent report that it needs input, as its hook does."""
+    tmux.run("set-option", "-p", "-t", "=task-1:", "@cdeck_state", "needs_input:1.0")
+
+
+@pytest.mark.parametrize("stash_keys", [(), STASH])
+def test_nothing_is_typed_while_the_agent_needs_input(
+    tmux: Tmux, tmp_path: Path, stash_keys: tuple[str, ...]
+) -> None:
+    host = launch(tmux, tmp_path)
+    ask_for_input(tmux)
+
+    with pytest.raises(SessionHostError, match="asked for your input"):
+        host.type_prompt(1, "say ok", stash_keys)
+
+    assert read_so_far(tmux) == b""
+    assert tmux.run("list-buffers").stdout == ""
+
+
+def test_an_agent_that_asks_once_a_draft_is_stashed_gets_no_text(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_host, "STASH_SECONDS", 1)
+    host = launch(tmux, tmp_path)
+
+    def ask() -> None:
+        wait_until(lambda: read_so_far(tmux) == b"\x13")
+        ask_for_input(tmux)
+
+    asking = threading.Thread(target=ask)
+    asking.start()
+    with pytest.raises(SessionHostError, match="typed nothing.*is stashed"):
+        host.type_prompt(1, "say ok", STASH)
+    asking.join()
+
+    assert read_so_far(tmux) == b"\x13"
+    assert tmux.run("list-buffers").stdout == ""
+
+
+def test_an_agent_that_asks_once_the_text_is_pasted_gets_no_enter(
+    tmux: Tmux, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_host, "SUBMIT_SECONDS", 1)
+    host = launch(tmux, tmp_path)
+
+    def ask() -> None:
+        wait_until(lambda: read_so_far(tmux).endswith(b"\x1b[201~"))
+        ask_for_input(tmux)
+
+    asking = threading.Thread(target=ask)
+    asking.start()
+    with pytest.raises(SessionHostError, match="didn't send what it had pasted.*delete it there"):
+        host.type_prompt(1, "say ok", STASH)
+    asking.join()
+
+    assert read_so_far(tmux) == prompt("say ok", stashed=True).removesuffix(b"\r")
 
 
 def test_an_ended_session_is_not_typed_into(tmux: Tmux, tmp_path: Path) -> None:

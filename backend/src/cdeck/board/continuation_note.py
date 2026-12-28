@@ -47,12 +47,19 @@ don't start any of the background work it lists again, even where the Task says 
 work is still yours: its results will arrive here, unless they are above already. Use them as the \
 Note says."""
 
-# What comes before the reports that are passed on.
-REPORTED_SINCE = """\
-# Reported since the Continuation Note
+# What comes before what is passed on.
+CAME_IN_SINCE = """\
+# Since the Continuation Note
 
-This background work reported back after the Note above was written, so where the two differ, this \
-is what holds. A result that is here won't arrive again, so use it from here."""
+The following came in after the Note above was written, so where the two differ, this is what \
+holds. A result of background work that is here won't arrive again, so use it from here. One \
+answer of yours can be to several of these at once. What you had answered is done as the answer \
+says: don't do it again."""
+
+REPORTED = "A report of background work"
+ASKED = "A prompt of mine"
+ANSWERED = "What you had answered by then:"
+UNANSWERED = "You had not answered this prompt of mine yet, so do now what it asks."
 
 # What is said if some may be missing there.
 MAYBE_MORE = """\
@@ -60,26 +67,29 @@ cdeck couldn't read everything that came in after the Note above was written. Ba
 lists as running may have ended, with its result lost: check on it before you wait for it."""
 
 
-class Report(NamedTuple):
-    """What background work reported to the conversation that was cleared."""
+class PassedOn(NamedTuple):
+    """What came in after the Note in the conversation that was cleared."""
 
     text: str  # as the Agent was given it
     answer: str | None  # what the Agent replied; None if nothing, or to a later one along with it
+    is_own: bool = False  # whether it is a prompt of the user's, not a report of background work
 
 
 def fresh_prompt(
-    starting: str, note: str, reports: Sequence[Report] = (), all_known: bool = True
+    starting: str, note: str, since: Sequence[PassedOn] = (), all_known: bool = True
 ) -> str:
     """What the cleared conversation is sent. `starting` is what a Start would send the Agent, and
-    `reports` what came in after the Note, which may not be all unless `all_known`.
+    `since` what came in after the Note, which may not be all unless `all_known`.
     """
     parts = [starting, note]
-    if reports:
-        parts.append(REPORTED_SINCE)
-    for number, report in enumerate(reports, 1):
-        parts.append(f"## Report {number}\n\n{report.text.strip()}")
-        if report.answer is not None:
-            parts.append(f"What you had answered by then:\n\n{report.answer.strip()}")
+    if since:
+        parts.append(CAME_IN_SINCE)
+    for number, one in enumerate(since, 1):
+        parts.append(f"## {number}. {ASKED if one.is_own else REPORTED}\n\n{one.text.strip()}")
+        if one.answer is not None:
+            parts.append(f"{ANSWERED}\n\n{one.answer.strip()}")
+        elif one.is_own and all(later.answer is None for later in since[number:]):
+            parts.append(UNANSWERED)
     if not all_known:
         parts.append(MAYBE_MORE)
     return "\n\n".join([*parts, GO_ON])
