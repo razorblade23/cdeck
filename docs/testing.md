@@ -118,13 +118,21 @@ Don't move it to `pull_request_target`: GitHub blocks that event on public repos
 
 ### Releases
 
-cdeck's version is the one in `backend/pyproject.toml`, and each release has a tag of that name with a `v`, such as `v0.2.0`. 0.1.0 came before the tags and has none.
+cdeck's version is the one in `backend/pyproject.toml`.
+Each release has a tag of that name with a `v`, such as `v0.2.0`; 0.1.0 came before the tags and has none.
 
-To make a release: **Actions → Changelog → Run workflow** on `main`, or `gh workflow run changelog.yml -f bump=minor`. `bump` is the part of the version to raise: `patch` for fixes only, `minor` for anything new, `major` when you decide so.
+To make a release: **Actions → Changelog → Run workflow** on `main`, or `gh workflow run changelog.yml -f bump=minor`.
+`bump` is the part of the version to raise: `patch` for fixes only, `minor` for anything new, `major` when you decide so.
 
-The same workflow then raises the version in `backend/pyproject.toml` and `backend/uv.lock`, renames **Unreleased** in `CHANGELOG.md` to the version and date with a new, empty **Unreleased** above it, and pushes that commit to `main` together with its tag. It fails and pushes nothing if nothing is unreleased, or if `main` moved while it ran; in the second case, run it again. It runs no tests, so release a `main` whose Pull requests were green.
+The workflow then:
 
-Wait for the changelog run of the last merge before you start a release. Otherwise its Pull request can be in the tag but listed under the next version.
+1. raises the version in `backend/pyproject.toml` and `backend/uv.lock`;
+2. renames **Unreleased** in `CHANGELOG.md` to the version and date, with a new, empty **Unreleased** above it;
+3. pushes that commit to `main` together with its tag.
+
+It fails and pushes nothing if nothing is unreleased, or if `main` moved while it ran; in the second case, run it again.
+It runs no tests, so release a `main` whose Pull requests were green.
+It waits for the changelog runs of earlier merges, so start it after the last merge you want in the release.
 
 ## Coverage
 

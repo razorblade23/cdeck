@@ -84,3 +84,20 @@ def test_an_entry_after_a_release_goes_under_the_new_unreleased():
 def test_release_refuses_when_there_is_nothing_to_release_or_the_version_exists(text):
     with pytest.raises(ValueError):
         changelog.release(text, "0.2.0", "2026-12-28")
+
+
+def test_the_commands_the_workflow_runs(tmp_path, monkeypatch):
+    file = tmp_path / "CHANGELOG.md"
+    file.write_text("## Unreleased\n", encoding="utf-8")
+
+    def run(*args: str) -> None:
+        monkeypatch.setattr("sys.argv", ["changelog.py", "--file", str(file), *args])
+        changelog.main()
+
+    run("add", "--title", "Thing", "--number", "7", "--url", URL)
+    run("release", "--version", "0.2.0", "--date", "2026-12-28")
+    released = f"## Unreleased\n\n## 0.2.0 - 2026-12-28\n\n- Thing ([#7]({URL}))\n"
+    assert file.read_text(encoding="utf-8") == released
+    with pytest.raises(SystemExit, match="Nothing is unreleased"):
+        run("release", "--version", "0.3.0", "--date", "2026-12-29")
+    assert file.read_text(encoding="utf-8") == released
