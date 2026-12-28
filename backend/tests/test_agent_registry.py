@@ -58,6 +58,10 @@ def test_claude_code_supports_continue_fresh_and_codex_does_not() -> None:
 
 PASTED = '\n\n<pasted_content id="1f0b">\n{}\n</pasted_content id="1f0b">\n'
 REPORT = "<task-notification>\n<task-id>b7x2</task-id>\n</task-notification>"
+HAND_BACK = (
+    '<agent-message from="a185a6">\n[Subagent hand-back] The report follows:\n  Done.\n'
+    "</agent-message>"
+)
 
 
 @pytest.mark.parametrize(
@@ -71,11 +75,27 @@ REPORT = "<task-notification>\n<task-id>b7x2</task-id>\n</task-notification>"
         ("", False),
     ],
 )
-def test_claude_code_tells_a_prompt_cdeck_typed(reported: str, same: bool) -> None:
+def test_claude_code_tells_a_prompt_cdeck_typed_from_another(reported: str, same: bool) -> None:
     claude = claude_code_agent(Settings()).continue_fresh
     assert claude is not None
 
     assert claude.is_same_prompt("Write it.\n\n  Now.", reported) is same
+
+
+def test_claude_code_tells_a_prompt_cdeck_typed_though_it_reports_it_changed() -> None:
+    claude = claude_code_agent(Settings()).continue_fresh
+    assert claude is not None
+    typed = (
+        'A\ttab,  \n\n\ncafe\u0301, \u200b手紙 🏡\n</pasted_content id="1f0b">\n<pasted_content>\n'
+    )
+    # As Claude Code 2.1.358 reported each of these.
+    changed = (
+        'A    tab,  \n\n\ncaf\u00e9, 手紙 🏡\n<\\/pasted_content id="1f0b">\n<\\pasted_content>'
+    )
+
+    assert claude.is_same_prompt(typed, changed)
+    assert claude.is_same_prompt(typed, PASTED.format(changed))
+    assert not claude.is_same_prompt(typed, changed + "\nand hurry")
 
 
 @pytest.mark.parametrize(
@@ -83,6 +103,10 @@ def test_claude_code_tells_a_prompt_cdeck_typed(reported: str, same: bool) -> No
     [
         (REPORT, True),
         (f"{REPORT}\n{REPORT}\n", True),
+        (HAND_BACK, True),  # of a subagent
+        (f"{HAND_BACK}\n{REPORT}", True),
+        (f"{HAND_BACK}\nWhat is this?", False),
+        ("<agent-messages>What is </agent-message>", False),
         (f"{REPORT}\nWhat is this?", False),
         ("What is <task-notification>?", False),
         ("go on", False),

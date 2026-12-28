@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from test_claims import claim, read, session_of
 from test_continuation_notes import (
+    HAND_BACK,
     HANDOFF,
     REPORT,
     cancel,
@@ -200,6 +201,43 @@ def test_it_looks_again_before_it_clears(
     assert message.startswith(
         "The Continuation Note is saved, but the conversation was not cleared"
     )
+    assert typed(session_host, task_id) == [HANDOFF_PROMPT]
+
+
+@pytest.mark.parametrize("report", [REPORT, HAND_BACK])
+def test_background_work_that_ended_during_the_handoff_and_reports_after_it_keeps_the_conversation(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    task_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+    report: str,
+) -> None:
+    # Claude Code sends the report a moment after the turn, when the Note may be saved already.
+    monkeypatch.setattr(continue_fresh_module, "SETTLE_SECONDS", 30)
+
+    hand_off(client, session_host, task_id)
+    assert (progress(client) or {})["note_id"] is not None
+    session_host.begin_turn(task_id, report)
+
+    found, message = reason(client, task_id, "stopped")
+    assert found == "out_of_date"
+    assert "Press again" in message
+    assert typed(session_host, task_id) == [HANDOFF_PROMPT]
+
+
+def test_a_cancel_while_the_session_settles_keeps_the_conversation(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    task_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(continue_fresh_module, "SETTLE_SECONDS", 0.1)
+
+    hand_off(client, session_host, task_id)
+    cancel(client, task_id)
+
+    assert reason(client, task_id, "stopped")[0] == "cancelled"
+    time.sleep(0.2)
     assert typed(session_host, task_id) == [HANDOFF_PROMPT]
 
 

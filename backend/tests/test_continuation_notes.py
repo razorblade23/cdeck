@@ -33,7 +33,9 @@ from cdeck.main import create_app
 from cdeck.session_host import SessionState
 
 HANDOFF = "# Continuation Note\n\n## Goal\n\nThe parser is half done.\n\n- no background work"
-REPORT = "<task-notification>\n<task-id>b7x2</task-id>\n</task-notification>"
+REPORT = "<task-notification>\n<task-id>b7x2</task-id>\n</task-notification>"  # of a shell
+# Of a subagent.
+HAND_BACK = '<agent-message from="a185a6">\n[Subagent hand-back]\n  Done.\n</agent-message>'
 # As Claude Code reports a longer text that was pasted.
 AS_REPORTED = f'\n\n<pasted_content id="1f0b">\n{HANDOFF_PROMPT}\n</pasted_content id="1f0b">\n'
 WRITING = {"state": "writing_handoff", "reason": None, "note_id": None}
@@ -57,6 +59,7 @@ def stand_in(host: FakeSessionHost) -> Callable[[int, str], None]:
 @pytest.fixture(autouse=True)
 def quick_looks(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(continue_fresh_module, "POLL_SECONDS", 0.005)
+    monkeypatch.setattr(continue_fresh_module, "SETTLE_SECONDS", 0)
 
 
 @pytest.fixture

@@ -42,6 +42,9 @@ from cdeck.session_host import (
 
 logger = logging.getLogger(__name__)
 
+# How long the turn that wrote the handoff must have been over, with nothing sent since, before the
+# clear is typed: what finished in the background during that turn is reported right after it.
+SETTLE_SECONDS = 1.0
 # How long the clear has to begin a new conversation, and then the Agent to report the prompt with
 # the Note as sent, which a turn under way doesn't count towards. And how often both are looked at.
 CLEAR_SECONDS = 10.0
@@ -587,41 +590,62 @@ class ContinueFreshes:
         return typeable(fresh_prompt(self._starting(pressed.task_id), pressed.note))
 
     def _begin_clear(self, key: str, pressed: _Pressed, stop: Event) -> LiveSession | None:
-        """Look again at the Session, and go to `clearing` if it may still be cleared. Returns the
-        Session as it was then, or None if nothing is to be typed.
+        """Look at the Session until it has settled, and go to `clearing` if it may still be
+        cleared. Returns the Session as it was then, or None if nothing is to be typed.
         """
-        live = self._session(key)
-        if live is None:
-            self._ended(key, pressed)
-            return None
-        turn = self._host.last_turn(key)
+        settled = monotonic() + SETTLE_SECONDS
+        while True:
+            is_last = monotonic() >= settled
+            live = self._session(key)
+            if live is None:
+                self._ended(key, pressed)
+                return None
+            turn = self._host.last_turn(key)
+            kept = self._reason_to_keep(pressed, live, turn)
+            if kept is not None:
+                self._end(pressed, kept.code, kept.message)
+                return None
+            if is_last:
+                break
+            stop.wait(POLL_SECONDS)
+            if pressed.progress.state != "writing_handoff" or stop.is_set():  # cancelled
+                return None
+        with self._lock:
+            if pressed.progress.state != "writing_handoff" or stop.is_set():
+                return None
+            pressed.progress = replace(pressed.progress, state="clearing")
+            pressed.seen = turn.prompt  # as `/clear` is no prompt the Agent reports
+        self._changed()
+        return live
+
+    def _reason_to_keep(
+        self, pressed: _Pressed, live: LiveSession, turn: LastTurn
+    ) -> StopReason | None:
+        """Why the conversation stays, though the Note is saved; None if it may be cleared."""
         name = pressed.agent
-        code: StopCode
         if live.reported is not None and live.reported.state == "needs_input":
-            code, why = (
+            return StopReason(
                 "needs_input",
-                f"as {name} needs your input. See to it in the Terminal, then press again.",
+                f"{_KEPT}, as {name} needs your input. See to it in the Terminal, then press "
+                "again.",
             )
-        elif turn.prompt != pressed.saved_from:
-            code, why = (
+        if turn.prompt != pressed.saved_from:
+            if turn.prompt is not None and pressed.keys.is_background_report(turn.prompt.text):
+                return StopReason(
+                    "out_of_date",
+                    f"{_KEPT}, as background work reported back meanwhile, so the Note may be "
+                    f"out of date. Press again once {name} has ended its turn.",
+                )
+            return StopReason(
                 "other_prompt",
-                f"as another prompt was sent meanwhile. Press again once {name} has ended its "
-                "turn.",
+                f"{_KEPT}, as another prompt was sent meanwhile. Press again once {name} has "
+                "ended its turn.",
             )
-        elif _main_turn_over_since(live) is None:
-            code, why = (
+        if _main_turn_over_since(live) is None:
+            return StopReason(
                 "mid_turn",
-                f"as {name} is at work again. Press again once it has ended its turn.",
+                f"{_KEPT}, as {name} is at work again. Press again once it has ended its turn.",
             )
-        else:
-            with self._lock:
-                if pressed.progress.state != "writing_handoff" or stop.is_set():  # cancelled
-                    return None
-                pressed.progress = replace(pressed.progress, state="clearing")
-                pressed.seen = turn.prompt  # as `/clear` is no prompt the Agent reports
-            self._changed()
-            return live
-        self._end(pressed, code, f"{_KEPT}, {why}")
         return None
 
     def _clear(self, key: str, pressed: _Pressed, before: LiveSession, stop: Event) -> bool:
