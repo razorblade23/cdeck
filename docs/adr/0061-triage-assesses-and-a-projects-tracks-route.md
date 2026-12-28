@@ -33,7 +33,7 @@ Triage setting the first Assessment passes its Approval on once, as before, and 
 ## Consequences
 
 - Moving over: each Task's `trivial`, `small` or `large` becomes that Effort with Kind `technical`, `human` becomes Kind `human` with Effort `small`. Each Project's picks become its rules: the fixed `human` rule, one rule per added Track (now a Kind of the same name and description, those in the size order too), the three Effort rules, the catch-all. Every Task routes as it did.
-- Anything that keyed on the `trivial` Track keys on Effort `trivial`, such as the Desk leaving those Runs out of In progress.
+- Anything that keyed on the `trivial` Track keys on Effort `trivial`, such as the Desk leaving those Runs out of In progress (dropped in T-1123: the Desk now lists them like any other Run).
 - Kinds are edited in Settings, Areas and Tracks on Edit project, by you alone. A Kind or Area cannot be removed while any Task's Assessment (in Done and archived Projects too) or any rule has it; Workflow files naming a removed value become invalid.
 - The Card shows the Assessment with its Track. Every Run shows its Track, the rule that matched and the reason; the Carry-over Note's "why the Track changed" holds the Assessment before and after.
 
