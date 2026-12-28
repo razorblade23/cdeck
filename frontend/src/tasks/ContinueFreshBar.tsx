@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { IconButton } from '../IconButton'
 import {
   useCancelContinueFresh,
@@ -41,9 +41,10 @@ export function useContinueFreshBar(taskId: number | undefined): {
   const failure = error?.message ?? (view?.outcome?.failed ? view.outcome.text : null)
   // Nothing you have to act on, so only a screen reader is told.
   const news = view?.outcome && !view.outcome.failed ? view.outcome.text : null
+  const { offer, cancelButton } = useFocusAfterCancel(taskId)
 
   const control = view && button && (
-    <span className="continue-fresh-offer" data-busy={view.busy || undefined}>
+    <span ref={offer} className="continue-fresh-offer" data-busy={view.busy || undefined}>
       <IconButton
         icon={asIcon ? 'note' : undefined}
         label={button.label}
@@ -61,9 +62,12 @@ export function useContinueFreshBar(taskId: number | undefined): {
       </IconButton>
       {view.cancel && (
         <button
+          ref={cancelButton}
           type="button"
-          disabled={cancel.isPending}
+          // Not `disabled`, which would lose the focus before the button goes.
+          aria-disabled={cancel.isPending || undefined}
           onClick={() => {
+            if (cancel.isPending) return
             setPressedOn(taskId)
             cancel.mutate()
           }}
@@ -83,4 +87,31 @@ export function useContinueFreshBar(taskId: number | undefined): {
     </div>
   )
   return { full, control, line }
+}
+
+/**
+ * Hands the focus from **Cancel** to the button beside it, which stays, when Cancel goes: pressed,
+ * or too late to press. Only if Cancel has the focus then, and the same Task is still shown.
+ */
+function useFocusAfterCancel(taskId: number | undefined) {
+  const offer = useRef<HTMLSpanElement>(null)
+  const lostOn = useRef<number>(undefined)
+  // Its clean-up runs while the button is still in the page, and so still has the focus.
+  const cancelButton = useCallback(
+    (button: HTMLButtonElement) => {
+      lostOn.current = undefined
+      return () => {
+        if (document.activeElement === button) lostOn.current = taskId
+      }
+    },
+    [taskId],
+  )
+  // Not in the clean-up itself, where React tells of no focus and the tooltip wouldn't show.
+  useLayoutEffect(() => {
+    const lost = lostOn.current
+    lostOn.current = undefined
+    if (lost === undefined || lost !== taskId) return
+    offer.current?.querySelector<HTMLElement>('.icon-button')?.focus({ preventScroll: true })
+  })
+  return { offer, cancelButton }
 }
