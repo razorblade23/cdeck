@@ -21,6 +21,11 @@ cdeck works without changing anything. What you can change is in three places:
 
 **Default model** has a list for each Agent you have installed. It is the model a Session or a Run gets if you leave its model on **Default**. **Claude Code's own** leaves the choice to Claude Code.
 
+**Continue fresh** sets when a Session with a full context [offers to go on in a fresh conversation](/cdeck/sessions/start/#continue-fresh-when-the-context-fills-up):
+
+- **Offer it in the bars** shows the button above the Terminal. It is on by default. With it off, the Task still has the button.
+- **Context use, in percent** is how full the context must be, 70 by default. Claude Code counts up to the point where it compacts by itself, or the model's whole window if you turned that off.
+
 **Backends** are model servers of your own, such as Ollama, for [Model steps](/cdeck/steps/model/#running-it-on-a-local-model). Two settings below them belong to it:
 
 - **Local Attempts at once** is how many Model steps may use your Backends at the same time, 1 by default.

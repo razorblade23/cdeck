@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from cdeck.agents.claude_code.condensing import ClaudeCodeCondenser
 from cdeck.agents.claude_code.launching import ClaudeCodeLauncher
+from cdeck.agents.claude_code.prompts import is_background_report, is_same_prompt
 from cdeck.agents.claude_code.skill_listing import ClaudeCodeSkillLister
 from cdeck.agents.claude_code.stepping import ClaudeCodeStepAdapter
 from cdeck.agents.codex.condensing import CodexCondenser
@@ -68,6 +69,20 @@ class AgentLacks(RuleViolation):
 
 
 @dataclass(frozen=True)
+class ContinueFreshSupport:
+    """How cdeck clears an Agent's conversation and keeps a half-typed draft, and tells the prompts
+    the Agent reports from one another (ADR-0072).
+    """
+
+    clear_command: str  # the prompt that begins a new conversation, such as `/clear`
+    stash_keys: tuple[str, ...]  # the tmux keys that put a draft aside until the next prompt
+    # Given a text cdeck typed and a prompt the Agent reported, whether they are the same.
+    is_same_prompt: Callable[[str, str], bool]
+    # Whether the Agent sent the prompt it reported by itself, as background work had finished.
+    is_background_report: Callable[[str], bool]
+
+
+@dataclass(frozen=True)
 class Agent:
     key: str  # what is stored and named in files, such as `claude-code`
     display_name: str  # what messages call it
@@ -79,6 +94,7 @@ class Agent:
     skill_lister: SkillLister | None = None
     condenser: Condenser | None = None
     step_adapter: StepAdapter | None = None
+    continue_fresh: ContinueFreshSupport | None = None  # None if it doesn't support Continue fresh
 
     def is_installed(self) -> bool:
         return self.installed() if callable(self.installed) else self.installed
@@ -116,6 +132,12 @@ def claude_code_agent(settings: Settings, **adapters: object) -> Agent:
         skill_lister=ClaudeCodeSkillLister(),
         condenser=ClaudeCodeCondenser(),
         step_adapter=ClaudeCodeStepAdapter(),
+        continue_fresh=ContinueFreshSupport(
+            clear_command="/clear",
+            stash_keys=("C-s",),
+            is_same_prompt=is_same_prompt,
+            is_background_report=is_background_report,
+        ),
     )
     return replace(agent, **adapters)  # type: ignore[arg-type]
 

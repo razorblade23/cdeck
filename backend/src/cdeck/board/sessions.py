@@ -12,11 +12,19 @@ from datetime import datetime
 from functools import partial
 from typing import Any
 
+from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
 from cdeck.agents.launcher import Launcher
 from cdeck.agents.registry import CLAUDE_CODE, Agent
-from cdeck.board import default_agent, default_model, now_holds, opening_worktrees, task_numbers
+from cdeck.board import (
+    continue_fresh,
+    default_agent,
+    default_model,
+    now_holds,
+    opening_worktrees,
+    task_numbers,
+)
 from cdeck.board.comments import read_comments_for_start
 from cdeck.board.errors import NotFound, RuleViolation, UpstreamFailure
 from cdeck.board.models import Project, Task
@@ -148,6 +156,7 @@ class ListedSession:
     session_state_since: datetime | None
     usage: Usage | None
     agent: str  # the key of the Agent of the Task's last conversation, which the Session runs
+    continue_fresh: continue_fresh.ContinueFresh
 
 
 def _sessions_unreadable(undone: str, why: str) -> UpstreamFailure:
@@ -170,7 +179,9 @@ def _listing_rank(live: LiveSession) -> tuple[int, datetime]:
     return _LISTING_ORDER.index(live.reported.state), live.reported.since
 
 
-def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
+def list_live(
+    db: Session, host: SessionHost, continue_freshes: continue_fresh.ContinueFreshes
+) -> list[ListedSession]:
     """The live Sessions of all Projects: those in Needs input first, then Ready, then Working,
     then those that have reported nothing. Within each, the one longest in its state comes first,
     and of those that have reported nothing the one that started earliest.
@@ -198,6 +209,7 @@ def list_live(db: Session, host: SessionHost) -> list[ListedSession]:
             **state_fields(live[task.id].reported),
             usage=live[task.id].usage,
             agent=task.agent,
+            continue_fresh=continue_freshes.of_session(task.agent, live[task.id]),
         )
         for task, project in found
     ]
@@ -281,6 +293,21 @@ def starting_prompt(
         taken = len("\n\n".join(parts).encode("utf-8", "surrogatepass"))
         parts += _comment_parts(comments, launcher.max_prompt_bytes - taken)
     return "\n\n".join(parts)
+
+
+def prompt_of_start(
+    engine: Engine, github: GitHub, agents: Mapping[str, Agent], task_id: int
+) -> str:
+    """What a Start of the Task would send the Agent of its Session, without a Starter skill. The
+    Comments of a Linked Task's Issue are read from GitHub for it, which can take a while.
+    """
+    with Session(engine) as db:
+        task = get_task(db, task_id)
+        launcher = default_agent.launcher_of(agents, task.agent)
+        comments = None
+        if task.issue_number is not None:
+            comments = read_comments_for_start(db, github, task_id)
+        return starting_prompt(launcher, get_task(db, task_id), comments)
 
 
 def _comment_parts(comments: Comments | None, room: int) -> list[str]:

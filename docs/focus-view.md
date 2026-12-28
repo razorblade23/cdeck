@@ -13,6 +13,8 @@ Start, Resume and Stop keep you in the Focus view. A Session that ends, however 
 
 **Done** moves the current Task to Done. For one with a live Session it first asks, as the board does, whether to **Stop** the Session, **Keep it running** or **Cancel**. A Parent Task with open Child Tasks asks, as on the board, whether to finish them as `wontfix` or leave it open. Once the current Task leaves Now, by this button or by a change made elsewhere, the view moves to the other Now Task. With Now empty, it offers the top Next Task of the Project whose board you last viewed (the first Project if you have viewed none, or that one is archived), and **Pull into Now** makes it the current Task. With nothing in that Project's Next, the page says so and offers the way back to the board. Other moves are made on the board.
 
+Its bar also [offers Continue fresh](sessions.md#the-offer-in-the-bars) for the current Task's Session.
+
 **Capture idea** in its bar drops an Idea into the Inbox without leaving, with the current Task's Project preselected. So does `i` while neither the Terminal nor an input has the cursor. There is no shortcut for it from inside the Terminal.
 
 **Sessions** in its bar opens the same [list](sessions.md#sessions) as elsewhere, and shows no count. **Open terminal** on another Task in Now switches to it, staying in the Focus view; on any Task outside Now it opens that Task's [Terminal](terminal.md#terminal) page.

@@ -492,6 +492,33 @@ export function useStopSession() {
   })
 }
 
+/** Press Continue fresh on the Task's live Session. How it goes is in the list of live Sessions. */
+export function useContinueFresh(taskId: number) {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: () => apiPost<void>(`/tasks/${taskId}/continue-fresh`, undefined),
+    onSettled: refetchBoards,
+  })
+}
+
+/** Send the newest Continuation Note to the conversation that was cleared for it. */
+export function useSendContinuationNote(taskId: number) {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: () => apiPost<void>(`/tasks/${taskId}/continue-fresh/send-note`, undefined),
+    onSettled: refetchBoards,
+  })
+}
+
+/** Stop waiting for the handoff. The Agent isn't interrupted. */
+export function useCancelContinueFresh(taskId: number) {
+  const refetchBoards = useRefetchBoardsWhenSettled()
+  return useMutation({
+    mutationFn: () => apiDelete(`/tasks/${taskId}/continue-fresh`),
+    onSettled: refetchBoards,
+  })
+}
+
 /** "Sync now". A failed Sync arrives as `last_error` in the result, not as a failed request. */
 export function useSyncProject(projectId: number) {
   const refetchBoards = useRefetchBoardsWhenSettled()

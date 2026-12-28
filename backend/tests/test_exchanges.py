@@ -32,9 +32,10 @@ from hook_events import (
     turn_failed,
 )
 from test_sync_timer import wait_until
-from tmux_server import Tmux, new, project_dir
+from tmux_server import CONVERSATION_ID, Tmux, new, project_dir
 
 from cdeck import session_hook
+from cdeck.agents import reporting
 from cdeck.agents.claude_code.session_hook import EVENTS
 from cdeck.session_host import SessionHostError
 
@@ -101,6 +102,151 @@ def test_however_a_session_ends_its_last_exchange_is_handed_over(
     slack = timedelta(seconds=0.001)  # the times pass through a float
     assert before - slack <= exchange.finished_at <= after + slack
     assert before - timedelta(seconds=30) <= exchange.session_launched_at <= before + slack
+
+
+def logged(session: Session) -> list[tuple[str, str | None]]:
+    """The prompt and reply of each turn in the log of the live Session."""
+    key = session.listed().key
+    assert key is not None
+    return [(turn.prompt, turn.reply) for turn in session.host.turns(key)]
+
+
+def test_the_last_turns_of_a_live_session_can_be_read_with_their_times(
+    tmux: Tmux, session: Session
+) -> None:
+    key = session.listed().key
+    assert key is not None
+    assert session.host.turns(key) == []
+
+    session.report(prompt_submitted("one"))
+    [begun] = session.host.turns(key)
+    assert (begun.prompt, begun.reply, begun.finished_at) == ("one", None, None)
+    assert begun.conversation_id == CONVERSATION_ID
+    assert session.listed().main_turn_over is False
+
+    session.report(replied("first"))
+    [ended], since = session.host.turns(key), session.listed().main_turn_since
+    assert (ended.prompt, ended.reply, ended.sent_at) == ("one", "first", begun.sent_at)
+    # In this order, by which a turn that has ended is told from one of before the prompt.
+    assert ended.finished_at is not None and since is not None
+    assert begun.sent_at < ended.finished_at < since
+
+    session.report(prompt_submitted("two"), turn_failed())
+    [first, failed], since = session.host.turns(key), session.listed().main_turn_since
+    assert first == ended
+    assert (failed.prompt, failed.reply) == ("two", None)
+    assert since is not None and ended.finished_at < failed.sent_at < since
+
+    session.report({**prompt_submitted("three"), "session_id": "another"})  # as after `/clear`
+    assert [turn.conversation_id for turn in session.host.turns(key)][1:] == [
+        CONVERSATION_ID,
+        "another",
+    ]
+
+    end(tmux, session)
+    assert handed_over(tmux) == [(1, "one", "first")]
+
+
+def test_a_prompt_that_a_turn_takes_in_is_logged_and_the_reply_is_with_it(
+    session: Session,
+) -> None:
+    session.report(prompt_submitted("one"), tool_ended(), prompt_submitted("two"), replied("both"))
+
+    assert logged(session) == [("one", None), ("two", "both")]
+
+
+def test_each_reply_goes_to_its_own_turn_though_the_prompts_were_sent_during_the_first(
+    session: Session,
+) -> None:
+    # As Claude Code reports prompts typed during a turn that takes none of them in.
+    session.report(prompt_submitted("one"), prompt_submitted("two"), prompt_submitted("three"))
+
+    session.report(replied("first"))
+    session.report(replied("second"))
+    assert logged(session) == [("one", "first"), ("two", None), ("three", "second")]
+    session.report(replied("third"))
+    assert logged(session) == [("one", "first"), ("two", "second"), ("three", "third")]
+    session.report(replied("and more"))  # as when a Stop hook of yours has Claude carry on
+    assert logged(session)[-1] == ("three", "and more")
+
+
+def test_subagents_and_turns_without_a_reply_leave_the_log_as_it_is(session: Session) -> None:
+    session.report(
+        prompt_submitted("one"),
+        {**prompt_submitted("the subagent's"), **SUBAGENT},
+        replied("a subagent's own", **SUBAGENT),
+        replied(" \n"),
+    )
+
+    assert logged(session) == [("one", None)]
+
+
+def test_only_so_many_turns_are_logged(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    key = session.listed().key
+    assert key is not None
+    # Logged as the hooks do, but without starting a program for each.
+    destination = reporting.ExchangeDestination(session.host._exchanges.directory, key, 1, 0)
+    for number in range(reporting.MAX_TURNS + 3):
+        reporting.log_prompt(destination, f"prompt {number}", "a")
+    found = logged(session)
+    assert len(found) == reporting.MAX_TURNS
+    assert found[0] == ("prompt 3", None)
+
+    monkeypatch.setattr(reporting, "MAX_TURNS_LENGTH", 100)
+    reporting.log_prompt(destination, "x" * 60, "a")
+    reporting.log_reply(destination, "y" * 60)
+    assert logged(session) == [("x" * 60, "y" * 60)]  # the newest stays whole
+    reporting.log_prompt(destination, "z", "a")
+    assert logged(session) == [("z", None)]
+
+
+def test_prompts_reported_at_once_are_all_logged(session: Session) -> None:
+    session.report(*[prompt_submitted(f"report {n}") for n in range(20)], at_once=True)
+
+    assert sorted(prompt for prompt, _ in logged(session)) == sorted(
+        f"report {n}" for n in range(20)
+    )
+
+
+def test_a_log_that_starts_in_the_middle_of_a_turn_holds_what_follows(
+    tmux: Tmux, session: Session
+) -> None:
+    # As in a Session whose hooks were an earlier version's until just now.
+    session.report(prompt_submitted("one"))
+    [log] = [path for path in saved_files(tmux) if path.suffix == ".turns"]
+    log.unlink()
+
+    session.report(replied("first"), *finished_turn("two", "second"))
+
+    assert logged(session) == [("two", "second")]
+    end(tmux, session)
+    assert handed_over(tmux) == [(1, "two", "second")]
+    assert [path.suffix for path in saved_files(tmux)] == [".json"]
+
+
+@pytest.mark.parametrize("damage", ["{", "[1]", '[{"prompt": "one"}]', '{"a": 1}'])
+def test_a_damaged_log_is_reported_and_begun_anew(
+    tmux: Tmux, session: Session, damage: str
+) -> None:
+    session.report(*finished_turn("one", "first"))
+    [log] = [path for path in saved_files(tmux) if path.suffix == ".turns"]
+    log.write_text(damage)
+
+    with pytest.raises(SessionHostError, match="damaged"):
+        session.host.turns(log.stem)
+
+    session.report(prompt_submitted("two"))
+    assert logged(session) == [("two", None)]
+
+
+def test_the_main_turns_time_stays_while_it_is_over(session: Session) -> None:
+    session.report(prompt_submitted(), replied("done"))
+    since = session.listed().main_turn_since
+
+    session.report(session_start("clear"), subagent_ended(SUBAGENT))
+
+    assert since is not None
+    assert session.listed().main_turn_since == since
 
 
 def test_nothing_is_handed_over_of_a_live_session(tmux: Tmux, session: Session) -> None:

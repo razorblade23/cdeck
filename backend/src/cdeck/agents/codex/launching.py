@@ -89,6 +89,9 @@ class CodexLauncher:
     def skill_invocation(self, skill: str) -> str:
         return f"${skill} "
 
+    def shows_stashed_draft(self, screen: str) -> bool:
+        return False  # cdeck stashes nothing in Codex
+
     def command(self, launch: Launch) -> AgentCommand:
         codex = shutil.which(self._codex_command)
         if codex is None:

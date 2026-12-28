@@ -680,7 +680,12 @@ def test_a_record_too_long_for_a_tmux_command_argument_is_still_brought_up_to_da
     assert session.state() == "working"
     assert session.listed().conversation_id == CONVERSATION_ID
     stored = tmux.run("show-options", "-pv", "-t", "=task-1:", RECORD).stdout
-    assert json.loads(base64.b64decode(stored)) == {**long, "activity": "working", "prompted": True}
+    assert json.loads(base64.b64decode(stored)) == {
+        **long,
+        "activity": "working",
+        "prompted": True,
+        "main_turn_over": False,
+    }
 
     # The conversation is emptied too, until a prompt is sent in the one just begun.
     session.report(session_start("clear"))
@@ -1370,3 +1375,161 @@ def test_a_hook_succeeds_silently_where_it_can_record_nothing(
         tmux.let_claude_exit()
         process.wait(timeout=10)
         subprocess.run([*default, "kill-server"], check=True)
+
+
+def main_turn_over(session: Session) -> bool | None:
+    return session.listed().main_turn_over
+
+
+@pytest.mark.parametrize("source", ["startup", "resume", "clear", "fork", "something-new"])
+def test_a_conversation_just_begun_has_no_turn_under_way(session: Session, source: str) -> None:
+    session.report(prompt_submitted())
+
+    session.report(session_start(source))
+
+    assert main_turn_over(session) is True
+
+
+def test_the_main_turn_is_under_way_from_a_prompt_until_it_ends(session: Session) -> None:
+    assert main_turn_over(session) is None
+
+    session.report(session_start(), prompt_submitted())
+    assert main_turn_over(session) is False
+
+    session.report(turn_ended())
+    assert main_turn_over(session) is True
+
+    session.report(prompt_submitted())
+    assert main_turn_over(session) is False
+
+
+@pytest.mark.parametrize(
+    "of_a_subagent",
+    [
+        [subagent_started(SUBAGENT)],
+        [tool_ended(**SUBAGENT)],
+        [tool_ended(ending="PostToolUseFailure", **SUBAGENT)],
+        [shell_started("b7x2", **SUBAGENT)],
+        [batch_ended(**SUBAGENT)],
+        [permission_asked(**SUBAGENT)],
+        [turn_ended(**SUBAGENT)],
+        [event("StopFailure", error="rate_limit", **SUBAGENT)],
+        [subagent_ended(SUBAGENT)],
+        [subagent_started(HELPER), subagent_ended(HELPER)],
+    ],
+    ids=[
+        "start",
+        "tool",
+        "failed-tool",
+        "background-shell",
+        "batch",
+        "prompt",
+        "turn-end",
+        "failed-turn",
+        "end",
+        "helper",
+    ],
+)
+@pytest.mark.parametrize("over", [True, False], ids=["over", "under-way"])
+def test_a_subagents_events_say_nothing_of_the_main_turn(
+    session: Session, of_a_subagent: list[dict[str, Any]], over: bool
+) -> None:
+    running = subagent_task(SUBAGENT)
+    session.report(prompt_submitted(), subagent_started(SUBAGENT))
+    if over:
+        session.report(turn_ended(running))
+        assert session.state() == "working"  # while the main turn is over
+
+    session.report(*of_a_subagent)
+
+    assert main_turn_over(session) is over
+
+
+def test_the_prompt_sent_when_background_work_finishes_begins_a_main_turn(
+    session: Session,
+) -> None:
+    running = subagent_task(SUBAGENT)
+    session.report(prompt_submitted(), subagent_started(SUBAGENT), turn_ended(running))
+    session.report(subagent_ended(SUBAGENT))
+
+    session.report(prompt_submitted("<task-notification>done</task-notification>"))
+    assert main_turn_over(session) is False
+
+    session.report(turn_ended())
+    assert (main_turn_over(session), session.state()) == (True, "ready")
+
+
+@pytest.mark.parametrize(
+    "of_the_main_agent",
+    [tool_ended(), tool_ended(ending="PostToolUseFailure"), batch_ended()],
+    ids=["tool", "failed-tool", "batch"],
+)
+def test_a_tool_the_main_agent_ran_shows_its_turn_under_way(
+    session: Session, of_the_main_agent: dict[str, Any]
+) -> None:
+    session.report(session_start())
+
+    session.report(of_the_main_agent)
+
+    assert main_turn_over(session) is False
+
+
+def test_a_failed_turn_is_over(session: Session) -> None:
+    session.report(prompt_submitted())
+
+    session.report(turn_failed())
+
+    assert (main_turn_over(session), session.state()) == (True, "needs_input")
+
+
+def test_clearing_with_a_subagent_running_leaves_no_turn_under_way(session: Session) -> None:
+    session.report(prompt_submitted(), subagent_started(SUBAGENT))
+
+    session.report(session_start("clear"))
+
+    assert main_turn_over(session) is True
+
+
+def test_a_manual_compaction_is_a_main_turn_until_it_has_finished(session: Session) -> None:
+    session.report(prompt_submitted(), subagent_started(SUBAGENT))
+    session.report(turn_ended(subagent_task(SUBAGENT)))
+
+    session.report(pre_compact())
+    assert main_turn_over(session) is False
+    session.report(session_start("compact"))
+    assert main_turn_over(session) is False
+
+    session.report(post_compact())
+    assert (main_turn_over(session), session.state()) == (True, "working")
+
+
+@pytest.mark.parametrize("over", [True, False], ids=["over", "under-way"])
+def test_automatic_compaction_says_nothing_of_the_main_turn(session: Session, over: bool) -> None:
+    session.report(prompt_submitted(), *([turn_ended()] if over else []))
+
+    for step in (pre_compact("auto"), session_start("compact"), post_compact("auto")):
+        session.report(step)
+        assert main_turn_over(session) is over
+
+
+def test_a_record_from_an_earlier_version_says_nothing_of_the_main_turn_until_an_event_does(
+    tmux: Tmux, session: Session
+) -> None:
+    earlier = {
+        "activity": "working",
+        "prompts": [],
+        "failed": False,
+        "conversation": CONVERSATION_ID,
+        "prompted": True,
+        "subagent_tasks": [],
+        "subagent_work": [],
+        "subagent_work_in_compaction": False,
+    }
+    encoded = base64.b64encode(json.dumps(earlier).encode()).decode()
+    assert tmux.run("set-option", "-p", "-t", "=task-1:", RECORD, encoded).returncode == 0
+
+    session.report(subagent_started(SUBAGENT))
+    assert main_turn_over(session) is None
+
+    session.report(turn_ended(subagent_task(SUBAGENT)))
+    assert main_turn_over(session) is True

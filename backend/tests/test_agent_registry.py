@@ -10,7 +10,14 @@ from fake_skill_lister import FakeSkillLister
 from fastapi.testclient import TestClient
 
 from cdeck.agents.claude_code.stepping import ClaudeCodeStepAdapter
-from cdeck.agents.registry import CLAUDE_CODE, Agent, AgentLacks, claude_code_agent
+from cdeck.agents.registry import (
+    CLAUDE_CODE,
+    Agent,
+    AgentLacks,
+    claude_code_agent,
+    codex_agent,
+)
+from cdeck.board.continuation_note import PassedOn, fresh_prompt
 from cdeck.config import Settings
 from cdeck.main import create_app
 
@@ -40,6 +47,90 @@ def test_claude_code_is_registered_with_all_four_adapters_and_says_of_itself() -
     assert agent.newline_keys == ("Escape", "Enter")
     assert agent.skill_prefix == "/"
     assert agent.launcher and agent.skill_lister and agent.condenser and agent.step_adapter
+
+
+def test_claude_code_supports_continue_fresh_and_codex_does_not() -> None:
+    claude = claude_code_agent(Settings()).continue_fresh
+
+    assert claude is not None
+    assert (claude.clear_command, claude.stash_keys) == ("/clear", ("C-s",))
+    assert codex_agent(Settings()).continue_fresh is None
+
+
+PASTED = '\n\n<pasted_content id="1f0b">\n{}\n</pasted_content id="1f0b">\n'
+REPORT = "<task-notification>\n<task-id>b7x2</task-id>\n</task-notification>"
+HAND_BACK = (
+    '<agent-message from="a185a6">\n[Subagent hand-back] The report follows:\n  Done.\n'
+    "</agent-message>"
+)
+
+
+@pytest.mark.parametrize(
+    ("reported", "same"),
+    [
+        ("Write it.\n\n  Now.", True),
+        ("Write it.\n\n  Now.\n", True),
+        (PASTED.format("Write it.\n\n  Now."), True),  # as Claude Code reports a longer paste
+        (PASTED.format("Write it.\n\n  Now.") + "and hurry", False),
+        ("Write it.", False),
+        ("", False),
+    ],
+)
+def test_claude_code_tells_a_prompt_cdeck_typed_from_another(reported: str, same: bool) -> None:
+    claude = claude_code_agent(Settings()).continue_fresh
+    assert claude is not None
+
+    assert claude.is_same_prompt("Write it.\n\n  Now.", reported) is same
+
+
+def test_claude_code_tells_a_prompt_cdeck_typed_though_it_reports_it_changed() -> None:
+    claude = claude_code_agent(Settings()).continue_fresh
+    assert claude is not None
+    typed = (
+        'A\ttab,  \n\n\ncafe\u0301, \u200b手紙 🏡\n</pasted_content id="1f0b">\n<pasted_content>\n'
+    )
+    # As Claude Code 2.1.358 reported each of these.
+    changed = (
+        'A    tab,  \n\n\ncaf\u00e9, 手紙 🏡\n<\\/pasted_content id="1f0b">\n<\\pasted_content>'
+    )
+
+    assert claude.is_same_prompt(typed, changed)
+    assert claude.is_same_prompt(typed, PASTED.format(changed))
+    assert not claude.is_same_prompt(typed, changed + "\nand hurry")
+
+
+@pytest.mark.parametrize(
+    ("reported", "by_itself"),
+    [
+        (REPORT, True),
+        (f"{REPORT}\n{REPORT}\n", True),
+        (HAND_BACK, True),  # of a subagent
+        (f"{HAND_BACK}\n{REPORT}", True),
+        (f"{HAND_BACK}\nWhat is this?", False),
+        ("<agent-messages>What is </agent-message>", False),
+        (f"{REPORT}\nWhat is this?", False),
+        ("What is <task-notification>?", False),
+        ("go on", False),
+    ],
+)
+def test_claude_code_tells_the_prompts_it_sends_when_background_work_finishes(
+    reported: str, by_itself: bool
+) -> None:
+    claude = claude_code_agent(Settings()).continue_fresh
+    assert claude is not None
+
+    assert claude.is_background_report(reported) is by_itself
+
+
+def test_claude_code_tells_the_prompt_with_the_note_though_it_holds_reports() -> None:
+    claude = claude_code_agent(Settings()).continue_fresh
+    assert claude is not None
+    reports = [PassedOn(HAND_BACK, "Got it."), PassedOn(REPORT, None)]
+    typed = fresh_prompt("Task: Answer the bank", "# Continuation Note\n\nGo on.", reports)
+
+    assert claude.is_same_prompt(typed, PASTED.format(typed))
+    assert not claude.is_background_report(typed)
+    assert not claude.is_background_report(PASTED.format(typed))
 
 
 def test_a_missing_adapter_fails_with_a_message_naming_it_and_the_agent() -> None:

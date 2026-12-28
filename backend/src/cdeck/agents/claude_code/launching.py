@@ -5,6 +5,7 @@ settings that have it report on the Session through the adapter's hook and statu
 import json
 import shlex
 import sys
+from itertools import pairwise
 from uuid import uuid4
 
 from cdeck.agents.claude_code import session_hook, session_status_line
@@ -58,6 +59,14 @@ class ClaudeCodeLauncher:
 
     def skill_invocation(self, skill: str) -> str:
         return f"/{skill} "
+
+    def shows_stashed_draft(self, screen: str) -> bool:
+        # Its notice stands on the line above the prompt's top border, for as long as it holds
+        # the draft. A narrow pane cuts short the other notices on that line first (2.1.358).
+        return any(
+            "draft stashed" in above and below.startswith("──")
+            for above, below in pairwise(screen.splitlines())
+        )
 
     def command(self, launch: Launch) -> AgentCommand:
         claude = find_claude(self._claude_command)

@@ -73,6 +73,9 @@ class FakeLauncher:
     def skill_invocation(self, skill: str) -> str:
         return f"use {skill}: "
 
+    def shows_stashed_draft(self, screen: str) -> bool:
+        return False
+
     def command(self, launch: Launch) -> AgentCommand:
         self.models_launched.append(launch.model)
         conversation = launch.conversation

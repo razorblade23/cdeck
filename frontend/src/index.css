@@ -733,6 +733,40 @@ a.panel-primary {
   }
 }
 
+/* Continue fresh in the Task panel: a quiet button, and under it why not, or how it went. */
+.continue-fresh-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.continue-fresh-row > button {
+  min-height: 2.75rem;
+}
+
+/* It says what goes on, so it is not dimmed as a disabled one is. */
+.continue-fresh-row > button[data-busy] {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* An empty one is still there for a screen reader, and takes no room. */
+.continue-fresh > p {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.continue-fresh > p:not(:empty) {
+  margin-top: 0.25rem;
+}
+
+.continue-fresh > p[role='alert'] {
+  color: var(--danger);
+}
+
 /* A part of the panel that folds: its heading is one button across the panel, whose icon is in
    line with the text around it while its ground reaches further. */
 .fold-heading {
@@ -6500,6 +6534,11 @@ button.run-track-reason[aria-expanded='true'] {
   gap: 0.75rem;
 }
 
+/* Wide enough for 100. */
+.page .field > input.percentage-field {
+  width: 7rem;
+}
+
 .field-label {
   display: flex;
   align-items: center;
@@ -7372,6 +7411,94 @@ input.switch:disabled {
 .session-state[data-compact] .icon {
   width: 0.875rem;
   height: 0.875rem;
+}
+
+/* Continue fresh beside the Context figure, which is amber once Context use has reached the
+   threshold. */
+.usage-context {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.usage-context [data-full] {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.continue-fresh-offer {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.view-bar .continue-fresh-offer .icon-button.chip-button {
+  height: auto;
+  min-height: 2rem;
+  padding-inline: 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+}
+
+/* It says what goes on, so it is not dimmed as a disabled one is. */
+.view-bar .continue-fresh-offer[data-busy] .icon-button.chip-button {
+  color: var(--muted);
+  border-color: transparent;
+  opacity: 1;
+}
+
+.view-bar .continue-fresh-offer > button:not(.icon-button) {
+  min-height: 2rem;
+}
+
+.view-bar[data-layout='phone'] .continue-fresh-offer .icon-button.chip-button,
+.view-bar[data-layout='phone'] .continue-fresh-offer > button:not(.icon-button) {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+/* The Focus view's one row in the phone layout has no room for it, so while it shows, the figures
+   take a row of their own under the icons, as on the Terminal page. */
+.focus-bar[data-layout='phone']:has(.continue-fresh-offer) {
+  flex-wrap: wrap;
+}
+
+.focus-bar[data-layout='phone']:has(.continue-fresh-offer) > .usage-readout {
+  order: 2;
+  flex-basis: 100%;
+  padding-bottom: 3px;
+}
+
+.focus-bar[data-layout='phone']:has(.continue-fresh-offer) > .icon-button:not(:first-child) {
+  margin-left: auto;
+}
+
+.focus-bar[data-layout='phone']:has(.continue-fresh-offer) > .usage-readout + .icon-button + .bar-controls {
+  margin-left: 0;
+}
+
+/* How it went, under the bar that offered it. */
+.continue-fresh-line {
+  padding: 0.25rem 1rem 0.4rem;
+  font-size: 0.875rem;
+  text-align: center;
+  color: var(--muted);
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.continue-fresh-line > p {
+  margin: 0;
+}
+
+.continue-fresh-line > p[role='alert'] {
+  color: var(--danger);
 }
 
 /* The Focus view's bar: its controls stay at the end, on the first line. */

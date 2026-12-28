@@ -1,7 +1,7 @@
 """One of the Claude Code adapter's programs that run inside a Session: the hook cdeck gives its
 `claude`, which records the Session state and the conversation on the Agent's tmux pane
-(ADR-0005), and saves the exchange of the last finished turn in a file (ADR-0006), both through
-`cdeck.agents.reporting`.
+(ADR-0005), and saves the exchange of the last finished turn (ADR-0006) and a log of the last
+turns (ADR-0072) in files, all through `cdeck.agents.reporting`.
 
 Claude Code runs this file as a program, with cdeck's interpreter, for each event it names, with
 the event as JSON on standard input and waits for it. So it imports only the standard library and
@@ -95,6 +95,9 @@ class Record(TypedDict):
     subagent_work: list[str]  # ids of the subagents, and of those tasks, that are still going
     # Whether any of that has been going since the last manual compaction began.
     subagent_work_in_compaction: bool
+    # Whether the main agent's turn is over, which neither `activity` nor the state tells while
+    # subagents work. None in a record an earlier version of cdeck began, until an event says.
+    main_turn_over: bool | None
 
 
 def record_after(before: Record | None, event: dict) -> Record | None:
@@ -110,11 +113,13 @@ def record_after(before: Record | None, event: dict) -> Record | None:
             after = _empty_record()
             after["subagent_tasks"], after["subagent_work"] = subagent_tasks, subagent_work
             after["activity"] = "ready"
+            after["main_turn_over"] = True
             after["conversation"] = event.get("session_id")
     elif name == PROMPT_SUBMITTED:
         after["conversation"] = event.get("session_id")
         after["prompted"] = True
         after["activity"] = "working"
+        after["main_turn_over"] = False
         after["failed"] = False
         _clear_prompts(after, None)
     elif name == TURN_ENDED and agent is None:  # the main agent's turn
@@ -127,6 +132,7 @@ def record_after(before: Record | None, event: dict) -> Record | None:
             if task.get("type") == "subagent" or task.get("id") in after["subagent_tasks"]
         ]
         after["activity"] = "working" if after["subagent_work"] else "ready"
+        after["main_turn_over"] = True
         # Should it end during a compaction, what it finds is what counts.
         after["subagent_work_in_compaction"] = bool(after["subagent_work"])
         # The main agent's prompts go, and those of agents no longer running: nothing else may
@@ -136,6 +142,8 @@ def record_after(before: Record | None, event: dict) -> Record | None:
     elif name == TURN_FAILED:
         after["failed"] = True
         _at_work(after)
+        if agent is None:
+            after["main_turn_over"] = True
     elif name == SUBAGENT_BEGAN:
         # One without a type is an agent Claude Code runs for its own ends, as after every turn.
         if event.get("agent_type"):
@@ -150,12 +158,14 @@ def record_after(before: Record | None, event: dict) -> Record | None:
         if event.get("trigger") == "manual":
             if name == COMPACTION_BEGAN:  # the user is back, as with a prompt
                 after["activity"] = "working"
+                after["main_turn_over"] = False
                 after["failed"] = False
                 _clear_prompts(after, None)
                 after["subagent_work_in_compaction"] = bool(after["subagent_work"])
             else:
                 # What ended meanwhile counts too: a turn's end is what says nothing is left.
                 after["activity"] = "working" if after["subagent_work_in_compaction"] else "ready"
+                after["main_turn_over"] = True
     elif name == PERMISSION_ASKED:
         _ask(after, _tool_prompt(agent, event))
     elif name == INPUT_ASKED:
@@ -170,13 +180,13 @@ def record_after(before: Record | None, event: dict) -> Record | None:
     elif name in TOOL_ENDED:
         _answer(after, _tool_prompt(agent, event))
         if agent is None:
-            after["activity"] = "working"
+            _main_agent_at_work(after)
         else:
             _note_subagent_task(after, event)
     elif name == BATCH_ENDED:
         _clear_prompts(after, agent)
         if agent is None:
-            after["activity"] = "working"
+            _main_agent_at_work(after)
     return None if after["activity"] is None else after
 
 
@@ -204,6 +214,7 @@ def _decode_record(value: str) -> Record:
     record.setdefault("subagent_tasks", [])
     record.setdefault("subagent_work", [])
     record.setdefault("subagent_work_in_compaction", False)
+    record.setdefault("main_turn_over", None)
     for prompt in record["prompts"]:
         if prompt["request"] is not None:  # an array in JSON
             prompt["request"] = InputRequest(*prompt["request"])
@@ -220,6 +231,7 @@ def _empty_record() -> Record:
         subagent_tasks=[],
         subagent_work=[],
         subagent_work_in_compaction=False,
+        main_turn_over=None,
     )
 
 
@@ -228,6 +240,12 @@ def _at_work(record: Record) -> None:
     for something or have a turn fail.
     """
     record["activity"] = record["activity"] or "working"
+
+
+def _main_agent_at_work(record: Record) -> None:
+    """Note that a tool of the main agent's has run, so its turn is under way."""
+    record["activity"] = "working"
+    record["main_turn_over"] = False
 
 
 def _tool_prompt(agent: str | None, event: dict) -> Prompt:
@@ -293,31 +311,39 @@ def save_exchange(destination: reporting.ExchangeDestination, event: dict) -> No
     """Save what the event tells of an exchange of the main agent: a prompt as it is sent, and the
     exchange once its turn has finished with a reply, in place of the one before. Nothing else
     touches what is saved, so a turn that fails or is interrupted leaves the exchange before it.
+    Both go into the log of turns too, whatever the prompt is: cdeck tells what sent it.
     """
     if event.get("agent_id") is not None:  # a subagent's
         return
     name = event.get("hook_event_name")
     if name == PROMPT_SUBMITTED:
         reporting.save_prompt(destination, event.get("prompt", ""))
+        reporting.log_prompt(destination, event.get("prompt", ""), event.get("session_id"))
     elif name == TURN_ENDED:
         reporting.save_exchange(destination, event.get("last_assistant_message"))
+        reporting.log_reply(destination, event.get("last_assistant_message"))
 
 
 def record_event(tmux: str, event: dict) -> None:
     """Bring the record on the tmux pane this runs in up to date with the event, if it is the
     Agent's pane of one of cdeck's Sessions, and with it the Session state and the conversation.
-    The state's time stays unless the state changes.
+    The state's time stays unless the state changes, and so does the main turn's.
     """
-    with reporting.own_pane(tmux, reporting.STATE, reporting.RECORD) as found:
+    options = (reporting.STATE, reporting.RECORD, reporting.MAIN_TURN)
+    with reporting.own_pane(tmux, *options) as found:
         if found is None:
             return
-        pane, [state, recorded] = found
+        pane, [state, recorded, main_turn] = found
         before = _decode_record(recorded) if recorded else None
         after = record_after(before, event)
         if after is None or after == before:
             return
         changes = {reporting.RECORD: _encode_record(after)}
         changes[reporting.CONVERSATION] = prompted_conversation(after) or ""
+        shown_turn = reporting.decode_main_turn(main_turn)
+        if shown_turn is None or shown_turn[0] != after["main_turn_over"]:
+            main_turn = reporting.encode_main_turn(after["main_turn_over"], time.time())
+        changes[reporting.MAIN_TURN] = main_turn
         now = state_of(after)
         shown = reporting.decode_state(state)
         # Written even when it stays, with its time: what was read may still be on the tmux

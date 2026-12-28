@@ -390,11 +390,13 @@ def test_a_moved_agent_goes_on_reporting_and_keeps_what_it_reported_before(
 
     assert replace(session.listed(), moved_to=None) == before
     assert (before.conversation_id, figures(before.usage)[0]) == (CONVERSATION_ID, 8)
+    assert before.main_turn_over is False
 
     session.report(turn_ended(last_assistant_message="moved and done"))
     session.status_line(reported(41))
 
     assert session.state() == "ready"
+    assert session.listed().main_turn_over is True
     assert figures(session.listed().usage)[0] == 41
     assert tmux_ok(tmux, "show-options", "-t", "=mine:") == options
 

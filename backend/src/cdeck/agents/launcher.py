@@ -81,6 +81,12 @@ class Launcher(Protocol):
         """
         ...
 
+    def shows_stashed_draft(self, screen: str) -> bool:
+        """Whether this screen of a Session, as plain text, shows that the Agent is holding a
+        draft it was asked to stash. False for an Agent that has no stash, or none cdeck uses.
+        """
+        ...
+
     def command(self, launch: Launch) -> AgentCommand:
         """The command that runs the Agent in the Session, holding the conversation, with all it
         needs to report on the Session through `cdeck.agents.reporting`.

@@ -36,6 +36,7 @@ Capitalised words such as Task, Project, Session, Run, Workflow and Desk are cde
 ### Sessions and the terminal
 
 - **Claude Code per Task.** [Start, stop and resume a Session](https://razorblade23.github.io/cdeck/sessions/start/) from a Card, [open one with no prompt](https://razorblade23.github.io/cdeck/sessions/start/#begin-with-an-empty-prompt) for a Task made on the spot, or attach to it with `tmux`. [Choose the model](https://razorblade23.github.io/cdeck/sessions/start/#choose-the-model-and-the-agent) when you start a Session or a Workflow.
+- **Continue fresh.** When the Agent's context fills up, one press has it [write a handoff, clears the conversation and goes on](https://razorblade23.github.io/cdeck/sessions/start/#continue-fresh-when-the-context-fills-up) in the same Session. Claude Code only.
 - **The real terminal in your browser**, with [image and file uploads](https://razorblade23.github.io/cdeck/sessions/terminal/#send-images-and-files) and a read-only mode.
 - **Several Tasks at once** in one Project, each in its own [git worktree](https://razorblade23.github.io/cdeck/sessions/parallel/), from which you can [open a draft Pull request](docs/worktrees.md#opening-a-pull-request) and [merge it](docs/worktrees.md#merging-a-task), by your press or, if you allow it, by a Run.
 - **Know when you are needed.** Each Session shows whether it is working, ready or needs input, and can [notify you](docs/notifications.md). The [Desk](docs/desk.md) lists every Session and Run waiting for you, across all Projects.

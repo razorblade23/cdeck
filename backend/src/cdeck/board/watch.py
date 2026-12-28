@@ -27,6 +27,7 @@ def run_watch(
     changed: Callable[[], object],
     looked: Callable[[frozenset[LiveSession] | None], object],
     ended: Callable[[int], object],
+    follow: Callable[[], object],
     interval_seconds: float,
     stop: Event,
 ) -> None:
@@ -40,6 +41,9 @@ def run_watch(
     `ended` is given, once, the id of each Task found without the live Session it had when the
     host was last queried successfully; a failed query says nothing of any Session. It must not
     raise, nor take long. A Session that ended before the watch first saw it goes unnoticed.
+
+    `follow` is called at the end of each round, for what else has to be looked at as often. It
+    must not raise, and what takes long there delays the next look.
     """
     seen = _look(host)
     looked(seen)
@@ -58,6 +62,7 @@ def run_watch(
         if found != seen:
             seen = found
             changed()
+        follow()
 
 
 def _task_ids(found: Collection[LiveSession]) -> frozenset[int]:

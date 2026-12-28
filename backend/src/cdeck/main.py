@@ -14,12 +14,16 @@ from cdeck.board import (
     backups as database_backups,
 )
 from cdeck.board import (
+    continue_fresh,
     file_cleanup,
     handoff_pickup,
     session_notifications,
     sync,
     watch,
     worktrees,
+)
+from cdeck.board import (
+    sessions as board_sessions,
 )
 from cdeck.board.models import utcnow
 from cdeck.changes import Changes, PublishRequestedChanges, closed_on_shutdown
@@ -33,6 +37,7 @@ from cdeck.routers import (
     agents,
     backends,
     backups,
+    continue_fresh_offer,
     desk,
     dispatch_sheet,
     events,
@@ -87,6 +92,7 @@ api.include_router(project_drafts.router)
 api.include_router(tasks.router)
 api.include_router(ideas.router)
 api.include_router(sessions.router)
+api.include_router(continue_fresh_offer.router)
 api.include_router(events.router)
 api.include_router(skills.router)
 api.include_router(terminal.uploads)
@@ -192,8 +198,8 @@ def daily_backups(app: FastAPI, settings: Settings) -> AbstractContextManager[No
 
 def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[None]:
     """Watch the Session host, unless that is turned off, while the app runs, sending
-    Notifications of the Sessions it finds waiting on you, and removing the Worktrees of Done
-    Tasks whose Sessions it finds ended.
+    Notifications of the Sessions it finds waiting on you, removing the Worktrees of Done Tasks
+    whose Sessions it finds ended, and following each Continue fresh under way.
     """
     if not settings.session_watch_enabled:
         return nullcontext()
@@ -213,6 +219,7 @@ def session_watch(app: FastAPI, settings: Settings) -> AbstractContextManager[No
             app.state.git,
             app.state.changes.publish,
         ),
+        app.state.continue_freshes.follow,
         settings.session_watch_interval_seconds,
     )
     return background_thread("session-watch", run)
@@ -310,6 +317,7 @@ def create_app(
         app.state.stopping.clear()
         with (
             closed_on_shutdown(app.state.changes, app.state.stopping),
+            app.state.continue_freshes.running(),  # before the watch, so that it ends after it
             daily_backups(app, settings),
             sync_timer(app, settings),
             session_watch(app, settings),
@@ -339,6 +347,16 @@ def create_app(
         app.state.launcher,
         launchers={key: a.launcher for key, a in app.state.agents.items() if a.launcher},
         cdeck_url=settings.local_url,
+    )
+    app.state.continue_freshes = continue_fresh.ContinueFreshes(
+        app.state.engine,
+        app.state.session_host,
+        app.state.agents,
+        lambda: app.state.changes.publish(),
+        lambda task_id: board_sessions.prompt_of_start(
+            app.state.engine, app.state.github, app.state.agents, task_id
+        ),
+        watched=settings.session_watch_enabled,
     )
     agent.require_condenser()  # Claude Code's, which the Agents are not to be without
     app.state.push_sender = push_sender or WebPushSender()

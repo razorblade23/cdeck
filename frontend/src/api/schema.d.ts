@@ -731,6 +731,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/continue-fresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Continue Fresh
+         * @description Ask the Agent of the Task's live Session for a handoff, save it as a Continuation Note,
+         *     clear the conversation and send the fresh one the Task and the Note. How it goes is in
+         *     `continue_fresh` of the live Sessions. Refused if it can't be pressed now.
+         */
+        post: operations["start_continue_fresh_api_tasks__task_id__continue_fresh_post"];
+        /**
+         * Cancel Continue Fresh
+         * @description Stop waiting for the handoff, and clear nothing. The Agent isn't interrupted. None under way
+         *     is no error, and once the conversation is being cleared nothing changes.
+         */
+        delete: operations["cancel_continue_fresh_api_tasks__task_id__continue_fresh_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/continue-fresh/send-note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Continuation Note
+         * @description Send the newest Continuation Note to the cleared conversation again. Only while the
+         *     progress is `note_not_sent`.
+         */
+        post: operations["send_continuation_note_api_tasks__task_id__continue_fresh_send_note_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/continue-fresh-offer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Offer */
+        get: operations["get_offer_api_continue_fresh_offer_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/continue-fresh-offer/shown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Shown */
+        put: operations["set_shown_api_continue_fresh_offer_shown_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/continue-fresh-offer/percentage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Percentage
+         * @description Refused with `percentage_invalid` unless it is a whole number from 1 to 100.
+         */
+        put: operations["set_percentage_api_continue_fresh_offer_percentage_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -2740,6 +2842,63 @@ export interface components {
             /** Children */
             children: components["schemas"]["ConflictChildRead"][];
         };
+        /** ContinueFreshOfferPercentageSet */
+        ContinueFreshOfferPercentageSet: {
+            /** Percentage */
+            percentage: number;
+        };
+        /** ContinueFreshOfferRead */
+        ContinueFreshOfferRead: {
+            /** Shown */
+            shown: boolean;
+            /** Percentage */
+            percentage: number;
+        };
+        /** ContinueFreshOfferShownSet */
+        ContinueFreshOfferShownSet: {
+            /** Shown */
+            shown: boolean;
+        };
+        /** ContinueFreshProgress */
+        ContinueFreshProgress: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "writing_handoff" | "ending_turn" | "clearing" | "sending_note" | "done" | "stopped" | "note_not_sent";
+            reason: components["schemas"]["ContinueFreshStop"] | null;
+            /** Note Id */
+            note_id: number | null;
+            /** Can Cancel */
+            can_cancel: boolean;
+        };
+        /** ContinueFreshRead */
+        ContinueFreshRead: {
+            /** Available */
+            available: boolean;
+            refusal: components["schemas"]["ContinueFreshRefusal"] | null;
+            progress: components["schemas"]["ContinueFreshProgress"] | null;
+        };
+        /** ContinueFreshRefusal */
+        ContinueFreshRefusal: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "agent_unsupported" | "watch_off" | "no_key" | "under_way" | "needs_input" | "mid_turn" | "note_not_sent";
+            /** Message */
+            message: string;
+        };
+        /** ContinueFreshStop */
+        ContinueFreshStop: {
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "cancelled" | "other_prompt" | "other_conversation" | "turn_ended" | "needs_input" | "not_a_handoff" | "note_not_saved" | "mid_turn" | "clear_not_typed" | "not_cleared" | "prompt_not_typed" | "not_confirmed" | "cdeck_failed";
+            /** Message */
+            message: string;
+        };
         /** DefaultAgentSet */
         DefaultAgentSet: {
             /** Agent */
@@ -3235,6 +3394,7 @@ export interface components {
             usage: components["schemas"]["UsageRead"] | null;
             /** Agent */
             agent: string;
+            continue_fresh: components["schemas"]["ContinueFreshRead"];
         };
         /** LocalCapSet */
         LocalCapSet: {
@@ -7019,6 +7179,185 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveSessionRead"][];
+                };
+            };
+        };
+    };
+    start_continue_fresh_api_tasks__task_id__continue_fresh_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_continue_fresh_api_tasks__task_id__continue_fresh_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_continuation_note_api_tasks__task_id__continue_fresh_send_note_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_offer_api_continue_fresh_offer_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContinueFreshOfferRead"];
+                };
+            };
+        };
+    };
+    set_shown_api_continue_fresh_offer_shown_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContinueFreshOfferShownSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_percentage_api_continue_fresh_offer_percentage_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-cdeck-author"?: components["schemas"]["Author"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContinueFreshOfferPercentageSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

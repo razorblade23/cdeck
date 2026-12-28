@@ -220,6 +220,14 @@ _Avoid_: Default provider, preferred Agent
 To open a Session that continues a conversation of the Task, its last one or that of an ended Run's Agent step, moving the Task into Now.
 _Avoid_: Restart, reopen
 
+**Continue fresh**:
+To have the Agent of a live Session write a Continuation Note, clear its conversation and go on with the Task from that Note, in the same Session. You start it; cdeck offers it more prominently once Context use is high. Distinct from **Start fresh**, which opens a new Session that is told nothing of the conversation before.
+_Avoid_: Handoff, restart, compact
+
+**Continuation Note**:
+The Note that Continue fresh saves on the Task: what the Agent wrote for the fresh conversation to go on from, including the background work still running. Its text is the **handoff**: the reply the Agent gives when asked for it, which is only that until cdeck has saved it. Each Continue fresh adds one, and the fresh conversation gets the newest.
+_Avoid_: Handoff note (which is written when a Session ends, and of which a Task has only one), Carry-over Note (which is a Run's)
+
 **Stop**:
 To end a Session from the board.
 _Avoid_: Kill, close

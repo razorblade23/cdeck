@@ -25,10 +25,11 @@ import sys
 import tempfile
 import termios
 import time
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cached_property, partial
+from threading import Lock
 from typing import Protocol
 from uuid import uuid4
 
@@ -43,13 +44,14 @@ from cdeck.agents.launcher import (
 from cdeck.agents.reporting import (
     AGENT_PANE,
     CONVERSATION,
+    MAIN_TURN,
     RECORD,
     STATE,
     USAGE,
     ExchangeDestination,
     SessionState,
 )
-from cdeck.exchange_files import Exchange, ExchangeFiles, remove_if_there
+from cdeck.exchange_files import Exchange, ExchangeFiles, Turn, remove_if_there
 from cdeck.saved_files import SESSION_DIRECTORY, TASK_DIRECTORY, SavedFiles
 from cdeck.session_command import ensure_command_directory
 from cdeck.session_errors import SessionHostError
@@ -71,6 +73,7 @@ __all__ = [
     "SessionHostError",
     "SessionState",
     "TmuxSessionHost",
+    "Turn",
     "Usage",
 ]
 
@@ -81,6 +84,11 @@ SHARED_SESSION_MESSAGE = (
     "Another Task's Agent is in the same tmux session. Move one of them out to use its Terminal or "
     "attach command."
 )
+
+
+# What an error of `type_prompt` says that stopped it in Needs input.
+ASKS_FIRST = "The Agent asked for your input"
+STASHED_DRAFT = " If you had typed something there, it is stashed until your next prompt."
 
 
 @dataclass(frozen=True)
@@ -128,6 +136,10 @@ class LiveSession:
     # The key that tells this Session from a later one on the same Task (tmux `@cdeck_key`); None
     # for a Session launched by an earlier version of cdeck that has not been given one.
     key: str | None = None
+    # Whether the main agent's turn is over, also while its subagents keep the state at Working;
+    # None if the Session doesn't report it.
+    main_turn_over: bool | None = None
+    main_turn_since: datetime | None = None  # UTC; since when that holds; None if it is None
 
 
 def keys_of(live: Iterable[LiveSession]) -> dict[int, str]:
@@ -159,6 +171,13 @@ class Attachment(Protocol):
     async def close(self) -> None:
         """End the viewer's client, never the Session. Closing again is not an error."""
         ...
+
+
+def typeable(text: str) -> str:
+    """The text as `SessionHost.type_prompt` types it."""
+    # An escape could end the bracketed paste early, and the rest be typed as keys.
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    return text.replace("\x1b", "").replace("\x9b", "")
 
 
 class SessionHost(Protocol):
@@ -207,6 +226,15 @@ class SessionHost(Protocol):
         """
         ...
 
+    def turns(self, key: str) -> Sequence[Turn]:
+        """The last turns of the main agent of the live Session with this key, the oldest first:
+        only so many are kept, and none of before the Session's hooks began to log them. Reading
+        them changes nothing. They are gone once the Session has ended.
+
+        Raises SessionHostError if they can't be read.
+        """
+        ...
+
     def discard_exchange(self, exchange: Exchange) -> None:
         """Remove an exchange that has been dealt with. One already gone is not an error.
 
@@ -243,6 +271,22 @@ class SessionHost(Protocol):
 
         Raises SessionHostError if there is no live Session, or the file can't be saved or its
         path pasted.
+        """
+        ...
+
+    def type_prompt(self, task_id: int, text: str, stash_keys: tuple[str, ...] = ()) -> None:
+        """Paste the text into the Task's live Session, as one paste, and submit it as a prompt.
+
+        With `stash_keys`, the tmux keys by which the Agent puts a half-typed draft aside until
+        the next prompt, they are pressed first, so that the draft is back once the text is sent.
+        The Agent holds one draft only: while it holds one already, nothing is typed. Without
+        them, a half-typed draft is sent along with the text.
+
+        In Needs input nothing is pressed or pasted, however far it has come, as an Enter could
+        answer what the Agent asks: the error then says what may be left in the prompt.
+
+        Raises SessionHostError if there is no live Session, the Agent already holds a stashed
+        draft or needs input, or the text can't be typed.
         """
         ...
 
@@ -304,6 +348,13 @@ WATCH_INTERVAL_SECONDS = 0.05
 STATUS_WAIT_SECONDS = 2.0  # for tmux to learn how a program that closed its pane ended
 MAX_OUTPUT_CHARACTERS = 4000  # of what an exited Agent printed, keeping the end
 SETTINGS_KEPT_SECONDS = 60.0  # for which saved settings stay, live Session or not
+STASH_SECONDS = 0.2  # for an Agent to have put a draft aside before the paste arrives
+SUBMIT_SECONDS = 0.4  # for it to have taken the paste in before the Enter that submits it
+REDRAW_SECONDS = 1.0  # for the screen to stop showing a draft that a send has just brought back
+# How long the screen must have shown no stashed draft: as the pane is resized, the notice of one is
+# off the screen until the Agent has drawn it again, and several viewers can resize it in a row.
+NO_STASH_SECONDS = 0.3
+NARROWEST_READABLE_COLUMNS = 30  # in a narrower pane the notice of a stashed draft may be cut
 READ_BYTES = 65_536  # the most of a viewer's output taken at once
 CLOSE_SECONDS = 2.0  # for a viewer's client to end by itself, before it is killed
 # Between the looks at whether a viewer's client still shows its Task's Session.
@@ -323,8 +374,10 @@ STARTED = "@cdeck_started"
 # A tmux pane option on the Agent's pane holding the id of the model the Session was launched with,
 # empty for none. One launched by an earlier version of cdeck has none.
 MODEL = "@cdeck_model"
+# Whether the Agent of a pane has reported that it needs input, as a tmux format: 1 or 0.
+NEEDS_INPUT = f"#{{m:needs_input*,#{{{STATE}}}}}"
 # The records the Agent's programs keep on its pane.
-RECORDS = (STATE, CONVERSATION, USAGE, RECORD)
+RECORDS = (STATE, CONVERSATION, USAGE, RECORD, MAIN_TURN)
 # The tmux session options cdeck sets, on its own Sessions only, whatever the user's config says.
 # With the mouse on, the wheel scrolls back through what the Agent printed, or reaches it if it
 # takes the mouse itself. With `detach-on-destroy` on, a viewer of an ended Session is not moved to
@@ -407,14 +460,15 @@ class _AgentPane:
     window_id: str  # such as `@5`
     created: str  # when its tmux session was, in Unix time
     own_session: str  # the tmux session's `OWN_SESSION`, empty unless set
-    # The values of the options `STARTED`, `STATE`, `CONVERSATION`, `SESSION_KEY`, `USAGE` and
-    # `MODEL`, each empty unless set.
+    # The values of the options `STARTED`, `STATE`, `CONVERSATION`, `SESSION_KEY`, `USAGE`,
+    # `MODEL` and `MAIN_TURN`, each empty unless set.
     started: str
     state: str
     conversation: str
     key: str
     usage: str
     model: str
+    main_turn: str
     session_name: str
 
     @property
@@ -467,6 +521,8 @@ class TmuxSessionHost:
         self._files = SavedFiles(os.path.join(data_dir, "files"), TASK_DIRECTORY, "file")
         # Where the settings the adapter has saved for Sessions are.
         self._settings_dir = os.path.join(data_dir, "settings")
+        # By pane id, held while something is put into the pane's prompt.
+        self._typing: dict[str, Lock] = {}
 
     def launch(
         self,
@@ -523,6 +579,7 @@ class TmuxSessionHost:
         found = []
         for task_id in sorted({pane.task_id for pane in live}):
             pane, shared = self._viewed(task_id, live)
+            over, since = reporting.decode_main_turn(pane.main_turn) or (None, None)
             found.append(
                 LiveSession(
                     task_id,
@@ -534,6 +591,8 @@ class TmuxSessionHost:
                     None if self._is_home(pane) else pane.target,
                     pane.model or None,
                     pane.key or None,
+                    over,
+                    None if since is None else datetime.fromtimestamp(since, UTC),
                 )
             )
         return found
@@ -549,6 +608,9 @@ class TmuxSessionHost:
 
     def ended_exchanges(self) -> list[Exchange]:
         return self._exchanges.ended(self._live_keys)
+
+    def turns(self, key: str) -> list[Turn]:
+        return self._exchanges.turns(key)
 
     def discard_exchange(self, exchange: Exchange) -> None:
         self._exchanges.discard(exchange)
@@ -604,12 +666,40 @@ class TmuxSessionHost:
         pane = self._pane_to_paste_into(task_id)
         # The key is on the pane before anything is saved under it, or that would be removed.
         key = pane.key or self._give_key(pane.id)
-        self._paste(pane.id, self._images.save(key, name, content))
+        path = self._images.save(key, name, content)
+        with self._typing_into(pane.id):
+            self._paste(pane.id, path)
 
     def paste_file(self, task_id: int, owner: str, name: str, content: bytes) -> None:
         pane = self._pane_to_paste_into(task_id)
         # A space, so that the paths of several files don't run together.
-        self._paste(pane.id, self._files.save(owner, name, content) + " ")
+        path = self._files.save(owner, name, content) + " "
+        with self._typing_into(pane.id):
+            self._paste(pane.id, path)
+
+    def type_prompt(self, task_id: int, text: str, stash_keys: tuple[str, ...] = ()) -> None:
+        text = typeable(text)
+        pane = self._pane_to_paste_into(task_id)
+        with self._typing_into(pane.id):
+            try:
+                if stash_keys:
+                    self._ensure_nothing_stashed(pane.id)
+                    if not self._press(pane.id, *stash_keys):
+                        raise SessionHostError(f"{ASKS_FIRST}, so cdeck typed nothing.")
+                    time.sleep(STASH_SECONDS)
+                if not self._paste(pane.id, text, unless_asked=True):
+                    left = STASHED_DRAFT if stash_keys else ""
+                    raise SessionHostError(f"{ASKS_FIRST}, so cdeck typed nothing.{left}")
+                time.sleep(SUBMIT_SECONDS)
+                if not self._press(pane.id, "Enter"):
+                    left = STASHED_DRAFT if stash_keys else ""
+                    raise SessionHostError(
+                        f"{ASKS_FIRST}, so cdeck didn't send what it had pasted. That may still "
+                        f"stand in the prompt: delete it there.{left}"
+                    )
+            except SessionHostError:
+                self._pane_to_paste_into(task_id)  # says so if it is because the Session ended
+                raise
 
     def save_file(self, owner: str, name: str, content: bytes) -> str:
         return self._files.save(owner, name, content)
@@ -727,7 +817,10 @@ class TmuxSessionHost:
         """
         # The name comes last, as it may hold spaces. A space is the delimiter because tmux
         # prints a tab as `_` in a non-UTF-8 locale.
-        names = (AGENT_PANE, OWN_SESSION, STARTED, STATE, CONVERSATION, SESSION_KEY, USAGE, MODEL)
+        names = (
+            *(AGENT_PANE, OWN_SESSION, STARTED, STATE, CONVERSATION, SESSION_KEY, USAGE, MODEL),
+            MAIN_TURN,
+        )
         options = " ".join(f"#{{{name}}}" for name in names)
         fields = (
             "#{pane_dead} #{pane_id} #{session_id} #{window_id} #{session_created} "
@@ -884,24 +977,106 @@ class TmuxSessionHost:
             raise _tmux_failure(result)
         return key
 
-    def _paste(self, pane: str, text: str) -> None:
+    def _typing_into(self, pane: str) -> Lock:
+        """What keeps two that put something into this pane's prompt from interleaving."""
+        return self._typing.setdefault(pane, Lock())
+
+    def _ensure_nothing_stashed(self, pane: str) -> None:
+        """Raise SessionHostError unless the pane's screen shows that the Agent holds no stashed
+        draft. With one, the stash keys would bring it back into an empty prompt, to be sent with
+        the text, or replace it with the draft that is there. The screen is read again for a
+        moment, whether it shows one or not, as it may not yet be redrawn after a send or a resize.
+        """
+        launchers = (self._launcher, *self._launchers.values())
+        last_shown = time.monotonic()  # as far as can be told: it may have been until now
+        deadline = last_shown + REDRAW_SECONDS
+        while True:
+            result = self._tmux(
+                *("display-message", "-p", "-t", pane, "#{pane_width}"),
+                *(";", "capture-pane", "-p", "-t", pane),  # the Agent's screen, even in copy mode
+            )
+            if result.returncode != 0:
+                raise _tmux_failure(result)
+            width, _, screen = result.stdout.partition("\n")
+            if int(width) < NARROWEST_READABLE_COLUMNS:
+                raise SessionHostError(
+                    "The Session's pane is too narrow to see whether a draft is stashed. Widen "
+                    "it, then try again."
+                )
+            now = time.monotonic()
+            if not any(launcher.shows_stashed_draft(screen) for launcher in launchers):
+                if now - last_shown >= NO_STASH_SECONDS:
+                    return
+                time.sleep(WATCH_INTERVAL_SECONDS)
+                continue
+            last_shown = now
+            if now >= deadline:
+                raise SessionHostError(
+                    "A draft is stashed in the Session's prompt, and typing now could lose it. "
+                    "Send it or bring it back into the prompt, then try again."
+                )
+            time.sleep(WATCH_INTERVAL_SECONDS)
+
+    def _press(self, pane: str, *keys: str) -> bool:
+        """Press these keys, named as tmux names them, in the pane, which leaves any mode first.
+        Returns whether it did: not if the Agent needs input.
+
+        Raises SessionHostError if tmux can't.
+        """
+        return self._unless_asked(pane, [["send-keys", "-t", pane, *keys]])
+
+    def _paste(self, pane: str, text: str, unless_asked: bool = False) -> bool:
         """Paste the text into the pane, bracketed if the program there asks for that. Nothing
-        is added to it. A pane in a mode, as after scrolling back, leaves it.
+        is added to it. A pane in a mode, as after scrolling back, leaves it. Returns whether it
+        did: with `unless_asked`, not if the Agent needs input.
 
         Raises SessionHostError if tmux can't.
         """
         buffer = f"cdeck-{uuid4().hex}"  # of its own, as pastes may overlap
+        # By standard input, as the text may be longer than an argument may be.
+        load = ("load-buffer", "-b", buffer, "-")
+        paste = ["paste-buffer", "-p", "-d", "-b", buffer, "-t", pane]
+        pasted = False
+        try:
+            if unless_asked:
+                pasted = self._unless_asked(pane, [paste], first=load, input=text)
+            else:
+                # In a mode, such as copy mode, tmux would not know that the program asks for
+                # brackets. In one command with the paste, so that nothing comes between them.
+                leave = ("copy-mode", "-q", "-t", pane)
+                result = self._tmux(*load, ";", *leave, ";", *paste, input=text)
+                if result.returncode != 0:
+                    raise _tmux_failure(result)
+                pasted = True
+        finally:
+            if not pasted:
+                with contextlib.suppress(SessionHostError):
+                    self._tmux("delete-buffer", "-b", buffer)
+        return pasted
+
+    def _unless_asked(
+        self,
+        pane: str,
+        commands: list[list[str]],
+        first: tuple[str, ...] = (),
+        input: str = "",
+    ) -> bool:
+        """Have the pane leave any mode and run these tmux commands, unless its Agent needs input
+        by then. Returns whether they were run. `first` is run in any case, with this input.
+
+        tmux looks at the state and runs them in one go, so nothing reported comes in between.
+
+        Raises SessionHostError if tmux can't.
+        """
+        run = " ; ".join(map(shlex.join, [["copy-mode", "-q", "-t", pane], *commands]))
         result = self._tmux(
-            *("set-buffer", "-b", buffer, "--", text),
-            # In a mode, such as copy mode, tmux would not know that the program asks for
-            # brackets. In one command with the paste, so that nothing comes between them.
-            *(";", "copy-mode", "-q", "-t", pane),
-            *(";", "paste-buffer", "-p", "-d", "-b", buffer, "-t", pane),
+            *((*first, ";") if first else ()),
+            *("if-shell", "-F", "-t", pane, NEEDS_INPUT, "display-message -p asked", run),
+            input=input,
         )
         if result.returncode != 0:
-            with contextlib.suppress(SessionHostError):
-                self._tmux("delete-buffer", "-b", buffer)
             raise _tmux_failure(result)
+        return result.stdout.strip() != "asked"
 
     def _open(
         self, destination: ExchangeDestination, spec: str, working_dir: str, model: str | None
