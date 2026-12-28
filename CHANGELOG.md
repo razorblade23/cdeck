@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Bug in workflows ([#690](https://github.com/razorblade23/cdeck/pull/690))
 - Continuation Note improvements ([#689](https://github.com/razorblade23/cdeck/pull/689))
 - Continue a Session in a fresh conversation from a handoff ([#688](https://github.com/razorblade23/cdeck/pull/688))
 - Decide what a change's Goal is and who may change it ([#687](https://github.com/razorblade23/cdeck/pull/687))
