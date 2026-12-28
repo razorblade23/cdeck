@@ -16,7 +16,7 @@ const midTurn: State['refusal'] = {
 const stopped = (
   code: NonNullable<NonNullable<State['progress']>['reason']>['code'],
   message: string,
-): State['progress'] => ({ state: 'stopped', reason: { code, message }, note_id: null })
+): State['progress'] => ({ state: 'stopped', reason: { code, message }, note_id: null, can_cancel: false })
 
 test('a Task without a live Session shows nothing', () => {
   assert.equal(continueFreshView(undefined, false), null)
@@ -50,7 +50,7 @@ test('while the handoff is written the button says so, with Cancel', () => {
     session({
       available: false,
       refusal: { code: 'under_way', message: 'Claude Code is writing the handoff already.' },
-      progress: { state: 'writing_handoff', reason: null, note_id: null },
+      progress: { state: 'writing_handoff', reason: null, note_id: null, can_cancel: true },
     }),
     true,
   )
@@ -64,7 +64,7 @@ test('while the handoff is written the button says so, with Cancel', () => {
 
 test('while a turn after the handoff goes on the button says so, with Cancel', () => {
   const refusal = { code: 'under_way', message: 'Under way already.' } as const
-  const progress = { state: 'ending_turn', reason: null, note_id: 7 } as const
+  const progress = { state: 'ending_turn', reason: null, note_id: 7, can_cancel: true } as const
   const view = continueFreshView(session({ available: false, refusal, progress }), true)
   assert.deepEqual(view, {
     ...nothing,
@@ -81,7 +81,7 @@ test('once it clears, the button says what cdeck does, without Cancel', () => {
   ] as const
   for (const [state, label] of labels) {
     const refusal = { code: 'under_way', message: 'Under way already.' } as const
-    const progress = { state, reason: null, note_id: 7 }
+    const progress = { state, reason: null, note_id: 7, can_cancel: false }
     const view = continueFreshView(session({ available: false, refusal, progress }), true)
     assert.deepEqual(view, {
       ...nothing,
@@ -95,6 +95,7 @@ const notSent: State['progress'] = {
   state: 'note_not_sent',
   reason: { code: 'not_confirmed', message: "The Continuation Note wasn't sent." },
   note_id: 7,
+  can_cancel: false,
 }
 
 test('a Note that was not sent can be sent, in place of Continue fresh', () => {
@@ -124,7 +125,7 @@ test('a Note is not sent while the Agent is at work, with the reason', () => {
 
 test('one that is done is said quietly, and it can be pressed again', () => {
   const view = continueFreshView(
-    session({ progress: { state: 'done', reason: null, note_id: 7 } }),
+    session({ progress: { state: 'done', reason: null, note_id: 7, can_cancel: false } }),
     true,
   )
   assert.deepEqual(view?.outcome, {

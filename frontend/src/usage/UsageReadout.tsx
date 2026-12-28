@@ -20,8 +20,8 @@ type Item = { key: string; content: ReactNode; title?: string; pressed?: boolean
  *
  * `limits` and `withModel` leave out what a bar has no room for.
  *
- * `beside` goes beside the Context figure, or where that would be while it is unknown. With `full`
- * that figure is amber, and assistive technology hears why.
+ * `beside` goes beside the Context figure, or where that would be while it is unknown. With
+ * `contextFull` that figure is amber, and assistive technology hears why.
  */
 export function UsageReadout({
   taskId,
@@ -30,7 +30,7 @@ export function UsageReadout({
   leading,
   limits = 'all',
   withModel = true,
-  full: contextFull = false,
+  contextFull = false,
   beside,
 }: {
   taskId?: number
@@ -39,7 +39,7 @@ export function UsageReadout({
   leading?: ReactNode
   limits?: LimitsShown
   withModel?: boolean
-  full?: boolean
+  contextFull?: boolean
   beside?: ReactNode
 }) {
   const sessions = useLiveSessions().data?.list ?? []
@@ -48,7 +48,7 @@ export function UsageReadout({
   const nameOf = (key: string) => agentName(agents, key)
   const figures = usageFigures(sessions, taskId, now, nameOf, compact, limits)
   // The same figures in full, in the same order, for what the short labels stand for.
-  const full = compact ? usageFigures(sessions, taskId, now, nameOf, false, limits) : figures
+  const inFull = compact ? usageFigures(sessions, taskId, now, nameOf, false, limits) : figures
   // The Context figure, if known, comes first of them.
   const hasContext = sessions.find((s) => s.task_id === taskId)?.usage?.context_percentage != null
   const model = withModel ? usageModel(sessions, taskId) : undefined
@@ -63,7 +63,7 @@ export function UsageReadout({
             {label} {percentage}%
           </span>
           <span className="sr-only">
-            {full[index].label} {percentage}%
+            {inFull[index].label} {percentage}%
           </span>
         </>
       ) : (

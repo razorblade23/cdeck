@@ -184,7 +184,7 @@ export function FocusView() {
         <UsageReadout
           taskId={current?.id}
           compact={narrow}
-          full={continueFresh.full}
+          contextFull={continueFresh.full}
           beside={continueFresh.control}
           leading={
             narrow && current?.has_session ? (

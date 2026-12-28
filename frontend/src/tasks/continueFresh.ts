@@ -47,7 +47,7 @@ function underWayLabel(session: ContinueFreshOf): string | null {
 }
 
 /** Whether one is under way on the Session, from the handoff to the Note being sent. */
-export function isWriting(session: ContinueFreshOf): boolean {
+export function isUnderWay(session: ContinueFreshOf): boolean {
   return underWayLabel(session) !== null
 }
 
@@ -55,15 +55,15 @@ const NOTHING = { button: null, cancel: false, busy: false, send: null, outcome:
 
 /**
  * What to show for a Task whose live Session is `session`, undefined for none; null for nothing at
- * all. `wasWriting` is whether one was under way when the Task's Session was last seen: the server
+ * all. `wasUnderWay` is whether one was under way when the Task's Session was last seen: the server
  * lists no ended Session, so that is how a page knows what its end cut short.
  */
 export function continueFreshView(
   session: ContinueFreshOf | undefined,
-  wasWriting: boolean,
+  wasUnderWay: boolean,
 ): ContinueFreshView | null {
   if (!session) {
-    if (!wasWriting) return null
+    if (!wasUnderWay) return null
     const text = 'The Session ended before Continue fresh was finished.'
     return { ...NOTHING, outcome: { text, failed: true } }
   }
@@ -74,7 +74,7 @@ export function continueFreshView(
     return {
       ...NOTHING,
       button: { label: underWay, disabled: true, why: null },
-      cancel: progress?.state === 'writing_handoff' || progress?.state === 'ending_turn',
+      cancel: !!progress?.can_cancel,
       busy: true,
     }
   }

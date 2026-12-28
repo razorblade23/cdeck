@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from itertools import count
 from pathlib import Path
+from threading import Thread
 
 import pytest
 from fake_github import FakeGitHub
@@ -38,7 +39,7 @@ REPORT = "<task-notification>\n<task-id>b7x2</task-id>\n</task-notification>"  #
 HAND_BACK = '<agent-message from="a185a6">\n[Subagent hand-back]\n  Done.\n</agent-message>'
 # As Claude Code reports a longer text that was pasted.
 AS_REPORTED = f'\n\n<pasted_content id="1f0b">\n{HANDOFF_PROMPT}\n</pasted_content id="1f0b">\n'
-WRITING = {"state": "writing_handoff", "reason": None, "note_id": None}
+WRITING = {"state": "writing_handoff", "reason": None, "note_id": None, "can_cancel": True}
 
 
 def stand_in(host: FakeSessionHost) -> Callable[[int, str], None]:
@@ -165,7 +166,12 @@ def test_one_press_asks_for_a_handoff_and_saves_it_whole_as_a_note_by_the_agent(
     [note] = client.get(f"/api/tasks/{task_id}/notes").json()
     assert (note["text"], note["author"]) == (HANDOFF, "agent")
     done(client)
-    assert progress(client) == {"state": "done", "reason": None, "note_id": note["id"]}
+    assert progress(client) == {
+        "state": "done",
+        "reason": None,
+        "note_id": note["id"],
+        "can_cancel": False,
+    }
     assert len(session_host.live_sessions()) == 1
 
 
@@ -668,6 +674,46 @@ def test_a_failure_of_cdecks_own_stops_it_with_a_reason(
 
     code = {"reading": "cdeck_failed", "saving": "note_not_saved"}[fails]
     assert stopped(client, task_id) == code
+
+
+def test_one_that_cdeck_fails_to_go_on_with_does_not_keep_others_from_being_followed(
+    tmp_path: Path,
+    github: FakeGitHub,
+    session_host: FakeSessionHost,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with watching_app(
+        tmp_path, github, session_host, session_watch_interval_seconds=3600
+    ) as client:
+        tasks = []
+        for name in ("One", "Two"):
+            (tmp_path / name).mkdir()
+            project = make_project(client, tmp_path / name, name)
+            tasks.append(make_task(client, project["id"])["id"])
+            started(client, tasks[-1])
+            session_host.begin_turn(tasks[-1], "go on")
+            session_host.end_turn(tasks[-1], "Done.")
+            pressed(client, tasks[-1])
+            session_host.begin_turn(tasks[-1], HANDOFF_PROMPT)
+            session_host.end_turn(tasks[-1], HANDOFF)
+
+        failed = []
+
+        def start(thread: Thread) -> None:
+            if thread.name == "continue-fresh" and not failed:
+                failed.append(thread)
+                raise RuntimeError("can't start new thread")
+            begin(thread)
+
+        begin = Thread.start
+        monkeypatch.setattr(Thread, "start", start)
+        look(client, times=1)
+
+        found = {s["task_id"]: s["continue_fresh"]["progress"] for s in listed(client)}
+        assert found[tasks[0]]["reason"]["code"] == "cdeck_failed"
+        assert "was not cleared" in found[tasks[0]]["reason"]["message"]
+        assert found[tasks[1]]["note_id"] is not None
+        assert found[tasks[1]]["state"] != "stopped"
 
 
 def test_sessions_that_cannot_be_listed_for_a_moment_do_not_stop_it(

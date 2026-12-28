@@ -152,7 +152,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
               taskId={taskId}
               limits={room.limits}
               withModel={room.model}
-              full={continueFresh.full}
+              contextFull={continueFresh.full}
               beside={continueFresh.control}
             />
           )}
@@ -197,7 +197,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
             taskId={taskId}
             compact
             leading={sessionTask && <SessionStateMarker session={sessionTask} compact />}
-            full={continueFresh.full}
+            contextFull={continueFresh.full}
             beside={continueFresh.control}
           />
         )}

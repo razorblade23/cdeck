@@ -6,7 +6,7 @@ import {
   useLiveSessions,
   useSendContinuationNote,
 } from './api'
-import { continueFreshView, isWriting } from './continueFresh'
+import { continueFreshView, isUnderWay } from './continueFresh'
 
 /**
  * Continue fresh for a Task with a live Session, in its panel: the button, with why it can't be
@@ -17,13 +17,13 @@ import { continueFreshView, isWriting } from './continueFresh'
 export function ContinueFresh({ taskId }: { taskId: number }) {
   const sessions = useLiveSessions().data?.list
   const session = sessions?.find((s) => s.task_id === taskId)
-  const [wasWriting, setWasWriting] = useState(false)
+  const [wasUnderWay, setWasUnderWay] = useState(false)
   const press = useContinueFresh(taskId)
   const cancel = useCancelContinueFresh(taskId)
   const send = useSendContinuationNote(taskId)
-  if (session && wasWriting !== isWriting(session)) setWasWriting(isWriting(session))
+  if (session && wasUnderWay !== isUnderWay(session)) setWasUnderWay(isUnderWay(session))
   // Sessions that can't be listed say nothing of whether this one has ended.
-  const view = sessions ? continueFreshView(session, wasWriting) : null
+  const view = sessions ? continueFreshView(session, wasUnderWay) : null
   if (view === null) return null
   const { button, outcome } = view
   const action = button ?? view.send

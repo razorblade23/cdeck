@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from cdeck.board import sessions
-from cdeck.board.continue_fresh import ProgressState, RefusalCode, StopCode
+from cdeck.board.continue_fresh_rules import ProgressState, RefusalCode, StopCode
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import ContinueFreshesDep, SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
@@ -41,6 +41,7 @@ class ContinueFreshProgress(BaseModel):
     state: ProgressState
     reason: ContinueFreshStop | None  # only if it `stopped` or is `note_not_sent`
     note_id: int | None  # of the Continuation Note, once it is saved
+    can_cancel: bool  # whether a Cancel would still keep the conversation
 
 
 class ContinueFreshRead(BaseModel):

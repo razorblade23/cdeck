@@ -2869,6 +2869,8 @@ export interface components {
             reason: components["schemas"]["ContinueFreshStop"] | null;
             /** Note Id */
             note_id: number | null;
+            /** Can Cancel */
+            can_cancel: boolean;
         };
         /** ContinueFreshRead */
         ContinueFreshRead: {

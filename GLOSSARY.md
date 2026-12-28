@@ -225,7 +225,7 @@ To have the Agent of a live Session write a Continuation Note, clear its convers
 _Avoid_: Handoff, restart, compact
 
 **Continuation Note**:
-The Note that Continue fresh saves on the Task: what the Agent wrote for the fresh conversation to go on from, including the background work still running. Each Continue fresh adds one, and the fresh conversation gets the newest.
+The Note that Continue fresh saves on the Task: what the Agent wrote for the fresh conversation to go on from, including the background work still running. Its text is the **handoff**: the reply the Agent gives when asked for it, which is only that until cdeck has saved it. Each Continue fresh adds one, and the fresh conversation gets the newest.
 _Avoid_: Handoff note (which is written when a Session ends, and of which a Task has only one), Carry-over Note (which is a Run's)
 
 **Stop**:

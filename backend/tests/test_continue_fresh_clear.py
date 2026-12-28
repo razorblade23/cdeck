@@ -35,6 +35,7 @@ from test_conversation_tracking import watching_app
 from test_resume import resumed_id
 from test_start import started
 from test_start_comments import linked_task
+from test_start_concurrency import Meanwhile
 from test_sync import REPO, make_synced_project
 from test_sync_timer import wait_until
 from test_tasks import make_task
@@ -42,7 +43,7 @@ from test_tasks import make_task
 from cdeck.board import continue_fresh as continue_fresh_module
 from cdeck.board import sessions as board_sessions
 from cdeck.board.continuation_note import GO_ON, HANDOFF_PROMPT, MAYBE_MORE, REPORTED_SINCE
-from cdeck.session_host import SessionHostError
+from cdeck.session_host import SessionHostError, Turn
 
 __all__ = ["client", "quick_looks", "task_id"]  # fixtures
 
@@ -99,7 +100,7 @@ def test_it_clears_and_sends_the_task_and_the_note_to_the_fresh_conversation(
     hand_off(client, session_host, task_id)
 
     wait_until(lambda: len(typed(session_host, task_id)) == 2)
-    assert state(client) == "clearing"
+    assert reaches(client, "clearing")["can_cancel"] is False
     assert continue_fresh(client)["refusal"] == {
         "code": "under_way",
         "message": "cdeck is continuing this Session fresh already.",
@@ -123,7 +124,8 @@ def test_it_clears_and_sends_the_task_and_the_note_to_the_fresh_conversation(
     session_host.begin_turn(task_id, pasted)
     session_host.report_conversation(task_id, "fresh")
     [note] = client.get(f"/api/tasks/{task_id}/notes").json()
-    assert reaches(client, "done") == {"state": "done", "reason": None, "note_id": note["id"]}
+    found = reaches(client, "done")
+    assert (found["reason"], found["note_id"], found["can_cancel"]) == (None, note["id"], False)
     assert len(typed(session_host, task_id)) == 3
 
 
@@ -283,6 +285,7 @@ def test_it_waits_for_the_turn_of_a_report_to_end_and_then_goes_on(
     waiting_for_the_turn(client, session_host, task_id, monkeypatch)
     found = progress(client)
     assert found is not None and found["reason"] is None and found["note_id"] is not None
+    assert found["can_cancel"] is True
     assert continue_fresh(client)["refusal"]["code"] == "under_way"
     time.sleep(0.05)
     assert typed(session_host, task_id) == [HANDOFF_PROMPT]
@@ -717,6 +720,29 @@ def test_sending_the_note_again_passes_the_reports_on_too(
     assert typed(session_host, task_id)[-1] == fresh_prompt_with(
         f"## Report 1\n\n{HAND_BACK}", "What you had answered by then:\n\nGot it."
     )
+
+
+def test_the_app_is_not_held_up_while_the_log_is_read_to_send_the_note_again(
+    client: TestClient,
+    session_host: FakeSessionHost,
+    task_id: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    not_delivered(client, session_host, task_id, monkeypatch)
+    turns = session_host.turns
+    others = []
+
+    def slow(key: str) -> list[Turn]:
+        others.append(Meanwhile(lambda: cancel(client, task_id), held_back=True))
+        others[-1]()
+        return turns(key)
+
+    monkeypatch.setattr(session_host, "turns", slow)
+    sent(client, task_id)
+    monkeypatch.setattr(session_host, "turns", turns)
+
+    # None for one of the watch that is not answered yet.
+    assert True in (gone := [other.got_through for other in others]) and False not in gone
 
 
 def test_a_note_is_not_sent_again_while_the_agent_is_at_work(

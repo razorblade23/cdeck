@@ -184,7 +184,7 @@ Claude Code doesn't report everything, so a few cases mislead:
 
 There is nothing to set up. cdeck passes its hooks to each Session it launches, with `claude --settings`: they run beside your own hooks, which keep running, and cdeck writes to no settings file of yours or of a Project. Each hook runs a small program with cdeck's Python, which records the state on Claude's tmux pane, so that it moves with it, and prints nothing. cdeck need not be running for that, so after a restart it shows the current state and how long it has really lasted. A Session keeps the hooks it was launched with, so one launched by an earlier version of cdeck may never read **Needs input**, not follow a `/compact`, or read **Ready** while a resumed subagent works.
 
-### The main turn, and Continue fresh
+### The main turn
 
 A Session reads **Working** while subagents run, also once the main agent's turn is over. So beside the state, the hooks record whether that turn is over, which changes no state, sends no [Notification](notifications.md) and leaves the Desk alone:
 
@@ -192,9 +192,25 @@ A Session reads **Working** while subagents run, also once the main agent's turn
 - **Under way** from a prompt, including the one Claude Code sends itself when background work finishes, from a tool call of the main agent's, and while a `/compact` of yours runs.
 - A subagent's events and automatic compaction change nothing.
 
-They also record since when that holds, by which cdeck tells a turn that has ended from one before the last prompt.
+They also record since when that holds, by which cdeck tells a turn that has ended from one before the last prompt. [Continue fresh](#continue-fresh) goes by it.
 
-`GET /api/sessions` gives each live Session `continue_fresh`: whether [Continue fresh](adr/0072-continue-fresh-clears-the-running-conversation-instead-of-restarting-the-session.md) can be pressed on it (`available`) and, if not, a `refusal` with a `code` and a `message` to show. Where several apply, the first of these is given:
+### Codex Sessions
+
+A Codex Session reports the same three states, from the events Codex's hooks report, which cdeck passes with `codex -c hooks.<Event>=…` and `--dangerously-bypass-hook-trust`, for that launch only. They run beside your own Codex hooks and write to no file of yours.
+
+- **Working** from the moment you send a prompt, and again once an approval is given and the tool runs.
+- **Needs input** while an approval prompt is unanswered. A tool starting or finishing clears it.
+- **Ready** when a turn ends, and when you interrupt one with Esc, for which Codex reports no end of turn but an interrupt.
+
+Codex has no subagents or background work to count. A Session has no state until you send its first prompt, as Codex reports nothing before it (so a [New session](#new-session) shows **Running** until then), and a conversation is learned from the same prompt: it is the one Resume continues. A plain-text question from Codex shows as **Ready**, and so does a turn that failed, as Codex reports no failure to tell it from a turn that ended. If you answer **No** to an approval, the Session reads **Needs input** until the turn ends, which it does soon. [Notifications](notifications.md) follow from the state as for Claude Code.
+
+## Continue fresh
+
+**Continue fresh** ([ADR-0072](adr/0072-continue-fresh-clears-the-running-conversation-instead-of-restarting-the-session.md)) has the Agent of a live Session write a handoff, clears its conversation and goes on with the Task from that handoff, in the same Session. You start it; from a percentage of Context use you set, [the bars offer it](#the-offer-in-the-bars).
+
+### When it can be pressed
+
+`GET /api/sessions` gives each live Session `continue_fresh`: whether Continue fresh can be pressed on it (`available`) and, if not, a `refusal` with a `code` and a `message` to show. Where several apply, the first of these is given:
 
 | `code` | When |
 | --- | --- |
@@ -208,7 +224,7 @@ They also record since when that holds, by which cdeck tells a turn that has end
 
 Claude Code reports nothing as you interrupt it with Escape, so after an interrupted reply the turn still counts as under way, and the refusal stays `mid_turn`, until a later turn ends or a conversation is started, resumed or cleared.
 
-#### Writing the Continuation Note
+### Writing the Continuation Note
 
 **Continue fresh** is one press that runs to the end by itself: the Agent writes a handoff, cdeck saves it on the Task as a Note, clears the conversation and sends the fresh one the Task with that Note, in the same Session and Terminal. The button in the Task panel shows for a Task with a live Session of an Agent that supports it, and is disabled, with the reason under it, while it can't be pressed. While one is under way, every open page shows how far it is:
 
@@ -235,7 +251,7 @@ Writing the handoff has no time limit. It stops with the reason under the button
 | `note_not_saved` | The Note couldn't be saved, such as one over 200,000 characters. |
 | `cdeck_failed` | cdeck couldn't read what the Session saved, or the Session saved nothing of the handoff's turn. |
 
-#### Clearing and going on
+### Clearing and going on
 
 cdeck clears the conversation once the main turn has been over for a second. Claude Code reports what ended in the background within a tenth of a second after a turn, which begins the next one, and what cdeck types into a turn could answer a permission prompt of it. While a turn is under way it waits, without a time limit, until you press **Cancel**.
 
@@ -257,7 +273,7 @@ After `/clear` is typed, the Session has 10 seconds to report a new conversation
 
 Then cdeck types the prompt and gives the Agent 10 seconds to report it as sent. If a turn is under way in the new conversation, as when a background result arrived first, Claude Code queues the prompt. Version 2.1.358 reports it as sent even so; should one not, the time doesn't run until that turn is over. After an interrupted turn, which Claude Code doesn't report, it waits until a later turn ends.
 
-#### Sending the Note again
+### Sending the Note again
 
 If the prompt doesn't get through after the conversation was cleared, the progress is `note_not_sent`, and in place of **Continue fresh** the panel shows the reason and **Send the Continuation Note**:
 
@@ -272,7 +288,7 @@ It sends the same kind of prompt, without a handoff and a clear, with the Task's
 
 It passes on the same reports of background work. The offer goes once a prompt is sent in that conversation: if it is the one with the Note after all, the progress reads `done`, and otherwise it is gone. A report of background work doesn't count.
 
-#### Background work that reports back
+### Background work that reports back
 
 A subagent or shell that ends makes Claude Code send a prompt of its own, which isn't taken for one of yours: an `<agent-message>` for a subagent, a `<task-notification>` for a shell, and nothing else in it. If you send such a text yourself, it counts as background work. What becomes of it depends on when it comes:
 
@@ -288,7 +304,7 @@ To know all this, Claude Code's hook keeps a **log of turns** for each Session: 
 
 A log that can't be read, or that no longer goes back to the handoff prompt, may hide a report. Before the clear that stops it, as `cdeck_failed`. After the clear the Note is sent with the reports seen until then, and the prompt tells the Agent that something may be missing, so that it checks on the work the Note lists before it waits for it. In a Session launched by an earlier version of cdeck the log begins with the first prompt after the update, which is enough, as only what follows the press counts.
 
-#### Other things to know
+### Other things to know
 
 If the Session ends at any point, nothing more is typed, and a page that was showing the progress says so where the button was. A Note already saved stays.
 
@@ -298,9 +314,9 @@ If the Session ends at any point, nothing more is typed, and a page that was sho
 - **After a restart of cdeck** nothing goes on by itself: the progress is kept in memory only, and belongs to the one Session. A restart between the clear and the prompt leaves a fresh conversation with nothing sent in it; the Task panel still has the Note.
 - **Claims and Resume:** it is the same Session, so it keeps its [Claims](task-command.md#claims), and once the prompt is sent, Resume continues the fresh conversation.
 
-`POST /api/tasks/{id}/continue-fresh` presses it and `DELETE` cancels it, for you only: an Agent is refused with `agent_forbidden`. How it goes is in `continue_fresh.progress` of the live Session: `null`, or a `state` (`writing_handoff`, `ending_turn`, `clearing`, `sending_note`, `done`, `stopped` or `note_not_sent`), the `reason` of the last two and the `note_id` of the Note, once saved. The Session watch looks at it each time it looks at the Sessions.
+`POST /api/tasks/{id}/continue-fresh` presses it and `DELETE` cancels it, for you only: an Agent is refused with `agent_forbidden`. How it goes is in `continue_fresh.progress` of the live Session: `null`, or a `state` (`writing_handoff`, `ending_turn`, `clearing`, `sending_note`, `done`, `stopped` or `note_not_sent`), the `reason` of the last two, the `note_id` of the Note, once saved, and whether a Cancel would still count (`can_cancel`). The Session watch looks at it each time it looks at the Sessions.
 
-#### The offer in the bars
+### The offer in the bars
 
 The bar of the [Terminal](terminal.md#terminal) page and of the [Focus view](focus-view.md#focus-view) offers Continue fresh once the shown Task's **Context** is at or above the percentage in [Settings](#continue-fresh-offer), 70 until you change it: the figure turns amber, assistive technology hears **Context is getting full** after it, and **Continue fresh** stands beside it. It comes and goes by itself as Context changes, and goes while Context is unknown. It has no dismiss, shows on no Card and not on the Desk, and sends no [Notification](notifications.md). A Codex Session has neither.
 
@@ -309,16 +325,6 @@ While the button can't be pressed it stays, dimmed. Why is in its tooltip, which
 Whatever the percentage and with the offer switched off, the bar shows one that is under way, with its words and **Cancel**, and one that failed, with the reason in a line under the bar, until the next press or the Session's end. If the Note [didn't get through](#sending-the-note-again), **Send the Continuation Note** stands there instead of **Continue fresh**. A refused press shows its reason there too. Of one you cancelled, or that went well, it says nothing: only assistive technology hears it. When the Session ends the bar drops it all; the Task panel is what says that the Session ended while the handoff was being written.
 
 While the [on-screen keyboard is open](phone.md#while-the-on-screen-keyboard-is-open), none of this shows.
-
-### Codex Sessions
-
-A Codex Session reports the same three states, from the events Codex's hooks report, which cdeck passes with `codex -c hooks.<Event>=…` and `--dangerously-bypass-hook-trust`, for that launch only. They run beside your own Codex hooks and write to no file of yours.
-
-- **Working** from the moment you send a prompt, and again once an approval is given and the tool runs.
-- **Needs input** while an approval prompt is unanswered. A tool starting or finishing clears it.
-- **Ready** when a turn ends, and when you interrupt one with Esc, for which Codex reports no end of turn but an interrupt.
-
-Codex has no subagents or background work to count. A Session has no state until you send its first prompt, as Codex reports nothing before it (so a [New session](#new-session) shows **Running** until then), and a conversation is learned from the same prompt: it is the one Resume continues. A plain-text question from Codex shows as **Ready**, and so does a turn that failed, as Codex reports no failure to tell it from a turn that ended. If you answer **No** to an approval, the Session reads **Needs input** until the turn ends, which it does soon. [Notifications](notifications.md) follow from the state as for Claude Code.
 
 ## Context use and plan limits
 
