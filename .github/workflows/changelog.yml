@@ -6,21 +6,33 @@ name: Changelog
 # It runs on the push to main that a merge makes, and asks the API which Pull request that was. GitHub
 # blocks pull_request_target on public repositories, and pull_request can't write for a fork.
 # The title is untrusted input: it stays in shell variables, never in a ${{ }} inside the script.
+#
+# Started by hand, it makes a release instead (docs/testing.md#releases): it raises the version,
+# renames "Unreleased" to it, and pushes that commit to main with its tag, such as v0.2.0.
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to raise
+        type: choice
+        options: [patch, minor, major]
+        default: minor
 
 permissions:
   contents: write
   pull-requests: read
 
-# Two merges at once take turns.
+# Merges and releases take turns. Without `queue: max`, a third run would cancel the waiting one.
 concurrency:
   group: changelog
   cancel-in-progress: false
+  queue: max
 
 jobs:
   changelog:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -51,7 +63,7 @@ jobs:
           PR_NUMBER=$(jq -r .number <<< "$pr")
           PR_URL=$(jq -r .html_url <<< "$pr")
           add() {
-            python3 scripts/changelog.py --title "$PR_TITLE" --number "$PR_NUMBER" --url "$PR_URL"
+            python3 scripts/changelog.py add --title "$PR_TITLE" --number "$PR_NUMBER" --url "$PR_URL"
           }
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
@@ -70,3 +82,31 @@ jobs:
           done
           echo "Could not push the changelog after 3 tries" >&2
           exit 1
+
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::A release is made from main only"
+          exit 1
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: astral-sh/setup-uv@v10.4.0
+      - name: Raise the version, close the changelog's Unreleased and push the tag
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          # Also writes the version to uv.lock, which `uv sync --locked` compares.
+          uv version --project backend --bump "$BUMP" --no-sync
+          version=$(uv version --project backend --short)
+          python3 scripts/changelog.py release --version "$version" --date "$(date -u +%F)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release $version"
+          git tag -a "v$version" -m "cdeck $version"
+          # Both or neither. If main moved meanwhile, this fails and changes nothing: run it again.
+          git push --atomic origin HEAD:main "v$version"

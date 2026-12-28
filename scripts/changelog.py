@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add a merged Pull request to CHANGELOG.md, as the newest bullet under "## Unreleased"."""
+"""Keep CHANGELOG.md: add a merged Pull request under "## Unreleased", or make that a release."""
 
 import argparse
 import re
@@ -37,15 +37,41 @@ def add_entry(text: str, title: str, number: int, url: str) -> str:
     return "\n".join(lines)
 
 
+def release(text: str, version: str, date: str) -> str:
+    """Return `text` with Unreleased renamed to the version, and a new, empty one above it."""
+    lines = text.split("\n")
+    if any(line.split()[:2] == ["##", version] for line in lines):
+        raise ValueError(f"{version} is already in the changelog")
+    if HEADING not in lines:
+        raise ValueError(f"The changelog has no {HEADING!r}")
+    head = lines.index(HEADING)
+    following = next((line for line in lines[head + 1 :] if line.strip()), "## ")
+    if following.startswith("## "):
+        raise ValueError("Nothing is unreleased")
+    lines[head : head + 1] = [HEADING, "", f"## {version} - {date}"]
+    return "\n".join(lines)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--title", required=True)
-    parser.add_argument("--number", required=True, type=int)
-    parser.add_argument("--url", required=True)
     parser.add_argument("--file", default="CHANGELOG.md", type=Path)
+    commands = parser.add_subparsers(dest="command", required=True)
+    add = commands.add_parser("add", help="add a merged Pull request")
+    add.add_argument("--title", required=True)
+    add.add_argument("--number", required=True, type=int)
+    add.add_argument("--url", required=True)
+    cut = commands.add_parser("release", help="rename Unreleased to a version")
+    cut.add_argument("--version", required=True)
+    cut.add_argument("--date", required=True)
     args = parser.parse_args()
     old = args.file.read_text(encoding="utf-8")
-    new = add_entry(old, args.title, args.number, args.url)
+    if args.command == "add":
+        new = add_entry(old, args.title, args.number, args.url)
+    else:
+        try:
+            new = release(old, args.version, args.date)
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
     if new != old:
         args.file.write_text(new, encoding="utf-8")
 
