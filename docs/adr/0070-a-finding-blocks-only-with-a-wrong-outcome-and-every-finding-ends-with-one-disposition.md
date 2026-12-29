@@ -1,6 +1,6 @@
 # A finding blocks only with a wrong outcome, and every finding ends with one disposition
 
-Status: accepted (T-1095), not built. Amends [ADR-0045](0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md). Amended by [ADR-0071](0071-a-changes-goal-is-part-of-the-text-it-is-judged-against-and-only-you-change-it.md): work nobody asked for blocks too. Amended by [ADR-0073](0073-a-run-is-ready-to-merge-when-it-reaches-its-merge-step-and-cdecks-checks-pass-there.md): you overrule a blocking finding at a Gate. It is part of the review ladder (T-920), whose spec will say how it is built.
+Status: accepted (T-1095), not built. Amends [ADR-0045](0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md). Amended by [ADR-0071](0071-a-changes-goal-is-part-of-the-text-it-is-judged-against-and-only-you-change-it.md): work nobody asked for blocks too. Amended by [ADR-0073](0073-a-run-is-ready-to-merge-when-it-reaches-its-merge-step-and-cdecks-checks-pass-there.md): you overrule a blocking finding at a Gate. Amended by [ADR-0074](0074-a-change-to-what-a-user-sees-gets-a-page-check-by-an-agent-that-uses-the-pages.md): a design review uses this bar too, not P0 to P3. It is part of the review ladder (T-920), whose spec will say how it is built.
 
 The review of a Run marked findings `fix`, `reject` or `defer`, with no bar for `fix`. Of 49 first reviews that asked for a fix, 19 named only documents, smells or lint, and each cost a fix and a second full review. The fixer had to fix every item, right or wrong, and a deferred finding ended as a line in a Notification.
 
@@ -24,7 +24,7 @@ The absence of a mechanism (a retry, a lock, a limit) is never a defect by itsel
 
 **A deferred finding becomes a Task** when the Run ends, merged or not: a Local Task with `needs-triage`, no Assessment, the trigger, path and outcome, and the Task and Run it came from. An open Task that already covers it is named instead. No Run begins on it without you.
 
-The shipped reference Workflows use this bar and these words. A design review keeps the severities P0 to P3 of its own skill: P0 and P1 are blocking, P2 is a tidy-up and P3 is only listed. A P2 fix changes what a user sees, so how it is reviewed is left open.
+The shipped reference Workflows use this bar and these words, and so does a design review, whatever severities its own skill has. A finding that doesn't block and whose fix would change what a user sees is only listed (ADR-0074).
 
 ## Considered Options
 

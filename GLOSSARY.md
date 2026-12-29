@@ -314,6 +314,10 @@ _Avoid_: Polish, nit, minor
 How a Finding ended: fixed, rejected or deferred, with the reason. A deferred one is real wrong behaviour older than the change, or a Blocking one that you put off, and becomes a Task.
 _Avoid_: Mark, resolution (which is about Conflicts), status
 
+**Page check**:
+A look at what a change does to what a user sees, by an Agent other than its author that opens and uses the changed pages, not only reads the code or a picture. It gives Findings like any review. Pages it couldn't see are **unseen**, which is never a pass.
+_Avoid_: UX review, visual review, screenshot review, design review (which is a design Workflow's own)
+
 **Ready to merge**:
 Said of a Run that reached its Workflow's Merge step with cdeck's own checks passed there, whether or not it then Merges: its review ended clean or you overruled it, and its tests passed on the very commit to be merged. A later commit ends it. A Run that ended before that step is **not ready to merge**; work with no Merge step in its Workflow, or done in a Session, is not judged.
 _Avoid_: Ready alone (which is a Session's state), Completed (which says nothing of the work), approved, green
