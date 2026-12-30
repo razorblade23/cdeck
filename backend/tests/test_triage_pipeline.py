@@ -258,7 +258,7 @@ WORKFLOWS = SHIPPED.parent
 FOLLOW_ON = {
     "trivial": (
         "trivial",
-        {"outcome": "done", "summary": "Fixed.", "track": "small", "reason": "-"},
+        {"outcome": "done", "summary": "Fixed.", "checked": "-", "pages": "", "reason": "-"},
         "completed",
     ),
     "small": ("small", {"outcome": "done", "category": "bug", "brief": "Brief."}, "at_gate"),
@@ -278,10 +278,12 @@ FOLLOW_ON = {
 
 CLEAN_REVIEW = {
     "verdict": "clean",
+    "findings": [],
+    "tidy_ups": "none",
     "brief": "",
-    "judgement": "None.",
-    "standards": "-",
-    "spec": "-",
+    "page_check": "not_needed",
+    "head": "0" * 40,
+    "note": "",
     "questions": "",
 }
 
