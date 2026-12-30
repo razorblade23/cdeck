@@ -104,7 +104,7 @@ function PanelControls({
   beside?: ReactNode
 }) {
   const offer = task.has_session ? null : sessionOffer(task)
-  const { button, pickers, agents, reset } = useOpenOffer(task, opening, true)
+  const { button, pickers, agents, reset } = useOpenOffer(task, opening, { inPanel: true })
   // Default again once nothing is offered, as on a Card, whose offer is unmounted then.
   if (offer === null) reset()
   return (
@@ -151,7 +151,11 @@ function PanelControls({
  * are held here alone, so they are the defaults again after a `reset`, once what uses this has gone,
  * and after a reload.
  */
-function useOpenOffer(task: Task, opening: Opening, inPanel = false) {
+function useOpenOffer(
+  task: Task,
+  opening: Opening,
+  { inPanel = false }: { inPanel?: boolean } = {},
+) {
   const [model, setModel] = useState<string | null>(null)
   // The Agent chosen, null for the default one, which Start then leaves to the server.
   const [agent, setAgent] = useState<string | null>(null)

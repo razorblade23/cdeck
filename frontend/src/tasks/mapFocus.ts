@@ -26,16 +26,23 @@ export function sameButton(texts: string[], was: MapButton): number | null {
   return same[was.nth] ?? same.at(-1) ?? 0
 }
 
+/** What has just been closed, and how it came to be open. */
+export type ClosedTask = {
+  /** The number pressed in the map to open it, or the Task it was reached from. */
+  pressed: MapButton | null
+  closed: number | null
+  firstOpened: number | null
+}
+
 /**
- * What gets the focus when the Task open is closed: the number `pressed` in the map to open one, or
- * the item it was in. If that has gone, or no number was pressed, the item of the Task `closed`, or
- * else of the one `firstOpened`. Null if none of them is on the map.
+ * What gets the focus when a Task is closed: the number `pressed`, or the item it was in. If that has
+ * gone, or no number was pressed, the item of the Task `closed`, or else of the one `firstOpened`.
+ * Null if none of them is on the map.
  */
 export function focusOnClose(
   textsOf: (taskId: number) => string[],
-  opened: { pressed: MapButton | null; closed: number | null; firstOpened: number | null },
+  { pressed, closed, firstOpened }: ClosedTask,
 ): { taskId: number; index: number } | null {
-  const { pressed, closed, firstOpened } = opened
   const index = pressed && sameButton(textsOf(pressed.taskId), pressed)
   if (pressed && index !== null) return { taskId: pressed.taskId, index }
   const taskId = [closed, firstOpened].find((id) => id !== null && textsOf(id).length > 0)

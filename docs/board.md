@@ -298,7 +298,7 @@ The next step is worked out from what cdeck knows, and a Blocked Task has one on
 
 If the Runs or the Desk can't be read, the map shows without next steps and says so. With the [Label filter](#filtering-by-label) on, it keeps each group with at least one Task that has every Label chosen, and keeps it whole, so that no chain is cut. The number on the switch still counts every Blocked Task.
 
-Opening a Task leaves the map as it is, and closing it gives back the scroll position and the focus. After a Task number in an item the focus goes back to that number, however many Tasks you went through in the panel. If the number has gone, it goes to the title of the item it was in, or if that has gone too, to the item of the Task you closed or first opened, and the map scrolls to it if it is out of view. When a live update takes a Task off the map, what is left of its group stays in place, scrolled as it was, and the focus stays on the item that had it.
+Opening a Task leaves the map as it is, and closing it gives back the scroll position and the focus. After a Task number in an item the focus goes back to that number, however many Tasks you went through in the panel; where the map shows beside the panel, to the one you pressed last. If the number has gone, it goes to the title of the item it was in, or if that has gone too, to the item of the Task you closed or first opened, and the map scrolls to it if it is out of view. When a live update takes a Task off the map, what is left of its group stays in place, scrolled as it was, and the focus stays on the item that had it.
 
 ## Live updates
 

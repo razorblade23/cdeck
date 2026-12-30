@@ -32,8 +32,8 @@ import {
   type MapLine,
   type NamedOnMap,
 } from './blockedMap'
-import { focusSameButton, mapButtonOf } from './focusInMap'
 import type { MapButton } from './mapFocus'
+import { focusSameButton, mapButtonOf } from './mapFocusDom'
 import { TaskNumber } from './TaskNumber'
 
 /** Open a Task from the map, with the number `pressed` for it, or null if that was its title. */

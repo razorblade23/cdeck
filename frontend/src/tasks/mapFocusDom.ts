@@ -1,5 +1,5 @@
 import { afterClosing } from '../navigation'
-import { focusOnClose, mapButton, sameButton, type MapButton } from './mapFocus'
+import { focusOnClose, mapButton, sameButton, type ClosedTask, type MapButton } from './mapFocus'
 
 const buttonsOf = (map: HTMLElement, taskId: number) => [
   ...map.querySelectorAll<HTMLElement>(`[data-task-id="${taskId}"] button`),
@@ -22,15 +22,15 @@ export function focusSameButton(map: HTMLElement, was: MapButton) {
 }
 
 /**
- * Gives the focus back when the Task open is closed (see `focusOnClose`). With a number `pressed`,
+ * Gives the focus back when a Task is closed (see `focusOnClose`). With a number `pressed`,
  * what gets it is brought into view, which moves nothing while the number is where it was.
  */
-export function focusMapOnClose(map: HTMLElement, opened: Parameters<typeof focusOnClose>[1]) {
-  const target = focusOnClose((taskId) => textsOf(buttonsOf(map, taskId)), opened)
+export function focusMapOnClose(map: HTMLElement, task: ClosedTask) {
+  const target = focusOnClose((taskId) => textsOf(buttonsOf(map, taskId)), task)
   if (!target) return
   const button = buttonsOf(map, target.taskId)[target.index]
   button.focus({ preventScroll: true })
-  if (!opened.pressed || isInView(button)) return
+  if (!task.pressed || isInView(button)) return
   const bringIntoView = () => button.scrollIntoView({ block: 'center', inline: 'nearest' })
   bringIntoView()
   // Again on a phone, where the browser then puts back the scroll position from before.

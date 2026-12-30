@@ -52,8 +52,8 @@ import { useProjectColourStyle } from '../projects/api'
 import { HandoffNotePreview } from './HandoffNote'
 import { IconButton } from '../IconButton'
 import { Icon } from '../icons'
-import { focusMapOnClose } from './focusInMap'
-import type { MapButton } from './mapFocus'
+import type { ClosedTask, MapButton } from './mapFocus'
+import { focusMapOnClose } from './mapFocusDom'
 import { MoveButton, type Moving } from './MoveButton'
 import { isDraftChanged, useNoteDrafts } from './noteDrafts'
 import { NewSession } from './NewSession'
@@ -294,7 +294,7 @@ export function Board(props: {
     if (taskId === openTaskId) return true
     if (!askToLoseText()) return false
     // From one Task to another, closing still goes back to where the first was opened from.
-    if (openTaskId === null) pressedInMap.current = null
+    if (!openedTask) pressedInMap.current = null
     showPanel(taskId)
     return true
   }
@@ -521,9 +521,10 @@ function focusCard(taskId: number | null): boolean {
 /**
  * Has the Task that `fills` the page start at its top, with the focus on its title, and the Board
  * come back scrolled as it was, with the focus on the Task's Card, or on that of the Task first
- * opened. In the Blocked view it goes to the number `pressed` there, if any, or to an item. Where only the window's width has changed, the focus stays where it is, in view. At the
- * other widths, where the Board stays as it is under the panel, the Blocked view gets the focus back
- * from a panel that closes with it.
+ * opened. In the Blocked view it goes to the number `pressed` there, if any, or to an item. Where
+ * only the window's width has changed, the focus stays where it is, in view. At the other widths,
+ * where the Board stays as it is under the panel, the Blocked view gets the focus back from a panel
+ * that closes with it.
  */
 function useFillingPage(
   openedId: number | null,
@@ -549,7 +550,7 @@ function useFillingPage(
     last.current = { openedId, fills }
     if (was.openedId === null) firstOpened.current = openedId
     const map = document.querySelector<HTMLElement>('.blocked-map')
-    const opened = {
+    const task: ClosedTask = {
       pressed: pressed.current,
       closed: was.openedId,
       firstOpened: firstOpened.current,
@@ -557,7 +558,7 @@ function useFillingPage(
     if (!fills && !was.fills) {
       const closed = openedId === null && was.openedId !== null
       const lost = document.activeElement === document.body
-      if (closed && lost && map) focusMapOnClose(map, opened)
+      if (closed && lost && map) focusMapOnClose(map, task)
       return
     }
     window.scrollTo(0, fills ? 0 : scrolledTo.current)
@@ -568,7 +569,7 @@ function useFillingPage(
     } else if (openedId !== null) {
       panel?.querySelector<HTMLElement>('.panel-title-row h2')?.focus({ preventScroll: true })
     } else if (map) {
-      focusMapOnClose(map, opened)
+      focusMapOnClose(map, task)
     } else if (!focusCard(was.openedId)) {
       focusCard(firstOpened.current)
     }
