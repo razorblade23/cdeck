@@ -6,7 +6,6 @@ since ends it. A Run that is not judged, or whose verdict has ended, is shown as
 """
 
 import logging
-from contextlib import suppress
 
 from pydantic import BaseModel
 from sqlmodel import Session, col, select
@@ -16,7 +15,7 @@ from cdeck.board.models import Note
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
-from cdeck.git import Git, GitError
+from cdeck.git import Git
 from cdeck.workflows import files, findings, merge_verdict
 from cdeck.workflows.merge_verdict import (
     CommitSince,
@@ -86,10 +85,7 @@ def of_run(db: Session, git: Git, run: Run) -> ReadinessRead | None:
         )
     task = get_task(db, run.task_id)
     directory = get_project(db, task.project_id).working_dir
-    head = None
-    if task.worktree_branch is not None:
-        with suppress(GitError):
-            head = git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
+    head = merge_verdict.task_head(git, directory, task.worktree_branch)
     named = _named(db, run)
     if verdict is None:
         return _known(db, git, run, merge, directory, head, named)
@@ -202,12 +198,8 @@ def note_merged_anyway(db: Session, task_id: int, head: str) -> None:
     lines = [f"Merged anyway at {head[:12]}, though the Run was not ready to merge."]
     lines.append(f"Why not: {verdict.reason}")
     lines += _also_merged_past(verdict)
-    still_open = [
-        f"- {one.key} #{finding['number']}: {finding.get('title', '')}"
-        for one in findings.of_run(db, run)
-        for finding in one.findings
-        if finding["state"] == "open"
-    ]
+    # What is named and not overruled is open.
+    still_open = [f"- {f.step} #{f.number}: {f.title}" for f in _named(db, run) if not f.overruled]
     if still_open:
         listed = "\n".join(still_open)
         lines.append(f"Findings open when merged:\n{listed}")

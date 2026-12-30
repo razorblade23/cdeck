@@ -37,13 +37,12 @@ def _problem(merge_id: str, key: str, condition: dict, before: dict[str, dict]) 
         kinds = " or ".join(kind.capitalize() for kind in _KINDS[key])
         return f"{what}, but {step_id!r} is no {kinds} step that comes before it."
     schema = step.get("output", {}).get("properties", {}).get(field)
-    if not isinstance(schema, dict) or not isinstance(schema.get("enum"), list):
+    if (found := files._unlisted_word(schema, condition["in"])) is None:
+        return None
+    index, word = found
+    if index is None:
         return f"{what}, which is no `enum` field of the `output` of {step_id!r}."
-    values = {files._enum_text(v) for v in schema["enum"]}
-    for word in condition["in"]:
-        if (text := files._enum_text(word)) not in values:
-            return f"{what} with the word {text!r}, which is not a value {reference!r} can have."
-    return None
+    return f"{what} with the word {word!r}, which is not a value {reference!r} can have."
 
 
 def _before(steps: list[dict], target: str) -> list[dict] | None:

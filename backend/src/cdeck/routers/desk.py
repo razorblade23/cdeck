@@ -29,7 +29,6 @@ from cdeck.workflows.models import (
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.run_lookup import TRACK_GATE_KEY
 from cdeck.workflows.runs import (
-    FAILURE_TEXT,
     asking_attempt,
     reached_file_changing_step,
     waiting_gate,
@@ -245,7 +244,7 @@ def _merge_reason(run: Run, steps: list[Step], unready: bool) -> str | None:
     verdict = merge_verdict.read(run) if unready or at_merge else None
     if verdict is None or verdict.ready:
         return None
-    return verdict.reason or FAILURE_TEXT.get(verdict.code)
+    return verdict.reason
 
 
 def _needs_you_since(db: Db, run: Run, asking: tuple[Step, Attempt] | None) -> datetime | None:

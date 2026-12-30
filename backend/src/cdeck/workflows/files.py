@@ -1587,6 +1587,20 @@ def _enum_text(value: Any) -> str:
     return ("true" if value else "false") if isinstance(value, bool) else str(value)
 
 
+def _unlisted_word(schema: Any, words: list[Any]) -> tuple[int | None, str] | None:
+    """What keeps `words` from being values of the field of `schema`, which must have an `enum`:
+    `(None, "")` where it has none, else the first word that is not in it, with its place; None
+    where each of them is a value.
+    """
+    if not isinstance(schema, dict) or not isinstance(schema.get("enum"), list):
+        return None, ""
+    values = {_enum_text(v) for v in schema["enum"]}
+    for index, word in enumerate(words):
+        if (text := _enum_text(word)) not in values:
+            return index, text
+    return None
+
+
 def _has_issue_step(steps: list[dict]) -> bool:
     return any(step["type"] == "issue" for step in walk(steps))
 

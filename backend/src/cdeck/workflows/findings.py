@@ -13,7 +13,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.workflows import overruling, settling
+from cdeck.workflows import filled_fields, overruling, settling
 from cdeck.workflows.models import Attempt, Run, Step
 
 _TEXT = {"type": "string"}
@@ -60,20 +60,10 @@ def fields_in(workflow: dict[str, Any]) -> dict[str, str]:
 def file_problem(step: dict[str, Any]) -> tuple[str, tuple[Any, ...]] | None:
     """What is wrong with the Step's `findings` key, and where in the Step, or None."""
     name = step["findings"]
-    field = step.get("output", {}).get("properties", {}).get(name)
     start = f"Step {step['id']!r}: `findings` names {name!r}"
-    if not isinstance(field, dict) or field.get("type") != "array":
-        return f"{start}, which must be an array field (`type: array`) of its `output`.", (
-            "findings",
-        )
-    if "items" in field:
-        return f"{start}, whose `items` cdeck fills in: take `items` out.", (
-            "output",
-            "properties",
-            name,
-            "items",
-        )
-    return None
+    if (found := filled_fields.problem(step, name, start)) is None:
+        return None
+    return found[0], found[1] or ("findings",)
 
 
 def filled(schema: dict[str, Any] | None, field: str | None) -> dict[str, Any] | None:
@@ -82,18 +72,7 @@ def filled(schema: dict[str, Any] | None, field: str | None) -> dict[str, Any] |
     """
     if schema is None or field is None:
         return schema
-    items = {
-        "type": "object",
-        "additionalProperties": False,
-        "required": list(PROPERTIES),
-        "properties": PROPERTIES,
-    }
-    properties = dict(schema["properties"])
-    properties[field] = {**properties[field], "items": items}
-    required = schema.get("required", [])
-    if field not in required:
-        required = [*required, field]
-    return {**schema, "required": required, "properties": properties}
+    return filled_fields.filled(schema, field, PROPERTIES)
 
 
 def output_problem(

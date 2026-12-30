@@ -64,22 +64,21 @@ def _condition_problem(step: dict, until: dict, at: _Place) -> tuple[str, _Place
             (*at, "value"),
         )
     fields = given(direct[key])
-    schema_of_field = None if fields is None else fields.get(field)
-    if schema_of_field is None or not isinstance(schema_of_field.get("enum"), list):
+    schema = None if fields is None else fields.get(field)
+    if (found := files._unlisted_word(schema, until["in"])) is None:
+        return None
+    index, word = found
+    if index is None:
         return (
             f"Repeat {step['id']!r}: `until` reads {until['value']!r}, which must be a field of "
             "the Step's output with an `enum`.",
             (*at, "value"),
         )
-    values = {files._enum_text(v) for v in schema_of_field["enum"]}
-    for index, value in enumerate(until["in"]):
-        if files._enum_text(value) not in values:
-            return (
-                f"Repeat {step['id']!r}: `until` gives {files._enum_text(value)!r}, which is not "
-                f"a value of the `enum` of {until['value']!r}.",
-                (*at, "in", index),
-            )
-    return None
+    return (
+        f"Repeat {step['id']!r}: `until` gives {word!r}, which is not a value of the `enum` of "
+        f"{until['value']!r}.",
+        (*at, "in", index),
+    )
 
 
 def given(step: dict) -> dict[str, Any] | None:

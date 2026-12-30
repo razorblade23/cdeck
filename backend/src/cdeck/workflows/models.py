@@ -307,6 +307,11 @@ def live(steps: Sequence[Step]) -> list[Step]:
     return [step for step in steps if not step.replaced]
 
 
+def last_reached(steps: Sequence[Step], key: str) -> Step | None:
+    """The latest record of the Step `key` among `steps` that is not Skipped, or None."""
+    return next((s for s in reversed(steps) if s.key == key and s.state != "skipped"), None)
+
+
 class Attempt(SQLModel, table=True):
     """One carrying out of an Agent step, with its own conversation, record, cost and limits."""
 

@@ -8,6 +8,8 @@ a list. Nobody reviews such a fix, so the fixer's word stands, for tidy-ups and 
 from collections.abc import Iterable
 from typing import Any
 
+from cdeck.workflows import filled_fields
+
 # The fields of one answer, each required and no other allowed, which Codex insists on.
 PROPERTIES: dict[str, dict[str, Any]] = {
     "number": {"type": "integer", "minimum": 1, "description": "The tidy-up's number in the list."},
@@ -49,23 +51,13 @@ def _problem(step: dict, listed: set[str]) -> tuple[str, tuple] | None:
     start = f"Step {step['id']!r}: `settles.findings` names {target!r}"
     if target not in listed:
         return f"{start}, which is no earlier step with `findings`.", ("settles", "findings")
-    field = step.get("output", {}).get("properties", {}).get(name)
     start = f"Step {step['id']!r}: `settles.from` names {name!r}"
-    if not isinstance(field, dict) or field.get("type") != "array":
-        return f"{start}, which must be an array field (`type: array`) of its `output`.", (
-            "settles",
-            "from",
-        )
+    found = filled_fields.problem(step, name, start)
+    if found is not None and not found[1]:
+        return found[0], ("settles", "from")
     if name == step.get("findings"):
         return f"{start}, but `findings` names that field too.", ("settles", "from")
-    if "items" in field:
-        return f"{start}, whose `items` cdeck fills in: take `items` out.", (
-            "output",
-            "properties",
-            name,
-            "items",
-        )
-    return None
+    return found
 
 
 def filled(schema: dict[str, Any] | None, settles: dict[str, str] | None) -> dict[str, Any] | None:
@@ -74,19 +66,7 @@ def filled(schema: dict[str, Any] | None, settles: dict[str, str] | None) -> dic
     """
     if schema is None or settles is None:
         return schema
-    field = settles["from"]
-    items = {
-        "type": "object",
-        "additionalProperties": False,
-        "required": list(PROPERTIES),
-        "properties": PROPERTIES,
-    }
-    properties = dict(schema["properties"])
-    properties[field] = {**properties[field], "items": items}
-    required = schema.get("required", [])
-    if field not in required:
-        required = [*required, field]
-    return {**schema, "required": required, "properties": properties}
+    return filled_fields.filled(schema, settles["from"], PROPERTIES)
 
 
 def settled(findings: list[dict], answers: list[dict]) -> list[dict]:

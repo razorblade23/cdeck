@@ -63,14 +63,13 @@ def _problem(step: dict, path: _Place, earlier: _Fields) -> tuple[str, _Place] |
     wanted = "an `enum` field of an earlier Step's output, or a Repeat's `pass` or `met`"
     if schema is None:
         return f"{what}, which no earlier Step gives. It must be {wanted}.", (*at, "value")
-    if not isinstance(schema.get("enum"), list):
+    if (found := files._unlisted_word(schema, when["in"])) is None:
+        return None
+    index, word = found
+    if index is None:
         return f"{what}, which has no `enum`. It must be {wanted}.", (*at, "value")
-    values = {files._enum_text(v) for v in schema["enum"]}
-    for index, value in enumerate(when["in"]):
-        if files._enum_text(value) not in values:
-            return (
-                f"Step {step['id']!r}: `when.in` gives {files._enum_text(value)!r}, which is not "
-                f"a value {reference!r} can have.",
-                (*at, "in", index),
-            )
-    return None
+    return (
+        f"Step {step['id']!r}: `when.in` gives {word!r}, which is not a value {reference!r} "
+        "can have.",
+        (*at, "in", index),
+    )

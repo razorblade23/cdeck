@@ -14,9 +14,9 @@ from sqlmodel import Session
 
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
-from cdeck.git import Git, GitError
+from cdeck.git import Git
 from cdeck.workflows import merge_step, merge_verdict
-from cdeck.workflows.models import Run, Step, live
+from cdeck.workflows.models import Run, Step, last_reached, live
 from cdeck.workflows.run_lookup import step_definition
 
 
@@ -59,13 +59,8 @@ def of(db: Session, git: Git, run: Run, merge: Step, steps: list[Step]) -> Retes
     if claims.test is None or claims.test_left is None:
         return None  # the step names no test, or that never ran
     task = get_task(db, run.task_id)
-    if task.worktree_branch is None:
-        return None
-    try:
-        directory = get_project(db, task.project_id).working_dir
-        head = git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
-    except GitError:
-        return None
+    directory = get_project(db, task.project_id).working_dir
+    head = merge_verdict.task_head(git, directory, task.worktree_branch)
     if head is None or head == claims.test_left:
         return None
     if head in claims.verified:
@@ -74,10 +69,7 @@ def of(db: Session, git: Git, run: Run, merge: Step, steps: list[Step]) -> Retes
     own = merge_step.facts_of(db, run, merge).own_commits
     if head in own and merge.failure_reason != "merge_not_tested":
         return None
-    record = next(
-        (s for s in reversed(live(steps)) if s.key == claims.test.step and s.state != "skipped"),
-        None,
-    )
+    record = last_reached(live(steps), claims.test.step)
     return None if record is None else Retest(record, claims.test_blocked)
 
 

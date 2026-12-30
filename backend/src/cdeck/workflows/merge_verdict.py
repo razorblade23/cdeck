@@ -9,7 +9,6 @@ no look had judged it.
 """
 
 from collections.abc import Sequence
-from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -23,7 +22,7 @@ from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, MergeRefused, deleted_by_hand
 from cdeck.workflows import findings, overruling, rendering, step_values
-from cdeck.workflows.models import MERGE_STEP_TYPE, Attempt, Run, Step, live
+from cdeck.workflows.models import MERGE_STEP_TYPE, Attempt, Run, Step, last_reached, live
 
 # The word a bare `<step>.<field>` stands for, by key.
 WORDS = {"reviewed": "clean", "tested": "passed"}
@@ -205,7 +204,8 @@ def claims_of(db: Session, run: Run, definition: dict[str, Any], step_id: int | 
     test, ran = _test(tested[0], steps, latest) if tested else (None, False)
     record, left, blocked = None, None, None
     if test is not None and ran:
-        record = next(s for s in reversed(steps) if s.key == test.step and s.state != "skipped")
+        record = last_reached(steps, test.step)
+        assert record is not None  # it has an Attempt
         attempt = latest[test.step]
         left = attempt.head_after if attempt.step_id == record.id else None
         blocked = _why_not_again(record, steps)
@@ -258,10 +258,8 @@ def _value_of(step: Step, name: str) -> str | None:
 
 def _review(db: Session, run: Run, condition: dict[str, Any], steps: list[Step]) -> ReviewCheck:
     key, name = condition["value"].split(".", 1)
-    reached = [s for s in steps if s.key == key and s.state != "skipped"]
-    if not reached:
+    if (last := last_reached(steps, key)) is None:
         return ReviewCheck(step=key, field=name, value=None, holds=True, why="never_ran")
-    last = reached[-1]
     value = _value_of(last, name)
     check = {"step": key, "field": name, "value": value}
     if value is not None and step_values.matches(condition, [last]):
@@ -283,11 +281,10 @@ def _test(
     condition: dict[str, Any], steps: list[Step], latest: dict[str, Attempt]
 ) -> tuple[TestCheck, bool]:
     key, name = condition["value"].split(".", 1)
-    reached = [s for s in steps if s.key == key and s.state != "skipped"]
+    last = last_reached(steps, key)
     attempt = latest.get(key)
-    if not reached or attempt is None:
+    if last is None or attempt is None:
         return TestCheck(step=key, field=name, value=None, holds=False, commit=None), False
-    last = reached[-1]
     value = _value_of(last, name)
     said = value is not None and bool(step_values.matches(condition, [last]))
     at = None
@@ -370,6 +367,26 @@ def look(
     except (GitError, MergeRefused):
         pass
     return Looked(head, None, uncommitted, conflict, moved, commits)
+
+
+def task_head(
+    git: Git,
+    directory: str,
+    branch: str | None,
+    asked: dict[str, dict[str, str]] | None = None,
+) -> str | None:
+    """Where a Task's branch is in the Project's repository; None where it has none, or git can't
+    say. `asked` keeps the branches of each repository read, so that git is asked for them once.
+    """
+    if branch is None:
+        return None
+    asked = {} if asked is None else asked
+    if directory not in asked:
+        try:
+            asked[directory] = git.refs(directory)
+        except GitError:
+            asked[directory] = {}
+    return asked[directory].get(f"refs/heads/{branch}")
 
 
 def commits_since(
@@ -563,11 +580,8 @@ def ended_before(db: Session, git: Git, run: Run, *, by_answer: bool = False) ->
         problem = ("ended_before_merge", "The Run ended before its Merge step.")
     claims = claims_of(db, run, merge, None)
     task = get_task(db, run.task_id)
-    head = None
     directory = get_project(db, task.project_id).working_dir
-    if task.worktree_branch is not None:
-        with suppress(GitError):
-            head = git.refs(directory).get(f"refs/heads/{task.worktree_branch}")
+    head = task_head(git, directory, task.worktree_branch)
     looked = Looked(head=head, commits=commits_since(git, directory, claims.review_commit, head))
     verdict = _verdict(claims, looked, problem)
     store(db, run, verdict.model_copy(update={"ended_by_answer": by_answer}))
