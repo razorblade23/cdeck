@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Decide which changes get a Page check ([#694](https://github.com/razorblade23/cdeck/pull/694))
 - Decide when a Run is ready to merge ([#693](https://github.com/razorblade23/cdeck/pull/693))
 - Replace "Continue fresh" button in header bar with an icon ([#692](https://github.com/razorblade23/cdeck/pull/692))
 
