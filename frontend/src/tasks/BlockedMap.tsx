@@ -32,7 +32,12 @@ import {
   type MapLine,
   type NamedOnMap,
 } from './blockedMap'
+import type { MapButton } from './mapFocus'
+import { focusSameButton, mapButtonOf } from './mapFocusDom'
 import { TaskNumber } from './TaskNumber'
+
+/** Open a Task from the map, with the number `pressed` for it, or null if that was its title. */
+type OpenFromMap = (taskId: number, pressed: MapButton | null) => void
 
 /** What every item of the map is given, whichever form it is in. */
 type ItemContext = {
@@ -40,7 +45,7 @@ type ItemContext = {
   /** The Task a number in cdeck's words names. */
   taskOfNumber: (number: number) => NamedOnMap | undefined
   openedTaskId: number | undefined
-  onOpenTask: (taskId: number) => void
+  onOpenTask: OpenFromMap
   phone: boolean
 }
 
@@ -56,7 +61,7 @@ export function BlockedMap(props: {
   projectId: number
   labelFilter: string[]
   openedTaskId: number | undefined
-  onOpenTask: (taskId: number) => void
+  onOpenTask: OpenFromMap
   /** Kept mounted out of sight, while a Task fills the page. */
   hidden: boolean
 }) {
@@ -162,23 +167,15 @@ function useCarriedKeys<S>(sets: readonly S[], tasksOf: (set: S) => number[]): M
  * layer or group and so drawn its item anew. React tells of no blur then, as it does of any other.
  */
 function useKeptFocus(section: RefObject<HTMLElement | null>) {
-  const focused = useRef<{ taskId: string; text: string | null } | null>(null)
+  const focused = useRef<MapButton | null>(null)
   useLayoutEffect(() => {
     const was = focused.current
-    if (!was || document.activeElement !== document.body) return
-    const buttons = [
-      ...(section.current?.querySelectorAll<HTMLElement>(
-        `[data-task-id="${was.taskId}"] button`,
-      ) ?? []),
-    ]
-    const same = buttons.find((button) => button.textContent === was.text)
-    const title = buttons.find((button) => button.matches('.blocked-title'))
-    ;(same ?? title)?.focus({ preventScroll: true })
+    if (!was || !section.current || document.activeElement !== document.body) return
+    focusSameButton(section.current, was)
   })
   return {
     onFocus: ({ target }: FocusEvent<HTMLElement>) => {
-      const taskId = target.closest<HTMLElement>('[data-task-id]')?.dataset.taskId
-      focused.current = taskId ? { taskId, text: target.textContent } : null
+      focused.current = mapButtonOf(target)
     },
     onBlur: () => {
       focused.current = null
@@ -333,7 +330,7 @@ function Item({ task, context }: { task: CardTask; context: ItemContext }) {
         type="button"
         className="blocked-title"
         aria-current={context.openedTaskId === task.id || undefined}
-        onClick={() => context.onOpenTask(task.id)}
+        onClick={() => context.onOpenTask(task.id, null)}
       >
         <TaskNumber number={task.number} />
         {task.title}
@@ -401,7 +398,7 @@ function LinkedText({ text, context }: { text: string; context: ItemContext }) {
         <button
           type="button"
           title={task.title}
-          onClick={() => context.onOpenTask(task.id)}
+          onClick={(e) => context.onOpenTask(task.id, mapButtonOf(e.currentTarget))}
         >
           {number}
         </button>
