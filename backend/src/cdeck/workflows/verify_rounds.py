@@ -81,9 +81,22 @@ def _last(db: Session, step: Step) -> Attempt | None:
 def due(db: Session, step: Step) -> Attempt | None:
     """The Attempt whose failed verifying the step's next Attempt is a round for, if any."""
     last = _last(db, step)
+    if last is not None and step.fallback_note is not None and last.verify_round is not None:
+        # A round's Attempt met a Plan limit: the fallback makes the same round.
+        last = _before(db, step, last)
     if last is None or not (last.verification or {}).get("next_round"):
         return None
     return last
+
+
+def _before(db: Session, step: Step, attempt: Attempt) -> Attempt | None:
+    """The newest Attempt before this one that was verified."""
+    query = (
+        select(Attempt)
+        .where(Attempt.step_id == step.id, Attempt.number < attempt.number)
+        .order_by(col(Attempt.number).desc())
+    )
+    return next((a for a in db.exec(query) if a.verification is not None), None)
 
 
 def again_due(db: Session, step: Step) -> Attempt | None:
@@ -272,9 +285,8 @@ def take(
     questions = output["questions"].strip()
     if output["outcome"] != FIXED or questions:
         attempt.state, attempt.reason = "failed", "verify_failed"
-        before = db.exec(
-            select(Attempt).where(Attempt.step_id == step.id, Attempt.number == attempt.number - 1)
-        ).one()
+        before = _before(db, step, attempt)
+        assert before is not None
         message = verifying.problem_of(before.verification or {})
         if questions:
             message += f"\n\nThe Agent asked, though it may not: {questions}"

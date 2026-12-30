@@ -1,6 +1,6 @@
 # Codex is a second Agent, chosen at Start
 
-Status: accepted. Amends ADR-0009, ADR-0013, ADR-0017 and ADR-0019.
+Status: accepted. Amends ADR-0009, ADR-0013, ADR-0017 and ADR-0019. Amended by [ADR-0081](0081-a-step-can-fall-back-to-another-agent-when-a-plan-limit-is-reached.md): an Agent step may name a second Agent for a Plan limit.
 
 cdeck drives Codex (OpenAI's Codex CLI) beside Claude Code, through the adapter seams of ADR-0009. Its interfaces had been shaped by Claude Code alone, so a second Agent changes them as ADR-0009 expected. What was learnt of Codex comes from its documentation, its source and a [throwaway prototype](https://github.com/razorblade23/cdeck/tree/prototype/codex-377/prototypes/codex-377) on Codex CLI 0.174 and Linux.
 

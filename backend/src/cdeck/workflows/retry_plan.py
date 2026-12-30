@@ -27,6 +27,7 @@ from cdeck.workflows import (
     describing,
     files,
     occupancy,
+    plan_limit_fallback,
     repeating,
     run_blockers,
     task_text,
@@ -399,13 +400,14 @@ def decide(db: Session, run: Run) -> Refusal | Plan:
                 "are those of `fix_checks`."
             )
         else:
-            base = dict(last.limits) if last is not None and last.answer is None else {}
             # A Merge step's limits are those of the Agent that resolves (ADR-0068).
             definition = (
                 branch_merging.agent_definition(run, step)
                 if merges
                 else attempt_definition(run, step)
             )
+            if last is not None and last.answer is None:
+                base = plan_limit_fallback.limits_to_carry(run, definition, last)
             agent = agent_of_step(run, definition)
             names = files.limits_taken(agent)
     return Plan(

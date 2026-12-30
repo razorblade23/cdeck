@@ -100,7 +100,7 @@ A tree.
 Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine`, `merge` or, in a version 2 file, `repeat`.
 In a version 2 file an Agent, Model, Gate, Task or Notify step may also say [`when`](#steps-that-run-only-when-needed-adr-0080) it runs.
 
-- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; [`findings:`](#findings-adr-0070-adr-0075); `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; [`keep_model`](#keeping-a-steps-model-adr-0078); `thinking` (the Thinking level: `low`, `medium`, `high`, `xhigh` or `max`); `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
+- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; [`findings:`](#findings-adr-0070-adr-0075); `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; [`keep_model`](#keeping-a-steps-model-adr-0078); `thinking` (the Thinking level: `low`, `medium`, `high`, `xhigh` or `max`); `limits`; [`fallback`](#fall-back-at-a-plan-limit-adr-0081); and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
   Codex takes `minutes` and `tokens` (by default 30 minutes and 2,000,000 tokens) and refuses `usd`, `turns` and a Grant with `unix_sockets` or `command_minutes`.
   A file may also name `agent:` at its top, for each Agent step that names none.
@@ -1495,6 +1495,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   The reset time is that of the window the type names, else the fullest window, from the same reading (`resets_at`, epoch seconds); with no reading there is none.
   The readings the Attempt records, which hold the next Codex step, are those of ADR-0017 per Agent.
   These shapes come from the prototype; as ADR-0017 says of Claude Code, the first real hit confirms them, and none is provoked.
+  A step with a [`fallback`](#fall-back-at-a-plan-limit-adr-0081) goes on with the second Agent.
 - Not yet built, so a Codex step ignores it: Steering.
 - Containment was checked against Codex CLI 0.174.0 and `srt` 0.0.84 on Linux by a real `codex exec` in the Sandbox with one tiny prompt (a heavy test): a command it ran couldn't read the login, and could read what the Sandbox let it.
 
@@ -1587,6 +1588,21 @@ The prompts cdeck writes itself hold the same text: those for [Verify rounds](#v
 - Local Attempts have their own cap (Settings, Backends; 1 by default), separate from the Agent step limit, Read-only step limit and ceiling, so a local Attempt never waits for a Claude one or the other way round.
   They are not held by the Plan limits.
 - The Attempt records its Backend and model, shows its cost as "none (local)" and not unknown, records no Plan readings, and is offered no Resume or Steering: it has no conversation.
+
+##### Fall back at a Plan limit (ADR-0081)
+
+An Agent step may name `fallback: { agent, model, thinking, limits }`, where `agent` is required.
+An Attempt of it that is Stopped by Plan limit is followed by exactly one more Attempt of the same Step, with that Agent.
+The `resolve`, `fix_checks` and `verify` blocks take no `fallback`.
+
+- The file check refuses a `fallback` whose `agent` is the step's own (a Plan limit belongs to an Agent), a limit that Agent doesn't take, a Grant of the step it can't be given (`unix_sockets` or `command_minutes` for Codex), an unknown key, and `fallback` on any other kind of step.
+- The Attempt has the same prompt, skill, Grants, MCP servers and output schema. The `model`, `thinking` and `limits` are those of `fallback` and never the step's own. Where `model` is left out, the Agent's Default model applies, else its own; where `thinking` is, the Agent's own default. Limits left out are that Agent's defaults. A model chosen at Dispatch never reaches it, and a `verify.model` doesn't either.
+- Its note says that the Attempt on the first Agent was stopped, and when the limit resets if known. It is not in the prompt.
+- It waits like any Attempt: for the caps, and for the Plan limit hold of its own Agent.
+- Only a reached Plan limit starts it: no other failure does, a missing or logged-out Agent included, and neither does cdeck's own hold. A real hit that cdeck doesn't recognise fails the step.
+- Nor does it start where the checks after the stopped Attempt found something (branches or tags changed, Agent configuration changed, or they could not be made): a new Attempt would take that state as it is. The Step fails as Stopped by Plan limit, with what was found.
+- If it fails, the Step fails. There is no second fallback.
+- Every other Attempt of the Step, a Retry, an Answer or a Verify round, starts with the step's own Agent, and may fall back again. A Verify round that was stopped is made by the fallback Agent, under the same number. A Retry starts from the file's limits where the last Attempt was a fallback's.
 
 ##### Fall back to Claude
 
