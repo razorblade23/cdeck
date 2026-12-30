@@ -186,6 +186,7 @@
         },
         "model": { "type": "string", "minLength": 1, "description": "The model the step's Agent runs with. A model you choose for that Agent at Dispatch comes first, unless the step has `keep_model`. Left out, the Agent's Default model in Settings." },
         "keep_model": { "type": "boolean", "description": "Keeps the step on its own `model:`, whatever model you choose at Dispatch. Needs a `model:`." },
+        "thinking": { "enum": ["low", "medium", "high", "xhigh", "max"], "description": "The Thinking level: how hard the Agent thinks in this step. Left out, the Agent's own default. Where a model lacks the level, Claude Code runs the next lower one and Codex fails the step." },
         "pull_request": {
           "type": "object",
           "additionalProperties": false,

@@ -32,10 +32,15 @@ export type AgentLimit = Limit | 'tokens'
 
 export const AGENT_LIMITS: AgentLimit[] = [...LIMITS, 'tokens']
 
+/** The Thinking levels a step may name, from the least. */
+export const THINKING_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
+
 export type AgentStep = {
   skill: string | null
   prompt: string | null
   model: string | null
+  /** The Thinking level, `low` to `max`, or null for the Agent's own. */
+  thinking: string | null
   changesFiles: boolean
   grants: string[]
   /** The names of the Grants the file defines. */
@@ -112,6 +117,7 @@ export function readAgent(text: string, path: Path): AgentStep {
     skill: textOr(step.skill),
     prompt: textOr(step.prompt),
     model: textOr(step.model),
+    thinking: textOr(step.thinking),
     changesFiles: step.changes_files !== false,
     grants: texts(step.grants),
     definedGrants: Object.keys(mapping(file.grants)),

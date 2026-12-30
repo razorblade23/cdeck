@@ -175,6 +175,8 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         argv += ["--output-schema", schema]
     if request.get("model"):
         argv += ["-m", request["model"]]
+    if request.get("thinking"):
+        argv += ["-c", f'model_reasoning_effort="{request["thinking"]}"']
     argv.append("-")  # the prompt is read from stdin, not an argument that others could read
 
     return {

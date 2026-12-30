@@ -70,6 +70,7 @@ const PANEL_FIELDS: Record<StepKind, string[]> = {
     'limits',
     'model',
     'keep_model',
+    'thinking',
     'fails_on',
     'ask',
     'assess',

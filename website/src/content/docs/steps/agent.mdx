@@ -211,6 +211,25 @@ Add `keep_model: true` where a Step should stay on its own model, such as a revi
 
 A model chosen at Dispatch doesn't reach this Step. It needs a `model`, or the Workflow is invalid. The Dispatch sheet names these Steps once you choose a model, and offers no way to override them. Change the file for that.
 
+## How hard it thinks
+
+`thinking` sets the Step's Thinking level: how hard the Agent thinks while it works.
+
+```yaml
+- id: review
+  type: agent
+  changes_files: false
+  thinking: high
+  prompt: |
+    Review the commits on this branch against the Task. Change nothing.
+
+    {{ task }}
+```
+
+The levels are `low`, `medium`, `high`, `xhigh` and `max`, for both Agents. Without `thinking`, the Agent uses its own default. A model you choose when you Dispatch changes the model and keeps the level.
+
+Not every model has every level. Claude Code then uses the next lower one. Codex refuses, and the Step fails with Codex's message.
+
 ## How it can end
 
 **Succeeded.** The Agent finished, its output fits, and the Verify commands passed. The Run goes on.

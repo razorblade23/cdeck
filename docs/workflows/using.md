@@ -310,6 +310,7 @@ The diff comes from `GET /api/runs/{id}/evidence` (its `conflicts` and `conflict
 
 An Agent step has a fold for each Attempt, named "Attempt N", or "Verify round N of M" for a [Verify round](spec.md#verify-rounds), with its time and its estimated spend against its limits (while it runs, the time so far, as on its row), and inside it:
 
+- what it ran with: the Backend and model where known, and the Thinking level where its step names one ("Thinking level high"), before its turns and tokens;
 - turns and tokens, and the [Plan limit](#plan-limits) readings where there are any;
 - why it ended (in a sentence for a failed or unavailable verifying), and for one Stopped by Plan limit the reset time if known;
 - for one that [asked](#asking), its questions and your Answer, if you gave one;

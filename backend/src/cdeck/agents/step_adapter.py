@@ -30,6 +30,8 @@ intent, never an Agent's flags:
 - `output_schema`: a JSON Schema with a top-level object, or None
 - `limits`: `minutes`, `usd` and `turns`, any but the first two possibly None
 - `model`: or None
+- `thinking`: the Thinking level of an Agent step, `low`, `medium`, `high`, `xhigh` or `max`, or
+  None, which leaves it to the Agent (ADR-0033)
 - `no_tools`: true for a Model step, which is given no tool at all (ADR-0028); absent means false
 """
 

@@ -281,6 +281,20 @@ export function attemptRound(attempt: { questions: string | null; answer: string
   return questions === null ? null : { questions, answer }
 }
 
+/**
+ * What an Attempt ran with: its local Backend, its model and its Thinking level, leaving out what
+ * was left to the Agent. Null where all of it was.
+ */
+export function attemptRanWith(attempt: {
+  backend?: string | null
+  model?: string | null
+  thinking?: string | null
+}): string | null {
+  const { backend, model, thinking } = attempt
+  const parts = [backend, model, thinking && `Thinking level ${thinking}`].filter(Boolean)
+  return parts.length > 0 ? parts.join(' · ') : null
+}
+
 /** What an Attempt is called: a Verify round by its number and the rounds there are. */
 export function attemptLabel(attempt: {
   number: number
