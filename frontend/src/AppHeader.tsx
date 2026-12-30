@@ -5,7 +5,7 @@ import { deskNavCount } from './desk/deskView'
 import { HeaderMenu, MenuRow } from './HeaderMenu'
 import { WIDE_NAV, hasCaptureButton, menuGroups, type HeaderControl } from './headerControls'
 import { Icon } from './icons'
-import { useNarrowScreen } from './layout'
+import { useHeaderRoom, useNarrowScreen } from './layout'
 import { PLACE_NAMES, lit, type Place } from './navPlace'
 import { NavLight } from './NavLight'
 import { SessionsMenu } from './tasks/SessionsMenu'
@@ -34,6 +34,7 @@ export function AppHeader({
 }) {
   const narrow = useNarrowScreen()
   const touch = useTouchInput()
+  const room = useHeaderRoom(touch)
   const deskCount = deskNavCount(useDesk().data?.needs_you)
   const light = lit(place, narrow)
 
@@ -91,7 +92,7 @@ export function AppHeader({
     )
   }
   return (
-    <header className="app-header" data-layout="wide">
+    <header className="app-header" data-layout="wide" data-room={room}>
       <strong className="brand">cdeck</strong>
       <nav className="main-nav" aria-label="Main">
         <NavLight />

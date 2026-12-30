@@ -230,6 +230,13 @@ The bars over a Terminal have their own. On the Terminal page the title says who
 | The Terminal page's | up to 1600px, with the limits of the Session's own Agent only | up to 1200px | up to 800px, where the Session state is short too |
 | The Focus view's | up to 1000px | never | never |
 
+The wide layout's header takes one row from 768px and at most two from 601px, with a Desk count of three digits and a Project's name of any length. It gives up more with touch input, where it has **Capture idea** too (`headerRoom`):
+
+| The header | Less space, words at 0.8125rem | No icons beside words, page padding 0.75rem | No wordmark |
+| --- | --- | --- | --- |
+| With a mouse | up to 1060px | up to 940px | never |
+| With touch input | up to 1199px | up to 1060px | up to 880px |
+
 - **Page padding:** 2rem, and 0.75rem in the phone layout.
 - **Rhythm:** 0.5rem between items of a list and between controls, 0.75rem to 1rem between the parts of a panel and between panels, 1.75rem between sections. Inside a group, 0.2rem to 0.375rem.
 - **Widths:** a form page is at most 42rem (Settings 52rem), a Run's page 48rem, a side panel 26rem. A Task in the Board's place is at most 52rem in one column; in two, 48rem and 22rem with 2rem between them, so 75rem in all, aligned left. Its running text is at most 34rem, about 70 characters, while code, tables and diagrams use the whole column. The Board and the Desk use the whole width.
@@ -330,7 +337,7 @@ The files a form has chosen (a Task's **+** and **Edit**, **Add a Note** and a N
 ### Navigation
 
 - **The light** (`NavLight`, `--page-light`): a 1px `accent` edge, the 22% tint and a soft violet glow (`0 0 14px`, the accent at 45%) around the page that is open. It is the one glow on a control, and means this and nothing else. One per group of buttons lies behind the button with `aria-current="page"`, which it reads for itself. The button of a menu, and the row in it, wear the same light without moving. In forced colours it is a 3px edge in the system's highlight colour.
-- **Header:** a translucent violet bar (`#131530cc`), about 3.3rem tall in the wide layout, with the wordmark in a violet to blue gradient, then one group of Desk, Board, Workflows and Inbox, Focus view set apart from it, the Project switcher edged in the Project's colour, and at the right end icons alone. Its buttons (`nav-button`) are an icon and a 600 word in `muted` with no ground and no edge; hovered, `text` and a 14% tint. Open or not they are as wide, so nothing moves. It wraps only between its groups, and the switcher is cut short before that. In the phone layout its controls are words on the default button, 2.75rem tall.
+- **Header:** a translucent violet bar (`#131530cc`), about 3.3rem tall in the wide layout, with the wordmark in a violet to blue gradient, then one group of Desk, Board, Workflows and Inbox, Focus view set apart from it, the Project switcher edged in the Project's colour, and at the right end icons alone. Its buttons (`nav-button`) are an icon and a 600 word in `muted` with no ground and no edge; hovered, `text` and a 14% tint. Open or not they are as wide, so nothing moves. In a narrower window the switcher is cut short, and the header gives up space, then icons, then the wordmark, but never a control or its word: see [Layout](#layout). It wraps only between its groups. In the phone layout its controls are words on the default button, 2.75rem tall.
 - **Menus** (`HeaderMenu`, `MenuRow`): flat full-width rows, an icon then a word, with no box and a hover tint, and a thin line between groups. 2.25rem tall, 2.75rem in the phone layout.
 - **Bottom tabs** (phone layout): Desk, Board, Workflows, each an icon over a 600 word, 3rem tall, the open one in the light. A count lies beside the icon, out of the flow.
 - **Tabs and segmented controls:** the open one has the 22% violet tint and a violet edge. One that switches the view of a page (`board-view`) is of toggles (`aria-pressed`), and looks the same.

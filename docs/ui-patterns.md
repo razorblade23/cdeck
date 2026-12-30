@@ -34,7 +34,7 @@ The phone comes first: design the 390px layout, then give the wide one more room
 
 | | Phone layout | Wider |
 | --- | --- | --- |
-| Main navigation | Bottom tabs, an icon over a word, and **Menu** for the rest | One group in the header, an icon and a word each, and **More** for the rare ones. Notifications, Sessions and **More** are icons alone |
+| Main navigation | Bottom tabs, an icon over a word, and **Menu** for the rest | One group in the header, an icon and a word each, the word alone [where room is short](../DESIGN.md#layout), and **More** for the rare ones. Notifications, Sessions and **More** are icons alone |
 | The page open | Its tab is lit, or **Menu** and its row | Its button is lit, or **More** and its row |
 | Task panel | Full screen | Over the Board's edge up to 900px, and above that in the Board's place |
 | Run | Full screen: a compact header with **Details**, and, while it needs you, a tab for what waits and one for the Run | Beside the list it came from, with what waits pinned under the timeline |
