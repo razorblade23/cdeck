@@ -63,5 +63,5 @@ The Gate lists those findings. Your answer counts for each, unless you marked on
 - Where you answered a question, code can't tell whether your Answer deferred that very finding. The Run page shows the finding beside your Answer.
 - With "Merge anyway" a blocking finding can end without a disposition. It is the only merge where that happens.
 - A finding that the model drops between two Passes is lost from the latest list. The earlier Pass still shows it, but nothing warns you.
-- A Gate that rejects or defers findings has three answers in the shipped files, so it can't be answered from its Notification (ADR-0051).
+- A Gate that rejects or defers findings can't be answered from its Notification, however many answers it has (ADR-0051).
 - The marks at the Gate will be used rarely: in 135 past Gates you never wrote a note, and none of ten replayed review chains with memory still blocked after three Passes.

@@ -1209,9 +1209,8 @@ class Runs:
         marks: dict[tuple[str, int], str] | None = None,
     ) -> None:
         """Answer the Gate the Run waits at, which is final, and carry the Run on. Only the user
-        does this, in cdeck or, for a Workflow's own Gate with exactly two answers that no
-        Delegate step names in `approved_by`, from its Notification (ADR-0051): there is no other
-        way for a Gate to be passed. A Notification
+        does this, in cdeck or, for an eligible Gate (`notification_answers`), from its
+        Notification (ADR-0051): there is no other way for a Gate to be passed. A Notification
         gives the id of the Gate's Step as `expected_step`, so that one left from an earlier Gate
         can't answer a later one. `marks` are what you said of single findings the Gate lists, by
         step and number (ADR-0075).
@@ -1996,7 +1995,8 @@ class Runs:
     def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
         """Put the Run At a Gate, where it waits for the user's Answer however long it takes. For
         an eligible Gate (`notification_answers`: the Workflow's own, with exactly two answers,
-        that no Delegate step names in `approved_by`) the Notification shows the Gate's message,
+        that no Delegate step names in `approved_by` and no answer of which overrules findings) the
+        Notification shows the Gate's message,
         filled in, on one line, and its two answers as buttons (ADR-0051); it says "Waiting at a
         Gate for your Answer." if the message is empty or can't be filled in. Any other Gate's
         Notification says "Waiting at a Gate for your Answer." and has no buttons.

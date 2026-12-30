@@ -22,6 +22,7 @@ from cdeck.workflows import (
     files,
     moved_issue_keys,
     occupancy,
+    overruling,
     run_blockers,
     run_children,
     task_creating,
@@ -374,10 +375,11 @@ class Delegation:
 def notification_answers(run: Run, step: Step, definition: dict) -> list[str] | None:
     """The two answers a Gate's Notification offers as buttons (ADR-0051), or None for a Gate
     that is answered only in cdeck: one with other than two answers, one a Delegate step names
-    in `approved_by` (an Approval needs its evidence), and the two Gates cdeck writes itself.
+    in `approved_by` (an Approval needs its evidence), one with an answer that overrules findings
+    (which it lists for you to see first), and the two Gates cdeck writes itself.
     """
 
-    if is_cdecks_gate(step.key):
+    if is_cdecks_gate(step.key) or overruling.of_answers(definition):
         return None
     names = files.answer_names(definition)
     if len(names) != 2:
