@@ -61,7 +61,8 @@ def brief(category: str = "bug", outcome: str = "done") -> dict:
 
 
 def implemented(outcome: str = "done", **more: str) -> dict:
-    return {"outcome": outcome, "summary": "Fixed it.", **NOT_ESCALATING, **more}
+    own = {"checked": "-", "pages": ""}
+    return {"outcome": outcome, "summary": "Fixed it.", **own, **NOT_ESCALATING, **more}
 
 
 SUITE = {"outcome": "passed", "summary": "No test failed."}

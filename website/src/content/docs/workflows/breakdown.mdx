@@ -79,6 +79,8 @@ Each Child Task gets a **Child Run** of `implement`, with a branch of its own. T
 
 <Shot src={parentRun} alt="The Run page of Shared shopping lists, At a Join. Under the Step build are seven Child Runs: two Completed, one Running, one Asking, two Queued and one Failed." caption="Pantry's shorter Workflow at the same point. The Child Runs of breakdown are listed in the same way." />
 
+Before it returns, the Agent reads its own changes against the Child Task, fixes what is wrong and removes what nobody asked for. Where it changed a page, it looks at it at phone and desktop size.
+
 A Child Run that asks or fails is on the Desk under **Needs you**. Those that don't build on it carry on, but the branches are [combined](/cdeck/steps/combine/) only when every Child Run is Completed or Cancelled. So [one that failed](/cdeck/steps/join/#when-a-child-run-fails) holds up the end until you deal with it.
 
 Then, on the combined branch:

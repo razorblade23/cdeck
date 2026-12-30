@@ -161,7 +161,7 @@ A step with no `model:` takes the Default model, which may be the most expensive
 examples choose where it matters:
 
 - The steps that implement (`implement` in `trivial.yaml` and `small.yaml`, `build` in
-  `implement.yaml`) run on Sonnet, which writes code from a settled Task or brief well enough.
+  `implement.yaml`) run on Sonnet at [Thinking level](spec.md#steps) `high`, which writes code from a settled Task or brief well enough. See [The author's own check](#the-authors-own-check).
 - The `suite` steps run on Haiku: they only run the tests and report.
 - The `describe` steps run on Haiku too: they only write a text from the diff and the history.
 - The `review` steps (Pass 2 of the Repeat in `trivial.yaml`, `small.yaml` and `breakdown.yaml` included) run on Opus, and so does the Spec reviewer they start, as the
@@ -177,6 +177,12 @@ branch. Each of them that changes files (`implement` and `fix` in `trivial.yaml`
 the repository itself defines (in its CI or its documentation), fixes what they find and commits, so that CI
 does not refuse the Merge for them. The prompts name no tool, so the Workflows suit any Project. The report-only
 `suite` steps do not.
+
+## The author's own check
+
+The Agent that writes the code in `trivial.yaml`, `small.yaml` and `implement.yaml` checks its work before it returns. It reads its own diff against the merge-base: every point of the Task and its brief with the test that would fail if the code were wrong, what each changed function can get wrong, text the change made false, the repository's written standards (`CLAUDE.md` and `AGENTS.md` and what they point to), and anything nobody asked for, which it removes. It fixes what is really wrong, commits, and lists it in the output `checked`. Its prompt also names [`{{ your_words }}`](spec.md#your-words).
+
+Where it changed a page, it then looks at it at phone and desktop size, the way the repository documents, leaves the app built and puts the commands that show each page and state in the output `pages`, which is empty otherwise. An `implement` Child Run puts those commands in `summary` too, as only that reaches the Parent Run. The check is no review: `trivial` and `small` still have a review by a fresh Agent, and `implement` still has none.
 
 ## triage.yaml
 
@@ -298,7 +304,8 @@ Gate.
 ## small.yaml
 
 [`small.yaml`](small.yaml): a read-only `brief` Agent step writes an agent brief, which may ask you
-questions (`needs_info`). The Run then stops At a Gate and asks whether to note the brief and
+questions (`needs_info`). The brief starts with a `Goal`, one or two sentences on what is different for whom
+afterwards, and ends with `Out of scope`; where the Agent can't tell what the Task is for, it asks. The Run then stops At a Gate and asks whether to note the brief and
 implement it. Answer `no` and nothing is written: the Run is Completed. Answer `go` and a
 Condition on `category` adds the Label `bug` or `enhancement`, a Task step removes
 `needs-triage` and adds `ready-for-agent`, another adds the brief to the Task as a Note, and then the `/implement` Agent step runs with the brief

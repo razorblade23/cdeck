@@ -50,7 +50,8 @@ SUBTASKS = [
     {"title": "First", "body": "Do A.\n\nAcceptance: A works."},
     {"title": "Second", "body": "Do B on top of A.", "blocked_by": [0]},
 ]
-SUMMARY = {"outcome": "done", "summary": "built"}
+OWN_CHECK = {"checked": "-", "pages": ""}
+SUMMARY = {"outcome": "done", "summary": "built", **OWN_CHECK}
 SUITE = {"outcome": "passed", "summary": "No test failed."}
 SKILLS = [
     "breakdown-grill",
@@ -386,7 +387,10 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     git.commits_on_add = True
     task = installed(client, tmp_path, workflows)
     repository = tmp_path / "repository"
-    built = [{"outcome": "done", "summary": "built A"}, {"outcome": "done", "summary": "built B"}]
+    built = [
+        {"outcome": "done", "summary": "built A", **OWN_CHECK},
+        {"outcome": "done", "summary": "built B", **OWN_CHECK},
+    ]
     script(claude, GRILLED, SPECCED, PLANNED, *built, CLEAN, SUITE, DESCRIBED)
     run = dispatched(client, task["id"], "breakdown")
     gated = at_a_gate(client, run["id"])
@@ -478,7 +482,7 @@ def test_a_breakdown_whose_graph_has_several_blockers_runs_to_the_end_and_combin
         {"title": "Top", "body": "Do D.", "blocked_by": [1, 2]},
     ]
     planned = {"outcome": "done", "subtasks": diamond, "questions": ""}
-    built = [{"outcome": "done", "summary": f"built {name}"} for name in "ABCD"]
+    built = [{"outcome": "done", "summary": f"built {name}", **OWN_CHECK} for name in "ABCD"]
     script(claude, GRILLED, SPECCED, planned, *built, CLEAN, SUITE, DESCRIBED)
     run = dispatched(client, task["id"], "breakdown")
     at_a_gate(client, run["id"])
@@ -698,7 +702,10 @@ def broken_down(
     the description's."""
     git.commits_on_add = True
     task = installed(client, tmp_path, workflows, github, allowed=allowed)
-    built = [{"outcome": "done", "summary": "built A"}, {"outcome": "done", "summary": "built B"}]
+    built = [
+        {"outcome": "done", "summary": "built A", **OWN_CHECK},
+        {"outcome": "done", "summary": "built B", **OWN_CHECK},
+    ]
     stand_in_claude.script(
         claude,
         sequence=[answering(r) for r in (GRILLED, SPECCED, PLANNED, *built, review)]
