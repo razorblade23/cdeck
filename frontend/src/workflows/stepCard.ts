@@ -1,4 +1,5 @@
 import { guardLine, readGuard } from './guardEdits.ts'
+import { checkFacts } from './mergeChecks.ts'
 import { moreFields } from './stepFields.ts'
 import { whenLine } from './stepWhen.ts'
 import type { UsedBy } from './usedBy'
@@ -142,6 +143,6 @@ function essentials(step: TreeStep): StepCardView['facts'] {
           : []),
       ]
     case 'merge':
-      return []
+      return checkFacts(step).map(({ label, value }) => fact(label, value))
   }
 }

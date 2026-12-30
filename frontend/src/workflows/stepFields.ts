@@ -16,7 +16,7 @@ export const OPEN_FIELDS: Readonly<Record<StepKind, readonly string[]>> = {
   delegate: ['tasks', 'workflow', 'approved_by', 'resolve'],
   join: ['delegate'],
   combine: ['join', 'resolve'],
-  merge: [],
+  merge: ['reviewed', 'tested'],
 }
 
 /** A text over this many characters, or over one line, is cut short on the card. */

@@ -169,6 +169,11 @@ class Run(SQLModel, table=True):
     dropped_blocker_id: int | None = None
     dropped_blocker_number: int | None = None  # kept: that Task may be deleted afterwards
     dropped_blocker_title: str | None = None
+    # Whether the Run is ready to merge (ADR-0073), as `merge_verdict.MergeVerdict` stores it;
+    # None for a Run that is not judged.
+    merge_verdict: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
 
 
 class Step(SQLModel, table=True):
@@ -363,6 +368,10 @@ class Attempt(SQLModel, table=True):
     # Accept is through. None for any other. Its keys, and those of an Attempt of a Merge step, are
     # read and written only in `branch_merging.record` (`CombineMerge`, `merge_of`).
     merging: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    # Of a step that a Merge step's `reviewed` or `tested` names (ADR-0073): the commit the
+    # Task's branch was at as the Attempt began, and as it ended. None for any other.
+    head_before: str | None = None
+    head_after: str | None = None
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     # A round of asking (ADR-0021): what this Attempt asked, and the user's Answer to it. Both

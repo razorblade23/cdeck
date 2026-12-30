@@ -542,6 +542,11 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
             return problem
         if step["type"] == "merge" and (problem := _merge_problem(document["steps"], step, path)):
             return problem
+        if step["type"] == "merge":
+            from cdeck.workflows import verdict_rules  # here: it reads this module
+
+            if found := verdict_rules.problem(document["steps"], step, path):
+                return _Problem(*found)
     return None
 
 

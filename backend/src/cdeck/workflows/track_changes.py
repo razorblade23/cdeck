@@ -20,7 +20,7 @@ from cdeck.board import kinds, labels, routing, track_workflow
 from cdeck.board.models import AssessmentSource, Project, Task, utcnow
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
-from cdeck.workflows import carry_over_note, files, follow_on_notes, rendering
+from cdeck.workflows import carry_over_note, files, follow_on_notes, merge_verdict, rendering
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_context import AgentSteps, RunContext
 from cdeck.workflows.run_lookup import (
@@ -225,7 +225,7 @@ def _save_assessment(
     task.track_awaits_dispatch = False
 
 
-def _end_run_at_step(ctx: RunContext, db: Session, run: Run) -> None:
+def _end_run_at_step(ctx: RunContext, db: Session, run: Run, *, by_answer: bool = False) -> None:
     """Complete the Run where it is, with every Step it has not reached Skipped."""
     assert run.id is not None
     rows = list(db.exec(select(Step).where(Step.run_id == run.id)))
@@ -246,6 +246,7 @@ def _end_run_at_step(ctx: RunContext, db: Session, run: Run) -> None:
             )
             position += 1
     run.state, run.finished_at = "completed", utcnow()
+    merge_verdict.ended_before(db, ctx.git, run, by_answer=by_answer)
 
 
 def _wait_for_go(
@@ -316,7 +317,7 @@ def settle_track_gate(ctx: AgentSteps, db: Session, run: Run, step: Step) -> Non
     Dispatch.
     """
     change = (step.definition or {}).get("track_change") or {}
-    _end_run_at_step(ctx, db, run)
+    _end_run_at_step(ctx, db, run, by_answer=True)
     if "assessment_after" not in change:
         run.track_note = "This Gate was added before Assessments, so its Answer changed nothing."
         return

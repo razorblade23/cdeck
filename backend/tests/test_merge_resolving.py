@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 import stand_in_claude
+import yaml
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
@@ -1289,3 +1290,71 @@ def test_a_restart_between_the_drop_of_the_record_and_the_end_of_the_push_merges
     assert done["state"] == "completed", done
     assert merged_head(scene) == resolution
     assert scene.parents(resolution)[0] == ours
+
+
+# --- `tested` (ADR-0073): a commit the step made itself ---------------------------------------
+
+
+PLAIN_FLOW = flow
+
+
+def with_tested(block: str) -> str:
+    """As `flow`, with a step that says whether the suite passed, which `tested` names."""
+    document = yaml.safe_load(PLAIN_FLOW(block))
+    suite = {
+        "id": "prove",
+        "type": "agent",
+        "changes_files": False,
+        "prompt": "Prove it.",
+        "output": {
+            "type": "object",
+            "required": ["result"],
+            "properties": {"result": {"type": "string", "enum": ["passed", "failed"]}},
+        },
+    }
+    document["steps"].insert(1, suite)
+    next(s for s in document["steps"] if s["type"] == "merge")["tested"] = "prove.result"
+    return yaml.safe_dump(document)
+
+
+def proved(result: str = "passed") -> dict:
+    return plays({"result": result})
+
+
+@pytest.fixture
+def tested(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(globals(), "flow", with_tested)
+
+
+@pytest.mark.usefixtures("tested")
+def test_a_resolution_its_verify_commands_passed_on_counts_as_tested(scene: Resolving) -> None:
+    conflicting(scene, VERIFIED, proved(), resolves())
+
+    done = scene.go().checks()
+
+    assert step_of(done, "merge")["state"] == "succeeded", done
+    found = done["merge_verdict"]
+    assert (found["ready"], found["test"]["holds"]) == (True, True)
+    assert found["test"]["commit"] != found["commit"]
+
+
+@pytest.mark.usefixtures("tested")
+def test_a_resolution_a_github_check_passed_on_counts_as_tested(scene: Resolving) -> None:
+    conflicting(scene, UNVERIFIED, proved(), resolves())
+
+    done = scene.go().checks(Checks("passed"))
+
+    assert done["state"] == "completed", done
+    assert done["merge_verdict"]["ready"] is True
+
+
+@pytest.mark.usefixtures("tested")
+def test_work_that_did_not_pass_is_neither_resolved_nor_merged(scene: Resolving) -> None:
+    ours = conflicting(scene, VERIFIED, proved("failed"), resolves())
+
+    done = scene.go().ended()
+
+    step = step_of(done, "merge")
+    assert step["failure_reason"] == "merge_not_tested", done
+    assert step["attempts"] == []  # no round begins
+    put_back(scene, ours)

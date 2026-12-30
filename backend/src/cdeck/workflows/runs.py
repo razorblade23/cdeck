@@ -66,6 +66,7 @@ from cdeck.workflows import (
     guards,
     local_steps,
     merge_step,
+    merge_verdict,
     occupancy,
     overruling,
     plan_limit_fallback,
@@ -97,6 +98,7 @@ from cdeck.workflows.branch_merging import (
 from cdeck.workflows.models import (
     AGENT_STEP_TYPES,
     ATTEMPT_STEP_TYPES,
+    MERGE_STEP_TYPE,
     UNFINISHED_RUN_STATES,
     Attempt,
     Run,
@@ -251,6 +253,14 @@ FAILURE_TEXT = {
         "Where the branch stood after the last step of this Run that changes files was not "
         "recorded, so nothing was merged. Look at the branch in a Session, then Retry: it takes "
         "the branch as it then stands."
+    ),
+    "merge_not_reviewed": (
+        "The review did not say that the work is good, so nothing was merged. Look at what it "
+        "found, then Merge the Task yourself."
+    ),
+    "merge_not_tested": (
+        "The commit that would be merged was not tested, so nothing was merged. Test it, then "
+        "Merge the Task yourself."
     ),
     "merge_check_failed": (
         "A check failed on the commit that would be merged, so nothing was merged. Fix it in a "
@@ -1106,6 +1116,7 @@ class Runs:
         step.started_at = utcnow()
         if not recorded:
             step.end_commit = None
+            run.merge_verdict = None  # judged anew
         run.state, run.finished_at, run.cancelled_by = "running", None, None
         self._flush_run(db)
 
@@ -1646,6 +1657,7 @@ class Runs:
             if run.parent_run_id is None or self._committed_something(db, run, task, steps):
                 run.state = "completed"
                 run.finished_at = utcnow()
+                merge_verdict.ended_before(db, self._git, run)
             return
         run.state = "running"
         step = Step(
@@ -1829,6 +1841,8 @@ class Runs:
         attempt_request.adjust(
             request, run, step, definition, verify_model=verify_model, limits=limits
         )
+        watched = step.key in merge_verdict.watched(run.workflow)
+        head_before = self.branch_head(db, run) if watched else None
         before: tuple[dict[str, str], dict[str, str], dict[str, Any]] | None = None
         if changes_files:
             try:
@@ -1839,6 +1853,7 @@ class Runs:
         directory = records.attempt_directory(run.id, step.id, number, request["conversation_id"])
         attempt = Attempt(
             step_id=step.id,
+            head_before=head_before,
             number=number,
             agent=agent,
             # An Agent that makes its own id gives it later, in its output (see `_apply`).
@@ -2052,6 +2067,8 @@ class Runs:
         if attempt.conversation_id is None and attempt.backend is None:
             attempt.conversation_id = facts.get("conversation_id")  # which Codex gives late
         attempt.finished_at = utcnow()
+        if attempt.head_before is not None:
+            attempt.head_after = self.branch_head(db, run)
         result = outcome.get("result")
         # Questions whose merge was being undone as cdeck stopped passed the checks then.
         undoing = branch_merging.undoing(step)
@@ -2351,6 +2368,7 @@ class Runs:
         progress = kind.accept(self, db, run, task, step, last)
         step.failure_reason = step.failure_message = None
         run.state, run.finished_at = "running", None
+        run.merge_verdict = None  # judged anew
         try:
             db.flush()
         except IntegrityError as error:  # an unfinished Run another request began meanwhile
@@ -2421,6 +2439,8 @@ class Runs:
             return
         run.state = "failed"
         run.finished_at = utcnow()
+        if step.type == MERGE_STEP_TYPE:
+            merge_verdict.failed(run, step)
         self._notify("failed", run, step.failure_message or "")
 
 

@@ -561,6 +561,8 @@ It does so only if the Project allows it: **Let Runs merge without you**, under 
 The switch's text says what it allows: code nobody has read can reach the default branch.
 The Dispatch sheet says, in a line, when the Run may merge without you (the Workflow has a Merge step, the switch is on and the Project has a repo; otherwise it says nothing), so that you know what your Approval covers; put a Gate before the Merge step to approve each merge from cdeck.
 
+- A Merge step can name the steps that say the work is good, `reviewed:` and `tested:`. It then merges only work that they passed, the very commit that was tested, and each Run is stored as [ready to merge or not](spec.md#ready-to-merge-adr-0073), also where it merges nothing.
+  In the editor the Step's card says what they name; you change them in the file.
 - While the switch is off, the Project has no repo, or the Run is a Child Run, the step is Skipped, with its reason on the Run page, and the Task waits To review with its Merge button.
   Turning the switch off while a Run is under way stops the merge at once.
 - A Merge step **waits for the checks** of the commit it merges, unless the Project's **Wait for checks** (on by default, under Merging on Edit project) is off.
@@ -581,7 +583,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
 - The Run page shows the merged Step with a link to its Pull request, the merge commit (short) and the method.
   A Merge step that was Skipped is shown with its reason; any other Skipped Step stays hidden, as before.
   A Failed one shows its text as other Steps do, with Retry.
-- In the editor a file with a Merge step opens in the tree, as a card with no fields, and is saved as it was; a misplaced one is flagged on the Step that breaks the rule.
+- In the editor a file with a Merge step opens in the tree, as a card, and is saved as it was; a misplaced one is flagged on the Step that breaks the rule.
   **Add Step** offers a **Merge step** among the kinds: its panel says the method and the waiting come from the Project, and that it is Skipped while the switch is off, and has the switches for [resolving Conflicts](#a-merge-steps-conflicts) and [fixing failed checks](#a-merge-steps-failed-checks).
   Where it is put is checked when you save, by the file validator, and the reason is shown on the Step: only a Condition or a Notify Step may come after it, it is the only one on a path, and an Agent Step that changes files, or a Combine Step, must come before it on every path (a Condition whose every branch has one counts).
 - The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run.

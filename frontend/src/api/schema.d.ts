@@ -2813,6 +2813,13 @@ export interface components {
             /** Hidden Count */
             hidden_count: number;
         };
+        /** CommitSince */
+        CommitSince: {
+            /** Commit */
+            commit: string;
+            /** Subject */
+            subject: string;
+        };
         /**
          * ConflictChildRead
          * @description A Child Task whose work one side of a Conflict held.
@@ -3093,6 +3100,37 @@ export interface components {
             added: number;
             /** Removed */
             removed: number;
+        };
+        /**
+         * FindingCounts
+         * @description The findings of all steps of the Run, by state, and how many you overruled.
+         */
+        FindingCounts: {
+            /**
+             * Open
+             * @default 0
+             */
+            open: number;
+            /**
+             * Fixed
+             * @default 0
+             */
+            fixed: number;
+            /**
+             * Rejected
+             * @default 0
+             */
+            rejected: number;
+            /**
+             * Deferred
+             * @default 0
+             */
+            deferred: number;
+            /**
+             * Overruled
+             * @default 0
+             */
+            overruled: number;
         };
         /**
          * FindingMark
@@ -3582,6 +3620,53 @@ export interface components {
             reason: string;
             /** Message */
             message: string;
+        };
+        /**
+         * MergeVerdict
+         * @description Whether the Run is ready to merge, and why not, for one commit.
+         */
+        MergeVerdict: {
+            /** Ready */
+            ready: boolean;
+            /** Code */
+            code?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Commit */
+            commit?: string | null;
+            /** Reviews */
+            reviews?: components["schemas"]["ReviewCheck"][] | null;
+            test?: components["schemas"]["TestCheck"] | null;
+            /**
+             * Verify
+             * @default none
+             * @enum {string}
+             */
+            verify: "passed" | "failed" | "none";
+            /** Commits Since Review */
+            commits_since_review?: components["schemas"]["CommitSince"][] | null;
+            /** Default Moved On */
+            default_moved_on?: boolean | null;
+            /**
+             * @default {
+             *       "open": 0,
+             *       "fixed": 0,
+             *       "rejected": 0,
+             *       "deferred": 0,
+             *       "overruled": 0
+             *     }
+             */
+            findings: components["schemas"]["FindingCounts"];
+            /**
+             * Changed Files
+             * @default false
+             */
+            changed_files: boolean;
+            /**
+             * Ended By Answer
+             * @default false
+             */
+            ended_by_answer: boolean;
         };
         /** ModelRead */
         ModelRead: {
@@ -4535,6 +4620,25 @@ export interface components {
             title: string;
             text: components["schemas"]["ApprovedText"];
         };
+        /**
+         * ReviewCheck
+         * @description What one step named by `reviewed` came to.
+         */
+        ReviewCheck: {
+            /** Step */
+            step: string;
+            /** Field */
+            field: string;
+            /** Value */
+            value: string | null;
+            /** Holds */
+            holds: boolean;
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "said" | "never_ran" | "overruled" | "not_said";
+        };
         /** RunAccept */
         RunAccept: {
             approved?: components["schemas"]["ApprovedText"] | null;
@@ -4808,6 +4912,7 @@ export interface components {
             retry: components["schemas"]["RetryOffered"] | components["schemas"]["RetryRefused"];
             /** Findings */
             findings: components["schemas"]["StepFindingsRead"][] | null;
+            merge_verdict: components["schemas"]["MergeVerdict"] | null;
         };
         /** RunRetry */
         RunRetry: {
@@ -5316,6 +5421,22 @@ export interface components {
             body?: string | null;
             /** Body From */
             body_from?: string | null;
+        };
+        /**
+         * TestCheck
+         * @description What the step named by `tested` came to.
+         */
+        TestCheck: {
+            /** Step */
+            step: string;
+            /** Field */
+            field: string;
+            /** Value */
+            value: string | null;
+            /** Holds */
+            holds: boolean;
+            /** Commit */
+            commit: string | null;
         };
         /** TimeExtension */
         TimeExtension: {

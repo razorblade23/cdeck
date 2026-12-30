@@ -17,7 +17,8 @@
 #   $URL/workflows has `polish`, a version 2 file with a Repeat; $URL/runs/4 is a Run of it in
 #            its second Pass, with the findings of two of its steps in every state
 #   $OVERRULE  a Run waiting At the Gate where you overrule two findings of a review
-#   $URL/workflows has `looked`, a Repeat with a list in `until` and `last_pass`
+#   $URL/workflows has `looked`, a Repeat with a list in `until` and `last_pass`, and a
+#            Merge step with `reviewed` and `tested`
 #   $ASSESSED $UNTRIAGED   a Task with an Assessment, and one without; $URL/runs/2 is a Run of an
 #            assessed Task whose Escalate kept the Track, and $URL/runs/3 waits At the Gate for a
 #            Track change
@@ -194,6 +195,11 @@ steps:
           properties:
             result: { type: string, enum: [works, broken, not_tried] }
       - { id: fix, type: agent, changes_files: false, prompt: "Fix what was found." }
+  - { id: build, type: agent, prompt: "Build it.", output: { type: object, required: [outcome], properties: { outcome: { type: string, enum: [passed, failed] } } } }
+  - id: ship
+    type: merge
+    reviewed: [review.verdict, { value: try_it.result, in: [works, not_tried] }]
+    tested: build.outcome
 YAML
 # A file whose Verify command names a directory the Sample Project doesn't have, so it has a warning.
 cat > "$S/config/cdeck/workflows/checked.yaml" <<'YAML'

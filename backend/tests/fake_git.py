@@ -270,6 +270,14 @@ class FakeGit:
     def commits_between(self, directory: str, old: str, new: str) -> set[str]:
         return self._history(new) - self._history(old)
 
+    def commits_since(self, directory: str, old: str, new: str) -> list[tuple[str, str]]:
+        had, found = self._history(old), []
+        commit: str | None = new
+        while commit is not None and commit not in had:
+            found.append((commit, f"Commit {commit[:7]}"))
+            commit = self._parents.get(commit)
+        return found[::-1]
+
     def files_tree(self, worktree: str) -> str:
         top = Path(worktree).resolve()
         held = sorted(
@@ -845,7 +853,7 @@ class FakeGit:
 
     def merge_target_commit(self, worktree: str, branch: str) -> str:
         self.merge_target(worktree, branch)
-        return self._repositories[self._repository(worktree)].head
+        return self._repositories[self._shared(worktree)].head
 
     def merge_branch(self, worktree: str, branch: str, head: str, message: str) -> str:
         self.merge_target(worktree, branch)

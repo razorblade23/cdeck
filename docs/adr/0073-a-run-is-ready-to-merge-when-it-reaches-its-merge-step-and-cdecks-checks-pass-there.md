@@ -61,3 +61,13 @@ Where findings need different answers, you mark them one by one at the Gate (ADR
 - A deferred finding can't be made with the `create` of a Task step: that makes Child Tasks, and an open one would keep the merged Task from being finished.
 - With the Gate, a Run whose review doesn't end clean waits for you instead of ending by itself.
 - Needs you and To review get new meanings in the Glossary when this is built.
+
+## Addendum (T-1166): `trivial`, and a list in `reviewed`
+
+- `trivial` gets the same review loop and the same Gate as `small`, not only `small` and `breakdown`: ADR-0074 sends a page nobody could see to that Gate. A `trivial` Run still asks nothing when all goes well.
+- `reviewed` takes one value or a list, and each must hold, so that the Page check counts too:
+
+```yaml
+  reviewed: [review.verdict, page-check.verdict]
+  tested: suite.outcome
+```

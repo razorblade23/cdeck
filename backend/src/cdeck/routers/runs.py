@@ -61,6 +61,7 @@ from cdeck.workflows import (
     task_text,
 )
 from cdeck.workflows.delegating import delegations_at
+from cdeck.workflows.merge_verdict import MergeVerdict
 from cdeck.workflows.models import Attempt, Run, RunState, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.runs import (
@@ -645,6 +646,8 @@ class RunRead(BaseModel):
     # Each step's latest list of findings (ADR-0075), for a Run with a step that has `findings`:
     # empty before any gave one. None for any other Run.
     findings: list[StepFindingsRead] | None
+    # Whether the Run is ready to merge (ADR-0073) and why not; None where it is not judged.
+    merge_verdict: MergeVerdict | None
 
 
 class EventsRead(BaseModel):

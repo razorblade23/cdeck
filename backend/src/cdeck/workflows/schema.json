@@ -556,6 +556,42 @@
       "properties": {
         "id": true,
         "type": true,
+        "reviewed": {
+            "type": ["string", "object", "array"],
+            "x-names-step": true,
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+            "additionalProperties": false,
+            "required": ["value", "in"],
+            "properties": {
+              "value": { "type": "string", "x-names-step": true, "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$", "description": "An `enum` field of an earlier step's output, such as `review.verdict`." },
+              "in": { "type": "array", "minItems": 1, "items": { "type": ["string", "boolean", "number"] }, "description": "The values that mean that the work is good." }
+            },
+            "minItems": 1,
+            "items": {
+            "type": ["string", "object"],
+            "x-names-step": true,
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+            "additionalProperties": false,
+            "required": ["value", "in"],
+            "properties": {
+              "value": { "type": "string", "x-names-step": true, "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$", "description": "An `enum` field of an earlier step's output, such as `review.verdict`." },
+              "in": { "type": "array", "minItems": 1, "items": { "type": ["string", "boolean", "number"] }, "description": "The values that mean that the work is good." }
+            }
+            },
+            "description": "The steps whose word says that the work is good, each as `<step>.<field>` (which stands for the value `clean`) or `{value, in}`, alone or as a list. Without it the step merges as before, and the Run says that the Workflow names no review step (ADR-0073)."
+        },
+        "tested": {
+            "type": ["string", "object"],
+            "x-names-step": true,
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$",
+            "additionalProperties": false,
+            "required": ["value", "in"],
+            "properties": {
+              "value": { "type": "string", "x-names-step": true, "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$", "description": "An `enum` field of an earlier step's output, such as `review.verdict`." },
+              "in": { "type": "array", "minItems": 1, "items": { "type": ["string", "boolean", "number"] }, "description": "The values that mean that the tests passed." }
+            },
+            "description": "The step that runs the tests, as `<step>.<field>` (which stands for the value `passed`) or `{value, in}`. It has to have tested the very commit that is merged. Without it the step merges as before, and the Run says that the Workflow names no test step (ADR-0073)."
+        },
         "resolve": {
           "type": "object",
           "additionalProperties": false,

@@ -6,6 +6,8 @@ cdeck records itself, unless the new Track is `human`.
 from pathlib import Path
 
 import stand_in_claude
+import yaml
+from fake_git import FakeGit
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, finished, get_run, models_given, retry_run
@@ -16,6 +18,7 @@ from test_track_run import track_run
 from test_web_push import register
 from track_helpers import add_kinds, pick, project_of, set_track
 from workflow_helpers import minimal, write_workflow
+from worktree_helpers import updated
 
 # A step that revises only what its output gives: any of kind, effort and areas.
 WORK = """\
@@ -98,6 +101,28 @@ def test_an_escalate_that_changes_the_track_holds_the_run_at_a_gate_cdeck_adds(
     assert (now["effort"], now["assessment_source"], now["track"]) == ("trivial", "you", "trivial")
     assert [r["id"] for r in runs_of(client, task)] == [run["id"]]
     assert [o["key"] for o in run["outline"]] == ["triage", "tell"]  # the file's copy
+
+
+def test_a_run_that_a_track_change_ended_before_its_merge_step_is_not_ready(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, git: FakeGit
+) -> None:
+    project, task = working(client, tmp_path, workflows, "small")
+    git.make_repository(Path(project["working_dir"]))
+    document = yaml.safe_load(WORK)
+    # What a Merge step needs before it, which the Run never reaches.
+    build = {"id": "build", "type": "agent", "prompt": "Build."}
+    document["steps"][1:] = [build, {"id": "ship", "type": "merge"}]
+    write_workflow(workflows, "work", yaml.safe_dump(document))
+    updated(client, project["id"], parallel_sessions=True)
+    says(claude, effort="large")
+    run = finished(client, dispatched(client, task["id"], "work")["id"])
+    assert run["merge_verdict"] is None  # At the Gate the Run is not over
+
+    assert answer(client, run["id"], "no").status_code == 200
+
+    found = get_run(client, run["id"])["merge_verdict"]
+    assert (found["ready"], found["code"]) == (False, "moved_to_track")
+    assert (found["ended_by_answer"], found["changed_files"]) == (True, False)
 
 
 def test_go_saves_the_assessment_and_begins_the_next_run_approved_by_the_answer(

@@ -72,6 +72,7 @@ A Workflow can end with a [Merge step](/cdeck/steps/merge/), which merges the Ta
 
 Before you turn it on:
 
+- Name your review and test Steps with [`reviewed` and `tested`](/cdeck/steps/merge/#merge-only-work-that-passed), so that the Step merges only what they passed.
 - Have tests that would catch a bad change, in the Agent step's `verify` commands or in GitHub's checks.
 - Leave **Wait for checks** on. If GitHub runs no checks at all, the step merges without any.
 - Protect the default branch on GitHub if some changes must have a review. cdeck never overrides that rule.

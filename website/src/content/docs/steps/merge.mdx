@@ -29,6 +29,27 @@ To gather the branches of Child Runs, use a [Combine](/cdeck/steps/combine/). It
 With the switch on, code nobody has read can reach your default branch. The switch is for the whole Project, so it counts for every Workflow with a Merge step.
 :::
 
+## Merge only work that passed
+
+A Merge step doesn't read what earlier Steps said. Name the ones whose word says that the work is good:
+
+```yaml
+- id: ship
+  type: merge
+  reviewed: review.verdict
+  tested: suite.outcome
+```
+
+`reviewed` is met when `review` answered `clean`, `tested` when `suite` answered `passed`. Each name is a field of that Step's `output` with an `enum`. If your Steps use other words, write them out: `{ value: suite.result, in: [ok] }`. `reviewed` also takes a list, and then every Step in it has to agree.
+
+- A review also counts if it never had to run, or if you overruled everything that still blocked at a [Gate](/cdeck/steps/gate/).
+- The tests count only for the very commit that would be merged. If the testing Step committed something, or someone committed after it, that commit wasn't tested.
+- A Conflict or a failed check that an Agent fixes during the Merge step counts as tested if the `verify` commands or a GitHub check passed on the result.
+
+If one isn't met, the Step fails and nothing is merged. Look at the branch, then press **Merge** yourself. In a Project without tests, leave `tested` out.
+
+cdeck also records with each Run whether it was **ready to merge**, even where the Step merges nothing. It checks the branch for uncommitted work, later commits and Conflicts as well.
+
 ## When it is Skipped
 
 If the Merge step isn't allowed to merge, it is Skipped. The Run goes on and Completes, and the Task waits for you with its **Merge** button. The Run page says why:
@@ -60,6 +81,7 @@ A Merge step stops where it isn't sure. It fails, leaves the branch as it is and
 - a check failed
 - the Worktree has uncommitted work
 - someone added commits after the Run's last Step that changed files
+- a Step named by `reviewed` or `tested` didn't say that the work is good
 - the branch changes anything under `.github/`
 - GitHub can't be reached or refuses
 

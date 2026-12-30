@@ -696,11 +696,13 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   Only a Condition or a Notify step may come after a Merge step, on any path, which also makes it the only Merge step on a path.
   An Agent step that changes files, or a Combine step, must come before it on every path, so that there is something to merge: one before a Condition counts, and so does a Condition whose every branch (`otherwise` included) has one; if a path lacks it, the file is invalid.
   A file where it isn't is invalid, with the reason, and the error is put at the offending step (the Merge step's `type`, or the later step's).
+- **`reviewed` and `tested`** are optional and name the steps whose word says that the work is good ([Ready to merge](#ready-to-merge-adr-0073)).
 - **Skipped.**
   The step is Skipped, the Run goes on, and the Task waits To review with its Merge button, when: the Project's switch is off, the Project has no GitHub repo, the Run is a Child Run (its work reaches the default branch through its Parent Run), or a Combine step before it in the same Run left a Child Task out (its `left_out` is not empty).
   The Run page shows a Skipped Merge step with its reason (`skip_reason`).
   The Run and the switch are read as the step begins and asked again right before cdeck merges, however the step waits (the push and the checks take time): a Cancel, or the switch turned off, while a Run is under way stops the merge, and nothing is merged after that.
   If the Pull request was opened or marked ready by then, it stays so.
+  Where it is Skipped, cdeck still makes its checks and [judges the Run](#ready-to-merge-adr-0073).
 - **It holds back rather than guesses.**
   The step assesses the branch with the same module as the Merge button ([Merging a Task](../worktrees.md#merging-a-task)), and Fails, leaving the branch and the Pull request as they are, listing the Run under Needs you and sending a Notification, with these failure codes: `merge_conflict` (the branch conflicts with the default branch, and no [`resolve:`](#resolving-a-conflict-adr-0068) resolved it), `merge_github_changes` (it changes files under `.github/`, which can run on GitHub with the repository's secrets), `merge_worktree_dirty` (uncommitted or untracked work in the Worktree), `merge_branch_moved` (the branch is not where the Run's last step that changes files, or its Combine step, left it), `merge_check_failed` (a check on the exact commit that is merged failed; the message names each failing check, its failing step where GitHub Actions reports one, and the URL of its page), `merge_wrong_base` (the open Pull request does not merge into the default branch) and `merge_unavailable` (any reason the Merge button is disabled for, an unfinished Run of the Task other than this one excepted).
   No setting turns these off.
@@ -787,6 +789,48 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   The step takes no place under any step limit, nor does its wait for checks.
   Only the Attempts of `fix_checks:` and `resolve:` do, like any Agent Attempt.
 - In a Run's Workflow file, only a Run's Merge step and your Merge button merge anything, and always through a Pull request, into the default branch.
+
+#### Ready to merge (ADR-0073)
+
+A Run is **ready to merge** when it reaches its Merge step and cdeck's own checks pass there, also where the step then merges nothing.
+
+```yaml
+- id: merge
+  type: merge
+  reviewed: [review.verdict, page-check.verdict]
+  tested: suite.outcome
+```
+
+- **The keys.**
+  `reviewed` takes one value or a list, `tested` one value, each as `<step>.<field>`.
+  A bare name means the word `clean` for `reviewed` and `passed` for `tested`; a file with other words writes `{ value: review.result, in: [ok] }`.
+  The field is an `enum` field of the `output` of a step that comes before the Merge step: an Agent or Model step for `reviewed`, an Agent step for `tested`.
+  Each word, the one a bare name stands for included, is in that `enum`; else the file is invalid.
+  They work in version 1 and 2 files. A file without them merges as before.
+- **`reviewed` holds** for a step whose latest output gives one of the words, or which never had to run (Skipped in every Pass), or whose blocking findings you [overruled](#overruling-findings-at-a-gate-adr-0075) with none left open. A verdict that isn't one of the words and has nothing you overruled doesn't hold, also where its blocking findings are fixed or rejected. With a list it holds for each.
+- **`tested` holds** where the step's latest output gives one of the words and its latest Attempt began on the commit to be merged and left the branch there.
+  A step that committed, and a commit made after it in a Session, were not tested.
+  A commit the Merge step made itself, by `resolve:` or `fix_checks:`, counts as tested where its Verify commands or a GitHub check passed on it.
+  A step that never ran doesn't hold.
+- **cdeck's checks** are these, and none needs GitHub: the Verify commands of the Run passed; the Worktree has no uncommitted or untracked work; the branch is where the Run's work left it; it has no Conflict with the default branch.
+  A commit after the review doesn't end readiness, and a default branch that moved on without a Conflict is not tested again.
+  A step Skipped because a Combine step left a Child Task out, or because nothing tested a Resolution, leaves the Run not ready.
+- **Where a key doesn't hold** and the step would have merged, it Fails with `merge_not_reviewed` or `merge_not_tested` before it pushes (a commit of its own that no check passed on fails once the checks are read). Where it is Skipped anyway, it stays Skipped, and the Run is not ready.
+- **Not ready before the step.** A Run that Completed without reaching its Merge step is not ready: with the Guard's message as the reason where a Guard stopped it (`stopped_by_guard`), else `moved_to_track` or `ended_before_merge`.
+- **Not judged:** a Run of a Workflow with no Merge step, a Child Run, a Run that Failed or was Cancelled before its Merge step, a Run that is unfinished, and every Run from before cdeck stored verdicts. A Retry or an Accept drops the verdict, and the Run is judged again.
+- **What is stored** on the Run, as `merge_verdict` of its API answer (null where not judged):
+
+| Field | What it holds |
+| --- | --- |
+| `ready`, `code`, `reason` | the verdict, and why not |
+| `commit` | the commit it holds for, or null |
+| `reviews` | for each step of `reviewed`: `step`, `field`, `value`, `holds`, `why` (`said`, `never_ran`, `overruled`, `not_said`); null where the file names no review step |
+| `test` | `step`, `field`, `value`, `holds`, and the `commit` the step tested; null where the file names no test step |
+| `verify` | `passed`, `failed` or `none` |
+| `commits_since_review` | each `commit` and `subject` after the one the first named review that ran looked at, oldest first; null where unknown |
+| `default_moved_on` | whether the default branch has commits the branch lacks; null where not looked at |
+| `findings` | counts: `open`, `fixed`, `rejected`, `deferred`, `overruled` |
+| `changed_files`, `ended_by_answer` | whether the Run reached a step that changes files, and whether your Answer at a Gate ended it before its Merge step (a Gate's Guard, or the Track-change Gate) |
 
 #### Resolving a Conflict (ADR-0068)
 

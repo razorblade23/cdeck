@@ -67,8 +67,11 @@ function typeName(spec: Spec): string {
   // An object's `anyOf` only says which of its keys it needs.
   if (found.anyOf && !found.type) return list(found.anyOf.map(typeName), 'or')
   // One value of a shape, or a list of them.
-  if (Array.isArray(found.type) && found.type.includes('array') && found.properties) {
-    return `${typeName({ ...found, type: 'object' })}, or a list of those`
+  if (Array.isArray(found.type) && found.properties) {
+    // A mapping, which a value may also write short as one text.
+    const shapes = (['string', 'object'] as const).filter((type) => found.type!.includes(type))
+    const one = shapes.map((type) => typeName({ ...found, type })).join(' or ')
+    return found.type.includes('array') ? `${one}, or a list of those` : one
   }
   if (Array.isArray(found.type)) {
     const words: Record<string, string> = { string: 'text', boolean: 'true or false', number: 'number' }

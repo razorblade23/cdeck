@@ -73,6 +73,7 @@ export function aRun(overrides: Partial<Run> = {}): Run {
     assessment: null,
     assessment_source: null,
     assessment_reason: null,
+    merge_verdict: null,
     track_to: null,
     track_to_reason: null,
     track_note: null,
