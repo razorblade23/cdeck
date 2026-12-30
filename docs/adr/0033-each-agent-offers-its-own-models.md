@@ -1,6 +1,6 @@
 # Each Agent offers its own models
 
-Status: accepted. Amends ADR-0030.
+Status: accepted. Amends ADR-0030. Amended by [ADR-0078](0078-a-step-can-keep-its-own-model-whatever-is-chosen-at-dispatch.md): a step can be marked to keep its own model.
 
 When ADR-0030 added Codex, only Claude Code offered models, and the Default model was one global setting that in practice held a Claude alias. So a Codex Agent step ran with its own `model:` and nothing else, and Start and Dispatch offered no Codex model. Now each Agent offers its own models and has its own Default model, and one Agent's model never applies to another.
 
