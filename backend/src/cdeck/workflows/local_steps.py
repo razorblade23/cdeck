@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from cdeck.workflows.files import CLAUDE_CODE
+from cdeck.workflows.keeping_model import keeps_model
 from cdeck.workflows.models import Attempt, Run, Step
 
 # The model of the fallback to Claude when neither Dispatch nor the Step chose one.
@@ -64,9 +65,12 @@ def is_followed_by_fallback(attempt: Attempt) -> bool:
 
 def fallback_model(run: Run, definition: Mapping[str, Any]) -> str:
     """The model of the fallback Attempt, not the Default model: the Dispatch choice, else the
-    Step's, else the fallback model. A Dispatch choice of another Agent is not a Claude model.
+    Step's, else the fallback model. A Dispatch choice of another Agent is not a Claude model,
+    and none reaches a Step that keeps its own (`keep_model`).
     """
     dispatched = run.model if (run.model_agent or CLAUDE_CODE) == CLAUDE_CODE else None
+    if keeps_model(definition):
+        dispatched = None
     return dispatched or definition.get("model") or FALLBACK_MODEL
 
 

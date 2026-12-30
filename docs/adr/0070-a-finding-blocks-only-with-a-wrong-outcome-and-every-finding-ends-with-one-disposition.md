@@ -37,3 +37,7 @@ The shipped reference Workflows use this bar and these words, and so does a desi
 - The tidy-up fix is merged unreviewed. Verify commands and the full test suite are what guard it.
 - The bar is prompt text. Code can check that the trigger, path and outcome are there, not that they are true.
 - A blocking finding still open when the Passes run out has no disposition until you give it one, and nothing is merged.
+
+## Addendum (T-1155)
+
+From Pass 2 on, true wrong behaviour in code that the fix didn't touch, and that isn't dangerous, is **deferred** with the grade `other`, so that it becomes a Task. Dangerous means a security hole, a crash, lost or damaged data, or a removed guard: that still blocks. Without this such a finding had no disposition and would be lost.

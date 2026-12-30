@@ -32,10 +32,15 @@ export type AgentLimit = Limit | 'tokens'
 
 export const AGENT_LIMITS: AgentLimit[] = [...LIMITS, 'tokens']
 
+/** The Thinking levels a step may name, from the least. */
+export const THINKING_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
+
 export type AgentStep = {
   skill: string | null
   prompt: string | null
   model: string | null
+  /** The Thinking level, `low` to `max`, or null for the Agent's own. */
+  thinking: string | null
   changesFiles: boolean
   grants: string[]
   /** The names of the Grants the file defines. */
@@ -112,6 +117,7 @@ export function readAgent(text: string, path: Path): AgentStep {
     skill: textOr(step.skill),
     prompt: textOr(step.prompt),
     model: textOr(step.model),
+    thinking: textOr(step.thinking),
     changesFiles: step.changes_files !== false,
     grants: texts(step.grants),
     definedGrants: Object.keys(mapping(file.grants)),
@@ -241,7 +247,7 @@ export const nameOutputField = (
   to: string,
 ): Edit[] | string => outputNameProblem(to) ?? renameOutputField(text, path, from, to)
 
-/** Rename a field, in `required`, `fails_on`, `ask`, `assess` and `pull_request` too. */
+/** Rename a field, in `required`, `fails_on`, `ask`, `assess`, `pull_request` and `findings` too. */
 export function renameOutputField(text: string, path: Path, from: string, to: string): Edit[] {
   if (to === '' || to === from) return []
   const { step } = read(text, path)
@@ -263,6 +269,7 @@ export function renameOutputField(text: string, path: Path, from: string, to: st
     ...(textOr(get(step, ['pull_request', 'body'])) === from
       ? [set(['pull_request', 'body'])]
       : []),
+    ...(textOr(step.findings) === from ? [set(['findings'])] : []),
     ...rename('assess', 'when'),
     ...ASSESS_FIELDS.flatMap((key) =>
       textOr(get(step, ['assess', key])) === from ? [set(['assess', key])] : [],

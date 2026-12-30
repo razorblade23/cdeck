@@ -169,7 +169,7 @@ examples choose where it matters:
   retrospective of T-670 a Standards review on Opus cost an estimated $1.44, against $0.24 on Sonnet.
 - The `fix` steps keep the Default model.
 
-A model chosen at Dispatch overrides all of these.
+A model chosen at Dispatch overrides all of these, except on a step with [`keep_model: true`](spec.md#keeping-a-steps-model-adr-0078), which none of the examples has.
 The steps that implement commit as soon as the tests their change affects pass, before any review,
 and again after each round of fixes, so that a step stopped at its time limit leaves its work on the
 branch. Each of them that changes files (`implement` and `fix` in `trivial.yaml` and `small.yaml`, `fix` in
@@ -292,7 +292,7 @@ has questions, a Guard on `implement` ends the Run, Completed, with a Notificati
 and none of the rest runs; an escalate that moves the Task is assessed first, as before. The Notify step after the Merge step is the same whether it merged or was Skipped, so
 it says the Pull request was merged if the Project lets Runs merge, and otherwise that it waits for
 you; it reads no output of the Merge step. A model chosen at Dispatch overrides the models of the
-implement, review, fix, suite and describe steps as of every Agent step (see [Models](#models)). To trust `trivial` less, pick a Workflow with a
+implement, review, fix, suite and describe steps as of every Agent step that doesn't keep its model (see [Models](#models)). To trust `trivial` less, pick a Workflow with a
 Gate.
 
 ## small.yaml

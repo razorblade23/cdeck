@@ -20,6 +20,8 @@ Both open the same sheet.
 
 <Shot src={dispatch} alt="The Dispatch sheet for the Task Sort the shopping list by aisle. It lists the Steps of quick-fix, then the text you approve, a model picker and the Dispatch button." caption="The Steps, the exact text the Agents get, and the model." />
 
+The **Model** picker starts at Default, which leaves each Step its own model. One you choose is used instead, for the Steps of its Agent. A Workflow can [keep a Step on its own model](/cdeck/steps/agent/#claude-code-or-codex), and the sheet then names those Steps.
+
 **Read the text you approve.** It is the Task's title, body and Notes, and the Comments of its Issue. Other people or Agents may have written parts of it, and your Agents will act on it. If the text changes before you press **Dispatch**, nothing starts.
 
 The Run keeps that text. A Note you add later isn't in it.
@@ -50,6 +52,8 @@ The Card shows the state of the Run and the Step it is on. Press that line to op
 You don't have to watch. The Desk lists every Run that needs you, and [Notifications](/cdeck/notifications/) reach you elsewhere if you turn them on.
 
 A Step that says **Skipped** did not run, and the page says why. It may be on a branch a [Condition](/cdeck/steps/condition/) didn't take, or its [`when`](/cdeck/workflows/connecting-steps/#run-a-step-only-when-it-is-needed) wasn't met.
+
+Each Attempt of an Agent step, one go of it, has a fold of its own. Open it to see the model it ran with, where cdeck knows it, and its [Thinking level](/cdeck/steps/agent/#how-hard-it-thinks), if the Step sets one.
 
 ### Steer the Agent
 

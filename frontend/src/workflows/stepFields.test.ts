@@ -144,3 +144,7 @@ test("a description step's pull_request goes under More", () => {
     'pull_request: {"body":"text"}',
   ])
 })
+
+test('findings, which has no field of its own, is shown under More', () => {
+  assert.deepEqual(more('{ id: a, type: agent, findings: list }'), ['findings: list'])
+})

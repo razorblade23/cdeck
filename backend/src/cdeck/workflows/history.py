@@ -18,6 +18,7 @@ from typing import Any, NamedTuple
 from sqlmodel import Session, and_, col, or_, select
 
 from cdeck.board import task_numbers
+from cdeck.workflows import findings
 from cdeck.workflows.combining import entries, entry_text, resolved_text
 from cdeck.workflows.models import Attempt, Run, Step
 
@@ -84,8 +85,11 @@ def history(db: Session, run: Run) -> str:
         return NOTHING
     numbers = task_numbers.numbers_of(db, [c.task_id for found in children.values() for c in found])
 
+    listed = {r.id: findings.fields_in(r.workflow) for r in runs}
+
     def step_block(step: Step, headings: tuple[str, ...], level: str) -> _Block:
-        return _Block(headings, _step(db, step, attempts.get(step.id, []), level), True)
+        parts = _step(db, step, attempts.get(step.id, []), level, listed[step.run_id].get(step.key))
+        return _Block(headings, parts, True)
 
     blocks: list[_Block] = []
     for one in own:
@@ -135,7 +139,10 @@ def _blocks_of_run(
     return blocks or [_Block(headings, [], False)]
 
 
-def _step(db: Session, step: Step, attempts: list[Attempt], level: str) -> list[str | _Value]:
+def _step(
+    db: Session, step: Step, attempts: list[Attempt], level: str, list_field: str | None
+) -> list[str | _Value]:
+    """The parts of one Step. `list_field` is the output field that holds its findings, if any."""
     in_pass = "" if step.pass_number is None else f", Pass {step.pass_number}"
     parts: list[str | _Value] = [
         f"{level} Step {_short(step.key)} ({step.type}){in_pass}: {step.state}"
@@ -163,6 +170,8 @@ def _step(db: Session, step: Step, attempts: list[Attempt], level: str) -> list[
             continue
         if step.type in _ENTRY_STEPS and name in ("combined", "left_out", "resolved"):
             told(_short(name), _entries(name, value))
+        elif name == list_field and isinstance(value, list):
+            told(_short(name), findings.text(value))
         else:
             told(_short(name), _text(value))
 

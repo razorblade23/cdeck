@@ -95,6 +95,12 @@ With [Notifications](../notifications.md#enabling) enabled, a browser is told wh
 Each is titled with the Task's id and title and says in one short line whether you are needed; a Notify step's message is cut to one line of 200 characters, so keep it short and leave details to the Run page. Tapping one opens that Run's page, at `/runs/<id>`; the near-limit one lands on the step's **+15 min** and **+30 min**.
 Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
 
+### The model
+
+The Dispatch sheet has a **Model** picker, Default first. A model you choose is used by the steps of its Agent, over their own `model:`.
+A step with [`keep_model: true`](spec.md#keeping-a-steps-model-adr-0078) keeps its own, and once you choose a model the sheet names those steps.
+To run one of them on another model, change the Workflow file.
+
 ### Queued Runs
 
 A Run Dispatched on a Blocked Task (or begun by ▷ Run) is Queued from the start, and **reaches no Step at all**, not even a Gate or a Notify step, for any Workflow, Triage and other read-only ones included.
@@ -304,6 +310,7 @@ The diff comes from `GET /api/runs/{id}/evidence` (its `conflicts` and `conflict
 
 An Agent step has a fold for each Attempt, named "Attempt N", or "Verify round N of M" for a [Verify round](spec.md#verify-rounds), with its time and its estimated spend against its limits (while it runs, the time so far, as on its row), and inside it:
 
+- what it ran with: the Backend and model where known, and the Thinking level where its step names one ("Thinking level high"), before its turns and tokens;
 - turns and tokens, and the [Plan limit](#plan-limits) readings where there are any;
 - why it ended (in a sentence for a failed or unavailable verifying), and for one Stopped by Plan limit the reset time if known;
 - for one that [asked](#asking), its questions and your Answer, if you gave one;
@@ -846,7 +853,7 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 Typing `{{` in a prompt (a Model step's too), a message or an Issue step's comment lists below the box the [values](spec.md#grants-and-values) that Step may name.
 Choosing one writes the whole reference, such as `{{ triage.comment }}`.
 
-- `issue`, `task.title` and the local context names (`open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`; see [Context for Model steps](spec.md#context-for-model-steps) and [Parallel work](spec.md#parallel-work)) are always listed.
+- `issue`, `task.title` and the local context names (`open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`, `open_tasks`; see [Context for Model steps](spec.md#context-for-model-steps), [Parallel work](spec.md#parallel-work) and [Open Tasks](spec.md#open-tasks)) are always listed.
 - `<step>.<field>` is listed for each output field of an Agent step, and `answer` and `note` of a Gate, of the Steps certain to have run, as for [a Condition's value](#a-conditions-value-and-cases).
   A reference needs no `enum` or required field.
 - A field whose name a reference can't hold, one with a space, `-` or `.`, say, is not listed.

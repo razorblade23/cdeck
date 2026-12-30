@@ -62,6 +62,7 @@ from cdeck.workflows import (
     describing,
     extending,
     files,
+    findings,
     guards,
     local_steps,
     merge_step,
@@ -1834,6 +1835,7 @@ class Runs:
             directory=str(directory),
             backend=(request.get("backend") or {}).get("name"),
             model=request["model"],
+            thinking=request["thinking"],
             note=step.fallback_note,
             limits=request["limits"],
             refs_before=before[0] if before else None,
@@ -2047,7 +2049,10 @@ class Runs:
             # The schema the Attempt was given, with the Kinds and Areas it was offered (ADR-0061).
             given = records.read_json(Path(attempt.directory), "request.json") or {}
             schema = given.get("output_schema", definition.get("output"))
-            if (problem := schema_problem(schema, output)) is not None:
+            problem = schema_problem(schema, output)
+            if problem is None and attempt.verify_round is None:  # which returns no list
+                problem = findings.output_problem(db, run, step, definition, output)
+            if problem is not None:
                 attempt.state, attempt.reason = "failed", "output_not_matching_schema"
                 if self._fall_back(db, run, step, attempt, problem):
                     return

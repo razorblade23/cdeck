@@ -67,6 +67,8 @@ To pass something on, a Step first has to say what it returns. That is its [`out
 
 `{{ plan.plan }}` means the Step called `plan`, and its field called `plan`. cdeck puts the text there before the Agent starts. List a field under `required` if a later Step reads it. A value that is missing fails the Step that asks for it.
 
+A value that is a [list of findings](/cdeck/steps/agent/#return-a-list-of-findings) arrives as readable text, in a prompt, a Note or a message.
+
 Some Steps have values without an `output`. A Gate gives `answer` and `note`, for example.
 
 ### Which Steps you can read
