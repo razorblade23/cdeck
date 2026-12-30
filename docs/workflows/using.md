@@ -257,6 +257,18 @@ The running Step is open, with its live activity and, for an Agent step, its [ti
 **Show Steps not reached** adds the rest, which stay hidden otherwise.
 A Step with structured output has it under **Result**.
 
+### Findings
+
+A Run whose Workflow has a step with [`findings:`](spec.md#findings-adr-0070-adr-0075) shows a section **Findings** below its Steps, on the phone and on the desktop. A Run of any other Workflow shows none.
+
+- The findings are listed under each step's name, with the Pass the list is from where the step is in a Repeat. Each step's list is that of its latest Pass that gave one; a step that is running again shows the list before until it returns a new one.
+- The lists of two steps are never merged, so a fault that two steps found shows twice.
+- Under a step, open findings come first, then deferred ones. The rejected and fixed ones are folded under their counts, such as "1 rejected, 2 fixed".
+- Each finding shows its number and title, its grade (**Blocking** or **Tidy-up**, none for the others), its state, where it is and what is wrong. A rejected or deferred one shows its reason.
+- The heading counts the open findings of all steps. Before any step gave a list the section says "No findings yet.", and a step whose list is empty says "No findings.".
+
+The other fields of a finding, such as its trigger and outcome, are in the step's **Result** under **Details**.
+
 ### Activity lines
 
 With **Activity lines** set to a local Backend in [Settings](../setup.md#backends), a running Agent step (Claude Code or Codex) gets a one-line summary of what it is doing now, such as "running tests on the marker helper".

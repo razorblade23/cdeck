@@ -364,6 +364,10 @@ Two states keep words, in a chip 2rem tall, 2.75rem in the phone layout. While u
 
 Steps down a 2px line, each a dot in its state's colour: a ring if it was skipped or not reached, a soft halo while it runs. One vertical list at every width.
 
+### Findings (signature)
+
+Under a Run's timeline, past a `line` rule: the heading **Findings** with the number open beside it, then each step's name with its Pass, and its findings as rows with a line between them, no box. A row is the number and title in 600, then grade, state and place in muted Meta, then the problem and, for a rejected or deferred one, the reason. Open ones come first, then deferred, and the rejected and fixed fold away under their counts. A grade or a state gets no colour: the four state colours are a Run's and a Step's.
+
 ### Dock (signature)
 
 What a Run needs of you is pinned under its timeline: a 2px amber or rose line on top, a 6% tint of the same colour, then the question and its Answers. It stays in reach however far the timeline scrolls.
