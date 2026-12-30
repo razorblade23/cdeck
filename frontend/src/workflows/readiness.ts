@@ -77,7 +77,7 @@ export function readinessView(found: Readiness, withFindings: boolean): Readines
   const verify = found.verify === 'none' ? 'none ran' : found.verify
   lines.push(`Verify commands: ${verify}.`)
   if (found.commits_since_review) lines.push(commitsLine(found.commits_since_review))
-  if (found.default_moved_on && found.code !== 'merge_conflict') {
+  if (found.default_moved_on) {
     lines.push(
       'The default branch has moved on without a Conflict. Nothing was tested again on top of it.',
     )

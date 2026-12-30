@@ -829,7 +829,7 @@ A Run is **ready to merge** when it reaches its Merge step and cdeck's own check
 | `test` | `step`, `field`, `value`, `holds`, and the `commit` the step tested; null where the file names no test step |
 | `verify` | `passed`, `failed` or `none` |
 | `commits_since_review` | each `commit` and `subject` after the one the first named review that ran looked at, oldest first; null where unknown |
-| `default_moved_on` | whether the default branch has commits the branch lacks; null where not looked at |
+| `default_moved_on` | whether the default branch has commits the branch lacks, without a Conflict; null where not looked at or where there is a Conflict |
 | `findings` | counts: `open`, `fixed`, `rejected`, `deferred`, `overruled` |
 | `changed_files`, `ended_by_answer` | whether the Run reached a step that changes files, and whether your Answer at a Gate ended it before its Merge step (a Gate's Guard, or the Track-change Gate) |
 

@@ -79,7 +79,9 @@ class MergeVerdict(BaseModel):
     # What came after the commit the first named review that ran looked at, oldest first; None
     # where that isn't known.
     commits_since_review: list[CommitSince] | None = None
-    default_moved_on: bool | None = None  # the default branch has commits the branch lacks
+    # Whether the default branch has commits the branch lacks, with no Conflict; None where that
+    # was not looked at, or where there is one.
+    default_moved_on: bool | None = None
     findings: FindingCounts = FindingCounts()
     changed_files: bool = False  # the Run reached a step that may change files
     ended_by_answer: bool = False  # your Answer at a Gate ended it before its Merge step
@@ -402,7 +404,8 @@ def _verdict(
         test=test,
         verify=claims.verify,
         commits_since_review=looked.commits,
-        default_moved_on=looked.default_moved_on,
+        # Told as harmless, which it isn't where it conflicts or that couldn't be told.
+        default_moved_on=None if looked.conflict is not None else looked.default_moved_on,
         findings=claims.findings,
     )
 

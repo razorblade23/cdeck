@@ -126,10 +126,10 @@ test('each way a review holds is said', () => {
   ])
 })
 
-test('the default branch having moved on is said, unless it is a Conflict', () => {
+test('the default branch having moved on is said, unless cdeck leaves it out for a Conflict', () => {
   const said = /default branch has moved on without a Conflict/
   assert.match(readinessView(readiness({ default_moved_on: true }), false).lines.at(-1)!, said)
-  const conflict = readiness({ default_moved_on: true, ready: false, code: 'merge_conflict' })
+  const conflict = readiness({ default_moved_on: null, ready: false, code: 'merge_conflict' })
   assert.doesNotMatch(readinessView(conflict, false).lines.join(' '), said)
 })
 

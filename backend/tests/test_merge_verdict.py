@@ -488,6 +488,24 @@ def test_a_default_branch_that_moved_on_without_a_conflict_is_only_told(start) -
     assert (found["ready"], found["default_moved_on"]) == (True, True)
 
 
+@pytest.mark.parametrize("also_uncommitted", [False, True])
+def test_a_conflict_is_never_told_as_a_default_branch_that_only_moved_on(
+    start, also_uncommitted: bool
+) -> None:
+    ran = start([build(), HOLD, merge()], BUILT, repo=False)
+    settle(ran.client, ran.run["id"], "at_gate")
+    repository = Path(ran.project["working_dir"])
+    ran.git.commit(repository)
+    branch = task_of(ran.client, ran.task)["worktree_branch"]
+    ran.git.default_clashes[repository.resolve(), branch] = ["a.py"]
+    if also_uncommitted:  # which is the reason given, before the Conflict
+        (ran.worktree / "notes.txt").write_text("not committed")
+
+    found = verdict(ran.go())
+
+    assert (found["ready"], found["default_moved_on"]) == (False, None)
+
+
 # --- A Run that does not reach its Merge step -------------------------------------------------
 
 
