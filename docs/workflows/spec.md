@@ -1466,7 +1466,7 @@ It is gathered as the Carry-over Note is, and in the order of time:
 - each note you wrote at a Gate: `Note at Gate ok (go): …`;
 - each Steering message, delivered or not: `Steering (step build): …`.
 
-The questions and Answers of the Step it is rendered for are left out, as its prompt has them already.
+The questions, Answers and Steering messages of the Step it is rendered for are left out, as its prompt has them already.
 Those of the same step in earlier Passes of a Repeat are in it.
 
 - A Parent Run also has what you said in each Child Run, each entry under `In Child Task T-12 Title:`.

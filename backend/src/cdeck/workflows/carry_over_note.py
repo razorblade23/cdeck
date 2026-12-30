@@ -56,12 +56,12 @@ def gate_note(step: Step) -> Said | None:
     return Said(when, f"Note at Gate {step.key} ({answer}): {note}")
 
 
-def said(db: Session, run: Run, *, without_rounds_of: int | None = None) -> list[Said]:
+def said(db: Session, run: Run, *, without_step: int | None = None) -> list[Said]:
     """What the Run was told or asked, oldest first: each Steering message (Delivered or
     not), each Asking round that has an Answer, and each Gate whose Answer came with a note.
     Entries are in the order of time (an Attempt by when it ended, a Gate by when it settled),
     ties by Step position then Attempt number. Steering comes just before its Attempt's round.
-    The Asking rounds of the Step `without_rounds_of` (its id) are left out.
+    Nothing of the Attempts of the Step `without_step` (its id) is in it.
     """
     assert run.id is not None
     found: list[tuple[datetime, int, int, int, Said]] = []
@@ -72,6 +72,8 @@ def said(db: Session, run: Run, *, without_rounds_of: int | None = None) -> list
                 found.append((entry.when, step.position, 0, 0, entry))
             continue
         assert step.id is not None
+        if step.id == without_step:
+            continue
         attempts = db.exec(select(Attempt).where(Attempt.step_id == step.id))
         for attempt in attempts:
             when = attempt.finished_at or attempt.started_at
@@ -80,7 +82,7 @@ def said(db: Session, run: Run, *, without_rounds_of: int | None = None) -> list
             for message in records.steering_messages(Path(attempt.directory)):
                 entry = Said(when, f"Steering (step {step.key}): {message.text.strip()}")
                 found.append((*order, 0, entry))
-            if attempt.answer is not None and step.id != without_rounds_of:
+            if attempt.answer is not None:
                 entry = Said(
                     when,
                     f"Asked (step {step.key}): ",

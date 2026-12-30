@@ -93,7 +93,7 @@ You answer a question, add a note at a [Gate](/cdeck/steps/gate/) or steer an Ag
     {{ your_words }}
 ```
 
-cdeck fills in your answers with their questions, your Gate notes and your steering messages, oldest first, or `(nothing)`. It leaves out the questions this Step asked you itself, because its prompt already has them. An [Agent](/cdeck/steps/agent/) or [Model](/cdeck/steps/model/) step's prompt can name it, and no other text.
+cdeck fills in your answers with their questions, your Gate notes and your steering messages, oldest first, or `(nothing)`. It leaves out what you told this Step itself, its questions and steering messages, because its prompt already has them. An [Agent](/cdeck/steps/agent/) or [Model](/cdeck/steps/model/) step's prompt can name it, and no other text.
 
 - In a Run with [Child Runs](/cdeck/steps/delegate/), a later Step also gets what you said in each of them.
 - A Child Run gets your note at the Gate that approved it.

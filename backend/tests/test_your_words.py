@@ -106,7 +106,7 @@ def test_with_nothing_said_it_reads_nothing(
     assert block(prompts(claude)[-1]) == "(nothing)"
 
 
-def test_the_steps_own_rounds_are_left_out(
+def test_the_steps_own_rounds_and_steering_messages_are_left_out(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
     text = f"""\
@@ -119,13 +119,17 @@ steps:
     {BLOCK}
 {OUTPUT}{ASKS}"""
     returns(claude, asking("Which version?"), DONE)
+    run = run_of(client, tmp_path, workflows, text)
+    records.write_steering(attempt_directory(run), "late", "Keep the CLI.")
 
-    ended = answered(client, run_of(client, tmp_path, workflows, text), "Version 2.")
+    ended = answered(client, run, "Version 2.")
 
     assert ended["state"] == "completed", ended
     last = prompts(claude)[-1]
     assert block(last) == "(nothing)"
-    assert "Which version?" in last  # as its own round
+    # Each once, as its own round and Steering message.
+    assert last.count("Which version?") == 1
+    assert last.count("Keep the CLI.") == 1
 
 
 def test_the_same_steps_rounds_in_an_earlier_pass_of_a_repeat_are_in_it(

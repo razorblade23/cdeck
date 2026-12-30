@@ -19,9 +19,9 @@ _BETWEEN = "\n\n"
 
 def your_words(db: Session, run: Run, step: Step | None) -> str:
     """The text for the `step` it is rendered for, oldest first, or `(nothing)`. The Step's own
-    Asking rounds are left out, as its prompt has them already.
+    Asking rounds and Steering messages are left out, as its prompt has them already.
     """
-    found = carry_over_note.said(db, run, without_rounds_of=step.id if step else None)
+    found = carry_over_note.said(db, run, without_step=step.id if step else None)
     if (approval := _approving_note(db, run)) is not None:
         found.append(approval)
     children = select(Run).where(Run.parent_run_id == run.id).order_by(col(Run.id))
