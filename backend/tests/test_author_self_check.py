@@ -70,7 +70,7 @@ def test_the_author_is_sonnet_at_high_and_checks_its_own_work(folder: Path, name
 
     assert (step["model"], step["thinking"]) == ("sonnet", "high")
     assert "keep_model" not in step
-    assert f"{SELF_CHECK}\n{PAGES}" in prompt
+    assert spaced(f"{SELF_CHECK}\n{PAGES}") in spaced(prompt)
     assert "{{ your_words }}" in prompt
     assert {"checked", "pages"} <= set(step["output"]["required"])
     assert {"checked", "pages"} <= set(step["output"]["properties"])
@@ -120,7 +120,7 @@ def test_a_run_tells_the_author_to_check_its_work_and_what_you_said(
     call = stand_in_claude.calls(claude)[len(results) - 1]
     assert call["argv"][call["argv"].index("--effort") + 1] == "high"
     assert call["argv"][call["argv"].index("--model") + 1] == "sonnet"
-    assert SELF_CHECK in call["stdin"]
+    assert spaced(SELF_CHECK) in spaced(call["stdin"])
     said = call["stdin"].split("## What the user said during this Run\n")[1]
     assert ("Keep the old gear names." if name == "small" else "(nothing)") in said
     assert "{{" not in call["stdin"]
