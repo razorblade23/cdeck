@@ -370,6 +370,10 @@ _Avoid_: Needs input (which is about a Session), waiting
 Your reply to a Gate or to an Asking Run. At a Gate it is one of the choices its Workflow lists, with a note if you add one, or, where a Combine step has a Resolution, `go` or `no`; to an Asking Run it is your own text. It is final.
 _Avoid_: Approval (which lets a Run begin), decision, response
 
+**Your words**:
+What you said during a Run: your Answers with the questions they answered, your notes at its Gates and your Steering messages. Later steps that judge or fix go by them, and the latest wins.
+_Avoid_: Instructions, feedback, history (which is what the steps did)
+
 **Conflict**:
 Two branches changing the same thing in ways git can't merge by itself.
 _Avoid_: Clash, collision
