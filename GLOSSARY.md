@@ -467,7 +467,7 @@ How a Step ends when it doesn't do its job, which ends its Run as Failed too.
 How an Agent step ends when the Agent could not go on because a plan limit was reached. It is a kind of Failed, which ends its Run, and carries the time the limit resets.
 
 **Skipped**:
-Said of a Step on a branch the Run did not take, or of a Merge step that was not allowed to Merge.
+Said of a Step on a branch the Run did not take, of a Step whose `when` didn't match, or of a Merge step that was not allowed to Merge.
 
 **Cancel**:
 To end an unfinished Run before it gets through, by hand, or by cdeck when its Task reaches Done or is removed.

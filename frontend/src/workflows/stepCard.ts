@@ -1,5 +1,6 @@
 import { guardLine, readGuard } from './guardEdits.ts'
 import { moreFields } from './stepFields.ts'
+import { whenLine } from './stepWhen.ts'
 import type { UsedBy } from './usedBy'
 import type { StepKind, TreeStep, WrittenField } from './stepTree'
 
@@ -18,6 +19,8 @@ export type StepCardView = {
   /** The ids of the Steps whose output it reads; none when it reads nothing. */
   reads: string[]
   facts: { label: string; value: string }[]
+  /** What the Step's `when` asks, or null where it has none. */
+  when: string | null
   /** What the Step's Guard says, or null where it has none. */
   guard: string | null
   /** The other fields the Step sets, which the card folds under More, each with its shape. */
@@ -56,6 +59,7 @@ export function stepCard(
     sentence: sentences[step.id] || kind,
     reads: reads[step.id] ?? [],
     facts: essentials(step),
+    when: whenLine(step),
     guard: ((guard) => (guard ? guardLine(guard) : null))(readGuard(step)),
     more: moreFields(step).map(({ key, ...field }) => ({ label: key, ...field })),
   }

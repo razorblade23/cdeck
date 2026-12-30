@@ -18,12 +18,14 @@ const TEXT_FIELDS = ['prompt', 'message', 'comment', 'note']
 /** The fields of each kind that name a Step, either as `<step>` or as `<step>.<field>`. */
 export type NamingFields = Record<string, string[][]>
 
-function marked(field: unknown, path: string[]): string[][] {
+function marked(field: unknown, path: string[], shared: KindSchema['$defs']): string[][] {
   if (typeof field !== 'object' || field === null) return []
-  const node = field as SchemaNode
+  const own = field as SchemaNode
+  // A whole definition referred to counts as written here; the field's own keys win.
+  const node = { ...shared?.[own.$ref?.replace('#/$defs/', '') ?? ''], ...own }
   return [
     ...(node['x-names-step'] ? [path] : []),
-    ...Object.entries(node.properties ?? {}).flatMap(([name, child]) => marked(child, [...path, name])),
+    ...Object.entries(node.properties ?? {}).flatMap(([name, child]) => marked(child, [...path, name], shared)),
   ]
 }
 
@@ -31,7 +33,7 @@ function marked(field: unknown, path: string[]): string[][] {
 export function namingFields(schema: KindSchema): NamingFields {
   const found: NamingFields = {}
   for (const [kind, definition] of Object.entries(schema.$defs ?? {})) {
-    const paths = marked(definition, [])
+    const paths = marked(definition, [], schema.$defs)
     if (paths.length > 0) found[kind] = paths
   }
   return found

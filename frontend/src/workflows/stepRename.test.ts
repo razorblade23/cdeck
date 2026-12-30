@@ -138,12 +138,18 @@ test('a reference in a block scalar keeps its lines', () => {
 
 test('the fields that name a Step are read from the schema, nested ones by their path', () => {
   assert.deepEqual(NAMING, {
+    // The block the five kinds that take `when` refer to.
+    when: [['value']],
+    agent: [['when', 'value']],
+    model: [['when', 'value']],
     condition: [['value']],
-    task: [['create', 'from']],
+    task: [['when', 'value'], ['create', 'from']],
+    notify: [['when', 'value']],
     delegate: [['tasks'], ['approved_by']],
     join: [['delegate']],
     combine: [['join']],
     repeat: [['until', 'value']],
+    gate: [['when', 'value']],
   })
   assert.deepEqual(namingFields({ $defs: {} }), {})
 })

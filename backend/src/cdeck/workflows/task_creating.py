@@ -40,6 +40,8 @@ def plan(create: dict[str, Any], values: dict[str, Any]) -> list[Item]:
     indexes of earlier items.
     """
     listed = values.get(create["from"])
+    if listed == "":  # the Step it names was Skipped, so there is nothing to create (ADR-0080)
+        listed = []
     if not isinstance(listed, list):
         raise BadItems("list_invalid", f"{create['from']!r} is not a list.")
     limit = create.get("max")
