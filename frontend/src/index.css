@@ -738,6 +738,11 @@ a.panel-primary {
   --clamp-fade-from: transparent;
 }
 
+/* Scrolled to as the focus opens the text, with room for its focus ring. */
+.task-body-clip :focus-visible {
+  scroll-margin-block: 0.75rem;
+}
+
 /* Only while cut, or once its button is pressed, for the fade to go: not on every text shown whole. */
 .task-body-clip:is([data-cut], [data-animated]) {
   mask-image: linear-gradient(to top, var(--clamp-fade-from), #000 var(--clamp-fade));

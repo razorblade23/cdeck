@@ -910,17 +910,21 @@ def test_the_app_is_not_held_up_while_the_log_is_read_to_send_the_note_again(
 ) -> None:
     not_delivered(client, session_host, task_id, monkeypatch)
     turns = session_host.turns
-    others = []
+    # cdeck's own threads read the log too, also after the request is over.
+    begun, others = [], []
 
     def slow(key: str) -> list[Turn]:
-        others.append(Meanwhile(lambda: cancel(client, task_id), held_back=True))
-        others[-1]()
+        begun.append(key)
+        other = Meanwhile(lambda: cancel(client, task_id), held_back=True)
+        other()
+        others.append(other)
         return turns(key)
 
     monkeypatch.setattr(session_host, "turns", slow)
     sent(client, task_id)
     monkeypatch.setattr(session_host, "turns", turns)
 
+    wait_until(lambda: len(others) == len(begun))
     for other in others:
         other.response()
     assert others and False not in [other.got_through for other in others]

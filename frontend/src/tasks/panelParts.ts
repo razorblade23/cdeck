@@ -21,6 +21,19 @@ export function bodyIsCut(height: number, lineHeight: number, lines: number): bo
   return height + 0.5 >= (lines + BODY_MIN_HIDDEN_LINES) * lineHeight
 }
 
+/**
+ * Whether the reader opened one of the `details` of a text since it was last measured, when those
+ * in `closed` were closed. A text that grew by that must not be shortened, as one that grew by
+ * itself is, such as by a diagram being drawn. One written as open was never seen closed.
+ */
+export function detailsOpened<D extends { open: boolean }>(
+  closed: ReadonlySet<D>,
+  details: Iterable<D>,
+): boolean {
+  for (const one of details) if (one.open && closed.has(one)) return true
+  return false
+}
+
 /** A Task's Child Tasks, the unfinished ones first unblocked, and the done ones apart. */
 export function splitChildren(task: Pick<Task, 'children' | 'blocked_child_ids'>): {
   unfinished: Child[]

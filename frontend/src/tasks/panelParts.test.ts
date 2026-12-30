@@ -7,6 +7,7 @@ import {
   changedText,
   childTasksOpenAtFirst,
   countSummary,
+  detailsOpened,
   parentSummary,
   saveThenUpload,
   splitChildren,
@@ -40,6 +41,18 @@ test('a Note or Comment is cut to 5 lines from 8 lines on', () => {
   assert.equal(bodyIsCut(8 * 24, 24, TIMELINE_LINES), true)
   assert.equal(bodyIsCut(8 * 24 - 0.4, 24, TIMELINE_LINES), true)
   assert.equal(bodyIsCut(8000 * 24, 24, TIMELINE_LINES), true)
+})
+
+test('a <details> counts as opened by the reader only if it was seen closed', () => {
+  const first = { open: false }
+  const second = { open: false }
+  const closed = new Set([first, second])
+  assert.equal(detailsOpened(closed, [first, second]), false) // the text grew by itself: a diagram
+  second.open = true
+  assert.equal(detailsOpened(closed, [first, second]), true)
+  assert.equal(detailsOpened(new Set([first]), [first, second]), false) // open since before
+  assert.equal(detailsOpened(new Set<{ open: boolean }>(), [{ open: true }]), false) // written as open
+  assert.equal(detailsOpened(new Set<{ open: boolean }>(), []), false)
 })
 
 test('done Child Tasks are kept apart, and the Blocked ones come after the others', () => {
