@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- Keep the focused link and an opened details in view in a shortened text ([#697](https://github.com/razorblade23/cdeck/pull/697))
 - Decide the Page check's model, and that it needs no design skill ([#695](https://github.com/razorblade23/cdeck/pull/695))
 - Decide which changes get a Page check ([#694](https://github.com/razorblade23/cdeck/pull/694))
 - Decide when a Run is ready to merge ([#693](https://github.com/razorblade23/cdeck/pull/693))
