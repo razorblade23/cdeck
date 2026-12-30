@@ -4,6 +4,8 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- ADR-0075: where review findings live and how they reach the Gate, Tasks and the Merge dialog ([#701](https://github.com/razorblade23/cdeck/pull/701))
+
 ## 0.2.1 - 2026-12-30
 
 - Keep long code, the header and the edit form within their room ([#698](https://github.com/razorblade23/cdeck/pull/698))
