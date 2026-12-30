@@ -59,6 +59,7 @@ export function SessionControls({
   /** With `inPanel`, more controls for the row. They show for a Task that offers no Session too. */
   beside?: ReactNode
 }) {
+  if (inPanel) return <PanelControls task={task} opening={opening} beside={beside} />
   if (task.has_session && onCard) {
     // Parts of the Card's action bar: its state first, then the two controls as icons.
     return (
@@ -69,21 +70,6 @@ export function SessionControls({
         <TerminalLink taskId={task.id} icon />
         <StopSession taskId={task.id} title={task.title} agent={task.agent} icon />
       </>
-    )
-  }
-  if (task.has_session && inPanel) {
-    return (
-      <div className="panel-actions">
-        <span className="panel-actions-line">
-          <SessionStateMarker session={task} />
-        </span>
-        <TerminalLink taskId={task.id} prominent />
-        <StopSession taskId={task.id} title={task.title} agent={task.agent} withIcon />
-        {beside}
-        <div className="panel-actions-line">
-          <AttachCommand session={task} />
-        </div>
-      </div>
     )
   }
   if (task.has_session) {
@@ -99,40 +85,73 @@ export function SessionControls({
     )
   }
   const offer = sessionOffer(task)
-  if (offer === null) return inPanel ? <div className="panel-actions">{beside}</div> : null
+  if (offer === null) return null
+  return <OpenOffer task={task} offer={offer} opening={opening} onCard={onCard} />
+}
+
+/**
+ * The Task panel's: one large button with the rest beside it, and on the line below the pickers or
+ * the command that joins the Session. `beside` keeps its one place among them whatever is offered,
+ * so that it isn't mounted anew, which would take the focus off **Move**.
+ */
+function PanelControls({
+  task,
+  opening,
+  beside,
+}: {
+  task: Task
+  opening: Opening
+  beside?: ReactNode
+}) {
+  const offer = task.has_session ? null : sessionOffer(task)
+  const { button, pickers, agents, reset } = useOpenOffer(task, opening, true)
+  // Default again once nothing is offered, as on a Card, whose offer is unmounted then.
+  if (offer === null) reset()
   return (
-    <OpenOffer
-      task={task}
-      offer={offer}
-      opening={opening}
-      onCard={onCard}
-      inPanel={inPanel}
-      beside={beside}
-    />
+    <div className="panel-actions">
+      {task.has_session ? (
+        <>
+          <span className="panel-actions-line">
+            <SessionStateMarker session={task} />
+          </span>
+          <TerminalLink taskId={task.id} prominent />
+          <StopSession taskId={task.id} title={task.title} agent={task.agent} withIcon />
+        </>
+      ) : offer === 'resume' ? (
+        <>
+          {button(true, 'Resume', 'Resuming…', 'primary')}
+          {button(false, 'Start fresh', 'Starting…')}
+        </>
+      ) : (
+        offer === 'start' && button(false, 'Start', 'Starting…', 'primary')
+      )}
+      {beside}
+      {task.has_session ? (
+        <div className="panel-actions-line">
+          <AttachCommand session={task} />
+        </div>
+      ) : (
+        offer !== null && (
+          <div className="panel-actions-line panel-pickers">
+            {offer === 'resume' && (
+              <small data-testid="conversation-agent">
+                {conversationLabel(agents, task.agent)}
+              </small>
+            )}
+            {pickers}
+          </div>
+        )
+      )}
+    </div>
   )
 }
 
 /**
- * Start, or Resume and Start fresh, with the model picker. The choice is held here alone, so it is
- * Default again once the Session has opened and this has gone, and after a reload.
+ * The parts of an offer to Start or Resume: its buttons and the pickers. The Agent and model chosen
+ * are held here alone, so they are the defaults again after a `reset`, once what uses this has gone,
+ * and after a reload.
  */
-function OpenOffer({
-  task,
-  offer,
-  opening,
-  onCard,
-  inPanel,
-  beside,
-}: {
-  task: Task
-  offer: 'resume' | 'start'
-  opening: Opening
-  /** As parts of the Card's action bar: icons, with the pickers behind a chevron. */
-  onCard?: boolean
-  /** As one large button with the rest beside it, and the pickers on the line below. */
-  inPanel?: boolean
-  beside?: ReactNode
-}) {
+function useOpenOffer(task: Task, opening: Opening, inPanel = false) {
   const [model, setModel] = useState<string | null>(null)
   // The Agent chosen, null for the default one, which Start then leaves to the server.
   const [agent, setAgent] = useState<string | null>(null)
@@ -179,6 +198,33 @@ function OpenOffer({
     </>
   )
 
+  function reset() {
+    if (model !== null) setModel(null)
+    if (agent !== null) setAgent(null)
+  }
+
+  return { button, pickers, agents, chosen, model, agent, underWay, reset }
+}
+
+/**
+ * Start, or Resume and Start fresh, with the model picker, whose choice goes once the Session has
+ * opened and this has gone.
+ */
+function OpenOffer({
+  task,
+  offer,
+  opening,
+  onCard,
+}: {
+  task: Task
+  offer: 'resume' | 'start'
+  opening: Opening
+  /** As parts of the Card's action bar: icons, with the pickers behind a chevron. */
+  onCard?: boolean
+}) {
+  const { button, pickers, agents, chosen, model, agent, underWay } = useOpenOffer(task, opening)
+  const { pending, onOpenSession } = opening
+
   if (onCard) {
     return (
       <CardOpenOffer
@@ -193,28 +239,6 @@ function OpenOffer({
         }
         pickers={pickers}
       />
-    )
-  }
-
-  if (inPanel) {
-    return (
-      <div className="panel-actions">
-        {offer === 'resume' ? (
-          <>
-            {button(true, 'Resume', 'Resuming…', 'primary')}
-            {button(false, 'Start fresh', 'Starting…')}
-          </>
-        ) : (
-          button(false, 'Start', 'Starting…', 'primary')
-        )}
-        {beside}
-        <div className="panel-actions-line panel-pickers">
-          {offer === 'resume' && (
-            <small data-testid="conversation-agent">{conversationLabel(agents, task.agent)}</small>
-          )}
-          {pickers}
-        </div>
-      </div>
     )
   }
 

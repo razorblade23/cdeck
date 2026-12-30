@@ -101,6 +101,18 @@ function restoreScrollRestoration() {
   })
 }
 
+/**
+ * Calls `then` once the entry of what has just closed has been left, if it had one, and the browser
+ * has put back the scroll position it kept with the page's own.
+ */
+export function afterClosing(then: () => void) {
+  // Later, as the entry is left only after what closed has gone.
+  setTimeout(() => {
+    if (goingBack) window.addEventListener('popstate', () => setTimeout(then), { once: true })
+    else then()
+  })
+}
+
 subscribePanelPlacement(matchHistory)
 window.addEventListener('popstate', (event) => {
   if (!event.isTrusted) return // navigate()'s own

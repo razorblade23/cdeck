@@ -117,7 +117,7 @@ Above 900 px, pressing a Card puts its Task in the place of the whole Board, Now
 - **901 to 1199 px:** one column, in the order above.
 - **From 1200 px:** two columns under the title and what goes with it. The wide one has the body, the Child Tasks, the Handoff note, the Notes and Comments, **Publish as Issue**, **Link to issue** and **Delete**. The one on its right has **Start** or **Resume** with **Move**, why either was refused, and the rows that unfold. The keyboard reaches the right one first.
 
-A Task opens at its top, also when you go to another from the path, a Child Task or a link. **Close**, the browser's back button, Escape and **Board** in the header each go back to the Board, however many Tasks you went through. It is as you left it: the scroll position, the Label filter, **Show all** and a Task half written in a Column. The focus goes to the Task's Card, or if it has none, to the Card you first opened.
+A Task opens at its top, also when you go to another from the path, a Child Task or a link. **Close**, the browser's back button, Escape and **Board** in the header each go back to the Board, however many Tasks you went through. It is as you left it: the scroll position, the Label filter, **Show all** and a Task half written in a Column. The focus goes to the Task's Card, or if it has none, to the Card you first opened. In the [Blocked view](#the-blocked-view) it goes back to a Task number you pressed there.
 
 - **Escape** does nothing while you type or a list has the focus, nor while a dialog, quick capture or a menu of the header is open. With **Move**'s Columns open and focused it closes only those.
 - **Back** closes an open dialog or quick capture first, and the Task the next time.
@@ -298,7 +298,7 @@ The next step is worked out from what cdeck knows, and a Blocked Task has one on
 
 If the Runs or the Desk can't be read, the map shows without next steps and says so. With the [Label filter](#filtering-by-label) on, it keeps each group with at least one Task that has every Label chosen, and keeps it whole, so that no chain is cut. The number on the switch still counts every Blocked Task.
 
-Opening a Task leaves the map as it is, and closing it gives back the scroll position and the focus. When a live update takes a Task off the map, what is left of its group stays in place, scrolled as it was, and the focus stays on the item that had it.
+Opening a Task leaves the map as it is, and closing it gives back the scroll position and the focus. After a Task number in an item the focus goes back to that number, however many Tasks you went through in the panel. If the number has gone, it goes to the title of the item it was in, or if that has gone too, to the item of the Task you closed or first opened, and the map scrolls to it if it is out of view. When a live update takes a Task off the map, what is left of its group stays in place, scrolled as it was, and the focus stays on the item that had it.
 
 ## Live updates
 
