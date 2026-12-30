@@ -31,6 +31,9 @@ def naming_fields() -> dict[str, list[tuple[str, ...]]]:
 def _marked(node: Any, path: tuple[str, ...]) -> list[tuple[str, ...]]:
     if not isinstance(node, dict):
         return []
+    shared = str(node.get("$ref", "")).removeprefix("#/$defs/")
+    if shared in files.schema()["$defs"]:  # a block several kinds share, such as `when`
+        node = {**files.schema()["$defs"][shared], **node}
     found = [path] if node.get("x-names-step") else []
     for name, child in (node.get("properties") or {}).items():
         found += _marked(child, (*path, name))

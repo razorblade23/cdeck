@@ -32,7 +32,7 @@ export type Field = {
 const defs = schema.$defs as unknown as Record<string, Spec>
 
 /** Blocks with a table of their own, `<StepFields kind="guard" />`, so not listed under a field. */
-const NAMED_BLOCKS = ['guard', 'verify', 'resolve']
+const NAMED_BLOCKS = ['guard', 'when', 'verify', 'resolve']
 
 function at(ref: string): Spec {
   let found: unknown = schema
@@ -135,8 +135,8 @@ function fieldsOf(spec: Spec, prefix: string): Field[] {
   })
 }
 
-/** The fields of a Step kind, or of a definition Steps share (`guard`, `verify`, `resolve`,
- * `grant`). Throws, which fails the build, for any other name.
+/** The fields of a Step kind, or of a definition Steps share (`guard`, `when`, `verify`,
+ * `resolve`, `grant`). Throws, which fails the build, for any other name.
  */
 export function fields(kind: string): Field[] {
   const definition = Object.hasOwn(defs, kind) ? defs[kind] : undefined

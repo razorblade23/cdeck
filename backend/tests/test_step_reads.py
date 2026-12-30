@@ -8,13 +8,19 @@ MARKED = [(kind, path) for kind, paths in step_reads.naming_fields().items() for
 
 
 def test_the_schema_marks_the_fields_that_name_a_step():
+    when = ("when", "value")
     assert step_reads.naming_fields() == {
+        "when": [("value",)],  # the block the five kinds that take `when` refer to
+        "agent": [when],
+        "model": [when],
         "condition": [("value",)],
-        "task": [("create", "from")],
+        "task": [when, ("create", "from")],
+        "notify": [when],
         "delegate": [("tasks",), ("approved_by",)],
         "join": [("delegate",)],
         "combine": [("join",)],
         "repeat": [("until", "value")],
+        "gate": [when],
     }
 
 

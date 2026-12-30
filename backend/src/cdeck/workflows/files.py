@@ -1004,6 +1004,12 @@ def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) 
     certain = _certain_before(steps, step["id"], set()) or set()
     by_id = {s["id"]: s for s in walk(steps)}
     creating = by_id.get(step["tasks"])
+    if creating is not None and "when" in creating:
+        return _Problem(
+            f"Step {step['id']!r}: `tasks` names {step['tasks']!r}, which has `when` and so isn't "
+            "certain to run.",
+            (*path, "tasks"),
+        )
     if creating is None or "create" not in creating or creating["id"] not in certain:
         return _Problem(
             f"Step {step['id']!r}: `tasks` names {step['tasks']!r}, which must be a Task step "
@@ -1012,6 +1018,12 @@ def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) 
         )
     gate = by_id.get(step["approved_by"])
     source = creating["create"]["from"].split(".", 1)[0]
+    if gate is not None and "when" in gate:
+        return _Problem(
+            f"Step {step['id']!r}: `approved_by` names {step['approved_by']!r}, which has `when` "
+            "and so isn't certain to run.",
+            (*path, "approved_by"),
+        )
     arrivals: set[str] = set()
     if gate is not None and gate["type"] == "gate" and gate["id"] in certain:
         _follow(steps, {"before"}, source, creating["id"], arrivals, step["approved_by"])
@@ -1089,7 +1101,8 @@ def _merge_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | Non
     if not _something_before(steps, step["id"], False):
         return _Problem(
             f"Step {step['id']!r}: a Merge step needs an Agent step that changes files, or a "
-            "Combine step, before it on every path, so that there is something to merge.",
+            "Combine step, before it on every path, so that there is something to merge. A Step "
+            "with `when` isn't certain to run.",
             (*path, "type"),
         )
     return None
@@ -1098,8 +1111,10 @@ def _merge_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | Non
 def _changes_or_combines(step: dict) -> bool:
     """Whether this Step is certain to give a branch something to merge: an Agent step that
     changes files, a Combine step, or a Condition whose every branch has one (`otherwise`
-    included: a Condition always takes one branch).
+    included: a Condition always takes one branch). A Step with `when` is not certain to run.
     """
+    if "when" in step:
+        return False
     if step["type"] == "condition":
         return all(_gives_something(branch) for _, branch in _branches(step, ()))
     return step["type"] == "combine" or (
@@ -1147,7 +1162,8 @@ def _path_of(steps: list[dict], step_id: str) -> _Path:
 
 def _certain_before(steps: list[dict], target: str, known: set[str]) -> set[str] | None:
     """The ids of the Steps certain to have run before the `target` Step, or None if it is not
-    among `steps`. Nothing in the branches of a Condition is certain after it.
+    among `steps`. Nothing in the branches of a Condition is certain after it, nor is a Step
+    with `when`.
     """
     known = set(known)
     for step in steps:
@@ -1157,7 +1173,8 @@ def _certain_before(steps: list[dict], target: str, known: set[str]) -> set[str]
             for _, branch in _branches(step, ()):
                 if (found := _certain_before(branch, target, known | {step["id"]})) is not None:
                     return found
-        known.add(step["id"])
+        if "when" not in step:
+            known.add(step["id"])
     return None
 
 
@@ -1241,14 +1258,15 @@ def _follow(
     """Follow the Steps in the order a Run reaches them, from the `states` ahead of them, each
     `before` the `source` Step, `open` after it with no Gate since, or `gated`. The states in which
     the `target` Step is reached are added to `arrivals`. Returns the states after the Steps. Any
-    Gate closes a path, or only the one with the id `gate` where that is given.
+    Gate closes a path, or only the one with the id `gate` where that is given. A Gate with
+    `when` may be skipped, so it closes none.
     """
     for step in steps:
         if step["id"] == target:
             arrivals |= states
         if step["id"] == source:
             states = {"open"}
-        elif step["type"] == "gate" and gate in (None, step["id"]):
+        elif step["type"] == "gate" and gate in (None, step["id"]) and "when" not in step:
             states = {"gated" if state == "open" else state for state in states}
         elif step["type"] == "condition":
             after: set[str] = set()

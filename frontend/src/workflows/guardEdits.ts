@@ -39,12 +39,13 @@ export const setVersion = (version: string): Edit => ({
   value: Number(version),
 })
 
-/** How many Guards and Repeat steps the file's Steps have, which a version 1 file would refuse. */
-export function version2Uses(text: string): { guards: number; repeats: number } {
-  const uses = { guards: 0, repeats: 0 }
+/** How many Guards, Repeat steps and `when`s the file's Steps have, which version 1 refuses. */
+export function version2Uses(text: string): { guards: number; repeats: number; whens: number } {
+  const uses = { guards: 0, repeats: 0, whens: 0 }
   const walk = (steps: unknown) => {
     for (const step of Array.isArray(steps) ? steps.map(mapping) : []) {
       if ('guard' in step) uses.guards += 1
+      if ('when' in step) uses.whens += 1
       if (step.type === 'repeat') uses.repeats += 1
       walk(step.otherwise)
       walk(step.steps)
@@ -60,14 +61,15 @@ export function guardCount(text: string): number {
   return version2Uses(text).guards
 }
 
-/** What a version 1 file says wrong in using Guards or Repeat steps; null where it uses neither. */
+/** What a version 1 file says wrong in using what only version 2 has; null where it uses none. */
 export function version1Warning(text: string): string | null {
-  const { guards, repeats } = version2Uses(text)
+  const { guards, repeats, whens } = version2Uses(text)
   const found = []
   if (guards > 0) found.push(guards === 1 ? 'A Step has a Guard' : `${guards} Steps have Guards`)
   if (repeats > 0) found.push(repeats === 1 ? 'A Step is a Repeat' : `${repeats} Steps are Repeats`)
+  if (whens > 0) found.push(whens === 1 ? 'A Step has a `when`' : `${whens} Steps have a \`when\``)
   if (found.length === 0) return null
-  const few = guards + repeats === 1
+  const few = guards + repeats + whens === 1
   return `${found.join(' and ')}, which version 1 refuses. Set version 2 or remove ${few ? 'it' : 'them'}.`
 }
 

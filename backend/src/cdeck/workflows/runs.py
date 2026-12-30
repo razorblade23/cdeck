@@ -75,6 +75,7 @@ from cdeck.workflows import (
     retrying_children,
     run_blockers,
     stacking,
+    step_values,
     task_text,
     track_changes,
     triggered_runs,
@@ -667,7 +668,7 @@ class Runs:
                 self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
             case Skipped(reason):
                 step.state, step.finished_at, step.skip_reason = "skipped", utcnow(), reason
-                self.begin_next(db, run, get_task(db, run.task_id))
+                self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
     def begin_look(self, step: Step) -> Look:
         """Begin a look at the Step, to be carried out with no write lock held."""
@@ -1643,7 +1644,11 @@ class Runs:
         )
         db.add(step)
         steps.append(step)
-        progress = kind_for(definition["type"]).begin(self, db, run, task, step, definition, steps)
+        if (unmet := step_values.skip_reason(definition, steps)) is not None:
+            progress: Progress = Skipped(unmet)
+        else:
+            kind = kind_for(definition["type"])
+            progress = kind.begin(self, db, run, task, step, definition, steps)
         db.flush()
         self.settle(db, run, step, progress, continuing=continuing)
 
