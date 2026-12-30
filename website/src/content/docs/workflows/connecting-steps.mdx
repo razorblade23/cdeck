@@ -193,6 +193,8 @@ One time round is a **Pass**. cdeck checks `until` right after `review`. If the 
 
 `max` is 1 to 3. When the last Pass ends and the review was never clean, the Repeat fails, and the Run with it. The Guard on `met` changes that: the Run ends Completed, with your message. The last fix hasn't been reviewed then, so look at it yourself.
 
+A Repeat can also [wait for more than one value](/cdeck/steps/repeat/#wait-for-more-than-one-value), or [end its last Pass at the check](/cdeck/steps/repeat/#end-on-a-check-not-on-a-fix) so that no fix goes unreviewed.
+
 `{{ review.findings }}` is always from the latest Pass. A Repeat can hold only Agent, Model, Condition, Gate and Notify steps.
 
 ## See the connections

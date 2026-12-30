@@ -154,7 +154,9 @@ def repeat_phrase(step: dict) -> str:
     step does not say. Of a Repeat's sentence and of its line in an outline.
     """
     until = step.get("until")
-    value = _text(until, "value") if isinstance(until, dict) else None
+    listed = until if isinstance(until, list) else [until]
+    values = [_text(one, "value") for one in listed if isinstance(one, dict)]
+    value = " and ".join(v for v in values if v)
     most = step.get("max")
     parts = [f"until {value}"] if value else []
     if isinstance(most, int) and not isinstance(most, bool):

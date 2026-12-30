@@ -19,18 +19,19 @@ def test_the_schema_marks_the_fields_that_name_a_step():
         "delegate": [("tasks",), ("approved_by",)],
         "join": [("delegate",)],
         "combine": [("join",)],
-        "repeat": [("until", "value")],
+        "repeat": [("until", "value"), ("until", "*", "value")],  # one, or each of a list
+        "untilItem": [("value",)],  # an item of that list
         "gate": [when],
     }
 
 
 @pytest.mark.parametrize(("kind", "path"), MARKED)
 def test_every_marked_field_gives_an_edge(kind: str, path: tuple[str, ...]):
-    named: dict = {"id": "reader", "type": kind}
-    held = named
-    for key in path[:-1]:
-        held = held.setdefault(key, {})
-    held[path[-1]] = "writer.field" if kind in ("condition", "task") else "writer"
+    value: object = "writer.field" if kind in ("condition", "task") else "writer"
+    for key in reversed(path):
+        value = [value] if key == "*" else {key: value}
+    assert isinstance(value, dict)
+    named = {"id": "reader", "type": kind, **value}
 
     reading, used_by = step_reads.reads({"steps": [{"id": "writer", "type": "agent"}, named]})
 

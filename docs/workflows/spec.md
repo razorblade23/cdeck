@@ -167,7 +167,7 @@ In a version 2 file an Agent, Model, Gate, Task or Notify step may also say [`wh
 
 ### Repeat steps and Passes (ADR-0063)
 
-A Repeat step holds Steps of its own and runs them again and again, each time through a **Pass**, until a value one of them wrote matches `until`, at most `max` times.
+A Repeat step holds Steps of its own and runs them again and again, each time through a **Pass**, until the values they wrote match `until`, at most `max` times.
 It is for a review and its fix, which then are written once:
 
 ```yaml
@@ -202,15 +202,17 @@ steps:
 ```
 
 - **`max`** is required, a whole number from 1 to 3.
-- **`until`** is `{value: <step>.<field>, in: [<values>]}`, written like a Condition's `value`.
+- **`until`** is `{value: <step>.<field>, in: [<values>]}`, written like a Condition's `value`, or a list of one or more of them, all of which must match ([ADR-0080](../adr/0080-a-step-can-say-when-it-runs-and-a-repeats-last-pass-can-end-at-its-check.md)).
   `<step>` is a Step directly in `steps`, not one inside a Condition of its body; it is an Agent step, a Model step or a Gate.
   `<field>` is a field of its output with an `enum` (a Gate's `answer` has the names of its answers), and each value of `in` is one of that `enum`.
   A value that the output has by its text matches, as a Condition's does.
 - **The body** holds Agent, Model, Condition, Gate and Notify steps and nothing else: a Merge, Issue, Task, Delegate, Join or Combine step, or another Repeat step, is invalid, so that a Pass writes nothing outside the Task's branch and the Repeat is at most `max` times its body.
   A Condition in the body may nest as elsewhere, and its Steps count as the body's.
   Step ids are unique across the file, bodies included.
-- **When it ends.** `until` is checked right after the Step it names has succeeded: a match ends the Repeat at once, and the Steps of that Pass not yet reached are recorded as Skipped, with the reason.
+- **When it ends.** `until` is checked once the last Step it names, in the order of `steps`, has succeeded or was Skipped: a match ends the Repeat at once, and the Steps of that Pass not yet reached are recorded as Skipped, with the reason.
+  Each value is that of its Step's latest output in any Pass, read as [`when`](#steps-that-run-only-when-needed-adr-0080) reads it. A Step with no output yet counts as matching, so only what a Step did say keeps the Repeat open. An output that lacks the field does not match.
   Otherwise the Pass goes on to its last Step, and the next Pass begins, unless `max` Passes have run: then the Repeat Fails with the reason `repeat_spent` and so does the Run.
+- **`last_pass: check_only`** ends the last Pass at that check. Where `until` doesn't match in Pass `max`, the Repeat succeeds there with `met: false`, the rest of the Pass is recorded Skipped and the Run goes on; it does not Fail. A Guard on `met` still decides. It is the only value, and without the key all is as above. The Workflow editor shows it and has no field for it, and it shows a list in `until` without editing it: change both in the YAML view.
   A Repeat with a [Guard](#guards-adr-0063) on `met` doesn't Fail then: it ends, with `met: false`, and the Guard decides (see below).
 - **Gates and Asking in a body** ask again in each Pass: a Step of a Pass is a new record, so a Gate waits for an Answer of its own in every Pass and never reuses an earlier Pass's, and a Step that asks does so again, with the Answers of the Passes before kept on their records. The Run page names the Pass the Run waits in.
 - **Retry** of a Run that Failed in a Step of the body carries on in the Pass it Failed in: the Step begins a new Attempt as anywhere else, the Steps already succeeded in that Pass and every earlier Pass stay as they are, and the Pass goes on from there. A Run Cancelled in a Pass is Retried the same way, the Repeat step running again with it. Steering, Accept and raised limits on a Retry work for a Step in any Pass. A Run whose Repeat Failed with `repeat_spent` is not Retried: no Pass is left to carry on in.
@@ -219,7 +221,7 @@ steps:
 - **References.** `{{ <id>.<field> }}` of a Step in the body reads its latest Pass that has an output.
   In the body a Step before the reader is read as of this Pass and one after it as of the Pass before: `fix` above is empty in Pass 1, which is not a problem of the file, and the fix of Pass 1 in Pass 2.
   After the Repeat the reader gets the last Pass.
-  A Step after the Repeat may name the Steps of the body up to the one `until` names, which have run in every Pass, the Steps of the body that have [`when`](#steps-that-run-only-when-needed-adr-0080), and the Repeat's own `{{ <repeat>.pass }}` and `{{ <repeat>.met }}`.
+  A Step after the Repeat may name the Steps of the body up to the last one `until` names, which every Pass reaches, the Steps of the body that have [`when`](#steps-that-run-only-when-needed-adr-0080), and the Repeat's own `{{ <repeat>.pass }}` and `{{ <repeat>.met }}`.
   `pass` is the number of the Pass inside the body, and the number of Passes run after it; `met` is `true` or `false`, whether `until` matched.
 - **Cancel** during a Pass Cancels the Run as anywhere else, the Repeat step and the Step at work with it.
 - A version 1 file with a Repeat step is invalid: it says to use version 2.

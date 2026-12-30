@@ -291,7 +291,7 @@ What cdeck's records say happened on a Task so far, in all its Runs and Child Ru
 _Avoid_: Log, context, transcript
 
 **Repeat step**:
-The kind of Step that runs its own Steps again and again, at most as many times as its Workflow says, until a condition on their output matches. It holds no Step that writes outside its Task's branch, and no other Repeat step.
+The kind of Step that runs its own Steps again and again, at most as many times as its Workflow says, until a condition on their output matches. Its last Pass may end at that check, so that what follows the check isn't run. It holds no Step that writes outside its Task's branch, and no other Repeat step.
 _Avoid_: Loop, cycle
 
 **Pass**:

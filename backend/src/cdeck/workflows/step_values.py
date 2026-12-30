@@ -24,6 +24,12 @@ def latest_value(reference: str, steps: Sequence[Step]) -> Any:
     return None
 
 
+def has_output(reference: str, steps: Sequence[Step]) -> bool:
+    """Whether the Step `reference` names has given any output, in any Pass."""
+    key = reference.split(".", 1)[0]
+    return any(step.key == key and isinstance(step.output, dict) for step in steps)
+
+
 def matches(condition: dict[str, Any], steps: Sequence[Step]) -> bool | None:
     """Whether the value `condition["value"]` names is one of `condition["in"]`; None where there
     is no value, which each caller decides what to make of.
