@@ -118,6 +118,98 @@ def test_text_saved_while_the_file_is_written_is_kept(
     assert (body_of(client, task_id) or "").startswith("New.\n\nAttached file: `")
 
 
+def edit(client: TestClient, task_id: int, **fields: str | None) -> str | None:
+    response = client.patch(f"/api/tasks/{task_id}", json=fields)
+    assert response.status_code == 200, response.text
+    return response.json()["body"]
+
+
+def test_a_file_added_since_an_edit_began_is_kept_when_the_body_is_saved(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> None:
+    task_id = make_task(client, project["id"], "a", body="Old.")["id"]
+    attach(client, task_id)
+
+    body = edit(client, task_id, body="New.\n", body_from="Old.")
+
+    [file] = session_host.files
+    assert body == f"New.\n\nAttached file: `{file.path}`"
+    assert body_of(client, task_id) == body
+
+
+def test_several_files_added_since_are_kept_in_order(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    attach(client, task_id, name="one.log")
+    attach(client, task_id, name="two.log")
+
+    body = edit(client, task_id, body="New.", body_from="")
+
+    one, two = (file.path for file in session_host.files)
+    assert body == f"New.\n\nAttached file: `{one}`\n\nAttached file: `{two}`"
+
+
+def test_a_file_you_removed_from_the_body_stays_removed(
+    client: TestClient, session_host: FakeSessionHost, project: dict
+) -> None:
+    task_id = make_task(client, project["id"], "a", body="Old.")["id"]
+    attach(client, task_id, name="one.log")
+    before = body_of(client, task_id)
+    attach(client, task_id, name="two.log")
+
+    body = edit(client, task_id, body="Old.", body_from=before)
+
+    two = session_host.files[1].path
+    assert body == f"Old.\n\nAttached file: `{two}`"
+
+
+@pytest.mark.parametrize("cleared", [None, " \n"])
+def test_a_cleared_body_keeps_only_the_files_added_since(
+    client: TestClient, session_host: FakeSessionHost, project: dict, cleared: str | None
+) -> None:
+    task_id = make_task(client, project["id"], "a", body="Old.")["id"]
+    attach(client, task_id)
+
+    body = edit(client, task_id, body=cleared, body_from="Old.")
+
+    assert body == f"Attached file: `{session_host.files[0].path}`"
+
+
+def test_a_path_the_new_body_already_has_is_not_added_again(
+    client: TestClient, session_host: FakeSessionHost, task_id: int
+) -> None:
+    attach(client, task_id)
+    line = f"Attached file: `{session_host.files[0].path}`"
+
+    assert edit(client, task_id, body=f"{line}\r\n\r\nNew.", body_from="") == (
+        f"{line}\r\n\r\nNew."
+    )
+
+
+def test_an_edit_of_the_title_alone_leaves_the_body_with_its_files(
+    client: TestClient, task_id: int
+) -> None:
+    attach(client, task_id)
+    body = body_of(client, task_id)
+
+    assert edit(client, task_id, title="b", body_from="") == body
+
+
+def test_what_the_edit_began_from_changes_nothing_alone(client: TestClient, project: dict) -> None:
+    task_id = make_task(client, project["id"], "a", body="Old.")["id"]
+
+    assert edit(client, task_id, body_from="Older.") == "Old."
+
+
+def test_without_what_the_edit_began_from_the_body_is_replaced_as_is(
+    client: TestClient, task_id: int
+) -> None:
+    attach(client, task_id)
+    assert edit(client, task_id, body="New.", body_from=None) == "New."
+    attach(client, task_id)
+    assert edit(client, task_id, body="Newer.") == "Newer."
+
+
 def test_a_file_at_the_limit_is_taken_and_one_over_it_refused(
     client: TestClient, session_host: FakeSessionHost, task_id: int
 ) -> None:

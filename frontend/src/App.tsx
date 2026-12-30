@@ -342,7 +342,7 @@ export default function App() {
           onCapture={() => setCapturing(true)}
         />
       )}
-      {capturing && projects.data && (
+      {capturing && (
         <QuickCapture
           projects={list}
           defaultProjectId={current?.id ?? null}
@@ -354,6 +354,9 @@ export default function App() {
         <WorkflowsPage projects={projects} current={current} onSelectProject={setLastId} />
       ) : (
         <main
+          // Inert during capture, so that what appears meanwhile, as the first Project's form
+          // once the Projects have loaded, doesn't take the typing.
+          inert={capturing}
           // In the phone layout long names and messages wrap rather than widen the page.
           style={narrow ? { padding: '0.75rem', overflowWrap: 'anywhere' } : { padding: '2rem' }}
           className={narrow ? 'has-bottom-tabs' : undefined}

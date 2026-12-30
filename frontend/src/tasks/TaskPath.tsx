@@ -9,12 +9,14 @@ import { taskNumber } from './taskNumber'
 export function TaskPath({
   task,
   onOpen,
+  inert,
 }: {
   task: Pick<Task, 'id' | 'number' | 'ancestors'>
   onOpen: (taskId: number) => void
+  inert?: boolean
 }) {
   return (
-    <nav aria-label="Path" className="task-path">
+    <nav aria-label="Path" className="task-path" inert={inert}>
       {task.ancestors.map(({ id, number, title }) => (
         <span key={id} className="task-path-step">
           <button type="button" className="task-number" title={title} onClick={() => onOpen(id)}>

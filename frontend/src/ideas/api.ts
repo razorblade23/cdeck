@@ -34,6 +34,9 @@ export function useCaptureIdea() {
   const refresh = useRefreshIdeas()
   return useMutation({
     mutationFn: (body: IdeaCreate) => apiPost<Idea>('/ideas', body),
+    // Sent while the browser reports itself offline too: cdeck may well be reachable, and a
+    // paused save would show neither an answer nor a reason.
+    networkMode: 'always',
     onSuccess: refresh,
   })
 }

@@ -15,7 +15,7 @@ Start, Resume and Stop keep you in the Focus view. A Session that ends, however 
 
 Its bar also [offers Continue fresh](sessions.md#the-offer-in-the-bars) for the current Task's Session.
 
-**Capture idea** in its bar drops an Idea into the Inbox without leaving, with the current Task's Project preselected. So does `i` while neither the Terminal nor an input has the cursor. There is no shortcut for it from inside the Terminal.
+**Capture idea** in its bar drops an Idea into the Inbox without leaving, with the current Task's Project preselected. So does `i` while neither the Terminal nor an input has the cursor. There is no shortcut for it from inside the Terminal. It [opens at once](phone.md#quick-capture), and the Project is chosen once it is known.
 
 **Sessions** in its bar opens the same [list](sessions.md#sessions) as elsewhere, and shows no count. **Open terminal** on another Task in Now switches to it, staying in the Focus view; on any Task outside Now it opens that Task's [Terminal](terminal.md#terminal) page.
 

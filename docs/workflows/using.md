@@ -350,6 +350,11 @@ A Step of a version 2 Workflow may have a [Guard](spec.md#guards-adr-0063). When
 
 While the current Attempt of an Agent step, of a Combine step an Agent resolves Conflicts for, or of a Merge step's round, is Running, its fold has a composer, **Steer this step**, on wide and phone layouts alike.
 Type a Steering message and **Send**.
+Once it is accepted, it leaves the box, also where the page was resized across 600px meanwhile.
+What you typed after it while it was being sent stays.
+If you changed the text in any other way meanwhile, all of it stays.
+A refused message stays.
+**Send** is disabled while a message to that Attempt is on its way.
 The Agent reads it once its current tool call finishes and acts on it in the same conversation: the step doesn't restart, no new Attempt begins, and no Notification is sent.
 It widens nothing: Grants, limits, the sandbox, the output schema and `fails_on` stay as approved.
 

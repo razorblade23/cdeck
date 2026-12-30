@@ -99,9 +99,7 @@ export function FocusView() {
   }
 
   const [capturing, setCapturing] = useState(false)
-  // Only once the Projects and the current Task are known, as capture starts from its Project.
-  const canCapture = !loading && projects.data !== undefined
-  useShortcut('i', () => setCapturing(true), canCapture)
+  useShortcut('i', () => setCapturing(true))
   const screen = useRef<ScreenHandle>(null)
   const narrow = useNarrowScreen()
   const tight = useTightFocusBar()
@@ -205,7 +203,6 @@ export function FocusView() {
             icon="lightbulb"
             label="Capture idea"
             narrow={iconsOnly}
-            disabled={!canCapture}
             onClick={() => setCapturing(true)}
           />
           <SessionsMenu
@@ -276,7 +273,9 @@ export function FocusView() {
       {capturing && (
         <QuickCapture
           projects={projects.data ?? []}
-          defaultProjectId={current?.project_id ?? project?.id ?? null}
+          // None while loading, so that capture doesn't settle on the last viewed Project before
+          // the current Task, whose Project it starts from, is known.
+          defaultProjectId={loading ? null : (current?.project_id ?? project?.id ?? null)}
           onClose={closeCapture}
         />
       )}
