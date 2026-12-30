@@ -1,6 +1,6 @@
 # A Run is ready to merge when it reaches its Merge step and cdeck's checks pass there
 
-Status: accepted (T-1101), not built. Amends [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md) and [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md). It is part of the review ladder (T-920), whose spec will say how it is built.
+Status: accepted (T-1101), not built. Amends [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md) and [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md). Amended by [ADR-0074](0074-a-change-to-what-a-user-sees-gets-a-page-check-by-an-agent-that-uses-the-pages.md): a Run whose pages couldn't be seen stops at the same Gate. It is part of the review ladder (T-920), whose spec will say how it is built.
 
 A Run that Completed looks the same whether its work is good or its test suite failed: both wait under To review, and the Merge dialog says nothing about the Run. In our past Runs, 31 Completed with a failed or missing suite or with blocked work, and 12 branches were merged by hand after their suite had failed. Three bug Tasks came from that.
 
