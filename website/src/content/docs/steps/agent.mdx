@@ -116,6 +116,32 @@ A list that contradicts itself fails the Step, and the message names the finding
 
 Where a text names `{{ review.findings }}`, it gets one paragraph for each finding, starting like `#3 blocking, open:` and its title. A Workflow keeps one list per Step, and the Workflow editor shows `findings:` but you change it in the file.
 
+### Fix the tidy-ups without another review
+
+A tidy-up is a finding that doesn't block, such as a comment that is no longer true. A later Agent step can fix such findings and report back with `settles:`, so no second review is needed.
+
+```yaml
+- id: tidy
+  type: agent
+  prompt: |
+    Fix the open tidy-ups in this list. Change only documents, comments, tests and names.
+    Return one entry in `answers` for each, by its number. If one is wrong, dispute it and say why.
+
+    {{ review.findings }}
+  settles: { findings: review, from: answers }
+  output:
+    type: object
+    required: [answers]
+    properties:
+      answers: { type: array }
+```
+
+`findings` names the earlier Step whose list it is, and `from` an array field of this Step's `output`, without `items`. Each entry has a `number`, a `result` (`fixed` or `disputed`) and a `reason`.
+
+A fixed tidy-up shows as fixed, and a disputed one as rejected with the Agent's reason. One that no entry names reads **Not fixed** on the Run page, and the Run goes on. Entries for blocking findings are ignored. Nobody checks this Agent's word, so keep its prompt to changes that can't alter behaviour. If the Step that owns the list gives a new list later, the new one stands.
+
+The Workflow editor shows `settles:`, and you change it in the file.
+
 ## Checking the work with Verify commands
 
 A prompt that says "run the tests" is a request. Verify commands are run by cdeck itself, in the Worktree, after the Agent has finished.

@@ -18,6 +18,7 @@ function finding(number: number, more: Partial<Finding> = {}): Finding {
     state: 'open',
     reason: '',
     covered_by: '',
+    not_fixed: false,
     ...more,
   }
 }
@@ -118,4 +119,17 @@ test('lists of two steps stay apart, each under its name with its Pass', () => {
     ],
   )
   assert.equal(section.open, 2)
+})
+
+test('an open tidy-up that the fixer left reads as not fixed, and still counts as open', () => {
+  const section = findingsSection([
+    list('review', [finding(1, { grade: 'tidy_up', not_fixed: true })]),
+  ])!
+
+  assert.deepEqual(section.steps[0].open[0].facts, [
+    'Tidy-up',
+    'Not fixed',
+    'internal/ledger/sum.go:7',
+  ])
+  assert.equal(section.open, 1)
 })
