@@ -23,6 +23,7 @@ from cdeck.workflows.merge_step.deciding import (
     Waiting,
     accepted_head,
     agent_definition,
+    facts_of,
     failed_checks_message,
     stored_output,
 )
@@ -57,6 +58,7 @@ __all__ = [
     "accepted_head",
     "agent_definition",
     "carry_on",
+    "facts_of",
     "failed_checks_message",
     "finish_owed",
     "stands",

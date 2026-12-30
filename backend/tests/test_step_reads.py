@@ -22,6 +22,14 @@ def test_the_schema_marks_the_fields_that_name_a_step():
         "repeat": [("until", "value"), ("until", "*", "value")],  # one, or each of a list
         "untilItem": [("value",)],  # an item of that list
         "gate": [when],
+        "merge": [  # one, or each of a list, each as a bare name or as `{value, in}`
+            ("reviewed",),
+            ("reviewed", "value"),
+            ("reviewed", "*"),
+            ("reviewed", "*", "value"),
+            ("tested",),
+            ("tested", "value"),
+        ],
     }
 
 

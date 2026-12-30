@@ -177,7 +177,7 @@ def test_kind_shows_description_use_when_example_and_fields(cdeck_cli: CdeckCli)
     body = as_json.json()
     assert body["name"] == "notify"
     assert body["use_when"] and body["examples"]
-    assert [f["name"] for f in body["fields"]] == ["message"]
+    assert [f["name"] for f in body["fields"]] == ["when", "message"]
 
 
 def test_an_unknown_kind_is_one_line_naming_the_valid_ones(cdeck_cli: CdeckCli) -> None:

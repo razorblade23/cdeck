@@ -15,8 +15,7 @@ from sqlmodel import Session
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git, GitError
-from cdeck.workflows import merge_verdict
-from cdeck.workflows.merge_step import deciding
+from cdeck.workflows import merge_step, merge_verdict
 from cdeck.workflows.models import Run, Step, live
 from cdeck.workflows.run_lookup import step_definition
 
@@ -72,7 +71,7 @@ def of(db: Session, git: Git, run: Run, merge: Step, steps: list[Step]) -> Retes
     if head in claims.verified:
         return None
     # A commit of the step's own counts as tested by its own rule, unless that rule just said no.
-    own = deciding.facts_of(db, run, merge).own_commits
+    own = merge_step.facts_of(db, run, merge).own_commits
     if head in own and merge.failure_reason != "merge_not_tested":
         return None
     record = next(
