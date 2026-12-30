@@ -197,6 +197,20 @@ Besides its limits, a Codex step differs in these ways:
 
 `model` picks the model. One you choose when you Dispatch the Run comes before it, for the Steps of that model's Agent.
 
+Add `keep_model: true` where a Step should stay on its own model, such as a review you want on a strong one:
+
+```yaml
+- id: review
+  type: agent
+  model: opus
+  keep_model: true
+  changes_files: false
+  prompt: |
+    Review this Task's branch. Say what is wrong.
+```
+
+A model chosen at Dispatch doesn't reach this Step. It needs a `model`, or the Workflow is invalid. The Dispatch sheet names these Steps once you choose a model, and offers no way to override them. Change the file for that.
+
 ## How it can end
 
 **Succeeded.** The Agent finished, its output fits, and the Verify commands passed. The Run goes on.

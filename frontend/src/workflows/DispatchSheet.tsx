@@ -10,6 +10,7 @@ import {
   useDispatchSheetTarget,
   type SheetTarget,
 } from "./overlays";
+import { keptModelsLine } from "./keepModel";
 import { heldNote, mergeApprovalLine } from "./runSummary";
 import { outlineRows } from "./stepLines";
 
@@ -128,9 +129,15 @@ function DispatchSheet({ target }: { target: SheetTarget }) {
                 disabled={dispatch.isPending}
                 agents={sheet.data.agents}
               />
+              {keptModelsLine(model, sheet.data.keeps_model) && (
+                <p role="note">
+                  {keptModelsLine(model, sheet.data.keeps_model)}
+                </p>
+              )}
               <small className="muted">
                 A chosen model is used by the Agent steps of its Agent, over the
-                step’s own; other Agents’ steps keep theirs.
+                step’s own, unless the step keeps it; other Agents’ steps keep
+                theirs.
                 {target.why !== undefined &&
                   " It also reaches the follow-on Run after a Track change."}{" "}
                 Default leaves each step its own.

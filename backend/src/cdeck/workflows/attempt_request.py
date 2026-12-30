@@ -20,7 +20,7 @@ from cdeck.board.uploaded_files import owner_of, scope_of
 from cdeck.board.worktrees import session_directory
 from cdeck.git import Git
 from cdeck.session_host import SessionHost
-from cdeck.workflows import files, local_steps, records, rendering, track_changes
+from cdeck.workflows import files, keeping_model, local_steps, records, rendering, track_changes
 from cdeck.workflows.mcp_servers import request_servers
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_lookup import agent_of_step, changes_files_of
@@ -168,15 +168,17 @@ def chosen_model(
 ) -> str | None:
     """The model an Agent step runs with. For an Agent that offers models: the one chosen for
     the Run at Dispatch, if it was chosen for this Agent (a model of another Agent's is
-    skipped), else the step's own `model:` as it is named, else the Agent's Default model if it
-    still offers it. For another, only the step's own `model:`. Else None, which leaves it to
-    the Agent.
+    skipped) and the step doesn't keep its own (`keep_model`), else the step's own `model:` as
+    it is named, else the Agent's Default model if it still offers it. For another, only the
+    step's own `model:`. Else None, which leaves it to the Agent.
     """
     if not adapter.offers_models:
         return step.get("model")
     agent = agent_of_step(run, step)
     launcher = launchers.get(agent)
     dispatched = run.model if (run.model_agent or files.CLAUDE_CODE) == agent else None
+    if keeping_model.keeps_model(step):
+        dispatched = None
     chosen = dispatched if dispatched is not None else step.get("model")
     return default_model.resolve(db, agent, launcher, chosen)
 
