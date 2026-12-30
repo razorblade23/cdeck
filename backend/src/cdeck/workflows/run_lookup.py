@@ -21,7 +21,7 @@ from cdeck.workflows import (
     task_text,
 )
 from cdeck.workflows.history import history
-from cdeck.workflows.models import MERGE_STEP_TYPE, Attempt, Run, Step
+from cdeck.workflows.models import MERGE_STEP_TYPE, Attempt, Run, Step, live
 
 # The key of the Gate cdeck adds to a Run whose Track change needs the user's go. A file's Step
 # can't have a colon in its id, so no file's Step has this key.
@@ -91,7 +91,7 @@ def values_of(
     values["task"] = values["issue"] = task_text.held(db, run)
     values.update(repeating.pending_values(run.workflow["steps"]))
     # In the order the Steps were recorded, so a later Pass's output replaces an earlier one's.
-    for step in steps:
+    for step in live(steps):
         for name, value in task_numbers.read_output(db, step.type, step.output or {}).items():
             values[f"{step.key}.{name}"] = value
     for one in findings.of_run(db, run):
@@ -146,7 +146,7 @@ def next_definition(
     """The first Step not yet recorded, going into the branch each Condition took, so that a Run
     carries on with what follows the Condition once the branch is done.
     """
-    by_key = {step.key: step for step in recorded}
+    by_key = {step.key: step for step in live(recorded)}
     for definition in definitions:
         step = by_key.get(definition["id"])
         if step is None:

@@ -24,6 +24,7 @@ from cdeck.workflows.models import (
     RunState,
     Step,
     WaitingFor,
+    live,
 )
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.run_lookup import TRACK_GATE_KEY
@@ -239,7 +240,7 @@ def _unready(run: Run, task: Task, project: Project, verdicts: DeskVerdicts) -> 
 def _merge_reason(run: Run, steps: list[Step], unready: bool) -> str | None:
     """Why a listed Run is not ready to merge, where that is why it is listed or why it Failed."""
     at_merge = run.state == "failed" and any(
-        s.type == MERGE_STEP_TYPE and s.state == "failed" for s in steps
+        s.type == MERGE_STEP_TYPE and s.state == "failed" for s in live(steps)
     )
     verdict = merge_verdict.read(run) if unready or at_merge else None
     if verdict is None or verdict.ready:

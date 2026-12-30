@@ -366,9 +366,7 @@ def test_a_commit_the_suite_step_made_was_not_tested(start) -> None:
     assert "merge" not in kinds(ran.github)
 
 
-def test_a_commit_made_in_a_session_after_the_suite_is_not_tested_also_after_a_retry(
-    start,
-) -> None:
+def test_a_commit_made_in_a_session_after_the_suite_was_not_tested(start) -> None:
     steps = [build(), looked(), proves(), HOLD, merge(**KEYS)]
     ran = start(steps, BUILT, CLEAN, PASSED)
     settle(ran.client, ran.run["id"], "at_gate")
@@ -381,11 +379,6 @@ def test_a_commit_made_in_a_session_after_the_suite_is_not_tested_also_after_a_r
     found = verdict(done)
     assert (found["ready"], found["code"]) == (False, "merge_branch_moved")
     assert found["test"]["commit"] == tested != found["commit"]
-
-    assert retry_run(ran.client, ran.run["id"]).status_code == 200
-    done = ended(ran.client, ran.run["id"])
-
-    assert step_of(done, "ship")["failure_reason"] == "merge_not_tested", done
     assert "merge" not in kinds(ran.github)
 
 

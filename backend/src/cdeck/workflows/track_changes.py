@@ -21,7 +21,7 @@ from cdeck.board.models import AssessmentSource, Project, Task, utcnow
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.workflows import carry_over_note, files, follow_on_notes, merge_verdict, rendering
-from cdeck.workflows.models import Run, Step
+from cdeck.workflows.models import Run, Step, live
 from cdeck.workflows.run_context import AgentSteps, RunContext
 from cdeck.workflows.run_lookup import (
     TRACK_GATE_KEY,
@@ -229,7 +229,7 @@ def _end_run_at_step(ctx: RunContext, db: Session, run: Run, *, by_answer: bool 
     """Complete the Run where it is, with every Step it has not reached Skipped."""
     assert run.id is not None
     rows = list(db.exec(select(Step).where(Step.run_id == run.id)))
-    recorded = {step.key for step in rows}
+    recorded = {step.key for step in live(rows)}
     position = max((step.position for step in rows), default=-1) + 1
     for skipped in files.walk(run.workflow["steps"]):
         if skipped["id"] not in recorded:

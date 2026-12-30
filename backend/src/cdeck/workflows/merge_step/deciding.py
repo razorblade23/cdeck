@@ -245,7 +245,11 @@ def facts_of(
     earlier = list(
         db.exec(
             select(Step)
-            .where(Step.run_id == run.id, col(Step.position) < step.position)
+            .where(
+                Step.run_id == run.id,
+                col(Step.position) < step.position,
+                col(Step.replaced).is_(False),
+            )
             .order_by(col(Step.position))
         )
     )

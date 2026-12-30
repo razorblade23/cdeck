@@ -74,6 +74,7 @@ from cdeck.workflows import (
     records,
     rendering,
     repeating,
+    retest,
     retry_plan,
     retrying_children,
     run_blockers,
@@ -995,7 +996,7 @@ class Runs:
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
         # An early refusal, before any read of GitHub.
-        if isinstance(early := retry_plan.decide(db, run), retry_plan.Refusal):
+        if isinstance(early := retry_plan.decide(db, run, self._git), retry_plan.Refusal):
             raise _retry_violation(early)
         text = None
         if task.issue_number is not None or run.issue_number is not None:
@@ -1011,7 +1012,7 @@ class Runs:
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
         # What is decided under the lock counts.
-        if isinstance(plan := retry_plan.decide(db, run), retry_plan.Refusal):
+        if isinstance(plan := retry_plan.decide(db, run, self._git), retry_plan.Refusal):
             raise _retry_violation(plan)
         step, steps = plan.step, list(plan.steps)
         if limits and plan.limits_refused is not None:
@@ -1031,7 +1032,10 @@ class Runs:
         # replaced by the Run's next one.
         if run.state == "failed":
             self._notify("settled", run, "")
-        self._resume(db, run, task, step, steps, text, limits, recorded=plan.recorded)
+        if plan.back_to is not None:
+            self._run_again(db, run, task, plan, text, limits)
+        else:
+            self._resume(db, run, task, step, steps, text, limits, recorded=plan.recorded)
         for child, child_text in returning:  # in the order of their ids: a blocker before its own
             self._resume_child(db, child, child_text)
         db.commit()
@@ -1086,6 +1090,27 @@ class Runs:
             verify_again=verify_again,
             recorded=recorded,
         )
+
+    def _run_again(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        plan: retry_plan.Plan,
+        text: approval.TaskText,
+        limits: dict[str, Any],
+    ) -> None:
+        """A Retry that goes back to the tested step (see `retest`): it and what followed it run
+        again as new records, on the branch as it stands. The caller commits, as in `_resume`.
+        """
+        assert plan.back_to is not None
+        again = retest.Again(self.branch_head(db, run), {**plan.base_limits, **limits})
+        retest.set_aside(db, list(plan.steps), plan.back_to)
+        task_text.hold_text(run, text)
+        run.state, run.finished_at, run.cancelled_by = "running", None, None
+        run.merge_verdict = None  # judged anew
+        self._flush_run(db)
+        self._begin_next(db, run, task, again=again)
 
     def reset_for_retry(
         self,
@@ -1637,7 +1662,15 @@ class Runs:
         )
         return db.exec(query).first()
 
-    def _begin_next(self, db: Session, run: Run, task: Task, *, continuing: bool = False) -> None:
+    def _begin_next(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        *,
+        continuing: bool = False,
+        again: retest.Again | None = None,
+    ) -> None:
         """Reach the Run's next Step, or complete it if there is none. `continuing` says that an
         step has just succeeded and the Run goes straight on by itself, so the next one it
         reaches may take the free place ahead of older Queued Runs.
@@ -1675,6 +1708,11 @@ class Runs:
         else:
             kind = kind_for(definition["type"])
             progress = kind.begin(self, db, run, task, step, definition, steps)
+        if again is not None:
+            # The Retry accepts the branch as it stands, which the Merge step compares it with.
+            step.end_commit = again.head
+            if isinstance(progress, LaunchAttempt):
+                progress = replace(progress, limits=again.limits)
         db.flush()
         self.settle(db, run, step, progress, continuing=continuing)
 

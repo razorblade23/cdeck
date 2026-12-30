@@ -24,6 +24,7 @@ type TimelineSource = {
     type: string
     state: string
     pass_number?: number | null
+    replaced?: boolean
     skip_reason?: string | null
     max_passes?: number | null
     attempts?: { state: string; activity_line?: string | null; activity_at?: string | null }[]
@@ -98,7 +99,10 @@ export function runTimeline(
   // The Steps of a Repeat's body are rows of their Pass, not of the Run's own list.
   const own = run.steps.filter((step) => step.pass_number == null)
   const inBody = new Set(run.steps.filter((step) => step.pass_number != null).map((s) => s.key))
-  const unreached = stepsNotReached(own, run.outline).filter((row) => !inBody.has(row.key))
+  const unreached = stepsNotReached(
+    own.filter((step) => !step.replaced),
+    run.outline,
+  ).filter((row) => !inBody.has(row.key))
   const rowOf = (step: TimelineSource['steps'][number]): TimelineRow => {
     const index = run.steps.indexOf(step)
     return {

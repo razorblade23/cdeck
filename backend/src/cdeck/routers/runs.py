@@ -314,6 +314,8 @@ class StepRead(BaseModel):
     # The branches and tags a file-changing step changed, which Accept shows; kept once accepted.
     ref_changes: list[RefChangeRead] | None
     accepted: bool
+    # Whether a Retry went back over this record, to run the Step again as a later one (ADR-0073).
+    replaced: bool
     can_accept: bool = False  # whether Accept is offered, as the Step failed only for those
     accept_note: str | None = None  # what Accepting does beyond that, where the Step is special
     # Of a Skipped step that says why, as a Merge step does (ADR-0042); the Run page shows it.
@@ -535,6 +537,10 @@ class RetryOffered(BaseModel):
 
     offered: Literal[True] = True
     step_key: str
+    # The earlier Step the Retry goes back to, where the branch moved since the step named by
+    # `tested` ran (ADR-0073); else None. `note` says what the Retry then does, or why it fails.
+    from_key: str | None = None
+    note: str | None = None
     base_limits: dict[str, Any]
     limit_names: list[files.LimitName]
     brings_children: bool
@@ -543,12 +549,14 @@ class RetryOffered(BaseModel):
 RetryRead = RetryOffered | RetryRefused
 
 
-def _read_retry(db: Session, run: Run) -> RetryOffered | RetryRefused:
-    decided = retry_plan.decide(db, run)
+def _read_retry(db: Session, run: Run, git: Git) -> RetryOffered | RetryRefused:
+    decided = retry_plan.decide(db, run, git)
     if isinstance(decided, retry_plan.Refusal):
         return RetryRefused(refusal=RetryRefusalRead(code=decided.code, message=decided.message))
     return RetryOffered(
         step_key=decided.step.key,
+        from_key=None if decided.back_to is None else decided.back_to.key,
+        note=None if decided.going_back is None else decided.going_back.note,
         base_limits=decided.base_limits,
         limit_names=list(decided.limit_names),
         brings_children=decided.children is not None,
@@ -784,7 +792,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         gate=gate,
         asking=asking,
         outline=outline(run.workflow["steps"]),
-        retry=_read_retry(db, run),
+        retry=_read_retry(db, run, runs.git),
         findings=read_findings(db, run),
         reached_file_changing_step=reached_file_changing_step(db, run, steps),
     )

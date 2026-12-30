@@ -48,7 +48,7 @@ A Merge step doesn't read what earlier Steps said. Name the ones whose word says
 
 The Starting points `small` and `trivial` name their review, their check of changed pages and their full test suite here.
 
-If one isn't met, the Step fails and nothing is merged. Look at the branch, then press **Merge** yourself. In a Project without tests, leave `tested` out.
+If one isn't met, the Step fails and nothing is merged. Look at the branch, then press **Merge** yourself, or [retry](#retry-after-the-branch-moved). In a Project without tests, leave `tested` out.
 
 cdeck also records with each Run whether it was **ready to merge**, even where the Step merges nothing. It checks the branch for uncommitted work, later commits and Conflicts as well. The [Run page and the Merge dialog](/cdeck/workflows/run/#is-it-ready-to-merge) show the answer. Where your file has no `reviewed` or no `tested`, they say that the Workflow doesn't name that Step.
 
@@ -90,6 +90,14 @@ A Merge step stops where it isn't sure. It fails, leaves the branch as it is and
 Put it right in a Session on the Task and press **Retry**. The Step takes the branch as it is then. If you merged by hand meanwhile, it notices and goes on.
 
 For a change under `.github/`, a Retry fails again. Press **Merge** yourself.
+
+### Retry after the branch moved
+
+A Retry never takes the place of the tests. If the branch has commits made since the `tested` Step ran, **Retry from suite** goes back to that Step: the tests run again, then everything after them, and a [Gate](/cdeck/steps/gate/) in between asks you again. The Run page says so beside the button, and keeps the earlier rows.
+
+If the branch hasn't moved, the Retry carries on at the Merge step. If the tests failed, it fails again.
+
+A `tested` Step inside a [Repeat](/cdeck/steps/repeat/) is not run again. The Retry fails, and you merge by hand.
 
 ## Let an Agent deal with it
 

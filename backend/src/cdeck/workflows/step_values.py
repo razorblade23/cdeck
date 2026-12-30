@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from cdeck.workflows import rendering
-from cdeck.workflows.models import Step
+from cdeck.workflows.models import Step, live
 
 
 def latest_value(reference: str, steps: Sequence[Step]) -> Any:
@@ -18,7 +18,7 @@ def latest_value(reference: str, steps: Sequence[Step]) -> Any:
     A record without output, such as a Skipped one of a later Pass, leaves the one before.
     """
     key, field = reference.split(".", 1)
-    for step in reversed(steps):
+    for step in reversed(live(steps)):
         if step.key == key and isinstance(step.output, dict):
             return step.output.get(field)
     return None
@@ -27,7 +27,7 @@ def latest_value(reference: str, steps: Sequence[Step]) -> Any:
 def has_output(reference: str, steps: Sequence[Step]) -> bool:
     """Whether the Step `reference` names has given any output, in any Pass."""
     key = reference.split(".", 1)[0]
-    return any(step.key == key and isinstance(step.output, dict) for step in steps)
+    return any(step.key == key and isinstance(step.output, dict) for step in live(steps))
 
 
 def matches(condition: dict[str, Any], steps: Sequence[Step]) -> bool | None:

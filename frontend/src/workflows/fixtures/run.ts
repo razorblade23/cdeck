@@ -41,6 +41,7 @@ export function aStep(overrides: Partial<RunStep> = {}): RunStep {
     failure_message: null,
     ref_changes: null,
     accepted: false,
+    replaced: false,
     can_accept: false,
     skip_reason: null,
     checks_wait_started_at: null,

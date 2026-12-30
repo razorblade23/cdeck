@@ -2,6 +2,7 @@
 an Agent step. The event log of an Attempt is a file, in the directory the Attempt names.
 """
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 
@@ -219,6 +220,9 @@ class Step(SQLModel, table=True):
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
     accepted: bool = False  # the user accepted those changes, so the Step counts as succeeded
+    # Whether a Retry went back over this record, to run the Step again as a new one (`retest`).
+    # It is kept, with its Attempts and Answers, and no longer counts as what the Step did.
+    replaced: bool = False
     # Of a Combine step whose Conflicts an Agent may resolve (ADR-0038), from before its first merge
     # until it has ended: where it has got to, which is how cdeck knows where to put the branch back
     # and whether that is still as cdeck left it. `branch` and `worktree`; `start`, the commit the
@@ -293,6 +297,11 @@ class Step(SQLModel, table=True):
     def clear_waiting(self) -> None:
         """The Step waits for nothing, and holds no limits for a next Attempt."""
         self.waiting_for = self.waiting_reset = None
+
+
+def live(steps: Sequence[Step]) -> list[Step]:
+    """The records that count: all but those a Retry replaced."""
+    return [step for step in steps if not step.replaced]
 
 
 class Attempt(SQLModel, table=True):

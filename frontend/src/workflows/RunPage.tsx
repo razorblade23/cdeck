@@ -328,7 +328,8 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
         <ol className="run-timeline" aria-label="Steps">
           {timeline.rows.map((row) => (
             <StepEntry
-              key={row.key}
+              // A Step that a Retry ran again has a row for each time.
+              key={row.index}
               run={run}
               step={run.steps[row.index]}
               row={row}
@@ -570,6 +571,7 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           <Resolutions view={shownAtGate} />
         </details>
       )}
+      {step.replaced && <p className="run-step-note">Replaced by a Retry: it runs again below.</p>}
       {step.state === 'skipped' && step.skip_reason && (
         <p className="run-step-note">{step.skip_reason}</p>
       )}

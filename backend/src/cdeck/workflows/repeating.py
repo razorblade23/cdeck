@@ -16,7 +16,7 @@ from sqlmodel import Session
 
 from cdeck.board.models import utcnow
 from cdeck.workflows import files, step_values
-from cdeck.workflows.models import Step
+from cdeck.workflows.models import Step, live
 from cdeck.workflows.step_kinds.progress import Done, Failed, Progress
 
 TYPE = "repeat"
@@ -44,7 +44,7 @@ def in_pass(step: Step, recorded: list[Step]) -> list[Step]:
     """The records of the Repeat step's body, in the Pass it is now in."""
     assert step.definition is not None
     keys = {inner["id"] for inner in files.walk(step.definition["steps"])}
-    return [r for r in recorded if r.pass_number == _number(step) and r.key in keys]
+    return [r for r in live(recorded) if r.pass_number == _number(step) and r.key in keys]
 
 
 def holder_of(step: Step, recorded: list[Step]) -> Step | None:
