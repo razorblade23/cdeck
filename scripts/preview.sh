@@ -17,6 +17,8 @@
 #   $URL/workflows has `polish`, a version 2 file with a Repeat; $URL/runs/4 is a Run of it in
 #            its second Pass, with the findings of two of its steps in every state
 #   $OVERRULE  a Run waiting At the Gate where you overrule two findings of a review
+#   not_ready_run   adds the Project Ledger with a Completed Run that is not ready to merge, on a
+#            branch with a Worktree, and sets $NOT_READY, its Run, and $NOT_READY_TASK, its Task
 #   $URL/workflows has `looked`, a Repeat with a list in `until` and `last_pass`, and a
 #            Merge step with `reviewed` and `tested`
 #   $ASSESSED $UNTRIAGED   a Task with an Assessment, and one without; $URL/runs/2 is a Run of an
@@ -821,6 +823,96 @@ for name, of in (("ASKING", asking), ("ASKING_SHORT", short), ("ASKING_COMBINE",
                  ("RUNNING", running), ("COMPLETED", completed),
                  *((f"MERGE_{name.upper()}", of) for name, of in resolving.items())):
     print(f"export {name}={of}")
+PYTHON
+
+# A Project of its own, made only when asked for, whose Run is not ready to merge: its Run page
+# and the Merge dialog show why.
+cat >> "$S/api.sh" <<SH
+not_ready_run() {
+  "$PY" "$S/not_ready.py" "$S" > "$S/not_ready" && . "$S/not_ready"
+}
+SH
+cat > "$S/not_ready.py" <<'PYTHON'
+import json, os, pathlib, sqlite3, subprocess, sys, urllib.error, urllib.request
+
+root = pathlib.Path(sys.argv[1])
+repo, worktree, branch = root / "ledger", root / "ledger-worktree", "T-1/round-totals"
+
+def call(method, path, body):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}, method=method
+    )
+    try:
+        with urllib.request.urlopen(request) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as error:
+        sys.exit(f"{method} {path}: {error.read().decode()}")
+
+def git(directory, *args):
+    command = ["git", "-C", str(directory), "-c", "user.name=Sample", "-c", "user.email=sample@example.com", *args]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+def commit(name, message):
+    (worktree / name).write_text(message)
+    git(worktree, "add", name)
+    git(worktree, "commit", "-qm", message)
+    return git(worktree, "rev-parse", "HEAD")
+
+repo.mkdir()
+git(repo, "init", "-qb", "main")
+git(repo, "commit", "-qm", "Start", "--allow-empty")
+git(repo, "worktree", "add", "-qb", branch, str(worktree))
+reviewed = commit("sum.go", "Round totals once")
+head = commit("names.go", "Rename the helper that sums lines")
+
+(root / "config/cdeck/workflows/ledger.yaml").write_text(
+    "version: 2\nprojects: [Ledger]\nsteps:\n  - { id: ok, type: gate, message: Proceed, answers: [go] }\n"
+)
+project = call("POST", "projects", {"name": "Ledger", "working_dir": str(repo)})["id"]
+call("PATCH", f"projects/{project}", {"parallel_sessions": True})
+title = "Totals of a long ledger are rounded twice"
+task = call("POST", f"projects/{project}/tasks", {"title": title, "column": "next"})["id"]
+run = call("POST", f"tasks/{task}/runs", {"workflow_id": "ledger", "approved": {"title": title, "body": ""}})["id"]
+
+def finding(number, title, **more):
+    return {"number": number, "title": title, "grade": "blocking", "basis": "spec", "where": "sum.go:41",
+            "problem": "The total is off by one cent.", "trigger": "", "path": "", "outcome": "", "older": False,
+            "state": "open", "reason": "", "covered_by": ""} | more
+
+found = [finding(1, "A refunded line counts twice in the total"),
+         finding(2, "The export is cut off without a word as soon as it passes one page of results"),
+         finding(3, "A helper has a misleading name", grade="tidy_up", basis="none", state="fixed")]
+workflow = {"version": 2, "steps": [
+    {"id": "review", "type": "model", "findings": "findings"},
+    {"id": "suite", "type": "agent"},
+    {"id": "ship", "type": "merge", "reviewed": "review.verdict", "tested": "suite.outcome"}]}
+verdict = {
+    "ready": False, "code": "merge_not_reviewed", "commit": head, "changed_files": True,
+    "reason": "`review.verdict` is `fix`, with 2 blocking findings still open.",
+    "reviews": [{"step": "review", "field": "verdict", "value": "fix", "holds": False, "why": "not_said"}],
+    "test": {"step": "suite", "field": "outcome", "value": "passed", "holds": True, "commit": head},
+    "verify": "passed", "default_moved_on": False,
+    "commits_since_review": [{"commit": head, "subject": "Rename the helper that sums lines"}],
+    "findings": {"open": 2, "fixed": 1, "rejected": 0, "deferred": 0, "overruled": 0},
+}
+db = sqlite3.connect(root / "cdeck.db")
+db.execute("pragma busy_timeout = 10000")
+db.execute("update task set worktree_branch = ?, worktree_path = ? where id = ?", (branch, str(worktree), task))
+db.execute("update run set state = 'completed', finished_at = datetime('now'), workflow = ?, merge_verdict = ? where id = ?",
+           (json.dumps(workflow), json.dumps(verdict), run))
+db.execute("delete from step where run_id = ?", (run,))
+db.execute(
+    "insert into step (run_id, key, position, type, state, output, took_otherwise, accepted, finish_owed, checks_seen, started_at, finished_at) "
+    "values (?, 'review', 1, 'model', 'succeeded', ?, 0, 0, 0, 0, datetime('now'), datetime('now'))",
+    (run, json.dumps({"verdict": "fix", "findings": found})),
+)
+db.execute(
+    "insert into step (run_id, key, position, type, state, output, took_otherwise, accepted, finish_owed, checks_seen, started_at, finished_at) "
+    "values (?, 'suite', 2, 'agent', 'succeeded', ?, 0, 0, 0, 0, datetime('now'), datetime('now'))",
+    (run, json.dumps({"outcome": "passed"})),
+)
+db.commit()
+print(f"export NOT_READY={run} NOT_READY_TASK={task}")
 PYTHON
 
 submit_draft 'The API has documents of its own, which need a Workflow that checks them.'

@@ -79,7 +79,6 @@ def test_the_needs_are_worked_out_from_the_file(client: TestClient):
     assert points["small"]["needs"]["skills"] == [
         "mattpocock-skills:triage",
         "mattpocock-skills:implement",
-        "mattpocock-skills:code-review",
         "mattpocock-skills:pr",
     ]
     assert points["breakdown"]["needs"]["skills"][:3] == [

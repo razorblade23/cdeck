@@ -2707,6 +2707,34 @@ form.fits-phone,
   padding-left: 1.2rem;
 }
 
+/* Why a Run is or isn't ready to merge, on its page and in the Merge dialog. */
+.readiness {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.readiness p,
+.readiness ul {
+  margin: 0;
+}
+
+.readiness ul {
+  padding-left: 1.2rem;
+}
+
+.readiness-head {
+  font-weight: 600;
+}
+
+.readiness-head[data-tone='ready'] {
+  color: var(--state-ready);
+}
+
+.readiness-head[data-tone='not-ready'] {
+  color: var(--warning);
+}
+
 /* The Merge dialog: what it asks is final, so its controls are big enough to tap the right one. */
 .merge-dialog.fits-phone :is(button, select, input:not([type='checkbox'])) {
   min-height: 2.75rem;

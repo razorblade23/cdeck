@@ -1,0 +1,29 @@
+import { readinessView, type Readiness } from './readiness'
+
+/** Why a Run is or isn't ready to merge, on its page and in the Merge dialog. */
+export function ReadinessList({
+  found,
+  withFindings = false,
+}: {
+  found: Readiness
+  withFindings?: boolean
+}) {
+  const view = readinessView(found, withFindings)
+  return (
+    <section className="readiness" aria-label="Ready to merge">
+      <p className="readiness-head" data-tone={view.head.tone ?? undefined}>
+        {view.head.text}
+      </p>
+      <ul>
+        {view.lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+        {view.named.map((line) => (
+          <li key={line} className="muted">
+            {line}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

@@ -257,6 +257,22 @@ The running Step is open, with its live activity and, for an Agent step, its [ti
 **Show Steps not reached** adds the rest, which stay hidden otherwise.
 A Step with structured output has it under **Result**.
 
+### Is it ready to merge
+
+At the top of the page a short list says why the Run is or isn't [ready to merge](spec.md#ready-to-merge-adr-0073). The [Merge dialog](../worktrees.md#merging-a-task) shows the same list.
+
+| The Run | First line | The list |
+| --- | --- | --- |
+| Ready | "Ready to merge", in green | review, tests, Verify commands, commits since the review |
+| Not ready | "Not ready to merge:" and the reason, in amber | the same |
+| A commit made since it was judged | that the verdict no longer holds | the same, as far as known |
+| Ended and not judged | "Not judged" | only what is known: what never ran is left out |
+
+- A review and a test line stands for each step the Merge step's [`reviewed` and `tested`](spec.md#ready-to-merge-adr-0073) name. Where a Workflow with a Merge step lacks a key, a line says "This Workflow doesn't say which step reviews the work." or "... tests the work."
+- A line says when the default branch has moved on without a Conflict. It doesn't change the verdict: nothing is tested again.
+- There is no list on an unfinished Run that is not judged, or where nothing is known of an ended one.
+- Over the API it is `GET /api/runs/{id}/readiness`, null where there is nothing to show; `GET /api/tasks/{id}/merge` has the same as `readiness`, of the Task's newest Run.
+
 ### Findings
 
 A Run whose Workflow has a step with [`findings:`](spec.md#findings-adr-0070-adr-0075) shows a section **Findings** below its Steps, on the phone and on the desktop. A Run of any other Workflow shows none.
@@ -588,7 +604,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
   Where it is put is checked when you save, by the file validator, and the reason is shown on the Step: only a Condition or a Notify Step may come after it, it is the only one on a path, and an Agent Step that changes files, or a Combine Step, must come before it on every path (a Condition whose every branch has one counts).
 - The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run.
   A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
-- The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, and for `breakdown` the last review, after any fix, was `clean` and no Child Task was left out), so turning on **Let Runs merge without you** is all it takes.
+- The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, the review, and for `trivial` and `small` the Page check, `clean` or overruled by you, and for `breakdown` no Child Task left out), so turning on **Let Runs merge without you** is all it takes.
   Each of those steps has `resolve: {}` and `fix_checks:`. A Project with no checks on GitHub needs `verify` commands under `resolve:`, in its own copy of the file, for a resolved Conflict to be merged without you.
   A blocked, escalated, failing or questioning path never reaches it, and the Run's Notification says so (a suite that was `not_run` fails the Run).
   `implement.yaml` has none: it runs no checks, and as a Child Run's Workflow its step would always be Skipped.
@@ -733,7 +749,7 @@ verify:
   Without a network Grant nothing can be downloaded: dependencies such as `.venv` and `node_modules` must already be in the Worktree.
 
 The shipped Workflows have no active `verify:` block, as the commands and folders are those of one repository.
-The build step of [`implement.yaml`](implement.yaml), the implement and fix steps of [`small.yaml`](small.yaml), the implement step of [`trivial.yaml`](trivial.yaml) and the fix step of [`breakdown.yaml`](breakdown.yaml) hold a commented example instead.
+The build step of [`implement.yaml`](implement.yaml), the implement, fix and tidy steps of [`small.yaml`](small.yaml) and [`trivial.yaml`](trivial.yaml) and the fix step of [`breakdown.yaml`](breakdown.yaml) hold a commented example instead.
 Fill in your Project's own commands in your copy and uncomment it.
 Without it, cdeck itself runs no check after the Agent: only the prompt asks the Agent to run them.
 

@@ -1408,6 +1408,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Readiness
+         * @description Whether the Run is ready to merge, as far as known, for its page. Writes nothing.
+         */
+        get: operations["get_readiness_api_runs__run_id__readiness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/evidence": {
         parameters: {
             query?: never;
@@ -3557,6 +3577,7 @@ export interface components {
             resolve: components["schemas"]["ResolveOfferRead"] | null;
             /** Resolution Tested */
             resolution_tested: boolean | null;
+            readiness: components["schemas"]["ReadinessRead"] | null;
         };
         /**
          * MergeMethodsRead
@@ -3679,6 +3700,20 @@ export interface components {
         ModelsRead: {
             /** Agents */
             agents: components["schemas"]["AgentModelsRead"][];
+        };
+        /**
+         * NamedFinding
+         * @description A finding that is still open, or that you overruled.
+         */
+        NamedFinding: {
+            /** Step */
+            step: string;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /** Overruled */
+            overruled: boolean;
         };
         /**
          * NeedsYouRun
@@ -4423,6 +4458,65 @@ export interface components {
             turns?: number | null;
             /** Tokens */
             tokens?: number | null;
+        };
+        /**
+         * ReadinessRead
+         * @description Whether a Run is ready to merge, as far as known.
+         */
+        ReadinessRead: {
+            /** Run Id */
+            run_id: number;
+            /** Ready */
+            ready: boolean | null;
+            /** Code */
+            code?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Moved
+             * @default false
+             */
+            moved: boolean;
+            /** Commits Since Verdict */
+            commits_since_verdict?: number | null;
+            /**
+             * Names Review
+             * @default true
+             */
+            names_review: boolean;
+            /**
+             * Names Test
+             * @default true
+             */
+            names_test: boolean;
+            /** Reviews */
+            reviews?: components["schemas"]["ReviewCheck"][] | null;
+            test?: components["schemas"]["TestCheck"] | null;
+            /**
+             * Verify
+             * @default none
+             * @enum {string}
+             */
+            verify: "passed" | "failed" | "none";
+            /** Commits Since Review */
+            commits_since_review?: components["schemas"]["CommitSince"][] | null;
+            /** Default Moved On */
+            default_moved_on?: boolean | null;
+            /**
+             * @default {
+             *       "open": 0,
+             *       "fixed": 0,
+             *       "rejected": 0,
+             *       "deferred": 0,
+             *       "overruled": 0
+             *     }
+             */
+            findings: components["schemas"]["FindingCounts"];
+            /**
+             * Named
+             * @default []
+             */
+            named: components["schemas"]["NamedFinding"][];
         };
         /**
          * RefChangeRead
@@ -8653,6 +8747,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_readiness_api_runs__run_id__readiness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessRead"] | null;
                 };
             };
             /** @description Validation Error */

@@ -88,7 +88,12 @@ def test_a_clean_review_and_a_passed_suite_reach_the_merge_step_and_its_notifica
         ("implement", None, "succeeded"),
         ("polish", None, "succeeded"),
         ("review", 1, "succeeded"),
+        ("page-check", 1, "skipped"),
         ("fix", 1, "skipped"),
+        ("stuck-note", None, "skipped"),
+        ("overrule", None, "skipped"),
+        ("look", None, "skipped"),
+        ("tidy", None, "skipped"),
         ("suite", None, "succeeded"),
         ("describe", None, "succeeded"),
         ("merge", None, "skipped"),  # the Project does not let Runs merge
@@ -113,52 +118,25 @@ def test_a_fix_verdict_is_fixed_and_the_second_pass_confirms_it(
     )
 
     assert run["state"] == "completed"
-    assert shape(run)[1:8] == [
+    assert shape(run)[1:14] == [
         ("polish", None, "succeeded"),
         ("review", 1, "succeeded"),
+        ("page-check", 1, "skipped"),
         ("fix", 1, "succeeded"),
         ("review", 2, "succeeded"),
+        ("page-check", 2, "skipped"),
         ("fix", 2, "skipped"),
+        ("stuck-note", None, "skipped"),
+        ("overrule", None, "skipped"),
+        ("look", None, "skipped"),
+        ("tidy", None, "skipped"),
         ("suite", None, "succeeded"),
         ("describe", None, "succeeded"),
     ]
     prompts = [call["stdin"] for call in stand_in_claude.calls(claude)]
-    assert "Pass 2 of the review" in prompts[3]
-    assert "change x" in prompts[3] and "Fixed parse()." in prompts[3]
+    assert "Pass 2 of at most 3" in " ".join(prompts[3].split())
+    assert "change x" in prompts[2] and "Fixed parse()." in prompts[3]
     assert [m["text"] for m in sent(push_sender)] == [MERGED]
-
-
-def test_a_fix_verdict_in_pass_2_runs_the_fixer_again_and_nothing_is_merged(
-    client: TestClient, claude: Path, trivial: dict, push_sender: FakePushSender
-) -> None:
-    # The one change from the version 1 file, which stopped after the recheck.
-    run = run_with(
-        client,
-        claude,
-        trivial,
-        implemented(),
-        reviewed("fix", brief="a"),
-        fixed(),
-        reviewed("fix", brief="b"),
-        fixed(),
-    )
-
-    assert run["state"] == "completed"
-    assert shape(run)[2:] == [
-        ("review", 1, "succeeded"),
-        ("fix", 1, "succeeded"),
-        ("review", 2, "succeeded"),
-        ("fix", 2, "succeeded"),
-        ("suite", None, "skipped"),
-        ("describe", None, "skipped"),
-        ("merge", None, "skipped"),
-        ("report-merged", None, "skipped"),
-    ]
-    assert run["steps"][1]["output"] == {"pass": 2, "met": False}
-    assert [m["text"] for m in sent(push_sender)] == [
-        "Implement done, review fix after 2 Passes. Nothing was merged: "
-        "finish it in a Session on this Task."
-    ]
 
 
 def test_a_review_waiting_on_decisions_merges_nothing_and_says_so(
@@ -167,16 +145,12 @@ def test_a_review_waiting_on_decisions_merges_nothing_and_says_so(
     run = run_with(client, claude, trivial, implemented(), reviewed("needs_info"))
 
     assert run["state"] == "completed"
-    assert [(k, s) for k, _, s in shape(run)] == [
+    assert [(k, s) for k, _, s in shape(run)[:3]] == [
         ("implement", "succeeded"),
         ("polish", "succeeded"),
         ("review", "succeeded"),
-        ("fix", "skipped"),
-        ("suite", "skipped"),
-        ("describe", "skipped"),
-        ("merge", "skipped"),
-        ("report-merged", "skipped"),
     ]
+    assert {s for _, _, s in shape(run)[3:]} == {"skipped"}
     assert [m["text"] for m in sent(push_sender)][-1:] == [
         "Implement done, but the review waits on your decisions. Nothing was merged: "
         "finish it in a Session on this Task."
@@ -316,7 +290,7 @@ def test_with_the_switch_on_a_passed_suite_merges_the_pull_request(
     assert kinds(github) == ["create_ready_pull_request", "merge"]
     assert github.writes[0][-1] == f"Closes #1\n\n{DESCRIBED['description']}"
     describe = prompt_of(stand_in_claude.calls(claude)[-1])
-    told = ["Fixed it.", reviewed()["judgement"], SUITE["summary"]]
+    told = ["Fixed it.", SUITE["summary"]]
     if with_fix:
         told.append("Fixed parse().")
     assert [t for t in told if t not in describe] == []
@@ -363,10 +337,11 @@ def test_a_failed_description_still_merges_with_the_summaries_of_what_changed_th
     assert github.writes[0][-1] == "\n\n".join(["Closes #1", *summaries])
 
 
-def test_the_shipped_file_is_version_2_and_names_its_changes_in_its_head_comment() -> None:
+def test_the_shipped_file_is_version_2_and_says_what_it_does_in_its_head_comment() -> None:
     text = (starting_points.TEMPLATES / "trivial.yaml").read_text()
     head = re.sub(r"\s+", " ", re.sub(r"^#", "", text.split("version: 2")[0], flags=re.M))
 
     assert yaml.safe_load(text)["version"] == 2
-    assert re.search(r"fixer a second time", head)
+    assert "at most three Passes" in head and "waits at a Gate" in head
+    assert "Leaving steps out" in head
     assert "/implement at once" in head and "Copy it to" in head

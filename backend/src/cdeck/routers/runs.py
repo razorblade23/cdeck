@@ -55,6 +55,7 @@ from cdeck.workflows import (
     old_branch,
     parallel_work,
     queue_wait,
+    readiness,
     records,
     repeating,
     retry_plan,
@@ -890,6 +891,12 @@ def list_runs(task_id: int, session: SessionDep, runs: RunsDep):
 @router.get("/runs/{run_id}", response_model=RunRead)
 def get_run(run_id: int, session: SessionDep, runs: RunsDep):
     return read_run(session, _get_run(session, run_id), runs)
+
+
+@router.get("/runs/{run_id}/readiness", response_model=readiness.ReadinessRead | None)
+def get_readiness(run_id: int, session: SessionDep, git: GitDep):
+    """Whether the Run is ready to merge, as far as known, for its page. Writes nothing."""
+    return readiness.of_run(session, git, _get_run(session, run_id))
 
 
 class FileChangeRead(BaseModel):
