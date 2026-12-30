@@ -536,6 +536,29 @@ test('findings stays through edits of other fields and follows a rename of its f
   assert.ok(renamed.includes('found: { type: array }'))
 })
 
+const SETTLING = `${BARE}    settles: { findings: review, from: list } # the tidy-ups
+    output:
+      type: object
+      required: [list]
+      properties:
+        list: { type: array }
+        note: { type: string }
+`
+
+test('settles stays through edits of other fields and follows a rename of its field', () => {
+  const edits = [
+    ...addOutputField(SETTLING, A),
+    ...renameOutputField(SETTLING, A, 'note', 'summary'),
+    setLimit(SETTLING, A, 'minutes', 5),
+  ]
+  const line = '    settles: { findings: review, from: list } # the tidy-ups\n'
+  assert.ok(edited(SETTLING, ...edits).includes(line))
+
+  const renamed = edited(SETTLING, ...renameOutputField(SETTLING, A, 'list', 'answers'))
+  assert.ok(renamed.includes('settles: { findings: review, from: answers } # the tidy-ups\n'))
+  assert.ok(renamed.includes('answers: { type: array }'))
+})
+
 const BUILD =
   'steps:\n  - id: build\n    type: agent\n    prompt: Go.\n' +
   '    thinking: high # as hard as this needs\n    model: opus\n'

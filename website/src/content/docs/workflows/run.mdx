@@ -61,6 +61,8 @@ A Step can [return a list of findings](/cdeck/steps/agent/#return-a-list-of-find
 
 Open findings come first, then the deferred ones. The rejected and fixed ones are folded away, and a rejected or deferred finding says why. Two Steps that found the same fault both show it.
 
+A later Step can [fix the tidy-ups](/cdeck/steps/agent/#fix-the-tidy-ups-without-another-review), the findings that don't block. Its answer shows here once it has succeeded: fixed, rejected if it disputed one, or **Not fixed** if it left one out.
+
 ### Steer the Agent
 
 Type under **Steer this step** and press **Send**. The Agent reads your message after the tool call it is on, and carries on in the same conversation. If the Step ends first, the message is marked **Not delivered**.

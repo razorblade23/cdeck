@@ -28,6 +28,7 @@ from cdeck.workflows import (
     local_steps,
     records,
     rendering,
+    settling,
     track_changes,
 )
 from cdeck.workflows.mcp_servers import request_servers
@@ -129,14 +130,17 @@ def build(
             step.get("grants_document") or run.workflow, step.get("grants", [])
         ),
         "task_files": _task_files(session_host, engine, task) if has_tools else None,
-        "output_schema": findings.filled(
-            track_changes.offering(
-                step.get("output"),
-                step.get("assess"),
-                kinds.names(project),
-                [area["name"] for area in project.areas],
+        "output_schema": settling.filled(
+            findings.filled(
+                track_changes.offering(
+                    step.get("output"),
+                    step.get("assess"),
+                    kinds.names(project),
+                    [area["name"] for area in project.areas],
+                ),
+                step.get("findings"),
             ),
-            step.get("findings"),
+            step.get("settles"),
         ),
         "limits": {
             **default_limits(agent_of_step(run, step)),

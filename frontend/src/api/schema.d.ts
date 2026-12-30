@@ -4575,6 +4575,8 @@ export interface components {
             reason: string;
             /** Covered By */
             covered_by: string;
+            /** Not Fixed */
+            not_fixed: boolean;
         };
         /**
          * RunLinkRead
