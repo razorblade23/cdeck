@@ -12,6 +12,7 @@ from cdeck.board import task_numbers
 from cdeck.workflows import (
     branch_merging,
     files,
+    findings,
     local_steps,
     merge_step,
     occupancy,
@@ -93,6 +94,8 @@ def values_of(
     for step in steps:
         for name, value in task_numbers.read_output(db, step.type, step.output or {}).items():
             values[f"{step.key}.{name}"] = value
+    for one in findings.of_run(db, run):
+        values[f"{one.key}.{one.field}"] = findings.FindingsList(one.findings)
     if context is None:
         # A Gate's message and a Guard's have no other local context, but `{{ history }}` needs
         # only the database, and is valid in any text.

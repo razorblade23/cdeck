@@ -1,8 +1,8 @@
 """The local context a Step's text may name by `{{ open_issues }}`, `{{ files }}`, `{{ commits }}`
 and `{{ glossary }}` (ADR-0032), `{{ kinds }}` and `{{ areas }}`, the values Triage may give a
 Task's Assessment (ADR-0061), `{{ history }}`, what the Task's Runs have done so far
-(`history.py`), and `{{ parallel_work }}`, what other unfinished Tasks' branches change
-(ADR-0068, `parallel_work.py`).
+(`history.py`), `{{ parallel_work }}`, what other unfinished Tasks' branches change
+(ADR-0068, `parallel_work.py`), and `{{ open_tasks }}`, the other unfinished Tasks themselves.
 
 A Model step on a local Backend has no tools (ADR-0028), so what it should know of the Project is
 written into its prompt. All of it is the Project's own and local: Issues as Sync last saw them,
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import areas, kinds
+from cdeck.board import areas, kinds, task_numbers
 from cdeck.board.labels import read_labels
 from cdeck.board.models import Project, Task
 from cdeck.git import Git, GitError
@@ -23,6 +23,7 @@ from cdeck.workflows.models import Run
 from cdeck.workflows.parallel_work import parallel_work
 
 MAX_OPEN_ISSUES = 200
+MAX_OPEN_TASKS = 200
 MAX_FILES = 300
 COMMIT_COUNT = 20
 MAX_GLOSSARY_CHARACTERS = 8000
@@ -49,6 +50,8 @@ def context_value(name: str, db: Session, git: Git, run: Run, project: Project) 
         return history(db, run)
     if name == "parallel_work":
         return parallel_work(db, git, db.get_one(Task, run.task_id), project)
+    if name == "open_tasks":
+        return open_tasks(db, run, project)
     raise ValueError(f"{name!r} is not a context reference.")
 
 
@@ -77,6 +80,22 @@ def open_issues(db: Session, run: Run, project: Project) -> str:
         labels = f" [{', '.join(names)}]" if names else ""
         lines.append(f"#{task.issue_number} {task.title}{labels}")
     return _capped(lines, MAX_OPEN_ISSUES)
+
+
+def open_tasks(db: Session, run: Run, project: Project) -> str:
+    """The Project's other unfinished Tasks, one `T-<number> <title>` to a line, by number. The
+    Run's own Task is left out.
+    """
+    query = (
+        select(Task)
+        .where(Task.project_id == project.id, Task.column != "done", Task.id != run.task_id)
+        .order_by(col(Task.number))
+    )
+    lines = [
+        f"{task_numbers.name(task.number)} {' '.join(task.title.split())}"
+        for task in db.exec(query)
+    ]
+    return _capped(lines, MAX_OPEN_TASKS) if lines else "(no other open Tasks)"
 
 
 def files(git: Git, directory: str) -> str:

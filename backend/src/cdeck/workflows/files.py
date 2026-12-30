@@ -22,6 +22,7 @@ from cdeck.agents.registry import CLAUDE_CODE_MODELS
 from cdeck.board.routing import EFFORTS
 from cdeck.data_dir import config_directory
 from cdeck.workflows import (
+    findings,
     guard_rules,
     moved_issue_keys,
     moved_track_key,
@@ -46,6 +47,7 @@ REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 CONTEXT_REFERENCES = (
     *("open_issues", "files", "commits", "glossary", "kinds", "areas", "history"),
     "parallel_work",
+    "open_tasks",
 )
 # `{{ task }}` is the Task's text; `{{ issue }}` is another name for it.
 TASK_REFERENCES = ("task", "issue")
@@ -477,6 +479,8 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
             )
         if problem := _output_keyword_problem(step, path):
             return problem
+        if "findings" in step and (found := findings.file_problem(step)):
+            return _Problem(found[0], (*path, *found[1]))
     for path, step, settings in agent_settings:
         if problem := _agent_problem(document, step["id"], settings, path):
             return problem

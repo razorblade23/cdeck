@@ -512,3 +512,26 @@ test('renaming the description field renames pull_request.body', () => {
   const renamed = edited(marked, ...renameOutputField(marked, A, 'field1', 'text'))
   assert.equal(readAgent(renamed, A).pullRequestBody, 'text')
 })
+
+const LISTED = `${BARE}    findings: list # the review's
+    output:
+      type: object
+      required: [list]
+      properties:
+        list: { type: array }
+        note: { type: string }
+`
+
+test('findings stays through edits of other fields and follows a rename of its field', () => {
+  const edits = [
+    ...addOutputField(LISTED, A),
+    ...setRequired(LISTED, A, 'note', true),
+    ...renameOutputField(LISTED, A, 'note', 'summary'),
+    setLimit(LISTED, A, 'minutes', 5),
+  ]
+  assert.ok(edited(LISTED, ...edits).includes("    findings: list # the review's\n"))
+
+  const renamed = edited(LISTED, ...renameOutputField(LISTED, A, 'list', 'found'))
+  assert.ok(renamed.includes("    findings: found # the review's\n"))
+  assert.ok(renamed.includes('found: { type: array }'))
+})
