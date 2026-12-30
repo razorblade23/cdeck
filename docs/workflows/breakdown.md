@@ -6,14 +6,15 @@ The plan is left in cdeck, not in the repository's Issues: each item becomes a L
 
 ## The idea
 
-A large Task goes in, already routed here by [Triage](README.md#triageyaml). It is first grilled: an Agent asks you rounds of questions, each with a recommended answer, until the design is settled, much as `/grill-with-docs` does in a conversation. A spec is written from your answers, then the Child Tasks from the spec, mirroring `/to-spec`, `/to-tickets` and `/implement-spec`. What comes out is one branch that holds the work of every Child Task, ready for you to review and open as one Pull request. Each Child Task is built on its own branch first, and a Combine step merges them. If the grilling shows the Task isn't large after all, the Agent escalates to another Track instead.
+A large Task goes in, already routed here by [Triage](README.md#triageyaml). It is first grilled: an Agent asks you rounds of questions, each with a recommended answer, until the design is settled, much as `/grill-with-docs` does in a conversation. A spec is written from your answers, then the Child Tasks from the spec, mirroring `/to-spec`, `/to-tickets` and `/implement-spec`. The spec begins with a Goal and ends with what is out of scope. Each Child Task says the Goal of the whole and what it leaves alone, which binds only its own Run: the combined branch is judged against the spec. What comes out is one branch that holds the work of every Child Task, ready for you to review and open as one Pull request. Each Child Task is built on its own branch first, and a Combine step merges them. If the grilling shows the Task isn't large after all, the Agent escalates to another Track instead.
 
-Your attention goes to three places, and a fourth only if the children's branches conflict:
+Your attention goes to three places, and two more only if something needs you:
 
 1. **Questions.** The grilling is where most of them come: round after round, each question with a recommended answer (ADR-0021), and one press on "Go with recommended" is the usual reply. The spec and decompose steps ask only if something can't be decided. Carry on without answering and the step goes on with the decisions it has.
 2. **The spec Gate.** You read what will be built before anything is planned on it.
 3. **The plan Gate.** You read the list of Child Tasks before any of them is created or worked on. Your `go` here is the Approval for every Child Run (ADR-0024).
 4. **The Gate after a Conflict.** If an Agent had to resolve Conflicts as the branches were combined, you judge [what it made of them](using.md#gates-and-answers) before the review begins (ADR-0038).
+5. **The Gates after the review.** Only if something still blocks after the third Pass (`wrong`, `defer` or `stop`), or the Page check could not see a page (`looked` or `stop`).
 
 Everything else, including labelling, noting the spec, creating Child Tasks, running the children in order and waiting for them, happens without you. What doesn't change is the safety model. Agent steps stay sandboxed with no GitHub access (ADR-0013), a Task step writes to cdeck only, and only an Issue step's comment is written to GitHub (ADR-0010, narrowed by ADR-0036), only you open Pull requests, unless the Project lets a Merge step merge the one for the combined branch (ADR-0020, ADR-0042), and the Plan limits cap the volume (ADR-0017).
 
@@ -31,12 +32,15 @@ Everything else, including labelling, noting the spec, creating Child Tasks, run
 | Wait for all of them | Join | Yes |
 | Combine the children's branches onto the Parent Task's branch, with an Agent resolving any Conflicts | Combine with `resolve:` | Yes |
 | Gate on what the Agent resolved, only if it did | Gate | No, cdeck adds it |
-| Review the combined branch against the spec: the two-axis `code-review` skill, run by an orchestrator Agent that judges each finding and briefs one fixer | Agent, read-only, `ask:` | Yes |
+| One plain review of the combined branch against the spec, in Pass 1 only; it reports and judges nothing for good | Agent, read-only | Yes |
+| The orchestrator: in Pass 1 it runs the two-axis `code-review` skill, then judges every finding by one bar, keeps the one list and briefs one fixer; later it settles that list | Agent, read-only, `ask:` | Yes |
+| Use the changed pages in the running app, where a page changed | Agent, read-only | Yes |
 | Stop and tell you where a child was Cancelled, before anything is reviewed | Condition with a Guard | Yes |
-| Fix what the review marked fix, from its brief, and commit; the review and the fix are a Repeat of at most two Passes, Pass 2's review confirming the brief was fixed | Repeat, Agent, `ask:` | Yes |
-| Run the repository's full test suite once on the branch, after a clean review, and report | Agent | Yes |
+| Fix what blocks, from the briefs, and commit; the reviews and the fix are a Repeat of at most three Passes, Pass 3 only checking | Repeat, Agent, `ask:` | Yes |
+| Where something still blocks or a page couldn't be seen, ask you; then fix the tidy-ups that are left | Task, Gate, Agent | Yes |
+| Run the repository's full test suite once on the branch, after the review is over, and report | Agent | Yes |
 | Write the Pull request's description from the diff and everything the Runs did | Agent, read-only, `pull_request:` | Yes |
-| Merge the Pull request, where nothing was left out, the last review was clean and the suite passed, if the Project lets Runs merge | Merge | Yes |
+| Say whether the Run is ready to merge, and merge the Pull request if the Project lets Runs merge | Merge | Yes |
 | Tell you it's ready | Notify | Yes |
 
 Triage is its own Workflow, `triage.yaml`. Triage only describes a Task: a small one gets its `small` Track's Workflow, as your Project's rules say, and only a Task the rules send here begins this one.
@@ -136,52 +140,92 @@ steps:
 
   - id: polish
     type: repeat
-    max: 2
-    until: { value: review.verdict, in: [clean] }
-    guard:
-      when: { met: [true] }
-      otherwise: "Combined into {{ combine.branch }}. Review {{ review.verdict }} after {{ polish.pass }} Passes. Nothing was merged: ..."
+    max: 3
+    last_pass: check_only
+    until:
+      - { value: review.verdict, in: [clean] }
+      - { value: page-check.verdict, in: [clean] }
     steps:
+      - id: plain
+        type: agent
+        when: { value: polish.pass, in: [1] }
+        changes_files: false
+        model: sonnet
+        thinking: high
+        keep_model: true
+        prompt: |
+          Review the combined branch against the spec and report every finding. Change nothing.
+          {{ spec.spec }}
+          {{ wait.summaries }}
+          {{ your_words }}
+        output: { ... required: [report] ... }
       - id: review
         type: agent
         skill: mattpocock-skills:code-review
         changes_files: false
         model: opus
-        limits: { minutes: 30, usd: 5 }
+        thinking: medium
+        keep_model: true
+        findings: findings
         prompt: |
-          Review the combined branch with the code-review skill and judge each finding:
-          fix, reject or defer. `brief` covers only what is marked fix.
+          In Pass 1, run code-review, then judge the findings of both reviews by the bar. From Pass 2 on,
+          settle your list and read what the fix changed.
           {{ spec.spec }}
           {{ wait.summaries }}
           ## Conflicts an Agent resolved
-          Each line below is a Child Task whose branch conflicted as it was merged, with the
-          files an Agent resolved or changed for it. With no line, there was no Conflict.
-          Look closely at those files: the work of every Child Task that changed them must
-          still be there, and work together.
           {{ combine.resolved }}
-          ## Which Pass this is
-          This is Pass {{ polish.pass }}. From Pass 2 on, also confirm that each item of the
-          brief the fixer was given was fixed ...
-          {{ review.brief }}
+          {{ your_words }}
+          {{ plain.report }}
+          {{ review.findings }}
           {{ fix.summary }}
-        output: { ... verdict: [clean, fix, needs_info, escalate], required: [verdict, brief, judgement, standards, spec, questions, reason] ... }
+        output: { ... required: [verdict, findings, tidy_ups, brief, page_check, head, note, questions, reason] ... }
         ask: { when: { verdict: [needs_info] }, questions: questions }
         assess: { when: { verdict: [escalate] }, kind: kind, reason: reason }
         guard:
           when: { verdict: [clean, fix] }
           otherwise: "Combined into {{ combine.branch }}. The review waits on your decisions. Nothing was merged: ..."
+      - id: page-check
+        type: agent
+        when: { value: review.page_check, in: [needed] }
+        changes_files: false
+        findings: findings
+        prompt: "Use the changed pages in the running app ... {{ spec.spec }} ... {{ wait.summaries }}"
+        output: { ... required: [findings, verdict, pages, unseen, brief, checked] ... }
       - id: fix
         type: agent
         changes_files: true
         grants: [python, node, tests]
         limits: { minutes: 60, usd: 10 }
         prompt: |
-          Fix every item of the brief on the branch you are on, and commit. Do not push.
+          Fix every item of the briefs on the branch you are on, and commit. Do not push.
           Run only the tests your change affects, never the full suite.
+          {{ spec.spec }}
           {{ review.brief }}
-        output: { ... outcome: [fixed, partial, needs_info], required: [outcome, summary, questions] ... }
+          {{ page-check.brief }}
+        output: { ... outcome: [fixed, partial, needs_info], required: [outcome, summary, questions, pages] ... }
         ask: { when: { outcome: [needs_info] }, questions: questions }
 
+  # What still blocks after the third Pass, and a page nobody could see, wait for you.
+  - { id: stuck-note, type: task, when: { value: polish.met, in: [false] }, note: "{{ review.findings }} ..." }
+  - id: overrule
+    type: gate
+    when: { value: polish.met, in: [false] }
+    message: "... the review still blocks after {{ polish.pass }} Passes. ..."
+    answers: [ { answer: wrong, findings: rejected }, { answer: defer, findings: deferred }, { answer: stop } ]
+    guard: { when: { answer: [wrong, defer] }, otherwise: "You stopped it at the review. Nothing was merged." }
+  - id: look
+    type: gate
+    when: { value: page-check.pages, in: [unseen] }
+    message: "... the Page check could not see everything. {{ page-check.unseen }} ..."
+    answers: [looked, stop]
+    guard: { when: { answer: [looked] }, otherwise: "You stopped it at the Page check. Nothing was merged." }
+  - id: tidy
+    type: agent
+    when: { value: review.tidy_ups, in: [some] }
+    model: sonnet
+    prompt: "Fix the tidy-ups that are left ... {{ review.findings }}"
+    output: { ... required: [answers] ... }
+    settles: { findings: review, from: answers }
   - id: suite
     type: agent
     prompt: "Run the full test suite once ..."
@@ -200,6 +244,9 @@ steps:
     pull_request: { body: description }
   - id: merge
     type: merge
+    reviewed: [review.verdict, page-check.verdict]
+    tested: suite.outcome
+    resolve: {}
     fix_checks: { grants: [python, node, tests] }
   - id: tell-merged
     type: notify
@@ -210,15 +257,15 @@ A list of entries, as `combine.combined` and `combine.left_out` are, is written 
 
 ## What is built, and what is not
 
-All of the stages above are built: one `go` at the plan Gate creates the Child Tasks, runs each in its own Worktree, one child at a time, and waits for them. A Parent Run waiting on its children is At a Join. A Combine step ([ADR-0029](../adr/0029-a-combine-step-merges-the-child-runs-branches-onto-the-parent-tasks-branch.md)) then merges the Completed children's branches onto the Parent Task's branch, in the Parent Task's Worktree, which it makes if the Task has none. A Cancelled child is left out and listed in `combine.left_out`, which the Notification of the `told` Guard lists. Where a merge meets a Conflict, an Agent with no Grants [resolves it](spec.md#letting-an-agent-resolve-conflicts-adr-0038) and the Run waits At a Gate for your `go`; `no` puts the branch back and fails the step. A copy of the file you made before it had `resolve: {}` fails at a Conflict, as cdeck never changes your copies: add that line to the Combine step to opt in. The review then reads that one combined branch read-only against the spec you approved at the spec Gate. It is the orchestrator of [ADR-0045](../adr/0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md), as in the `trivial` Workflow: a fresh Agent on Opus, limited to 30 minutes and 5 USD, runs the `code-review` skill (a Standards reviewer on Sonnet and a Spec reviewer on Opus), reads the code behind every finding and marks it fix, reject or defer, each with a reason. Its `verdict` is `clean` if nothing is marked fix and `fix` otherwise, and `brief` is the agent brief for one fixer, covering only what is marked fix. `judgement` lists every finding with its mark, and `standards` and `spec` are the skill's two reports. It may return `needs_info`, which makes the Run Asking, or `escalate` to `human`, as before. The Child Runs are told not to run `code-review` (`implement.yaml` has no review of its own), so review is paid for once. Where a child was Cancelled, the Run ends before the review, with a Notification that lists the Child Tasks left out, so the Run never rebuilds a Cancelled child's work and you finish in a Session on the Parent Task. Otherwise the review and its fix are a Repeat, `polish`, of at most two Passes, and a `clean` review ends it at once. Where the review said `fix`, a `fix` step fixes the brief in one go on that branch, in the Parent Task's Worktree, and commits ([ADR-0046](../adr/0046-the-breakdown-fixes-review-findings-in-one-parent-step.md), amended by ADR-0045). No Gate comes before it: your `go` at the plan Gate covers it. It may ask you in cdeck (`needs_info`), and a `partial` fix is reported, not failed. In Pass 2 the same `review` reviews the fixed branch: it confirms each item of the brief and judges what is new, with what the fix reported. A Pass 2 review that still says `fix` runs the fixer once more, and that fix is not reviewed: the Repeat's Guard ends the Run, nothing merged. After a `clean` review the full test suite is run once on the branch (the Child Runs run only the tests their change affects), failures being reported and not repaired, and then, where the suite passed, a [Merge step](spec.md#merging-adr-0042) merges the one Pull request for the whole Breakdown if the Project's **Let Runs merge without you** is on. Otherwise it is Skipped, and you open and merge the Pull request yourself. Where the review is still `fix` after both Passes, waits on your decisions, or the suite `failed`, a Guard ends the Run Completed, the later Steps Skipped: its Notification names the branch, the review's verdict and the suite's result where it ran, and says nothing was merged, and you finish in a Session on the Parent Task. A suite that could not be run (`not_run`) instead fails the `suite` step and the Run, through its `fails_on`: nothing is merged, and you **Retry from** `suite`. The review's `brief` and `judgement` and the fixer's `summary` are on the Run page. A `fix` step that fails (its limits, the checks after a step that changes files) fails the Run, which you can Retry, as any Failed step. `implement.yaml` has no Merge step, so the Child Runs never merge: their work reaches the default branch through the Parent Run's Pull request. The Combine step needs Parallel Sessions on, as a file-changing step does, so a Breakdown needs them even where only its parent's steps would run.
+All of the stages above are built: one `go` at the plan Gate creates the Child Tasks, runs each in its own Worktree, one child at a time, and waits for them. A Parent Run waiting on its children is At a Join. A Combine step ([ADR-0029](../adr/0029-a-combine-step-merges-the-child-runs-branches-onto-the-parent-tasks-branch.md)) then merges the Completed children's branches onto the Parent Task's branch, in the Parent Task's Worktree, which it makes if the Task has none. A Cancelled child is left out and listed in `combine.left_out`, which the Notification of the `told` Guard lists. Where a merge meets a Conflict, an Agent with no Grants [resolves it](spec.md#letting-an-agent-resolve-conflicts-adr-0038) and the Run waits At a Gate for your `go`; `no` puts the branch back and fails the step. A copy of the file you made before it had `resolve: {}` fails at a Conflict, as cdeck never changes your copies: add that line to the Combine step to opt in. The combined branch is then reviewed and fixed in the [review loop](README.md#breakdownyaml), a Repeat, `polish`, of at most three Passes: a plain review in Pass 1, the orchestrator's review with the two-axis skill, a Page check where a page changed, and one fixer for what blocks ([ADR-0070](../adr/0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md), [ADR-0045](../adr/0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md), [ADR-0046](../adr/0046-the-breakdown-fixes-review-findings-in-one-parent-step.md)). No Gate comes before the fix: your `go` at the plan Gate covers it. The Child Runs are told not to run `code-review` (`implement.yaml` has no review of its own), so review is paid for once. Where a child was Cancelled, the Run ends before the review, with a Notification that lists the Child Tasks left out, so the Run never rebuilds a Cancelled child's work and you finish in a Session on the Parent Task.
 
-Flattening the file into version 2 changed what it does in six ways, listed in its head comment and in [the README](README.md#breakdownyaml): a `no` at either Gate now sends a Notification; a Run with a Cancelled child ends after the Combine step, unreviewed and untested; a Pass 2 review that still says `fix` runs the fixer a second time; the full test suite runs only after a `clean` review; the Notifications no longer quote `fix.outcome`, `recheck.verdict` or `suite-fixed.outcome`; and a Pass 2 review carried on unanswered sends "the review waits on your decisions".
+After the loop, a Gate asks you about what still blocks or a page nobody could see, the tidy-ups are fixed, and the full test suite is run once on the branch (the Child Runs run only the tests their change affects), failures being reported and not repaired. A [Merge step](spec.md#merging-adr-0042) then says whether the Run is [ready to merge](spec.md#ready-to-merge-adr-0073), and merges the one Pull request for the whole Breakdown if the Project's **Let Runs merge without you** is on; otherwise it is Skipped, and you open and merge the Pull request yourself. A review that waits on your decisions, a `stop` at a Gate or a suite that `failed` ends the Run Completed through a Guard, the later Steps Skipped, and nothing is merged. A suite that could not be run (`not_run`) instead fails the `suite` step and the Run, and you **Retry from** `suite`. A `fix` step that fails (its limits, the checks after a step that changes files) fails the Run, which you can Retry, as any Failed step. `implement.yaml` has no Merge step, so the Child Runs never merge: their work reaches the default branch through the Parent Run's Pull request. The Combine step needs Parallel Sessions on, as a file-changing step does, so a Breakdown needs them even where only its parent's steps would run.
 
 Each is its own decision, for later:
 
 - A plan Gate answer that reruns decompose with your note.
 - Running children side by side, which needs lifting ADR-0012's cap of one Agent step.
-- A third Pass, so that the second fix is reviewed too, or fixing one finding per step.
+- Fixing one finding per step.
 
 ## Decisions on the open questions
 

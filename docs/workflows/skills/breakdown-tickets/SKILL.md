@@ -38,6 +38,8 @@ Each body stands alone, because the Agent that works on it sees only its own Tas
 
 <issue-template>
 
+Goal of the whole: the spec's Goal, on this one line.
+
 ## What to build
 
 The end-to-end behaviour this ticket makes work, from the user's perspective, not layer-by-layer implementation.
@@ -47,7 +49,13 @@ The end-to-end behaviour this ticket makes work, from the user's perspective, no
 - [ ] Criterion 1
 - [ ] Criterion 2
 
+## Out of scope
+
+What this ticket leaves alone, such as what another ticket builds.
+
 </issue-template>
+
+The `Goal of the whole:` line is the spec's `Goal`, so that the Agent knows what its part serves. A ticket's `Out of scope` binds only the Run on that ticket: the combined work is judged against the spec.
 
 Avoid specific file paths or code snippets: they go stale fast.
 

@@ -64,6 +64,8 @@ Open **Workflows**, then the **Workflows** tab, and press **New Workflow**. Give
 
 ### How `small` and `trivial` review their work
 
+[`breakdown`](/cdeck/workflows/breakdown/#while-it-builds) reviews the same way, with a second reviewer in the first round.
+
 One Agent reviews the branch and lists what it finds. Only a finding that blocks, such as a wrong outcome or a missed point of the Task, sends the work back to a fixer, at most twice. Smaller ones are fixed without another review. Where a page changed, a second Agent uses it in the running app. A [Gate](/cdeck/steps/gate/) asks you only if something still blocks after the third review, or if that Agent couldn't see a page. A Run that goes well asks you nothing after you have approved `small`'s brief, and nothing at all for `trivial`.
 
 The Agent that uses the pages needs a browser. Both files hold a `browser` Grant as a comment: fill it in for your Project. The head of each file says what to take out if your Project has no interface or no tests.

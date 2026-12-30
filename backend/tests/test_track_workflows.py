@@ -117,7 +117,7 @@ def with_examples_uncommented(text: str) -> str:
         ("small", ["implement", "fix", "tidy"]),
         ("trivial", ["implement", "fix", "tidy"]),
         ("implement", ["build"]),
-        ("breakdown", ["fix"]),
+        ("breakdown", ["fix", "tidy"]),
     ],
 )
 def test_the_commented_verify_examples_are_valid_once_uncommented(

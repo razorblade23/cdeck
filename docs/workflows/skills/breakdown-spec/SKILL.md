@@ -23,6 +23,10 @@ This skill takes the Task and the decisions given below, and the codebase unders
 
 <spec-template>
 
+## Goal
+
+Start with `Goal`, one or two sentences on what is different for whom afterwards, in place of a summary, and end with `Out of scope`. If you can't tell what the Task is for, ask; don't make up a Goal.
+
 ## Problem Statement
 
 The problem that the user is facing, from the user's perspective.
@@ -69,12 +73,12 @@ A list of testing decisions that were made. Include:
 - Which modules will be tested
 - Prior art for the tests (i.e. similar types of tests in the codebase)
 
-## Out of Scope
-
-A description of the things that are out of scope for this spec.
-
 ## Further Notes
 
 Any further notes about the feature, including each "decided without you".
+
+## Out of Scope
+
+A description of the things that are out of scope for this spec.
 
 </spec-template>

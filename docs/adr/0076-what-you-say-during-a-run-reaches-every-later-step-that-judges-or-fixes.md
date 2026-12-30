@@ -1,6 +1,6 @@
 # What you say during a Run reaches every later step that judges or fixes
 
-Status: accepted (T-1150), not built. Amends [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md) and [ADR-0071](0071-a-changes-goal-is-part-of-the-text-it-is-judged-against-and-only-you-change-it.md). It is part of the review ladder (T-920), whose spec will say how it is built.
+Status: accepted (T-1150). Amends [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md) and [ADR-0071](0071-a-changes-goal-is-part-of-the-text-it-is-judged-against-and-only-you-change-it.md). It is part of the review ladder (T-920), whose spec will say how it is built.
 
 ADR-0071 lets only you change a Goal once code is written, and says that your latest word wins. But only the step that asked is given your Answer. Most Answers survive all the same, as they come before the brief or the spec and end up in it. In 364 past Runs, 5 of 57 came later, and no later step was given them. Two of those were in Child Runs, about an acceptance criterion that couldn't be met there or was out of date: you said to go on, and the review of the combined branch was never told. With an unmet point of the spec now blocking, it would block what you had already let go.
 
