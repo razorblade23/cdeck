@@ -232,6 +232,12 @@ function DeskItem({
           row={row}
         />
         <WaitingLine waiting={row.waiting} />
+        {row.reason && (
+          <span className="desk-status desk-reason">
+            <Icon name="alert" className="desk-status-icon" />
+            <span>{row.reason}</span>
+          </span>
+        )}
         {row.activity && (
           <span className="desk-status desk-activity" title={row.activity.age}>
             <Icon

@@ -1,6 +1,6 @@
 # Workflow reviews are an orchestrator that runs the two-axis review and briefs one fixer
 
-Status: accepted. Amends ADR-0046, a decision numbered after it only because ADR-0046 was renumbered from 0044 when 0044 turned out to be taken twice. Amended by [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md), not yet built: what blocks, and how each finding ends.
+Status: accepted. Amends ADR-0046, a decision numbered after it only because ADR-0046 was renumbered from 0044 when 0044 turned out to be taken twice. Amended by [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md): what blocks, and how each finding ends. The addendum below says what the shipped `small` and `trivial` do now.
 
 In an interactive Session the orchestrator runs the code review (Standards and Spec, two reviewers), judges every finding itself, and sends the ones worth fixing as one agent brief to a single fixer. A Workflow's review step only reported gaps (ADR-0046), so every finding reached the fixer unjudged, and the Standards axis was never run. The `trivial` Workflow now has the same shape, and its `small` and Breakdown counterparts reuse the prompt and the output.
 
@@ -18,3 +18,7 @@ No engine change was needed: the existing Steps, `ask:` and the Merge step's rul
 - **A separate judging step**: a second Agent would re-read the code the first had open; the reviewer that has the findings in context judges them.
 - **A Gate before the fix**: the Track is one you trust an Agent with, and a Gate would stop every Run that found a smell.
 - **A tailored copy of the skill**: it would drift from the skill the interactive Sessions use, which is the behaviour this copies.
+
+## Addendum (T-1171)
+
+The review of the shipped `small` and `trivial` is **one plain pass**, without the skill `mattpocock-skills:code-review` and its two reviewers. Review plus fix cost 4 to 5 times as much as implementing, and the experiments of the ladder (T-920) settled on one plain pass on Sonnet at Thinking level `high` for a small change. It returns its findings as a list (ADR-0075), each judged by the bar of ADR-0070, and from Pass 2 on the same Agent settles its own list and reads only what the fix changed. It is not marked by `judgement`, `standards` and `spec` outputs any more. `breakdown` keeps the two-axis review until its own change.

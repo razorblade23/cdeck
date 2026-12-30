@@ -31,6 +31,8 @@
 #   needs_you_ages   adds a Task under Needs you for each thing its time counts from, with a time of
 #            minutes, hours or days, one in the future, one unknown and long names to wrap, and two
 #            Sessions, in tmux without an Agent
+#   desk_verdicts   adds the Project Ledger with a Run of each way the Desk shows a verdict: ready
+#            to merge, not ready, not ready and ended by your Answer, and Failed at its Merge step
 #   run_states   adds a Run in each state its page shows something else for, and sets the numbers of
 #            their pages: $ASKING (long questions) $ASKING_SHORT (its second Pass) $ASKING_COMBINE
 #            $GATE_MANY (long Answers, after a timeline) $FAILED (with limits) $FAILED_ACCEPT
@@ -400,6 +402,72 @@ export DRAFTER MOVED
 
 # What needs you, by how long it has: the Runs of the sample file are put in the other states in the
 # sample's own database, and a Session is a tmux pane marked as cdeck marks an Agent's.
+cat >> "$S/api.sh" <<SH
+desk_verdicts() { "$PY" "$S/verdicts.py" "$S/cdeck.db" "$S/ledger"; }
+SH
+cat > "$S/verdicts.py" <<'PYTHON'
+import json, os, sqlite3, subprocess, sys, urllib.request
+from datetime import UTC, datetime, timedelta
+
+database, repository = sys.argv[1:]
+
+def post(path, body):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+def git(*args):
+    who = ["-c", "user.name=Sample", "-c", "user.email=sample@example.test"]
+    done = subprocess.run(["git", "-C", repository, *who, *args], check=True, capture_output=True, text=True)
+    return done.stdout.strip()
+
+os.makedirs(repository)
+git("init", "-q", "-b", "main")
+git("commit", "-q", "--allow-empty", "-m", "Begin")
+head = git("rev-parse", "HEAD")
+project = post("projects", {"name": "Ledger", "working_dir": repository})["id"]
+with open(os.path.join(os.environ["XDG_CONFIG_HOME"], "cdeck/workflows/ledger.yaml"), "w") as file:
+    file.write("version: 2\nprojects: [Ledger]\nsteps:\n  - { id: ok, type: gate, message: \"Go?\", answers: [go] }\n")
+db = sqlite3.connect(database)
+merge = {"id": "ship", "type": "merge"}
+definition = {"version": 2, "steps": [{"id": "craft", "type": "agent"}, merge]}
+now = datetime.now(UTC) - timedelta(minutes=25)
+at = now.strftime("%Y-%m-%d %H:%M:%S.%f")
+long = (
+    "`prove.result` is `failed`: two tests of the export of a long ledger fail on "
+    "internal/ledger/export/very_long_directory_name/another_one/pagination_test.go"
+)
+for number, (title, state, verdict) in enumerate(
+    (
+        ("Round amounts to the cent", "completed", {"ready": True}),
+        ("Export a long ledger in pages", "completed", {"ready": False, "reason": long}),
+        ("Import the old accounts", "completed", {"ready": False, "ended_by_answer": True}),
+        ("Rename the columns", "failed", {"ready": False, "reason": "It conflicts with the default branch in ledger.go."}),
+    )
+):
+    task = post(f"projects/{project}/tasks", {"title": title, "column": "next"})["id"]
+    made = post(f"tasks/{task}/runs", {"workflow_id": "ledger", "approved": {"title": title, "body": ""}})["id"]
+    git("branch", f"work-{number}")
+    db.execute("update task set worktree_branch = ? where id = ?", (f"work-{number}", task))
+    verdict = {"commit": head, "changed_files": True} | verdict
+    db.execute(
+        "update run set state = ?, workflow = ?, merge_verdict = ?, finished_at = ? where id = ?",
+        (state, json.dumps(definition), json.dumps(verdict), at, made),
+    )
+    db.execute("delete from step where run_id = ?", (made,))
+    failed = state == "failed"
+    for position, (key, kind, was) in enumerate(
+        (("craft", "agent", "succeeded"), ("ship", "merge", "failed" if failed else "skipped"))
+    ):
+        db.execute(
+            "insert into step (run_id, key, position, type, state, started_at, finished_at) values (?, ?, ?, ?, ?, ?, ?)",
+            (made, key, position, kind, was, at, at),
+        )
+    db.commit()
+db.commit()
+PYTHON
 cat >> "$S/api.sh" <<SH
 needs_you_ages() { "$PY" "$S/ages.py" "$S/cdeck.db"; }
 SH

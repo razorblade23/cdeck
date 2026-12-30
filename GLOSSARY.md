@@ -520,7 +520,7 @@ The single place, shared across Projects, that lists the Runs and Sessions that 
 _Avoid_: Inbox, queue (a Project's Queued Runs), dashboard, home
 
 **Needs you**:
-Said of a Desk item that waits on you: a Session that is Waiting on you, or a Task whose latest Run is At a Gate, Asking, Failed, or Cancelled by something other than you or than the cancelling of the Run it was blocked by. A Failed or Cancelled one stays until its Task has a newer Run, and is not listed while its Task is in Done.
+Said of a Desk item that waits on you: a Session that is Waiting on you, or a Task whose latest Run is At a Gate, Asking, Failed, Cancelled by something other than you or than the cancelling of the Run it was blocked by, or not ready to merge after a Step that changes files, with no commit since and not ended by your Answer at a Gate. A Failed, Cancelled or not ready one stays until its Task has a newer Run, and is not listed while its Task is in Done.
 _Avoid_: Waiting on you (which is about a Session alone), attention, blocked
 
 **In progress**:
@@ -531,7 +531,7 @@ _Avoid_: Working (a Session state), active, running
 Said of a Desk item whose Run is Queued. It is listed under its own section, which starts folded, not under In progress.
 
 **To review**:
-Said of a Desk item whose Task's latest Run Completed after reaching a Step that changes files, until the Task reaches Done or a newer Run begins. A Child Run is never listed so: its Parent Run is.
+Said of a Desk item whose Task's latest Run Completed after reaching a Step that changes files, or is not ready to merge yet does not need you for it, until the Task reaches Done or a newer Run begins. A Child Run is never listed so: its Parent Run is.
 _Avoid_: Done (a Column), finished, ready
 
 ### Inbox

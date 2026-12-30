@@ -39,7 +39,7 @@ On the Run page a Repeat is one Step with its Passes under it, each a fold heade
 
 ### Moving a version 1 file to version 2
 
-Cdeck never rewrites your files, and there is no converter: a version 1 copy under `~/.config/cdeck/workflows/` runs as it always did, and you move it when you want its flat shape. The reference files are the worked examples, and `trivial.yaml` is the one to read first. Version 1 nested every fork as a Condition, so the path for each outcome was a branch, and the review, the fix and the recheck were written out again for each Pass:
+Cdeck never rewrites your files, and there is no converter: a version 1 copy under `~/.config/cdeck/workflows/` runs as it always did, and you move it when you want its flat shape. The reference files are the worked examples. Version 1 nested every fork as a Condition, so the path for each outcome was a branch, and the review, the fix and the recheck were written out again for each Pass:
 
 ```yaml
 version: 1
@@ -62,7 +62,7 @@ steps:
     otherwise: [report]
 ```
 
-Version 2 says the same as a flat list, with a Guard where a branch only said "tell you and stop", and a Repeat where a step was copied for the second time round:
+Version 2 says such a review and fix as a flat list, with a Guard where a branch only said "tell you and stop", and a Repeat where a step was copied for the second time round:
 
 ```yaml
 version: 2
@@ -91,15 +91,11 @@ To move a copy of your own:
 4. Remove the steps that only existed on the branches you flattened, and any Step id your Notify messages or prompts read from them (`recheck`, `suite-fixed`, `merge-fixed`). A message that read `{{ recheck.verdict }}` reads `{{ review.verdict }}`, the review's last Pass.
 5. Check it on the Workflows page: a file that is not valid version 2 says where and why, and a version 1 file that uses a Guard or a Repeat says to use version 2.
 
-What `trivial.yaml`, `small.yaml` and `breakdown.yaml` changed in behaviour is named in their head comments. For `trivial.yaml`:
-
-- A `fix` verdict in the review's second Pass runs the fixer a second time, where the version 1 file stopped after the recheck.
-- After a Pass 2 review that is not clean, the full test suite no longer runs: the old `suite-fixed` ran whatever the recheck said.
-- Notifications no longer quote `fix.outcome`, `recheck.verdict` or `suite-fixed.outcome`.
-- A Pass 2 review that returns `needs_info` and is carried on unanswered sends "the review waits on your decisions", where the old file sent its report-fixed-left message.
-
-`small.yaml` has the same four, and also sends a Notification when you answer `no` at its Gate, which it did not before.
-`breakdown.yaml` has the same four, sends a Notification when you answer `no` at either of its Gates, runs no suite after a review that waits on your decisions (the old `suite-unreviewed` did), and ends right after its Combine step where a Child Task was Cancelled, with no review and no suite; see [breakdown.yaml](#breakdownyaml).
+`trivial.yaml` and `small.yaml` have since got a [review loop](#the-review-loop) that their version 1 files had
+nothing like. What `breakdown.yaml` changed in behaviour when it moved is named in its head comment: a `fix` verdict
+in the review's second Pass runs the fixer a second time, it sends a Notification when you answer `no` at either of
+its Gates, runs no suite after a review that waits on your decisions, and ends right after its Combine step where a
+Child Task was Cancelled, with no review and no suite; see [breakdown.yaml](#breakdownyaml).
 
 ## Before you start
 
@@ -110,7 +106,9 @@ The examples are not self-contained. Before a first Run:
    marketplace. Install it in Claude Code with `/plugin install mattpocock-skills@claude-plugins-official`.
    Without it, those steps fail.
    For `breakdown.yaml`, also copy the three skills in [`skills/`](skills/) (`breakdown-grill`,
-   `breakdown-spec` and `breakdown-tickets`) to `~/.claude/skills/`, each as its own folder.
+   `breakdown-spec` and `breakdown-tickets`) to `~/.claude/skills/`, each as its own folder, and install
+   `mattpocock-skills:code-review` and `mattpocock-skills:pr`, which other steps use. The reviews of
+   `trivial.yaml` and `small.yaml` use no skill.
 2. **Set the skills up for your repository.** `/triage` reads how your repository's issue tracker
    and labels are set up. Run `/setup-matt-pocock-skills` once in a Claude Code session in the
    Project's checkout.
@@ -121,6 +119,8 @@ The examples are not self-contained. Before a first Run:
    replace the placeholders of each commented `verify:` block with your Project's lint and format checks and the folders
    they run in, and uncomment it. Without it cdeck itself runs no check after the Agent. Their `python` and `node`
    Grants are examples for those toolchains: replace them with what your Project needs, in the steps' `grants:` too.
+   For the Page check of `trivial.yaml` and `small.yaml`, fill in the commented `browser` Grant, or leave
+   the step out ([how](#the-review-loop)).
 5. **Check the machine-specific paths.** The `node` grant's read path in `trivial.yaml`, `small.yaml`,
    `breakdown.yaml` and `implement.yaml` is an example of a Node from nvm, as the
    [setup wizard](../../scripts/setup-wizard.sh) installs it. Put in the folder of your version, which
@@ -149,7 +149,7 @@ The `node` and
 [refused](spec.md#grants-and-values), such as those exposing credentials. Review what `/implement`
 changed like a stranger's pull request.
 
-Each Track Workflow's `implement`, `review` and (in breakdown) `grill` step has an `escalate` outcome, wired to
+Each Track Workflow's `implement` and (in breakdown) `grill` and `review` step has an `escalate` outcome, wired to
 [`assess:`](spec.md#assessments-adr-0061). Its output names the Effort or Kind it needs and a reason.
 It gives only the parts it revises, and cdeck works out the Track again ([Tracks](tracks.md#setting-and-changing-an-assessment)).
 The `reason` field is required by the declaration, so the prompts say that and the parts it revises
@@ -162,17 +162,22 @@ examples choose where it matters:
 
 - The steps that implement (`implement` in `trivial.yaml` and `small.yaml`, `build` in
   `implement.yaml`) run on Sonnet at [Thinking level](spec.md#steps) `high`, which writes code from a settled Task or brief well enough. See [The author's own check](#the-authors-own-check).
+- The `review` and `page-check` steps of `trivial.yaml` and `small.yaml` run on Sonnet at `high`, and so does
+  the implementer: the models were chosen by experiment.
+- `tidy` runs on Sonnet: it fixes what a review listed as small.
 - The `suite` steps run on Haiku: they only run the tests and report.
 - The `describe` steps run on Haiku too: they only write a text from the diff and the history.
-- The `review` steps (Pass 2 of the Repeat in `trivial.yaml`, `small.yaml` and `breakdown.yaml` included) run on Opus, and so does the Spec reviewer they start, as the
+- The `review` step of `breakdown.yaml` runs on Opus, and so does the Spec reviewer it starts, as the
   Spec review finds the wrong behaviour. The Standards reviewer runs on Sonnet: in the
   retrospective of T-670 a Standards review on Opus cost an estimated $1.44, against $0.24 on Sonnet.
 - The `fix` steps keep the Default model.
 
-A model chosen at Dispatch overrides all of these, except on a step with [`keep_model: true`](spec.md#keeping-a-steps-model-adr-0078), which none of the examples has.
+A model chosen at Dispatch overrides all of these, except on a step with
+[`keep_model: true`](spec.md#keeping-a-steps-model-adr-0078). The `review`, `page-check`, `suite` and
+`describe` steps of `trivial.yaml` and `small.yaml` have it, as they check or only report.
 The steps that implement commit as soon as the tests their change affects pass, before any review,
 and again after each round of fixes, so that a step stopped at its time limit leaves its work on the
-branch. Each of them that changes files (`implement` and `fix` in `trivial.yaml` and `small.yaml`, `fix` in
+branch. Each of them that changes files (`implement`, `fix` and `tidy` in `trivial.yaml` and `small.yaml`, `fix` in
 `breakdown.yaml`, `build` in `implement.yaml`) also runs, before it returns, the lint and format checks that
 the repository itself defines (in its CI or its documentation), fixes what they find and commits, so that CI
 does not refuse the Merge for them. The prompts name no tool, so the Workflows suit any Project. The report-only
@@ -182,7 +187,7 @@ does not refuse the Merge for them. The prompts name no tool, so the Workflows s
 
 The Agent that writes the code in `trivial.yaml`, `small.yaml` and `implement.yaml` checks its work before it returns. It reads its own diff against the merge-base: every point of the Task and its brief with the test that would fail if the code were wrong, what each changed function can get wrong, text the change made false, the repository's written standards (`CLAUDE.md` and `AGENTS.md` and what they point to), and anything nobody asked for, which it removes. It fixes what is really wrong, commits, and lists it in the output `checked`. Its prompt also names [`{{ your_words }}`](spec.md#your-words).
 
-Where it changed a page, it then looks at it at phone and desktop size, the way the repository documents, leaves the app built and puts the commands that show each page and state in the output `pages`, which is empty otherwise. An `implement` Child Run puts those commands in `summary` too, as only that reaches the Parent Run. The check is no review: `trivial` and `small` still have a review by a fresh Agent, and `implement` still has none.
+Where it changed a page, it then looks at it at phone and desktop size, the way the repository documents, leaves the app built and puts the commands that show each page and state in the output `pages`, which is empty otherwise. An `implement` Child Run puts those commands in `summary` too, as only that reaches the Parent Run. The check is no review: `trivial` and `small` still have a [review loop](#the-review-loop) with fresh Agents, and `implement` still has none.
 
 ## triage.yaml
 
@@ -237,69 +242,89 @@ What differs from `triage.yaml` in use:
 ## trivial.yaml
 
 [`trivial.yaml`](trivial.yaml): the `/implement` Agent step runs at once in the Task's Worktree, with
-no Gate. The Agent commits what it changed to the Task's branch whatever the outcome, and never
+no Gate before the work. The Agent commits what it changed to the Task's branch whatever the outcome, and never
 pushes, so you can open a Pull request. It may return `needs_info`, and the Run is then Asking, or
-`escalate` with an `effort` (`small` or `large`) or the `human` `kind`, and a `reason`. When it is `done`, a fresh
-Agent reviews the work, as an interactive Session's orchestrator would
-([ADR-0045](../adr/0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md)):
+`escalate` with an `effort` (`small` or `large`) or the `human` `kind`, and a `reason`. When it is `done`, the
+work goes round a review loop that ends. A Run that goes well asks you nothing.
 
-1. **`review`** is a read-only Agent step (model Opus, the `python` Grant, 30 minutes and 5 USD) that
-   runs the skill `mattpocock-skills:code-review`: Standards on Sonnet and Spec on Opus, from the
-   merge-base of the branch with the default branch, and the Task's text as the spec. It then reads
-   the code behind every finding and marks it `fix` (a real defect against the spec or a documented
-   standard, or a cheap smell in the changed code), `reject` (a false positive, something tooling
-   enforces, or outside this Task) or `defer` (a real problem outside this change), with a reason.
-   It changes nothing. Its output has `verdict` (`clean`, `fix` or `needs_info`), `brief` (the agent
-   brief for one fixer, covering only what is marked `fix`), `judgement` (every finding with its
-   axis, mark and reason), `standards` and `spec` (the two reports, kept apart) and `questions`
-   (each with a recommended answer). `needs_info` makes the Run Asking. Carrying on without an answer leaves
-   the verdict `needs_info`, so nothing is fixed or merged and a Notify says the review is waiting on
-   your decisions, with the questions; **Go with recommended** is an Answer, and runs the step again
-   with it, so it then ends `clean` or `fix`. A finding never changes the Task's Track.
-2. Where the verdict is `fix`, a **`fix`** Agent step (the Default model, 60 minutes and 10 USD)
-   works from the review's `brief` alone, commits without pushing, runs only the tests its change
-   affects, and returns `fixed`, `partial` or `needs_info`. There is no Gate before it. The `review`
-   and the `fix` are one Repeat step, `polish`, of at most two Passes, with `until` on the review's
-   verdict being `clean`. Pass 2 is the same `review` step again: its prompt says, by `{{ polish.pass }}`,
-   to confirm each item of the brief the fixer was given (`{{ review.brief }}` and `{{ fix.summary }}`
-   read as of Pass 1) and to judge what is new. A review that is `clean` ends the Repeat at once.
-   **A change from the version 1 file:** a `fix` verdict in Pass 2 runs the fixer a second time, where
-   the old file stopped after the `recheck` and fixed nothing more. The Repeat is then spent, a
-   Guard on it ends the Run Completed with "Nothing was merged: finish it in a Session on this
-   Task", and the second fix is not reviewed.
-3. A **`suite`** Agent step (model Haiku) runs the repository's full test suite once, as the steps that implement
-   and fix run only the tests their change affects. It repairs nothing. It runs once the Repeat ended
-   with a `clean` review, in whichever Pass. Where it returns `not_run`, its `fails_on` fails the step
-   and the Run, so it shows under **Needs you** and you can **Retry from** `suite`. Where it returns
-   `failed`, a Guard on it ends the Run Completed, with a Notification and nothing merged: finish it
-   in a Session on the Task.
-4. A read-only **`describe`** Agent step (model Haiku, no Grants, 10 minutes and 1 USD) then writes the
-   Pull request's description with the skill `mattpocock-skills:pr`, from the branch's diff, the Task
-   and `{{ history }}`: what was built, the evidence, what the review found and what was fixed. If it
-   fails, the Run goes on, and the description has the summaries of the steps that changed files
-   ([spec](spec.md#writing-the-pull-requests-description-adr-0067)). A copy of the file from before
-   this step can take it as it is; put it right before the Merge step.
-5. A [Merge step](spec.md#merging-adr-0042) follows only where the last review was `clean` and the
-   suite `passed`, and a Notify step after it. The step merges the Task's Pull request if the
-   Project's **Let Runs merge without you** is on, and is Skipped (the Task waits To review as
-   before) if it is off, so a copy of the file merges nothing until you turn it on. Where the Run stops
-   before the Merge step, as after a `failed` suite, a Guard's Notification says that nothing was
-   merged and you finish it in a Session on the Task. A `not_run` suite fails the Run instead (item 3).
+### The review loop
 
-   The Merge step turns on [fixing failed checks](spec.md#merging-adr-0042) (`fix_checks:`, ADR-0048)
-   with the default rounds and the `fix` step's grants. See [Fixing failed checks](#fixing-failed-checks).
-   It also has `resolve: {}`: see [Resolving Conflicts at the merge](#resolving-conflicts-at-the-merge).
+`polish` is a Repeat of at most three Passes. It holds `review`, `page-check` and `fix`, ends as soon as
+both checks are `clean` (`until` is a list), and with `last_pass: check_only` the third Pass only checks,
+so no fix goes unreviewed. So the work is sent back at most twice.
 
-`trivial.yaml` is a `version: 2` file ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md)):
-a flat list of `implement`, `polish` (the Repeat of `review` and `fix`), `suite`, `describe`, `merge` and
-`report-merged`, with a Guard on `implement`, on `review`, on the Repeat and on `suite` where the
-version 1 file branched to a Notify step. Where the work was `blocked`, escalated (and the Track stays) or
-has questions, a Guard on `implement` ends the Run, Completed, with a Notification that says how it ended,
-and none of the rest runs; an escalate that moves the Task is assessed first, as before. The Notify step after the Merge step is the same whether it merged or was Skipped, so
-it says the Pull request was merged if the Project lets Runs merge, and otherwise that it waits for
-you; it reads no output of the Merge step. A model chosen at Dispatch overrides the models of the
-implement, review, fix, suite and describe steps as of every Agent step that doesn't keep its model (see [Models](#models)). To trust `trivial` less, pick a Workflow with a
-Gate.
+1. **`review`** is one plain pass by a read-only Agent (Sonnet at Thinking level `high`, `keep_model`,
+   the `python` Grant, 30 minutes and 5 USD), with no skill. It judges the diff against the Task's text,
+   and `small` also against the brief. Pass 1 reads the whole branch. From Pass 2 on it settles its own
+   list and reads only what the fix changed (`git diff <head of the last Pass>..HEAD`). It reads
+   `CLAUDE.md` and `AGENTS.md`, at the root and in each directory the change touches, and the documents
+   they point to ([ADR-0077](../adr/0077-a-projects-review-rules-are-in-its-own-documents-and-a-rule-blocks-only-where-it-says-so.md)).
+   It returns its [list of findings](spec.md), and `verdict` (`clean`, `fix` or `needs_info`),
+   `tidy_ups` (`none`, `some`), `brief` for one fixer, `page_check` (`needed`, `not_needed`), `head`,
+   `note` and `questions`. Each finding is blocking, a tidy-up or other, by one bar written out in the
+   prompt ([ADR-0070](../adr/0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md)):
+   only a wrong outcome, an unmet point of the spec, a missing test, unasked work, a broken rule that says
+   it blocks, or a secret sends the work back. `needs_info` makes the Run Asking; carrying on without an
+   answer ends the Run with nothing merged.
+2. **`page-check`** runs only `when` the review says `page_check: needed`: a second Agent (Sonnet at
+   `high`, `keep_model`, 60 minutes and 5 USD) uses the changed pages in the running app, at phone and
+   desktop size, and keeps a list of findings of its own
+   ([ADR-0074](../adr/0074-a-change-to-what-a-user-sees-gets-a-page-check-by-an-agent-that-uses-the-pages.md)).
+   It changes no files and needs no design skill. It shows the pages the way the repository documents, or
+   serves the app against the fakes of its tests, and reads the author's `pages`. A page it could not see
+   is said apart from its verdict (`pages: unseen`), so it spends no fix.
+3. **`fix`** (the Default model, 60 minutes and 10 USD) gets the Task, the brief, your words
+   (`{{ your_words }}`) and both briefs. It fixes what they list in the smallest way, or disputes an item
+   with evidence; the next review decides. It returns `fixed`, `partial` or `needs_info`, and the `pages`
+   it changed.
+
+After the loop:
+
+- **What still blocks** after the third Pass (`polish.met` is false): `stuck-note` adds a Note with the
+  open findings, and the Gate **`overrule`** asks you. `wrong` rejects them, `defer` makes a Task of each,
+  and both go on to the tests; `stop` ends the Run with nothing merged. You can mark single findings.
+- **A page nobody could see** (`page-check.pages` is `unseen`): the Gate **`look`** says which. Look
+  yourself and answer `looked`, or `stop`.
+- **Tidy-ups**: where the review left some (`tidy_ups: some`), **`tidy`** (Sonnet, 30 minutes and
+  5 USD) fixes them without another review, and `settles` the review's list. It changes only documents,
+  comments, tests and names, never behaviour.
+- **`suite`** (model Haiku) runs the repository's full test suite once, as the steps that implement and fix
+  run only the tests their change affects. It repairs nothing. It returns `passed` only if everything the
+  repository documents as its tests ran; if a part could not run it returns `not_run`, naming it, and
+  its `fails_on` fails the step and the Run, so it shows under **Needs you** and you can **Retry from**
+  `suite`. Where it returns `failed`, a Guard ends the Run Completed, with nothing merged.
+- **`describe`** (model Haiku, 10 minutes and 1 USD) writes the Pull request's description with the skill
+  `mattpocock-skills:pr`, from the branch's diff, the Task and `{{ history }}`, with what blocked and was
+  fixed, what was deferred and what you overruled. If it fails, the Run goes on, and the description has
+  the summaries of the steps that changed files
+  ([spec](spec.md#writing-the-pull-requests-description-adr-0067)).
+- The [Merge step](spec.md#merging-adr-0042) has `reviewed: [review.verdict, page-check.verdict]` and
+  `tested: suite.outcome`, so a Run that reaches it with them is
+  [ready to merge](spec.md#ready-to-merge-adr-0073). It merges the Task's Pull request if the Project's
+  **Let Runs merge without you** is on, and is Skipped if it is off, so a copy of the file merges nothing
+  until you turn it on. A Notify step follows. The step also turns on
+  [fixing failed checks](spec.md#merging-adr-0042) (`fix_checks:`, ADR-0048; see
+  [Fixing failed checks](#fixing-failed-checks)) and `resolve: {}`
+  (see [Resolving Conflicts at the merge](#resolving-conflicts-at-the-merge)).
+
+The file is `version: 2` ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md),
+[ADR-0080](../adr/0080-a-step-can-say-when-it-runs-and-a-repeats-last-pass-can-end-at-its-check.md)).
+A Guard on `implement`, on `review`, on each Gate and on `suite` ends the Run, Completed, with a
+Notification that says how. A model chosen at Dispatch reaches `implement`, `fix` and `tidy`, not the
+steps that keep their model (see [Models](#models)).
+
+The **browser Grant** of the Page check is a commented example under `grants:`. Fill it in, uncomment it
+and add `browser` to `implement`, `page-check` and `fix`.
+
+Where your Project has no use for a step, leave it out:
+
+- **No interface:** take out `page-check` and the `look` Gate, `page-check.verdict` from the Repeat's
+  `until` and the Merge step's `reviewed`, `{{ page-check.findings }}` from `stuck-note`, and the parts
+  of the `review` and `fix` prompts that name `page-check`.
+- **No tests:** take out `suite` and the Merge step's `tested`, and the words about the test suite in the
+  last Notification.
+- **No GitHub repository:** change nothing. The Merge step is Skipped and still says whether the Run is
+  ready.
 
 ## small.yaml
 
@@ -315,35 +340,10 @@ the outcome, and never pushes. Its prompt says not to run `code-review`.
 `needs_info`, so the Run is Asking (carry on without answering and the Notify step only reports
 it), or `escalate` to `large` or `human`.
 
-`small.yaml` is a `version: 2` file ([ADR-0063](../adr/0063-workflow-version-2-adds-guards-and-a-bounded-repeat.md)),
-a flat list: `brief`, `approve`, the Label and Note steps, `implement`, the Repeat `polish`
-(`review`, `fix`), `suite`, `describe`, `merge` and `report-merged`. Each "tell you and stop" is a Guard on the
-step before it: the brief's questions, a `no` at the Gate, an `/implement` that is not `done` (its
-`assess:` is applied first, so an escalate still changes the Track), a review waiting on your
-decisions, a review still `fix` after both Passes, and a suite that `failed`. A suite that was
-`not_run` fails the Run instead, so you can Retry it. A Gate's two answers are no fork here, so `no`
-is a Guard too.
-
-When `/implement` is `done`, the review and the fix are those of
-[`trivial.yaml`](#trivialyaml) ([ADR-0045](../adr/0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md)),
-with the same prompts and output and the same limits, as a Repeat of at most two Passes. The
-one difference is the spec: the `review` checks the work against the Task's text
-and the agent brief you approved at the Gate (`{{ brief.brief }}`), so what you approved is checked
-against what was built. The `fix` step still sees only the review's `brief`. In Pass 2 the same
-`review` also confirms each item of the brief the fixer was given. A merge needs the last
-review `clean` and the suite `passed`.
-
-What differs from the version 1 file, which you can read in git history:
-
-- Answering `no` at the Gate sends a Notification, "nothing was noted or implemented"; it sent none.
-- A review in Pass 2 that still says `fix` runs the fixer a second time, which the old `recheck`
-  never did. That second fix is not reviewed: the Run ends with "finish it in a Session on this
-  Task".
-- The full test suite is not run after a review that did not end `clean`, and there is one
-  Notification for each way to stop instead of one for each path. The Notification no longer
-  carries `fix.outcome` or `recheck.verdict`.
-- The steps `ready`, `decide`, `implemented`, `reviewed`, `recheck`, `suite-fixed`, `rechecked`,
-  `tested`, `merge-fixed` and the `report-*` steps other than `report-merged` are gone.
+After `/implement`, the file is [`trivial.yaml`](#trivialyaml) from the [review loop](#the-review-loop) on,
+with the same steps, limits and Gates. The one difference is the spec: the review, the Page check and the
+fix also get the agent brief you approved at the Gate (`{{ brief.brief }}`), so what you approved is
+checked against what was built.
 
 ## breakdown.yaml
 
@@ -388,8 +388,9 @@ repository; it need not be Linked to GitHub. It goes the long path:
      `fix`. The read-only `review` Agent step checks the combined branch against the `spec` output
      and the children's summaries, and returns a `verdict` (`clean`, `fix`, `needs_info` or
      `escalate`, to `human`), a `brief` for one fixer, a `judgement` of every finding and the
-     Standards and Spec reports. It is the orchestrator of [`trivial.yaml`](#trivialyaml): it runs
-     `code-review` and marks each finding `fix`, `reject` or `defer`. A `clean` verdict ends the
+     Standards and Spec reports. It is the orchestrator of
+     [ADR-0045](../adr/0045-workflow-reviews-are-an-orchestrator-that-runs-the-two-axis-review-and-briefs-one-fixer.md):
+     it runs `code-review` and marks each finding `fix`, `reject` or `defer`. A `clean` verdict ends the
      Repeat at once. On `fix`, the `fix` Agent step, which changes files, fixes the `brief` in one go
      on the combined branch and commits. It may ask you, and reports `fixed` or `partial`. In Pass 2
      the same `review` reviews the fixed branch and also confirms each item of the brief the fixer

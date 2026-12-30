@@ -12,13 +12,28 @@ from sqlmodel import col, select
 
 from cdeck.board import blockers, sessions
 from cdeck.board.models import Project, Task, Track, as_utc
-from cdeck.routers.deps import ContinueFreshesDep, SessionDep, SessionHostDep
+from cdeck.routers.deps import ContinueFreshesDep, GitDep, SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
-from cdeck.workflows import activity, cancelling, extending, queue_wait
-from cdeck.workflows.models import AGENT_STEP_TYPES, Attempt, Run, RunState, Step, WaitingFor
+from cdeck.workflows import activity, cancelling, extending, merge_verdict, queue_wait
+from cdeck.workflows.desk_verdict import DeskVerdicts
+from cdeck.workflows.models import (
+    AGENT_STEP_TYPES,
+    MERGE_STEP_TYPE,
+    Attempt,
+    Run,
+    RunState,
+    Step,
+    WaitingFor,
+    live,
+)
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.run_lookup import TRACK_GATE_KEY
-from cdeck.workflows.runs import asking_attempt, reached_file_changing_step, waiting_gate
+from cdeck.workflows.runs import (
+    FAILURE_TEXT,
+    asking_attempt,
+    reached_file_changing_step,
+    waiting_gate,
+)
 
 router = APIRouter(tags=["desk"])
 
@@ -86,6 +101,9 @@ class NeedsYouRun(RunItem):
     # When it began to need you (UTC): the Gate was reached, the questions were asked, or the Run
     # ended. None where that is not known.
     needs_you_since: datetime | None = None
+    # Why it is not ready to merge: of a Completed Run that is listed for that, and of one that
+    # Failed at its Merge step. None for any other.
+    merge_reason: str | None = None
 
 
 class InProgressRun(RunItem):
@@ -108,6 +126,7 @@ class InProgressRun(RunItem):
 class ToReviewRun(RunItem):
     # The Pull request last known for the Task's branch, as cdeck keeps it: None if none is open.
     pull_request_url: str | None
+    ready: bool  # ready to merge (ADR-0073), with no commit since
 
 
 class DeskRead(BaseModel):
@@ -179,11 +198,14 @@ def _children(db: Db, run: Run) -> list[ChildRunItem]:
     return items
 
 
-def _runs_needing_you(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[NeedsYouRun]:
-    """The latest Runs that need you."""
+def _runs_needing_you(
+    db: Db, latest: list[tuple[Run, Task, Project]], verdicts: DeskVerdicts
+) -> list[NeedsYouRun]:
+    """The latest Runs that need you: by their state, or Completed and not ready to merge."""
     items = []
     for run, task, project in latest:
-        if not needs_you(run, task):
+        unready = _unready(run, task, project, verdicts)
+        if not unready and not needs_you(run, task):
             continue
         steps = _steps(db, run)
         parent = db.get(Run, run.parent_run_id) if run.parent_run_id is not None else None
@@ -202,9 +224,28 @@ def _runs_needing_you(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[N
                 dropped_blocker_number=run.dropped_blocker_number,
                 dropped_blocker_title=run.dropped_blocker_title,
                 needs_you_since=_needs_you_since(db, run, asking),
+                merge_reason=_merge_reason(run, steps, unready),
             )
         )
     return items
+
+
+def _unready(run: Run, task: Task, project: Project, verdicts: DeskVerdicts) -> bool:
+    """Whether a Completed Run needs you as it is not ready to merge."""
+    if run.state != "completed" or task.column == "done" or run.parent_run_id is not None:
+        return False
+    return verdicts.of_completed(run, task, project) == "not_ready"
+
+
+def _merge_reason(run: Run, steps: list[Step], unready: bool) -> str | None:
+    """Why a listed Run is not ready to merge, where that is why it is listed or why it Failed."""
+    at_merge = run.state == "failed" and any(
+        s.type == MERGE_STEP_TYPE and s.state == "failed" for s in live(steps)
+    )
+    verdict = merge_verdict.read(run) if unready or at_merge else None
+    if verdict is None or verdict.ready:
+        return None
+    return verdict.reason or FAILURE_TEXT.get(verdict.code)
 
 
 def _needs_you_since(db: Db, run: Run, asking: tuple[Step, Attempt] | None) -> datetime | None:
@@ -292,20 +333,28 @@ def _running_agent_attempt(db: Db, run: Run) -> Attempt | None:
     return db.exec(query).first()
 
 
-def _to_review(db: Db, latest: list[tuple[Run, Task, Project]]) -> list[ToReviewRun]:
-    """Latest Runs that Completed after a Step that changes files, whose Task is not Done."""
+def _to_review(
+    db: Db, latest: list[tuple[Run, Task, Project]], verdicts: DeskVerdicts
+) -> list[ToReviewRun]:
+    """Latest Runs that Completed and whose Task is not Done, after a Step that changes files or
+    judged not ready, unless they are under Needs you for that.
+    """
     items = []
     for run, task, project in latest:
         if run.state != "completed" or task.column == "done" or run.parent_run_id is not None:
             continue
+        standing = verdicts.of_completed(run, task, project)
+        if standing == "not_ready":
+            continue
         steps = _steps(db, run)
-        if not reached_file_changing_step(db, run, steps):
+        if standing != "held" and not reached_file_changing_step(db, run, steps):
             continue
         items.append(
             ToReviewRun(
                 **_run_fields(run, task, project, steps),
                 children=_children(db, run),
                 pull_request_url=task.pull_request_url,
+                ready=standing == "ready",
             )
         )
     return items
@@ -346,11 +395,17 @@ def _name_parents(db: Db, items: list) -> None:
 
 
 @router.get("/desk", response_model=DeskRead)
-def read_desk(session: SessionDep, host: SessionHostDep, continue_freshes: ContinueFreshesDep):
+def read_desk(
+    session: SessionDep,
+    host: SessionHostDep,
+    continue_freshes: ContinueFreshesDep,
+    git: GitDep,
+):
     """Needs you (the Runs that need you, then the Sessions waiting on you), In progress and To
     review.
     """
     latest = _latest_runs(session)
+    verdicts = DeskVerdicts(git)
     archived = set(session.exec(select(Project.id).where(col(Project.archived).is_(True))))
     waiting = [
         NeedsYouSession(
@@ -368,9 +423,9 @@ def read_desk(session: SessionDep, host: SessionHostDep, continue_freshes: Conti
         if live.session_state in WAITING_SESSION_STATES and live.project_id not in archived
     ]
     desk = DeskRead(
-        needs_you=[*_runs_needing_you(session, latest), *waiting],
+        needs_you=[*_runs_needing_you(session, latest, verdicts), *waiting],
         in_progress=_in_progress(session, latest),
-        to_review=_to_review(session, latest),
+        to_review=_to_review(session, latest, verdicts),
     )
     _name_parents(session, [*desk.needs_you, *desk.in_progress, *desk.to_review])
     return desk

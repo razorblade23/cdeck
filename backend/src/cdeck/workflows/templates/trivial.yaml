@@ -1,33 +1,36 @@
 # The reference Workflow for the trivial Track. Copy it to ~/.config/cdeck/workflows/trivial.yaml
 # and pick it as the Project's trivial Workflow. See docs/workflows/README.md.
 #
-# /implement at once, with no Gate: the Track is one you trust an Agent with. If the work turns out
-# to be bigger, the Agent returns escalate with a revised Effort (or the human Kind) and a reason,
-# which its `assess:` declares (ADR-0061). The Agent commits what it changed to the Task's branch,
-# never pushing, so you can open a Pull request. It is unusable where Parallel Sessions are off,
-# because /implement changes files. A Merge step follows a passed full test suite and merges the
-# Task's Pull request, but only where the Project's "Let Runs merge without you" is on: otherwise it
-# is Skipped and the Task waits to be reviewed. A suite that could not be run fails the Run, so that
-# you can Retry it; one that failed ends the Run Completed, with a Notification.
+# /implement at once, with no Gate before the work: the Track is one you trust an Agent with. If the
+# work turns out to be bigger, the Agent returns escalate with a revised Effort (or the human Kind)
+# and a reason, which its `assess:` declares (ADR-0061). The Agent commits what it changed to the
+# Task's branch, never pushing, so you can open a Pull request. It is unusable where Parallel
+# Sessions are off, because /implement changes files. A Merge step follows a passed full test suite
+# and merges the Task's Pull request, but only where the Project's "Let Runs merge without you" is
+# on: otherwise it is Skipped and the Task waits to be reviewed.
 #
-# Version 2 (ADR-0063): a flat list of Steps. A Guard on implement, the review, the Repeat and
-# suite stops the Run with a Notification where it can't go on, and the review and its fix are one
-# Repeat step of at most two Passes, Pass 2 confirming each item of the brief as the old `recheck`
-# did. It does what the version 1 file did, except:
-# - With `max: 2` and `until` on the review's verdict, a `fix` verdict in Pass 2 runs the fixer a
-#   second time, where the version 1 file stopped after the recheck. The Run then ends with the
-#   Repeat's Guard, nothing merged, since no review follows that fix.
-# - After a Pass 2 review that is not clean, the full test suite no longer runs (the old
-#   `suite-fixed` ran whatever the recheck said).
-# - The Notifications no longer quote `fix.outcome`, `recheck.verdict` or `suite-fixed.outcome`.
-# - A Pass 2 review that returns needs_info and is carried on unanswered sends "the review waits on
-#   your decisions" where the old file sent its report-fixed-left message.
+# The review and its fix are a Repeat of at most three Passes (ADR-0070). One plain review lists
+# findings, each judged by one bar, and a Page check uses the pages that changed. Only blocking
+# findings send the work back, at most twice; Pass 3 only checks. What still blocks waits at a Gate,
+# where you say it is wrong, defer it or stop the Run; so does a page the Page check could not see.
+# The tidy-ups that are left are fixed without another review. The Merge step goes by the review,
+# the Page check and the full test suite: a Run that reaches it with them is ready to merge
+# (ADR-0073). A Run that goes well asks you nothing on the way. A suite that could not be run fails
+# the Run, so that you can Retry it; one that failed ends the Run Completed, with a Notification.
+#
+# Leaving steps out, where your Project has no use for them:
+# - No interface: take out the `page-check` step and the `look` Gate, `page-check.verdict` from the
+#   Repeat's `until` and the Merge step's `reviewed`, `{{ page-check.findings }}` from `stuck-note`,
+#   and the parts of the `review` and `fix` prompts that name `page-check`.
+# - No tests: take out the `suite` step and the Merge step's `tested`, and the words about the test
+#   suite in the last Notification.
+# - No GitHub repository: change nothing. The Merge step says whether the Run is ready all the same.
 version: 2
 name: trivial
 description: >-
-  Implement a trivial Task with /implement, with no Gate. A fresh Agent reviews it, a fixer fixes
-  what the review marked fix, and the full test suite runs before the Pull request is merged. The
-  Agent may escalate if the work is bigger than it looked.
+  Implement a trivial Task with /implement, with no Gate before the work. A review and a Page check
+  list what blocks, a fixer fixes it, at most twice, and the full test suite runs before the Pull
+  request is merged. The Agent may escalate if the work is bigger than it looked.
 # Projects are named, never "all". Change this to the name of your Project.
 projects: [cdeck]
 
@@ -43,6 +46,11 @@ grants:
   tests:
     unix_sockets: true
     command_minutes: 45
+  # The Page check, and whoever looks at a changed page, needs a browser. Fill this in with what yours
+  # needs, uncomment it, and add `browser` to the `grants:` of `implement`, `page-check` and `fix`.
+  # browser:
+  #   read: [~/.cache/ms-playwright]
+  #   unix_sockets: true    # Chromium can't start without them
 
 steps:
   - id: implement
@@ -136,69 +144,148 @@ steps:
       when: { outcome: [done] }
       otherwise: "Implement {{ implement.outcome }}. Check the result on the Run page."
 
-  # The review and its fix go round at most twice: Pass 1 reviews and fixes what the review marked
-  # fix; Pass 2, the same Step again, confirms each item of the brief and judges what is new.
-  # `until` is checked right after the review, so a clean review ends the Repeat at once.
+  # The review loop (ADR-0070, ADR-0074, ADR-0080). One review sets a list of findings, a Page check
+  # uses the changed pages, and only blocking findings send the work back, at most twice. Pass 3 ends
+  # at its check, so no fix goes unreviewed; what still blocks then waits for you at the Gate below.
   - id: polish
     type: repeat
-    max: 2
-    until: { value: review.verdict, in: [clean] }
+    max: 3
+    last_pass: check_only
+    until:
+      - { value: review.verdict, in: [clean] }
+      - { value: page-check.verdict, in: [clean] }
     steps:
+      # One plain pass against the Task. From Pass 2 on it settles its own list.
       - id: review
         type: agent
-        skill: mattpocock-skills:code-review
         changes_files: false
-        model: opus
+        model: sonnet
+        thinking: high
+        keep_model: true
         grants: [python]
         limits: { minutes: 30, usd: 5 }
+        findings: findings
         prompt: |
-          Review the work on the branch you are on, with the skill code-review, and judge what it
-          finds. Change nothing. Nobody can answer you while you work, so you answer the skill's
-          questions yourself, as below:
-          - The fixed point is the merge-base of this branch with the repository's default branch.
-          - The spec is the Task below. Do not look for it in an issue tracker.
-          - The Standards reviewer runs on Sonnet and the Spec reviewer on Opus.
-          When the skill has reported, read the code behind every finding yourself and mark it:
-          fix for a real defect against the spec or a documented standard, or a smell in the changed
-          code that is cheap and clearly worth fixing now; reject for a false positive, something
-          tooling already enforces, or something outside this Task; defer for a real problem outside
-          this change. Give each mark a one-line reason.
-          Return verdict clean if no finding is marked fix, and fix if any is. `brief` is the agent
-          brief for one fixer, who sees nothing else of this review: it covers only the findings
-          marked fix, each with where it is, what is wrong and what it should be instead, and is
-          empty when the verdict is clean. `judgement` lists every finding with its axis (Standards
-          or Spec), its mark and its reason. `standards` and `spec` are the skill's two reports,
-          kept apart.
-          If a finding needs the user's decision, return needs_info with the questions in `questions`,
-          each with a recommended answer. When this prompt carries the user's Answers to earlier rounds
-          (including "Go with recommended"), follow them and end with verdict clean or fix.
-          `questions` is empty if you have none.
+          Review the work on the branch you are on, and judge what you find. Change nothing. Nobody can answer
+          you while you work. The work is the diff between the merge-base of this branch with the repository's
+          default branch and HEAD. The spec is the text below; do not look for it in an issue tracker. With no
+          "Out of scope" in it, the limit is what it asks for. This is Pass {{ polish.pass }} of at most 3.
+
           Run one `cd` per command.
-          This is Pass {{ polish.pass }} of the review. In Pass 1 nothing has been fixed yet, so ignore
-          the last two sections below, which are empty. In any later Pass the branch holds a fix of an
-          earlier review's findings: confirm that each item of the brief in "The brief the fixer was
-          given" was fixed, read the code behind every finding, new ones and any item not fixed, and
-          return verdict clean only if no finding is marked fix and every item was fixed, and fix
-          otherwise. `brief` is what the next fixer must still do, and empty when the verdict is
-          clean.
+
+          Read `CLAUDE.md` and `AGENTS.md`, at the root and in each directory the change touches, and the
+          documents they point to.
+
+          # In Pass 1
+          Look at all of these, and read the code around the diff, its callers and what else reads or writes
+          the same data, not only the changed lines:
+          1. Behaviour: inputs, states, orders of events, things that happen at the same time and failures
+             halfway that give a wrong outcome.
+          2. The spec, point by point: what is missing, partly done or done wrongly, and what was done that
+             nobody asked for.
+          3. Tests: behaviour the spec asks for that no test covers, and tests that would still pass if the
+             code were wrong.
+          4. Text the change made false, and the repository's written standards and glossary.
+
+          # From Pass 2 on
+          The work was reviewed before, and what that review found has been fixed since. Close that review. Do
+          not review the whole work again.
+          1. Settle the list. For each open finding under "Your findings so far", open the code as it is now
+             and say whether it is fixed, still open, or was wrong to begin with. The fixer's word is not
+             enough. Where the fixer disputes a finding, look at its evidence once and decide; if you uphold
+             the finding, that is final.
+          2. Read what the fix changed: `git diff {{ review.head }}..HEAD`, with the code around it, its
+             callers and what else reads or writes the same data. Look for wrong behaviour the fix brings,
+             tests that would still pass if the code were wrong, points of the spec it breaks, and text it
+             made false.
+          3. Where a blocking finding is in code that a fix added, first ask whether that code is needed at
+             all. Brief the smallest way out: remove it, replace it with something smaller, or repair it. To
+             undo a fix is a new commit, never a reset of the branch.
+          4. What you notice in code the fix did not touch is not yours to block on. The one exception is
+             danger: a security hole, a crash, lost or damaged data, or a guard that was removed. Other wrong
+             behaviour there is graded other and deferred, with `older` as it is. Do not raise again what was
+             rejected or deferred, unless the fix changed it.
+
+          Read the code behind every finding and give it a grade:
+          - blocking: only one of these. Say which in `basis`.
+            - wrong_behaviour: a concrete trigger, the path through code you opened, and a wrong outcome that
+              reaches a user, an operator, data or a security boundary. The change causes it, worsens it or
+              makes it newly reachable. Tracing it by reading is enough; "could" or "might" in any of the
+              three is not. Lost data or a security hole blocks even if you could not reproduce it, as long as
+              you can name how it would happen.
+            - spec: a point of the spec that is not met. Quote it, and say what the code does instead.
+            - test: a missing or empty test. Name a behaviour the spec asks for, and a wrong version of the
+              code that would still pass.
+            - unasked: something a user would notice that neither the Goal nor the criteria ask for, or that
+              is named as out of scope. The fix is to remove it. Helpers, tests and documents that serve the
+              Goal are fine.
+            - rule: a broken rule of the repository whose own document says that breaking it blocks a merge.
+              Quote the rule and name the changed line. Go by the rules as they were at the merge-base.
+              Removing or weakening such a rule when the Task doesn't ask for it is blocking too.
+            - secret: a secret or private data in the diff, always.
+            The absence of a mechanism (a retry, a lock, a limit) is never a defect by itself: show what goes
+            wrong without it.
+          - tidy_up: any other true finding about the change that is cheap to fix and changes no behaviour,
+            such as a document it made false, a documented standard not followed or a smell.
+          - other: everything else.
+          Give every finding one state, with a one-line reason:
+          - open: a blocking finding or a tidy_up still to be fixed.
+          - fixed: you opened the code and saw that it is.
+          - rejected: false, something tooling already enforces, outside this work, or more than the Goal asks
+            for. A true finding that is only worth naming is rejected too, with a reason that starts "Only
+            listed".
+          - deferred: wrong behaviour that meets the bar above but is older than the change. Set `older` to
+            true. Never defer a blocking finding, unless the user's Answer to your own question did.
+          If an open Task under "Open Tasks" already covers a deferred finding, put its number in
+          `covered_by`. The user's words below come before the spec, and the latest wins. Where they clearly
+          allow what a finding complains of, reject it and quote them. "Go with recommended" counts in full;
+          silence allows nothing. Only where the finding is lost data, a security hole or a secret, and the
+          question the user answered didn't mention it, ask again and name the consequence.
+
+
+          # What to return
+          `findings` is the whole list, every time: those so far with their numbers kept, new ones with the
+          next number.
+          `verdict` is fix if a blocking finding is open, otherwise clean.
+          `tidy_ups` is some if a tidy_up is open, otherwise none.
+          `brief` is for one fixer. It covers every open finding, blocking ones first and named as such, each
+          with its number, where it is, what is wrong and which outcome must go away. Name a mechanism only if
+          the spec asks for it. It is empty when the verdict is clean.
+          `page_check` is needed if the work changes what a user sees or can do on a page, and when you are
+          unsure. From Pass 2 on, go by what the fix changed, and return needed too if the last Page check,
+          below, left something blocking or could not see a page. Otherwise it is not_needed.
+          `head` is the full commit id of HEAD.
+          `note` is empty, except in Pass 3 with the verdict fix. Then say for the user, for each open
+          blocking finding, what each fix tried and why it still blocks, then the last reviewed commit and the
+          next move you suggest: repair, redo smaller, or a decision that is theirs.
+          Return needs_info only where the spec doesn't settle something a user would notice, where the Task
+          clearly wants what a blocking rule forbids, or where fixing a blocking finding would break or exceed
+          the spec. Put the questions in `questions`, each with a recommended answer, and still return the
+          list.
 
           ## Task
           {{ task }}
-
-          ## The brief the fixer was given
-          {{ review.brief }}
-
+          ## What the user said during this Run
+          {{ your_words }}
+          ## Open Tasks
+          {{ open_tasks }}
+          ## Your findings so far
+          {{ review.findings }}
+          ## What the last Page check returned
+          {{ page-check.verdict }}, {{ page-check.pages }}
           ## What the fixer reported
           {{ fix.summary }}
         output:
           type: object
-          required: [verdict, brief, judgement, standards, spec, questions]
+          required: [verdict, findings, tidy_ups, brief, page_check, head, note, questions]
           properties:
             verdict: { type: string, enum: [clean, fix, needs_info] }
-            brief: { type: string, description: "The agent brief for one fixer, covering only the findings marked fix; empty when clean" }
-            judgement: { type: string, description: "Every finding with its axis, its mark (fix, reject or defer) and its reason" }
-            standards: { type: string, description: "The Standards report" }
-            spec: { type: string, description: "The Spec report" }
+            findings: { type: array }
+            tidy_ups: { type: string, enum: [none, some] }
+            brief: { type: string, description: "For one fixer: every open finding, blocking ones first; empty when clean" }
+            page_check: { type: string, enum: [needed, not_needed] }
+            head: { type: string, description: "The full commit id of HEAD" }
+            note: { type: string, description: "For you, after Pass 3 with the verdict fix; otherwise empty" }
             questions: { type: string, description: "Your questions, each with a recommended answer, when you need info" }
         ask: { when: { verdict: [needs_info] }, questions: questions }
         # Carrying on without answering leaves needs_info: nothing is fixed or merged.
@@ -206,56 +293,235 @@ steps:
           when: { verdict: [clean, fix] }
           otherwise: "Implement {{ implement.outcome }}, but the review waits on your decisions. Nothing was merged: finish it in a Session on this Task."
 
+      # An Agent that uses the changed pages (ADR-0074). A Project with no interface leaves it out:
+      # see the head of this file.
+      - id: page-check
+        type: agent
+        when: { value: review.page_check, in: [needed] }
+        changes_files: false
+        model: sonnet
+        thinking: high
+        keep_model: true
+        # Add `browser` here once its Grant above is filled in.
+        grants: [python, node, tests]
+        limits: { minutes: 60, usd: 5 }
+        findings: findings
+        prompt: |
+          Check the pages that the work on the branch you are on changed, by using them in the running app as
+          a user would. Change no files in the repository, and nobody can answer you while you work. The work
+          is the diff between the merge-base of this branch with the repository's default branch and HEAD.
+          What was asked for is below; do not look for it in an issue tracker. Another Agent reviews the code:
+          you are the one who sees what a user sees.
+          1. Before you open the diff, show each changed page at phone and at desktop size, look at the
+             pictures, and note what each new control seems to do.
+          2. Then use the pages. Don't take the author's word for anything, and don't stop at the author's
+             pictures: they show what the author thought of. Press the controls yourself, with a pointer and
+             with the keyboard alone. Go through what a user would do with this change from beginning to end,
+             also in another order, leaving halfway and coming back, and with what the page does when
+             something is refused, fails or is slow. Try the sizes, the amounts and the lengths of text the
+             brief names or a user will have. Where the commands you were given can't do that, write a script
+             of your own that drives the browser, outside the repository.
+          3. Then read the diff for states you haven't seen yet, and go and see them.
+          Judge what you find against what was asked for below and the interface rules the repository
+          documents. A finding is blocking only if you saw it happen in the app, or say plainly that you only
+          read it in the code, and only if it is one of these:
+          - wrong_behaviour: a concrete trigger and a wrong outcome that reaches a user or data; also a
+            control that can't be reached or read, or a page that cuts off or hides what the user needs at
+            that moment. The change causes it, worsens it or makes it newly reachable. "Could" or "might" is
+            not enough.
+          - spec: a point of what was asked for that is not met. Quote it, and say what the page does instead.
+          - unasked: something a user would notice that was not asked for, or is named as out of scope.
+          Taste never blocks: spacing, wording, colour or a layout you would have done otherwise is only
+          listed. In each finding say what you did, what happened, and what should happen instead. In
+          `checked`, say in a few lines what you used and found right, and what you did not try.
+          Show the pages the way the repository documents. If it documents none, serve the app against the
+          fakes of its tests.
+          Run one `cd` per command.
+
+          This is Pass {{ polish.pass }} of at most 3. From Pass 2 on, the pages were checked before: look
+          only at your open findings, under "Your findings so far", and at the pages the fix touched. The
+          fixer's word is not enough.
+
+          The user's words below come before what was asked for, and the latest wins. Where they clearly allow
+          what a finding complains of, reject it and quote them. "Go with recommended" counts in full; silence
+          allows nothing. Only where the finding is lost data, a security hole or a secret, and the question
+          the user answered didn't mention it, don't reject it: block it, and name the consequence.
+
+          # What to return
+          `findings` is the whole list, every time: those so far with their numbers kept, new ones with the
+          next number. A finding that blocks is of the grade blocking, with its `basis`, and `open` until you
+          have seen that it is fixed. What is only listed is of the grade other and `rejected`, with a reason
+          that starts "Only listed". A fault older than the change is of the grade other and `deferred`, with
+          `older` true and the reason; if an open Task under "Open Tasks" already covers it, put its number in
+          `covered_by`. A finding that was wrong is `rejected`, with the reason. You grade nothing as a
+          tidy_up. A finding for wrong_behaviour, and a deferred one, needs its `trigger`, `path` and
+          `outcome`.
+          `verdict` is fix if a blocking finding is open, otherwise clean.
+          `pages` is unseen if you could not see a page the work changed, otherwise seen, and `unseen` says
+          which page and why. An unseen page alone never makes the verdict fix.
+          `brief` is for one fixer. It covers your open findings, each with its number, what you did, what
+          happened and what should happen instead. It is empty when the verdict is clean.
+
+          ## Task
+          {{ task }}
+          ## What the user said during this Run
+          {{ your_words }}
+          ## Open Tasks
+          {{ open_tasks }}
+          ## Your findings so far
+          {{ page-check.findings }}
+          ## What the fixer reported
+          {{ fix.summary }}
+          ## How the author showed the pages
+          {{ implement.pages }}
+          {{ fix.pages }}
+        output:
+          type: object
+          required: [findings, verdict, pages, unseen, brief, checked]
+          properties:
+            findings: { type: array }
+            verdict: { type: string, enum: [clean, fix] }
+            pages: { type: string, enum: [seen, unseen] }
+            unseen: { type: string, description: "Which page it could not see, and why; otherwise empty" }
+            brief: { type: string, description: "For one fixer: the open findings; empty when clean" }
+            checked: { type: string, description: "What was used and found right, and what was not tried" }
+
       # No Gate before it: the Track you trust an Agent with includes fixing what its review finds.
       - id: fix
         type: agent
         changes_files: true
         grants: [python, node, tests]
         limits: { minutes: 60, usd: 10 }
+        # Verify commands: cdeck itself runs these once the Agent has finished. Fill in your
+        # Project's own checks, each with its `dir` from the root of the Worktree, and uncomment
+        # the block. Without it, cdeck runs no check after the Agent.
+        # verify:
+        #   rounds: 2
+        #   commands:
+        #     - { run: your-lint-command, dir: your-directory }
+        #     - { run: your-format-check-command, dir: your-directory }
         prompt: |
-          A review of the work on the branch you are on found what the brief below lists. Fix
-          every item of it on this branch, and nothing else.
-          Commit your work to the branch you are on when it is done: work left uncommitted keeps
-          the branch from being merged. Do not push.
+          A review of the work on the branch you are on found what the briefs below list. Fix every item on
+          this branch, and nothing else. Where both briefs name the same fault, it is one item. Remove the
+          wrong outcome in the smallest way: add no mechanism the item doesn't ask for. If an item is wrong,
+          or its fix would go beyond the Goal or into what is out of scope, leave it and say "disputed" with
+          your evidence. If the next review upholds it, fix it then, or ask if the fix would break or exceed
+          the spec. If you changed a page, look at it yourself, leave the app built, and put the commands that
+          show it in `pages`. In `summary`, name every item by its number, as fixed or disputed, with what you
+          did or why not.
+          Commit your work to the branch you are on when it is done: work left uncommitted keeps the branch
+          from being merged. Do not push.
           Run one `cd` per command.
           Before you return, run the lint and format checks that the repository itself defines, in its CI
           under `.github/workflows` or in its documentation, fix what they find, and commit the fixes.
-          Never run the repository's full test suite: it is run once after you, not by you. Run
-          only the test files you changed and those that cover the code you changed, one command
-          at a time.
-          Return fixed if you fixed every item, and partial if some are left, naming them in
-          `summary`. In `summary`, say what you fixed and how.
-          Nobody can answer you while you work. If you need a decision from the user, return
-          needs_info with your questions in `questions`, and give a recommended answer with every
-          question.
+          Never run the repository's full test suite: it is run once after you, not by you. Run only the test
+          files you changed and those that cover the code you changed, one command at a time.
+          Return fixed if you fixed every item, and partial if some are left.
+          Nobody can answer you while you work. If you need a decision from the user, return needs_info with
+          your questions in `questions`, and give a recommended answer with every question.
 
-          Other unfinished Tasks of this Project, with the files their branches change, are listed
-          under Parallel work below. Where you have to change one of those files, keep your edit
-          there small: move nothing and reformat nothing in it.
+          Other unfinished Tasks of this Project, with the files their branches change, are listed under
+          Parallel work below. Where you have to change one of those files, keep your edit there small: move
+          nothing and reformat nothing in it.
 
           ## Parallel work
           {{ parallel_work }}
 
-          ## Brief
+          ## Task
+          {{ task }}
+          ## What the user said during this Run
+          {{ your_words }}
+          ## Brief of the review
           {{ review.brief }}
+          ## Brief of the Page check
+          {{ page-check.brief }}
         output:
           type: object
-          required: [outcome, summary, questions]
+          required: [outcome, summary, questions, pages]
           properties:
             outcome: { type: string, enum: [fixed, partial, needs_info] }
-            summary: { type: string, description: "What was fixed, and what is left" }
+            summary: { type: string, description: "Every item by its number, as fixed or disputed" }
             questions: { type: string, description: "Your questions, when you need info" }
+            pages: { type: string, description: "The commands that show each changed page and state, or empty" }
         ask: { when: { outcome: [needs_info] }, questions: questions }
-    # Still not clean after Pass 2: nothing is merged and you finish it.
+
+  # What still blocks after the third Pass is noted on the Task, and you say what becomes of it.
+  - id: stuck-note
+    type: task
+    when: { value: polish.met, in: [false] }
+    note: "{{ review.note }}\n\n{{ review.findings }}\n\n{{ page-check.findings }}"
+  - id: overrule
+    type: gate
+    when: { value: polish.met, in: [false] }
+    message: "{{ task.title }}: the review still blocks after {{ polish.pass }} Passes. What becomes of the open findings?"
+    answers:
+      - { answer: wrong, findings: rejected, does: "Rejects the open findings and goes on to the tests and the merge." }
+      - { answer: defer, findings: deferred, does: "Makes a Task of each open finding and goes on to the tests and the merge." }
+      - { answer: stop, does: "Ends the Run. Nothing is merged." }
     guard:
-      when: { met: [true] }
-      otherwise: "Implement {{ implement.outcome }}, review {{ review.verdict }} after {{ polish.pass }} Passes. Nothing was merged: finish it in a Session on this Task."
+      when: { answer: [wrong, defer] }
+      otherwise: "You stopped it at the review. Nothing was merged."
+  - id: look
+    type: gate
+    when: { value: page-check.pages, in: [unseen] }
+    message: "{{ task.title }}: the Page check could not see everything. {{ page-check.unseen }} Look yourself, then go on or stop."
+    answers:
+      - { answer: looked, does: "Goes on to the tests and the merge." }
+      - { answer: stop, does: "Ends the Run. Nothing is merged." }
+    guard:
+      when: { answer: [looked] }
+      otherwise: "You stopped it at the Page check. Nothing was merged."
+
+  # The tidy-ups that are left, after the review is over. Nobody reviews this fix, so it changes no
+  # behaviour. The tests and Verify commands are what guard it.
+  - id: tidy
+    type: agent
+    when: { value: review.tidy_ups, in: [some] }
+    model: sonnet
+    grants: [python, node, tests]
+    limits: { minutes: 30, usd: 5 }
+    # Verify commands: cdeck itself runs these once the Agent has finished. Fill in your
+    # Project's own checks, each with its `dir` from the root of the Worktree, and uncomment
+    # the block. Without it, cdeck runs no check after the Agent.
+    # verify:
+    #   rounds: 2
+    #   commands:
+    #     - { run: your-lint-command, dir: your-directory }
+    #     - { run: your-format-check-command, dir: your-directory }
+    prompt: |
+      The review of this branch is over. Its list below still has tidy-ups that are open. Fix those, and
+      nothing else. Nobody reviews what you do here, so change only documents, comments, tests and names,
+      never behaviour. If a tidy-up can't be done that way, or is wrong, leave it and return it as
+      disputed, with the reason. Return one entry in `answers` for each open tidy-up, by its number. Run
+      the tests your change affects, and commit.
+      Do not push. Run one `cd` per command. Nobody can answer you.
+      Before you return, run the lint and format checks that the repository itself defines, in its CI
+      under `.github/workflows` or in its documentation, fix what they find, and commit the fixes.
+      Never run the repository's full test suite: it is run once after you, not by you. Run only the test
+      files you changed and those that cover the code you changed, one command at a time.
+
+      Other unfinished Tasks of this Project, with the files their branches change, are listed under
+      Parallel work below. Where you have to change one of those files, keep your edit there small: move
+      nothing and reformat nothing in it.
+
+      ## Parallel work
+      {{ parallel_work }}
+
+      ## The review's findings
+      {{ review.findings }}
+    output:
+      type: object
+      required: [answers]
+      properties:
+        answers: { type: array }
+    settles: { findings: review, from: answers }
 
   # The one run of the full test suite, as the Agent that implements runs only the tests its change
   # affects. It reports failures and repairs nothing.
   - id: suite
     type: agent
     model: haiku
+    keep_model: true
     grants: [python, node, tests]
     limits: { minutes: 60, usd: 3 }
     prompt: |
@@ -263,11 +529,13 @@ steps:
       that, on the branch you are on. Change nothing, fix nothing and commit nothing: you only
       report. The run may first wait for another one on this machine to end; let it. Don't start
       anything else beside it.
-      If tests fail, run only those once more, each alone, and never the whole suite again: one
-      that then passes is flaky, one that fails again has failed. Return passed if none failed
-      twice, failed if any did, and not_run if you could not run the suite or the repository
-      documents none. In `summary`, name each failed and each flaky test with the line that says
-      why, or say why the suite was not run. not_run fails this step, so that it can be retried.
+      If tests fail, run only those once more, each alone, and never the whole suite again: one that then
+      passes is flaky, one that fails again has failed.
+      Return passed only if everything the repository documents as its tests ran and none failed twice. If
+      a part could not run, return not_run and name it. Return failed if any test failed twice, and
+      not_run too if the repository documents no tests. In `summary`, name each failed and each flaky test
+      with the line that says why, or say what did not run and why. not_run fails this step, so that it
+      can be retried.
       Run one `cd` per command. Nobody can answer you.
     output:
       type: object
@@ -289,6 +557,7 @@ steps:
     type: agent
     skill: mattpocock-skills:pr
     model: haiku
+    keep_model: true
     changes_files: false
     limits: { minutes: 10, usd: 1 }
     prompt: |
@@ -301,8 +570,9 @@ steps:
       - Summary, Evidence and Merge Danger, as the skill says.
       - In Summary, if Child Tasks were built, also list each one with what it added, those that
         were left out, and the Conflicts an Agent resolved with their files.
-      - Review and fixes, after Evidence: in a few lines, what the review found, what was fixed,
-        and what was rejected or deferred and why. Leave it out if there was no review.
+      - Review and fixes, after Evidence: in a few lines, going by the list of findings in History (the
+        last list of each review and Page check): what blocked and was fixed, what was deferred, and
+        what the user overruled. Leave it out if there was no review.
       Under Evidence, name only tests and checks that History shows were run, with their results.
       Never make up a test, an output, a "before" or a screenshot: leave out what you have none of.
       The text goes to GitHub, for a reader who knows nothing of how it was made. Leave out
@@ -321,12 +591,15 @@ steps:
       properties:
         description: { type: string, description: "The Pull request's description, as Markdown" }
     pull_request: { body: description }
-  # Merges the Task's Pull request only where the Project lets Runs merge without you: otherwise the
-  # step is Skipped. Only a Condition or a Notify step may follow it.
+  # Merges the Task's Pull request only if the review and the Page check were clean (or you
+  # overruled what blocked), the suite passed on the very commit to be merged, and the Project lets
+  # Runs merge without you: otherwise it is Skipped or fails.
   # With `resolve`, an Agent resolves a Conflict with the default branch. What it resolved is merged
   # without you only if tested: a Project with no checks on GitHub needs `verify` commands here.
   - id: merge
     type: merge
+    reviewed: [review.verdict, page-check.verdict]
+    tested: suite.outcome
     resolve: {}
     fix_checks:
       grants: [python, node, tests]

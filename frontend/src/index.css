@@ -6050,6 +6050,15 @@ button.run-track-reason[aria-expanded='true'] {
   color: var(--muted);
 }
 
+/* Why a Run is not ready to merge: its words in the item's own text, its icon in the tone. */
+.desk-reason {
+  color: var(--text);
+}
+
+.desk-reason .desk-status-icon {
+  color: var(--tone);
+}
+
 .desk-activity {
   color: var(--text);
   font-style: italic;

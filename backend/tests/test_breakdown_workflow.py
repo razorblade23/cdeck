@@ -26,7 +26,6 @@ from reference_helpers import (
     at_a_gate,
     kinds,
     prompt_of,
-    reviewed,
     took,
 )
 from run_helpers import dispatched, finished, get_run
@@ -68,6 +67,21 @@ GRILLED = {
     "reason": "-",
 }
 SPECCED = {"outcome": "done", "spec": SPEC, "questions": ""}
+
+
+def reviewed(verdict: str = "clean", **more: str) -> dict:
+    """The output of `breakdown`'s review, which runs the two-axis skill."""
+    found = {
+        "verdict": verdict,
+        "brief": "" if verdict == "clean" else "Fix the off-by-one in parse().",
+        "judgement": "-",
+        "standards": "One nit.",
+        "spec": "All met.",
+        "questions": "",
+    }
+    return {**found, **more}
+
+
 CLEAN = reviewed(
     reason="-",
     judgement="Nothing to fix. Deferred: the README typo, outside this spec.",

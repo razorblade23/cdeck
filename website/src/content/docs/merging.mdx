@@ -16,6 +16,16 @@ With [Parallel Sessions](/cdeck/sessions/parallel/) on, each Task gets a **Workt
 
 Without a Worktree, the Agent worked in your own checkout. There is no branch to merge, and no **Merge** button.
 
+## What the Desk tells you
+
+If your Workflow has a [Merge step](/cdeck/steps/merge/), cdeck records whether each Run was ready to merge, also where the step merges nothing. You see it without opening the Run:
+
+- A Run that is ready is under **To review** and says **Ready to merge**.
+- A Run that isn't, after an Agent has changed files, is under **Needs you**. It says **Not ready to merge**, with the reason.
+- Any other stays under **To review** and says **Completed**, with no colour: cdeck didn't judge it, or you ended it at a Gate.
+
+The verdict is for one commit. Commit to the branch afterwards and the Run goes back to **To review** with no colour.
+
 ## Before you press Merge
 
 **Merge** is in the Task, and on the page of a Run whose Agent changed files. Opening its dialog changes nothing. It is disabled, and says why, while:

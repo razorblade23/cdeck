@@ -3769,6 +3769,8 @@ export interface components {
             dropped_blocker_title?: string | null;
             /** Needs You Since */
             needs_you_since?: string | null;
+            /** Merge Reason */
+            merge_reason?: string | null;
         };
         /**
          * NeedsYouSession
@@ -5574,6 +5576,8 @@ export interface components {
             children: components["schemas"]["ChildRunItem"][];
             /** Pull Request Url */
             pull_request_url: string | null;
+            /** Ready */
+            ready: boolean;
         };
         /**
          * TrackBody

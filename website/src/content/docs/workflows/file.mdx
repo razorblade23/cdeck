@@ -62,6 +62,12 @@ Open **Workflows**, then the **Workflows** tab, and press **New Workflow**. Give
 - **Minimal file** has one Notify step.
 - A **Starting point** is a whole Workflow that comes with cdeck, such as `small` or `triage`. Each says what it needs. In `small`, `trivial` and `implement`, the Agent that writes the code checks its own changes before it returns, and looks at the pages it changed. `small` writes a brief first, which says what the change is for and what is out of scope. Several call skills you may not have, and cdeck warns you about those. The largest is [`breakdown`](/cdeck/workflows/breakdown/).
 
+### How `small` and `trivial` review their work
+
+One Agent reviews the branch and lists what it finds. Only a finding that blocks, such as a wrong outcome or a missed point of the Task, sends the work back to a fixer, at most twice. Smaller ones are fixed without another review. Where a page changed, a second Agent uses it in the running app. A [Gate](/cdeck/steps/gate/) asks you only if something still blocks after the third review, or if that Agent couldn't see a page. A Run that goes well asks you nothing after you have approved `small`'s brief, and nothing at all for `trivial`.
+
+The Agent that uses the pages needs a browser. Both files hold a `browser` Grant as a comment: fill it in for your Project. The head of each file says what to take out if your Project has no interface or no tests.
+
 **Copy to Project…** on an open file makes a copy for one other Project. Use it when a Workflow runs commands that only one repository has.
 
 ## Edit it as a tree

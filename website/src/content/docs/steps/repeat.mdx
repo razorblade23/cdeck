@@ -93,6 +93,8 @@ In the last Pass, if `until` doesn't match, the Repeat ends right there. The res
 
 `check_only` is the only value. The editor shows it, and you set it in the YAML view.
 
+The Starting points `small` and `trivial` work this way, with three Passes. What still blocks after the third waits at a [Gate](/cdeck/steps/gate/#overrule-a-review) for you.
+
 ## When `max` is spent
 
 Without `last_pass`, if the last Pass ends without a match, **the Repeat fails and the Run with it**. That Run can't be retried, as no Pass is left.
