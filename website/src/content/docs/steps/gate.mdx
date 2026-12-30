@@ -79,7 +79,7 @@ A Step can [return a list of findings](/cdeck/steps/agent/#return-a-list-of-find
 
 The Gate lists every open blocking finding of the Steps before it, above the note and the buttons. `wrong` rejects them all, `defer` defers them all, and `stop` leaves them open. To treat one differently, press **Wrong** or **Defer** on it before you answer. Your mark wins for that finding. With `stop`, marks don't count.
 
-What you overrule stays overruled: if a later review calls it open again, cdeck still goes by your answer.
+What you overrule stays overruled: if a later review calls it open again, cdeck still goes by your answer. The exception is a [Retry that runs the Steps again](/cdeck/steps/merge/#retry-after-the-branch-moved): what you answered at a Gate it went back over no longer counts, and the Gate asks you again.
 
 The Starting points `small` and `trivial` have such a Gate. It comes up when a review still blocks after three [Passes](/cdeck/steps/repeat/), and a Note on the Task lists what is open.
 

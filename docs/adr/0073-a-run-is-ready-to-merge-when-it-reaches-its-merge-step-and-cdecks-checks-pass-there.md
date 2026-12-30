@@ -76,7 +76,7 @@ Your Answer counts also where the last review says that the work still blocks an
 
 ## Addendum (T-1167): a Retry tests a moved branch again
 
-A Retry of a Failed Merge step accepts the branch as it stands, but never stands in for the tests. Where the branch has moved since the step named by `tested` left it, the Retry goes back to that step. It and the Steps after it run again as new records, so that a Gate between them asks again. The earlier records are kept, marked as replaced, so that what was done, spent and answered stays on the Run page.
+A Retry of a Failed Merge step accepts the branch as it stands, but never stands in for the tests. Where the branch has moved since the step named by `tested` left it, the Retry goes back to that step. It and the Steps after it run again as new records, so that a Gate between them asks again. The earlier records are kept, marked as replaced, so that what was done, spent and answered stays on the Run page. A record set aside says nothing of the work any more: its findings and your overrulings do not count, so that an Answer you gave before never overrules what a new review finds.
 
 - "Moved since" is measured from where the tested step's last Attempt left the branch. A commit that step made itself is therefore not a move, and the Retry fails again: going back would give the same commit, and the same step, once more.
 - A commit of the Merge step's own (`resolve`, `fix_checks`) is a move only where no Verify command passed on it and the step failed as not tested.
