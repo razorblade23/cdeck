@@ -1,6 +1,7 @@
-import { useEffect, useEffectEvent, useRef } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { deskKeyAction, type DeskKeyAction, type KeyPress } from './desk/deskKeys.ts'
 import { usePanes } from './layout'
+import { isPageKey } from './pageKeys.ts'
 
 // The inputs that are not typed into.
 const UNTYPED_INPUTS = ['button', 'checkbox', 'radio', 'reset', 'submit']
@@ -42,23 +43,21 @@ const somethingIsOver = () =>
   [...document.querySelectorAll(OVER_THE_PAGE)].some((element) => element.checkVisibility())
 
 /**
- * Calls `onPress` when Escape is pressed while `enabled`, except while typing in a field, and while
- * a dialog or a menu is open, whether or not Escape closes that. What handles Escape itself, such as
- * **Move**, stops the event.
+ * Calls `onKey` for each keydown on the window that is the page's while `enabled` (see
+ * `isPageKey`): none while a dialog, quick capture or a menu is open, nor the repeats of a key
+ * first pressed then.
  */
-export function useEscape(onPress: () => void, enabled = true) {
-  const press = useEffectEvent(onPress)
+function usePageKeys(onKey: (e: KeyboardEvent) => void, enabled: boolean) {
+  const handle = useEffectEvent(onKey)
   useEffect(() => {
     if (!enabled) return
-    // Looked for before anything else has the event, as one that Escape closes may be gone after.
-    let free = false
+    let forPage = false
+    // Looked for before anything else has the event, as what a key closes may be gone after.
     const before = (e: KeyboardEvent) => {
-      // A key held down closes one thing, not what is under it too.
-      free = e.key === 'Escape' && !e.repeat && !isTyping(e.target) && !somethingIsOver()
+      forPage = isPageKey(e.repeat, somethingIsOver(), forPage)
     }
     const after = (e: KeyboardEvent) => {
-      if (!free || e.key !== 'Escape' || e.defaultPrevented) return
-      press()
+      if (forPage) handle(e)
     }
     window.addEventListener('keydown', before, true)
     window.addEventListener('keydown', after)
@@ -69,6 +68,19 @@ export function useEscape(onPress: () => void, enabled = true) {
   }, [enabled])
 }
 
+/**
+ * Calls `onPress` when Escape is pressed while `enabled`, except while typing in a field, and while
+ * a dialog or a menu is open, whether or not Escape closes that. What handles Escape itself, such as
+ * **Move**, stops the event.
+ */
+export function useEscape(onPress: () => void, enabled = true) {
+  usePageKeys((e) => {
+    // A key held down closes one thing, not what is under it too.
+    if (e.key !== 'Escape' || e.repeat || e.defaultPrevented || isTyping(e.target)) return
+    onPress()
+  }, enabled)
+}
+
 function targetKind(target: EventTarget | null): KeyPress['target'] {
   if (isTextField(target) || target instanceof HTMLSelectElement) return 'text'
   if (target instanceof HTMLElement && target.closest('button, a, summary')) return 'control'
@@ -77,26 +89,18 @@ function targetKind(target: EventTarget | null): KeyPress['target'] {
 
 /**
  * Calls `onAction` for the Desk's keyboard shortcuts (see `deskKeyAction`) on desktop, while
- * `enabled`. Several may listen at once; each acts on the actions it owns.
+ * `enabled` and nothing is open over the page (see `usePageKeys`). Several may listen at once; each
+ * acts on the actions it owns.
  */
 export function useDeskKeys(onAction: (action: DeskKeyAction) => void, enabled = true) {
   const panes = usePanes()
-  const latest = useRef(onAction)
-  useEffect(() => {
-    latest.current = onAction
-  })
-  useEffect(() => {
-    if (!enabled) return
-    const onKey = (e: KeyboardEvent) => {
-      // Named one by one: an event's properties are getters, which a spread leaves out.
-      const { key, ctrlKey, metaKey, altKey, shiftKey } = e
-      const press = { key, ctrlKey, metaKey, altKey, shiftKey, target: targetKind(e.target) }
-      const action = deskKeyAction(press, panes)
-      if (!action) return
-      e.preventDefault()
-      latest.current(action)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [panes, enabled])
+  usePageKeys((e) => {
+    // Named one by one: an event's properties are getters, which a spread leaves out.
+    const { key, ctrlKey, metaKey, altKey, shiftKey } = e
+    const press = { key, ctrlKey, metaKey, altKey, shiftKey, target: targetKind(e.target) }
+    const action = deskKeyAction(press, panes)
+    if (!action) return
+    e.preventDefault()
+    onAction(action)
+  }, enabled)
 }
