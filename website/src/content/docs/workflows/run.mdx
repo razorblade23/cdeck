@@ -55,6 +55,16 @@ A Step that says **Skipped** did not run, and the page says why. It may be on a 
 
 Each Attempt of an Agent step, one go of it, has a fold of its own. Open it to see the model it ran with, where cdeck knows it, and its [Thinking level](/cdeck/steps/agent/#how-hard-it-thinks), if the Step sets one.
 
+### Is it ready to merge
+
+The top of the Run page says whether the work is ready to merge, if the Workflow ends in a [Merge step](/cdeck/steps/merge/). Below that are a few lines: what the review said, how the tests went, the `verify` commands, and the commits made after the review.
+
+A Run that isn't ready gives its reason first. You can still merge it, with **Merge anyway**.
+
+A review line and a test line appear only if the Merge step [names those Steps](/cdeck/steps/merge/#merge-only-work-that-passed). Otherwise a line says that the Workflow doesn't. A Run that failed or was cancelled before the Merge step reads **Not judged** and shows what is known.
+
+A line also tells you if the default branch has moved on since. Nothing is tested again for that, and the verdict stays.
+
 ### What a review found
 
 A Step can [return a list of findings](/cdeck/steps/agent/#return-a-list-of-findings), as a review does. The Run page then has a section **Findings** under its Steps, with the list of each such Step under its name. In a [Repeat](/cdeck/steps/repeat/), it is the list of the latest Pass that gave one.

@@ -79,7 +79,9 @@ class MergeVerdict(BaseModel):
     # What came after the commit the first named review that ran looked at, oldest first; None
     # where that isn't known.
     commits_since_review: list[CommitSince] | None = None
-    default_moved_on: bool | None = None  # the default branch has commits the branch lacks
+    # Whether the default branch has commits the branch lacks, with no Conflict; None where that
+    # was not looked at, or where there is one.
+    default_moved_on: bool | None = None
     findings: FindingCounts = FindingCounts()
     changed_files: bool = False  # the Run reached a step that may change files
     ended_by_answer: bool = False  # your Answer at a Gate ended it before its Merge step
@@ -120,6 +122,8 @@ class Claims:
     verified: frozenset[str] = frozenset()  # commits this Merge step's Verify commands passed on
     review_commit: str | None = None
     findings: FindingCounts = field(default_factory=FindingCounts)
+    # The blocking findings still open in the list of each step named by `reviewed`.
+    blocking: dict[str, int] = field(default_factory=dict)
 
     def test_holds(self, head: str, own: frozenset[str], checks_passed: bool | None) -> bool:
         """Whether `tested` holds for `head`. `own` are the commits the Merge step made itself,
@@ -159,8 +163,8 @@ class Claims:
     def _review_words(self, review: ReviewCheck) -> str:
         said = "has no value" if review.value is None else f"is `{review.value}`"
         words = f"`{review.step}.{review.field}` {said}"
-        if self.findings.open:
-            words += f", with {self.findings.open} findings still open"
+        if count := self.blocking.get(review.step):
+            words += f", with {count} blocking finding{'s' if count != 1 else ''} still open"
         return words + "."
 
 
@@ -197,7 +201,9 @@ def claims_of(db: Session, run: Run, definition: dict[str, Any], step_id: int | 
         and a.verification.get("passed")
         and "commit" in a.verification
     }
+    blocking = {r.step: findings.blocking_of(db, run, r.step) for r in reviews or ()}
     return Claims(
+        blocking={key: len(found.open) for key, found in blocking.items() if found is not None},
         reviews=reviews,
         test=test,
         test_ran=ran,
@@ -398,7 +404,8 @@ def _verdict(
         test=test,
         verify=claims.verify,
         commits_since_review=looked.commits,
-        default_moved_on=looked.default_moved_on,
+        # Told as harmless, which it isn't where it conflicts or that couldn't be told.
+        default_moved_on=None if looked.conflict is not None else looked.default_moved_on,
         findings=claims.findings,
     )
 
@@ -416,8 +423,18 @@ def store(db: Session, run: Run, verdict: MergeVerdict) -> None:
 
 
 def read(run: Run) -> MergeVerdict | None:
-    """The stored verdict of the Run; None where it is not judged."""
-    return None if run.merge_verdict is None else MergeVerdict.model_validate(run.merge_verdict)
+    """The stored verdict of the Run; None where it is not judged. A verdict that is not ready
+    always says why: a Merge step that Failed without words is given those of its failure.
+    """
+    if run.merge_verdict is None:
+        return None
+    verdict = MergeVerdict.model_validate(run.merge_verdict)
+    if verdict.ready or verdict.reason:
+        return verdict
+    from cdeck.workflows.runs import FAILURE_TEXT  # here: it imports this module
+
+    reason = FAILURE_TEXT.get(verdict.code or "", "The Merge step failed.")
+    return verdict.model_copy(update={"reason": reason})
 
 
 def failed(run: Run, step: Step) -> None:

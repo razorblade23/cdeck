@@ -38,6 +38,7 @@ from cdeck.github import (
     OpenPullRequest,
 )
 from cdeck.session_host import SessionHost, SessionHostError
+from cdeck.workflows import readiness
 from cdeck.workflows.models import UNFINISHED_RUN_STATES, Run
 
 logger = logging.getLogger(__name__)
@@ -746,14 +747,34 @@ def merge_by_hand(
             task_id=task_id,
         )
     if assessment.local:
-        return merge_locally(db, git, host, changed, task_id, assessment)
-    merged = merge(
-        git, github, task_id, assessment, method or assessment.default_method, title, body
-    )
-    outcome = finish_after_merge(db, git, host, changed, task_id, merged)
-    return MergeOutcome(
-        merged.url, merged.head, merged.method, merged.merge_commit, outcome.finished, outcome.note
-    )
+        done = merge_locally(db, git, host, changed, task_id, assessment)
+    else:
+        merged = merge(
+            git, github, task_id, assessment, method or assessment.default_method, title, body
+        )
+        outcome = finish_after_merge(db, git, host, changed, task_id, merged)
+        done = MergeOutcome(
+            merged.url,
+            merged.head,
+            merged.method,
+            merged.merge_commit,
+            outcome.finished,
+            outcome.note,
+        )
+    if assessment.merged is None:  # else GitHub had merged it: this press only finishes the Task
+        _note_merged_anyway(db, task_id, done.head)
+    return done
+
+
+def _note_merged_anyway(db: Session, task_id: int, head: str) -> None:
+    try:
+        readiness.note_merged_anyway(db, task_id, head)
+    except Exception:  # the merge went through, and its answer must reach the user
+        db.rollback()
+        logger.exception(
+            "Could not note on %s what was merged past",
+            task_numbers.log_name(db.get_bind(), task_id),
+        )
 
 
 # What a refusal of a local merge is called, by the kind git gave it.
