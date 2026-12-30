@@ -27,7 +27,7 @@
 # - No GitHub repository: change nothing. The Merge step says whether the Run is ready all the same.
 #
 # With a Codex plan, Codex can be the main reviewer: paste the block in docs/workflows/codex-review.md
-# of cdeck's repository.
+# of cdeck's repository; `cdeck workflow guide` prints the block, wherever you are.
 version: 2
 name: trivial
 description: >-
@@ -147,7 +147,7 @@ steps:
       when: { outcome: [done] }
       otherwise: "Implement {{ implement.outcome }}. Check the result on the Run page."
 
-  # The review loop (ADR-0070, ADR-0074, ADR-0080). One review sets a list of findings, a Page check
+  # The review Repeat (ADR-0070, ADR-0074, ADR-0080). One review sets a list of findings, a Page check
   # uses the changed pages, and only blocking findings send the work back, at most twice. Pass 3 ends
   # at its check, so no fix goes unreviewed; what still blocks then waits for you at the Gate below.
   - id: polish

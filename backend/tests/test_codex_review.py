@@ -169,6 +169,8 @@ def test_the_shipped_files_stay_on_claude_and_point_to_the_block(name: str) -> N
         text = (folder / f"{name}.yaml").read_text()
 
         assert text.count("codex-review.md") == 1
+        head = text.split("version:")[0]
+        assert "`cdeck workflow guide` prints the block" in " ".join(head.split()).replace("# ", "")
         for step in steps_of(folder / f"{name}.yaml").values():
             assert step.get("agent") is None and "fallback" not in step, step["id"]
         assert yaml.safe_load(text).get("agent") is None

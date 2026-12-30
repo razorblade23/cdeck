@@ -1,6 +1,6 @@
 ---
 title: How a Run reviews its work
-description: The author checks its own changes, a second Agent reviews them in a loop that ends, and the Run says whether they are ready to merge.
+description: The author checks its own changes, a second Agent reviews them at most three times, and the Run says whether they are ready to merge.
 ---
 
 In the Starting points `small`, `trivial` and `breakdown`, the Agent that writes the code checks it first. A fresh Agent then reviews it. Only findings that block go back to be fixed, at most twice. At the end the Run says whether the work is ready to merge.
@@ -20,7 +20,7 @@ The reviewing Agent changes nothing. It lists what it finds, each with a number.
 3. The next Pass settles the list and reads what the fix changed. It doesn't review everything again.
 4. The third Pass only checks, so no fix goes unreviewed.
 
-The loop stops as soon as nothing blocks. Small findings that are cheap to fix, such as a document the change made false, are fixed once afterwards with no new review. A fault that was there before your change doesn't hold it up: it [becomes a Task](/cdeck/workflows/run/#what-a-review-found).
+The Passes stop as soon as nothing blocks. Small findings that are cheap to fix, such as a document the change made false, are fixed once afterwards with no new review. A fault that was there before your change doesn't hold it up: it [becomes a Task](/cdeck/workflows/run/#what-a-review-found).
 
 ## What blocks
 

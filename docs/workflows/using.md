@@ -557,7 +557,7 @@ The Parent Run goes on once they are Queued.
 - A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches.
   A Child Run that finishes without a commit of its own counts as Failed.
 
-The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Child Tasks, runs the `implement` Workflow on each as a stack, waits At a Join, combines the children's branches into one, and reviews that branch against the spec, which stays a Note on the Task, in a [loop that ends](README.md#the-review-loop), before it Notifies you.
+The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Child Tasks, runs the `implement` Workflow on each as a stack, waits At a Join, combines the children's branches into one, and reviews that branch against the spec, which stays a Note on the Task, in a [Repeat that ends](README.md#the-review-repeat), before it Notifies you.
 Where every child Completed, what blocks goes to an Agent step that fixes it on that branch and commits, at most twice.
 Its Merge step, where the review and the Page check were `clean` (or overruled by you) and the suite passed, merges the one Pull request for the whole Breakdown if the Project allows it; otherwise that stays yours (with **Merge**).
 

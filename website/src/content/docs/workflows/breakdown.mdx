@@ -86,7 +86,7 @@ A Child Run that asks or fails is on the Desk under **Needs you**. Those that do
 Then, on the combined branch, cdeck [reviews the work](/cdeck/workflows/review/):
 
 1. One Agent reviews everything against the spec and reports. A second one runs the two-part code review, checks both reports in the code and lists what it finds. Where a page changed, a third uses it in the running app.
-2. Only a finding that blocks, such as a wrong outcome or a missed point of the spec, goes to a fixer. The work goes back at most twice. Later rounds check the list and what the fix changed.
+2. Only a finding that blocks, such as a wrong outcome or a missed point of the spec, goes to a fixer. The work goes back at most twice. Later Passes check the list and what the fix changed.
 3. Smaller findings are fixed without another review.
 4. Your full test suite runs once. The Child Runs ran only the tests for what they changed.
 5. An Agent writes the description for the Pull request.
@@ -114,7 +114,7 @@ Go on from there in a [Session](/cdeck/sessions/start/) on the Parent Task, whic
 
 ## What it costs
 
-Every Step and every Child Run is a new conversation that reads your code again. The first review round uses four Agents: the plain reviewer, the one that keeps the list and the two it starts. That is a lot of your plan for a Task that one Agent could have done.
+Every Step and every Child Run is a new conversation that reads your code again. The first Pass of the review uses four Agents: the plain reviewer, the one that keeps the list and the two it starts. That is a lot of your plan for a Task that one Agent could have done.
 
 Each Attempt has a limit you can change in the files: 60 minutes and an estimated $10 for a Child Task or a fix, 45 minutes and $5 for a review. A Task with seven parts can reach the first limit seven times.
 

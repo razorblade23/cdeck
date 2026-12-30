@@ -62,7 +62,7 @@ steps:
     otherwise: [report]
 ```
 
-Version 2 says such a review and fix as a flat list, with a Guard where a branch only said "tell you and stop", and a Repeat where a step was copied for the second time round:
+Version 2 says such a review and fix as a flat list, with a Guard where a branch only said "tell you and stop", and a Repeat where a step was copied for a second Pass:
 
 ```yaml
 version: 2
@@ -87,11 +87,11 @@ To move a copy of your own:
 
 1. Change `version: 1` to `version: 2`. Nothing else is needed for a file with no fork to flatten: it is the same file.
 2. Where a Condition's `otherwise` or one case only sent a Notify step and ended, put a [Guard](spec.md#guards-adr-0063) on the step the Condition reads, with `when` the values that let the Run carry on and `otherwise` the message. Its Notification is the Run's, the Steps not reached are Skipped, and a Run it stops ends Completed. A Step's `assess:` is applied before its Guard, so an Escalate still moves the Task.
-3. Where a review and its fix were written out for each round, put them in a [Repeat step](spec.md#repeat-steps-and-passes-adr-0063) with `max` and an `until` on the review's `verdict`. The second round's review reads `{{ <repeat>.pass }}`, `{{ review.brief }}` and `{{ fix.summary }}` of the Pass before, where its own prompt used to be a copy of the first with a few lines more. Keep the Merge step and what follows it outside the Repeat, and put a Guard on the Repeat's `met` for the case that it ended unclean.
+3. Where a review and its fix were written out for each Pass, put them in a [Repeat step](spec.md#repeat-steps-and-passes-adr-0063) with `max` and an `until` on the review's `verdict`. The second Pass's review reads `{{ <repeat>.pass }}`, `{{ review.brief }}` and `{{ fix.summary }}` of the Pass before, where its own prompt used to be a copy of the first with a few lines more. Keep the Merge step and what follows it outside the Repeat, and put a Guard on the Repeat's `met` for the case that it ended unclean.
 4. Remove the steps that only existed on the branches you flattened, and any Step id your Notify messages or prompts read from them (`recheck`, `suite-fixed`, `merge-fixed`). A message that read `{{ recheck.verdict }}` reads `{{ review.verdict }}`, the review's last Pass.
 5. Check it on the Workflows page: a file that is not valid version 2 says where and why, and a version 1 file that uses a Guard or a Repeat says to use version 2.
 
-`trivial.yaml`, `small.yaml` and `breakdown.yaml` have since got a [review loop](#the-review-loop) that their
+`trivial.yaml`, `small.yaml` and `breakdown.yaml` have since got a [review Repeat](#the-review-repeat) that their
 version 1 files had nothing like.
 
 ## Updating a copy of yours
@@ -126,7 +126,7 @@ The examples are not self-contained. Before a first Run:
    they run in, and uncomment it. Without it cdeck itself runs no check after the Agent. Their `python` and `node`
    Grants are examples for those toolchains: replace them with what your Project needs, in the steps' `grants:` too.
    For the Page check of `trivial.yaml`, `small.yaml` and `breakdown.yaml`, fill in the commented `browser` Grant, or leave
-   the step out ([how](#the-review-loop)).
+   the step out ([how](#the-review-repeat)).
 5. **Check the machine-specific paths.** The `node` grant's read path in `trivial.yaml`, `small.yaml`,
    `breakdown.yaml` and `implement.yaml` is an example of a Node from nvm, as the
    [setup wizard](../../scripts/setup-wizard.sh) installs it. Put in the folder of your version, which
@@ -196,7 +196,7 @@ does not refuse the Merge for them. The prompts name no tool, so the Workflows s
 
 The Agent that writes the code in `trivial.yaml`, `small.yaml` and `implement.yaml` checks its work before it returns. It reads its own diff against the merge-base: every point of the Task and its brief with the test that would fail if the code were wrong, what each changed function can get wrong, text the change made false, the repository's written standards (`CLAUDE.md` and `AGENTS.md` and what they point to), and anything nobody asked for, which it removes. It fixes what is really wrong, commits, and lists it in the output `checked`. Its prompt also names [`{{ your_words }}`](spec.md#your-words).
 
-Where it changed a page, it then looks at it at phone and desktop size, the way the repository documents, leaves the app built and puts the commands that show each page and state in the output `pages`, which is empty otherwise. An `implement` Child Run puts those commands in `summary` too, as only that reaches the Parent Run. The check is no review: `trivial`, `small` and `breakdown` have a [review loop](#the-review-loop) with fresh Agents, and `implement` still has none.
+Where it changed a page, it then looks at it at phone and desktop size, the way the repository documents, leaves the app built and puts the commands that show each page and state in the output `pages`, which is empty otherwise. An `implement` Child Run puts those commands in `summary` too, as only that reaches the Parent Run. The check is no review: `trivial`, `small` and `breakdown` have a [review Repeat](#the-review-repeat) with fresh Agents, and `implement` still has none.
 
 ## triage.yaml
 
@@ -254,11 +254,11 @@ What differs from `triage.yaml` in use:
 no Gate before the work. The Agent commits what it changed to the Task's branch whatever the outcome, and never
 pushes, so you can open a Pull request. It may return `needs_info`, and the Run is then Asking, or
 `escalate` with an `effort` (`small` or `large`) or the `human` `kind`, and a `reason`. When it is `done`, the
-work goes round a review loop that ends. A Run that goes well asks you nothing.
+work goes into a review Repeat that ends. A Run that goes well asks you nothing.
 
-### The review loop
+### The review Repeat
 
-`trivial.yaml` and `small.yaml` have the loop described here, and [`breakdown.yaml`](#breakdownyaml) has it
+`trivial.yaml` and `small.yaml` have the Repeat described here, and [`breakdown.yaml`](#breakdownyaml) has it
 with a second reviewer in Pass 1.
 These files run on Claude Code alone. With a Codex plan, paste [the Codex block](codex-review.md) into
 your copy: Codex reviews in Pass 1, and `review` marks what it found. The package holds the same text
@@ -293,7 +293,7 @@ so no fix goes unreviewed. So the work is sent back at most twice.
    with evidence; the next review decides. It returns `fixed`, `partial` or `needs_info`, and the `pages`
    it changed.
 
-After the loop:
+After the Repeat:
 
 - **What still blocks** after the third Pass (`polish.met` is false): `stuck-note` adds a Note with the
   open findings, and the Gate **`overrule`** asks you. `wrong` rejects them, `defer` makes a Task of each,
@@ -355,7 +355,7 @@ the outcome, and never pushes. Its prompt says not to run `code-review`.
 `needs_info`, so the Run is Asking (carry on without answering and the Notify step only reports
 it), or `escalate` to `large` or `human`.
 
-After `/implement`, the file is [`trivial.yaml`](#trivialyaml) from the [review loop](#the-review-loop) on,
+After `/implement`, the file is [`trivial.yaml`](#trivialyaml) from the [review Repeat](#the-review-repeat) on,
 with the same steps, limits and Gates. The one difference is the spec: the review, the Page check and the
 fix also get the agent brief you approved at the Gate (`{{ brief.brief }}`), so what you approved is
 checked against what was built.
@@ -399,7 +399,7 @@ repository; it need not be Linked to GitHub. It goes the long path:
      left out (`combine.left_out`) and says nothing was reviewed or merged. Nothing is reviewed, fixed
      or tested then, so the Run never rebuilds a Cancelled child's work, and you finish in a Session
      on the Task.
-   - The Repeat `polish` is the [review loop](#the-review-loop) of `trivial.yaml` and `small.yaml`, on the
+   - The Repeat `polish` is the [review Repeat](#the-review-repeat) of `trivial.yaml` and `small.yaml`, on the
      combined branch (`max: 3`, `last_pass: check_only`, until `review` and `page-check` are `clean`).
      It differs in this:
      - **`plain`** (Sonnet at `high`, `keep_model`, 45 minutes, Pass 1 only) is a plain review of the whole
@@ -420,7 +420,7 @@ repository; it need not be Linked to GitHub. It goes the long path:
      - [`{{ your_words }}`](spec.md#your-words) holds what you said in each Child Run too, and there your
        later word wins over the spec.
    - Then `stuck-note`, the Gates `overrule` and `look`, `tidy`, `suite` and `describe` as
-     [after the loop](#the-review-loop) in `small`. `describe` gets the Child Tasks built, those left out and
+     [after the Repeat](#the-review-repeat) in `small`. `describe` gets the Child Tasks built, those left out and
      the Conflicts an Agent resolved from `{{ history }}`.
    - A Merge step with `reviewed: [review.verdict, page-check.verdict]` and `tested: suite.outcome` merges
      the Pull request of the combined branch only where the Project's **Let Runs merge without you** is on:
@@ -432,7 +432,7 @@ repository; it need not be Linked to GitHub. It goes the long path:
 
 The Gate messages use no template filters, so they can't count the list.
 
-To leave out the page check or the tests, do as [the review loop](#the-review-loop) says.
+To leave out the page check or the tests, do as [the review Repeat](#the-review-repeat) says.
 
 ## implement.yaml
 
