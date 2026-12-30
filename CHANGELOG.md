@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- ADR-0076: what you say during a Run reaches every later step that judges or fixes ([#702](https://github.com/razorblade23/cdeck/pull/702))
 - ADR-0075: where review findings live and how they reach the Gate, Tasks and the Merge dialog ([#701](https://github.com/razorblade23/cdeck/pull/701))
 
 ## 0.2.1 - 2026-12-30
