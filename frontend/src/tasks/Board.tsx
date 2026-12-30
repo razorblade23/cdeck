@@ -55,7 +55,7 @@ import { MoveButton, type Moving } from './MoveButton'
 import { isDraftChanged, useNoteDrafts } from './noteDrafts'
 import { NewSession } from './NewSession'
 import { NewTask } from './NewTask'
-import { openedTask as pickOpenedTask } from './openedTask'
+import { pickOpenedTask } from './openedTask'
 import { ParentCardPart } from './ParentCardPart'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
@@ -163,7 +163,7 @@ export function Board(props: {
   const {
     openedFrom,
     shown: openedTask,
-    loading: loadingNext,
+    loadingAnother,
     failed,
   } = pickOpenedTask<CardTask>({
     openId: openTaskId,
@@ -181,7 +181,7 @@ export function Board(props: {
     setOpenFailure({ taskId: failed.backTo, reason: failed.reason })
   }
   // The draft of a Handoff note is given up only once another Task has been read in its place.
-  const readId = openedTask && !loadingNext ? openedTask.id : null
+  const readId = openedTask && !loadingAnother ? openedTask.id : null
   const lastReadId = useRef<number | null>(null)
   useEffect(() => {
     if (readId === null) return
@@ -307,21 +307,23 @@ export function Board(props: {
   }
 
   /**
-   * Whether to give up what is typed in the Task that fills the page, asking if there is any. At
-   * the other widths, where you don't close it by accident, it is given up unasked. While another
-   * Task is read nothing more can be typed, and what was has been asked about.
+   * Whether to give up what is typed in the open Task, asking if there is any. While another Task
+   * is read nothing more can be typed, and what was has been asked about.
    */
   function askToLoseText(): boolean {
-    if (!fillsPage || loadingNext) return true
+    if (!openedTask || loadingAnother) return true
     const draft = noteDrafts.get(openedTask.id)
     const unsaved = unsavedText.any() || (draft !== undefined && isDraftChanged(draft))
     return !unsaved || window.confirm(CLOSE_QUESTION)
   }
 
-  /** Open another Task, or with null none, unless you choose to stay. Returns whether it did. */
+  /**
+   * Open another Task, or with null none, unless you choose to stay. Returns whether it did. Where
+   * the Task doesn't fill the page you don't close it by accident, so that asks nothing.
+   */
   function goToTask(taskId: number | null): boolean {
     if (taskId === openTaskId) return true
-    if (!askToLoseText()) return false
+    if ((taskId !== null || fillsPage) && !askToLoseText()) return false
     showPanel(taskId)
     return true
   }
@@ -513,7 +515,7 @@ export function Board(props: {
         // Remounts if the Task gains or loses its Issue, so the fields start from its text.
         key={`${openedTask.id}:${openedTask.issue_number}`}
         task={openedTask}
-        loadingAnother={loadingNext}
+        loadingAnother={loadingAnother}
         openFailure={openFailure?.taskId === openedTask.id ? openFailure.reason : null}
         onClose={() => goToTask(null)}
         onDeleted={() => showPanel(null)}

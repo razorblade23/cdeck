@@ -363,19 +363,22 @@ export function TaskPanel({
           <Fragment key={part}>{parts[part]}</Fragment>
         ))}
       </div>
-      {runs.dialog}
-      {askingChildren !== null && (
-        <DeleteParentDialog
-          question={askingChildren}
-          childCount={task.children.length}
-          hasParent={task.parent_id != null}
-          onCancel={() => setAskingChildren(null)}
-          onConfirm={(children) => {
-            setAskingChildren(null)
-            deleteTask(task.has_session === true, false, children)
-          }}
-        />
-      )}
+      {/* Its questions too, as one may be open already. */}
+      <div inert={loadingAnother} style={{ display: 'contents' }}>
+        {runs.dialog}
+        {askingChildren !== null && (
+          <DeleteParentDialog
+            question={askingChildren}
+            childCount={task.children.length}
+            hasParent={task.parent_id != null}
+            onCancel={() => setAskingChildren(null)}
+            onConfirm={(children) => {
+              setAskingChildren(null)
+              deleteTask(task.has_session === true, false, children)
+            }}
+          />
+        )}
+      </div>
     </aside>
   )
 }

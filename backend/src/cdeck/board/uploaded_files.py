@@ -23,7 +23,7 @@ MAX_FILE_BYTES = 30 * 1024 * 1024
 MAX_STEM_CHARACTERS = 100  # of a file's name, its extension apart
 MAX_EXTENSION_CHARACTERS = 20  # its dot included; a longer one is part of the stem
 _UNSAFE_CHARACTER = re.compile(r"[^A-Za-z0-9._-]")
-_FILE_LINE = re.compile(r"Attached file: `[^`]+`")  # as `_with_file` writes it
+_FILE_LINE = re.compile(r"Attached file: `([^`]+)`")  # as `_with_file` writes it
 # For each type of image, the extensions that match it, the one cdeck gives first.
 _PNG = (".png",)
 _JPEG = (".jpg", ".jpeg")
@@ -140,8 +140,8 @@ def with_files_added_since(current: str | None, begun_from: str, new: str | None
     """
     known = {*begun_from.splitlines(), *(new or "").splitlines()}
     for line in (current or "").splitlines():
-        if line not in known and _FILE_LINE.fullmatch(line):
-            new = _with_file(new, line.removeprefix("Attached file: `").removesuffix("`"))
+        if line not in known and (added := _FILE_LINE.fullmatch(line)):
+            new = _with_file(new, added[1])
     return new
 
 

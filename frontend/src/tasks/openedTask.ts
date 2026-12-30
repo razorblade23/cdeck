@@ -11,12 +11,12 @@ export type OpenedTask<T> = {
   /** The Task the panel shows, if there is one. */
   shown: T | undefined
   /** Whether `shown` is not the Task asked for, which is still being read. */
-  loading: boolean
+  loadingAnother: boolean
   /** The Task asked for could not be read: the one to go back to, and why. */
   failed: { backTo: number; reason: string } | null
 }
 
-export function openedTask<T extends BoardTask>({
+export function pickOpenedTask<T extends BoardTask>({
   openId,
   projectId,
   boardRead,
@@ -38,7 +38,7 @@ export function openedTask<T extends BoardTask>({
   const read = boardRead ? (listed ?? own) : undefined
   const openedFrom = openId === null ? undefined : (read ?? lastRead)
   const shown = read ?? (boardRead && reading.isPending ? openedFrom : undefined)
-  const loading = shown !== undefined && shown.id !== openId
+  const loadingAnother = shown !== undefined && shown.id !== openId
   // Not when it is the Task on screen that can't be read: that one closes.
   const settled = boardRead && openId !== null && read === undefined && !reading.isPending
   const failed =
@@ -48,5 +48,5 @@ export function openedTask<T extends BoardTask>({
           reason: reading.error?.message ?? 'It belongs to another Project.',
         }
       : null
-  return { openedFrom, shown, loading, failed }
+  return { openedFrom, shown, loadingAnother, failed }
 }
