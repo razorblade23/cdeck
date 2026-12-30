@@ -86,13 +86,13 @@ def build(db: Session) -> Builder:
 
 
 def refused(db: Session, run: Run) -> str:
-    outcome = retry_plan.decide(db, run)
+    outcome = retry_plan.decide(db, run, None)
     assert isinstance(outcome, retry_plan.Refusal), outcome
     return outcome.code
 
 
 def planned(db: Session, run: Run) -> retry_plan.Plan:
-    outcome = retry_plan.decide(db, run)
+    outcome = retry_plan.decide(db, run, None)
     assert isinstance(outcome, retry_plan.Plan), outcome
     return outcome
 
@@ -215,7 +215,7 @@ REFUSALS = [
 def test_each_way_of_refusing_has_its_own_code_and_answers_with_its_coarse_one(
     db: Session, build: Builder, setup: Setup, code: str, wire: str
 ) -> None:
-    outcome = retry_plan.decide(db, setup(build))
+    outcome = retry_plan.decide(db, setup(build), None)
 
     assert isinstance(outcome, retry_plan.Refusal)
     assert (outcome.code, outcome.reason.wire_code) == (code, wire)

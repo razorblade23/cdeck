@@ -1,6 +1,6 @@
 # A step can keep its own model, whatever is chosen at Dispatch
 
-Status: accepted (T-1152), not built. Amends [ADR-0033](0033-each-agent-offers-its-own-models.md): a model chosen at Dispatch no longer reaches a step marked to keep its own. It is part of the review ladder (T-920), whose spec will say how it is built.
+Status: accepted (T-1152). Amends [ADR-0033](0033-each-agent-offers-its-own-models.md): a model chosen at Dispatch no longer reaches a step marked to keep its own. It is part of the review ladder (T-920), whose spec will say how it is built.
 
 A model chosen at Dispatch wins over the `model:` of every step of its Agent. So choosing Opus for a hard Task also runs the full test suite and the Pull request's description on Opus, though both name Haiku. Choosing Haiku to save money also runs the review on Haiku, and that review decides whether a Run merges without you. The review ladder chose the model of each checking step by experiment, and a choice about who does the work would silently undo that.
 

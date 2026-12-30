@@ -286,6 +286,10 @@ def test_which_gates_offer_their_answers_as_buttons() -> None:
     assert notification_answers(run_with(gate, delegate), step, gate) is None
     objects = {**gate, "answers": [{"answer": "go"}, {"answer": "no", "does": "x"}]}
     assert notification_answers(run_with(objects), step, objects) == ["go", "no"]
+    # One that overrules findings shows them, and a button would answer without them.
+    for does in ("rejected", "deferred"):
+        overrules = {**gate, "answers": [{"answer": "go", "findings": does}, "no"]}
+        assert notification_answers(run_with(overrules), step, overrules) is None
     for key in (TRACK_GATE_KEY, resolving.gate_key("merge")):
         cdecks = Step(run_id=1, key=key, type="gate")  # type: ignore[call-arg]
         assert notification_answers(run_with(gate), cdecks, gate) is None

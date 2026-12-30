@@ -227,3 +227,14 @@ test('a failed Step the Run went on past stays a failed row beside the later one
     ],
   )
 })
+
+test('a Step that a Retry replaced stays a row, and does not count as reached', () => {
+  const run = {
+    steps: [{ ...step('plan', 'agent', 'succeeded'), replaced: true }],
+    outline,
+    children: [],
+  }
+  const { rows, unreached } = runTimeline({ ...run, outline: [outlined('plan', 'agent')] }, true, NOW)
+  assert.deepEqual(rows.map((row) => row.key), ['plan'])
+  assert.deepEqual(unreached.map((row) => row.key), ['plan'])
+})

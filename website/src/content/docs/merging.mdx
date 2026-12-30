@@ -16,6 +16,16 @@ With [Parallel Sessions](/cdeck/sessions/parallel/) on, each Task gets a **Workt
 
 Without a Worktree, the Agent worked in your own checkout. There is no branch to merge, and no **Merge** button.
 
+## What the Desk tells you
+
+If your Workflow has a [Merge step](/cdeck/steps/merge/), cdeck records whether each Run was ready to merge, also where the step merges nothing. You see it without opening the Run:
+
+- A Run that is ready is under **To review** and says **Ready to merge**.
+- A Run that isn't, after an Agent has changed files, is under **Needs you**. It says **Not ready to merge**, with the reason.
+- Any other stays under **To review** and says **Completed**, with no colour: cdeck didn't judge it, or you ended it at a Gate.
+
+The verdict is for one commit. Commit to the branch afterwards and the Run goes back to **To review** with no colour.
+
 ## Before you press Merge
 
 **Merge** is in the Task, and on the page of a Run whose Agent changed files. Opening its dialog changes nothing. It is disabled, and says why, while:
@@ -26,6 +36,14 @@ Without a Worktree, the Agent worked in your own checkout. There is no branch to
 Only commits are merged. cdeck never commits for you, so if the dialog warns about uncommitted work, ask the Agent for a commit first.
 
 Other warnings, such as a failed check on GitHub, don't stop you either. Read them: a merge can't be taken back from cdeck.
+
+## When a Run isn't ready to merge
+
+If the Task's newest Run was judged, the dialog begins with [whether it is ready to merge](/cdeck/workflows/run/#is-it-ready-to-merge) and why. For a Run that isn't, the reason comes first, and the button is **Merge anyway**.
+
+You don't have to say why. cdeck adds a Note to the Task that records what you merged past, with the review findings that were still open. It makes no Tasks of them, so make your own if you want to come back to them.
+
+The verdict is about one commit. Commit something after the Run, and the dialog says that it no longer holds.
 
 ## With a GitHub repo
 
@@ -72,6 +90,7 @@ A Workflow can end with a [Merge step](/cdeck/steps/merge/), which merges the Ta
 
 Before you turn it on:
 
+- Name your review and test Steps with [`reviewed` and `tested`](/cdeck/steps/merge/#merge-only-work-that-passed), so that the Step merges only what they passed. A [Retry tests a moved branch again](/cdeck/steps/merge/#retry-after-the-branch-moved).
 - Have tests that would catch a bad change, in the Agent step's `verify` commands or in GitHub's checks.
 - Leave **Wait for checks** on. If GitHub runs no checks at all, the step merges without any.
 - Protect the default branch on GitHub if some changes must have a review. cdeck never overrides that rule.

@@ -4,6 +4,7 @@ import { queuedShort, runningTime } from '../workflows/runSummary.ts'
 import { runListLabel, type RunState } from '../workflows/runStates.ts'
 import { duration } from '../duration.ts'
 import { namedTask } from '../tasks/taskNumber.ts'
+import { plainReason } from '../workflows/readiness.ts'
 
 /** An item of Needs you as the server lists it: it alone decides what needs you. */
 export type NeedsYouRun = components['schemas']['NeedsYouRun']
@@ -45,7 +46,8 @@ export const SESSION_LABELS = { needs_input: 'Needs input', ready: 'Ready', work
 
 /**
  * How a row's state is coloured, as the Board's Card colours a Run: `failed` and `gate` need you,
- * `active` is working, `done` is finished or ready, and `quiet` is waiting its turn.
+ * `active` is working, `done` is finished or ready, and `quiet` has no colour: it is waiting its
+ * turn, or to review and not ready to merge.
  */
 export type RowTone = 'failed' | 'gate' | 'active' | 'done' | 'quiet'
 
@@ -62,6 +64,13 @@ const RUN_TONES: Record<RunState, RowTone> = {
 
 /** The tone of a Run's state. */
 export const runTone = (state: RunState): RowTone => RUN_TONES[state]
+
+/**
+ * The tone of a Run that needs you. A Completed one does only for not being ready to merge, so it
+ * waits on you.
+ */
+export const needsYouTone = (state: RunState): RowTone =>
+  state === 'completed' ? 'gate' : runTone(state)
 
 export const SESSION_TONES: Record<NeedsYouSession['session_state'], RowTone> = {
   needs_input: 'gate',
@@ -125,6 +134,8 @@ export type DeskRow = {
   activity: (ActivityLine & { kind: ActivityKind }) | null
   /** Of a Queued In progress Run: what it waits for; else null. */
   waiting: string | null
+  /** Of a Needs you Run: why it is not ready to merge; else absent. */
+  reason?: string
   /**
    * Of an In progress Run whose own Agent step runs: how far it is into its time limit, "42 of 60
    * min", and the time left only once it is near; else absent.
@@ -283,7 +294,14 @@ export function deskRows(items: NeedsYouItem[], now: number = Date.now()): DeskR
     if (item.dropped_blocker_id != null) {
       details.push(`Blocker ${namedTask(item.dropped_blocker_number, item.dropped_blocker_title)} dropped`)
     }
-    const row = { ...runRow('needs-you', item, details), ...since }
+    const row = {
+      ...runRow('needs-you', item, details),
+      ...since,
+      ...(item.merge_reason && { reason: plainReason(item.merge_reason) }),
+      // Only its verdict puts a Completed Run here.
+      tone: needsYouTone(item.state),
+      ...(item.state === 'completed' && { stateLabel: 'Not ready to merge' }),
+    }
     return item.has_questions ? { ...row, stateLabel: 'Has questions' } : row
   })
 }
@@ -339,12 +357,18 @@ export function queuedRows(items: InProgressRun[], now: number = Date.now()): De
     .map((item) => progressRow('queued', item, now))
 }
 
-/** Rows of To review: each says whether a Pull request is open. */
+/**
+ * Rows of To review: each says whether a Pull request is open. A Run that is ready to merge says
+ * so, in the finished tone; any other has no colour.
+ */
 export function toReviewRows(items: ToReviewRun[]): DeskRow[] {
   return items.map((item) => {
     const details = runDetails(item)
     if (item.pull_request_url) details.push('Pull request open')
-    return runRow('to-review', item, details)
+    const row = runRow('to-review', item, details)
+    return item.ready
+      ? { ...row, stateLabel: 'Ready to merge' }
+      : { ...row, tone: 'quiet' as const }
   })
 }
 

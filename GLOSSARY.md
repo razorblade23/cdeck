@@ -212,6 +212,10 @@ _Avoid_: Template, preset
 A global setting for each Agent, chosen on the Settings page, that the model picker's "Default" choice resolves to for that Agent. One Agent's Default model never applies to another. When it is unset, the Agent's own model is used, as its own settings or last model used decide.
 _Avoid_: Global model, fallback model
 
+**Thinking level**:
+How hard an Agent is told to think in a step, from `low` to `max`.
+_Avoid_: Effort (which is a Task's size), reasoning effort
+
 **Default Agent**:
 The global setting, chosen on the Settings page, of the Agent that Start opens a Session with when none is chosen there. Claude Code until another is set. When the one set is not installed (or, for Codex, not logged in), Claude Code is the Default Agent meanwhile, so that Start is never blocked; the setting is kept.
 _Avoid_: Default provider, preferred Agent
@@ -287,7 +291,7 @@ What cdeck's records say happened on a Task so far, in all its Runs and Child Ru
 _Avoid_: Log, context, transcript
 
 **Repeat step**:
-The kind of Step that runs its own Steps again and again, at most as many times as its Workflow says, until a condition on their output matches. It holds no Step that writes outside its Task's branch, and no other Repeat step.
+The kind of Step that runs its own Steps again and again, at most as many times as its Workflow says, until a condition on their output matches. Its last Pass may end at that check, so that what follows the check isn't run. It holds no Step that writes outside its Task's branch, and no other Repeat step.
 _Avoid_: Loop, cycle
 
 **Pass**:
@@ -463,7 +467,7 @@ How a Step ends when it doesn't do its job, which ends its Run as Failed too.
 How an Agent step ends when the Agent could not go on because a plan limit was reached. It is a kind of Failed, which ends its Run, and carries the time the limit resets.
 
 **Skipped**:
-Said of a Step on a branch the Run did not take, or of a Merge step that was not allowed to Merge.
+Said of a Step on a branch the Run did not take, of a Step whose `when` didn't match, or of a Merge step that was not allowed to Merge.
 
 **Cancel**:
 To end an unfinished Run before it gets through, by hand, or by cdeck when its Task reaches Done or is removed.
@@ -478,7 +482,7 @@ To carry on a Failed or Cancelled Run, by hand, from the Step where it ended. Re
 _Avoid_: Resume (which opens a Session), restart, re-run, rerun
 
 **Attempt**:
-One carrying out of an Agent step, a Model step, a Combine step's Agent or a Merge step's Agent. A Step has one, and another for each Retry, for each Answer to its questions, and once if an Attempt on a local Backend fails, which then runs on Claude. A Combine step has none until a merge meets a Conflict, and a new one for each merge that does. A Merge step has none until a check fails where its Workflow allows fixing failed checks, and then one for each round. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on.
+One carrying out of an Agent step, a Model step, a Combine step's Agent or a Merge step's Agent. A Step has one, and another for each Retry, for each Answer to its questions, once if an Attempt on a local Backend fails, which then runs on Claude, and once if an Attempt of an Agent step with a fallback is Stopped by Plan limit, which then runs on the other Agent. A Combine step has none until a merge meets a Conflict, and a new one for each merge that does. A Merge step has none until a check fails where its Workflow allows fixing failed checks, and then one for each round. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on, and its Thinking level where one was set.
 _Avoid_: Try, execution
 
 **Time limit**:
@@ -516,7 +520,7 @@ The single place, shared across Projects, that lists the Runs and Sessions that 
 _Avoid_: Inbox, queue (a Project's Queued Runs), dashboard, home
 
 **Needs you**:
-Said of a Desk item that waits on you: a Session that is Waiting on you, or a Task whose latest Run is At a Gate, Asking, Failed, or Cancelled by something other than you or than the cancelling of the Run it was blocked by. A Failed or Cancelled one stays until its Task has a newer Run, and is not listed while its Task is in Done.
+Said of a Desk item that waits on you: a Session that is Waiting on you, or a Task whose latest Run is At a Gate, Asking, Failed, Cancelled by something other than you or than the cancelling of the Run it was blocked by, or not ready to merge after a Step that changes files, with no commit since and not ended by your Answer at a Gate. A Failed, Cancelled or not ready one stays until its Task has a newer Run, and is not listed while its Task is in Done.
 _Avoid_: Waiting on you (which is about a Session alone), attention, blocked
 
 **In progress**:
@@ -527,7 +531,7 @@ _Avoid_: Working (a Session state), active, running
 Said of a Desk item whose Run is Queued. It is listed under its own section, which starts folded, not under In progress.
 
 **To review**:
-Said of a Desk item whose Task's latest Run Completed after reaching a Step that changes files, until the Task reaches Done or a newer Run begins. A Child Run is never listed so: its Parent Run is.
+Said of a Desk item whose Task's latest Run Completed after reaching a Step that changes files, or is not ready to merge yet does not need you for it, until the Task reaches Done or a newer Run begins. A Child Run is never listed so: its Parent Run is.
 _Avoid_: Done (a Column), finished, ready
 
 ### Inbox

@@ -32,7 +32,7 @@ export type Field = {
 const defs = schema.$defs as unknown as Record<string, Spec>
 
 /** Blocks with a table of their own, `<StepFields kind="guard" />`, so not listed under a field. */
-const NAMED_BLOCKS = ['guard', 'verify', 'resolve']
+const NAMED_BLOCKS = ['guard', 'when', 'verify', 'resolve']
 
 function at(ref: string): Spec {
   let found: unknown = schema
@@ -66,6 +66,13 @@ function typeName(spec: Spec): string {
   if (found.const !== undefined) return code(found.const)
   // An object's `anyOf` only says which of its keys it needs.
   if (found.anyOf && !found.type) return list(found.anyOf.map(typeName), 'or')
+  // One value of a shape, or a list of them.
+  if (Array.isArray(found.type) && found.properties) {
+    // A mapping, which a value may also write short as one text.
+    const shapes = (['string', 'object'] as const).filter((type) => found.type!.includes(type))
+    const one = shapes.map((type) => typeName({ ...found, type })).join(' or ')
+    return found.type.includes('array') ? `${one}, or a list of those` : one
+  }
   if (Array.isArray(found.type)) {
     const words: Record<string, string> = { string: 'text', boolean: 'true or false', number: 'number' }
     return list(
@@ -130,13 +137,14 @@ function fieldsOf(spec: Spec, prefix: string): Field[] {
     const ref = named(field.$ref)
     if ((ref && [...NAMED_BLOCKS, 'steps', 'stepList'].includes(ref)) || key === 'output') return [row]
     const found = resolved(field)
-    const inner = found.items ? resolved(found.items) : found
-    return [row, ...fieldsOf(inner, found.items ? `${name}[].` : `${name}.`)]
+    // A field with properties of its own may also be a list of such: its rows are those.
+    const items = found.properties ? undefined : found.items
+    return [row, ...fieldsOf(items ? resolved(items) : found, items ? `${name}[].` : `${name}.`)]
   })
 }
 
-/** The fields of a Step kind, or of a definition Steps share (`guard`, `verify`, `resolve`,
- * `grant`). Throws, which fails the build, for any other name.
+/** The fields of a Step kind, or of a definition Steps share (`guard`, `when`, `verify`,
+ * `resolve`, `grant`). Throws, which fails the build, for any other name.
  */
 export function fields(kind: string): Field[] {
   const definition = Object.hasOwn(defs, kind) ? defs[kind] : undefined

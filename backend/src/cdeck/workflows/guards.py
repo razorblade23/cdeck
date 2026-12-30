@@ -21,7 +21,7 @@ from sqlmodel import Session, col, select
 from cdeck.board.models import utcnow
 from cdeck.board.task_lookup import get_task
 from cdeck.workflows import files, rendering, repeating
-from cdeck.workflows.models import Run, Step
+from cdeck.workflows.models import Run, Step, live
 from cdeck.workflows.run_context import RunContext
 from cdeck.workflows.run_lookup import step_definition, values_of
 
@@ -60,9 +60,9 @@ def _not_reached(run: Run, step: Step, steps: list[Step], reason: str) -> list[S
     if holder is not None:
         assert holder.definition is not None
         in_pass = {inner["id"] for inner in files.walk(holder.definition["steps"])}
-        skipped_in_pass = {r.key for r in steps if r.pass_number == step.pass_number}
+        skipped_in_pass = {r.key for r in live(steps) if r.pass_number == step.pass_number}
         holder.state, holder.finished_at = "succeeded", utcnow()
-    recorded = {s.key for s in steps}
+    recorded = {s.key for s in live(steps)}
     rows: list[Step] = []
     for left in files.walk(run.workflow["steps"]):
         key = left["id"]

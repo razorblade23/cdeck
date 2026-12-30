@@ -22,12 +22,35 @@ To gather the branches of Child Runs, use a [Combine](/cdeck/steps/combine/). It
 
 - **Let Runs merge without you** on, in **Edit project** under **Merging**. It is off until you turn it on.
 - A GitHub repo for the Project, and `gh` logged in on the machine cdeck runs on.
-- Something to merge: an Agent step that changes files, or a Combine, before it on every path.
+- Something to merge: an Agent step that changes files, or a Combine, before it on every path. A Step with [`when`](/cdeck/workflows/connecting-steps/#run-a-step-only-when-it-is-needed) doesn't count, as it may not run.
 - Nothing after it but [Condition](/cdeck/steps/condition/) and [Notify](/cdeck/steps/notify/) steps.
 
 :::caution
 With the switch on, code nobody has read can reach your default branch. The switch is for the whole Project, so it counts for every Workflow with a Merge step.
 :::
+
+## Merge only work that passed
+
+A Merge step doesn't read what earlier Steps said. Name the ones whose word says that the work is good:
+
+```yaml
+- id: ship
+  type: merge
+  reviewed: review.verdict
+  tested: suite.outcome
+```
+
+`reviewed` is met when `review` answered `clean`, `tested` when `suite` answered `passed`. Each name is a field of that Step's `output` with an `enum`. If your Steps use other words, write them out: `{ value: suite.result, in: [ok] }`. `reviewed` also takes a list, and then every Step in it has to agree.
+
+- A review also counts if it never had to run, or if you overruled everything that still blocked at a [Gate](/cdeck/steps/gate/). Your answer there also counts if the review left nothing open to overrule.
+- The tests count only for the very commit that would be merged. If the testing Step committed something, or someone committed after it, that commit wasn't tested.
+- A Conflict or a failed check that an Agent fixes during the Merge step counts as tested if the `verify` commands or a GitHub check passed on the result.
+
+The Starting points `small`, `trivial` and `breakdown` name their review, their check of changed pages and their full test suite here. See [how they review](/cdeck/workflows/review/).
+
+If one isn't met, the Step fails and nothing is merged. Look at the branch, then press **Merge** yourself, or [retry](#retry-after-the-branch-moved). In a Project without tests, leave `tested` out.
+
+cdeck also records with each Run whether it was **ready to merge**, even where the Step merges nothing. It checks the branch for uncommitted work, later commits and Conflicts as well. The [Run page and the Merge dialog](/cdeck/workflows/run/#is-it-ready-to-merge) show the answer. Where your file has no `reviewed` or no `tested`, they say that the Workflow doesn't name that Step.
 
 ## When it is Skipped
 
@@ -60,12 +83,21 @@ A Merge step stops where it isn't sure. It fails, leaves the branch as it is and
 - a check failed
 - the Worktree has uncommitted work
 - someone added commits after the Run's last Step that changed files
+- a Step named by `reviewed` or `tested` didn't say that the work is good
 - the branch changes anything under `.github/`
 - GitHub can't be reached or refuses
 
 Put it right in a Session on the Task and press **Retry**. The Step takes the branch as it is then. If you merged by hand meanwhile, it notices and goes on.
 
 For a change under `.github/`, a Retry fails again. Press **Merge** yourself.
+
+### Retry after the branch moved
+
+A Retry never takes the place of the tests. If the branch has commits made since the `tested` Step ran, **Retry from suite** goes back to that Step: the tests run again, then everything after them, and a [Gate](/cdeck/steps/gate/) in between asks you again. The Run page says so beside the button, and keeps the earlier rows.
+
+If the branch hasn't moved, the Retry carries on at the Merge step. If the tests failed, it fails again.
+
+A `tested` Step inside a [Repeat](/cdeck/steps/repeat/) is not run again. The Retry fails, and you merge by hand.
 
 ## Let an Agent deal with it
 

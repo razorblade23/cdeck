@@ -1,5 +1,7 @@
 import { guardLine, readGuard } from './guardEdits.ts'
+import { checkFacts } from './mergeChecks.ts'
 import { moreFields } from './stepFields.ts'
+import { whenLine } from './stepWhen.ts'
 import type { UsedBy } from './usedBy'
 import type { StepKind, TreeStep, WrittenField } from './stepTree'
 
@@ -18,6 +20,8 @@ export type StepCardView = {
   /** The ids of the Steps whose output it reads; none when it reads nothing. */
   reads: string[]
   facts: { label: string; value: string }[]
+  /** What the Step's `when` asks, or null where it has none. */
+  when: string | null
   /** What the Step's Guard says, or null where it has none. */
   guard: string | null
   /** The other fields the Step sets, which the card folds under More, each with its shape. */
@@ -42,6 +46,10 @@ export const KIND_LABELS:Record<StepKind, string> = {
   merge: 'Merge step',
 }
 
+/** A Gate's answers, each with what it does to the open blocking findings where it says so. */
+const answersShown = (names: string[], findings: string[]) =>
+  names.map((name, i) => (findings[i] ? `${name} (findings: ${findings[i]})` : name))
+
 const listed = (values: string[], empty: string) => values.join(', ') || empty
 
 /** What a Step's card says besides its id: its kind and the essentials of that kind. */
@@ -56,6 +64,7 @@ export function stepCard(
     sentence: sentences[step.id] || kind,
     reads: reads[step.id] ?? [],
     facts: essentials(step),
+    when: whenLine(step),
     guard: ((guard) => (guard ? guardLine(guard) : null))(readGuard(step)),
     more: moreFields(step).map(({ key, ...field }) => ({ label: key, ...field })),
   }
@@ -113,7 +122,7 @@ function essentials(step: TreeStep): StepCardView['facts'] {
     case 'gate':
       return [
         fact('Message', step.message || 'Not set'),
-        fact('Answers', listed(step.answers, 'Not set')),
+        fact('Answers', listed(answersShown(step.answers, step.answerFindings ?? []), 'Not set')),
       ]
     case 'delegate':
       return [
@@ -134,6 +143,6 @@ function essentials(step: TreeStep): StepCardView['facts'] {
           : []),
       ]
     case 'merge':
-      return []
+      return checkFacts(step).map(({ label, value }) => fact(label, value))
   }
 }

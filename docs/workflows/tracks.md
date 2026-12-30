@@ -362,13 +362,13 @@ pick for a Project's Tracks:
 - `triage.yaml`: `/triage` only. It describes the Task with `kind`, `effort` and `areas` on its
   `routed` outcome, and handles `needs_info`, `wontfix` and `blocked`. Its prompt lists the
   values with `{{ kinds }}` and `{{ areas }}`.
-- `trivial.yaml`: `/implement` at once, with no Gate, then a review and its fix as a Repeat, the suite and the Merge step, with Guards where the old file only notified (version 2).
-- `small.yaml`: a brief, a Gate on it, then `/implement`, a review and its fix as a Repeat, the suite and the Merge step, with Guards where the old file only notified (version 2).
+- `trivial.yaml`: `/implement` at once, with no Gate before the work, then the [review Repeat](README.md#the-review-repeat), the suite and the Merge step. It asks you only where something still blocks, a page couldn't be seen or an Agent has a question (version 2).
+- `small.yaml`: a brief, a Gate on it, then `/implement`, the [review Repeat](README.md#the-review-repeat), the suite and the Merge step (version 2).
 - `breakdown.yaml`, for large work: the grilling, the spec, the plan Gate, Child Tasks, Child Runs,
   the Join, the Combine step, then a review and its fix as a Repeat, the suite and the Merge step,
   with Guards where the old file only notified (version 2), without the triage part.
 - `implement.yaml`: the Child Runs' Workflow. It declares no `assess:`.
 
-The `implement`, `grill` (in breakdown) and `review` steps of those Workflows have an `escalate`
+The `implement`, and in breakdown `grill` and `review`, steps of those Workflows have an `escalate`
 outcome, wired to `assess:` to revise the Effort or Kind. Such a Step is an Escalate (see above):
 it gives only the Effort or Kind it needs, and the rest of the Assessment is kept.

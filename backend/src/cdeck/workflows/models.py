@@ -2,6 +2,7 @@
 an Agent step. The event log of an Attempt is a file, in the directory the Attempt names.
 """
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Literal
 
@@ -169,6 +170,11 @@ class Run(SQLModel, table=True):
     dropped_blocker_id: int | None = None
     dropped_blocker_number: int | None = None  # kept: that Task may be deleted afterwards
     dropped_blocker_title: str | None = None
+    # Whether the Run is ready to merge (ADR-0073), as `merge_verdict.MergeVerdict` stores it;
+    # None for a Run that is not judged.
+    merge_verdict: dict[str, Any] | None = Field(
+        default=None, sa_column=Column(JSON(none_as_null=True))
+    )
 
 
 class Step(SQLModel, table=True):
@@ -214,6 +220,12 @@ class Step(SQLModel, table=True):
         default=None, sa_column=Column(JSON(none_as_null=True))
     )
     accepted: bool = False  # the user accepted those changes, so the Step counts as succeeded
+    # Whether a Retry went back over this record, to run the Step again as a new one (`retest`).
+    # It is kept, with its Attempts and Answers, and no longer counts as what the Step did.
+    replaced: bool = False
+    # Of a Merge step that was Retried: the commits it made itself before, by `resolve` or
+    # `fix_checks`, which its output no longer lists, as its rounds begin anew. None otherwise.
+    made_before: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     # Of a Combine step whose Conflicts an Agent may resolve (ADR-0038), from before its first merge
     # until it has ended: where it has got to, which is how cdeck knows where to put the branch back
     # and whether that is still as cdeck left it. `branch` and `worktree`; `start`, the commit the
@@ -290,6 +302,16 @@ class Step(SQLModel, table=True):
         self.waiting_for = self.waiting_reset = None
 
 
+def live(steps: Sequence[Step]) -> list[Step]:
+    """The records that count: all but those a Retry replaced."""
+    return [step for step in steps if not step.replaced]
+
+
+def last_reached(steps: Sequence[Step], key: str) -> Step | None:
+    """The latest record of the Step `key` among `steps` that is not Skipped, or None."""
+    return next((s for s in reversed(steps) if s.key == key and s.state != "skipped"), None)
+
+
 class Attempt(SQLModel, table=True):
     """One carrying out of an Agent step, with its own conversation, record, cost and limits."""
 
@@ -310,6 +332,8 @@ class Attempt(SQLModel, table=True):
     # None where it was left to the Agent. A local Attempt costs none, which is not unknown.
     backend: str | None = None
     model: str | None = None
+    # The Thinking level it was told to use, None where that was left to the Agent.
+    thinking: str | None = None
     # Of the fallback to Claude after a local Attempt failed: why it failed. None for any other.
     note: str | None = None
     # The limits it ran under: `minutes` and `usd` and `turns`, or for an Agent that counts tokens
@@ -361,6 +385,10 @@ class Attempt(SQLModel, table=True):
     # Accept is through. None for any other. Its keys, and those of an Attempt of a Merge step, are
     # read and written only in `branch_merging.record` (`CombineMerge`, `merge_of`).
     merging: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
+    # Of a step that a Merge step's `reviewed` or `tested` names (ADR-0073): the commit the
+    # Task's branch was at as the Attempt began, and as it ended. None for any other.
+    head_before: str | None = None
+    head_after: str | None = None
     started_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     # A round of asking (ADR-0021): what this Attempt asked, and the user's Answer to it. Both

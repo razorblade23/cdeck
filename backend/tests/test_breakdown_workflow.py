@@ -1,10 +1,15 @@
 """The shipped Breakdown Workflow (a flat version 2 file with Guards and a Repeat, T-915, ADR-0063)
 and its implement Workflow, on a Local Task or a Project with a repo: spec, spec Gate, Note,
 decompose, a plan Gate whose go creates the Child Tasks, runs them as a stack, joins, combines,
-reviews and fixes in a Repeat of at most two Passes, runs the full test suite and merges
-(docs/workflows/breakdown.md). Each outcome of the old nested file has a test here: the path
-taken, the Steps Skipped and the Notification sent. Triage is a Workflow of its own; this one is
-picked for `large`."""
+reviews and fixes in a loop that ends (T-1172), runs the full test suite and merges
+(docs/workflows/breakdown.md). Each path has a test here: the path taken, the Steps Skipped and
+the Notification sent. Triage is a Workflow of its own; this one is picked for `large`.
+
+The paths of the loop are also run on a Project laid out unlike this repository: a Makefile, no
+GitHub and no tests of its own beside what the stand-in Agent reports.
+"""
+
+# ruff: noqa: E501, F811  (the prompt text stands here line by line; `gearbox` is a fixture)
 
 import json
 import re
@@ -24,15 +29,39 @@ from reference_helpers import (
     NOT_RUN,
     answer,
     at_a_gate,
+    commits_in,
+    fixed,
+    implemented,
     kinds,
+    page_checked,
     prompt_of,
     reviewed,
+    tidied,
     took,
 )
 from run_helpers import dispatched, finished, get_run
 from sqlmodel import Session, select
+from test_asking import answer as reply
+from test_findings import finding
 from test_join_steps import settle
 from test_projects import make_project
+from test_review_loop import (
+    BAR,
+    FIX,
+    LATER_PASSES,
+    PAGE_CHECK,
+    PASS_1,
+    STOPPED_AT_THE_PAGES,
+    STOPPED_AT_THE_REVIEW,
+    TIDY,
+    TIDY_UP,
+    gearbox,  # noqa: F401  (a fixture)
+    installed_in,
+    ready,
+    shape,
+    spaced,
+    states,
+)
 from test_run_cancelling import wait_for_supervisor_to_end
 from test_sync import REPO
 from test_tasks import make_task
@@ -40,17 +69,30 @@ from test_web_push import register
 from workflow_helpers import listed
 from worktree_helpers import updated
 
+from cdeck.workflows import starting_points
 from cdeck.workflows.models import Step
 
 WORKFLOWS = Path(__file__).parents[2] / "docs" / "workflows"
 SHIPPED = WORKFLOWS / "breakdown.yaml"
+FOLDERS = pytest.mark.parametrize(
+    "folder", [WORKFLOWS, starting_points.TEMPLATES], ids=["docs", "shipped"]
+)
+# `review` in Pass 1 (T-1155, first Note).
+PASS_1_OF_REVIEW = """\
+# In Pass 1
+1. Review the combined branch with the skill code-review. The fixed point is the merge-base of this branch with the repository's
+   default branch. The spec is the one below. The Standards reviewer runs on Sonnet and the Spec reviewer on Opus. Do this
+   before you read "Another review", so that it doesn't narrow what you look for.
+2. Then go through "Another review", below. Its grades are a proposal, not a ruling.
+"""
 IMPLEMENT = WORKFLOWS / "implement.yaml"
 SPEC = "## Spec\nGoal: ship it.\nAcceptance: it works."
 SUBTASKS = [
     {"title": "First", "body": "Do A.\n\nAcceptance: A works."},
     {"title": "Second", "body": "Do B on top of A.", "blocked_by": [0]},
 ]
-SUMMARY = {"outcome": "done", "summary": "built"}
+OWN_CHECK = {"checked": "-", "pages": ""}
+SUMMARY = {"outcome": "done", "summary": "built", **OWN_CHECK}
 SUITE = {"outcome": "passed", "summary": "No test failed."}
 SKILLS = [
     "breakdown-grill",
@@ -67,20 +109,21 @@ GRILLED = {
     "reason": "-",
 }
 SPECCED = {"outcome": "done", "spec": SPEC, "questions": ""}
-CLEAN = reviewed(
-    reason="-",
-    judgement="Nothing to fix. Deferred: the README typo, outside this spec.",
-    standards="No findings.",
-)
-FIX = reviewed(
-    "fix",
-    reason="-",
-    brief="Add B, which the spec asks for.",
-    judgement="Spec: B is missing (fix).",
-)
+
+
+def judged(verdict: str = "clean", *found: dict, **more: str) -> dict:
+    """The output of `breakdown`'s review: that of `small`, and why it escalates."""
+    return reviewed(verdict, *found, **{"reason": "-", **more})
+
+
+CLEAN = judged()
+MISSING_B = finding(title="B is missing", basis="spec")
+FIX_B = judged("fix", MISSING_B, brief="Add B, which the spec asks for.")
+B_FIXED = judged("clean", finding(title="B is missing", basis="spec", state="fixed"))
+PLAIN = {"report": "#1 blocking: B is missing."}
 PLANNED = {"outcome": "done", "subtasks": SUBTASKS, "questions": ""}
-FIXED = {"outcome": "fixed", "summary": "Added B.", "questions": ""}
-BODY = ["review", "fix"]
+FIXED = {**fixed(), "summary": "Added B."}
+BODY = ["plain", "review", "page-check", "fix"]
 TOP_LEVEL = [
     "grill",
     "spec",
@@ -94,6 +137,10 @@ TOP_LEVEL = [
     "combine",
     "told",
     "polish",
+    "stuck-note",
+    "overrule",
+    "look",
+    "tidy",
     "suite",
     "describe",
     "merge",
@@ -138,6 +185,21 @@ def test_a_skill_names_only_what_its_steps_output_has(step_id: str) -> None:
     assert names_in("\n".join(lines)) - known == set()
 
 
+def test_the_spec_has_a_goal_at_its_top_and_each_child_task_its_own_limits() -> None:
+    steps = steps_of(SHIPPED.read_text())
+    spec = skill_of(steps["spec"]).split("<spec-template>")[1].split("</spec-template>")[0]
+    ticket = skill_of(steps["decompose"]).split("<issue-template>")[1].split("</issue-template>")[0]
+
+    assert spec.strip().startswith(
+        "## Goal\n\nStart with `Goal`, one or two sentences on what is different for whom"
+        " afterwards, in place of a summary, and end with `Out of scope`. If you can't tell what"
+        " the Task is for, ask; don't make up a Goal."
+    )
+    assert re.findall("^## (.+)$", spec, re.M)[-1] == "Out of Scope"
+    assert "\nGoal of the whole: " in ticket
+    assert "\n## Out of scope\n" in ticket
+
+
 def test_the_grill_skill_names_what_an_escalation_is_assessed_by() -> None:
     step = steps_of(SHIPPED.read_text())["grill"]
     read = {field for part, field in step["assess"].items() if part != "when"}
@@ -157,8 +219,11 @@ def test_the_file_is_version_2_and_flat() -> None:
     assert [s["id"] for s in file["steps"]] == TOP_LEVEL
     polish = steps["polish"]
     assert polish["type"] == "repeat"
-    assert polish["max"] == 2
-    assert polish["until"] == {"value": "review.verdict", "in": ["clean"]}
+    assert (polish["max"], polish["last_pass"]) == (3, "check_only")
+    assert polish["until"] == [
+        {"value": "review.verdict", "in": ["clean"]},
+        {"value": "page-check.verdict", "in": ["clean"]},
+    ]
     assert [s["id"] for s in polish["steps"]] == BODY
     # The old nested steps are gone.
     for gone in (
@@ -186,8 +251,9 @@ def test_a_guard_replaces_each_notify_and_stop_branch() -> None:
         "spec-gate": {"answer": ["go"]},
         "plan-gate": {"answer": ["go"]},
         "told": {"value": ["completed"]},
-        "polish": {"met": [True]},
         "review": {"verdict": ["clean", "fix"]},
+        "overrule": {"answer": ["wrong", "defer"]},
+        "look": {"answer": ["looked"]},
         "suite": {"outcome": ["passed"]},
     }
     # Only a Cancelled child is left out, and only then does the message name them.
@@ -248,31 +314,49 @@ def test_the_file_has_the_shape_it_promises() -> None:
     assert steps["wait"]["type"] == "join"
     assert steps["combine"]["join"] == "wait"
     assert steps["combine"]["resolve"] == {}  # an Agent may resolve Conflicts, with no Grants
-    # The review is the orchestrator of ADR-0045: the skill, read-only, on Opus, with its limits.
-    review = steps["review"]
-    assert review["skill"] == "mattpocock-skills:code-review"
-    assert review["changes_files"] is False
-    assert review["model"] == "opus"
-    assert review["limits"] == {"minutes": 30, "usd": 5}
-    assert "{{ spec.spec }}" in review["prompt"]
-    assert "{{ wait.summaries }}" in review["prompt"]
-    assert "{{ combine.resolved }}" in review["prompt"]
-    assert "combined branch" in review["prompt"]
-    assert "{{ polish.pass }}" in review["prompt"]
-    assert "{{ review.brief }}" in review["prompt"]
-    assert "{{ fix.summary }}" in review["prompt"]
-    assert review["ask"] == {"when": {"verdict": ["needs_info"]}, "questions": "questions"}
-    assert review["assess"] == {
-        "when": {"verdict": ["escalate"]},
-        "kind": "kind",
-        "reason": "reason",
+    for step in steps.values():
+        if step["type"] == "gate":
+            assert "|" not in step["message"]
+
+
+@FOLDERS
+def test_the_passes_their_models_limits_and_keys(folder: Path) -> None:
+    text = (folder / "breakdown.yaml").read_text()
+    steps = steps_of(text)
+    ran_as = {
+        key: (
+            steps[key].get("model"),
+            steps[key].get("thinking"),
+            steps[key].get("keep_model", False),
+            steps[key].get("limits", {}).get("minutes"),
+        )
+        for key in ("plain", "review", "page-check", "fix", "tidy", "suite", "describe")
     }
+
+    assert ran_as == {
+        "plain": ("sonnet", "high", True, 45),
+        "review": ("opus", "medium", True, 45),
+        "page-check": ("sonnet", "high", True, 60),
+        "fix": (None, None, False, 60),
+        "tidy": ("sonnet", None, False, 30),
+        "suite": ("haiku", None, True, 60),
+        "describe": ("haiku", None, True, 10),
+    }
+    plain, review = steps["plain"], steps["review"]
+    assert plain["when"] == {"value": "polish.pass", "in": [1]}
+    assert plain["changes_files"] is False and review["changes_files"] is False
+    assert not {"ask", "findings", "skill", "guard"} & set(plain)
+    assert list(plain["output"]["properties"]) == ["report"]
+    assert review["skill"] == "mattpocock-skills:code-review"
+    assert [s for s, step in steps.items() if "findings" in step] == ["review", "page-check"]
     assert review["output"]["required"] == [
         "verdict",
+        "findings",
+        "tidy_ups",
         "brief",
-        "judgement",
-        "standards",
-        "spec",
+        "page_check",
+        "head",
+        "note",
         "questions",
         "reason",
     ]
@@ -282,28 +366,57 @@ def test_the_file_has_the_shape_it_promises() -> None:
         "needs_info",
         "escalate",
     ]
-    # Gaps are fixed in one step that changes files and the suite runs after the Repeat.
-    fix = steps["fix"]
-    assert fix["changes_files"] is True
-    assert fix["grants"] == ["python", "node", "tests"]
-    assert fix["limits"] == {"minutes": 60, "usd": 10}
-    assert "verify" not in fix
-    assert "fails_on" not in fix
-    assert "guard" not in fix
-    assert fix["ask"] == {"when": {"outcome": ["needs_info"]}, "questions": "questions"}
-    assert fix["output"]["properties"]["outcome"]["enum"] == ["fixed", "partial", "needs_info"]
-    assert "{{ review.brief }}" in fix["prompt"]
-    assert "Commit" in fix["prompt"]
-    assert "Do not push" in fix["prompt"]
-    assert "Never run the repository's full test suite" in fix["prompt"]
-    suite = steps["suite"]
-    assert suite["grants"] == ["python", "node", "tests"]
-    assert "full test suite" in suite["prompt"]
-    assert suite["output"]["properties"]["outcome"]["enum"] == ["passed", "failed", "not_run"]
+    assert review["ask"] == {"when": {"verdict": ["needs_info"]}, "questions": "questions"}
+    assert review["assess"] == {
+        "when": {"verdict": ["escalate"]},
+        "kind": "kind",
+        "reason": "reason",
+    }
+    assert steps["merge"]["reviewed"] == ["review.verdict", "page-check.verdict"]
+    assert steps["merge"]["tested"] == "suite.outcome"
     assert steps["merge"]["fix_checks"] == {"grants": ["python", "node", "tests"]}
-    for step in steps.values():
-        if step["type"] == "gate":
-            assert "|" not in step["message"]
+    assert steps["fix"]["grants"] == ["python", "node", "tests"]
+    assert "verify" not in steps["fix"]
+    assert "  # browser:\n  #   read: " in text
+    assert "browser" not in yaml.safe_load(text)["grants"]
+
+
+def test_the_copy_shipped_is_the_reference_file() -> None:
+    assert (starting_points.TEMPLATES / "breakdown.yaml").read_text() == SHIPPED.read_text()
+
+
+@FOLDERS
+def test_the_prompts_hold_the_tested_wording_and_what_each_step_is_given(folder: Path) -> None:
+    text = (folder / "breakdown.yaml").read_text()
+    steps = steps_of(text)
+    prompts = {
+        key: spaced(steps[key]["prompt"])
+        for key in ("plain", "review", "page-check", "fix", "tidy")
+    }
+    # The spec stands in place of the Task and brief.
+    bar = spaced(BAR).replace("when the Task doesn't ask", "when the spec doesn't ask")
+
+    assert spaced(PASS_1).removeprefix("# In Pass 1 ") in prompts["plain"]
+    assert bar in prompts["plain"] and bar in prompts["review"]
+    assert spaced(LATER_PASSES) in prompts["review"]
+    assert spaced(PASS_1_OF_REVIEW) in prompts["review"]
+    assert spaced(PAGE_CHECK) in prompts["page-check"]
+    assert spaced(FIX) in prompts["fix"]
+    assert spaced(TIDY) in prompts["tidy"]
+    assert "Another review judges it after you. You can ask nothing" in prompts["plain"]
+    for key in ("plain", "review", "page-check", "fix"):
+        assert "{{ spec.spec }}" in prompts[key]
+        assert "{{ your_words }}" in prompts[key]
+        assert "brief.brief" not in prompts[key]
+    for key in ("review", "page-check", "fix"):
+        assert "later word wins over the spec" in prompts[key]
+    for named in ("wait.summaries", "combine.resolved", "plain.report", "polish.pass"):
+        assert "{{ " + named + " }}" in prompts["review"]
+    assert "Judge it against the spec alone" in prompts["review"]
+    assert "{{ wait.summaries }}" in prompts["plain"]
+    assert "{{ wait.summaries }} {{ fix.pages }}" in prompts["page-check"]
+    assert "{{ review.brief }}" in prompts["fix"] and "{{ page-check.brief }}" in prompts["fix"]
+    assert "preview.sh" not in text
 
 
 def installed(
@@ -386,8 +499,11 @@ def test_a_big_issue_is_broken_down_built_as_a_stack_joined_and_reviewed(
     git.commits_on_add = True
     task = installed(client, tmp_path, workflows)
     repository = tmp_path / "repository"
-    built = [{"outcome": "done", "summary": "built A"}, {"outcome": "done", "summary": "built B"}]
-    script(claude, GRILLED, SPECCED, PLANNED, *built, CLEAN, SUITE, DESCRIBED)
+    built = [
+        {"outcome": "done", "summary": "built A", **OWN_CHECK},
+        {"outcome": "done", "summary": "built B", **OWN_CHECK},
+    ]
+    script(claude, GRILLED, SPECCED, PLANNED, *built, PLAIN, CLEAN, SUITE, DESCRIBED)
     run = dispatched(client, task["id"], "breakdown")
     gated = at_a_gate(client, run["id"])
     assert gated["gate"]["step_key"] == "spec-gate"
@@ -478,8 +594,8 @@ def test_a_breakdown_whose_graph_has_several_blockers_runs_to_the_end_and_combin
         {"title": "Top", "body": "Do D.", "blocked_by": [1, 2]},
     ]
     planned = {"outcome": "done", "subtasks": diamond, "questions": ""}
-    built = [{"outcome": "done", "summary": f"built {name}"} for name in "ABCD"]
-    script(claude, GRILLED, SPECCED, planned, *built, CLEAN, SUITE, DESCRIBED)
+    built = [{"outcome": "done", "summary": f"built {name}", **OWN_CHECK} for name in "ABCD"]
+    script(claude, GRILLED, SPECCED, planned, *built, PLAIN, CLEAN, SUITE, DESCRIBED)
     run = dispatched(client, task["id"], "breakdown")
     at_a_gate(client, run["id"])
     answer(client, run["id"], "go")
@@ -535,7 +651,18 @@ def test_a_conflict_is_resolved_shown_at_a_gate_and_pointed_out_to_the_review(
                 "lines": [stand_in_claude.init(skills=SKILLS), stand_in_claude.result(r)],
                 "write_files": {"shared.txt": "both\n", "glue.txt": "x\n"} if r is resolved else {},
             }
-            for r in (GRILLED, SPECCED, apart, SUMMARY, SUMMARY, resolved, CLEAN, SUITE, DESCRIBED)
+            for r in (
+                GRILLED,
+                SPECCED,
+                apart,
+                SUMMARY,
+                SUMMARY,
+                resolved,
+                PLAIN,
+                CLEAN,
+                SUITE,
+                DESCRIBED,
+            )
         ],
     )
 
@@ -617,7 +744,9 @@ def test_a_cancelled_child_ends_the_run_after_the_combine_and_the_message_names_
     assert [c["title"] for c in combine["output"]["combined"]] == ["Second"]
     assert took(done)["told"] == "succeeded"
     # Nothing is reviewed, fixed or tested, and nothing is merged.
-    assert_skipped(done, "polish", "review", "fix", "suite", "describe", "merge", "tell-merged")
+    assert_skipped(
+        done, "polish", "plain", "review", "fix", "suite", "describe", "merge", "tell-merged"
+    )
     assert len(stand_in_claude.calls(claude)) == 5  # no review, no suite
     message = the_message(push_sender)
     assert "These Child Tasks were cancelled and are not in it" in message
@@ -660,6 +789,10 @@ def test_no_at_either_gate_completes_without_going_further_and_says_so(
         "combine",
         "told",
         "polish",
+        "stuck-note",
+        "overrule",
+        "look",
+        "tidy",
         "suite",
         "describe",
         "merge",
@@ -698,10 +831,13 @@ def broken_down(
     the description's."""
     git.commits_on_add = True
     task = installed(client, tmp_path, workflows, github, allowed=allowed)
-    built = [{"outcome": "done", "summary": "built A"}, {"outcome": "done", "summary": "built B"}]
+    built = [
+        {"outcome": "done", "summary": "built A", **OWN_CHECK},
+        {"outcome": "done", "summary": "built B", **OWN_CHECK},
+    ]
     stand_in_claude.script(
         claude,
-        sequence=[answering(r) for r in (GRILLED, SPECCED, PLANNED, *built, review)]
+        sequence=[answering(r) for r in (GRILLED, SPECCED, PLANNED, *built, PLAIN, review)]
         + (after if after is not None else [answering(SUITE), answering(DESCRIBED)]),
     )
     run = dispatched(client, task["id"], "breakdown")
@@ -852,18 +988,20 @@ def test_gaps_are_fixed_reviewed_again_in_pass_2_and_the_suite_runs_on_the_fixed
     push_sender: FakePushSender,
 ) -> None:
     register(client)
-    after = [answering(r) for r in (FIXED, CLEAN, SUITE, DESCRIBED)]
+    after = [answering(r) for r in (FIXED, B_FIXED, SUITE, DESCRIBED)]
 
     done = broken_down(
-        client, git, github, tmp_path, workflows, claude, allowed=True, review=FIX, after=after
+        client, git, github, tmp_path, workflows, claude, allowed=True, review=FIX_B, after=after
     )
 
     ran = [
         (s["key"], s["pass_number"])
         for s in done["steps"]
-        if s["state"] != "skipped" and s["key"] in ("review", "fix", "suite", "describe", "merge")
+        if s["state"] != "skipped"
+        and s["key"] in ("plain", "review", "fix", "suite", "describe", "merge")
     ]
     assert ran == [
+        ("plain", 1),
         ("review", 1),
         ("fix", 1),
         ("review", 2),
@@ -873,13 +1011,16 @@ def test_gaps_are_fixed_reviewed_again_in_pass_2_and_the_suite_runs_on_the_fixed
     ]
     assert took(done)["tell-merged"] == "succeeded"
     calls = stand_in_claude.calls(claude)
-    review_1, fix, review_2 = (c["stdin"] + " ".join(c["argv"]) for c in calls[-5:-2])
-    for seen in ("Add B, which the spec asks for.", "built A", "built B"):
+    plain, review_1, fix, review_2 = (c["stdin"] + " ".join(c["argv"]) for c in calls[-6:-2])
+    assert PLAIN["report"] in review_1
+    assert "built A" in plain and SPEC in plain
+    for seen in ("Add B, which the spec asks for.", "built A", "built B", SPEC):
         assert seen in fix
     assert "Pass 1" in review_1
     assert "Pass 2" in review_2
     assert "Added B." in review_2
-    assert "Add B, which the spec asks for." in review_2
+    assert "#1 blocking, open: B is missing" in review_2
+    assert all("{{" not in p for p in (plain, review_1, fix, review_2))
     # The fix changed files in the Parent Task's Worktree, where the combined branch is.
     [(parent_worktree, _)] = [m for m in git.merged if m[0] == calls[-4]["cwd"]]
     assert Path(parent_worktree).name.startswith(f"T-{done['task_id']}-")
@@ -899,12 +1040,13 @@ def test_a_commit_by_the_fix_step_is_merged_and_not_taken_for_a_moved_branch(
     tmp_path: Path,
     workflows: Path,
     claude: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    git.agent_commits = True  # each Agent step that changes files commits, the fix step too
-    after = [answering(r) for r in (FIXED, CLEAN, SUITE, DESCRIBED)]
+    commits_in(client, git, monkeypatch, "build", "fix")  # the suite commits nothing
+    after = [answering(r) for r in (FIXED, B_FIXED, SUITE, DESCRIBED)]
 
     done = broken_down(
-        client, git, github, tmp_path, workflows, claude, allowed=allowed, review=FIX, after=after
+        client, git, github, tmp_path, workflows, claude, allowed=allowed, review=FIX_B, after=after
     )
 
     combine = next(s for s in done["steps"] if s["key"] == "combine")
@@ -931,7 +1073,7 @@ def test_work_the_fix_step_left_uncommitted_fails_the_merge_step(
 ) -> None:
     after = [
         answering(FIXED, leave_files=["fixed.txt"]),
-        *map(answering, (CLEAN, SUITE, DESCRIBED)),
+        *map(answering, (B_FIXED, SUITE, DESCRIBED)),
     ]
 
     done = broken_down(
@@ -942,7 +1084,7 @@ def test_work_the_fix_step_left_uncommitted_fails_the_merge_step(
         workflows,
         claude,
         allowed=True,
-        review=FIX,
+        review=FIX_B,
         after=after,
         ends="failed",
     )
@@ -964,10 +1106,10 @@ def test_a_clean_pass_2_followed_by_a_failed_suite_merges_nothing(
 ) -> None:
     register(client)
     failed = {"outcome": "failed", "summary": "It broke."}
-    after = [answering(r) for r in (FIXED, CLEAN, failed)]
+    after = [answering(r) for r in (FIXED, B_FIXED, failed)]
 
     done = broken_down(
-        client, git, github, tmp_path, workflows, claude, allowed=True, review=FIX, after=after
+        client, git, github, tmp_path, workflows, claude, allowed=True, review=FIX_B, after=after
     )
 
     assert done["state"] == "completed"
@@ -978,37 +1120,6 @@ def test_a_clean_pass_2_followed_by_a_failed_suite_merges_nothing(
         f"Combined into {combine['output']['branch']}. "
         "Review clean, full test suite failed. Nothing was merged: it needs you."
     )
-    assert github.writes == []
-
-
-@pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_a_review_still_saying_fix_in_pass_2_runs_the_fixer_again_and_merges_nothing(
-    client: TestClient,
-    git: FakeGit,
-    github: FakeGitHub,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
-    push_sender: FakePushSender,
-) -> None:
-    register(client)
-    still = {**FIX, "brief": "C is still missing."}
-    partial = {**FIXED, "outcome": "partial", "summary": "Added half of B."}
-    after = [answering(r) for r in (partial, still, FIXED)]  # no suite after them
-
-    done = broken_down(
-        client, git, github, tmp_path, workflows, claude, allowed=True, review=FIX, after=after
-    )
-
-    assert done["state"] == "completed"
-    assert passes(done, "review") == [1, 2]
-    assert passes(done, "fix") == [1, 2]  # the fix of Pass 2 is not reviewed
-    assert_skipped(done, "suite", "describe", "merge", "tell-merged")
-    assert len(stand_in_claude.calls(claude)) == 3 + 2 + 4  # grill, spec, plan, 2 builds, 4 more
-    message = the_message(push_sender)
-    assert "Review fix after 2 Passes" in message
-    assert "finish it in a Session" in message
-    assert "Nothing was merged" in message
     assert github.writes == []
 
 
@@ -1055,7 +1166,7 @@ def test_a_review_that_needs_info_carried_on_unanswered_stops_without_the_suite(
     register(client)
     questions = "Is C in scope? Recommended: yes."
     asked = {**CLEAN, "verdict": "needs_info", "questions": questions}
-    review, after = (asked, []) if in_pass == 1 else (FIX, [answering(FIXED), answering(asked)])
+    review, after = (asked, []) if in_pass == 1 else (FIX_B, [answering(FIXED), answering(asked)])
     asking = broken_down(
         client,
         git,
@@ -1098,7 +1209,7 @@ def test_a_fix_step_that_needs_info_asks_its_questions(
     workflows: Path,
     claude: Path,
 ) -> None:
-    asked = {"outcome": "needs_info", "summary": "-", "questions": "Keep B optional? (Yes)"}
+    asked = {**fixed("needs_info"), "questions": "Keep B optional? (Yes)"}
 
     asking = broken_down(
         client,
@@ -1108,10 +1219,288 @@ def test_a_fix_step_that_needs_info_asks_its_questions(
         workflows,
         claude,
         allowed=False,
-        review=FIX,
+        review=FIX_B,
         after=[answering(asked)],
         ends="asking",
     )
 
     assert asking["asking"]["step_key"] == "fix"
     assert asking["asking"]["questions"] == "Keep B optional? (Yes)"
+
+
+# --- the paths of the loop, on a Project unlike this repository ---------------------------------
+
+ONE_CHILD = {**PLANNED, "subtasks": [{"title": "Only", "body": "Do A."}]}
+
+
+def approved(client: TestClient, run_id: int) -> None:
+    """`go` at the spec Gate and the plan Gate."""
+    for _ in ("spec-gate", "plan-gate"):
+        at_a_gate(client, run_id)
+        answer(client, run_id, "go")
+
+
+def looped(
+    client: TestClient,
+    claude: Path,
+    workflows: Path,
+    project: dict,
+    *after_the_child: dict,
+    ends: str = "completed",
+) -> tuple[dict, dict]:
+    """A Run with one Child Task, to the state `ends`; `after_the_child` is what the Agents from
+    `plain` on return."""
+    installed_in(workflows, "breakdown")
+    installed_in(workflows, "implement")
+    task = make_task(client, project["id"], "Shift sooner")
+    script(claude, GRILLED, SPECCED, ONE_CHILD, implemented(), *after_the_child)
+    run = dispatched(client, task["id"], "breakdown")
+    approved(client, run["id"])
+    done = settle(client, run["id"], ends)
+    wait_for_supervisor_to_end(client)
+    return task, done
+
+
+def prompts_after_the_child(claude: Path) -> list[str]:
+    return [c["stdin"] for c in stand_in_claude.calls(claude)][4:]
+
+
+LOOP = ("plain", "review", "page-check", "fix")
+AFTER = ("stuck-note", "overrule", "look", "tidy")
+
+
+def test_a_clean_run_is_ready_and_asks_nothing_after_the_plan(
+    client: TestClient, claude: Path, workflows: Path, gearbox: dict
+) -> None:
+    _, run = looped(client, claude, workflows, gearbox, PLAIN, CLEAN, SUITE, DESCRIBED)
+
+    assert ready(run), run["merge_verdict"]
+    assert shape(run, *LOOP) == [
+        ("plain", 1, "succeeded"),
+        ("review", 1, "succeeded"),
+        ("page-check", 1, "skipped"),
+        ("fix", 1, "skipped"),
+    ]
+    assert [took(run)[k] for k in AFTER] == ["skipped"] * 4
+    assert took(run)["merge"] == "skipped"  # no GitHub, and the verdict is given all the same
+    assert run["merge_verdict"]["test"]["holds"] is True
+
+
+def test_a_plain_pass_that_gives_nothing_leaves_the_review_to_the_skill(
+    client: TestClient, claude: Path, workflows: Path, gearbox: dict
+) -> None:
+    _, run = looped(client, claude, workflows, gearbox, {"report": ""}, CLEAN, SUITE, DESCRIBED)
+
+    assert ready(run), run["merge_verdict"]
+    review = prompts_after_the_child(claude)[1]
+    assert "It is empty where that review gave nothing." in spaced(review)
+    assert "{{" not in review
+
+
+def test_what_blocks_is_fixed_and_pass_2_settles_it_without_another_plain_pass(
+    client: TestClient, claude: Path, workflows: Path, gearbox: dict
+) -> None:
+    first = judged("fix", MISSING_B, page_check="needed", head="1" * 40)
+    second = judged(
+        "clean", finding(title="B is missing", basis="spec", state="fixed"), page_check="needed"
+    )
+    seen = page_checked("fix")
+    seen_again = page_checked("clean", finding(title="The button is hidden", state="fixed"))
+
+    _, run = looped(
+        client,
+        claude,
+        workflows,
+        gearbox,
+        PLAIN,
+        first,
+        seen,
+        fixed(pages="make show-dialog"),
+        second,
+        seen_again,
+        SUITE,
+        DESCRIBED,
+    )
+
+    assert ready(run), run["merge_verdict"]
+    assert shape(run, *LOOP) == [
+        ("plain", 1, "succeeded"),
+        ("review", 1, "succeeded"),
+        ("page-check", 1, "succeeded"),
+        ("fix", 1, "succeeded"),
+        ("plain", 2, "skipped"),
+        ("review", 2, "succeeded"),
+        ("page-check", 2, "succeeded"),
+        ("fix", 2, "skipped"),
+    ]
+    assert set(states(run).values()) == {"fixed"}
+    _, _, check_1, fix, review_2, check_2, *_ = prompts_after_the_child(claude)
+    assert "Fixed it." in check_1  # the author's pages are in the Child Runs' summaries
+    assert seen["brief"] in fix and first["brief"] in fix
+    assert f"git diff {'1' * 40}..HEAD" in spaced(review_2)
+    assert "#1 blocking, open: B is missing" in review_2
+    assert "#1 blocking, open: The button is hidden" in check_2
+    assert "make show-dialog" in check_2
+    assert all("{{" not in p for p in prompts_after_the_child(claude))
+
+
+def still_blocking(
+    client: TestClient, claude: Path, workflows: Path, project: dict
+) -> tuple[dict, dict]:
+    last = judged("fix", MISSING_B, note="Both fixes left it wrong.")
+    return looped(
+        client,
+        claude,
+        workflows,
+        project,
+        PLAIN,
+        FIX_B,
+        fixed("partial"),
+        FIX_B,
+        fixed(),
+        last,
+        SUITE,
+        DESCRIBED,
+        ends="at_gate",
+    )
+
+
+def test_what_still_blocks_after_pass_3_is_noted_and_waits_for_you(
+    client: TestClient, claude: Path, workflows: Path, gearbox: dict
+) -> None:
+    task, run = still_blocking(client, claude, workflows, gearbox)
+
+    assert run["gate"]["step_key"] == "overrule"
+    assert shape(run, "plain", "review", "fix") == [
+        ("plain", 1, "succeeded"),
+        ("review", 1, "succeeded"),
+        ("fix", 1, "succeeded"),
+        ("plain", 2, "skipped"),
+        ("review", 2, "succeeded"),
+        ("fix", 2, "succeeded"),
+        ("plain", 3, "skipped"),
+        ("review", 3, "succeeded"),
+        ("fix", 3, "skipped"),
+    ]
+    assert "after 3 Passes" in run["gate"]["message"]
+    [note] = [n["text"] for n in notes_of(client, task) if "Both fixes" in n["text"]]
+    assert "#1 blocking, open: B is missing" in note
+
+
+@pytest.mark.parametrize("text, state", [("wrong", "rejected"), ("defer", "deferred")])
+def test_overruling_what_blocks_goes_on_to_the_suite_and_the_run_is_ready(
+    client: TestClient, claude: Path, workflows: Path, gearbox: dict, text: str, state: str
+) -> None:
+    _, waiting = still_blocking(client, claude, workflows, gearbox)
+
+    answer(client, waiting["id"], text)
+    run = finished(client, waiting["id"])
+
+    assert ready(run), run["merge_verdict"]
+    assert run["merge_verdict"]["reviews"][0]["why"] == "overruled"
+    assert took(run)["suite"] == "succeeded"
+    assert states(run) == {("review", 1): state}
+
+
+def test_stopping_at_the_review_merges_nothing_and_is_not_ready(
+    client: TestClient, claude: Path, workflows: Path, gearbox: dict
+) -> None:
+    _, waiting = still_blocking(client, claude, workflows, gearbox)
+
+    answer(client, waiting["id"], "stop")
+    run = finished(client, waiting["id"])
+
+    assert not ready(run)
+    assert run["merge_verdict"]["reason"] == STOPPED_AT_THE_REVIEW
+    assert_skipped(run, "suite", "describe", "merge", "tell-merged")
+
+
+@pytest.mark.parametrize("text", ["looked", "stop"])
+def test_an_unseen_page_spends_no_fix_and_waits_for_you_to_look(
+    client: TestClient, claude: Path, workflows: Path, gearbox: dict, text: str
+) -> None:
+    unseen = page_checked(pages="unseen", unseen="The admin page needs a login.")
+    _, waiting = looped(
+        client,
+        claude,
+        workflows,
+        gearbox,
+        PLAIN,
+        judged(page_check="needed"),
+        unseen,
+        SUITE,
+        DESCRIBED,
+        ends="at_gate",
+    )
+    assert waiting["gate"]["step_key"] == "look"
+    assert shape(waiting, "fix") == [("fix", 1, "skipped")]
+
+    answer(client, waiting["id"], text)
+    run = finished(client, waiting["id"])
+
+    if text == "looked":
+        assert ready(run), run["merge_verdict"]
+    else:
+        assert run["merge_verdict"]["reason"] == STOPPED_AT_THE_PAGES
+        assert took(run)["suite"] == "skipped"
+
+
+def test_tidy_ups_alone_are_fixed_without_another_review(
+    client: TestClient,
+    git: FakeGit,
+    claude: Path,
+    workflows: Path,
+    gearbox: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commits_in(client, git, monkeypatch, "build", "tidy")
+    review = judged("clean", finding(1, **TIDY_UP), tidy_ups="some")
+
+    _, run = looped(
+        client, claude, workflows, gearbox, PLAIN, review, tidied((1, "fixed")), SUITE, DESCRIBED
+    )
+
+    assert ready(run), run["merge_verdict"]
+    assert shape(run, "review", "fix", "tidy") == [
+        ("review", 1, "succeeded"),
+        ("fix", 1, "skipped"),
+        ("tidy", None, "succeeded"),
+    ]
+    assert states(run) == {("review", 1): "fixed"}
+
+
+def test_what_you_said_in_a_child_run_reaches_the_combined_review_and_its_fix(
+    client: TestClient, claude: Path, workflows: Path, gearbox: dict
+) -> None:
+    installed_in(workflows, "breakdown")
+    installed_in(workflows, "implement")
+    task = make_task(client, gearbox["id"], "Shift sooner")
+    asked = {**implemented("needs_info"), "summary": "Skip the old format? (Yes)"}
+    script(
+        claude,
+        GRILLED,
+        SPECCED,
+        ONE_CHILD,
+        asked,
+        implemented(),
+        PLAIN,
+        FIX_B,
+        fixed(),
+        B_FIXED,
+        SUITE,
+        DESCRIBED,
+    )
+    run = dispatched(client, task["id"], "breakdown")
+    approved(client, run["id"])
+    joined = settle(client, run["id"], "at_join")
+    child = settle(client, joined["children"][0]["run_id"], "asking")
+    assert reply(client, child, "Drop the old format for good.").status_code == 200
+
+    done = settle(client, run["id"], "completed")
+
+    assert ready(done), done["merge_verdict"]
+    plain, review, fix = [c["stdin"] for c in stand_in_claude.calls(claude)][5:8]
+    for prompt in (plain, review, fix):
+        assert "Drop the old format for good." in prompt
+        assert "In Child Task T-" in prompt
+    wait_for_supervisor_to_end(client)

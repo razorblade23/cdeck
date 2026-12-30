@@ -417,3 +417,9 @@ test('the state line: place, Parent Task, Session and Run', () => {
   assert.deepEqual(last(runNeedsYou('cancelled')), { text: 'Cancelled', tone: 'failed' })
   assert.deepEqual(last(runNeedsYou('asking')), { text: 'Has questions', tone: 'gate' })
 })
+
+test('a Completed Run the Desk lists as needing you is toned as waiting on you, not as finished', () => {
+  const item = mapItem(task(1), runNeedsYou('completed'), { lines: [], heldUp: new Map() })
+  assert.equal(item.tone, 'gate')
+  assert.equal(item.state.at(-1)?.tone, 'gate')
+})

@@ -1,6 +1,6 @@
 # A change's Goal is part of the text it is judged against, and only you change it
 
-Status: accepted (T-1096), not built. Amends [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md): work nobody asked for blocks. Amended by [ADR-0076](0076-what-you-say-during-a-run-reaches-every-later-step-that-judges-or-fixes.md): how your words reach the later steps, and that the combined review goes by them over the spec. It is part of the review ladder (T-920), whose spec will say how it is built.
+Status: accepted (T-1096). Amends [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md): work nobody asked for blocks. Amended by [ADR-0076](0076-what-you-say-during-a-run-reaches-every-later-step-that-judges-or-fixes.md): how your words reach the later steps, and that the combined review goes by them over the spec. It is part of the review ladder (T-920), whose spec will say how it is built.
 
 A review needs to know what a change is for, so that it neither asks for more than that nor lets the change grow. Most of this was already written: every finished agent brief in our past Runs, and nearly every spec, said what was out of scope, and reviews rejected findings by it. But nothing said who may change it. In the `small` Workflow the fixer saw neither the Task nor its limits, and the reviewer never saw what you had answered the implementer. A Child Task had no limits of its own.
 

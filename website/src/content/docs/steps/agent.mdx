@@ -85,6 +85,63 @@ A key in `output` that JSON Schema doesn't know makes the file invalid. In a one
 
 You can also let a result fail the step: `fails_on: { verdict: [fix] }` would.
 
+### Return a list of findings
+
+A review often finds several things. Name an array field of `output` with `findings:`, and cdeck gives each entry the same shape and checks it.
+
+```yaml
+- id: review
+  type: agent
+  changes_files: false
+  prompt: |
+    Review the commits on this branch against the Task. Change nothing.
+    Say for each finding whether it blocks the merge.
+
+    {{ task }}
+
+    Open Tasks:
+    {{ open_tasks }}
+  findings: findings
+  output:
+    type: object
+    required: [verdict, findings]
+    properties:
+      verdict: { type: string, enum: [clean, fix] }
+      findings: { type: array }
+```
+
+Leave out the list's `items`, since cdeck fills them in. Every finding then has a number, a title, a grade (`blocking`, `tidy_up` or `other`), a state (`open`, `fixed`, `rejected` or `deferred`), where it is and what is wrong. `{{ open_tasks }}` lists your other unfinished Tasks, so the Agent can say which one already covers a finding.
+
+A list that contradicts itself fails the Step, and the message names the finding. For example, a blocking finding needs a basis, such as an unmet point of the Task, and a `clean` verdict can't leave one open. The [full list of rules](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/spec.md#findings-adr-0070-adr-0075) is in the Workflow spec.
+
+Where a text names `{{ review.findings }}`, it gets one paragraph for each finding, starting like `#3 blocking, open:` and its title. A Workflow keeps one list per Step, and the Workflow editor shows `findings:` but you change it in the file.
+
+### Fix the tidy-ups without another review
+
+A tidy-up is a finding that doesn't block, such as a comment that is no longer true. A later Agent step can fix such findings and report back with `settles:`, so no second review is needed.
+
+```yaml
+- id: tidy
+  type: agent
+  prompt: |
+    Fix the open tidy-ups in this list. Change only documents, comments, tests and names.
+    Return one entry in `answers` for each, by its number. If one is wrong, dispute it and say why.
+
+    {{ review.findings }}
+  settles: { findings: review, from: answers }
+  output:
+    type: object
+    required: [answers]
+    properties:
+      answers: { type: array }
+```
+
+`findings` names the earlier Step whose list it is, and `from` an array field of this Step's `output`, without `items`. Each entry has a `number`, a `result` (`fixed` or `disputed`) and a `reason`.
+
+A fixed tidy-up shows as fixed, and a disputed one as rejected with the Agent's reason. One that no entry names reads **Not fixed** on the Run page, and the Run goes on. Entries for blocking findings are ignored. Nobody checks this Agent's word, so keep its prompt to changes that can't alter behaviour. If the Step that owns the list gives a new list later, the new one stands.
+
+The Workflow editor shows `settles:`, and you change it in the file.
+
 ## Checking the work with Verify commands
 
 A prompt that says "run the tests" is a request. Verify commands are run by cdeck itself, in the Worktree, after the Agent has finished.
@@ -197,6 +254,64 @@ Besides its limits, a Codex step differs in these ways:
 
 `model` picks the model. One you choose when you Dispatch the Run comes before it, for the Steps of that model's Agent.
 
+Add `keep_model: true` where a Step should stay on its own model, such as a review you want on a strong one:
+
+```yaml
+- id: review
+  type: agent
+  model: opus
+  keep_model: true
+  changes_files: false
+  prompt: |
+    Review this Task's branch. Say what is wrong.
+```
+
+A model chosen at Dispatch doesn't reach this Step. It needs a `model`, or the Workflow is invalid. The Dispatch sheet names these Steps once you choose a model, and offers no way to override them. Change the file for that.
+
+## A second Agent for a Plan limit
+
+When your plan's limit runs out in the middle of a Step, the Run fails. With `fallback`, another Agent makes one more Attempt instead:
+
+```yaml
+- id: build
+  type: agent
+  model: opus
+  prompt: |
+    Build this Task and commit your work.
+
+    {{ task }}
+  fallback:
+    agent: codex
+    thinking: high
+```
+
+The second Agent gets the same prompt and the same Grants. `agent` is required and must be the other Agent from the Step's own. `model`, `thinking` and `limits` are optional. What you leave out is that Agent's own default, never the Step's, and a model you choose at Dispatch doesn't apply. A Grant the second Agent can't have, such as Unix sockets for Codex, makes the file invalid.
+
+On the Run page you see two Attempts, and the second says why it was made. If it fails too, the Step fails. A Retry starts with the first Agent again.
+
+Only a reached Plan limit starts it. A logged-out Agent or any other failure fails the Step as usual, and so does a limit cdeck doesn't recognise: how a real hit looks is [not yet confirmed](https://github.com/razorblade23/cdeck/issues/222). The second Agent also stays out if the stopped one had changed a branch it shouldn't have, so that you see the change.
+
+The editor shows `fallback` but has no field for it. Change it in the file.
+
+## How hard it thinks
+
+`thinking` sets the Step's Thinking level: how hard the Agent thinks while it works.
+
+```yaml
+- id: review
+  type: agent
+  changes_files: false
+  thinking: high
+  prompt: |
+    Review the commits on this branch against the Task. Change nothing.
+
+    {{ task }}
+```
+
+The levels are `low`, `medium`, `high`, `xhigh` and `max`, for both Agents. Without `thinking`, the Agent uses its own default. A model you choose when you Dispatch changes the model and keeps the level.
+
+Not every model has every level. Claude Code then uses the next lower one. Codex refuses, and the Step fails with Codex's message.
+
 ## How it can end
 
 **Succeeded.** The Agent finished, its output fits, and the Verify commands passed. The Run goes on.
@@ -278,3 +393,9 @@ An Agent step can also [write the Pull request's description](https://github.com
 ### The `guard` block
 
 <StepFields kind="guard" />
+
+### The `when` block
+
+`when` runs the Step only if an earlier Step gave one of the values you list, and [skips it otherwise](/cdeck/workflows/connecting-steps/#run-a-step-only-when-it-is-needed).
+
+<StepFields kind="when" />

@@ -19,6 +19,7 @@ from cdeck.workflows.step_children import child_lists
 def naming_fields() -> dict[str, list[tuple[str, ...]]]:
     """For each kind of Step, the paths of its fields that name a Step (`x-names-step`), as the
     schema marks them: `("value",)`, or `("create", "from")` for one nested in another field.
+    `*` stands for each item of a list, as in `("until", "*", "value")`.
     """
     found: dict[str, list[tuple[str, ...]]] = {}
     for kind, definition in files.schema()["$defs"].items():
@@ -31,10 +32,13 @@ def naming_fields() -> dict[str, list[tuple[str, ...]]]:
 def _marked(node: Any, path: tuple[str, ...]) -> list[tuple[str, ...]]:
     if not isinstance(node, dict):
         return []
+    shared = str(node.get("$ref", "")).removeprefix("#/$defs/")
+    if shared in files.schema()["$defs"]:  # a block several kinds share, such as `when`
+        node = {**files.schema()["$defs"][shared], **node}
     found = [path] if node.get("x-names-step") else []
     for name, child in (node.get("properties") or {}).items():
         found += _marked(child, (*path, name))
-    return found
+    return found + _marked(node.get("items"), (*path, "*"))
 
 
 def reads(document: Any) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
@@ -80,11 +84,18 @@ def _named(step: dict) -> set[str]:
         for match in REFERENCE.finditer(text) if isinstance(text, str) else ():
             named.add(match.group(1).strip().split(".", 1)[0])
     for path in naming_fields().get(str(step.get("type")), ()):
-        value: Any = step
-        for key in path:
-            value = value.get(key) if isinstance(value, dict) else None
-        named.add(_step_of(value))
+        named.update(_step_of(value) for value in _values(step, path))
     return named
+
+
+def _values(held: Any, path: tuple[str, ...]) -> list[Any]:
+    """What stands at `path`, each item of a list where it says `*`."""
+    if not path:
+        return [held]
+    key, rest = path[0], path[1:]
+    if key == "*":
+        return [v for item in held for v in _values(item, rest)] if isinstance(held, list) else []
+    return _values(held[key], rest) if isinstance(held, dict) and key in held else []
 
 
 def _step_of(value: Any) -> str:

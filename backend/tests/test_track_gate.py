@@ -6,16 +6,19 @@ cdeck records itself, unless the new Track is `human`.
 from pathlib import Path
 
 import stand_in_claude
+import yaml
+from fake_git import FakeGit
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, finished, get_run, models_given, retry_run
 from test_projects import make_project
 from test_run_notifications import sent
-from test_track_handover import TRIAGE, returns, runs_of, task_of, triaging
+from test_track_handover import TRIAGE, described, returns, runs_of, task_of, triaging
 from test_track_run import track_run
 from test_web_push import register
 from track_helpers import add_kinds, pick, project_of, set_track
 from workflow_helpers import minimal, write_workflow
+from worktree_helpers import updated
 
 # A step that revises only what its output gives: any of kind, effort and areas.
 WORK = """\
@@ -51,10 +54,28 @@ def answer(client: TestClient, run_id: int, text: str, note: str = ""):
     return client.post(f"/api/runs/{run_id}/answer", json={"answer": text, "note": note})
 
 
+def escalating(**output: object) -> dict:
+    return {"outcome": "escalate", "why": "Bigger than it looked.", **output}
+
+
 def says(claude: Path, **output: object) -> None:
     """The Agent escalates, giving only `output`'s parts."""
-    given = {"outcome": "escalate", "why": "Bigger than it looked.", **output}
-    stand_in_claude.script(claude, lines=[stand_in_claude.init(), stand_in_claude.result(given)])
+    lines = [stand_in_claude.init(), stand_in_claude.result(escalating(**output))]
+    stand_in_claude.script(claude, lines=lines)
+
+
+def triages_small_then_says(claude: Path, **output: object) -> None:
+    """The Agent routes to `small`, and in the Run which that begins by itself it escalates. Both
+    are given at once: that Run may have called the Agent before a test could say what it returns.
+    """
+    routed = {"outcome": "routed", **described("small"), "why": "It is so."}
+    stand_in_claude.script(
+        claude,
+        sequence=[
+            {"lines": [stand_in_claude.init(), stand_in_claude.result(given)]}
+            for given in (routed, escalating(**output))
+        ],
+    )
 
 
 def working(client: TestClient, tmp_path: Path, workflows: Path, track: str = "small"):
@@ -98,6 +119,28 @@ def test_an_escalate_that_changes_the_track_holds_the_run_at_a_gate_cdeck_adds(
     assert (now["effort"], now["assessment_source"], now["track"]) == ("trivial", "you", "trivial")
     assert [r["id"] for r in runs_of(client, task)] == [run["id"]]
     assert [o["key"] for o in run["outline"]] == ["triage", "tell"]  # the file's copy
+
+
+def test_a_run_that_a_track_change_ended_before_its_merge_step_is_not_ready(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path, git: FakeGit
+) -> None:
+    project, task = working(client, tmp_path, workflows, "small")
+    git.make_repository(Path(project["working_dir"]))
+    document = yaml.safe_load(WORK)
+    # What a Merge step needs before it, which the Run never reaches.
+    build = {"id": "build", "type": "agent", "prompt": "Build."}
+    document["steps"][1:] = [build, {"id": "ship", "type": "merge"}]
+    write_workflow(workflows, "work", yaml.safe_dump(document))
+    updated(client, project["id"], parallel_sessions=True)
+    says(claude, effort="large")
+    run = finished(client, dispatched(client, task["id"], "work")["id"])
+    assert run["merge_verdict"] is None  # At the Gate the Run is not over
+
+    assert answer(client, run["id"], "no").status_code == 200
+
+    found = get_run(client, run["id"])["merge_verdict"]
+    assert (found["ready"], found["code"]) == (False, "moved_to_track")
+    assert (found["ended_by_answer"], found["changed_files"]) == (True, False)
 
 
 def test_go_saves_the_assessment_and_begins_the_next_run_approved_by_the_answer(
@@ -406,11 +449,10 @@ def test_a_run_begun_by_a_carried_over_approval_that_moves_to_human_only_notifie
     project, task = triaging(client, tmp_path, workflows)
     write_workflow(workflows, "small", WORK)
     pick(client, project["id"], small="small")
-    returns(claude, "small")
+    triages_small_then_says(claude, kind="human", why="Needs a call.")
     first = finished(client, track_run(client, task["id"]).json()["id"])
     second = get_run(client, first["follow_on"]["run_id"])
     assert second["carried_from"]["run_id"] == first["id"]
-    says(claude, kind="human", why="Needs a call.")
 
     ended = finished(client, second["id"])
 
@@ -426,10 +468,8 @@ def test_a_run_begun_by_a_carried_over_approval_that_moves_to_another_track_need
     project, task = triaging(client, tmp_path, workflows)
     write_workflow(workflows, "small", WORK)
     pick(client, project["id"], small="small")
-    returns(claude, "small")
+    triages_small_then_says(claude, effort="trivial", why="Smaller.")
     first = finished(client, track_run(client, task["id"]).json()["id"])
-    says(claude, effort="trivial", why="Smaller.")
-
     run = finished(client, first["follow_on"]["run_id"])
 
     assert run["state"] == "at_gate"

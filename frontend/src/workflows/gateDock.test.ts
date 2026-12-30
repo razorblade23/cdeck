@@ -17,6 +17,7 @@ test('a Run At a Gate pins its message and answers, and no other Run pins a Gate
     delegations: [],
     trackChange: null,
     resolutions: null,
+    findings: null,
   })
   assert.equal(gateDock({ state: 'running', gate: null }), null)
   assert.equal(gateDock({ state: 'at_gate', gate: null }), null)

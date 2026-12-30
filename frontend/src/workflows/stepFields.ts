@@ -5,18 +5,18 @@ import type { StepKind, TreeStep, WrittenField } from './stepTree.ts'
  * field the Step sets goes under More. This is the one place the list is kept.
  */
 export const OPEN_FIELDS: Readonly<Record<StepKind, readonly string[]>> = {
-  agent: ['skill', 'changes_files', 'verify', 'guard'],
-  model: ['backend', 'guard'],
+  agent: ['when', 'skill', 'changes_files', 'verify', 'guard'],
+  model: ['when', 'backend', 'guard'],
   condition: ['value', 'guard'],
-  repeat: ['max', 'until', 'guard'],
+  repeat: ['max', 'until', 'last_pass', 'guard'],
   issue: ['comment'],
-  task: ['add', 'remove', 'note'],
-  notify: ['message'],
-  gate: ['message', 'answers', 'guard'],
+  task: ['when', 'add', 'remove', 'note'],
+  notify: ['when', 'message'],
+  gate: ['when', 'message', 'answers', 'guard'],
   delegate: ['tasks', 'workflow', 'approved_by', 'resolve'],
   join: ['delegate'],
   combine: ['join', 'resolve'],
-  merge: [],
+  merge: ['reviewed', 'tested'],
 }
 
 /** A text over this many characters, or over one line, is cut short on the card. */

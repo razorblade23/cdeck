@@ -29,6 +29,7 @@ from cdeck.git import Git
 from cdeck.github import FailedCheck, GitHub
 from cdeck.workflows import branch_merging
 from cdeck.workflows.combining import entries
+from cdeck.workflows.merge_verdict import Claims
 from cdeck.workflows.models import Run, Step
 
 # Why a Skipped step was Skipped, by the code, in words for the Run page.
@@ -102,11 +103,35 @@ class Facts:
     resolved: tuple[dict[str, Any], ...] = ()  # the Resolutions of the rounds so far
     # What any Merge step or press resolved for the Task, in this Run or another.
     resolutions: branch_merging.TaskResolutions = branch_merging.TaskResolutions()
+    worktree: str | None = None
+    claims: Claims = Claims()  # what `reviewed` and `tested` come to (ADR-0073)
+    made_before: tuple[str, ...] = ()  # the step's own commits from before a Retry
 
     @property
     def may_fix(self) -> bool:
         """Whether a failed check starts another round."""
         return self.fix_checks and len(self.fixes) < self.fix_rounds
+
+    @property
+    def own_commits(self) -> frozenset[str]:
+        """The commits the step made itself, by `resolve` or `fix_checks`, before a Retry too."""
+        made = commits_made(self.fixes, self.resolved)
+        return made | frozenset(self.made_before) | self.claims.verified
+
+
+def commits_made(
+    fixes: tuple[dict[str, Any], ...], resolved: tuple[dict[str, Any], ...]
+) -> frozenset[str]:
+    """The commits these rounds left, as a Merge step's output lists them."""
+    made = [f.get("commit") for f in fixes] + [r.get("merge_commit") for r in resolved]
+    return frozenset(c for c in made if c is not None)
+
+
+def made_by(step: Step) -> list[str] | None:
+    """What a Retry keeps of the step before it clears the output: every commit of its own."""
+    held = step.output or {}
+    made = commits_made(tuple(held.get("fixes") or []), tuple(held.get("resolved") or []))
+    return sorted(made | frozenset(step.made_before or ())) or None
 
 
 @dataclass(frozen=True)
@@ -235,7 +260,11 @@ def facts_of(
     earlier = list(
         db.exec(
             select(Step)
-            .where(Step.run_id == run.id, col(Step.position) < step.position)
+            .where(
+                Step.run_id == run.id,
+                col(Step.position) < step.position,
+                col(Step.replaced).is_(False),
+            )
             .order_by(col(Step.position))
         )
     )
@@ -257,6 +286,7 @@ def facts_of(
         switch_on=project.merge_without_you,
         method=project.merge_method,
         branch=task.worktree_branch,
+        worktree=task.worktree_path,
         wait_for_checks=project.wait_for_checks,
         left_out=any(_left_out(s) for s in earlier),
         accepted_head=fixed_at or accepted_head(earlier, step),
@@ -267,6 +297,7 @@ def facts_of(
         resolve_rounds=resolve_rounds,
         resolved=resolved,
         resolutions=branch_merging.task_resolutions(db, task.id),
+        made_before=tuple(step.made_before or ()),
     )
 
 
@@ -328,8 +359,15 @@ def carry_out(
     found = _assess(db, git, github, facts, run_id)
     if not isinstance(found, merging.Assessment):
         return found
-    if found.merged is None and (failure := _failure_of(found, facts)) is not None:
-        return failure
+    if found.merged is None:
+        failure = _failure_of(found, facts)
+        if isinstance(failure, Failed):
+            return failure
+        # Before anything is resolved or pushed: nothing is merged that is not good.
+        if (unready := _unready(facts, found.head, None)) is not None:
+            return unready
+        if failure is not None:
+            return failure
     if (stop := (before_push or recheck)()) is not None:
         return stop
     try:
@@ -421,11 +459,21 @@ def _merge(
             resolved = tuple(
                 {**r, "tested": "checks"} if r["tested"] is None else r for r in resolved
             )
+    if prepared.merged is None and (unready := _unready(facts, prepared.head, checks_passed)):
+        return unready
     try:
         merged = merging.complete(github, facts.task_id, found, prepared)
     except DomainError as error:
         return Failed("merge_refused", error.message)
     return Merged(merged, output_of(merged, facts.fixes, resolved))
+
+
+def _unready(facts: Facts, head: str | None, checks_passed: bool | None) -> Failed | None:
+    """What fails the step because `reviewed` or `tested` does not hold for `head`; `checks_passed`
+    None where the checks are yet to be read.
+    """
+    found = facts.claims.problem(head or "", facts.own_commits, checks_passed)
+    return None if found is None else Failed(*found)
 
 
 @dataclass(frozen=True)

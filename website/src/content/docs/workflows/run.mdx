@@ -20,6 +20,8 @@ Both open the same sheet.
 
 <Shot src={dispatch} alt="The Dispatch sheet for the Task Sort the shopping list by aisle. It lists the Steps of quick-fix, then the text you approve, a model picker and the Dispatch button." caption="The Steps, the exact text the Agents get, and the model." />
 
+The **Model** picker starts at Default, which leaves each Step its own model. One you choose is used instead, for the Steps of its Agent. A Workflow can [keep a Step on its own model](/cdeck/steps/agent/#claude-code-or-codex), and the sheet then names those Steps.
+
 **Read the text you approve.** It is the Task's title, body and Notes, and the Comments of its Issue. Other people or Agents may have written parts of it, and your Agents will act on it. If the text changes before you press **Dispatch**, nothing starts.
 
 The Run keeps that text. A Note you add later isn't in it.
@@ -47,11 +49,37 @@ The Card shows the state of the Run and the Step it is on. Press that line to op
 
 <Shot src={running} alt="The Desk on the left and, beside it, the Run page of Sync ticked items between phones. The Steps plan and ok read Succeeded. The Step implement is Running, 7 of 30 minutes used, with buttons for more time, the Agent's log and a box to steer it." caption="Finished Steps fold away. The running one shows its log and its time." />
 
-You don't have to watch. The Desk lists every Run that needs you, and [Notifications](/cdeck/notifications/) reach you elsewhere if you turn them on.
+You don't have to watch. The Desk lists every Run that needs you, also one that ended [not ready to merge](/cdeck/merging/#what-the-desk-tells-you), and [Notifications](/cdeck/notifications/) reach you elsewhere if you turn them on.
+
+A Step that says **Skipped** did not run, and the page says why. It may be on a branch a [Condition](/cdeck/steps/condition/) didn't take, or its [`when`](/cdeck/workflows/connecting-steps/#run-a-step-only-when-it-is-needed) wasn't met. In a [Repeat](/cdeck/steps/repeat/), the rest of a Pass is Skipped once the Repeat has ended, on a match or at the last check.
+
+Each Attempt of an Agent step, one go of it, has a fold of its own. Open it to see the model it ran with, where cdeck knows it, and its [Thinking level](/cdeck/steps/agent/#how-hard-it-thinks), if the Step sets one.
+
+### Is it ready to merge
+
+The top of the Run page says whether the work is ready to merge, if the Workflow ends in a [Merge step](/cdeck/steps/merge/). Below that are a few lines: what the review said, how the tests went, the `verify` commands, and the commits made after the review.
+
+A Run that isn't ready gives its reason first. You can still merge it, with **Merge anyway**. Once the Run has merged the work itself, a ready one reads **Was ready to merge**.
+
+A review line and a test line appear only if the Merge step [names those Steps](/cdeck/steps/merge/#merge-only-work-that-passed). Otherwise a line says that the Workflow doesn't. A Run that failed or was cancelled before the Merge step reads **Not judged** and shows what is known.
+
+A line also tells you if the default branch has moved on since. Nothing is tested again for that, and the verdict stays.
+
+### What a review found
+
+A Step can [return a list of findings](/cdeck/steps/agent/#return-a-list-of-findings), as a review does. The Run page then has a section **Findings** under its Steps, with the list of each such Step under its name. In a [Repeat](/cdeck/steps/repeat/), it is the list of the latest Pass that gave one.
+
+Open findings come first, then the deferred ones. The rejected and fixed ones are folded away, and a rejected or deferred finding says why. Two Steps that found the same fault both show it.
+
+A later Step can [fix the tidy-ups](/cdeck/steps/agent/#fix-the-tidy-ups-without-another-review), the findings that don't block. Its answer shows here once it has succeeded: fixed, rejected if it disputed one, or **Not fixed** if it left one out.
+
+At a [Gate](/cdeck/steps/gate/#overrule-a-review) you can overrule blocking findings. Those say **Overruled by you**, with your note as the reason.
+
+A deferred finding is not lost. When the Run ends, whether it Completed, Failed or was Cancelled, cdeck makes a Task of it in **Later**, with the Label `needs-triage`. No Run starts on that Task until you start one. It waits for the Task it came from, unless the fault is older than the change. If an unfinished Task already covers the finding, cdeck makes no second one. Either way the finding links to its Task.
 
 ### Steer the Agent
 
-Type under **Steer this step** and press **Send**. The Agent reads your message after the tool call it is on, and carries on in the same conversation. If the Step ends first, the message is marked **Not delivered**.
+Type under **Steer this step** and press **Send**. The Agent reads your message after the tool call it is on, and carries on in the same conversation. If the Step ends first, the message is marked **Not delivered**. Either way, a later Step whose prompt names [`{{ your_words }}`](/cdeck/workflows/connecting-steps/#pass-on-what-you-said) reads it.
 
 ### Give it more time
 

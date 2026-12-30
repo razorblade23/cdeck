@@ -2707,6 +2707,34 @@ form.fits-phone,
   padding-left: 1.2rem;
 }
 
+/* Why a Run is or isn't ready to merge, on its page and in the Merge dialog. */
+.readiness {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.readiness p,
+.readiness ul {
+  margin: 0;
+}
+
+.readiness ul {
+  padding-left: 1.2rem;
+}
+
+.readiness-head {
+  font-weight: 600;
+}
+
+.readiness-head[data-tone='ready'] {
+  color: var(--state-ready);
+}
+
+.readiness-head[data-tone='not-ready'] {
+  color: var(--warning);
+}
+
 /* The Merge dialog: what it asks is final, so its controls are big enough to tap the right one. */
 .merge-dialog.fits-phone :is(button, select, input:not([type='checkbox'])) {
   min-height: 2.75rem;
@@ -3278,6 +3306,84 @@ button.run-track-reason[aria-expanded='true'] {
   margin-top: 0.6rem;
 }
 
+/* The findings of a Run, under each step's name: rows with a line between, no box of their own. */
+.run-findings,
+.run-findings-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+}
+
+.run-findings {
+  gap: 0.75rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+
+.run-findings :is(h2, h3) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.run-findings h2 {
+  font-size: 1.05rem;
+}
+
+.run-findings h3 {
+  font-size: 0.95rem;
+}
+
+.run-findings :is(h2, h3) small,
+.run-finding-facts {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-finding-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.run-finding-rows > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.2rem;
+  padding: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+
+.run-finding-rows > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.run-findings p.muted:not(.run-finding-facts),
+.run-finding-title {
+  font-size: 0.875rem;
+}
+
+.run-finding-title {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-finding-text {
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 600px) {
+  .run-findings summary {
+    min-height: 2.75rem;
+    align-content: center;
+  }
+}
+
 .run-unreached-toggle {
   display: flex;
   align-items: center;
@@ -3527,6 +3633,26 @@ button.run-track-reason[aria-expanded='true'] {
   display: grid;
   gap: 0.5rem;
   flex-shrink: 0;
+}
+
+.run-gate-findings h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.run-gate-findings h3 small {
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.run-gate-findings > p,
+.run-gate-findings .run-finding-title,
+.run-gate-findings .run-finding-text {
+  font-size: 0.875rem;
 }
 
 .run-gate-effects {
@@ -5922,6 +6048,15 @@ button.run-track-reason[aria-expanded='true'] {
 
 .desk-waiting {
   color: var(--muted);
+}
+
+/* Why a Run is not ready to merge: its words in the item's own text, its icon in the tone. */
+.desk-reason {
+  color: var(--text);
+}
+
+.desk-reason .desk-status-icon {
+  color: var(--tone);
 }
 
 .desk-activity {

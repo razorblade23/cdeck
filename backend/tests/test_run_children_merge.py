@@ -263,6 +263,8 @@ def test_a_cancelled_child_skips_the_merge_and_the_task_waits_to_review(
     merge = step_of(done, "merge")
     assert merge["state"] == "skipped"
     assert "left out" in merge["skip_reason"]
+    verdict = done["merge_verdict"]
+    assert (verdict["ready"], verdict["code"]) == (False, "left_out")
     assert github.writes == []
     assert task_of(client, parent)["column"] != "done"
 
@@ -286,5 +288,7 @@ def test_a_merge_step_in_the_child_workflow_is_skipped_so_the_set_ends_in_one_pu
         merge = step_of(child, "merge")
         assert merge["state"] == "skipped"
         assert "Child Run" in merge["skip_reason"]
+        assert child["merge_verdict"] is None  # a Child Run is not judged
+    assert done["merge_verdict"]["ready"] is True
     assert [w[0] for w in github.writes] == ["create_ready_pull_request", "merge"]
     assert [task_of(client, t)["column"] for t in [*kids, parent]] == ["done"] * 3

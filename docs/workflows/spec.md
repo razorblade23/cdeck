@@ -98,11 +98,15 @@ The reference pipeline every decision was tested against is the real one: `/tria
 
 A tree.
 Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine`, `merge` or, in a version 2 file, `repeat`.
+In a version 2 file an Agent, Model, Gate, Task or Notify step may also say [`when`](#steps-that-run-only-when-needed-adr-0080) it runs.
 
-- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
+- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; [`findings:`](#findings-adr-0070-adr-0075); `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; [`keep_model`](#keeping-a-steps-model-adr-0078); `thinking` (the Thinking level: `low`, `medium`, `high`, `xhigh` or `max`); `limits`; [`fallback`](#fall-back-at-a-plan-limit-adr-0081); and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
   Codex takes `minutes` and `tokens` (by default 30 minutes and 2,000,000 tokens) and refuses `usd`, `turns` and a Grant with `unix_sockets` or `command_minutes`.
   A file may also name `agent:` at its top, for each Agent step that names none.
+  `thinking` is passed to Claude Code as `--effort` and to Codex as `model_reasoning_effort`; left out, the Agent's own default applies ([ADR-0033](../adr/0033-each-agent-offers-its-own-models.md#addendum-the-thinking-level-of-a-step-t-1156)).
+  The file is checked against those five words only, not against what a model takes: where a model lacks the level, Claude Code runs the next lower one, and Codex refuses, which fails the Attempt with Codex's own words.
+  A model chosen at Dispatch keeps it. Model steps and the `resolve`, `fix_checks` and `verify` blocks don't take it.
   A step fails on `fails_on`, such as `{outcome: [blocked]}`, besides the failures cdeck finds itself.
   It may declare [`ask`](#asking-adr-0021).
   A read-only one may [write the Pull request's description](#writing-the-pull-requests-description-adr-0067) with `pull_request:`.
@@ -110,7 +114,7 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
   Only that one is loaded, so it can't call your other personal skills, and it wins over a plugin's skill of the same bare name.
   The repository's own `.claude/skills` are not loaded.
 - **model:** one prompt to a model and one structured answer, with no tools (ADR-0028).
-  It has `prompt:`, a required `output:` (as an Agent step's), `backend`, `model`, `limits` of `minutes` only (30 by default), `fails_on`, `ask` and `assess`, which act as on an Agent step.
+  It has `prompt:`, a required `output:` (as an Agent step's), `backend`, `model`, [`keep_model`](#keeping-a-steps-model-adr-0078), `limits` of `minutes` only (30 by default), `fails_on`, `ask`, `assess` and [`findings`](#findings-adr-0070-adr-0075), which act as on an Agent step.
   It has no `skill`, `changes_files`, `grants`, or `usd` and `turns` limits, Later Steps read `{{ <step>.<field> }}` of its output as of an Agent step's.
   - `backend: <name>` names a [Backend](../setup.md#backends) set in cdeck's Settings, never an address, so a file the web writes can't send text anywhere.
     Left out, the step runs on Claude.
@@ -145,6 +149,7 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
     - go
     - { answer: no, does: Nothing is written to the Issue. }
   ```
+  An object may also have [`findings: rejected` or `findings: deferred`](#overruling-findings-at-a-gate-adr-0075), which does change what the Answer does.
 - **delegate:** `tasks`, `workflow` and `approved_by`, all required.
   Begins a Child Run on each Child Task a creating Task step made (see [Delegating](#delegating-adr-0024)).
 - **join:** `delegate`, required: the id of a Delegate step that comes before it on every path.
@@ -163,7 +168,7 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
 
 ### Repeat steps and Passes (ADR-0063)
 
-A Repeat step holds Steps of its own and runs them again and again, each time through a **Pass**, until a value one of them wrote matches `until`, at most `max` times.
+A Repeat step holds Steps of its own and runs them again and again, each time through a **Pass**, until the values they wrote match `until`, at most `max` times.
 It is for a review and its fix, which then are written once:
 
 ```yaml
@@ -198,15 +203,17 @@ steps:
 ```
 
 - **`max`** is required, a whole number from 1 to 3.
-- **`until`** is `{value: <step>.<field>, in: [<values>]}`, written like a Condition's `value`.
+- **`until`** is `{value: <step>.<field>, in: [<values>]}`, written like a Condition's `value`, or a list of one or more of them, all of which must match ([ADR-0080](../adr/0080-a-step-can-say-when-it-runs-and-a-repeats-last-pass-can-end-at-its-check.md)).
   `<step>` is a Step directly in `steps`, not one inside a Condition of its body; it is an Agent step, a Model step or a Gate.
   `<field>` is a field of its output with an `enum` (a Gate's `answer` has the names of its answers), and each value of `in` is one of that `enum`.
   A value that the output has by its text matches, as a Condition's does.
 - **The body** holds Agent, Model, Condition, Gate and Notify steps and nothing else: a Merge, Issue, Task, Delegate, Join or Combine step, or another Repeat step, is invalid, so that a Pass writes nothing outside the Task's branch and the Repeat is at most `max` times its body.
   A Condition in the body may nest as elsewhere, and its Steps count as the body's.
   Step ids are unique across the file, bodies included.
-- **When it ends.** `until` is checked right after the Step it names has succeeded: a match ends the Repeat at once, and the Steps of that Pass not yet reached are recorded as Skipped, with the reason.
+- **When it ends.** `until` is checked once the last Step it names, in the order of `steps`, has succeeded or was Skipped: a match ends the Repeat at once, and the Steps of that Pass not yet reached are recorded as Skipped, with the reason.
+  Each value is that of its Step's latest output in any Pass, read as [`when`](#steps-that-run-only-when-needed-adr-0080) reads it. A Step with no output yet counts as matching, so only what a Step did say keeps the Repeat open. An output that lacks the field does not match.
   Otherwise the Pass goes on to its last Step, and the next Pass begins, unless `max` Passes have run: then the Repeat Fails with the reason `repeat_spent` and so does the Run.
+- **`last_pass: check_only`** ends the last Pass at that check. Where `until` doesn't match in Pass `max`, the Repeat succeeds there with `met: false`, the rest of the Pass is recorded Skipped and the Run goes on; it does not Fail. A Guard on `met` still decides. It is the only value, and without the key all is as above. The Workflow editor shows it and has no field for it, and it shows a list in `until` without editing it: change both in the YAML view.
   A Repeat with a [Guard](#guards-adr-0063) on `met` doesn't Fail then: it ends, with `met: false`, and the Guard decides (see below).
 - **Gates and Asking in a body** ask again in each Pass: a Step of a Pass is a new record, so a Gate waits for an Answer of its own in every Pass and never reuses an earlier Pass's, and a Step that asks does so again, with the Answers of the Passes before kept on their records. The Run page names the Pass the Run waits in.
 - **Retry** of a Run that Failed in a Step of the body carries on in the Pass it Failed in: the Step begins a new Attempt as anywhere else, the Steps already succeeded in that Pass and every earlier Pass stay as they are, and the Pass goes on from there. A Run Cancelled in a Pass is Retried the same way, the Repeat step running again with it. Steering, Accept and raised limits on a Retry work for a Step in any Pass. A Run whose Repeat Failed with `repeat_spent` is not Retried: no Pass is left to carry on in.
@@ -215,10 +222,19 @@ steps:
 - **References.** `{{ <id>.<field> }}` of a Step in the body reads its latest Pass that has an output.
   In the body a Step before the reader is read as of this Pass and one after it as of the Pass before: `fix` above is empty in Pass 1, which is not a problem of the file, and the fix of Pass 1 in Pass 2.
   After the Repeat the reader gets the last Pass.
-  A Step after the Repeat may name the Steps of the body up to the one `until` names, which have run in every Pass, and the Repeat's own `{{ <repeat>.pass }}` and `{{ <repeat>.met }}`.
+  A Step after the Repeat may name the Steps of the body up to the last one `until` names, which every Pass reaches, the Steps of the body that have [`when`](#steps-that-run-only-when-needed-adr-0080), and the Repeat's own `{{ <repeat>.pass }}` and `{{ <repeat>.met }}`.
   `pass` is the number of the Pass inside the body, and the number of Passes run after it; `met` is `true` or `false`, whether `until` matched.
 - **Cancel** during a Pass Cancels the Run as anywhere else, the Repeat step and the Step at work with it.
 - A version 1 file with a Repeat step is invalid: it says to use version 2.
+
+### Keeping a step's model (ADR-0078)
+
+`keep_model: true` on an Agent or Model step keeps it on its own `model:`: a model chosen at Dispatch doesn't reach it, nor the Claude fallback of a step with a `backend`.
+It needs a `model:`; without one the file is invalid.
+A step without it, or with `false`, takes the Dispatch choice as any step does.
+Once a model is chosen, the Dispatch sheet names the Workflow's marked steps ("These steps keep their own model: review, suite.").
+Dispatch has no second choice that overrides them.
+The `resolve`, `fix_checks` and `verify` blocks don't take the key; a `verify.model` wins over the Dispatch choice anyway.
 
 ### Verify commands
 
@@ -282,7 +298,7 @@ The Attempt keeps each command's `run`, `dir`, exit code, whether it timed out a
 #### Verify rounds
 
 A Verify round is a new Attempt of the same Agent step, in a new conversation, that cdeck starts to fix what failed (ADR-0053).
-It has the step's Agent, Grants and limits (with what a Retry raised them to), and the block's `model` where it names one, which then also wins over the model chosen at Dispatch.
+It has the step's Agent, Thinking level, Grants and limits (with what a Retry raised them to), and the block's `model` where it names one, which then also wins over the model chosen at Dispatch.
 It runs no skill and not the step's `prompt`, `ask`, `fails_on` or `assess:`.
 It is an Attempt like any other: it waits for a place under the Agent step limit and the Plan limits, can be Steered where the Agent allows it, has an Activity line and can be Resumed, and the checks after a step that changes files apply to it.
 
@@ -325,7 +341,7 @@ A Merge step's Verify commands, those of its `resolve:`, differ: it fails with `
 If they pass the step succeeds; if not, the rounds that are left follow as [after any round](#verify-rounds).
 Where it is the step's work Attempt that failed with `refs_changed`, Accept is your own decision and verifies nothing.
 
-**The Run read** carries the decision: `retry`, from `workflows/retry_plan.py`: `{offered: false, refusal: {code, message}}`, or `{offered: true, step_key, base_limits, limit_names, brings_children}`, decided in full for each Run, also in `GET /api/tasks/{id}/runs`. `brings_children` is whether the Retry brings Child Runs back, so the page needs no copy of the rule.
+**The Run read** carries the decision: `retry`, from `workflows/retry_plan.py`: `{offered: false, refusal: {code, message}}`, or `{offered: true, step_key, from_key, note, base_limits, limit_names, brings_children}`, decided in full for each Run, also in `GET /api/tasks/{id}/runs`. `from_key` and `note` are those of a [Retry after the branch moved](#retry-after-the-branch-moved). `brings_children` is whether the Retry brings Child Runs back, so the page needs no copy of the rule.
 A Retry is not offered for a Task in Done (other than a Failed Merge step whose merge is recorded) or with another unfinished Run, and a Combine step with `resolve` offers its limits to raise whether or not its Agent has begun.
 
 ### Creating Child Tasks (ADR-0036)
@@ -680,11 +696,13 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   Only a Condition or a Notify step may come after a Merge step, on any path, which also makes it the only Merge step on a path.
   An Agent step that changes files, or a Combine step, must come before it on every path, so that there is something to merge: one before a Condition counts, and so does a Condition whose every branch (`otherwise` included) has one; if a path lacks it, the file is invalid.
   A file where it isn't is invalid, with the reason, and the error is put at the offending step (the Merge step's `type`, or the later step's).
+- **`reviewed` and `tested`** are optional and name the steps whose word says that the work is good ([Ready to merge](#ready-to-merge-adr-0073)).
 - **Skipped.**
   The step is Skipped, the Run goes on, and the Task waits To review with its Merge button, when: the Project's switch is off, the Project has no GitHub repo, the Run is a Child Run (its work reaches the default branch through its Parent Run), or a Combine step before it in the same Run left a Child Task out (its `left_out` is not empty).
   The Run page shows a Skipped Merge step with its reason (`skip_reason`).
   The Run and the switch are read as the step begins and asked again right before cdeck merges, however the step waits (the push and the checks take time): a Cancel, or the switch turned off, while a Run is under way stops the merge, and nothing is merged after that.
   If the Pull request was opened or marked ready by then, it stays so.
+  Where it is Skipped, cdeck still makes its checks and [judges the Run](#ready-to-merge-adr-0073).
 - **It holds back rather than guesses.**
   The step assesses the branch with the same module as the Merge button ([Merging a Task](../worktrees.md#merging-a-task)), and Fails, leaving the branch and the Pull request as they are, listing the Run under Needs you and sending a Notification, with these failure codes: `merge_conflict` (the branch conflicts with the default branch, and no [`resolve:`](#resolving-a-conflict-adr-0068) resolved it), `merge_github_changes` (it changes files under `.github/`, which can run on GitHub with the repository's secrets), `merge_worktree_dirty` (uncommitted or untracked work in the Worktree), `merge_branch_moved` (the branch is not where the Run's last step that changes files, or its Combine step, left it), `merge_check_failed` (a check on the exact commit that is merged failed; the message names each failing check, its failing step where GitHub Actions reports one, and the URL of its page), `merge_wrong_base` (the open Pull request does not merge into the default branch) and `merge_unavailable` (any reason the Merge button is disabled for, an unfinished Run of the Task other than this one excepted).
   No setting turns these off.
@@ -772,6 +790,62 @@ The Dispatch sheet says, in a line, when the Run may merge without you (`merges_
   Only the Attempts of `fix_checks:` and `resolve:` do, like any Agent Attempt.
 - In a Run's Workflow file, only a Run's Merge step and your Merge button merge anything, and always through a Pull request, into the default branch.
 
+#### Ready to merge (ADR-0073)
+
+A Run is **ready to merge** when it reaches its Merge step and cdeck's own checks pass there, also where the step then merges nothing.
+
+```yaml
+- id: merge
+  type: merge
+  reviewed: [review.verdict, page-check.verdict]
+  tested: suite.outcome
+```
+
+- **The keys.**
+  `reviewed` takes one value or a list, `tested` one value, each as `<step>.<field>`.
+  A bare name means the word `clean` for `reviewed` and `passed` for `tested`; a file with other words writes `{ value: review.result, in: [ok] }`.
+  The field is an `enum` field of the `output` of a step that comes before the Merge step: an Agent or Model step for `reviewed`, an Agent step for `tested`.
+  Each word, the one a bare name stands for included, is in that `enum`; else the file is invalid.
+  They work in version 1 and 2 files. A file without them merges as before.
+- **`reviewed` holds** for a step whose latest output gives one of the words, or which never had to run (Skipped in every Pass), or whose list has no open blocking finding and either you [overruled](#overruling-findings-at-a-gate-adr-0075) one, or you gave, at a Gate after it, an Answer that has `findings` (so your Answer counts also where the last review said `fix` and left nothing open to overrule). Without such an Answer a verdict that isn't one of the words and has nothing you overruled doesn't hold, also where its blocking findings are fixed or rejected. With a list it holds for each.
+- **`tested` holds** where the step's latest output gives one of the words and its latest Attempt began on the commit to be merged and left the branch there.
+  A step that committed, and a commit made after it in a Session, were not tested.
+  A commit the Merge step made itself, by `resolve:` or `fix_checks:`, counts as tested where its Verify commands or a GitHub check passed on it. A Retry clears the step's output and its rounds begin anew, but it still knows the commits it made before, so that one whose check has turned green is merged without running the tests again.
+  A step that never ran doesn't hold.
+- **cdeck's checks** are these, and none needs GitHub: the Verify commands of the Run passed; the Worktree has no uncommitted or untracked work; the branch is where the Run's work left it; it has no Conflict with the default branch.
+  A commit after the review doesn't end readiness, and a default branch that moved on without a Conflict is not tested again.
+  A step Skipped because a Combine step left a Child Task out, or because nothing tested a Resolution, leaves the Run not ready.
+- **Retry and `tested`.** See [Retry after the branch moved](#retry-after-the-branch-moved).
+- **Where a key doesn't hold** and the step would have merged, it Fails with `merge_not_reviewed` or `merge_not_tested` before it pushes (a commit of its own that no check passed on fails once the checks are read). Where it is Skipped anyway, it stays Skipped, and the Run is not ready.
+- **A Merge step that Failed while it was at work**, as when a `fix_checks` or `resolve` Attempt gives up, is judged on the branch as it is once the failure is recorded (a `resolve` step has put it back by then): `commit`, whether that commit was tested and the commits since the review. A later commit ends the verdict as any other.
+- **Not ready before the step.** A Run that Completed without reaching its Merge step is not ready: with the Guard's message as the reason where a Guard stopped it (`stopped_by_guard`), else `moved_to_track` or `ended_before_merge`.
+- **Not judged:** a Run of a Workflow with no Merge step, a Child Run, a Run that Failed or was Cancelled before its Merge step, a Run that is unfinished, and every Run from before cdeck stored verdicts. A Retry or an Accept drops the verdict, and the Run is judged again.
+- **Where you see it:** on the [Run page](using.md#is-it-ready-to-merge) and in the [Merge dialog](../worktrees.md#merging-a-task), where a Run that is not ready can still be merged with **Merge anyway**. A verdict that is not ready always has a `reason`: a Merge step that Failed without words is given those of its failure code.
+- **What is stored** on the Run, as `merge_verdict` of its API answer (null where not judged):
+
+| Field | What it holds |
+| --- | --- |
+| `ready`, `code`, `reason` | the verdict, and why not |
+| `commit` | the commit it holds for, or null |
+| `reviews` | for each step of `reviewed`: `step`, `field`, `value`, `holds`, `why` (`said`, `never_ran`, `overruled`, `not_said`); null where the file names no review step |
+| `test` | `step`, `field`, `value`, `holds`, and the `commit` the step tested; null where the file names no test step |
+| `verify` | `passed`, `failed` or `none` |
+| `commits_since_review` | each `commit` and `subject` after the one the first named review that ran looked at, oldest first; null where unknown |
+| `default_moved_on` | whether the default branch has commits the branch lacks, without a Conflict; null where not looked at or where there is a Conflict |
+| `findings` | counts: `open`, `fixed`, `rejected`, `deferred`, `overruled` |
+| `changed_files`, `ended_by_answer` | whether the Run reached a step that changes files, and whether your Answer at a Gate ended it before its Merge step (a Gate's Guard, or the Track-change Gate) |
+
+##### Retry after the branch moved
+
+A Retry of a Failed Merge step accepts the branch as it stands, and never stands in for the tests.
+
+- Where the branch's head is where the latest Attempt of the step named by `tested` left it, or the step names none, or that never ran, the Retry carries on as any Merge step's does. So a commit that the tested step made itself is not a move since it ran, and the step fails again with `merge_not_tested`.
+- Else the Retry **goes back to that step**: it and every Step recorded after it run again as new records, so that a Gate among them asks again. The earlier records stay, with their Attempts and Answers, marked `replaced`, and no longer count: not for `{{ ... }}`, `when`, `reviewed`, `tested`, the findings (their lists, what a `settles` said of them, your overrulings and your Answers to their step's questions) or where the Run ended. So a Gate that asks again lists every finding that is open now, also one with the number of a finding you overruled before. `limits` sent with the Retry, and those carried over, are those of the tested step's Attempt.
+- A commit the Merge step made itself, by `resolve:` or `fix_checks:`, is no move where Verify commands passed on it. Else it is one only where the step failed with `merge_not_tested`.
+- Where the tested step is inside a [Repeat](#repeat-steps-and-passes-adr-0063), or a Delegate, Join or Combine step comes after it, it is not run again: the Retry fails the Merge step once more, with `merge_not_tested` and words saying to merge by hand.
+
+The Run read says this before you press: in `retry`, `from_key` is the step the Retry goes back to (else null) and `note` what it does, or why it fails.
+
 #### Resolving a Conflict (ADR-0068)
 
 With `resolve:`, wherever the step would Fail with `merge_conflict`, as it begins or just before merging, a **round** begins instead.
@@ -826,6 +900,131 @@ A default branch that moved without a Conflict begins none.
 - **The Run** ends with a Notification. It does not wait for the Task's blockers, assesses nothing, begins no follow-on Run and leaves the Track as it was. Retry and Cancel work as for any Run, and as after any newer Run the Task's earlier Runs are no longer retried.
 - **What it leaves alone.** The Pull request's description, its `Closes` lines and the combined Child Tasks are read from the Task's latest Run other than these.
 
+
+### Findings (ADR-0070, ADR-0075)
+
+`findings: <field>` on an Agent or Model step says that the field of its `output` holds the step's list of findings.
+It works in version 1 and version 2 files.
+
+```yaml
+- id: review
+  type: agent
+  changes_files: false
+  prompt: "Review the commits on this branch against the Task. {{ task }}"
+  findings: findings
+  output:
+    type: object
+    required: [verdict, findings]
+    properties:
+      verdict: { type: string, enum: [clean, fix] }
+      findings: { type: array }
+```
+
+The field is `type: array` and has no `items`: cdeck fills in the shape as the step starts, and makes the field required.
+Giving `items`, or naming a field that is not an array field of `output`, makes the file invalid.
+
+Every finding has all of these fields.
+A text may be empty.
+
+| Field | Values |
+| --- | --- |
+| `number` | a whole number from 1, the same in every Pass |
+| `title` | text |
+| `grade` | `blocking`, `tidy_up`, `other` |
+| `basis` | `wrong_behaviour`, `spec`, `test`, `unasked`, `rule`, `secret`, `none` |
+| `where` | file and line |
+| `problem` | what is wrong, and what should be instead |
+| `trigger`, `path`, `outcome` | text, for wrong behaviour |
+| `older` | `true` or `false`: whether it is older than the change |
+| `state` | `open`, `fixed`, `rejected`, `deferred` |
+| `reason` | text |
+| `covered_by` | the open Task that covers it, such as `T-12`, or empty |
+
+The Attempt fails as `output_not_matching_schema`, naming each finding that breaks a rule:
+
+- a number is used twice;
+- a `blocking` finding has the basis `none`;
+- a finding with the basis `wrong_behaviour`, or a `deferred` one of the grade `other`, lacks a `trigger`, a `path` or an `outcome`;
+- a `rejected` or `deferred` finding has no `reason`;
+- a finding of the grade `other` is `open`;
+- a `blocking` finding is `deferred` in a Run where you answered no question of that step, unless you [deferred that finding at a Gate](#overruling-findings-at-a-gate-adr-0075);
+- the output has `verdict: clean` and a `blocking` finding is `open`.
+
+The model keeps the list and returns it whole each time; cdeck has no table of findings.
+It reads a step's findings from the latest Pass that gave a list, and never merges the lists of two steps.
+
+A finding that is `deferred` in that list becomes a Task when the Run ends ([Deferred findings become Tasks](using.md#deferred-findings-become-tasks)).
+
+In a prompt, a Note, a message and `{{ history }}`, the list reads as text: one paragraph for each finding, with its empty fields, and a basis of `none`, left out.
+
+```text
+#3 blocking, open: The total counts a discount twice
+Basis: wrong_behaviour
+Where: src/cart.py:41
+Problem: The discount is taken from the sum and again from each line.
+Trigger: A cart with a discount code
+Path: checkout, then total
+Outcome: The buyer pays too little
+```
+
+#### Overruling findings at a Gate (ADR-0075)
+
+Where a review still blocks, you can say that it is wrong, or that the work can wait. An answer of a Gate says so with `findings`:
+
+```yaml
+- id: overrule
+  type: gate
+  message: The review still blocks.
+  answers:
+    - { answer: wrong, findings: rejected, does: The findings are dropped and the Run goes on. }
+    - { answer: defer, findings: deferred, does: Each finding becomes a Task and the Run goes on. }
+    - { answer: stop, does: Nothing is merged. }
+```
+
+It works in version 1 and version 2 files. `findings` takes `rejected` or `deferred`; any other value makes the file invalid, as does a Gate that has the key with no step with `findings` before it in the file. What `stop` does to the Run is for a Guard or a Condition to say, as for any answer.
+
+- A Gate with such an answer lists every `blocking` finding that is `open` in the latest list of each step before it. Each step's list stays its own.
+- You may mark single findings as **Wrong** (`rejected`) or **Defer** (`deferred`). A mark wins over the Answer for that finding.
+- With an Answer that has no `findings`, marks don't count and the findings stay `open`.
+- The Gate's output keeps `findings`: for each listed one its `step`, its `number` and its `state` (`open`, `rejected` or `deferred`).
+- A finding you overruled has that `state` wherever cdeck reads it, such as `{{ review.findings }}`, the Run page and [the Tasks of deferred findings](using.md#deferred-findings-become-tasks). Its `reason` is your note, or "You overruled it at the Gate, without a note." No model reads the note.
+- A number is the same finding in every Pass, so your overruling also holds on a list the step gives afterwards: a blocking finding you overruled stays so where that list calls it `open` again, and no Gate lists it again. Where the list calls it `fixed`, `rejected` or `deferred`, it has that state. A list that drops it has no finding to overrule.
+- Such a list may show the finding as `open` beside `verdict: clean` without failing, and may repeat one you deferred as `deferred`.
+- Only you answer a Gate. An Agent is refused.
+
+`{{ <step>.findings }}` of an earlier Pass in `{{ history }}` is what the step returned; the Gate's own output there says what you did.
+
+#### Settling the tidy-ups (ADR-0075)
+
+`settles: { findings: <step>, from: <field> }` on an Agent step is for a small fix that nobody reviews. The step says what became of each tidy-up, and the list shows it without another review.
+
+```yaml
+- id: tidy
+  type: agent
+  prompt: |
+    Fix the tidy-ups that are open in this list, and nothing else. Change only documents, comments, tests and names.
+    Return one entry in `answers` for each, by its number. Where one is wrong, dispute it and say why.
+
+    {{ review.findings }}
+  settles: { findings: review, from: answers }
+  output:
+    type: object
+    required: [answers]
+    properties:
+      answers: { type: array }
+```
+
+`findings` names an earlier step of the file that has `findings`. `from` names a field of this step's `output` that is `type: array` and has no `items`, and is not the step's own `findings` field. Anything else makes the file invalid. It works in version 1 and version 2 files.
+
+cdeck fills in the shape of the array's entries and makes the field required: `number`, `result` (`fixed` or `disputed`) and `reason`, which may be empty.
+
+- An entry counts only for an open `tidy_up` of the named step's list. `fixed` makes it `fixed`. `disputed` makes it `rejected`, with the entry's reason.
+- An open tidy-up that no entry names stays `open`, and the Run page says **Not fixed** of it. It stops nothing.
+- An entry for a blocking finding, or for a number the list lacks, is ignored. Where two entries name one number, the first counts.
+- The entries count once the step has Succeeded, and only for the list it answered. If the named step gives a newer list afterwards, that one stands as it is.
+- Where the named step was Skipped and never gave a list, there is nothing to settle.
+
+The Run page and `{{ review.findings }}` show the list with the entries laid on. `{{ history }}` shows what each step returned: the review's list as it gave it, and then this step's entries.
 
 ### Writing the Pull request's description (ADR-0067)
 
@@ -944,6 +1143,26 @@ guard:
 - A problem with a Guard points at its place in the file, `guard.when.<field>` or `guard.otherwise`. A `version: 1` file with a `guard` is refused with "Use version 2".
 - A Guard on a Step in the body of a Repeat ends the Run too: the Repeat step ends with the Pass it was in, the Steps of that Pass not yet run are Skipped in it, the Steps after the Repeat are Skipped, and the Passes before are as they were.
 - A Guard on a **Repeat step** reads its output: the field is `met`, with the values `true` and `false`. It is read when the Repeat has ended, by a match of `until` or by `max` being spent. So `guard: { when: { met: [true] }, otherwise: "Not clean after {{ polish.pass }} Passes." }` lets a Repeat whose `max` is spent end the Run **Completed** with that message, where without a Guard it Fails with `repeat_spent`.
+
+### Steps that run only when needed (ADR-0080)
+
+In a `version: 2` file, an Agent, Model, Gate, Task or Notify step may say when it runs:
+
+```yaml
+- id: look
+  type: agent
+  changes_files: false
+  prompt: Open the pages the change touches and use them.
+  when: { value: review.page_check, in: [needed] }
+```
+
+- **`value`** is `<step>.<field>`: an `enum` field of the output of an earlier Step (a Gate's `answer`, a Join's `outcome`), or an earlier or enclosing Repeat's `pass` or `met`. What a Condition's branch gives is not named outside that branch, and in the body of a Repeat only the Steps before are earlier.
+- **`in`** lists the values at which the Step runs, matched by their text. Each must be one the field can have; `pass` has the numbers 1 to `max`. Anything else is an error in the file.
+- **What is read** is the latest output of the named Step, in any Pass. A Pass that Skipped that Step leaves the output of the one before.
+- **No match, no run.** Where the value isn't listed, or the Step has no output yet, the Step is recorded Skipped with that reason and the Run goes on. Its [Guard](#guards-adr-0063), `ask` and `assess` are not read. A Gate so skipped doesn't wait.
+- **Reading it later.** A later Step may name a Step that has `when`, also one in a Repeat's body from after the Repeat. It reads the latest output, or nothing: `{{ <step>.<field> }}` renders empty, a Condition on it takes `otherwise`, and a Task step's `create.from` creates nothing.
+- **It isn't certain to run.** So a Step with `when` doesn't count as what a [Merge step](#merging-adr-0042) needs before it, it is not a [Delegate step](#delegating-adr-0024)'s `tasks` or `approved_by`, and a Gate with `when` doesn't stand between a list and the [Child Tasks created](#creating-child-tasks-adr-0036) from it.
+- A version 1 file with `when` is invalid: it says to use version 2. The Workflow editor shows it on the Step's card and has no field for it: change it in the YAML view.
 
 ### Asking (ADR-0021)
 
@@ -1088,7 +1307,7 @@ An Ollama step runs no commands, so it needs no cache.
   The paths of a Step's Grants are checked again as each Attempt starts: one refused by then, as when a link has changed, fails the Step before the Agent starts.
   A path is never silently dropped and there is no override.
   Only these known locations are refused: you remain responsible for other secrets under a path you grant, such as a `.env` file or a token in a marketplace's git URL (ADR-0013).
-- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work` or `<step>.<field>`.
+- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`, `open_tasks`, `your_words` or `<step>.<field>`.
   No filters or logic.
   It may name only a Step certain to have run.
   Lists render one item per line.
@@ -1096,7 +1315,8 @@ An Ollama step runs no commands, so it needs no cache.
   It is the title, the body, the Notes (each marked `Note by the user`, `Note by an Agent` or `Note by cdeck`) and, on a Linked Task, the Issue's visible Comments, in that order; `{{ issue }}` is another name for it.
   A Note is text an Agent may have written, so it is set out and stripped of HTML comments exactly as a Comment is.
   A Run holds all of it as approved: Notes added later are not in it.
-  The four context names are described under [Context for Model steps](#context-for-model-steps), and `history` under [The history](#the-history), and `parallel_work` under [Parallel work](#parallel-work).
+  The four context names are described under [Context for Model steps](#context-for-model-steps), `history` under [The history](#the-history), `parallel_work` under [Parallel work](#parallel-work), `open_tasks` under [Open Tasks](#open-tasks), and `your_words` under [Your words](#your-words).
+  `your_words` may stand only in the `prompt` of an Agent or Model step: anywhere else makes the file invalid.
 
 #### Sharing a service between Runs
 
@@ -1267,17 +1487,17 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, as do its turns, duration, tokens and Plan limit readings, which count for the Plan limit hold like any other.
   Nothing else about the Attempt or the Run changes then (ADR-0017, ADR-0019).
 - The model an Agent step runs with is the first of these that is set:
-  1. the model chosen for the Run at Dispatch, if it was chosen for this step's Agent.
+  1. the model chosen for the Run at Dispatch, if it was chosen for this step's Agent and the step doesn't [keep its model](#keeping-a-steps-model-adr-0078).
      The Run records that Agent with the model (Runs from before it was recorded are Claude Code's), keeps both for a Retry, and passes both on unchanged to the Child Runs a Delegate step begins and to the follow-on Run after a Track change;
   2. the step's own `model:`;
   3. the Default model of the step's Agent, unless the Agent no longer offers it;
   4. none, so the step is given no `--model` and the Agent picks its own.
 
-  A model chosen at Dispatch therefore beats the `model:` of the steps of its Agent, and only theirs: the steps of another Agent take their own `model:`, then their Agent's Default model (a Codex model never reaches a Claude Code step, nor a Claude model a Codex step).
+  A model chosen at Dispatch therefore beats the `model:` of the steps of its Agent that don't keep their model, and only theirs: the steps of another Agent take their own `model:`, then their Agent's Default model (a Codex model never reaches a Claude Code step, nor a Claude model a Codex step).
   The Dispatch request names the model's Agent (`model_agent`, Claude Code where left out), and Dispatch refuses a model that Agent doesn't offer (`unknown_model`) and begins no Run.
   A model carried over to a follow-on or Child Run is not checked again: one its Agent no longer offers is passed on as it is, and fails that Attempt with the Agent's own error.
   Each Agent has its own models and Default model ([ADR-0033](../adr/0033-each-agent-offers-its-own-models.md)).
-  A Codex step takes, in order, the model chosen at Dispatch for Codex, its own `model:`, then Codex's Default model if Codex still lists it, else none, which leaves it to Codex.
+  A Codex step takes, in order, the model chosen at Dispatch for Codex (unless it keeps its model), its own `model:`, then Codex's Default model if Codex still lists it, else none, which leaves it to Codex.
   A Codex step's `model:` is passed on as written and is not checked against Codex's list when the file loads: an id Codex rejects fails that Attempt with Codex's own error.
   A triggered Run has no chosen model.
   The Handoff note's model and the skill listing are not affected.
@@ -1397,6 +1617,7 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
   The reset time is that of the window the type names, else the fullest window, from the same reading (`resets_at`, epoch seconds); with no reading there is none.
   The readings the Attempt records, which hold the next Codex step, are those of ADR-0017 per Agent.
   These shapes come from the prototype; as ADR-0017 says of Claude Code, the first real hit confirms them, and none is provoked.
+  A step with a [`fallback`](#fall-back-at-a-plan-limit-adr-0081) goes on with the second Agent.
 - Not yet built, so a Codex step ignores it: Steering.
 - Containment was checked against Codex CLI 0.174.0 and `srt` 0.0.84 on Linux by a real `codex exec` in the Sandbox with one tiny prompt (a heavy test): a command it ran couldn't read the login, and could read what the Sandbox let it.
 
@@ -1443,6 +1664,39 @@ A branch whose commits change no file in the end has `(no files changed)`.
 Two Runs begun together don't see each other, as neither branch holds anything yet.
 The shipped Workflows name it in their planning prompts and in the prompts of the steps that change files.
 
+#### Open Tasks
+
+`{{ open_tasks }}` lists the Project's other Tasks that are not in Done, Linked or Local, so that a review can say which of them already covers a finding.
+It is a plain reference like those above, valid in the prompts of Agent steps and Model steps.
+One line for each, by number, as `T-12 Title`.
+The Run's own Task is left out.
+After 200 lines, a last line `and N more`.
+With none: `(no other open Tasks)`.
+
+#### Your words
+
+`{{ your_words }}` holds everything you said in this Run, so that a later Step that judges or fixes goes by it (ADR-0076).
+It is a plain reference like those above, valid only in the `prompt` of an Agent step or a Model step, and worked out only if named.
+It is gathered as the Carry-over Note is, and in the order of time:
+
+- each question a Step asked you, with your Answer: `Asked (step plan): …` and `Answered: …`;
+- each note you wrote at a Gate: `Note at Gate ok (go): …`;
+- each Steering message, delivered or not: `Steering (step build): …`.
+
+The questions, Answers and Steering messages of the Step it is rendered for are left out, as its prompt has them already.
+Those of the same step in earlier Passes of a Repeat are in it.
+
+- A Parent Run also has what you said in each Child Run, each entry under `In Child Task T-12 Title:`.
+- A Child Run also has your note at the Gate that approved it, and nothing else from its Parent Run.
+- What you said in an earlier Run is not in it.
+
+With nothing said: `(nothing)`.
+The limit is 20,000 characters.
+Over it, the longest questions are cut, each ending with `[… cut, N more characters]`.
+What you wrote is never cut, even if it alone is longer, and no model shortens anything.
+
+The prompts cdeck writes itself hold the same text: those for [Verify rounds](#verify-rounds), for an Agent that fixes failed checks (`fix_checks:`) and for one that resolves a Conflict.
+
 #### Model steps on a local Backend
 
 - The Attempt is one `POST` to the Backend's Ollama `/api/chat`: no tools, the step's `output:` schema as `format`, `temperature` 0, `num_ctx` the Backend's context size, and the Backend's model.
@@ -1457,13 +1711,28 @@ The shipped Workflows name it in their planning prompts and in the prompts of th
   They are not held by the Plan limits.
 - The Attempt records its Backend and model, shows its cost as "none (local)" and not unknown, records no Plan readings, and is offered no Resume or Steering: it has no conversation.
 
+##### Fall back at a Plan limit (ADR-0081)
+
+An Agent step may name `fallback: { agent, model, thinking, limits }`, where `agent` is required.
+An Attempt of it that is Stopped by Plan limit is followed by exactly one more Attempt of the same Step, with that Agent.
+The `resolve`, `fix_checks` and `verify` blocks take no `fallback`.
+
+- The file check refuses a `fallback` whose `agent` is the step's own (a Plan limit belongs to an Agent), a limit that Agent doesn't take, a Grant of the step it can't be given (`unix_sockets` or `command_minutes` for Codex), an unknown key, and `fallback` on any other kind of step.
+- The Attempt has the same prompt, skill, Grants, MCP servers and output schema. The `model`, `thinking` and `limits` are those of `fallback` and never the step's own. Where `model` is left out, the Agent's Default model applies, else its own; where `thinking` is, the Agent's own default. Limits left out are that Agent's defaults. A model chosen at Dispatch never reaches it, and a `verify.model` doesn't either.
+- Its note says that the Attempt on the first Agent was stopped, and when the limit resets if known. It is not in the prompt.
+- It waits like any Attempt: for the caps, and for the Plan limit hold of its own Agent.
+- Only a reached Plan limit starts it: no other failure does, a missing or logged-out Agent included, and neither does cdeck's own hold. A real hit that cdeck doesn't recognise fails the step.
+- Nor does it start where the checks after the stopped Attempt found something (branches or tags changed, Agent configuration changed, or they could not be made): a new Attempt would take that state as it is. The Step fails as Stopped by Plan limit, with what was found.
+- If it fails, the Step fails. There is no second fallback.
+- Every other Attempt of the Step, a Retry, an Answer or a Verify round, starts with the step's own Agent, and may fall back again. A Verify round that was stopped is made by the fallback Agent, under the same number. A Retry starts from the file's limits where the last Attempt was a fallback's.
+
 ##### Fall back to Claude
 
 - An Attempt on a local Backend that fails as `backend_not_answering`, `time_limit`, `output_not_matching_schema` or `prompt_too_long` is followed by exactly one more Attempt of the same Step, on Claude, as a Model step on Claude is carried out (ADR-0028).
   It has the same prompt and output schema.
   Its Attempt has a note saying why the local one failed, which the Run page shows with the Attempt's Backend (none, for Claude) and model.
   The note is not in the prompt.
-- Its model is the one chosen at Dispatch if that is a Claude Code model, else the Step's `model:`, else `haiku`: not the Default model, and never the Backend's.
+- Its model is the one chosen at Dispatch if that is a Claude Code model and the Step doesn't [keep its model](#keeping-a-steps-model-adr-0078), else the Step's `model:`, else `haiku`: not the Default model, and never the Backend's.
 - It is an Attempt on Claude in every other way: it counts against the Read-only step limit and ceiling, is held by the Plan limits, and waits in the ordinary Queue, so the Run is Queued meanwhile and the failed local Attempt is not retried.
 - A fallback that fails fails the Step, as its own reason says.
   There is no second fallback and no return to the Backend.

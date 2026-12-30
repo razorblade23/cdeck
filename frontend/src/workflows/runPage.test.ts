@@ -72,6 +72,8 @@ test('a Failed Run offered a Retry shows its header, the cost and the failure do
       kind: 'failure',
       outcome: 'Failed',
       stepKey: 'implement',
+      fromKey: 'implement',
+      note: null,
       reason: 'The step reached its spend limit.',
       planLimitReset: null,
       names: ['minutes'],
@@ -164,6 +166,7 @@ test('a Run At a Gate pins its Gate and can be cancelled', () => {
       delegations: [],
       trackChange: null,
       resolutions: null,
+      findings: null,
     },
     waits: { label: 'Gate', key: 'gate:ask' },
   })

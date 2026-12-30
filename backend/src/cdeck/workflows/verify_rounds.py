@@ -19,10 +19,11 @@ from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.board.worktrees import session_directory
 from cdeck.git import GitError
-from cdeck.workflows import files, records, task_text, verifying
+from cdeck.workflows import files, records, rendering, task_text, verifying
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
 from cdeck.workflows.step_kinds.progress import Failed, Progress, Running
+from cdeck.workflows.your_words import your_words
 
 FIXED, CANNOT_FIX = "fixed", "cannot_fix"
 LISTED_FILES = 200  # how many uncommitted files a round is told of
@@ -45,8 +46,20 @@ OUTPUT = {
     },
 }
 
-# What of the step's definition a round keeps: its Agent, Grants, limits, model and `verify`.
-_KEPT = ("id", "type", "agent", "grants", "grants_document", "limits", "model", "verify")
+# What of the step's definition a round keeps: its Agent, Grants, limits, model, Thinking level and
+# `verify`.
+_KEPT = (
+    "id",
+    "type",
+    "agent",
+    "grants",
+    "grants_document",
+    "limits",
+    "model",
+    "keep_model",
+    "thinking",
+    "verify",
+)
 
 
 def agent_definition(definition: dict[str, Any]) -> dict[str, Any]:
@@ -68,9 +81,22 @@ def _last(db: Session, step: Step) -> Attempt | None:
 def due(db: Session, step: Step) -> Attempt | None:
     """The Attempt whose failed verifying the step's next Attempt is a round for, if any."""
     last = _last(db, step)
+    if last is not None and step.fallback_note is not None and last.verify_round is not None:
+        # A round's Attempt met a Plan limit: the fallback makes the same round.
+        last = _before(db, step, last)
     if last is None or not (last.verification or {}).get("next_round"):
         return None
     return last
+
+
+def _before(db: Session, step: Step, attempt: Attempt) -> Attempt | None:
+    """The newest Attempt before this one that was verified."""
+    query = (
+        select(Attempt)
+        .where(Attempt.step_id == step.id, Attempt.number < attempt.number)
+        .order_by(col(Attempt.number).desc())
+    )
+    return next((a for a in db.exec(query) if a.verification is not None), None)
 
 
 def again_due(db: Session, step: Step) -> Attempt | None:
@@ -194,6 +220,7 @@ The work on a Task is done, but cdeck's check of it failed. Fix what failed.
 ## What failed
 
 {commands}
+{rendering.said_text(your_words(db, run, step))}
 ## Rules
 
 - Fix only what failed. Do not redo or extend the work.
@@ -258,9 +285,8 @@ def take(
     questions = output["questions"].strip()
     if output["outcome"] != FIXED or questions:
         attempt.state, attempt.reason = "failed", "verify_failed"
-        before = db.exec(
-            select(Attempt).where(Attempt.step_id == step.id, Attempt.number == attempt.number - 1)
-        ).one()
+        before = _before(db, step, attempt)
+        assert before is not None
         message = verifying.problem_of(before.verification or {})
         if questions:
             message += f"\n\nThe Agent asked, though it may not: {questions}"

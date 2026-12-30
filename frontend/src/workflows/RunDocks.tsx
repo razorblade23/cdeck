@@ -25,6 +25,8 @@ import { Refusal } from './phoneRun'
 import { TrackPicksButton } from './TrackPicksButton'
 import { limitsToSend, type FailureDock, type LimitFields } from './failureDock'
 import { answerToSend, type GateDock } from './gateDock'
+import { marksToSend, type Marks } from './gateFindings'
+import { GateFindingsList } from './GateFindingsList'
 import {
   ANSWER_MAX_LENGTH,
   type AskingDock,
@@ -87,6 +89,7 @@ export function FailureDockBody({
           </strong>{' '}
           {dock.reason}
         </p>
+        {dock.note && <p>{dock.note}</p>}
         <details>
           <summary>Text you approve by retrying</summary>
           {issue.isPending && <p>Reading…</p>}
@@ -116,7 +119,7 @@ export function FailureDockBody({
               </label>
             ))}
           <button type="submit" data-variant="primary" disabled={waiting || retry.isPending}>
-            Retry from {dock.stepKey}
+            Retry from {dock.fromKey}
           </button>
         </form>
         {problem && <Refusal>{problem}</Refusal>}
@@ -223,6 +226,7 @@ export function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock
   const answer = useAnswer(run.id)
   const change = useIssueChange(run.id, run.issue_number !== null)
   const [note, setNote] = useRunDraft(run.id, draftKey, '')
+  const [marks, setMarks] = useRunDraft<Marks>(run.id, `${draftKey}:marks`, {})
   const [problem, setProblem] = useState<string | null>(null)
   // Chosen by key, and sent only by Ctrl/Cmd+Enter.
   const [picked, setPicked] = useState<string | null>(null)
@@ -232,10 +236,10 @@ export function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock
   })
 
   function submit(picked: string | null) {
-    const sending = answerToSend(picked, note, dock.answers)
+    const sending = answerToSend(picked, note, dock.answers, marksToSend(dock.findings, marks))
     if (sending.error !== undefined) return setProblem(sending.error)
     setProblem(null)
-    answer.mutate({ answer: sending.answer, note: sending.note })
+    answer.mutate({ answer: sending.answer, note: sending.note, findings: sending.findings })
   }
 
   const sheet = gateSheet(dock)
@@ -267,6 +271,9 @@ export function GateDockBody({ run, dock, draftKey }: { run: Run; dock: GateDock
               </Fragment>
             ))}
           </dl>
+        )}
+        {dock.findings && (
+          <GateFindingsList findings={dock.findings} marks={marks} onMark={setMarks} />
         )}
         {sheet.conflicts && <Resolutions view={sheet.conflicts} />}
         {sheet.evidence.map((section) => (

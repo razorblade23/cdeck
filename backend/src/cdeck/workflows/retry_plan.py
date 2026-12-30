@@ -1,7 +1,8 @@
 """Whether a Failed or Cancelled Run may be Retried, and from where: one pure function of the
 database, `decide`, for the Run's own Retry (ADR-0047).
 
-It reads no GitHub and takes no user input. The Retry calls it before the write lock, to refuse
+Of git it reads only where the branch is, for `retest`; it reads no GitHub and takes no user
+input. The Retry calls it before the write lock, to refuse
 early and to know which Child Runs' texts to read, and again under the lock, where its answer
 counts. The approved text of the Task, and the limits sent, are the Retry's to check.
 
@@ -21,13 +22,16 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board.models import Task
+from cdeck.git import Git
 from cdeck.workflows import (
     branch_merging,
     cancelling,
     describing,
     files,
     occupancy,
+    plan_limit_fallback,
     repeating,
+    retest,
     run_blockers,
     task_text,
 )
@@ -37,6 +41,7 @@ from cdeck.workflows.models import (
     UNFINISHED_RUN_STATES,
     Run,
     Step,
+    live,
 )
 from cdeck.workflows.run_lookup import agent_of_step, attempt_definition, last_attempt
 from cdeck.workflows.step_facts import (
@@ -164,7 +169,10 @@ class Refusal:
 
 @dataclass(frozen=True)
 class Plan:
-    """What a Retry of the Run does. `step` is where it ended; `base_limits` those the new
+    """What a Retry of the Run does. `step` is where it ended; `going_back` is set where the Step is
+    a Merge step whose branch has moved since the tested step ran (`retest.of`), and unless that
+    is blocked, the Retry goes back to its record, to which `base_limits`, `agent` and
+    `limit_names` then belong. `base_limits` are those the new
     Attempt starts from (the last Attempt's, none where there is none since the last Answer),
     `agent` the key of the Agent that works on it and `limit_names` the limits that Agent takes
     (None and empty for a Step that has no Attempt). `recorded` is
@@ -180,6 +188,13 @@ class Plan:
     recorded: bool
     children: "ParentRetryPlan | None"
     limits_refused: str | None = None  # why a Retry that sends limits is refused, in words
+    going_back: retest.Retest | None = None
+
+    @property
+    def back_to(self) -> Step | None:
+        """The record the Retry goes back to, None where it carries on at `step`."""
+        again = self.going_back
+        return None if again is None or again.blocked else again.record
 
 
 def _refuse(code: str, message: str | None = None) -> Refusal:
@@ -193,6 +208,7 @@ def ended_step(run: Run, steps: list[Step]) -> Step | None:
     request's description, which it goes on past, so a Failed one is where it ended only where
     there is no other.
     """
+    steps = live(steps)
     ended = [s for s in steps if s.state == run.state and not branch_merging.is_retried(s, steps)]
     if run.state == "failed":
         ended = [s for s in ended if not describing.writes_description(s)] or ended
@@ -375,7 +391,7 @@ def parent_refusal(db: Session, run: Run, task: Task) -> Refusal | None:
     return None
 
 
-def decide(db: Session, run: Run) -> Refusal | Plan:
+def decide(db: Session, run: Run, git: Git | None) -> Refusal | Plan:
     """Whether the Run is Retried, checked in the order of `_RULES`: its Task, its state, its
     Issue, its Parent, the Step where it ended, and what that Step, its Children, its Task and
     its later Runs say.
@@ -386,8 +402,18 @@ def decide(db: Session, run: Run) -> Refusal | Plan:
     facts = _Facts(db, run, task)
     if (rule := _first_refusal(facts)) is not None:
         return _refuse(rule.code, rule.message(facts) if rule.message else None)
-    step = facts.step
-    assert step is not None  # NO_ENDED_STEP would have refused
+    ended = facts.step
+    assert ended is not None  # NO_ENDED_STEP would have refused
+    again = None
+    if (
+        git is not None
+        and run.state == "failed"
+        and ended.type == MERGE_STEP_TYPE
+        and not facts.recorded
+    ):
+        again = retest.of(db, git, run, ended, facts.steps)
+    # The Step that gets the new Attempt.
+    step = ended if again is None or again.blocked else again.record
     base: dict[str, Any] = {}
     agent, names, refused = None, (), None
     if step.type in ATTEMPT_STEP_TYPES or resolves(run, step):
@@ -399,17 +425,26 @@ def decide(db: Session, run: Run) -> Refusal | Plan:
                 "are those of `fix_checks`."
             )
         else:
-            base = dict(last.limits) if last is not None and last.answer is None else {}
             # A Merge step's limits are those of the Agent that resolves (ADR-0068).
             definition = (
                 branch_merging.agent_definition(run, step)
                 if merges
                 else attempt_definition(run, step)
             )
+            if last is not None and last.answer is None:
+                base = plan_limit_fallback.limits_to_carry(run, definition, last)
             agent = agent_of_step(run, definition)
             names = files.limits_taken(agent)
     return Plan(
-        step, tuple(facts.steps), base, agent, names, facts.recorded, facts.children, refused
+        ended,
+        tuple(facts.steps),
+        base,
+        agent,
+        names,
+        facts.recorded,
+        facts.children,
+        refused,
+        again,
     )
 
 

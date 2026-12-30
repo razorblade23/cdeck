@@ -3,7 +3,8 @@
  * value that ends it, chosen from what the Steps of its body give. The body itself is edited in
  * the tree, below the card.
  */
-import { useId } from 'react'
+import { Fragment, useId } from 'react'
+import { clauseParts } from '../workflows/branchHeading'
 import { errorAt } from '../workflows/errorPlace'
 import {
   MAX_PASSES,
@@ -28,6 +29,8 @@ export function RepeatFields({ source, step }: Props<'repeat'>) {
   const named = step.until.value ?? ''
   const field = fields.find((one) => one.name === named)
   const written = step.max ?? ''
+  const list = step.untilList
+  const checkOnly = step.lastPass === 'check_only'
 
   return (
     <>
@@ -50,51 +53,78 @@ export function RepeatFields({ source, step }: Props<'repeat'>) {
           ))}
         </select>
         <small className="muted">
-          If the Passes run out before the value below matches, the Repeat fails.
+          {checkOnly ? (
+            <>
+              The last Pass ends at the check: where it doesn&apos;t match, the rest is Skipped and
+              the Run goes on. Change <code>last_pass</code> in the YAML view.
+            </>
+          ) : (
+            `If the Passes run out before the ${list ? 'values below match' : 'value below matches'}, the Repeat fails.`
+          )}
         </small>
         <ErrorAt source={source} path={maxPath} />
         <FieldProblem reason={max.problem} />
       </div>
-      <div className="run-stack">
-        <label htmlFor={untilId}>Ends when</label>
-        <select
-          id={untilId}
-          value={named}
-          aria-invalid={errorAt(source.error, valuePath) !== null || undefined}
-          disabled={until.disabled}
-          onChange={(e) => {
-            const next = fields.find((one) => one.name === e.target.value)
-            if (next) until.edits.make(setUntilField(step.path, next))
-          }}
-        >
-          {!field && <option value={named}>{named ? `${named} (not offered)` : 'Choose a value'}</option>}
-          {fields.map((one) => (
-            <option key={one.name} value={one.name}>
-              {one.name}
-            </option>
+      {list ? (
+        <div className="run-stack">
+          <span>Ends when all of these match</span>
+          {list.map((clause, index) => (
+            <span key={index}>
+              {clauseParts(clause).map((part, i) =>
+                part.code ? <code key={i}>{part.text}</code> : <Fragment key={i}>{part.text}</Fragment>,
+              )}
+            </span>
           ))}
-        </select>
-        <small className="muted">
-          Checked right after that Step succeeds: a match ends the Repeat at once and Skips the rest
-          of the Pass.
-        </small>
-        <ErrorAt source={source} path={valuePath} />
-        <FieldProblem reason={until.problem} />
-        {fields.length === 0 && (
           <small className="muted">
-            No Step in the body gives a value to end on: add an Agent or Model step whose output has a
-            field with a fixed set of values, or a Gate.
+            Checked once the last of these Steps has succeeded or is Skipped. Change the list in the
+            YAML view.
           </small>
-        )}
-      </div>
-      <ChoicesField
-        source={source}
-        path={untilInPath(step.path)}
-        label={`${named || 'The value'} is`}
-        options={field?.values ?? []}
-        chosen={step.until.in}
-        empty="Choose a value to end on above."
-      />
+          <ErrorAt source={source} path={[...step.path, 'until']} />
+        </div>
+      ) : (
+        <>
+        <div className="run-stack">
+          <label htmlFor={untilId}>Ends when</label>
+          <select
+            id={untilId}
+            value={named}
+            aria-invalid={errorAt(source.error, valuePath) !== null || undefined}
+            disabled={until.disabled}
+            onChange={(e) => {
+              const next = fields.find((one) => one.name === e.target.value)
+              if (next) until.edits.make(setUntilField(step.path, next))
+            }}
+          >
+            {!field && <option value={named}>{named ? `${named} (not offered)` : 'Choose a value'}</option>}
+            {fields.map((one) => (
+              <option key={one.name} value={one.name}>
+                {one.name}
+              </option>
+            ))}
+          </select>
+          <small className="muted">
+            Checked right after that Step succeeds or is Skipped: a match ends the Repeat at once and
+            Skips the rest of the Pass.
+          </small>
+          <ErrorAt source={source} path={valuePath} />
+          <FieldProblem reason={until.problem} />
+          {fields.length === 0 && (
+            <small className="muted">
+              No Step in the body gives a value to end on: add an Agent or Model step whose output has a
+              field with a fixed set of values, or a Gate.
+            </small>
+          )}
+        </div>
+        <ChoicesField
+          source={source}
+          path={untilInPath(step.path)}
+          label={`${named || 'The value'} is`}
+          options={field?.values ?? []}
+          chosen={step.until.in}
+          empty="Choose a value to end on above."
+        />
+        </>
+      )}
     </>
   )
 }

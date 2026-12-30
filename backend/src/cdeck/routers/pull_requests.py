@@ -11,7 +11,7 @@ from cdeck.routers.deps import (
     SessionDep,
     SessionHostDep,
 )
-from cdeck.workflows import resolve_run
+from cdeck.workflows import readiness, resolve_run
 
 router = APIRouter(tags=["pull-requests"])
 
@@ -95,6 +95,8 @@ class MergeAssessmentRead(BaseModel):
     # Whether the head was tested, where the branch holds a Resolution the default branch lacks
     # (ADR-0068); None where it holds none.
     resolution_tested: bool | None
+    # Whether the Task's latest Run is ready to merge (ADR-0073); None where nothing is known.
+    readiness: readiness.ReadinessRead | None
 
 
 class MergeRequest(BaseModel):
@@ -150,6 +152,7 @@ def assess_merge(
         if offer is None
         else ResolveOfferRead(offered=offer.offered, reason=offer.reason, message=offer.message),
         resolution_tested=resolve_run.tested(session, git, task_id, found),
+        readiness=readiness.of_task(session, git, task_id),
     )
 
 

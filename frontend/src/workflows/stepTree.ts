@@ -37,6 +37,9 @@ export type StepList = { path: Path; steps: TreeStep[] }
 /** One case of a Condition, or its `otherwise`. */
 export type Branch = StepList & { name: string; otherwise: boolean }
 
+/** One `{value, in}` of a Repeat's `until`. */
+export type Clause = { value: string | null; in: string[] }
+
 export type StepContent =
   | {
       kind: 'agent'
@@ -53,7 +56,11 @@ export type StepContent =
       /** How many Passes at most, as written. */
       max: string | null
       /** What ends it: a field of a body Step's output and the values that do. */
-      until: { value: string | null; in: string[] }
+      until: Clause
+      /** The clauses of an `until` written as a list, which `until` then leaves empty; else null. */
+      untilList: Clause[] | null
+      /** `last_pass`, as written. */
+      lastPass: string | null
       /** The body, as the one branch it has, named `steps`. */
       branches: Branch[]
     }
@@ -67,6 +74,8 @@ export type StepContent =
       answers: string[]
       /** Where each name is written, which is inside the item where it is an object. */
       answerPaths: Path[]
+      /** Each answer's `findings`, or '' where it has none; left out where no answer has one. */
+      answerFindings?: string[]
     }
   | {
       kind: 'delegate'
@@ -263,18 +272,21 @@ function readSteps(document: Document): StepList {
   const answerNames = (node: unknown, path: Path, where: string) => {
     const names: string[] = []
     const paths: Path[] = []
+    const findings: string[] = []
     items(node, where).forEach((item, index) => {
       const at = `${where}[${index}]`
       const found = meant(item)
       if (isMap(found)) {
         names.push(text(found.get('answer', true), `${at}.answer`) ?? '')
         paths.push([...path, index, 'answer'])
+        findings.push(text(found.get('findings', true), `${at}.findings`) ?? '')
       } else {
         names.push(text(item, at) ?? '')
         paths.push([...path, index])
+        findings.push('')
       }
     })
-    return { names, paths }
+    return { names, paths, findings }
   }
 
   /** The lists of Steps being read, to refuse one that an alias puts inside itself. */
@@ -371,15 +383,23 @@ function readSteps(document: Document): StepList {
       case 'repeat': {
         const until = meant(field('until'))
         const body = stepList(field('steps'), [...path, 'steps'], `${where}.steps`)
+        const clause = (node: unknown, at: string): Clause => {
+          const written = meant(node)
+          return isMap(written)
+            ? {
+                value: text(written.get('value', true), `${at}.value`),
+                in: texts(written.get('in', true), `${at}.in`),
+              }
+            : { value: null, in: [] }
+        }
         return {
           kind,
           max: one('max'),
-          until: isMap(until)
-            ? {
-                value: text(until.get('value', true), `${where}.until.value`),
-                in: texts(until.get('in', true), `${where}.until.in`),
-              }
-            : { value: null, in: [] },
+          until: clause(until, `${where}.until`),
+          untilList: isSeq(until)
+            ? until.items.map((item, index) => clause(item, `${where}.until[${index}]`))
+            : null,
+          lastPass: one('last_pass'),
           branches: [{ ...body, name: 'steps', otherwise: false }],
         }
       }
@@ -401,6 +421,7 @@ function readSteps(document: Document): StepList {
           message: one('message'),
           answers: answers.names,
           answerPaths: answers.paths,
+          ...(answers.findings.some(Boolean) && { answerFindings: answers.findings }),
         }
       }
       case 'delegate':

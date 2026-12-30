@@ -12,7 +12,7 @@ import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
-from run_helpers import get_run, retry_run
+from run_helpers import attempt_directory, get_run, retry_run
 from test_combine_steps import ended, step_of
 from test_join_steps import settle
 from test_merge_steps import BUILD_GATE_MERGE, Scene, kinds, run_of, task_of
@@ -30,6 +30,7 @@ from test_sync import REPO
 from worktree_helpers import updated
 
 from cdeck.github import Checks, FailedCheck
+from cdeck.workflows import records
 
 pytestmark = [
     pytest.mark.parallel_sessions(repo=True),
@@ -357,6 +358,7 @@ def test_a_timeout_does_not_start_a_round(
 def test_the_fix_attempt_is_told_the_failing_checks_and_not_to_ask(
     clock: Clock, scene: Scene, github: FakeGitHub, claude: Path, client: TestClient
 ) -> None:
+    records.write_steering(attempt_directory(scene.run), "late", "Keep the CLI.")
     waits(scene, github)
     before = len(stand_in_claude.calls(claude))
     fail_the_checks(scene, clock, claude)
@@ -365,6 +367,8 @@ def test_the_fix_attempt_is_told_the_failing_checks_and_not_to_ask(
 
     [call] = stand_in_claude.calls(claude)[before:]
     text = " ".join(str(part) for part in call.values())
+    assert "What the user said during this Run" in text
+    assert "Steering (step build): Keep the CLI." in text
     assert "ci / test" in text and "Run tests" in text and "https://ci.example/1" in text
     assert "Do not ask questions" in text
 

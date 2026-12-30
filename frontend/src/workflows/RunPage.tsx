@@ -30,6 +30,8 @@ import { evidenceSections } from './evidence'
 import { assessmentChangeLines, trackHandover } from './trackRun'
 import { resolutionsAfterGate } from './gateSheet'
 import { Resolutions } from './Resolutions'
+import { RunFindings } from './RunFindings'
+import { RunReadiness } from './RunReadiness'
 import { useNow } from '../useNow'
 import { isTimeLimitWanted, onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
@@ -46,6 +48,7 @@ import { guardStop, skippedLine } from './guardStop'
 import {
   attemptFigures,
   attemptLabel,
+  attemptRanWith,
   attemptRound,
   attemptTime,
   endedBy,
@@ -274,6 +277,10 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
         </div>
       ) : (
       <div className="run-body run-stack" {...panel('run')}>
+        <RunReadiness
+          runId={run.id}
+          merged={run.steps.some((step) => mergeView(step) !== null)}
+        />
         {notes.review && (
           <p className="run-warning" role="note">
             {notes.review}
@@ -324,7 +331,8 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
         <ol className="run-timeline" aria-label="Steps">
           {timeline.rows.map((row) => (
             <StepEntry
-              key={row.key}
+              // A Step that a Retry ran again has a row for each time.
+              key={row.index}
               run={run}
               step={run.steps[row.index]}
               row={row}
@@ -355,6 +363,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
             ))}
           </ol>
         )}
+        <RunFindings found={run.findings} projectId={run.project_id} />
       </div>
       )}
       <div className="run-waiting" {...panel('waiting')}>
@@ -565,6 +574,7 @@ function StepEntry({ run, step, row }: { run: Run; step: RunStep; row: TimelineR
           <Resolutions view={shownAtGate} />
         </details>
       )}
+      {step.replaced && <p className="run-step-note">Replaced by a Retry: it runs again below.</p>}
       {step.state === 'skipped' && step.skip_reason && (
         <p className="run-step-note">{step.skip_reason}</p>
       )}
@@ -788,6 +798,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const figures = attemptFigures(attempt, now)
   const merge = mergeLine(attempt.merge)
   const round = attemptRound(attempt)
+  const ranWith = attemptRanWith(attempt)
   const lines = logLines(log.data?.events ?? [], undefined, attempt.state !== 'running')
   return (
     <details
@@ -800,7 +811,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         {figures.time} · {figures.spend}
       </summary>
       <p className="muted">
-        {attempt.backend && `${attempt.backend} · ${attempt.model} · `}
+        {ranWith && `${ranWith} · `}
         {figures.turns} · {figures.tokens}
         {attempt.reset && ` · the Plan limit resets ${new Date(attempt.reset).toLocaleString()}`}
       </p>

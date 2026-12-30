@@ -1,6 +1,6 @@
 # A change to what a user sees gets a Page check, by an Agent that uses the pages
 
-Status: accepted (T-1127, T-1141), not built. Amends [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md): a design review uses its bar too. Amends [ADR-0073](0073-a-run-is-ready-to-merge-when-it-reaches-its-merge-step-and-cdecks-checks-pass-there.md): a Run whose pages couldn't be seen stops at its Gate. It is part of the review ladder (T-920), whose spec will say how it is built.
+Status: accepted (T-1127, T-1141). Amends [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md): a design review uses its bar too. Amends [ADR-0073](0073-a-run-is-ready-to-merge-when-it-reaches-its-merge-step-and-cdecks-checks-pass-there.md): a Run whose pages couldn't be seen stops at its Gate. It is part of the review ladder (T-920), whose spec will say how it is built.
 
 Our own `design` Workflow has a second Agent look at the running app. The other Workflows change the interface too, and their reviews read only code: of 27 past Tasks that changed interface files through them, 13 say themselves that nobody saw the page in a browser.
 

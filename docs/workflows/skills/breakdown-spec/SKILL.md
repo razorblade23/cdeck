@@ -3,7 +3,7 @@ name: breakdown-spec
 description: Turn the Task and the decisions from the grilling into a spec, for cdeck's breakdown Workflow. No interview, no publishing: returns the spec.
 ---
 
-Adapted from `to-spec` in [mattpocock-skills](https://github.com/mattpocock/skills) (MIT, see `LICENSE` beside the skills in cdeck's `docs/workflows/skills/`).
+Adapted from `to-spec` in [mattpocock-skills](https://github.com/mattpocock/skills) (MIT License, Copyright (c) 2026 Matt Pocock).
 
 This skill takes the Task and the decisions given below, and the codebase understanding you gather, and produces a spec. Do NOT interview the user; just synthesize. You are READ-ONLY and run unattended inside a cdeck Workflow: you return the spec as output and the Workflow posts it.
 
@@ -22,6 +22,10 @@ This skill takes the Task and the decisions given below, and the codebase unders
 - Only when something cannot be decided at all, return outcome `needs_info` with numbered questions in `questions`, each with a recommended answer worded so "yes" accepts it.
 
 <spec-template>
+
+## Goal
+
+Start with `Goal`, one or two sentences on what is different for whom afterwards, in place of a summary, and end with `Out of scope`. If you can't tell what the Task is for, ask; don't make up a Goal.
 
 ## Problem Statement
 
@@ -69,12 +73,12 @@ A list of testing decisions that were made. Include:
 - Which modules will be tested
 - Prior art for the tests (i.e. similar types of tests in the codebase)
 
-## Out of Scope
-
-A description of the things that are out of scope for this spec.
-
 ## Further Notes
 
 Any further notes about the feature, including each "decided without you".
+
+## Out of Scope
+
+A description of the things that are out of scope for this spec.
 
 </spec-template>

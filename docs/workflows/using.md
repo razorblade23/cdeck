@@ -95,6 +95,12 @@ With [Notifications](../notifications.md#enabling) enabled, a browser is told wh
 Each is titled with the Task's id and title and says in one short line whether you are needed; a Notify step's message is cut to one line of 200 characters, so keep it short and leave details to the Run page. Tapping one opens that Run's page, at `/runs/<id>`; the near-limit one lands on the step's **+15 min** and **+30 min**.
 Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
 
+### The model
+
+The Dispatch sheet has a **Model** picker, Default first. A model you choose is used by the steps of its Agent, over their own `model:`.
+A step with [`keep_model: true`](spec.md#keeping-a-steps-model-adr-0078) keeps its own, and once you choose a model the sheet names those steps.
+To run one of them on another model, change the Workflow file.
+
 ### Queued Runs
 
 A Run Dispatched on a Blocked Task (or begun by ▷ Run) is Queued from the start, and **reaches no Step at all**, not even a Gate or a Notify step, for any Workflow, Triage and other read-only ones included.
@@ -251,6 +257,52 @@ The running Step is open, with its live activity and, for an Agent step, its [ti
 **Show Steps not reached** adds the rest, which stay hidden otherwise.
 A Step with structured output has it under **Result**.
 
+### Is it ready to merge
+
+At the top of the page a short list says why the Run is or isn't [ready to merge](spec.md#ready-to-merge-adr-0073). The [Merge dialog](../worktrees.md#merging-a-task) shows the same list.
+
+| The Run | First line | The list |
+| --- | --- | --- |
+| Ready | "Ready to merge", in green | review, tests, Verify commands, commits since the review |
+| Ready, and the Run has merged it | "Was ready to merge", in green | the same |
+| Not ready | "Not ready to merge:" and the reason, in amber | the same |
+| A commit made since it was judged | that the verdict no longer holds | the same, as far as known |
+| Ended and not judged | "Not judged" | only what is known: what never ran is left out |
+
+- A review and a test line stands for each step the Merge step's [`reviewed` and `tested`](spec.md#ready-to-merge-adr-0073) name. Where a Workflow with a Merge step lacks a key, a line says "This Workflow doesn't say which step reviews the work." or "... tests the work."
+  Each of the two links to the public page [Update your Workflow copies](https://razorblade23.github.io/cdeck/workflows/update-copies/).
+- A line says when the default branch has moved on without a Conflict. It doesn't change the verdict: nothing is tested again.
+- There is no list on an unfinished Run that is not judged, or where nothing is known of an ended one.
+- Over the API it is `GET /api/runs/{id}/readiness`, null where there is nothing to show; `GET /api/tasks/{id}/merge` has the same as `readiness`, of the Task's newest Run.
+
+### Findings
+
+A Run whose Workflow has a step with [`findings:`](spec.md#findings-adr-0070-adr-0075) shows a section **Findings** below its Steps, on the phone and on the desktop. A Run of any other Workflow shows none.
+
+- The findings are listed under each step's name, with the Pass the list is from where the step is in a Repeat. Each step's list is that of its latest Pass that gave one; a step that is running again shows the list before until it returns a new one.
+- The lists of two steps are never merged, so a fault that two steps found shows twice.
+- Under a step, open findings come first, then deferred ones. The rejected and fixed ones are folded under their counts, such as "1 rejected, 2 fixed".
+- Each finding shows its number and title, its grade (**Blocking** or **Tidy-up**, none for the others), its state, where it is and what is wrong. A rejected or deferred one shows its reason. One you [overruled at a Gate](#gates-and-answers) also says **Overruled by you**.
+- A step with [`settles:`](spec.md#settling-the-tidy-ups-adr-0075) changes what its earlier step's list shows, once it has Succeeded: a tidy-up it fixed is folded with the fixed ones, one it disputed is rejected with its reason, and one it left out reads **Not fixed** and still counts as open.
+- The heading counts the open findings of all steps. Before any step gave a list the section says "No findings yet.", and a step whose list is empty says "No findings.".
+
+A deferred finding also links to [its Task](#deferred-findings-become-tasks): **Task T-12** for the one made of it, **Covered by T-12** for one that already covered it. A press opens the Task on the board.
+
+The other fields of a finding, such as its trigger and outcome, are in the step's **Result** under **Details**.
+
+### Deferred findings become Tasks
+
+When a Run ends, **Completed**, **Failed** or **Cancelled**, cdeck makes a Local Task of each finding that is `deferred` in the latest list of each step, by the step itself or by [you at a Gate](#gates-and-answers). No step of the Workflow does this, and a Run that stops early loses none.
+
+- The Task is in **Later** with the Label `needs-triage`, which cdeck set. It has no Parent Task and no Assessment, and no Run begins on it by itself.
+- Its title is the finding's. Its text has the finding, why it was deferred, and the Task and Run it came from.
+- It is [Blocked](../board.md#blockers) by the Task it came from, unless the finding's `older` is true: a fault older than the change waits for nothing.
+- `covered_by` makes none where it names an unfinished Task of the Project, as `T-12` or `12`. Where it is empty, names no Task, or names one in Done or the Run's own, a Task is made.
+- A finding makes one Task, known by the Run, the step and the finding's number. A Retry makes no second one, and neither does deleting the Task that was made.
+- Deleting or Dismissing the Run's Task makes none, as its Runs go with it.
+
+The Tasks are saved together with the Run's end: should cdeck stop in between, neither is saved.
+
 ### Activity lines
 
 With **Activity lines** set to a local Backend in [Settings](../setup.md#backends), a running Agent step (Claude Code or Codex) gets a one-line summary of what it is doing now, such as "running tests on the marker helper".
@@ -304,6 +356,7 @@ The diff comes from `GET /api/runs/{id}/evidence` (its `conflicts` and `conflict
 
 An Agent step has a fold for each Attempt, named "Attempt N", or "Verify round N of M" for a [Verify round](spec.md#verify-rounds), with its time and its estimated spend against its limits (while it runs, the time so far, as on its row), and inside it:
 
+- what it ran with: the Backend and model where known, and the Thinking level where its step names one ("Thinking level high"), before its turns and tokens;
 - turns and tokens, and the [Plan limit](#plan-limits) readings where there are any;
 - why it ended (in a sentence for a failed or unavailable verifying), and for one Stopped by Plan limit the reset time if known;
 - for one that [asked](#asking), its questions and your Answer, if you gave one;
@@ -414,13 +467,15 @@ At a Gate the page shows a sheet that puts the evidence first, in the phone layo
 In order: what the Run wants (the Gate's message, rendered as [markdown with nothing left out](../markdown.md#where-it-is-rendered)); what each Answer will do, in plain words; the evidence, each part folded until you open it (the Track, with a **Tracks** button as at the top of the page, the Workflow and how many Gates it has, and, where there is one, the list of Child Tasks, or for a Track change the Assessment before and after (open), the rule that matched, the reason and the Workflow that would run); then, pinned at the bottom, an optional **Note** and one button for each answer the file lists.
 Pressing one answers at once, without a confirmation, and **the Answer is final**.
 The note goes with it, and later Steps can use both.
-A Gate with exactly two answers can also be answered from its [Notification](../notifications.md#answering-from-a-notification), with no note, unless it is an Approval for a Delegate step or one cdeck wrote itself.
+A Gate with exactly two answers can also be answered from its [Notification](../notifications.md#answering-from-a-notification), with no note, unless it is an Approval for a Delegate step, has an answer that overrules findings, or is one cdeck wrote itself.
 
 What an Answer will do is written by cdeck where it knows: at a Gate a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, how many Child Tasks it creates, the Workflow of the Child Runs, that they run one at a time (or up to N at a time) and how many are stacked on an earlier one; at the Gate for a Track change, the old and new Track and the Workflow picked for the new one.
 At the Gate after an Agent resolved Conflicts, what becomes of the branch.
 An Answer that the Gate's [Guard](spec.md#guards-adr-0063) stops shows its `does`, else that the Run ends there, also where a Delegate step names the Gate.
 At any other Gate it is the `does` the file gives that answer, written as `{answer: no, does: Nothing is written.}` in place of `no` in `answers` (see [the file reference](spec.md)).
 An Answer that nothing says anything of is simply not listed there.
+
+At a Gate with an answer that has [`findings`](spec.md#overruling-findings-at-a-gate-adr-0075), the sheet lists the open blocking findings under **Blocking findings**, above the evidence, with a line that says what each answer does to them. Each has its step, where it is, what is wrong and, for wrong behaviour, the trigger, path and outcome. Press **Wrong** or **Defer** to mark one, and press it again to take the mark off. The marks go with your Answer and are held, like the note, while the page is open.
 The step tree, the step cards and the values a Condition may read show the names only.
 
 At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, in the evidence, the Workflow the Child Runs will carry out and the Child Tasks as they will be made, whatever the Gate's message says.
@@ -502,9 +557,9 @@ The Parent Run goes on once they are Queued.
 - A Child Run whose item was blocked by an earlier one waits as **waiting for the Child Run it builds on** until that one Completes, and its branch then starts from that one's branch, so the children form a stack of branches.
   A Child Run that finishes without a commit of its own counts as Failed.
 
-The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Child Tasks, runs the `implement` Workflow on each as a stack, waits At a Join, combines the children's branches into one, and has a read-only Agent step review that branch against the spec, which stays a Note on the Task, before it Notifies you.
-Where every child Completed and the review said `fix`, an Agent step fixes its brief on that branch and commits, and a read-only step reviews it once more.
-Its Merge step, where the last review was `clean` and the suite passed, merges the one Pull request for the whole Breakdown if the Project allows it; otherwise that stays yours (with **Merge**).
+The shipped [Breakdown Workflow](breakdown.md) uses all of this: one `go` at its plan Gate creates the Child Tasks, runs the `implement` Workflow on each as a stack, waits At a Join, combines the children's branches into one, and reviews that branch against the spec, which stays a Note on the Task, in a [Repeat that ends](README.md#the-review-repeat), before it Notifies you.
+Where every child Completed, what blocks goes to an Agent step that fixes it on that branch and commits, at most twice.
+Its Merge step, where the review and the Page check were `clean` (or overruled by you) and the suite passed, merges the one Pull request for the whole Breakdown if the Project allows it; otherwise that stays yours (with **Merge**).
 
 ### Merging blockers (`cdeck:blockers`)
 
@@ -524,6 +579,8 @@ It does so only if the Project allows it: **Let Runs merge without you**, under 
 The switch's text says what it allows: code nobody has read can reach the default branch.
 The Dispatch sheet says, in a line, when the Run may merge without you (the Workflow has a Merge step, the switch is on and the Project has a repo; otherwise it says nothing), so that you know what your Approval covers; put a Gate before the Merge step to approve each merge from cdeck.
 
+- A Merge step can name the steps that say the work is good, `reviewed:` and `tested:`. It then merges only work that they passed, the very commit that was tested, and each Run is stored as [ready to merge or not](spec.md#ready-to-merge-adr-0073), also where it merges nothing.
+  In the editor the Step's card says what they name; you change them in the file.
 - While the switch is off, the Project has no repo, or the Run is a Child Run, the step is Skipped, with its reason on the Run page, and the Task waits To review with its Merge button.
   Turning the switch off while a Run is under way stops the merge at once.
 - A Merge step **waits for the checks** of the commit it merges, unless the Project's **Wait for checks** (on by default, under Merging on Edit project) is off.
@@ -535,6 +592,10 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
 - A Merge step **holds back rather than guesses**: it Fails, lists the Run under Needs you and sends a Notification, and leaves the branch as it is, when the branch conflicts with the default branch, changes anything under `.github/`, has uncommitted work, moved after the Run's last step that changes files, or has a check that failed, and when git or GitHub can't say whether any of that is so.
   The failure says what to do.
   Deal with the cause, in a Session on the Task, then **Retry from** the step: it takes the branch as it then stands.
+  Where the step names a testing step with `tested` and the branch has moved since that ran, the button reads **Retry from** that step instead: the tests run again on the branch, then what follows them, and a Gate in between asks again.
+  The earlier rows stay in the timeline, as replaced by a Retry.
+  Inside a Repeat the tests are not run again: the page says so, the Retry fails once more, and you merge by hand.
+  See [Retry after the branch moved](spec.md#retry-after-the-branch-moved).
   If you merge by hand instead, a Retry finds the branch merged and goes on without merging again, even after the Task was finished by that merge.
   A merge that GitHub took but has not made, as with a merge queue, Fails the step with words saying so; once GitHub merges it, a Sync finishes the Task.
 - With [`resolve:`](#a-merge-steps-conflicts), a Conflict with the default branch doesn't fail the step at once: an Agent resolves it, and the step merges the result only if Verify commands or a GitHub check passed on it (a skipped or neutral check doesn't count).
@@ -544,12 +605,12 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
 - The Run page shows the merged Step with a link to its Pull request, the merge commit (short) and the method.
   A Merge step that was Skipped is shown with its reason; any other Skipped Step stays hidden, as before.
   A Failed one shows its text as other Steps do, with Retry.
-- In the editor a file with a Merge step opens in the tree, as a card with no fields, and is saved as it was; a misplaced one is flagged on the Step that breaks the rule.
+- In the editor a file with a Merge step opens in the tree, as a card, and is saved as it was; a misplaced one is flagged on the Step that breaks the rule.
   **Add Step** offers a **Merge step** among the kinds: its panel says the method and the waiting come from the Project, and that it is Skipped while the switch is off, and has the switches for [resolving Conflicts](#a-merge-steps-conflicts) and [fixing failed checks](#a-merge-steps-failed-checks).
   Where it is put is checked when you save, by the file validator, and the reason is shown on the Step: only a Condition or a Notify Step may come after it, it is the only one on a path, and an Agent Step that changes files, or a Combine Step, must come before it on every path (a Condition whose every branch has one counts).
 - The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run.
   A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
-- The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, and for `breakdown` the last review, after any fix, was `clean` and no Child Task was left out), so turning on **Let Runs merge without you** is all it takes.
+- The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, the review, and the Page check, `clean` or overruled by you, and for `breakdown` no Child Task left out), so turning on **Let Runs merge without you** is all it takes.
   Each of those steps has `resolve: {}` and `fix_checks:`. A Project with no checks on GitHub needs `verify` commands under `resolve:`, in its own copy of the file, for a resolved Conflict to be merged without you.
   A blocked, escalated, failing or questioning path never reaches it, and the Run's Notification says so (a suite that was `not_run` fails the Run).
   `implement.yaml` has none: it runs no checks, and as a Child Run's Workflow its step would always be Skipped.
@@ -667,6 +728,7 @@ What **Retry from** does depends on where the Run was:
   A Comment already posted by that Step of the Run is not posted twice.
 - **A [Merge step](#merging-by-itself)** begins again, and takes the Task's branch as it stands at the Retry, as after a failure: commits pushed to it since the Cancel are merged too, without the step saying the branch moved.
   Look at the branch before you retry.
+  A commit the tests didn't see is not merged: the Merge step Fails, and a [Retry of it](#merging-by-itself) tests it.
   Where the merge was already made when the Run was Cancelled, nothing is retried: the Task is finished at the next Sync.
 
 The branch, tag and configuration checks that follow a file-changing step are not run on a cancelled Attempt, and a Retry compares against the branches and tags as they are when it begins.
@@ -694,7 +756,7 @@ verify:
   Without a network Grant nothing can be downloaded: dependencies such as `.venv` and `node_modules` must already be in the Worktree.
 
 The shipped Workflows have no active `verify:` block, as the commands and folders are those of one repository.
-The build step of [`implement.yaml`](implement.yaml), the implement and fix steps of [`small.yaml`](small.yaml), the implement step of [`trivial.yaml`](trivial.yaml) and the fix step of [`breakdown.yaml`](breakdown.yaml) hold a commented example instead.
+The build step of [`implement.yaml`](implement.yaml), the implement, fix and tidy steps of [`small.yaml`](small.yaml) and [`trivial.yaml`](trivial.yaml) and the fix step of [`breakdown.yaml`](breakdown.yaml) hold a commented example instead.
 Fill in your Project's own commands in your copy and uncomment it.
 Without it, cdeck itself runs no check after the Agent: only the prompt asks the Agent to run them.
 
@@ -846,7 +908,8 @@ Tap a Step's card to open it in a panel at the side, or on a phone in a sheet at
 Typing `{{` in a prompt (a Model step's too), a message or an Issue step's comment lists below the box the [values](spec.md#grants-and-values) that Step may name.
 Choosing one writes the whole reference, such as `{{ triage.comment }}`.
 
-- `issue`, `task.title` and the local context names (`open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`; see [Context for Model steps](spec.md#context-for-model-steps) and [Parallel work](spec.md#parallel-work)) are always listed.
+- `issue`, `task.title` and the local context names (`open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`, `open_tasks`; see [Context for Model steps](spec.md#context-for-model-steps), [Parallel work](spec.md#parallel-work) and [Open Tasks](spec.md#open-tasks)) are always listed.
+- [`your_words`](spec.md#your-words) is listed in a prompt only.
 - `<step>.<field>` is listed for each output field of an Agent step, and `answer` and `note` of a Gate, of the Steps certain to have run, as for [a Condition's value](#a-conditions-value-and-cases).
   A reference needs no `enum` or required field.
 - A field whose name a reference can't hold, one with a space, `-` or `.`, say, is not listed.
@@ -1233,5 +1296,10 @@ A limit past its reset time is ignored, and with nothing known **nothing is held
 An Agent step that the Agent could not go on with because a Plan limit was reached ends **Stopped by Plan limit**: the Run is Failed, with the reset time if known, and the usual failure Notification is sent.
 cdeck doesn't wait for the reset and carry on by itself.
 [Retry](#a-run-that-failed-or-was-cancelled) after it.
+
+An Agent step whose file names a [`fallback`](spec.md#fall-back-at-a-plan-limit-adr-0081) doesn't fail there: cdeck makes one more Attempt of the step with the second Agent, with the same prompt and Grants.
+That Attempt says why it was made, above its turns and tokens.
+The Run fails only if it fails too, and no Notification is sent before that.
+A Retry starts with the first Agent again.
 
 How cdeck recognises such a hit is [not yet confirmed against a real one](https://github.com/razorblade23/cdeck/issues/222), so one may show as an ordinary failure, or the other way round.

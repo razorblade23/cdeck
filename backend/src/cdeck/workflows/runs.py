@@ -62,18 +62,25 @@ from cdeck.workflows import (
     describing,
     extending,
     files,
+    finding_tasks,  # noqa: F401  (its session events make the Tasks as a Run ends)
+    findings,
     guards,
     local_steps,
     merge_step,
+    merge_verdict,
     occupancy,
+    overruling,
+    plan_limit_fallback,
     queue_wait,
     records,
     rendering,
     repeating,
+    retest,
     retry_plan,
     retrying_children,
     run_blockers,
     stacking,
+    step_values,
     task_text,
     track_changes,
     triggered_runs,
@@ -93,6 +100,7 @@ from cdeck.workflows.branch_merging import (
 from cdeck.workflows.models import (
     AGENT_STEP_TYPES,
     ATTEMPT_STEP_TYPES,
+    MERGE_STEP_TYPE,
     UNFINISHED_RUN_STATES,
     Attempt,
     Run,
@@ -247,6 +255,14 @@ FAILURE_TEXT = {
         "Where the branch stood after the last step of this Run that changes files was not "
         "recorded, so nothing was merged. Look at the branch in a Session, then Retry: it takes "
         "the branch as it then stands."
+    ),
+    "merge_not_reviewed": (
+        "The review did not say that the work is good, so nothing was merged. Look at what it "
+        "found, then Merge the Task yourself."
+    ),
+    "merge_not_tested": (
+        "The commit that would be merged was not tested, so nothing was merged. Test it, then "
+        "Merge the Task yourself."
     ),
     "merge_check_failed": (
         "A check failed on the commit that would be merged, so nothing was merged. Fix it in a "
@@ -528,10 +544,16 @@ class Runs:
         self._what_is_due().git_checks.append(task_id)
 
     def _do_what_is_due(self) -> None:
-        """After the commit: send the Notifications called for, then ask git about the blockers of
-        the Tasks of Follow-on Runs begun in it, which may free them before the observer's look.
+        """After the commit: judge the branch of each Run whose Merge step Failed with no look at
+        it, send the Notifications called for, then ask git about the blockers of the Tasks of
+        Follow-on Runs begun in it, which may free them before the observer's look.
         """
         due, self._due.due = self._what_is_due(), _Due()
+        for run_id in due.unjudged:  # first: a Notification leads to what is judged here
+            try:
+                merge_verdict.look_after_failure(self._engine, self._git, run_id)
+            except Exception:
+                logger.exception("Judging the branch of the Failed Run %s", run_id)
         # A settled message must never close a newer Notification about the same Run, which
         # replaces the old one anyway.
         newer = {n.run_id for n in due.notifications if n.event != "settled"}
@@ -666,7 +688,7 @@ class Runs:
                 self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
             case Skipped(reason):
                 step.state, step.finished_at, step.skip_reason = "skipped", utcnow(), reason
-                self.begin_next(db, run, get_task(db, run.task_id))
+                self.begin_next(db, run, get_task(db, run.task_id), continuing=continuing)
 
     def begin_look(self, step: Step) -> Look:
         """Begin a look at the Step, to be carried out with no write lock held."""
@@ -981,7 +1003,7 @@ class Runs:
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
         # An early refusal, before any read of GitHub.
-        if isinstance(early := retry_plan.decide(db, run), retry_plan.Refusal):
+        if isinstance(early := retry_plan.decide(db, run, self._git), retry_plan.Refusal):
             raise _retry_violation(early)
         text = None
         if task.issue_number is not None or run.issue_number is not None:
@@ -997,7 +1019,7 @@ class Runs:
             text = task_text.read(db, github, task)
             approval.check_approved(text, approved)
         # What is decided under the lock counts.
-        if isinstance(plan := retry_plan.decide(db, run), retry_plan.Refusal):
+        if isinstance(plan := retry_plan.decide(db, run, self._git), retry_plan.Refusal):
             raise _retry_violation(plan)
         step, steps = plan.step, list(plan.steps)
         if limits and plan.limits_refused is not None:
@@ -1017,7 +1039,10 @@ class Runs:
         # replaced by the Run's next one.
         if run.state == "failed":
             self._notify("settled", run, "")
-        self._resume(db, run, task, step, steps, text, limits, recorded=plan.recorded)
+        if plan.back_to is not None:
+            self._run_again(db, run, task, plan, text, limits)
+        else:
+            self._resume(db, run, task, step, steps, text, limits, recorded=plan.recorded)
         for child, child_text in returning:  # in the order of their ids: a blocker before its own
             self._resume_child(db, child, child_text)
         db.commit()
@@ -1053,7 +1078,9 @@ class Runs:
         last = last_attempt(db, step.id)
         # The file's apply where there is no Attempt yet, or none since the last one was answered:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
-        base = last.limits if last is not None and last.answer is None else {}
+        base = {}
+        if last is not None and last.answer is None:
+            base = plan_limit_fallback.limits_to_carry(run, step_definition(run, step), last)
         # After `verify_failed` only the commands run again, on the branch as you left it; the
         # output stays that of the Attempt that did the work (ADR-0053).
         verify_again = step.failure_reason == "verify_failed" and last is not None
@@ -1070,6 +1097,27 @@ class Runs:
             verify_again=verify_again,
             recorded=recorded,
         )
+
+    def _run_again(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        plan: retry_plan.Plan,
+        text: approval.TaskText,
+        limits: dict[str, Any],
+    ) -> None:
+        """A Retry that goes back to the tested step (see `retest`): it and what followed it run
+        again as new records, on the branch as it stands. The caller commits, as in `_resume`.
+        """
+        assert plan.back_to is not None
+        again = retest.Again(self.branch_head(db, run), {**plan.base_limits, **limits})
+        retest.set_aside(db, list(plan.steps), plan.back_to)
+        task_text.hold_text(run, text)
+        run.state, run.finished_at, run.cancelled_by = "running", None, None
+        run.merge_verdict = None  # judged anew
+        self._flush_run(db)
+        self._begin_next(db, run, task, again=again)
 
     def reset_for_retry(
         self,
@@ -1100,6 +1148,7 @@ class Runs:
         step.started_at = utcnow()
         if not recorded:
             step.end_commit = None
+            run.merge_verdict = None  # judged anew
         run.state, run.finished_at, run.cancelled_by = "running", None, None
         self._flush_run(db)
 
@@ -1157,13 +1206,14 @@ class Runs:
         answer: str,
         note: str | None,
         expected_step: int | None = None,
+        marks: dict[tuple[str, int], str] | None = None,
     ) -> None:
         """Answer the Gate the Run waits at, which is final, and carry the Run on. Only the user
-        does this, in cdeck or, for a Workflow's own Gate with exactly two answers that no
-        Delegate step names in `approved_by`, from its Notification (ADR-0051): there is no other
-        way for a Gate to be passed. A Notification
+        does this, in cdeck or, for an eligible Gate (`notification_answers`), from its
+        Notification (ADR-0051): there is no other way for a Gate to be passed. A Notification
         gives the id of the Gate's Step as `expected_step`, so that one left from an earlier Gate
-        can't answer a later one.
+        can't answer a later one. `marks` are what you said of single findings the Gate lists, by
+        step and number (ADR-0075).
 
         Raises NotFound, RuleViolation or InvalidInput for what stops it.
         """
@@ -1180,7 +1230,15 @@ class Runs:
                 "answer_not_offered",
                 f"{answer!r} is not one of the answers: {', '.join(offered)}.",
             )
-        output = {"answer": answer, "note": (note or "").strip()}
+        output: dict[str, Any] = {"answer": answer, "note": (note or "").strip()}
+        listed = findings.listed_at(db, run, definition)
+        if unlisted := sorted(set(marks or {}) - set(listed)):
+            key, number = unlisted[0]
+            raise InvalidInput(
+                "finding_not_listed", f"This Gate lists no finding #{number} of the step {key!r}."
+            )
+        if says := overruling.of_answers(definition):
+            output["findings"] = overruling.kept(says.get(answer), list(listed), marks or {})
         self._forget_what_is_due()
         self._notify("settled", run, "")  # the Gate is answered
         if step.key == TRACK_GATE_KEY:
@@ -1610,7 +1668,15 @@ class Runs:
         )
         return db.exec(query).first()
 
-    def _begin_next(self, db: Session, run: Run, task: Task, *, continuing: bool = False) -> None:
+    def _begin_next(
+        self,
+        db: Session,
+        run: Run,
+        task: Task,
+        *,
+        continuing: bool = False,
+        again: retest.Again | None = None,
+    ) -> None:
         """Reach the Run's next Step, or complete it if there is none. `continuing` says that an
         step has just succeeded and the Run goes straight on by itself, so the next one it
         reaches may take the free place ahead of older Queued Runs.
@@ -1630,6 +1696,7 @@ class Runs:
             if run.parent_run_id is None or self._committed_something(db, run, task, steps):
                 run.state = "completed"
                 run.finished_at = utcnow()
+                merge_verdict.ended_before(db, self._git, run)
             return
         run.state = "running"
         step = Step(
@@ -1642,7 +1709,16 @@ class Runs:
         )
         db.add(step)
         steps.append(step)
-        progress = kind_for(definition["type"]).begin(self, db, run, task, step, definition, steps)
+        if (unmet := step_values.skip_reason(definition, steps)) is not None:
+            progress: Progress = Skipped(unmet)
+        else:
+            kind = kind_for(definition["type"])
+            progress = kind.begin(self, db, run, task, step, definition, steps)
+        if again is not None:
+            # The Retry accepts the branch as it stands, which the Merge step compares it with.
+            step.end_commit = again.head
+            if isinstance(progress, LaunchAttempt):
+                progress = replace(progress, limits=again.limits)
         db.flush()
         self.settle(db, run, step, progress, continuing=continuing)
 
@@ -1772,7 +1848,7 @@ class Runs:
         if again is not None:
             verify_rounds.run_again(self, db, run, task, step, again, definition, limits)
             return
-        values = self.values(db, run, [s for s in steps if s is not step])
+        values = self.values(db, run, [s for s in steps if s is not step], step)
         rounds = self._answered_rounds(db, step.id)
         steering = self._steering_messages(db, step.id)
         try:
@@ -1809,6 +1885,8 @@ class Runs:
         attempt_request.adjust(
             request, run, step, definition, verify_model=verify_model, limits=limits
         )
+        watched = step.key in merge_verdict.watched(run.workflow)
+        head_before = self.branch_head(db, run) if watched else None
         before: tuple[dict[str, str], dict[str, str], dict[str, Any]] | None = None
         if changes_files:
             try:
@@ -1819,6 +1897,7 @@ class Runs:
         directory = records.attempt_directory(run.id, step.id, number, request["conversation_id"])
         attempt = Attempt(
             step_id=step.id,
+            head_before=head_before,
             number=number,
             agent=agent,
             # An Agent that makes its own id gives it later, in its output (see `_apply`).
@@ -1829,6 +1908,7 @@ class Runs:
             directory=str(directory),
             backend=(request.get("backend") or {}).get("name"),
             model=request["model"],
+            thinking=request["thinking"],
             note=step.fallback_note,
             limits=request["limits"],
             refs_before=before[0] if before else None,
@@ -1915,7 +1995,8 @@ class Runs:
     def _wait_at_gate(self, db: Session, run: Run, step: Step) -> None:
         """Put the Run At a Gate, where it waits for the user's Answer however long it takes. For
         an eligible Gate (`notification_answers`: the Workflow's own, with exactly two answers,
-        that no Delegate step names in `approved_by`) the Notification shows the Gate's message,
+        that no Delegate step names in `approved_by` and no answer of which overrules findings) the
+        Notification shows the Gate's message,
         filled in, on one line, and its two answers as buttons (ADR-0051); it says "Waiting at a
         Gate for your Answer." if the message is empty or can't be filled in. Any other Gate's
         Notification says "Waiting at a Gate for your Answer." and has no buttons.
@@ -1941,16 +2022,20 @@ class Runs:
         run.state = "asking"
         self._notify("asking", run, "An Agent step has questions for you.")
 
-    def values(self, db: Session, run: Run, steps: list[Step]) -> rendering.Values:
-        """What the Run's Steps may name, with the local context filled in from the Project."""
-        return values_of(db, run, steps, lambda name: self._context_value(db, run, name))
+    def values(
+        self, db: Session, run: Run, steps: list[Step], step: Step | None = None
+    ) -> rendering.Values:
+        """What the Run's Steps may name, with the local context filled in from the Project, for
+        the text of `step` where that is an Attempt's prompt.
+        """
+        return values_of(db, run, steps, lambda name: self._context_value(db, run, name, step))
 
-    def _context_value(self, db: Session, run: Run, name: str) -> str:
+    def _context_value(self, db: Session, run: Run, name: str, step: Step | None) -> str:
         task = db.get(Task, run.task_id)
         if task is None:
             raise rendering.RenderError(f"{{{{ {name} }}}} has no value: the Task is gone.")
         project = get_project(db, task.project_id)
-        return local_context.context_value(name, db, self._git, run, project)
+        return local_context.context_value(name, db, self._git, run, project, step)
 
     def _answered_rounds(self, db: Session, step_id: int) -> list[rendering.Round]:
         """The questions and Answer of each round the Step has been through, oldest first, each in
@@ -2027,6 +2112,8 @@ class Runs:
         if attempt.conversation_id is None and attempt.backend is None:
             attempt.conversation_id = facts.get("conversation_id")  # which Codex gives late
         attempt.finished_at = utcnow()
+        if attempt.head_before is not None:
+            attempt.head_after = self.branch_head(db, run)
         result = outcome.get("result")
         # Questions whose merge was being undone as cdeck stopped passed the checks then.
         undoing = branch_merging.undoing(step)
@@ -2042,7 +2129,10 @@ class Runs:
             # The schema the Attempt was given, with the Kinds and Areas it was offered (ADR-0061).
             given = records.read_json(Path(attempt.directory), "request.json") or {}
             schema = given.get("output_schema", definition.get("output"))
-            if (problem := schema_problem(schema, output)) is not None:
+            problem = schema_problem(schema, output)
+            if problem is None and attempt.verify_round is None:  # which returns no list
+                problem = findings.output_problem(db, run, step, definition, output)
+            if problem is not None:
                 attempt.state, attempt.reason = "failed", "output_not_matching_schema"
                 if self._fall_back(db, run, step, attempt, problem):
                     return
@@ -2077,30 +2167,44 @@ class Runs:
             message = outcome.get("message")
             if result == "stopped_by_plan_limit" and attempt.reset:
                 message = f"It resets at {attempt.reset}."
-            if self._fall_back(db, run, step, attempt, message):
+            if self._fall_back(db, run, step, attempt, message, found):
                 return
             self._fail_step(run, step, reason, joined(message, note))
 
     def _fall_back(
-        self, db: Session, run: Run, step: Step, attempt: Attempt, message: str | None
+        self,
+        db: Session,
+        run: Run,
+        step: Step,
+        attempt: Attempt,
+        message: str | None,
+        found: checks.Findings | None = None,
     ) -> bool:
         """Follow a local Attempt that failed for one of `local_steps.FALLBACK_REASONS` with one
-        Attempt of the same Step on Claude, with a note on why, as the Queue and the caps allow
-        (ADR-0028).
-        Whether it was begun. An Attempt on Claude, and so a failed fallback, is never followed.
+        Attempt of the same Step on Claude (ADR-0028), or one Stopped by Plan limit with one of the
+        Step's `fallback` (ADR-0081), with a note on why, as the Queue and the caps allow.
+        Whether it was begun. A failed fallback is never followed. Nor is an Attempt after which
+        the checks `found` something: a new one would take that as it is.
         """
-        if not local_steps.is_followed_by_fallback(attempt):
+        if local_steps.is_followed_by_fallback(attempt):
+            assert attempt.reason is not None
+            why = " ".join(part for part in (FAILURE_TEXT.get(attempt.reason), message) if part)
+            step.fallback_note = local_steps.fallback_note(attempt, why)
+        elif plan_limit_fallback.follows(run, step_definition(run, step), attempt) and (
+            found is None or found.reason() is None
+        ):
+            reached = FAILURE_TEXT["stopped_by_plan_limit"]
+            why = " ".join(part for part in (reached, message) if part)
+            step.fallback_note = plan_limit_fallback.note(attempt, why)
+        else:
             return False
-        assert attempt.reason is not None
-        why = " ".join(part for part in (FAILURE_TEXT.get(attempt.reason), message) if part)
-        step.fallback_note = local_steps.fallback_note(attempt, why)
         steps = list(
             db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
         )
         task = get_task(db, run.task_id)
         self.launch(
             AttemptToStart(
-                db, run, task, step, definition_of(run, step.key), steps, attempt.number + 1, {}
+                db, run, task, step, step_definition(run, step), steps, attempt.number + 1, {}
             )
         )
         return True
@@ -2309,6 +2413,7 @@ class Runs:
         progress = kind.accept(self, db, run, task, step, last)
         step.failure_reason = step.failure_message = None
         run.state, run.finished_at = "running", None
+        run.merge_verdict = None  # judged anew
         try:
             db.flush()
         except IntegrityError as error:  # an unfinished Run another request began meanwhile
@@ -2379,6 +2484,9 @@ class Runs:
             return
         run.state = "failed"
         run.finished_at = utcnow()
+        if step.type == MERGE_STEP_TYPE and merge_verdict.failed(run, step):
+            assert run.id is not None
+            self._what_is_due().unjudged.append(run.id)
         self._notify("failed", run, step.failure_message or "")
 
 

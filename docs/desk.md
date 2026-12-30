@@ -4,7 +4,7 @@ The **Desk** is where cdeck opens, at `/`: one place, across all Projects, for w
 
 The Desk has four sections, **Needs you**, **In progress**, **Queued** and **To review**. They are read together from `GET /api/desk`, and follow [changes](board.md#live-updates) without reloading. Each section's heading carries the number of its items, none at zero. Each section folds from its heading, which is a button: folding hides the items and the line that says there are none, and keeps the heading and its count, so a folded "Queued 7" still says there are seven. **Queued** starts folded and the other three open. The folds last until the page is reloaded: while you open a Run and come back, and when you change the Project. A folded section that holds the Run open beside the Desk, or one of its Child Runs, marks its heading as that Run's item would be and says so to a screen reader, but never opens by itself.
 
-Each item marks its Project with the Project's colour, as its Cards on the Board do, and colours its state: Failed and Cancelled red, At a Gate, Has questions and a Session's Needs input amber, Running and At a Join blue, Completed and a Session's Ready green, and Queued not at all. A Failed or Cancelled item, and one At a Gate or with questions, also has an edge of that colour.
+Each item marks its Project with the Project's colour, as its Cards on the Board do, and colours its state: Failed and Cancelled red, At a Gate, Has questions and a Session's Needs input amber, Running and At a Join blue, a ready Run's and a Session's Ready green, a Run not ready to merge amber where it needs you, and Queued and any other Run under To review not at all. A Child Run's Completed is green. A Failed or Cancelled item, and one At a Gate or with questions, also has an edge of that colour.
 
 Each item has its Task's [number](board.md#task-numbers), as `T-42`, in its top right corner. Pressing the number opens that Task on its Project's Board, as a `T-42` in rendered text does, and Back returns to the Desk, after closing the Task's panel where that has a step of its own. Pressing the item anywhere else opens its Run or Terminal.
 
@@ -12,7 +12,7 @@ Each item has its Task's [number](board.md#task-numbers), as `T-42`, in its top 
 
 Each item names its Project and Task, and opens when pressed:
 
-- **A Run**: a Task whose latest Run is At a Gate (cdeck's own Gate for an Escalate that changes the Track included, once [Escalate](workflows/tracks.md) is built), [Asking](workflows/using.md#asking), Failed, or Cancelled by something other than you. It shows the Run's state (an Asking Run reads **Has questions**), its Track and its current Step. A Run At the Gate for a Track change shows the move, "trivial → large Track". It opens the Run's page, at `/runs/<id>`. A Failed or Cancelled Run stays until its Task has a newer Run or reaches Done, or the Task is deleted or its Project archived. It is listed again if the Task leaves Done while that Run is still its latest. For a Child Run it is the Child Run's own Task that counts, not its Parent's. A Run Cancelled because a blocker it waited for was dropped as `wontfix` is listed too, naming that blocker. A Run you Cancelled yourself is not, nor is a Child Run cancelled for its blocker's sake.
+- **A Run**: a Task whose latest Run is [not ready to merge](#ready-to-merge), At a Gate (cdeck's own Gate for an Escalate that changes the Track included, once [Escalate](workflows/tracks.md) is built), [Asking](workflows/using.md#asking), Failed, or Cancelled by something other than you. It shows the Run's state (an Asking Run reads **Has questions**), its Track and its current Step. A Run At the Gate for a Track change shows the move, "trivial → large Track". It opens the Run's page, at `/runs/<id>`. A Failed or Cancelled Run stays until its Task has a newer Run or reaches Done, or the Task is deleted or its Project archived. It is listed again if the Task leaves Done while that Run is still its latest. For a Child Run it is the Child Run's own Task that counts, not its Parent's. A Run Cancelled because a blocker it waited for was dropped as `wontfix` is listed too, naming that blocker. A Run you Cancelled yourself is not, nor is a Child Run cancelled for its blocker's sake.
 - **A Child Run** that needs you is listed on its own, labelled **Child of** its Parent's Task. A Parent Run that needs you nests [its Child Runs](#child-runs), as under In progress, whether or not they need you.
 - **A Session** that is [Needs input or Ready](sessions.md#waiting-on-you). It opens its [Terminal](terminal.md#terminal). Sessions in any other state are not listed.
 
@@ -21,6 +21,7 @@ Straight after its state, each item says how long ago it began to need you: "At 
 - **At a Gate:** when the Run reached the Gate it waits at.
 - **Has questions:** when the Attempt that asked them ended.
 - **Failed or Cancelled:** when the Run ended, also after its Task has left Done.
+- **Not ready to merge:** when the Run ended.
 - **A Session:** when it became Needs input or Ready.
 
 A Run that is Retried and fails again, or reaches a second Gate, counts from the latest one. An item whose time cdeck doesn't know leaves it out, and so do Child Runs nested under a Parent Run. The items are not sorted by it: Runs come first, then Sessions.
@@ -44,11 +45,27 @@ Each item is a Task whose latest Run is Queued, as an item of In progress is oth
 
 ## To review
 
-Each item is a Task whose latest Run Completed after reaching a Step that changes files, while the Task is not in Done. It names its Project and Task, and shows the Track and the Step the Run ended at. It says **Pull request open** when the Task has a Pull request, as cdeck last knew it (it is not asked of GitHub on each read). Pressing it opens the Run's page, where **Merge** is; the item has no Merge button of its own, and neither has the Card.
+Each item is a Task whose latest Run Completed after reaching a Step that changes files, or that is [not ready to merge](#ready-to-merge) without needing you for it, while the Task is not in Done. It names its Project and Task, and shows the Track and the Step the Run ended at. It says **Pull request open** when the Task has a Pull request, as cdeck last knew it (it is not asked of GitHub on each read). Pressing it opens the Run's page, where **Merge** is; the item has no Merge button of its own, and neither has the Card.
 
 The item leaves when the Task reaches Done or a newer Run begins. Opening a Pull request does not remove it. A Child Run is never listed here: its Parent Run's item nests it, as under In progress.
 
 With nothing to review it says **Nothing to review.**
+
+## Ready to merge
+
+A Run whose Workflow has a Merge step is [judged](workflows/spec.md#ready-to-merge): ready to merge, or not. The Desk says which.
+
+| The Run | Listed under | It says |
+| --- | --- | --- |
+| Ready | To review | **Ready to merge**, in green |
+| Not ready, and it reached a Step that changes files | Needs you | **Not ready to merge** in amber, with the reason on a line of its own |
+| Not ready, but it reached no such Step, or your Answer at a Gate ended it | To review | Completed, with no colour |
+| Not judged, or its branch has commits since the verdict or can't be read | To review | Completed, with no colour |
+
+- A Run is not judged if its Workflow has no Merge step, or if it began before cdeck made the verdict. A Child Run isn't either, and keeps its look under its Parent Run.
+- An item not ready stays under Needs you until its Task has a newer Run or reaches Done. It sends no [Notification](notifications.md#what-notifies) of its own.
+- A later commit ends the verdict. The item then moves to To review with no colour. To see this the Desk asks git once for each Project, however many Runs it lists.
+- A Run that Failed at its Merge step is under Needs you as any Failed Run is, once, with the reason it isn't ready. A Run that Failed or was Cancelled before that step is not judged.
 
 ## Child Runs
 

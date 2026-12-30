@@ -969,6 +969,19 @@ def test_the_created_tasks_migration_adds_and_drops_the_table(tmp_path: Path) ->
     engine.dispose()
 
 
+def test_the_finding_task_migration_adds_and_drops_the_table(tmp_path: Path) -> None:
+    engine = make_engine(f"sqlite:///{tmp_path / 'cdeck.db'}")
+    _migrate(engine, "0086")
+    assert "findingtask" not in inspect(engine).get_table_names()
+
+    _migrate(engine, "0087")
+    assert "findingtask" in inspect(engine).get_table_names()
+
+    _migrate(engine, "0086", down=True)
+    assert "findingtask" not in inspect(engine).get_table_names()
+    engine.dispose()
+
+
 def test_the_run_blockers_migration_keeps_the_one_blocker_a_run_had_as_its_first(
     tmp_path: Path,
 ) -> None:

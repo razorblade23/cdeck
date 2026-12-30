@@ -33,6 +33,7 @@ from cdeck.workflows.branch_merging.record import (
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, AttemptToStart, RunContext
 from cdeck.workflows.run_lookup import agent_of_step, last_attempt
+from cdeck.workflows.your_words import your_words
 
 if TYPE_CHECKING:
     from cdeck.workflows.branch_merging.policy import Policy
@@ -126,7 +127,12 @@ def start_resolving(
             merged=told.merged,
         ),
         prompt=resolving.prompt(
-            told.merge, at.worktree, conflict.paths, told.context, told.refusal
+            told.merge,
+            at.worktree,
+            conflict.paths,
+            told.context,
+            told.refusal,
+            said=your_words(db, run, step),
         ),
     )
 

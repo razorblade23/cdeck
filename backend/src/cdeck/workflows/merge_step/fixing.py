@@ -22,7 +22,7 @@ from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.git import GitError
 from cdeck.github import FailedCheck, GitHub, GitHubError
-from cdeck.workflows import admission
+from cdeck.workflows import admission, rendering
 from cdeck.workflows.branch_merging import fix_merging
 from cdeck.workflows.merge_step.deciding import (
     ASKING,
@@ -35,6 +35,7 @@ from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps, AttemptToStart
 from cdeck.workflows.run_lookup import agent_of_step, definition_of, last_attempt
 from cdeck.workflows.step_kinds.progress import Failed, Progress, Running
+from cdeck.workflows.your_words import your_words
 
 logger = logging.getLogger(__name__)
 
@@ -128,9 +129,12 @@ def prompt(
     branch: str,
     checks: Sequence[FailedCheck],
     excerpts: dict[int, str] | None = None,
+    *,
+    said: str = "(nothing)",
 ) -> str:
     """What the Agent is told: the failing checks, each with its name, its failing step and its
-    page, and what to do about them. There is no `prompt` key for the user to write.
+    page, what you said during the Run (`said`), and what to do about them. There is no `prompt`
+    key for the user to write.
     """
     listed = "\n".join(_line(check) for check in checks)
     return f"""\
@@ -142,6 +146,7 @@ them:
 
 {listed}
 {_log_excerpts(checks, excerpts or {})}
+{rendering.said_text(said)}
 Rules:
 
 - Run the repository's own checks locally, the ones the failed checks stand for, to see the \
@@ -230,7 +235,13 @@ def carry_on(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     ctx.start_attempt(
         AttemptToStart(db, run, task, step, agent, steps, number, {}),
         merging=fix_merging(len(_fixes(step)) + 1, _without_job(fixing["checks"])),
-        prompt=prompt(task.worktree_path, task.worktree_branch, checks, excerpts),
+        prompt=prompt(
+            task.worktree_path,
+            task.worktree_branch,
+            checks,
+            excerpts,
+            said=your_words(db, run, step),
+        ),
     )
     ctx.commit(db)
     return True

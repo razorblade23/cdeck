@@ -179,6 +179,8 @@ def build(request: dict[str, Any], attempt_directory: str, temporary: str) -> di
         argv += ["--max-turns", str(limits["turns"])]
     if request.get("model"):
         argv += ["--model", request["model"]]
+    if request.get("thinking"):
+        argv += ["--effort", request["thinking"]]
     if request.get("output_schema"):
         argv += ["--json-schema", json.dumps(request["output_schema"])]
 

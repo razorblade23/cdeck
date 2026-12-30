@@ -31,6 +31,7 @@ steps:
     type: agent
     skill: mattpocock-skills:implement
     model: sonnet
+    thinking: high
     grants: [python, node, tests]
     limits: { minutes: 60, usd: 10 }
     # Verify commands: cdeck itself runs these once the Agent has finished. Fill in your
@@ -46,6 +47,30 @@ steps:
       Commit as soon as the tests your change affects pass, before any review, and commit again
       after each round of fixes. Commit your work to the branch you are on when it is done: a run
       that commits nothing counts as failed. Run one `cd` per command.
+      Before you return, read your own diff against the merge-base and go through this list:
+      1. Every point of the Task and its brief, one by one: the code that does it, and the test that
+         would fail if that code were wrong. Do what is missing. A test that a wrong version would
+         still pass is missing too.
+      2. Every function you find changed: an input, a state, an order of events or a failure halfway
+         that gives a wrong outcome for a user, an operator or data. Follow it through the code that
+         calls it, not only the diff.
+      3. Text the change made false: search the repository for the names, numbers and behaviour that
+         changed, in documents, comments and messages.
+      4. The repository's written standards and glossary, for the changed lines: `CLAUDE.md` and
+         `AGENTS.md`, at the root and in each directory you changed, and the documents they point
+         to.
+      5. Anything a user would notice that the Task does not ask for, or that it names as out of
+         scope: remove it.
+      Fix what is really wrong. A defect needs a trigger you can name, a path through code you have
+      read, and a wrong outcome. "Could" or "might" is not enough, and a missing mechanism (a retry,
+      a lock, a limit) is not a defect by itself. Keep each fix as small as it can be. Commit what
+      you fixed, and list in `checked` what you found and fixed.
+
+      If you changed what a user sees or can do on a page, look at it yourself at phone and desktop
+      size, the way the repository documents. Leave the app built, and put in `pages` the commands
+      that show each page and state. Otherwise leave `pages` empty.
+      Put the commands of `pages` in `summary` too, as only that reaches the Parent Run.
+
       Before you return, run the lint and format checks that the repository itself defines, in its CI
       under `.github/workflows` or in its documentation, fix what they find, and commit the fixes.
       Never run the repository's full test suite, though the skill says to at the end: it is run
@@ -66,12 +91,17 @@ steps:
       {{ parallel_work }}
 
       {{ task }}
+
+      ## What the user said during this Run
+      {{ your_words }}
     output:
       type: object
-      required: [outcome, summary]
+      required: [outcome, summary, checked, pages]
       properties:
         outcome: { type: string, enum: [done, needs_info, blocked] }
         summary: { type: string, description: "What was done, or your questions" }
+        checked: { type: string, description: "What your own check found and fixed" }
+        pages: { type: string, description: "The commands that show each changed page and state, or empty" }
     ask: { when: { outcome: [needs_info] }, questions: summary }
   - id: report
     type: notify

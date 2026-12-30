@@ -1,6 +1,7 @@
 /** What the pinned dock of a Run At a Gate shows, and what its Answer sends. */
 import type { components } from '../api/schema'
 import { assessmentText, matchedRuleText } from '../tasks/track.ts'
+import type { GateFindings, marksToSend } from './gateFindings.ts'
 
 /** What cdeck itself shows at a Gate that a Delegate step names, besides the Gate's message. */
 type DelegationSource = {
@@ -30,6 +31,8 @@ export type GateDock = {
   trackChange: TrackChangeView | null
   /** What an Agent resolved at the Gate cdeck adds after a Combine step; null at any other. */
   resolutions: components['schemas']['ResolutionsRead'] | null
+  /** The findings to mark, at a Gate with an Answer that has `findings`; null at any other. */
+  findings: GateFindings | null
 }
 
 /** What the Gate for a Track change is told. The reason is text from an Agent. */
@@ -82,6 +85,7 @@ export function gateDock(run: {
     delegations?: DelegationSource[]
     track_change?: TrackChangeSource | null
     resolutions?: components['schemas']['ResolutionsRead'] | null
+    findings?: GateFindings | null
   } | null
 }): GateDock | null {
   if (run.state !== 'at_gate' || !run.gate) return null
@@ -100,6 +104,7 @@ export function gateDock(run: {
           },
     trackChange: run.gate.track_change ? trackChangeView(run.gate.track_change) : null,
     resolutions: run.gate.resolutions ?? null,
+    findings: run.gate.findings ?? null,
     delegations: (run.gate.delegations ?? []).map((d) => ({
       heading:
         `Your Answer begins a Child Run of ${d.workflow_name} on each of the ` +
@@ -111,14 +116,26 @@ export function gateDock(run: {
 }
 
 /**
- * What an Answer sends: the answer picked from those the Gate offers, and the note trimmed, or
- * null if left empty. Or what is wrong, in words.
+ * What an Answer sends: the answer picked from those the Gate offers, the note trimmed, or null
+ * if left empty, and the marks on findings, if any. Or what is wrong, in words.
  */
 export function answerToSend(
   picked: string | null,
   note: string,
   offered: string[],
-): { answer: string; note: string | null; error?: undefined } | { error: string } {
+  marks: ReturnType<typeof marksToSend> = [],
+):
+  | {
+      answer: string
+      note: string | null
+      findings?: ReturnType<typeof marksToSend>
+      error?: undefined
+    }
+  | { error: string } {
   if (picked === null || !offered.includes(picked)) return { error: 'Pick one of the answers.' }
-  return { answer: picked, note: note.trim() || null }
+  return {
+    answer: picked,
+    note: note.trim() || null,
+    ...(marks.length > 0 && { findings: marks }),
+  }
 }

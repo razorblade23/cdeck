@@ -7,7 +7,7 @@ import Shot from '../../../components/Shot.astro'
 import questions from '../../../assets/workflows/questions.png'
 import parentRun from '../../../assets/parent-run.png'
 
-`breakdown` is a Workflow that comes with cdeck, for a Task too big for one Agent. It asks you questions until the design is settled, writes a spec and splits it into Child Tasks. After your approval it builds each one, combines them on one branch, and reviews and tests the whole.
+`breakdown` is a Workflow that comes with cdeck, for a Task too big for one Agent. It asks you questions until the design is settled, writes a spec and splits it into Child Tasks. After your approval it builds each one, combines them on one branch, and reviews, fixes and tests the whole.
 
 You are needed at these points:
 
@@ -49,7 +49,7 @@ It is written for Claude Code, and it takes more preparation than a Workflow of 
 
 3. **Make two Workflows.** Press **New Workflow**, choose the Starting point `breakdown`, type `breakdown` as the file name and tick your Project. Press **Create**, read the list of what the file lets its Agents reach, then press **Confirm and create**. Do it again with `implement`, which builds each Child Task. `breakdown` looks for a file of that name. If you have one already, give the new one another name and write that in the `build` Step of `breakdown`.
 
-4. **Fit the Grants to your Project**, in both files. A [Grant](/cdeck/steps/agent/#what-it-can-reach) says what a sandboxed Agent can reach. The files have `python` and `node` as examples, and the path in `node` is that of one version of Node. Correct what you use. Remove the rest at the top of the file and from each Step that lists it.
+4. **Fit the Grants to your Project**, in both files. A [Grant](/cdeck/steps/agent/#what-it-can-reach) says what a sandboxed Agent can reach. The files have `python` and `node` as examples, and the path in `node` is that of one version of Node. Correct what you use. Remove the rest at the top of the file and from each Step that lists it. The review also uses changed pages in your running app, which needs a browser: fill in the `browser` Grant that `breakdown` holds as a comment. The head of the file says what to take out if your Project has no interface or no tests.
 
 5. **Fill in your Verify commands.** Both files hold a `verify` block that is commented out. Put in your lint and format commands and remove the `#` signs. Without it, only the Agents check their work.
 
@@ -67,9 +67,9 @@ If the Agent finds that the Task isn't large, it says so, and [the Run can move 
 
 ## The two approvals
 
-**The spec.** It is in the output of the Step `spec`, on the Run page. On `go`, cdeck adds it to the Task as a Note and an Agent splits it.
+**The spec.** It is in the output of the Step `spec`, on the Run page. It begins with a **Goal**, what is different for whom afterwards, and ends with what is out of scope. The review later judges the work against this text, so read it as that. On `go`, cdeck adds it to the Task as a Note and an Agent splits it.
 
-**The Child Tasks.** The Gate shows each one with its full text. The Agent that builds it gets that text and not the spec, so what is missing there will be missing in the code. Your `go` creates them and approves a Run on each.
+**The Child Tasks.** The Gate shows each one with its full text, which says the Goal of the whole and what that part leaves alone. The Agent that builds it gets that text and not the spec, so what is missing there will be missing in the code. Your `go` creates them and approves a Run on each.
 
 `no` ends the Run at either Gate. Neither has an answer for "change this", and no Agent reads a note you add there. To try again, write what should be different in the Task and run `breakdown` once more. It begins with the questions, but after a `no` to the Child Tasks it finds the spec among the Task's Notes.
 
@@ -79,36 +79,44 @@ Each Child Task gets a **Child Run** of `implement`, with a branch of its own. T
 
 <Shot src={parentRun} alt="The Run page of Shared shopping lists, At a Join. Under the Step build are seven Child Runs: two Completed, one Running, one Asking, two Queued and one Failed." caption="Pantry's shorter Workflow at the same point. The Child Runs of breakdown are listed in the same way." />
 
+Before it returns, the Agent reads its own changes against the Child Task, fixes what is wrong and removes what nobody asked for. Where it changed a page, it looks at it at phone and desktop size.
+
 A Child Run that asks or fails is on the Desk under **Needs you**. Those that don't build on it carry on, but the branches are [combined](/cdeck/steps/combine/) only when every Child Run is Completed or Cancelled. So [one that failed](/cdeck/steps/join/#when-a-child-run-fails) holds up the end until you deal with it.
 
-Then, on the combined branch:
+Then, on the combined branch, cdeck [reviews the work](/cdeck/workflows/review/):
 
-1. An Agent reviews everything against the spec. A second one fixes what it found, and the review runs again. There are at most two rounds.
-2. Your full test suite runs once. The Child Runs ran only the tests for what they changed.
-3. An Agent writes the description for the Pull request.
+1. One Agent reviews everything against the spec and reports. A second one runs the two-part code review, checks both reports in the code and lists what it finds. Where a page changed, a third uses it in the running app.
+2. Only a finding that blocks, such as a wrong outcome or a missed point of the spec, goes to a fixer. The work goes back at most twice. Later Passes check the list and what the fix changed.
+3. Smaller findings are fixed without another review.
+4. Your full test suite runs once. The Child Runs ran only the tests for what they changed.
+5. An Agent writes the description for the Pull request.
+
+What you answered or wrote during the Run, in the Child Runs too, counts over the spec.
+
+You are asked again only if something still blocks after the third review, or if a changed page couldn't be seen. At the first [Gate](/cdeck/steps/gate/) you answer `wrong`, `defer` (each finding becomes a Task) or `stop`. At the second you look yourself and answer `looked` or `stop`.
 
 ## What you get
 
 The Parent Task has one branch with all the work. Read it and press [**Merge**](/cdeck/merging/). The Child Tasks in it move to Done with their Parent Task.
 
-The last Step is a [Merge step](/cdeck/steps/merge/). It is Skipped unless **Let Runs merge without you** is on in the Project. With that on, the branch is merged before you have read it.
+The [Merge step](/cdeck/steps/merge/) says whether the Run is ready to merge: the review and the page check are clean, or you overruled what blocked, and the tests passed on the very commit. It merges only where **Let Runs merge without you** is on in the Project, and then the branch is merged before you have read it. Otherwise it is Skipped.
 
 ### Completed doesn't always mean ready
 
 The Run also ends as Completed, with a Notification that nothing was merged, when:
 
 - a Child Run was Cancelled. The rest is combined, but not reviewed or tested.
-- the second review still found something to fix. One more fix is made, which nobody reviews.
 - the review had a question for you and you carried on without answering.
+- you answered `stop` at a Gate.
 - the test suite failed.
 
 Go on from there in a [Session](/cdeck/sessions/start/) on the Parent Task, which works on the combined branch. If the suite couldn't be run at all, the Run fails instead, and you can **Retry** that Step.
 
 ## What it costs
 
-Every Step and every Child Run is a new conversation that reads your code again. The review starts two more Agents. That is a lot of your plan for a Task that one Agent could have done.
+Every Step and every Child Run is a new conversation that reads your code again. The first Pass of the review uses four Agents: the plain reviewer, the one that keeps the list and the two it starts. That is a lot of your plan for a Task that one Agent could have done.
 
-Each Attempt has a limit you can change in the files: 60 minutes and an estimated $10 for a Child Task or a fix, 30 minutes and $5 for a review. A Task with seven parts can reach the first limit seven times.
+Each Attempt has a limit you can change in the files: 60 minutes and an estimated $10 for a Child Task or a fix, 45 minutes and $5 for a review. A Task with seven parts can reach the first limit seven times.
 
 The two approvals are the cheapest place to save. A Child Task you don't need costs a line to spot in the list, and a whole Run after it.
 

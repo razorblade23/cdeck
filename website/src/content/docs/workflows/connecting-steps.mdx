@@ -67,6 +67,8 @@ To pass something on, a Step first has to say what it returns. That is its [`out
 
 `{{ plan.plan }}` means the Step called `plan`, and its field called `plan`. cdeck puts the text there before the Agent starts. List a field under `required` if a later Step reads it. A value that is missing fails the Step that asks for it.
 
+A value that is a [list of findings](/cdeck/steps/agent/#return-a-list-of-findings) arrives as readable text, in a prompt, a Note or a message.
+
 Some Steps have values without an `output`. A Gate gives `answer` and `note`, for example.
 
 ### Which Steps you can read
@@ -74,6 +76,32 @@ Some Steps have values without an `output`. A Gate gives `answer` and `note`, fo
 A Step can read those that are **certain to have run before it**. That is every Step above it in its own list, and above the Condition it sits in.
 
 It can't read a Step inside a branch once the branch has ended, because the Run may have gone the other way. cdeck checks this as you write, and tells you which name it can't read.
+
+## Pass on what you said
+
+You answer a question, add a note at a [Gate](/cdeck/steps/gate/) or steer an Agent. A later Agent hasn't heard any of it, unless its prompt names `{{ your_words }}`:
+
+```yaml
+- id: review
+  type: agent
+  changes_files: false
+  prompt: |
+    Review the commits on this branch against the Task. Change nothing.
+
+    {{ task }}
+
+    What the user said during this Run. Go by it:
+
+    {{ your_words }}
+```
+
+cdeck fills in your answers with their questions, your Gate notes and your steering messages, oldest first, or `(nothing)`. It leaves out what you told this Step itself, its questions and steering messages, because its prompt already has them. An [Agent](/cdeck/steps/agent/) or [Model](/cdeck/steps/model/) step's prompt can name it, and no other text.
+
+- In a Run with [Child Runs](/cdeck/steps/delegate/), a later Step also gets what you said in each of them.
+- A Child Run gets your note at the Gate that approved it.
+- What you said in an earlier Run isn't included.
+
+Where cdeck writes a prompt itself, to fix failed checks or resolve a conflict, it adds the same text.
 
 ## Choose a branch
 
@@ -136,6 +164,23 @@ On `build` the Run goes on. On anything else the whole Run ends, from inside the
 
 Agent, Model, Condition, Gate and Repeat steps can have a Guard. Use a Guard when the other way is "stop and tell me", and a Condition when it is more work.
 
+## Run a Step only when it is needed
+
+A Condition nests the Steps it chooses. For one Step that is only sometimes needed, give the Step a `when` and leave it in the list:
+
+```yaml
+- id: warn
+  type: notify
+  message: This plan is risky. Read the branch before you merge.
+  when: { value: plan.risk, in: [high] }
+```
+
+`value` names a field with an `enum` of an earlier Step, and `in` lists the values at which this Step runs. On any other value it is **Skipped**, the Run page says why, and the Run goes on. A Step that has not run gives no value, so a `when` that names it skips its Step too.
+
+Agent, Model, Gate, Task and Notify steps take `when`. It needs `version: 2`. The editor shows it on the Step's card, and you change it in the YAML.
+
+A Step with `when` may not run, so later Steps that read it can get nothing. It also doesn't count as the Step that gives a [Merge step](/cdeck/steps/merge/) something to merge.
+
 ## Go round with a Repeat
 
 After `build`, one Agent reviews and another fixes. Then you want the review again. A [Repeat](/cdeck/steps/repeat/) holds both Steps and runs them until the review is clean:
@@ -173,6 +218,8 @@ After `build`, one Agent reviews and another fixes. Then you want the review aga
 One time round is a **Pass**. cdeck checks `until` right after `review`. If the verdict is `clean`, the Repeat ends there and `fix` is skipped. If not, `fix` runs and the next Pass begins.
 
 `max` is 1 to 3. When the last Pass ends and the review was never clean, the Repeat fails, and the Run with it. The Guard on `met` changes that: the Run ends Completed, with your message. The last fix hasn't been reviewed then, so look at it yourself.
+
+A Repeat can also [wait for more than one value](/cdeck/steps/repeat/#wait-for-more-than-one-value), or [end its last Pass at the check](/cdeck/steps/repeat/#end-on-a-check-not-on-a-fix) so that no fix goes unreviewed.
 
 `{{ review.findings }}` is always from the latest Pass. A Repeat can hold only Agent, Model, Condition, Gate and Notify steps.
 

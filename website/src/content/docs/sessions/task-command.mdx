@@ -140,7 +140,7 @@ This keeps an Agent from doing these things by mistake. It is no lock. A Session
 ## Read Runs and check Workflow files
 
 - `cdeck run` reads Runs. `cdeck run show T-13` says how the latest one went and why it failed.
-- `cdeck workflow` reads and checks Workflow files, and submits a Draft of one for you to save.
+- `cdeck workflow` reads and checks Workflow files, and submits a Draft of one for you to save. `cdeck workflow guide` tells the Agent how to [update your copies](/cdeck/workflows/update-copies/).
 - `cdeck project` does the same for a Project's [Kinds, Areas and Tracks](/cdeck/workflows/tracks/#let-an-agent-draft-them).
 
 Each needs a permission rule of its own, such as `Bash(cdeck run *)`.

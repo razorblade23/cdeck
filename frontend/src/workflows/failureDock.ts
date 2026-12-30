@@ -28,6 +28,10 @@ export type FailureDock = {
   /** How the Run ended, in words. */
   outcome: 'Failed' | 'Cancelled'
   stepKey: string
+  /** The Step the Retry carries on from: where the Run ended, or an earlier one it goes back to. */
+  fromKey: string
+  /** What the Retry does about a branch that moved since the tests; null where it did not. */
+  note: string | null
   reason: string
   /** When the Plan limit that stopped the Step resets, as UTC text; null for any other failure. */
   planLimitReset: string | null
@@ -61,8 +65,9 @@ export function stepFailure(step: DockStep): { reason: string; planLimitReset: s
 
 /**
  * What is pinned at the bottom of the Run page of a Run whose Retry the backend offers: the
- * reason (for a Cancelled one, who cancelled it), the Step to Retry from, the one where it ended,
- * and the limits its last Attempt ran under, to raise. Null for any Run it does not offer a Retry
+ * reason (for a Cancelled one, who cancelled it), the Step to Retry from, the one where it ended
+ * unless the backend goes back to an earlier one, and the limits its last Attempt ran under, to
+ * raise. Null for any Run it does not offer a Retry
  * of (a refusal shows no dock); whether it is offered is the backend's to say (`run.retry`), and
  * this only formats it. A Step that has no Attempt (a Gate, a Condition, a Notify or an Issue
  * step, or an Agent step that never began) has no limits to raise: the backend's `limit_names` is
@@ -80,13 +85,15 @@ export function failureDock(run: {
 }): FailureDock | null {
   const retry = run.retry
   if (!retry.offered) return null
-  const step = run.steps.find((s) => s.key === retry.step_key && s.state === run.state)
+  const step = run.steps.findLast((s) => s.key === retry.step_key && s.state === run.state)
   if (!step) return null
   const last = retry.base_limits
   const { reason: failure, planLimitReset } = stepFailure(step)
   return {
     outcome: run.state === 'failed' ? 'Failed' : 'Cancelled',
     stepKey: step.key,
+    fromKey: retry.from_key ?? step.key,
+    note: retry.note ?? null,
     reason: cancelledNote(run) ?? failure,
     planLimitReset,
     names: retry.limit_names,

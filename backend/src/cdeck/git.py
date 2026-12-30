@@ -240,6 +240,12 @@ class Git(Protocol):
         """
         ...
 
+    def commits_since(self, directory: str, old: str, new: str) -> list[tuple[str, str]]:
+        """The commits of `new` that are not in the history of `old`, following first parents,
+        oldest first, each as its full hash and subject. Raises GitError if they can't be read.
+        """
+        ...
+
     def files_tree(self, worktree: str) -> str:
         """The id of a git tree holding every file of the Worktree, given its top directory, that
         git does not ignore, committed or not: the same for the same files. Changes nothing that
@@ -723,6 +729,15 @@ class GitCli:
 
     def commits_between(self, directory: str, old: str, new: str) -> set[str]:
         return set(_query(directory, "rev-list", f"{old}..{new}").split())
+
+    def commits_since(self, directory: str, old: str, new: str) -> list[tuple[str, str]]:
+        listed = _query(
+            directory, "log", "--first-parent", "--reverse", "--format=%H %s", f"{old}..{new}"
+        )
+        return [
+            (commit, subject)
+            for commit, _, subject in (line.partition(" ") for line in listed.splitlines())
+        ]
 
     def files_tree(self, worktree: str) -> str:
         _check_top(worktree)

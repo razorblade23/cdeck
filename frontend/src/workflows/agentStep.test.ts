@@ -512,3 +512,95 @@ test('renaming the description field renames pull_request.body', () => {
   const renamed = edited(marked, ...renameOutputField(marked, A, 'field1', 'text'))
   assert.equal(readAgent(renamed, A).pullRequestBody, 'text')
 })
+
+const LISTED = `${BARE}    findings: list # the review's
+    output:
+      type: object
+      required: [list]
+      properties:
+        list: { type: array }
+        note: { type: string }
+`
+
+test('findings stays through edits of other fields and follows a rename of its field', () => {
+  const edits = [
+    ...addOutputField(LISTED, A),
+    ...setRequired(LISTED, A, 'note', true),
+    ...renameOutputField(LISTED, A, 'note', 'summary'),
+    setLimit(LISTED, A, 'minutes', 5),
+  ]
+  assert.ok(edited(LISTED, ...edits).includes("    findings: list # the review's\n"))
+
+  const renamed = edited(LISTED, ...renameOutputField(LISTED, A, 'list', 'found'))
+  assert.ok(renamed.includes("    findings: found # the review's\n"))
+  assert.ok(renamed.includes('found: { type: array }'))
+})
+
+const SETTLING = `${BARE}    settles: { findings: review, from: list } # the tidy-ups
+    output:
+      type: object
+      required: [list]
+      properties:
+        list: { type: array }
+        note: { type: string }
+`
+
+test('settles stays through edits of other fields and follows a rename of its field', () => {
+  const edits = [
+    ...addOutputField(SETTLING, A),
+    ...renameOutputField(SETTLING, A, 'note', 'summary'),
+    setLimit(SETTLING, A, 'minutes', 5),
+  ]
+  const line = '    settles: { findings: review, from: list } # the tidy-ups\n'
+  assert.ok(edited(SETTLING, ...edits).includes(line))
+
+  const renamed = edited(SETTLING, ...renameOutputField(SETTLING, A, 'list', 'answers'))
+  assert.ok(renamed.includes('settles: { findings: review, from: answers } # the tidy-ups\n'))
+  assert.ok(renamed.includes('answers: { type: array }'))
+})
+
+const BUILD =
+  'steps:\n  - id: build\n    type: agent\n    prompt: Go.\n' +
+  '    thinking: high # as hard as this needs\n    model: opus\n'
+const BUILD_STEP = ['steps', 0]
+
+test('the Thinking level of a step is read, written and taken out', () => {
+  assert.equal(readAgent(BUILD, BUILD_STEP).thinking, 'high')
+  assert.equal(readAgent(triage, IMPLEMENT).thinking, null)
+  assert.equal(
+    edited(BUILD, setText([...BUILD_STEP, 'thinking'], 'max', true)),
+    BUILD.replace('thinking: high', 'thinking: max'),
+  )
+  assert.equal(readAgent(edited(BUILD, setText([...BUILD_STEP, 'thinking'], '', true)), BUILD_STEP).thinking, null)
+})
+
+test('an edit of another field leaves the Thinking level as it was written', () => {
+  assert.equal(
+    edited(BUILD, setText([...BUILD_STEP, 'model'], 'sonnet', true)),
+    BUILD.replace('model: opus', 'model: sonnet'),
+  )
+})
+
+// `fallback` is changed only in the file: the panel has no field for it, and no edit touches it.
+const FALLBACK =
+  '    fallback: # a second Agent\n      agent: codex\n      model: gpt-x\n' +
+  '      limits: { minutes: 20, tokens: 500000 }\n'
+const FALLING_BACK =
+  'steps:\n  - id: build\n    type: agent\n    prompt: Go.\n    changes_files: true\n' +
+  FALLBACK +
+  '    limits:\n      minutes: 5\n'
+
+test('an edit of any other field leaves fallback as it was written', () => {
+  const edits = [
+    setText([...BUILD_STEP, 'prompt'], 'Build.', false),
+    setText([...BUILD_STEP, 'model'], 'sonnet', true),
+    setText([...BUILD_STEP, 'thinking'], 'low', true),
+    setChangesFiles(BUILD_STEP, false),
+    setLimit(FALLING_BACK, BUILD_STEP, 'usd', 2),
+    setLimit(FALLING_BACK, BUILD_STEP, 'minutes', 9),
+  ]
+  for (const edit of edits) {
+    assert.ok(edited(FALLING_BACK, edit).includes(FALLBACK), JSON.stringify(edit))
+  }
+  assert.deepEqual(readAgent(FALLING_BACK, BUILD_STEP).limits, { minutes: '5', usd: null, turns: null })
+})

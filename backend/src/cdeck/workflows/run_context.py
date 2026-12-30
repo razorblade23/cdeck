@@ -317,9 +317,10 @@ class RunEnded(Exception):
 @dataclass
 class _Due:
     """What a transaction has made due once it has committed, kept per thread: the Notifications
-    to send, and the Tasks whose blockers in Done git is asked about, as that is slow and is never
-    done under the write lock.
+    to send, and what git is asked about, as that is slow and is never done under the write lock:
+    the Tasks whose blockers are in Done, and the Runs whose Failed Merge step no look had judged.
     """
 
     notifications: list[RunNotification] = dataclass_field(default_factory=list)
     git_checks: list[int] = dataclass_field(default_factory=list)
+    unjudged: list[int] = dataclass_field(default_factory=list)

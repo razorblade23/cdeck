@@ -15,7 +15,14 @@
 #            Run waiting At a Gate
 #   $URL/workflows has `checked`, a file with a warning of a missing Verify directory
 #   $URL/workflows has `polish`, a version 2 file with a Repeat; $URL/runs/4 is a Run of it in
-#            its second Pass
+#            its second Pass, with the findings of two of its steps in every state
+#   $OVERRULE  a Run waiting At the Gate where you overrule two findings of a review
+#   not_ready_run   adds the Project Ledger with a Completed Run that is not ready to merge, on a
+#            branch with a Worktree, and sets $NOT_READY, its Run, and $NOT_READY_TASK, its Task
+#   unnamed_run   the same Run, of a Workflow whose Merge step names no review and no test step:
+#            sets $NOT_READY and $NOT_READY_TASK to a Run that is ready and says so of both
+#   $URL/workflows has `looked`, a Repeat with a list in `until` and `last_pass`, and a
+#            Merge step with `reviewed` and `tested`
 #   $ASSESSED $UNTRIAGED   a Task with an Assessment, and one without; $URL/runs/2 is a Run of an
 #            assessed Task whose Escalate kept the Track, and $URL/runs/3 waits At the Gate for a
 #            Track change
@@ -26,12 +33,15 @@
 #   needs_you_ages   adds a Task under Needs you for each thing its time counts from, with a time of
 #            minutes, hours or days, one in the future, one unknown and long names to wrap, and two
 #            Sessions, in tmux without an Agent
+#   desk_verdicts   adds the Project Ledger with a Run of each way the Desk shows a verdict: ready
+#            to merge, not ready, not ready and ended by your Answer, and Failed at its Merge step
 #   run_states   adds a Run in each state its page shows something else for, and sets the numbers of
 #            their pages: $ASKING (long questions) $ASKING_SHORT (its second Pass) $ASKING_COMBINE
 #            $GATE_MANY (long Answers, after a timeline) $FAILED (with limits) $FAILED_ACCEPT
 #            $PARENT_CANCELLED (many Child Runs) $CANCELLED $RUNNING (can be steered) $COMPLETED
 #            and of a Merge step that resolves a Conflict: $MERGE_RUNNING $MERGE_MERGED
-#            $MERGE_UNTESTED (Skipped) $MERGE_FAILED
+#            $MERGE_UNTESTED (Skipped) $MERGE_FAILED, and of a branch that moved since the tests:
+#            $MERGE_MOVED (Failed, its Retry goes back to them) $MERGE_RETESTED (after such a Retry)
 #   live_session   adds the Task $LIVE with a live Session in Ready, of a stand-in Agent that reports
 #            through cdeck's own hook: a prompt typed into it, as Continue fresh does, begins a turn,
 #            which ends once you call `reply TEXT`, with that reply. `/clear` begins a new
@@ -104,11 +114,13 @@ steps:
       - id: review
         type: model
         prompt: Is the work clean?
+        findings: findings
         output:
           type: object
-          required: [verdict]
+          required: [verdict, findings]
           properties:
             verdict: { type: string, enum: [clean, fix] }
+            findings: { type: array }
       - id: decide
         type: condition
         value: review.verdict
@@ -116,8 +128,85 @@ steps:
           fix:
             - { id: say, type: notify, message: "Fixing after {{ review.verdict }}" }
         otherwise: []
-      - { id: fix, type: agent, changes_files: false, prompt: "Fix what the review found." }
+      - id: fix
+        type: agent
+        changes_files: false
+        prompt: "Fix what the review found."
+        settles: { findings: review, from: answers }
+        output:
+          type: object
+          properties:
+            answers: { type: array }
+      - id: pages
+        type: model
+        prompt: Use the pages that changed.
+        findings: findings
+        output:
+          type: object
+          required: [findings]
+          properties:
+            findings: { type: array }
   - { id: done, type: notify, message: "Polished in {{ polish.pass }} Passes" }
+YAML
+# A review that may still block, and the Gate where you overrule it (ADR-0075).
+cat > "$S/config/cdeck/workflows/overruled.yaml" <<'YAML'
+version: 2
+projects: [Sample]
+steps:
+  - { id: go, type: gate, message: "Review it?", answers: [go, no] }
+  - id: review
+    type: model
+    prompt: Is the work clean?
+    findings: findings
+    output:
+      type: object
+      required: [findings]
+      properties:
+        findings: { type: array }
+  - id: overrule
+    type: gate
+    message: The review still blocks.
+    answers:
+      - { answer: wrong, findings: rejected }
+      - { answer: defer, findings: deferred }
+      - stop
+YAML
+# A Repeat that waits for two values and ends its last Pass at the check (ADR-0080).
+cat > "$S/config/cdeck/workflows/looked.yaml" <<'YAML'
+version: 2
+projects: [Sample]
+steps:
+  - id: polish
+    type: repeat
+    max: 3
+    last_pass: check_only
+    until:
+      - { value: review.verdict, in: [clean] }
+      - { value: try_it.result, in: [works, not_tried] }
+    steps:
+      - id: review
+        type: model
+        prompt: Is the work clean?
+        output:
+          type: object
+          required: [verdict]
+          properties:
+            verdict: { type: string, enum: [clean, fix] }
+      - id: try_it
+        type: agent
+        changes_files: false
+        prompt: Use what changed.
+        output:
+          type: object
+          required: [result]
+          properties:
+            result: { type: string, enum: [works, broken, not_tried] }
+      - { id: fix, type: agent, changes_files: false, prompt: "Fix what was found." }
+  - { id: build, type: agent, prompt: "Build it.", output: { type: object, required: [outcome], properties: { outcome: { type: string, enum: [passed, failed] } } } }
+  - id: ship
+    type: merge
+    reviewed: [review.verdict, { value: try_it.result, in: [works, not_tried] }]
+    tested: build.outcome
 YAML
 # A file whose Verify command names a directory the Sample Project doesn't have, so it has a warning.
 cat > "$S/config/cdeck/workflows/checked.yaml" <<'YAML'
@@ -217,12 +306,42 @@ api POST "tasks/$RUN4/runs" '{"workflow_id":"polish","approved":{"title":"Task w
 import json, sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
 db.execute("update step set state = 'succeeded', output = ? where run_id = 4 and key = 'go'", (json.dumps({"answer": "go"}),))
+
+
+def finding(number, title, **more):
+    return {
+        "number": number, "title": title, "grade": "blocking", "basis": "spec",
+        "where": "internal/ledger/sum.go:41", "problem": "The total adds a refunded line twice.",
+        "trigger": "", "path": "", "outcome": "", "older": False, "state": "open", "reason": "", "covered_by": "",
+    } | more
+
+
+found = [
+    finding(1, "A refunded line counts twice in the total", state="fixed"),
+    finding(2, "The export of a long ledger is cut off without a word, as soon as it passes one page of results",
+            where="internal/ledger/export/very_long_directory_name/another_one/pagination.go:128",
+            problem="Only the first page is written.\nEvery page should be."),
+    finding(3, "A helper has a misleading name", grade="tidy_up", basis="none", problem="Call it sumOfLines."),
+    finding(4, "Dates print in the server's time zone", grade="other", state="deferred", older=True,
+            reason="It is older than this change and nothing dangerous comes of it."),
+    finding(5, "A comment is wordy", grade="other", basis="none", state="rejected",
+            reason="Only listed: a matter of taste."),
+    finding(6, "Totals round differently in the export", grade="other", state="deferred", older=True,
+            reason="The export's own Task covers it.", covered_by="T-1"),
+    finding(8, "A comment still names the old function", grade="tidy_up", basis="none"),
+    finding(9, "A test name says the opposite of what it checks", grade="tidy_up", basis="none"),
+]
+answers = [
+    {"number": 8, "result": "fixed", "reason": ""},
+    {"number": 9, "result": "disputed", "reason": "The name says what is refused, which is what it checks."},
+]
 rows = [
     ("polish", "repeat", "running", {"pass": 2, "met": False}, None),
-    ("review", "model", "succeeded", {"verdict": "fix"}, 1),
+    ("review", "model", "succeeded", {"verdict": "fix", "findings": found}, 1),
     ("decide", "condition", "succeeded", None, 1),
     ("say", "notify", "succeeded", None, 1),
-    ("fix", "agent", "succeeded", {}, 1),
+    ("fix", "agent", "succeeded", {"answers": answers}, 1),
+    ("pages", "model", "succeeded", {"findings": []}, 1),
     ("review", "model", "running", None, 2),
 ]
 for position, (key, kind, state, output, number) in enumerate(rows, start=1):
@@ -235,6 +354,38 @@ db.execute(
     "update step set definition = ? where run_id = 4 and key = 'polish'",
     (json.dumps({"id": "polish", "type": "repeat", "max": 3, "until": {"value": "review.verdict", "in": ["clean"]}, "steps": []}),),
 )
+db.commit()
+PYTHON
+
+# A Run at the Gate where a review still blocks.
+RUN5=$(task '{"title":"Task whose review still blocks","column":"next"}')
+OVERRULE=$(api POST "tasks/$RUN5/runs" '{"workflow_id":"overruled","approved":{"title":"Task whose review still blocks","body":""}}' \
+  | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+export OVERRULE
+"$PY" - "$S/cdeck.db" "$OVERRULE" <<'PYTHON'
+import json, sqlite3, sys
+db, run = sqlite3.connect(sys.argv[1]), int(sys.argv[2])
+blocking = {
+    "grade": "blocking", "basis": "wrong_behaviour", "older": False, "state": "open", "reason": "", "covered_by": "",
+}
+found = [
+    blocking | {"number": 1, "title": "A refunded line counts twice in the total", "where": "internal/ledger/sum.go:41",
+                "problem": "The total adds a refunded line twice.", "trigger": "A refund in the period",
+                "path": "sum() adds the refund as a line of its own", "outcome": "The total is too high"},
+    blocking | {"number": 2, "title": "The export of a long ledger is cut off without a word, as soon as it passes one page of results",
+                "where": "internal/ledger/export/very_long_directory_name/another_one/pagination.go:128",
+                "problem": "Only the first page is written.", "trigger": "", "path": "", "outcome": "", "basis": "spec"},
+]
+db.execute("update step set state = 'succeeded', output = ? where run_id = ? and key = 'go'", (json.dumps({"answer": "go"}), run))
+for position, (key, kind, state, output, finished) in enumerate(
+    [("review", "model", "succeeded", {"findings": found}, True), ("overrule", "gate", "waiting", None, False)], start=1
+):
+    db.execute(
+        "insert into step (run_id, key, position, type, state, output, took_otherwise, accepted, finish_owed, checks_seen, started_at, finished_at) "
+        "values (?, ?, ?, ?, ?, ?, 0, 0, 0, 0, datetime('now'), case when ? then datetime('now') end)",
+        (run, key, position, kind, state, json.dumps(output) if output is not None else None, finished),
+    )
+db.execute("update run set state = 'at_gate' where id = ?", (run,))
 db.commit()
 PYTHON
 
@@ -253,6 +404,72 @@ export DRAFTER MOVED
 
 # What needs you, by how long it has: the Runs of the sample file are put in the other states in the
 # sample's own database, and a Session is a tmux pane marked as cdeck marks an Agent's.
+cat >> "$S/api.sh" <<SH
+desk_verdicts() { "$PY" "$S/verdicts.py" "$S/cdeck.db" "$S/ledger"; }
+SH
+cat > "$S/verdicts.py" <<'PYTHON'
+import json, os, sqlite3, subprocess, sys, urllib.request
+from datetime import UTC, datetime, timedelta
+
+database, repository = sys.argv[1:]
+
+def post(path, body):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(request) as answer:
+        return json.load(answer)
+
+def git(*args):
+    who = ["-c", "user.name=Sample", "-c", "user.email=sample@example.test"]
+    done = subprocess.run(["git", "-C", repository, *who, *args], check=True, capture_output=True, text=True)
+    return done.stdout.strip()
+
+os.makedirs(repository)
+git("init", "-q", "-b", "main")
+git("commit", "-q", "--allow-empty", "-m", "Begin")
+head = git("rev-parse", "HEAD")
+project = post("projects", {"name": "Ledger", "working_dir": repository})["id"]
+with open(os.path.join(os.environ["XDG_CONFIG_HOME"], "cdeck/workflows/ledger.yaml"), "w") as file:
+    file.write("version: 2\nprojects: [Ledger]\nsteps:\n  - { id: ok, type: gate, message: \"Go?\", answers: [go] }\n")
+db = sqlite3.connect(database)
+merge = {"id": "ship", "type": "merge"}
+definition = {"version": 2, "steps": [{"id": "craft", "type": "agent"}, merge]}
+now = datetime.now(UTC) - timedelta(minutes=25)
+at = now.strftime("%Y-%m-%d %H:%M:%S.%f")
+long = (
+    "`prove.result` is `failed`: two tests of the export of a long ledger fail on "
+    "internal/ledger/export/very_long_directory_name/another_one/pagination_test.go"
+)
+for number, (title, state, verdict) in enumerate(
+    (
+        ("Round amounts to the cent", "completed", {"ready": True}),
+        ("Export a long ledger in pages", "completed", {"ready": False, "reason": long}),
+        ("Import the old accounts", "completed", {"ready": False, "ended_by_answer": True}),
+        ("Rename the columns", "failed", {"ready": False, "reason": "It conflicts with the default branch in ledger.go."}),
+    )
+):
+    task = post(f"projects/{project}/tasks", {"title": title, "column": "next"})["id"]
+    made = post(f"tasks/{task}/runs", {"workflow_id": "ledger", "approved": {"title": title, "body": ""}})["id"]
+    git("branch", f"work-{number}")
+    db.execute("update task set worktree_branch = ? where id = ?", (f"work-{number}", task))
+    verdict = {"commit": head, "changed_files": True} | verdict
+    db.execute(
+        "update run set state = ?, workflow = ?, merge_verdict = ?, finished_at = ? where id = ?",
+        (state, json.dumps(definition), json.dumps(verdict), at, made),
+    )
+    db.execute("delete from step where run_id = ?", (made,))
+    failed = state == "failed"
+    for position, (key, kind, was) in enumerate(
+        (("craft", "agent", "succeeded"), ("ship", "merge", "failed" if failed else "skipped"))
+    ):
+        db.execute(
+            "insert into step (run_id, key, position, type, state, started_at, finished_at) values (?, ?, ?, ?, ?, ?, ?)",
+            (made, key, position, kind, was, at, at),
+        )
+    db.commit()
+db.commit()
+PYTHON
 cat >> "$S/api.sh" <<SH
 needs_you_ages() { "$PY" "$S/ages.py" "$S/cdeck.db"; }
 SH
@@ -489,6 +706,7 @@ accept, cancelled = run("Task whose Run changed a branch"), run("Task whose Run 
 parent = run("Parent Task whose Child Runs were cancelled with it")
 children = [run(f"Child Task {n} with a title long enough to wrap on a phone") for n in range(1, 13)]
 running, completed = run("Task whose Run is being steered"), run("Task whose Run completed")
+moved, retested = run("Task whose branch moved after its tests"), run("Task whose Merge step was retried")
 resolving = {name: run(f"Task whose Merge step {what}") for name, what in (
     ("running", "is resolving a Conflict"), ("merged", "merged a Resolution"),
     ("untested", "has an untested Resolution"), ("failed", "could not resolve a Conflict"))}
@@ -602,13 +820,160 @@ for name, of in resolving.items():
 
 for of in (asking, short, combine, gate, failed, accept, cancelled, parent, *children, running, completed, *resolving.values()):
     write_workflow(of)
+
+def tested_then_merge(run_id, *records):
+    """A Run of `prove` and `merge` with these records, as (key, state, replaced), on a Task whose
+    branch has moved since `prove` ran.
+    """
+    workflow = json.loads(db.execute("select workflow from run where id = ?", (run_id,)).fetchone()[0])
+    change("run", run_id, workflow=workflow | {"steps": [
+        {"id": "prove", "type": "agent", "prompt": "Prove it.", "changes_files": False, "output": {
+            "type": "object", "properties": {"result": {"type": "string", "enum": ["passed", "failed"]}}}},
+        {"id": "merge", "type": "merge", "tested": "prove.result"}]})
+    db.execute("update task set worktree_branch = 'moved-work' where id = (select task_id from run where id = ?)", (run_id,))
+    db.execute("delete from attempt where step_id in (select id from step where run_id = ?)", (run_id,))
+    db.execute("delete from step where run_id = ?", (run_id,))
+    for position, (key, state, replaced) in enumerate(records):
+        db.execute(
+            "insert into step (run_id, key, position, type, state, replaced, took_otherwise, accepted, finish_owed, "
+            "checks_seen, started_at, finished_at) values (?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?)",
+            (run_id, key, position, "agent" if key == "prove" else "merge", state, replaced, ago(20), ago(10)),
+        )
+        step = db.execute("select last_insert_rowid()").fetchone()[0]
+        if key == "prove":
+            change("step", step, output={"result": "passed"})
+            attempt(step, head_before="1" * 40, head_after="1" * 40, cost_usd=0.4, turns=12)
+        elif state == "failed":
+            change("step", step, failure_reason="merge_not_tested", failure_message=
+                   "The commit that would be merged was not tested, so nothing was merged.")
+
+project = str(pathlib.Path(sys.argv[1]).parent / "project")
+for command in (["commit", "-q", "--allow-empty", "-m", "Work"], ["branch", "-f", "moved-work"]):
+    subprocess.run(["git", "-C", project, "-c", "user.name=Sample", "-c", "user.email=sample@example.com", *command],
+                   check=True)
+change("run", moved, state="failed", finished_at=ago(3))
+tested_then_merge(moved, ("prove", "succeeded", 0), ("merge", "failed", 0))
+change("run", retested, state="completed", finished_at=ago(3))
+tested_then_merge(retested, ("prove", "succeeded", 1), ("merge", "failed", 1),
+                  ("prove", "succeeded", 0), ("merge", "succeeded", 0))
 change("step", step_of(gate), definition=GATES[gate] | {"id": "ok", "type": "gate"})
 db.commit()
 for name, of in (("ASKING", asking), ("ASKING_SHORT", short), ("ASKING_COMBINE", combine), ("GATE_MANY", gate),
                  ("FAILED", failed), ("FAILED_ACCEPT", accept), ("PARENT_CANCELLED", parent), ("CANCELLED", cancelled),
                  ("RUNNING", running), ("COMPLETED", completed),
+                 ("MERGE_MOVED", moved), ("MERGE_RETESTED", retested),
                  *((f"MERGE_{name.upper()}", of) for name, of in resolving.items())):
     print(f"export {name}={of}")
+PYTHON
+
+# A Project of its own, made only when asked for, whose Run is not ready to merge: its Run page
+# and the Merge dialog show why.
+cat >> "$S/api.sh" <<SH
+not_ready_run() {
+  "$PY" "$S/not_ready.py" "$S" > "$S/not_ready" && . "$S/not_ready"
+}
+SH
+cat > "$S/not_ready.py" <<'PYTHON'
+import json, os, pathlib, sqlite3, subprocess, sys, urllib.error, urllib.request
+
+root = pathlib.Path(sys.argv[1])
+repo, worktree, branch = root / "ledger", root / "ledger-worktree", "T-1/round-totals"
+
+def call(method, path, body):
+    request = urllib.request.Request(
+        f"{os.environ['URL']}/api/{path}", json.dumps(body).encode(), {"Content-Type": "application/json"}, method=method
+    )
+    try:
+        with urllib.request.urlopen(request) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as error:
+        sys.exit(f"{method} {path}: {error.read().decode()}")
+
+def git(directory, *args):
+    command = ["git", "-C", str(directory), "-c", "user.name=Sample", "-c", "user.email=sample@example.com", *args]
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+def commit(name, message):
+    (worktree / name).write_text(message)
+    git(worktree, "add", name)
+    git(worktree, "commit", "-qm", message)
+    return git(worktree, "rev-parse", "HEAD")
+
+repo.mkdir()
+git(repo, "init", "-qb", "main")
+git(repo, "commit", "-qm", "Start", "--allow-empty")
+git(repo, "worktree", "add", "-qb", branch, str(worktree))
+reviewed = commit("sum.go", "Round totals once")
+head = commit("names.go", "Rename the helper that sums lines")
+
+(root / "config/cdeck/workflows/ledger.yaml").write_text(
+    "version: 2\nprojects: [Ledger]\nsteps:\n  - { id: ok, type: gate, message: Proceed, answers: [go] }\n"
+)
+project = call("POST", "projects", {"name": "Ledger", "working_dir": str(repo)})["id"]
+call("PATCH", f"projects/{project}", {"parallel_sessions": True})
+title = "Totals of a long ledger are rounded twice"
+task = call("POST", f"projects/{project}/tasks", {"title": title, "column": "next"})["id"]
+run = call("POST", f"tasks/{task}/runs", {"workflow_id": "ledger", "approved": {"title": title, "body": ""}})["id"]
+
+def finding(number, title, **more):
+    return {"number": number, "title": title, "grade": "blocking", "basis": "spec", "where": "sum.go:41",
+            "problem": "The total is off by one cent.", "trigger": "", "path": "", "outcome": "", "older": False,
+            "state": "open", "reason": "", "covered_by": ""} | more
+
+found = [finding(1, "A refunded line counts twice in the total"),
+         finding(2, "The export is cut off without a word as soon as it passes one page of results"),
+         finding(3, "A helper has a misleading name", grade="tidy_up", basis="none", state="fixed")]
+workflow = {"version": 2, "steps": [
+    {"id": "review", "type": "model", "findings": "findings"},
+    {"id": "suite", "type": "agent"},
+    {"id": "ship", "type": "merge", "reviewed": "review.verdict", "tested": "suite.outcome"}]}
+verdict = {
+    "ready": False, "code": "merge_not_reviewed", "commit": head, "changed_files": True,
+    "reason": "`review.verdict` is `fix`, with 2 blocking findings still open.",
+    "reviews": [{"step": "review", "field": "verdict", "value": "fix", "holds": False, "why": "not_said"}],
+    "test": {"step": "suite", "field": "outcome", "value": "passed", "holds": True, "commit": head},
+    "verify": "passed", "default_moved_on": False,
+    "commits_since_review": [{"commit": head, "subject": "Rename the helper that sums lines"}],
+    "findings": {"open": 2, "fixed": 1, "rejected": 0, "deferred": 0, "overruled": 0},
+}
+db = sqlite3.connect(root / "cdeck.db")
+db.execute("pragma busy_timeout = 10000")
+db.execute("update task set worktree_branch = ?, worktree_path = ? where id = ?", (branch, str(worktree), task))
+db.execute("update run set state = 'completed', finished_at = datetime('now'), workflow = ?, merge_verdict = ? where id = ?",
+           (json.dumps(workflow), json.dumps(verdict), run))
+db.execute("delete from step where run_id = ?", (run,))
+db.execute(
+    "insert into step (run_id, key, position, type, state, output, took_otherwise, accepted, finish_owed, checks_seen, started_at, finished_at) "
+    "values (?, 'review', 1, 'model', 'succeeded', ?, 0, 0, 0, 0, datetime('now'), datetime('now'))",
+    (run, json.dumps({"verdict": "fix", "findings": found})),
+)
+db.execute(
+    "insert into step (run_id, key, position, type, state, output, took_otherwise, accepted, finish_owed, checks_seen, started_at, finished_at) "
+    "values (?, 'suite', 2, 'agent', 'succeeded', ?, 0, 0, 0, 0, datetime('now'), datetime('now'))",
+    (run, json.dumps({"outcome": "passed"})),
+)
+db.commit()
+print(f"export NOT_READY={run} NOT_READY_TASK={task}")
+PYTHON
+
+# The Ledger's Run again, as of a copy of a Workflow made before `reviewed` and `tested`.
+cat >> "$S/api.sh" <<SH
+unnamed_run() {
+  not_ready_run && "$PY" "$S/unnamed.py" "$S" \$NOT_READY
+}
+SH
+cat > "$S/unnamed.py" <<'PYTHON'
+import json, pathlib, sqlite3, sys
+
+db = sqlite3.connect(pathlib.Path(sys.argv[1]) / "cdeck.db")
+db.execute("pragma busy_timeout = 10000")
+run = sys.argv[2]
+workflow, verdict = (json.loads(v) for v in db.execute("select workflow, merge_verdict from run where id = ?", (run,)).fetchone())
+merge = next(s for s in workflow["steps"] if s["type"] == "merge")
+del merge["reviewed"], merge["tested"]
+verdict |= {"ready": True, "code": None, "reason": None, "reviews": None, "test": None, "commits_since_review": None}
+db.execute("update run set workflow = ?, merge_verdict = ? where id = ?", (json.dumps(workflow), json.dumps(verdict), run))
+db.commit()
 PYTHON
 
 submit_draft 'The API has documents of its own, which need a Workflow that checks them.'

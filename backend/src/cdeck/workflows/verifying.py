@@ -105,6 +105,8 @@ def apply(
     if outcome.get("cancelled"):  # Cancel ends the Attempt itself, before this could be looked at
         return
     attempt.finished_at = utcnow()
+    if attempt.head_before is not None:  # the commands may commit
+        attempt.head_after = ctx.branch_head(db, run)
     if "commands" not in outcome:
         _unavailable(ctx, run, step, attempt, outcome.get("unavailable"))
         return

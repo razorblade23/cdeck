@@ -72,7 +72,7 @@ A Model step runs on Claude unless it names a Backend: a model server of your ow
 
 A local Step costs nothing and doesn't draw on your Plan limits. By default one runs at a time. A Workflow that names a Backend you haven't added is invalid.
 
-**If the local model fails, cdeck asks Claude once.** That happens when the server doesn't answer, the time runs out, the answer doesn't fit the `output`, or the prompt is too long for the model. The Run page says why. The model for this is the Claude model you chose at Dispatch, else the Step's `model`, else Haiku.
+**If the local model fails, cdeck asks Claude once.** That happens when the server doesn't answer, the time runs out, the answer doesn't fit the `output`, or the prompt is too long for the model. The Run page says why. The model for this is the Claude model you chose at Dispatch, else the Step's `model`, else Haiku. With [`keep_model: true`](/cdeck/steps/agent/#claude-code-or-codex), the model you chose at Dispatch doesn't count, here or on a Step that runs on Claude from the start.
 
 :::caution
 You can't turn this off. Don't count on a Backend to keep a Task's text on your machine: if the local model fails, the prompt goes to Claude.
@@ -150,3 +150,9 @@ The [Condition](/cdeck/steps/condition/) picks the branch, and a [Task step](/cd
 ## Fields
 
 <StepFields kind="model" />
+
+### The `when` block
+
+`when` runs the Step only if an earlier Step gave one of the values you list, and [skips it otherwise](/cdeck/workflows/connecting-steps/#run-a-step-only-when-it-is-needed).
+
+<StepFields kind="when" />

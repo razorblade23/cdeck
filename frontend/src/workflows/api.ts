@@ -256,6 +256,15 @@ export function useRun(runId: number) {
   })
 }
 
+/** Whether the Run is ready to merge, as far as known; null where there is nothing to say. */
+export function useRunReadiness(runId: number) {
+  return useQuery({
+    queryKey: ['runs', runId, 'readiness'],
+    queryFn: () => apiGet<components['schemas']['ReadinessRead'] | null>(`/runs/${runId}/readiness`),
+    refetchInterval: SLOW_POLL_MS,
+  })
+}
+
 /** Cancel an unfinished Run, which stops its Agent step, and give it as it is then. */
 export function useCancelRun(runId: number) {
   const queryClient = useQueryClient()
@@ -339,7 +348,7 @@ export function useAccept(runId: number) {
 export function useAnswer(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { answer: string; note: string | null }) => answerRun(runId, vars),
+    mutationFn: (vars: components['schemas']['RunAnswer']) => answerRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }

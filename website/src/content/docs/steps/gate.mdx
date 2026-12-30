@@ -63,6 +63,32 @@ Use a Guard for go or stop. Use a Condition when both answers lead to more work.
 
 You can also press **Cancel Run** instead of answering. If you retry that Run later, it waits at the same Gate again.
 
+## Overrule a review
+
+A Step can [return a list of findings](/cdeck/steps/agent/#return-a-list-of-findings), as a review does. Where some still block, a Gate can let you overrule them:
+
+```yaml
+- id: overrule
+  type: gate
+  message: The review still blocks.
+  answers:
+    - { answer: wrong, findings: rejected }
+    - { answer: defer, findings: deferred }
+    - stop
+```
+
+The Gate lists every open blocking finding of the Steps before it, above the note and the buttons. `wrong` rejects them all, `defer` defers them all, and `stop` leaves them open. To treat one differently, press **Wrong** or **Defer** on it before you answer. Your mark wins for that finding. With `stop`, marks don't count.
+
+What you overrule stays overruled: if a later review calls it open again, cdeck still goes by your answer. The exception is a [Retry that runs the Steps again](/cdeck/steps/merge/#retry-after-the-branch-moved): what you answered at a Gate it went back over no longer counts, and the Gate asks you again.
+
+The Starting points `small` and `trivial` have such a Gate. It comes up when a review still blocks after three [Passes](/cdeck/steps/repeat/), and a Note on the Task lists what is open.
+
+Your note becomes the reason of each finding you overrule. No Agent reads it to work out what you meant. Each deferred finding [becomes a Task](/cdeck/workflows/run/#what-a-review-found) when the Run ends.
+
+As with any answer, `stop` ends the Run only if a Guard or a Condition says so.
+
+You answer such a Gate in cdeck, where you see the findings. Its Notification has no buttons, even if it has only two answers.
+
 ## What later Steps can read
 
 | Value | What it holds |
@@ -70,7 +96,7 @@ You can also press **Cancel Run** instead of answering. If you retry that Run la
 | `{{ ok.answer }}` | The name of the answer you pressed |
 | `{{ ok.note }}` | What you typed under **Note (optional)**, or nothing |
 
-The note is the quickest way to correct an Agent. Press `build`, write "round to whole eggs", and pass the note to the next prompt.
+The note is the quickest way to correct an Agent. Press `build`, write "round to whole eggs", and pass the note to the next prompt. A prompt that names [`{{ your_words }}`](/cdeck/workflows/connecting-steps/#pass-on-what-you-said) gets the notes of every Gate, without naming each.
 
 ## Example: plan, ask, build
 
@@ -91,3 +117,9 @@ Leave `does` out, and an answer that the Guard stops reads "Ends the Run here." 
 ### The `guard` block
 
 <StepFields kind="guard" />
+
+### The `when` block
+
+`when` runs the Step only if an earlier Step gave one of the values you list, and [skips it otherwise](/cdeck/workflows/connecting-steps/#run-a-step-only-when-it-is-needed).
+
+<StepFields kind="when" />

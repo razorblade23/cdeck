@@ -291,6 +291,7 @@ const review = (run_id: number, over: Partial<ToReviewRun> = {}): ToReviewRun =>
   track: 'small',
   step_key: 'build',
   pull_request_url: null,
+  ready: true,
   children: [],
   ...over,
 })
@@ -346,7 +347,7 @@ test('a To review row says whether a Pull request is open and opens its Run', ()
     review(1),
     review(2, { pull_request_url: 'https://example.test/pull/2' }),
   ])
-  assert.equal(plain.stateLabel, 'Completed')
+  assert.equal(plain.stateLabel, 'Ready to merge')
   assert.ok(!plain.details.some((d) => d.includes('Pull request')))
   assert.ok(open.details.includes('Pull request open'))
   assert.deepEqual(open.opens, { to: 'run', runId: 2 })
@@ -595,4 +596,34 @@ test('rows contain the open Run as a row or as a Child Run', () => {
   assert.equal(rowsContainOpenRun(rows, 3), true)
   assert.equal(rowsContainOpenRun(rows, 4), false)
   assert.equal(rowsContainOpenRun(rows, null), false)
+})
+
+test('a ready Run to review says so in the finished tone, and any other has no colour', () => {
+  const [ready, other] = toReviewRows([review(1), review(2, { ready: false })])
+  assert.deepEqual([ready.stateLabel, ready.tone], ['Ready to merge', 'done'])
+  assert.deepEqual([other.stateLabel, other.tone], ['Completed', 'quiet'])
+})
+
+test('a Completed Run under Needs you says it is not ready to merge, why, and waits on you', () => {
+  const [row] = deskRows([run(1, { state: 'completed', merge_reason: 'The suite is failed.' })])
+  assert.deepEqual(
+    [row.stateLabel, row.tone, row.reason],
+    ['Not ready to merge', 'gate', 'The suite is failed.'],
+  )
+})
+
+test('a Run that failed at its Merge step stays Failed and says why it is not ready', () => {
+  const [row] = deskRows([run(1, { state: 'failed', merge_reason: 'It conflicts.' })])
+  assert.deepEqual([row.stateLabel, row.tone, row.reason], ['Failed', 'failed', 'It conflicts.'])
+})
+
+test('an item with no verdict to tell has no reason line', () => {
+  assert.equal(deskRows([run(1, { state: 'failed' })])[0].reason, undefined)
+  assert.equal(deskRows([session(1)])[0].reason, undefined)
+  assert.equal(toReviewRows([review(1)])[0].reason, undefined)
+})
+
+test('the reason a Run is not ready shows no Markdown backticks', () => {
+  const [row] = deskRows([run(1, { state: 'completed', merge_reason: '`prove.result` is `failed`.' })])
+  assert.equal(row.reason, 'prove.result is failed.')
 })

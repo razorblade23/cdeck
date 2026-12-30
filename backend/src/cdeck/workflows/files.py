@@ -22,10 +22,14 @@ from cdeck.agents.registry import CLAUDE_CODE_MODELS
 from cdeck.board.routing import EFFORTS
 from cdeck.data_dir import config_directory
 from cdeck.workflows import (
+    findings,
     guard_rules,
+    keeping_model,
     moved_issue_keys,
     moved_track_key,
     output_keywords,
+    overruling,
+    settling,
     versions,
 )
 from cdeck.workflows.step_children import child_lists
@@ -46,6 +50,8 @@ REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 CONTEXT_REFERENCES = (
     *("open_issues", "files", "commits", "glossary", "kinds", "areas", "history"),
     "parallel_work",
+    "open_tasks",
+    "your_words",
 )
 # `{{ task }}` is the Task's text; `{{ issue }}` is another name for it.
 TASK_REFERENCES = ("task", "issue")
@@ -477,8 +483,19 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
             )
         if problem := _output_keyword_problem(step, path):
             return problem
+        if "findings" in step and (found := findings.file_problem(step)):
+            return _Problem(found[0], (*path, *found[1]))
+    if found := settling.file_problem(steps):
+        return _Problem(*found)
+    if found := overruling.file_problem(steps):
+        return _Problem(*found)
     for path, step, settings in agent_settings:
         if problem := _agent_problem(document, step["id"], settings, path):
+            return problem
+    for path, step, settings in agent_settings:
+        if "fallback" in settings and (
+            problem := _fallback_problem(document, step["id"], settings, path)
+        ):
             return problem
     for path, step, settings in agent_settings:
         if "verify" in settings and (
@@ -492,6 +509,9 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
                 " set in Settings. A Model step that names none runs on Claude.",
                 (*path, "backend"),
             )
+    for path, step in steps:
+        if problem := keeping_model.missing_model(step):
+            return _Problem(problem, (*path, "keep_model"))
     for path, step in steps:
         if "ask" in step and (problem := _ask_problem(step, path)) is not None:
             return problem
@@ -522,6 +542,11 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
             return problem
         if step["type"] == "merge" and (problem := _merge_problem(document["steps"], step, path)):
             return problem
+        if step["type"] == "merge":
+            from cdeck.workflows import verdict_rules  # here: it reads this module
+
+            if found := verdict_rules.problem(document["steps"], step, path):
+                return _Problem(*found)
     return None
 
 
@@ -731,6 +756,11 @@ def _placed_agent_settings(
             yield (path if key is None else (*path, key)), step, settings
 
 
+def agent_name(agent: str) -> str:
+    """How a message names the Agent of this key."""
+    return _AGENT_NAMES[agent]
+
+
 def refused_limit(agent: str, limits: dict[str, Any]) -> str | None:
     """The first of `limits` the Agent takes none of, in words; None where it takes all."""
     for limit in _REFUSED_LIMITS[agent]:
@@ -777,6 +807,28 @@ def _agent_problem(document: dict, step_id: str, settings: dict, path: _Path) ->
                     (*path, "grants", index),
                 )
     return None
+
+
+def _fallback_problem(document: dict, step_id: str, settings: dict, path: _Path) -> _Problem | None:
+    """What is wrong with the `fallback` of an Agent step: its Agent must be another than the
+    step's, take its limits and be grantable every Grant of the step.
+    """
+    fallback = settings["fallback"]
+    agent = fallback["agent"]
+    if agent == agent_of(document, settings):
+        return _Problem(
+            f"Step {step_id!r}: `fallback` names {_AGENT_NAMES[agent]}, which the step already "
+            "runs on: a Plan limit belongs to an Agent, so name the other one.",
+            (*path, "fallback", "agent"),
+        )
+    as_fallback = {**fallback, "grants": settings.get("grants", [])}
+    if (problem := _agent_problem(document, step_id, as_fallback, path)) is None:
+        return None
+    # A limit is one of the `fallback`'s own; a Grant is the step's.
+    where = problem.path
+    if where[len(path)] == "limits":
+        where = (*path, "fallback", *where[len(path) :])
+    return _Problem(f"{problem.message} (This is for its `fallback`.)", where)
 
 
 @dataclass(frozen=True)
@@ -897,7 +949,7 @@ def _reference_problem(
         for name, text in _texts(step):
             for match in REFERENCE.finditer(text):
                 if (
-                    problem := _check_reference(match.group(1).strip(), step["id"], known)
+                    problem := _check_reference(match.group(1).strip(), step["id"], known, name)
                 ) is not None:
                     return _Problem(problem, (*path, name))
         if step["type"] == "condition":
@@ -995,6 +1047,12 @@ def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) 
     certain = _certain_before(steps, step["id"], set()) or set()
     by_id = {s["id"]: s for s in walk(steps)}
     creating = by_id.get(step["tasks"])
+    if creating is not None and "when" in creating:
+        return _Problem(
+            f"Step {step['id']!r}: `tasks` names {step['tasks']!r}, which has `when` and so isn't "
+            "certain to run.",
+            (*path, "tasks"),
+        )
     if creating is None or "create" not in creating or creating["id"] not in certain:
         return _Problem(
             f"Step {step['id']!r}: `tasks` names {step['tasks']!r}, which must be a Task step "
@@ -1003,6 +1061,12 @@ def _delegate_problem(file_id: str, steps: list[dict], step: dict, path: _Path) 
         )
     gate = by_id.get(step["approved_by"])
     source = creating["create"]["from"].split(".", 1)[0]
+    if gate is not None and "when" in gate:
+        return _Problem(
+            f"Step {step['id']!r}: `approved_by` names {step['approved_by']!r}, which has `when` "
+            "and so isn't certain to run.",
+            (*path, "approved_by"),
+        )
     arrivals: set[str] = set()
     if gate is not None and gate["type"] == "gate" and gate["id"] in certain:
         _follow(steps, {"before"}, source, creating["id"], arrivals, step["approved_by"])
@@ -1080,7 +1144,8 @@ def _merge_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | Non
     if not _something_before(steps, step["id"], False):
         return _Problem(
             f"Step {step['id']!r}: a Merge step needs an Agent step that changes files, or a "
-            "Combine step, before it on every path, so that there is something to merge.",
+            "Combine step, before it on every path, so that there is something to merge. A Step "
+            "with `when` isn't certain to run.",
             (*path, "type"),
         )
     return None
@@ -1089,8 +1154,10 @@ def _merge_problem(steps: list[dict], step: dict, path: _Path) -> _Problem | Non
 def _changes_or_combines(step: dict) -> bool:
     """Whether this Step is certain to give a branch something to merge: an Agent step that
     changes files, a Combine step, or a Condition whose every branch has one (`otherwise`
-    included: a Condition always takes one branch).
+    included: a Condition always takes one branch). A Step with `when` is not certain to run.
     """
+    if "when" in step:
+        return False
     if step["type"] == "condition":
         return all(_gives_something(branch) for _, branch in _branches(step, ()))
     return step["type"] == "combine" or (
@@ -1138,7 +1205,8 @@ def _path_of(steps: list[dict], step_id: str) -> _Path:
 
 def _certain_before(steps: list[dict], target: str, known: set[str]) -> set[str] | None:
     """The ids of the Steps certain to have run before the `target` Step, or None if it is not
-    among `steps`. Nothing in the branches of a Condition is certain after it.
+    among `steps`. Nothing in the branches of a Condition is certain after it, nor is a Step
+    with `when`.
     """
     known = set(known)
     for step in steps:
@@ -1148,7 +1216,8 @@ def _certain_before(steps: list[dict], target: str, known: set[str]) -> set[str]
             for _, branch in _branches(step, ()):
                 if (found := _certain_before(branch, target, known | {step["id"]})) is not None:
                     return found
-        known.add(step["id"])
+        if "when" not in step:
+            known.add(step["id"])
     return None
 
 
@@ -1232,14 +1301,15 @@ def _follow(
     """Follow the Steps in the order a Run reaches them, from the `states` ahead of them, each
     `before` the `source` Step, `open` after it with no Gate since, or `gated`. The states in which
     the `target` Step is reached are added to `arrivals`. Returns the states after the Steps. Any
-    Gate closes a path, or only the one with the id `gate` where that is given.
+    Gate closes a path, or only the one with the id `gate` where that is given. A Gate with
+    `when` may be skipped, so it closes none.
     """
     for step in steps:
         if step["id"] == target:
             arrivals |= states
         if step["id"] == source:
             states = {"open"}
-        elif step["type"] == "gate" and gate in (None, step["id"]):
+        elif step["type"] == "gate" and gate in (None, step["id"]) and "when" not in step:
             states = {"gated" if state == "open" else state for state in states}
         elif step["type"] == "condition":
             after: set[str] = set()
@@ -1462,7 +1532,15 @@ def _texts(step: dict) -> Iterator[tuple[str, str]]:
             yield name, step[name]
 
 
-def _check_reference(reference: str, step_id: str, known: dict[str, dict[str, Any]]) -> str | None:
+def _check_reference(
+    reference: str, step_id: str, known: dict[str, dict[str, Any]], field: str | None = None
+) -> str | None:
+    """What is wrong with the reference in the `field` of the Step (None for a Guard's text)."""
+    if reference == "your_words" and field != "prompt":
+        return (
+            f"Step {step_id!r} names {{{{ your_words }}}}, which only the `prompt` of an Agent "
+            "or Model step may."
+        )
     if reference in (*TASK_REFERENCES, "task.title", *CONTEXT_REFERENCES):
         return None
     parts = _STEP_REFERENCE.match(reference)
@@ -1507,6 +1585,20 @@ def _check_condition(step: dict, path: _Path, known: dict[str, dict[str, Any]]) 
 def _enum_text(value: Any) -> str:
     """A value as a Condition matches it, which is by its text."""
     return ("true" if value else "false") if isinstance(value, bool) else str(value)
+
+
+def _unlisted_word(schema: Any, words: list[Any]) -> tuple[int | None, str] | None:
+    """What keeps `words` from being values of the field of `schema`, which must have an `enum`:
+    `(None, "")` where it has none, else the first word that is not in it, with its place; None
+    where each of them is a value.
+    """
+    if not isinstance(schema, dict) or not isinstance(schema.get("enum"), list):
+        return None, ""
+    values = {_enum_text(v) for v in schema["enum"]}
+    for index, word in enumerate(words):
+        if (text := _enum_text(word)) not in values:
+            return index, text
+    return None
 
 
 def _has_issue_step(steps: list[dict]) -> bool:

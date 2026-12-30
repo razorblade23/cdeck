@@ -4,12 +4,13 @@ in `deciding` (what a look comes to) and `fixing` (a round of fixing failed chec
 is the kind that `Runs` finds in the registry, and the look that ties them to a transaction.
 """
 
+from dataclasses import replace
 from typing import Any
 
 from sqlmodel import Session
 
 from cdeck.board.models import Project, Task, as_utc
-from cdeck.workflows import branch_merging, round_hooks
+from cdeck.workflows import branch_merging, merge_verdict, round_hooks
 from cdeck.workflows.merge_step import deciding, fixing
 from cdeck.workflows.merge_step.finishing import finish_owed
 from cdeck.workflows.models import Attempt, Run, Step
@@ -98,6 +99,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     facts = deciding.facts_of(
         db, run, step, fixing.rounds_of(definition), round_hooks.rounds_of(definition)
     )
+    facts = replace(facts, claims=merge_verdict.claims_of(db, run, definition, step.id))
     kept = _kept_wait(step)
     db.commit()  # no transaction stays open while GitHub or git is asked
     outcome: deciding.Outcome
@@ -117,6 +119,7 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             kept,
             lambda: _before_push(ctx, db, run, step, look),
         )
+    verdict = _verdict_of(ctx, facts, outcome)  # git is asked before the lock is taken
     if isinstance(outcome, deciding.Merged):
         # The merge is recorded on the Step even if the Run has ended since: the code is on the
         # default branch all the same, so this is the one outcome `relock` must not roll back.
@@ -125,6 +128,8 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
         db.refresh(step)
         step.output = outcome.output
         step.finish_owed = True  # in the commit that records the merge
+        if verdict is not None:
+            merge_verdict.store(db, run, verdict)
         if not look.has_ended(run, step):
             ctx.settle(db, run, step, Done())
     else:
@@ -158,6 +163,8 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
             branch_merging.begin_round(step, outcome.branch, outcome.worktree, outcome.head)
             ctx.commit(db)
             return True
+        if verdict is not None:  # a Skipped or a Failed step
+            merge_verdict.store(db, run, verdict)
         if isinstance(outcome, deciding.Skipped):
             if outcome.output is not None:
                 step.output = outcome.output
@@ -168,6 +175,39 @@ def carry_out(ctx: AgentSteps, db: Session, run: Run, step: Step) -> bool:
     ctx.commit(db)
     finish_owed(ctx)
     return True
+
+
+def _verdict_of(
+    ctx: AgentSteps, facts: deciding.Facts, outcome: deciding.Outcome
+) -> merge_verdict.MergeVerdict | None:
+    """Whether the Run is ready to merge, where the step comes to an end; None where it waits or
+    goes on, and for a Child Run, which is not judged.
+    """
+    ended = (deciding.Merged, deciding.Skipped, deciding.Failed)
+    if facts.is_child_run or not isinstance(outcome, ended):
+        return None
+    claims = facts.claims
+    merged = isinstance(outcome, deciding.Merged)
+    looked = merge_verdict.look(
+        ctx.git, facts.worktree, facts.branch, claims.review_commit, checks=not merged
+    )
+    if isinstance(outcome, deciding.Merged):
+        looked = replace(looked, head=outcome.merged.head)
+        return merge_verdict.judge(
+            claims,
+            looked,
+            accepted_head=outcome.merged.head,  # what stood in the way has failed the step
+            own=facts.own_commits,
+            checks_passed=True,
+        )
+    blocked = None
+    if isinstance(outcome, deciding.Skipped) and outcome.reason in ("left_out", "untested"):
+        blocked = (outcome.reason, deciding.SKIP_TEXT[outcome.reason])
+    elif isinstance(outcome, deciding.Failed):
+        blocked = (outcome.code, outcome.message or "")
+    return merge_verdict.judge(
+        claims, looked, accepted_head=facts.accepted_head, own=facts.own_commits, blocked=blocked
+    )
 
 
 def _before_push(
@@ -278,6 +318,7 @@ class MergeKind(round_hooks.RoundsKind):
         on. Otherwise the generic Retry.
         """
         if not recorded:
+            step.made_before = deciding.made_by(step)
             super().retry(
                 ctx,
                 db,

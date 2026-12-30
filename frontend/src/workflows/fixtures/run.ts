@@ -41,6 +41,7 @@ export function aStep(overrides: Partial<RunStep> = {}): RunStep {
     failure_message: null,
     ref_changes: null,
     accepted: false,
+    replaced: false,
     can_accept: false,
     skip_reason: null,
     checks_wait_started_at: null,
@@ -73,6 +74,7 @@ export function aRun(overrides: Partial<Run> = {}): Run {
     assessment: null,
     assessment_source: null,
     assessment_reason: null,
+    merge_verdict: null,
     track_to: null,
     track_to_reason: null,
     track_note: null,
@@ -102,6 +104,7 @@ export function aRun(overrides: Partial<Run> = {}): Run {
     reached_file_changing_step: false,
     outline: [],
     retry: { offered: false, refusal: { code: 'none', message: 'No Retry.' } },
+    findings: null,
     ...overrides,
   }
 }

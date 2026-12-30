@@ -1408,6 +1408,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Readiness
+         * @description Whether the Run is ready to merge, as far as known, for its page. Writes nothing.
+         */
+        get: operations["get_readiness_api_runs__run_id__readiness_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/evidence": {
         parameters: {
             query?: never;
@@ -2370,6 +2390,16 @@ export interface components {
             effect: string | null;
         };
         /**
+         * AnswerFindingsRead
+         * @description What an Answer does to the findings listed; None where it leaves them open.
+         */
+        AnswerFindingsRead: {
+            /** Answer */
+            answer: string;
+            /** State */
+            state: ("rejected" | "deferred") | null;
+        };
+        /**
          * ApprovalRead
          * @description What approved a Child Run: the user's Answer at a Gate of its Parent Run.
          */
@@ -2526,6 +2556,8 @@ export interface components {
             backend?: string | null;
             /** Model */
             model?: string | null;
+            /** Thinking */
+            thinking?: string | null;
             /** Note */
             note?: string | null;
             /** Cost Usd */
@@ -2800,6 +2832,13 @@ export interface components {
             comments: components["schemas"]["CommentRead"][];
             /** Hidden Count */
             hidden_count: number;
+        };
+        /** CommitSince */
+        CommitSince: {
+            /** Commit */
+            commit: string;
+            /** Subject */
+            subject: string;
         };
         /**
          * ConflictChildRead
@@ -3082,6 +3121,52 @@ export interface components {
             /** Removed */
             removed: number;
         };
+        /**
+         * FindingCounts
+         * @description The findings of all steps of the Run, by state, and how many you overruled.
+         */
+        FindingCounts: {
+            /**
+             * Open
+             * @default 0
+             */
+            open: number;
+            /**
+             * Fixed
+             * @default 0
+             */
+            fixed: number;
+            /**
+             * Rejected
+             * @default 0
+             */
+            rejected: number;
+            /**
+             * Deferred
+             * @default 0
+             */
+            deferred: number;
+            /**
+             * Overruled
+             * @default 0
+             */
+            overruled: number;
+        };
+        /**
+         * FindingMark
+         * @description What you say of one finding a Gate lists, over what your Answer does.
+         */
+        FindingMark: {
+            /** Step Key */
+            step_key: string;
+            /** Number */
+            number: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "rejected" | "deferred";
+        };
         /** FindingRead */
         FindingRead: {
             /** Code */
@@ -3090,6 +3175,51 @@ export interface components {
             message: string;
             /** Refuses */
             refuses: boolean;
+        };
+        /**
+         * FindingTaskRead
+         * @description The Task of a deferred finding: the one made of it, or with `covers` the one that already
+         *     covered it.
+         */
+        FindingTaskRead: {
+            /** Id */
+            id: number;
+            /** Number */
+            number: number;
+            /** Covers */
+            covers: boolean;
+        };
+        /**
+         * GateFindingRead
+         * @description An open blocking finding that a Gate lists, to mark.
+         */
+        GateFindingRead: {
+            /** Step Key */
+            step_key: string;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /** Where */
+            where: string;
+            /** Problem */
+            problem: string;
+            /** Trigger */
+            trigger: string;
+            /** Path */
+            path: string;
+            /** Outcome */
+            outcome: string;
+        };
+        /**
+         * GateFindingsRead
+         * @description What a Gate with an answer that has `findings` shows of them.
+         */
+        GateFindingsRead: {
+            /** Listed */
+            listed: components["schemas"]["GateFindingRead"][];
+            /** Answers */
+            answers: components["schemas"]["AnswerFindingsRead"][];
         };
         /**
          * GateRead
@@ -3114,6 +3244,7 @@ export interface components {
             delegations: components["schemas"]["DelegationRead"][];
             track_change?: components["schemas"]["TrackChangeRead"] | null;
             resolutions?: components["schemas"]["ResolutionsRead"] | null;
+            findings?: components["schemas"]["GateFindingsRead"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -3446,6 +3577,7 @@ export interface components {
             resolve: components["schemas"]["ResolveOfferRead"] | null;
             /** Resolution Tested */
             resolution_tested: boolean | null;
+            readiness: components["schemas"]["ReadinessRead"] | null;
         };
         /**
          * MergeMethodsRead
@@ -3510,6 +3642,53 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * MergeVerdict
+         * @description Whether the Run is ready to merge, and why not, for one commit.
+         */
+        MergeVerdict: {
+            /** Ready */
+            ready: boolean;
+            /** Code */
+            code?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Commit */
+            commit?: string | null;
+            /** Reviews */
+            reviews?: components["schemas"]["ReviewCheck"][] | null;
+            test?: components["schemas"]["TestCheck"] | null;
+            /**
+             * Verify
+             * @default none
+             * @enum {string}
+             */
+            verify: "passed" | "failed" | "none";
+            /** Commits Since Review */
+            commits_since_review?: components["schemas"]["CommitSince"][] | null;
+            /** Default Moved On */
+            default_moved_on?: boolean | null;
+            /**
+             * @default {
+             *       "open": 0,
+             *       "fixed": 0,
+             *       "rejected": 0,
+             *       "deferred": 0,
+             *       "overruled": 0
+             *     }
+             */
+            findings: components["schemas"]["FindingCounts"];
+            /**
+             * Changed Files
+             * @default false
+             */
+            changed_files: boolean;
+            /**
+             * Ended By Answer
+             * @default false
+             */
+            ended_by_answer: boolean;
+        };
         /** ModelRead */
         ModelRead: {
             /** Id */
@@ -3521,6 +3700,20 @@ export interface components {
         ModelsRead: {
             /** Agents */
             agents: components["schemas"]["AgentModelsRead"][];
+        };
+        /**
+         * NamedFinding
+         * @description A finding that is still open, or that you overruled.
+         */
+        NamedFinding: {
+            /** Step */
+            step: string;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /** Overruled */
+            overruled: boolean;
         };
         /**
          * NeedsYouRun
@@ -3576,6 +3769,8 @@ export interface components {
             dropped_blocker_title?: string | null;
             /** Needs You Since */
             needs_you_since?: string | null;
+            /** Merge Reason */
+            merge_reason?: string | null;
         };
         /**
          * NeedsYouSession
@@ -4265,6 +4460,65 @@ export interface components {
             tokens?: number | null;
         };
         /**
+         * ReadinessRead
+         * @description Whether a Run is ready to merge, as far as known.
+         */
+        ReadinessRead: {
+            /** Run Id */
+            run_id: number;
+            /** Ready */
+            ready: boolean | null;
+            /** Code */
+            code?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Moved
+             * @default false
+             */
+            moved: boolean;
+            /** Commits Since Verdict */
+            commits_since_verdict?: number | null;
+            /**
+             * Names Review
+             * @default true
+             */
+            names_review: boolean;
+            /**
+             * Names Test
+             * @default true
+             */
+            names_test: boolean;
+            /** Reviews */
+            reviews?: components["schemas"]["ReviewCheck"][] | null;
+            test?: components["schemas"]["TestCheck"] | null;
+            /**
+             * Verify
+             * @default none
+             * @enum {string}
+             */
+            verify: "passed" | "failed" | "none";
+            /** Commits Since Review */
+            commits_since_review?: components["schemas"]["CommitSince"][] | null;
+            /** Default Moved On */
+            default_moved_on?: boolean | null;
+            /**
+             * @default {
+             *       "open": 0,
+             *       "fixed": 0,
+             *       "rejected": 0,
+             *       "deferred": 0,
+             *       "overruled": 0
+             *     }
+             */
+            findings: components["schemas"]["FindingCounts"];
+            /**
+             * Named
+             * @default []
+             */
+            named: components["schemas"]["NamedFinding"][];
+        };
+        /**
          * RefChangeRead
          * @description A branch or tag that changed while a step ran: None where it did not exist, or is gone.
          */
@@ -4421,6 +4675,10 @@ export interface components {
             offered: true;
             /** Step Key */
             step_key: string;
+            /** From Key */
+            from_key?: string | null;
+            /** Note */
+            note?: string | null;
             /** Base Limits */
             base_limits: {
                 [key: string]: unknown;
@@ -4462,6 +4720,25 @@ export interface components {
             title: string;
             text: components["schemas"]["ApprovedText"];
         };
+        /**
+         * ReviewCheck
+         * @description What one step named by `reviewed` came to.
+         */
+        ReviewCheck: {
+            /** Step */
+            step: string;
+            /** Field */
+            field: string;
+            /** Value */
+            value: string | null;
+            /** Holds */
+            holds: boolean;
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "said" | "never_ran" | "overruled" | "not_said";
+        };
         /** RunAccept */
         RunAccept: {
             approved?: components["schemas"]["ApprovedText"] | null;
@@ -4474,6 +4751,8 @@ export interface components {
             note?: string | null;
             /** Expected Step */
             expected_step?: number | null;
+            /** Findings */
+            findings?: components["schemas"]["FindingMark"][] | null;
         };
         /** RunAssessmentRead */
         RunAssessmentRead: {
@@ -4532,6 +4811,52 @@ export interface components {
             model?: string | null;
             /** Model Agent */
             model_agent?: string | null;
+        };
+        /**
+         * RunFindingRead
+         * @description One finding, as its step's latest list has it.
+         */
+        RunFindingRead: {
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /**
+             * Grade
+             * @enum {string}
+             */
+            grade: "blocking" | "tidy_up" | "other";
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "wrong_behaviour" | "spec" | "test" | "unasked" | "rule" | "secret" | "none";
+            /** Where */
+            where: string;
+            /** Problem */
+            problem: string;
+            /** Trigger */
+            trigger: string;
+            /** Path */
+            path: string;
+            /** Outcome */
+            outcome: string;
+            /** Older */
+            older: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "fixed" | "rejected" | "deferred";
+            /** Reason */
+            reason: string;
+            /** Covered By */
+            covered_by: string;
+            /** Not Fixed */
+            not_fixed: boolean;
+            /** Overruled */
+            overruled: boolean;
+            task?: components["schemas"]["FindingTaskRead"] | null;
         };
         /**
          * RunLinkRead
@@ -4685,6 +5010,9 @@ export interface components {
             outline: components["schemas"]["OutlineStep"][];
             /** Retry */
             retry: components["schemas"]["RetryOffered"] | components["schemas"]["RetryRefused"];
+            /** Findings */
+            findings: components["schemas"]["StepFindingsRead"][] | null;
+            merge_verdict: components["schemas"]["MergeVerdict"] | null;
         };
         /** RunRetry */
         RunRetry: {
@@ -4743,6 +5071,8 @@ export interface components {
             steps: components["schemas"]["OutlineStep"][];
             /** Agents */
             agents: string[];
+            /** Keeps Model */
+            keeps_model: string[];
             approved: components["schemas"]["ApprovedText"] | null;
             /** Held By */
             held_by: components["schemas"]["HeldBy"][];
@@ -4803,6 +5133,20 @@ export interface components {
             /** Text */
             text: string;
         };
+        /**
+         * StepFindingsRead
+         * @description The latest list of one step, and the Pass that gave it.
+         */
+        StepFindingsRead: {
+            /** Step Key */
+            step_key: string;
+            /** Step Id */
+            step_id: number;
+            /** Pass Number */
+            pass_number: number | null;
+            /** Findings */
+            findings: components["schemas"]["RunFindingRead"][];
+        };
         /** StepRead */
         StepRead: {
             /** Id */
@@ -4829,6 +5173,8 @@ export interface components {
             ref_changes: components["schemas"]["RefChangeRead"][] | null;
             /** Accepted */
             accepted: boolean;
+            /** Replaced */
+            replaced: boolean;
             /**
              * Can Accept
              * @default false
@@ -5178,6 +5524,22 @@ export interface components {
             /** Body From */
             body_from?: string | null;
         };
+        /**
+         * TestCheck
+         * @description What the step named by `tested` came to.
+         */
+        TestCheck: {
+            /** Step */
+            step: string;
+            /** Field */
+            field: string;
+            /** Value */
+            value: string | null;
+            /** Holds */
+            holds: boolean;
+            /** Commit */
+            commit: string | null;
+        };
         /** TimeExtension */
         TimeExtension: {
             /** Attempt Id */
@@ -5214,6 +5576,8 @@ export interface components {
             children: components["schemas"]["ChildRunItem"][];
             /** Pull Request Url */
             pull_request_url: string | null;
+            /** Ready */
+            ready: boolean;
         };
         /**
          * TrackBody
@@ -8389,6 +8753,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_readiness_api_runs__run_id__readiness_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadinessRead"] | null;
                 };
             };
             /** @description Validation Error */

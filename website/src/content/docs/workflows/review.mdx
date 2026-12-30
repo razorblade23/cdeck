@@ -1,0 +1,88 @@
+---
+title: How a Run reviews its work
+description: The author checks its own changes, a second Agent reviews them at most three times, and the Run says whether they are ready to merge.
+---
+
+In the Starting points `small`, `trivial` and `breakdown`, the Agent that writes the code checks it first. A fresh Agent then reviews it. Only findings that block go back to be fixed, at most twice. At the end the Run says whether the work is ready to merge.
+
+This is what those files do as they come with cdeck now. A copy you made earlier keeps its own Steps until you [update it](/cdeck/workflows/update-copies/). A Workflow you write yourself does only what you put in it.
+
+## The author checks its own work
+
+Before it returns, the Agent that builds reads its own changes against the Task. It looks for points it missed, tests that would pass with wrong code, faults in the functions it touched, text it made false, and anything you didn't ask for, which it removes. Where it changed a page, it looks at it at phone and desktop size. The `implement` Workflow, which builds each Child Task of a [breakdown](/cdeck/workflows/breakdown/), does this too.
+
+## The review ends
+
+The reviewing Agent changes nothing. It lists what it finds, each with a number. A [Repeat](/cdeck/steps/repeat/) holds the review and the fix for at most three **Passes**:
+
+1. The first Pass reviews the whole branch. `breakdown` uses two reviewers here, and the second keeps the list.
+2. If a finding blocks, a fixer works on it, or disputes it with evidence.
+3. The next Pass settles the list and reads what the fix changed. It doesn't review everything again.
+4. The third Pass only checks, so no fix goes unreviewed.
+
+The Passes stop as soon as nothing blocks. Small findings that are cheap to fix, such as a document the change made false, are fixed once afterwards with no new review. A fault that was there before your change doesn't hold it up: it [becomes a Task](/cdeck/workflows/run/#what-a-review-found).
+
+## What blocks
+
+A finding blocks only if it is one of these:
+
+- wrong behaviour with a trigger you can name and a wrong outcome for a user, data or security
+- a point of the Task or spec that isn't met
+- a missing test, where a wrong version of the code would still pass
+- something a user would notice that nobody asked for
+- a broken rule of your repository that says it blocks
+- a secret or private data in the changes
+
+Taste, "could" and "might" don't block.
+
+## Write a rule that blocks
+
+Put the rule in your repository, in `CLAUDE.md` or `AGENTS.md`, or in a document they point to. A file in a directory counts for changes in that directory. Say in the rule, or for its section, that breaking it blocks a merge:
+
+```markdown
+## Quantities
+
+Breaking a rule in this section blocks a merge.
+
+- Store weights in grams, as whole numbers.
+```
+
+Any other written rule is a small finding at most, unless breaking it also has a wrong outcome. cdeck has no rule file or setting for this. The author reads the same documents as the reviewer.
+
+The review goes by the rules as they were before the change, so a change can't loosen the rule it breaks. Removing or weakening a blocking rule that the Task didn't ask about blocks too. If the Task itself asks for what a rule forbids, the Agent asks you.
+
+## The Page check
+
+If the work changes what you see or do on a page, a second Agent uses it in your running app, at phone and desktop size. It presses the controls instead of trusting pictures. What it saw go wrong blocks like any finding. How something looks doesn't, unless it hides or cuts off what you need.
+
+It needs a browser, which you give it with the `browser` [Grant](/cdeck/steps/agent/#what-it-can-reach) that each file holds as a comment. If your Project has no interface, the head of the file says what to take out.
+
+## When it asks you
+
+A review that goes well asks you nothing. These stop the Run:
+
+- The reviewing Agent has a question that only you can answer.
+- Something still blocks after the third Pass. At a [Gate](/cdeck/steps/gate/#overrule-a-review) you answer `wrong`, `defer` (each finding becomes a Task) or `stop`.
+- The Page check couldn't see a changed page. Look yourself, then answer `looked` or `stop`.
+
+`small` also has a Gate on its brief before the work starts, and `breakdown` has its questions and two Gates before the work.
+
+## Ready to merge
+
+The [Merge step](/cdeck/steps/merge/#merge-only-work-that-passed) decides. The Run is ready to merge when it gets there and:
+
+- the review and the Page check ended clean, or you overruled what still blocked
+- your full test suite passed on the very commit that would be merged
+- nothing is left uncommitted, and the branch doesn't conflict with the default branch
+
+A commit after the Run ends the verdict. The verdict also counts where the Run merges nothing. A Run that Completed isn't always ready, so look for the words on [the Run page](/cdeck/workflows/run/#is-it-ready-to-merge) or the Desk.
+
+## Use Codex as the reviewer
+
+All of this works with Claude Code alone. If you also have Codex, you can have it find the faults while Claude judges what it found. It is a block you paste into your copy of `small`, `trivial` or `breakdown`, and if your Codex Plan limit is reached, Claude reviews instead. [The block and how to paste it](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/codex-review.md) is on GitHub.
+
+## Where to go next
+
+- What a list of findings looks like on the [Run page](/cdeck/workflows/run/#what-a-review-found).
+- Have a Step of your own [return findings](/cdeck/steps/agent/#return-a-list-of-findings).
+- Let a finished Run [merge without you](/cdeck/merging/#let-runs-merge-without-you).

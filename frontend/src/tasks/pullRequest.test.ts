@@ -100,6 +100,7 @@ const assessment = (changes: Record<string, unknown> = {}) => ({
   remote_host: null,
   resolve: null,
   resolution_tested: null,
+  readiness: null,
   ...changes,
 })
 
@@ -165,6 +166,8 @@ test('an already merged Pull request is finished, never refused', () => {
   assert.equal(mergeRefusal(found), null)
   assert.equal(mergeButtonLabel('finish', false), 'Finish Task')
   assert.equal(mergeButtonLabel('merge-new', true), 'Merging…')
+  assert.equal(mergeButtonLabel('merge-local', false, true), 'Merge anyway')
+  assert.equal(mergeButtonLabel('finish', false, true), 'Finish Task')
 })
 
 test('the refusal is told, with its words', () => {

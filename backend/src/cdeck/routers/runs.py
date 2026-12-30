@@ -38,6 +38,12 @@ from cdeck.routers.deps import (
     SessionHostDep,
     WipLimitDep,
 )
+from cdeck.routers.finding_reads import (
+    GateFindingsRead,
+    StepFindingsRead,
+    read_findings,
+    read_gate_findings,
+)
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import (
@@ -49,12 +55,14 @@ from cdeck.workflows import (
     old_branch,
     parallel_work,
     queue_wait,
+    readiness,
     records,
     repeating,
     retry_plan,
     task_text,
 )
 from cdeck.workflows.delegating import delegations_at
+from cdeck.workflows.merge_verdict import MergeVerdict
 from cdeck.workflows.models import Attempt, Run, RunState, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 from cdeck.workflows.runs import (
@@ -189,6 +197,7 @@ class AttemptRead(BaseModel):
     # with. Where there is a Backend, the cost is none and `cost_usd` is None for that reason.
     backend: str | None = None
     model: str | None = None
+    thinking: str | None = None  # the Thinking level it was told to use; None for the Agent's
     # Of the fallback to Claude after a local Attempt failed: why it failed. None for any other.
     note: str | None = None
     cost_usd: float | None  # an estimate; None for a step that ended before it was reported
@@ -305,6 +314,8 @@ class StepRead(BaseModel):
     # The branches and tags a file-changing step changed, which Accept shows; kept once accepted.
     ref_changes: list[RefChangeRead] | None
     accepted: bool
+    # Whether a Retry went back over this record, to run the Step again as a later one (ADR-0073).
+    replaced: bool
     can_accept: bool = False  # whether Accept is offered, as the Step failed only for those
     accept_note: str | None = None  # what Accepting does beyond that, where the Step is special
     # Of a Skipped step that says why, as a Merge step does (ADR-0042); the Run page shows it.
@@ -398,6 +409,8 @@ class GateRead(BaseModel):
     track_change: TrackChangeRead | None = None
     # Set only for the Gate after a Combine step in which an Agent resolved Conflicts (ADR-0038).
     resolutions: ResolutionsRead | None = None
+    # Set only for a Gate with an answer that has `findings` (ADR-0075).
+    findings: GateFindingsRead | None = None
 
 
 class RunLinkRead(BaseModel):
@@ -435,11 +448,21 @@ class AskingRead(BaseModel):
     carry_on_fails: bool
 
 
+class FindingMark(BaseModel):
+    """What you say of one finding a Gate lists, over what your Answer does."""
+
+    step_key: str
+    number: int
+    state: Literal["rejected", "deferred"]
+
+
 class RunAnswer(BaseModel):
     answer: str
     note: str | None = Field(default=None, max_length=2000)
     # The Gate's Step, as a Notification was told: refused if the Run waits at another Gate now.
     expected_step: int | None = None
+    # The marks on single findings, which count only with an Answer that has `findings`.
+    findings: list[FindingMark] | None = None
 
 
 # What "Go with recommended" answers, before anything the user typed (ADR-0021).
@@ -514,6 +537,10 @@ class RetryOffered(BaseModel):
 
     offered: Literal[True] = True
     step_key: str
+    # The earlier Step the Retry goes back to, where the branch moved since the step named by
+    # `tested` ran (ADR-0073); else None. `note` says what the Retry then does, or why it fails.
+    from_key: str | None = None
+    note: str | None = None
     base_limits: dict[str, Any]
     limit_names: list[files.LimitName]
     brings_children: bool
@@ -522,12 +549,14 @@ class RetryOffered(BaseModel):
 RetryRead = RetryOffered | RetryRefused
 
 
-def _read_retry(db: Session, run: Run) -> RetryOffered | RetryRefused:
-    decided = retry_plan.decide(db, run)
+def _read_retry(db: Session, run: Run, git: Git) -> RetryOffered | RetryRefused:
+    decided = retry_plan.decide(db, run, git)
     if isinstance(decided, retry_plan.Refusal):
         return RetryRefused(refusal=RetryRefusalRead(code=decided.code, message=decided.message))
     return RetryOffered(
         step_key=decided.step.key,
+        from_key=None if decided.back_to is None else decided.back_to.key,
+        note=None if decided.going_back is None else decided.going_back.note,
         base_limits=decided.base_limits,
         limit_names=list(decided.limit_names),
         brings_children=decided.children is not None,
@@ -623,6 +652,11 @@ class RunRead(BaseModel):
     outline: list[OutlineStep]
     # Whether a Retry is offered, decided in full for every Run (ADR-0047): the page formats it.
     retry: RetryRead
+    # Each step's latest list of findings (ADR-0075), for a Run with a step that has `findings`:
+    # empty before any gave one. None for any other Run.
+    findings: list[StepFindingsRead] | None
+    # Whether the Run is ready to merge (ADR-0073) and why not; None where it is not judged.
+    merge_verdict: MergeVerdict | None
 
 
 class EventsRead(BaseModel):
@@ -708,6 +742,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             resolutions=with_task_numbers(
                 db, branch_merging.resolutions_shown(runs, db, run, step)
             ),
+            findings=read_gate_findings(db, run, definition),
             delegations=[
                 DelegationRead(
                     workflow_id=d.workflow_id,
@@ -757,7 +792,8 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         gate=gate,
         asking=asking,
         outline=outline(run.workflow["steps"]),
-        retry=_read_retry(db, run),
+        retry=_read_retry(db, run, runs.git),
+        findings=read_findings(db, run),
         reached_file_changing_step=reached_file_changing_step(db, run, steps),
     )
 
@@ -863,6 +899,12 @@ def list_runs(task_id: int, session: SessionDep, runs: RunsDep):
 @router.get("/runs/{run_id}", response_model=RunRead)
 def get_run(run_id: int, session: SessionDep, runs: RunsDep):
     return read_run(session, _get_run(session, run_id), runs)
+
+
+@router.get("/runs/{run_id}/readiness", response_model=readiness.ReadinessRead | None)
+def get_readiness(run_id: int, session: SessionDep, git: GitDep):
+    """Whether the Run is ready to merge, as far as known, for its page. Writes nothing."""
+    return readiness.of_run(session, git, _get_run(session, run_id))
 
 
 class FileChangeRead(BaseModel):
@@ -1108,7 +1150,8 @@ def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHub
 )
 def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep):
     """Answer the Gate the Run waits at. The Answer is final."""
-    runs.answer(session, run_id, body.answer, body.note, body.expected_step)
+    marks = {(m.step_key, m.number): m.state for m in body.findings or []}
+    runs.answer(session, run_id, body.answer, body.note, body.expected_step, marks)
     return read_run(session, _get_run(session, run_id), runs)
 
 
