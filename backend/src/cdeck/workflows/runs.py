@@ -62,6 +62,7 @@ from cdeck.workflows import (
     describing,
     extending,
     files,
+    finding_tasks,  # noqa: F401  (its session events make the Tasks as a Run ends)
     findings,
     guards,
     local_steps,

@@ -5,22 +5,23 @@ whatever is laid on the lists there counts. It is not a step: a session event ca
 transaction that ends a Run, however it ends, so the Run ends and every Task of its findings is
 saved together, or none of it is.
 
-A row records each finding dealt with, by Run, step and number. It outlives the Task made, so that
-deleting that Task doesn't make it again. A Run's rows go with the Run.
+A row (`finding_task_table`) records each finding dealt with, by Run, step and number. It outlives
+the Task made, so that deleting that Task doesn't make it again. A Run's rows go with the Run.
 """
 
 import re
 
-from sqlalchemy import Index, event, inspect
+from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session as SASession
 from sqlalchemy.orm import SessionTransaction
-from sqlmodel import Field, Session, SQLModel, col, delete, select
+from sqlmodel import Session, select
 
 from cdeck.board import blockers, labels, task_numbers
 from cdeck.board.errors import NotFound
 from cdeck.board.models import Project, Task
 from cdeck.board.task_lookup import get_task_by_number
 from cdeck.workflows import findings
+from cdeck.workflows.finding_task_table import FindingTask
 from cdeck.workflows.models import Run
 
 _ENDED = ("completed", "failed", "cancelled")
@@ -28,22 +29,6 @@ _ENDED = ("completed", "failed", "cancelled")
 _JUST_ENDED = "runs_that_ended"
 # What names a Task in `covered_by`: `T-12` or a bare number, short enough for the database.
 _TASK_NAME = re.compile(r"\s*(?:T-)?([0-9]{1,15})\s*", re.IGNORECASE)
-
-
-class FindingTask(SQLModel, table=True):
-    """What became of deferred finding `number` of step `step_key` of Run `run_id`: the Task made
-    for it, or with `covered` the unfinished Task that covered it, so that none was made.
-    """
-
-    __table_args__ = (Index("ix_findingtask_finding", "run_id", "step_key", "number", unique=True),)
-
-    id: int | None = Field(default=None, primary_key=True)
-    run_id: int = Field(index=True)
-    step_key: str
-    number: int
-    # None once the Task made is deleted.
-    task_id: int | None = Field(default=None, foreign_key="task.id", index=True)
-    covered: bool = False
 
 
 def make(db: Session, run: Run) -> None:
@@ -159,25 +144,6 @@ def links(
             if covering.column != "done" or (row is not None and row.task_id == covering.id):
                 found[key] = covering, True
     return found
-
-
-def forget(db: Session, task_id: int) -> None:
-    """Let go of a Task that is being deleted, without committing. A finding it was made of stays
-    dealt with; one it covered does not.
-    """
-    for row in db.exec(select(FindingTask).where(FindingTask.task_id == task_id)).all():
-        if row.covered:
-            db.delete(row)
-        else:
-            row.task_id = None
-            db.add(row)
-
-
-def forget_runs(db: Session, run_ids: list[int | None]) -> None:
-    """Drop the rows of Runs that are being deleted, without committing."""
-    ids = [i for i in run_ids if i is not None]
-    if ids:
-        db.exec(delete(FindingTask).where(col(FindingTask.run_id).in_(ids)))  # type: ignore[call-overload]
 
 
 @event.listens_for(SASession, "after_flush")

@@ -25,7 +25,7 @@ from cdeck.board.project_drafts import ProjectDraft
 from cdeck.db import make_engine
 from cdeck.workflows.created_tasks import CreatedTask
 from cdeck.workflows.drafts import WorkflowDraft
-from cdeck.workflows.finding_tasks import FindingTask
+from cdeck.workflows.finding_task_table import FindingTask
 from cdeck.workflows.models import (
     Attempt,
     Run,

@@ -88,8 +88,13 @@ def test_a_retry_tells_each_attempt_the_note_of_your_no(client: TestClient, pare
     assert answer(client, parent.id, "no").status_code == 200
     assert retry_run(client, parent.id).status_code == 200
     settle(client, parent.id, "failed")
-    assert note not in parent.calls()[4]["stdin"]
-    assert parent.calls()[4]["stdin"] == without[0]["stdin"]
+    refused = "# The user's note on the last try"
+    last = parent.calls()[4]["stdin"]
+    assert all(refused in call["stdin"] for call in with_note) and refused not in last
+    # The earlier note is still among what you said during the Run (ADR-0076), and only there.
+    before, said = last.split("# What the user said during this Run")
+    assert note not in before and said.count(note) == 1
+    assert before == without[0]["stdin"].split("# What the user said during this Run")[0]
 
 
 def test_a_note_stays_for_the_retry_after_one_that_failed(

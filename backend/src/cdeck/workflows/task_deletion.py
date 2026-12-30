@@ -7,7 +7,7 @@ What the board keeps of a Task, such as its Labels and Notes, is its own deletio
 
 from sqlmodel import Session, col, delete
 
-from cdeck.workflows import cancelling, created_tasks, drafts, finding_tasks
+from cdeck.workflows import cancelling, created_tasks, drafts, finding_task_table
 from cdeck.workflows.models import TriggerFiring, TriggerNote
 
 
@@ -19,7 +19,7 @@ def forget_task(db: Session, task_id: int) -> None:
     """
     cancelling.delete_runs(db, task_id)
     created_tasks.forget(db, task_id)
-    finding_tasks.forget(db, task_id)
+    finding_task_table.forget(db, task_id)
     drafts.forget_task(db, task_id)
     db.exec(delete(TriggerFiring).where(col(TriggerFiring.task_id) == task_id))  # type: ignore[call-overload]
     db.exec(delete(TriggerNote).where(col(TriggerNote.task_id) == task_id))  # type: ignore[call-overload]
