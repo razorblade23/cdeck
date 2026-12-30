@@ -33,6 +33,7 @@ from cdeck.board.task_lookup import TaskIdentity, get_same_task, get_task, ident
 from cdeck.board.task_tree import Node
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import issue_fields, linked_tasks
+from cdeck.board.uploaded_files import with_files_added_since
 from cdeck.board.worktrees import (
     check_unfinished_work,
     remove_done_worktree,
@@ -645,8 +646,12 @@ def set_parent(session: Session, task_id: int, parent_id: int | None) -> Task:
     return task
 
 
-def update_task(session: Session, task_id: int, changes: dict[str, Any]) -> Task:
+def update_task(
+    session: Session, task_id: int, changes: dict[str, Any], body_from: str | None = None
+) -> Task:
     """Apply only the fields present in `changes` (title, body). The Project never changes.
+    With `body_from`, the body the edit began from, a changed body keeps the path of every file
+    added to the Task's since.
 
     A Linked Task's title and body come from its Issue, so changing either is refused.
     """
@@ -661,7 +666,10 @@ def update_task(session: Session, task_id: int, changes: dict[str, Any]) -> Task
     if "title" in changes:
         task.title = _clean_title(changes["title"])
     if "body" in changes:
-        task.body = changes["body"]
+        body = changes["body"]
+        if body_from is not None:
+            body = with_files_added_since(task.body, body_from, body)
+        task.body = body
     task.updated_at = utcnow()
     session.add(task)
     session.commit()

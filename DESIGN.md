@@ -337,7 +337,7 @@ The files a form has chosen (a Task's **+** and **Edit**, **Add a Note** and a N
 
 ### Loading ring
 
-The class `loading-line` on a status line (`role="status"`) draws a small ring after its text: a 2px `currentColor` circle open on one side, turning once in 800ms, and once in 2.4s under `prefers-reduced-motion`. It is for a wait of seconds on GitHub or git, on a line that says what is waited for ("Looking at the branch and asking GitHub…"). It is the one spinner: no other, and never one over a whole panel.
+The class `loading-line` on a status line (`role="status"`) draws a small ring after its text: a 2px `currentColor` circle open on one side, turning once in 800ms, and once in 2.4s under `prefers-reduced-motion`. It is for a wait of seconds on GitHub or git, or to read a Task while another stands in for it, on a line that says what is waited for ("Looking at the branch and asking GitHub…"). It is the one spinner: no other, and never one over a whole panel.
 
 ### Form page parts
 

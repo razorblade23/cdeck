@@ -88,12 +88,19 @@ test('an edit sends only what was changed, a blank Body as none', () => {
   const from = { title: 'Title', body: 'Body' }
   assert.equal(changedText(from, { ...from }), null)
   assert.deepEqual(changedText(from, { title: 'New', body: 'Body' }), { title: 'New' })
-  assert.deepEqual(changedText(from, { title: 'Title', body: 'New' }), { body: 'New' })
-  assert.deepEqual(changedText(from, { title: 'New', body: ' \n' }), { title: 'New', body: null })
+  assert.deepEqual(changedText(from, { title: 'Title', body: 'New' }), {
+    body: 'New',
+    body_from: 'Body',
+  })
+  assert.deepEqual(changedText(from, { title: 'New', body: ' \n' }), {
+    title: 'New',
+    body: null,
+    body_from: 'Body',
+  })
   assert.equal(changedText({ title: 'Title', body: '' }, { title: 'Title', body: '  ' }), null)
 })
 
-test('an edit is saved before the files are uploaded, which would else be overwritten', () => {
+test('an edit is saved before the files are uploaded, whose paths follow the saved Body', () => {
   const done: string[] = []
   let saved = () => {}
   saveThenUpload(

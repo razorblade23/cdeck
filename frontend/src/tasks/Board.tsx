@@ -58,6 +58,7 @@ import { MoveButton, type Moving } from './MoveButton'
 import { isDraftChanged, useNoteDrafts } from './noteDrafts'
 import { NewSession } from './NewSession'
 import { NewTask } from './NewTask'
+import { pickOpenedTask } from './openedTask'
 import { ParentCardPart } from './ParentCardPart'
 import { SessionControls, SessionError, type Opening } from './SessionControls'
 import { StopOnDoneDialog } from './StopOnDoneDialog'
@@ -159,15 +160,39 @@ export function Board(props: {
   const [lastListed, setLastListed] = useState<CardTask>()
   if (listedTask && listedTask !== lastListed) setLastListed(listedTask)
   const unlisted = useTask(data && !listedTask ? openTaskId : null, lastListed)
-  const readTask = data
-    ? (listedTask ?? (unlisted.data?.project_id === projectId ? unlisted.data : undefined))
-    : undefined
   // While another Task is read, the one it was opened from stays, so that the Board doesn't show
-  // for a moment between the two.
+  // for a moment between the two. It can't be used meanwhile.
   const [lastRead, setLastRead] = useState<CardTask>()
-  const openedFrom = openTaskId === null ? undefined : (readTask ?? lastRead)
+  const {
+    openedFrom,
+    shown: openedTask,
+    loadingAnother,
+    failed,
+  } = pickOpenedTask<CardTask>({
+    openId: openTaskId,
+    projectId,
+    boardRead: data !== undefined,
+    listed: listedTask,
+    reading: unlisted,
+    lastRead,
+  })
   if (openedFrom !== lastRead) setLastRead(openedFrom)
-  const openedTask = readTask ?? (data && unlisted.isPending ? openedFrom : undefined)
+  // Why the Task last asked for could not be opened, shown with the one gone back to.
+  const [openFailure, setOpenFailure] = useState<{ taskId: number; reason: string } | null>(null)
+  if (failed) {
+    setOpenTaskId(failed.backTo)
+    setOpenFailure({ taskId: failed.backTo, reason: failed.reason })
+  }
+  // The draft of a Handoff note is given up only once another Task has been read in its place.
+  const readId = openedTask && !loadingAnother ? openedTask.id : null
+  const lastReadId = useRef<number | null>(null)
+  useEffect(() => {
+    if (readId === null) return
+    if (lastReadId.current !== null && lastReadId.current !== readId) {
+      noteDrafts.set(lastReadId.current, undefined)
+    }
+    lastReadId.current = readId
+  }, [readId, noteDrafts])
   // Above 900 px the Task takes the Board's place, which stays mounted out of sight.
   const fillsPage = placement === 'page' && openedTask !== undefined
   const unsavedText = useUnsavedText()
@@ -272,27 +297,38 @@ export function Board(props: {
     })
   }
 
-  /** Closing the panel, or opening another Task's, gives up the draft of its Handoff note. */
+  /**
+   * Closing the panel gives up the draft of the Handoff note, of the Task on screen and of the one
+   * asked for. Opening another Task's does so once that one has been read.
+   */
   function showPanel(taskId: number | null) {
-    if (openTaskId !== null && openTaskId !== taskId) noteDrafts.set(openTaskId, undefined)
+    if (taskId === null) {
+      for (const id of [openTaskId, openedFrom?.id]) {
+        if (id != null) noteDrafts.set(id, undefined)
+      }
+    }
+    setOpenFailure(null)
     setOpenTaskId(taskId)
   }
 
   /**
-   * Whether to give up what is typed in the Task that fills the page, asking if there is any. At
-   * the other widths, where you don't close it by accident, it is given up unasked.
+   * Whether to give up what is typed in the open Task, asking if there is any. While another Task
+   * is read nothing more can be typed, and what was has been asked about.
    */
   function askToLoseText(): boolean {
-    if (!fillsPage) return true
+    if (!openedTask || loadingAnother) return true
     const draft = noteDrafts.get(openedTask.id)
     const unsaved = unsavedText.any() || (draft !== undefined && isDraftChanged(draft))
     return !unsaved || window.confirm(CLOSE_QUESTION)
   }
 
-  /** Open another Task, or with null none, unless you choose to stay. Returns whether it did. */
+  /**
+   * Open another Task, or with null none, unless you choose to stay. Returns whether it did. Where
+   * the Task doesn't fill the page you don't close it by accident, so that asks nothing.
+   */
   function goToTask(taskId: number | null): boolean {
     if (taskId === openTaskId) return true
-    if (!askToLoseText()) return false
+    if ((taskId !== null || fillsPage) && !askToLoseText()) return false
     // From one Task to another, closing still goes back to where the first was opened from.
     if (!openedTask) pressedInMap.current = null
     showPanel(taskId)
@@ -490,6 +526,8 @@ export function Board(props: {
         // Remounts if the Task gains or loses its Issue, so the fields start from its text.
         key={`${openedTask.id}:${openedTask.issue_number}`}
         task={openedTask}
+        loadingAnother={loadingAnother}
+        openFailure={openFailure?.taskId === openedTask.id ? openFailure.reason : null}
         onClose={() => goToTask(null)}
         onDeleted={() => showPanel(null)}
         opening={opening}
