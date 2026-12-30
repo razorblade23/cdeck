@@ -63,24 +63,28 @@ export function countSummary(count: number): string {
 /** The title and body as they are typed, or as they were when **Edit** was pressed. */
 export type TaskText = { title: string; body: string }
 
+/** What an edit changed, and with a changed Body the Body it began from. */
+type TextChanges = { title?: string; body?: string | null; body_from?: string }
+
 /**
  * What to send of an edit: only the fields changed since **Edit** was pressed, so that a newer
- * title or Body is not overwritten. A blank Body is null. Null when nothing was changed.
+ * title or Body is not overwritten. A blank Body is null. With a changed Body goes `body_from`, so
+ * that the server keeps the path of a file added to it since. Null when nothing was changed.
  */
-export function changedText(
-  from: TaskText,
-  draft: TaskText,
-): { title?: string; body?: string | null } | null {
-  const changes: { title?: string; body?: string | null } = {}
+export function changedText(from: TaskText, draft: TaskText): TextChanges | null {
+  const changes: TextChanges = {}
   if (draft.title !== from.title) changes.title = draft.title
   const body = (text: string) => (text.trim() === '' ? null : text)
-  if (body(draft.body) !== body(from.body)) changes.body = body(draft.body)
+  if (body(draft.body) !== body(from.body)) {
+    changes.body = body(draft.body)
+    changes.body_from = from.body
+  }
   return Object.keys(changes).length > 0 ? changes : null
 }
 
 /**
- * Save an edit and then upload its files, in that order: the server adds each file's path to the
- * Body, which a save that came later would overwrite. With no `changes`, only upload.
+ * Save an edit and then upload its files, in that order, so that each file's path is added after
+ * the Body you saved. With no `changes`, only upload.
  */
 export function saveThenUpload<Changes>(
   changes: Changes | null,

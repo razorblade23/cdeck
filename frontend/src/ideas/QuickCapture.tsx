@@ -5,6 +5,7 @@ import { useBackToClose } from '../navigation'
 import type { Project } from '../projects/api'
 import { useTouchInput } from '../touch'
 import { useCaptureIdea } from './api'
+import { captureFailure, captureProject } from './captureProject'
 
 type Props = {
   projects: Project[]
@@ -12,12 +13,18 @@ type Props = {
   onClose: () => void
 }
 
-/** Quick capture: free text (several lines allowed) and an optional Project. */
+/**
+ * Quick capture: free text (several lines allowed) and an optional Project. It can open before the
+ * Projects are there: `defaultProjectId` is null until the right one is known.
+ */
 export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
   const capture = useCaptureIdea()
   const touch = useTouchInput()
   const [text, setText] = useState('')
-  const [projectId, setProjectId] = useState<number | null>(defaultProjectId)
+  const [settled, setSettled] = useState<number | null | undefined>(undefined)
+  const next = captureProject(settled, defaultProjectId, capture.isPending)
+  if (next !== settled) setSettled(next)
+  const projectId = next ?? null
   const narrow = useNarrowScreen()
   useBackToClose(onClose)
 
@@ -31,7 +38,7 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (text.trim() === '') return
+    if (text.trim() === '' || capture.isPending) return
     capture.mutate({ text, project_id: projectId }, { onSuccess: onClose })
   }
 
@@ -86,6 +93,7 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
+          readOnly={capture.isPending}
           rows={4}
           autoFocus
         />
@@ -93,7 +101,8 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
           Project{' '}
           <select
             value={projectId ?? ''}
-            onChange={(e) => setProjectId(e.target.value === '' ? null : Number(e.target.value))}
+            disabled={capture.isPending}
+            onChange={(e) => setSettled(e.target.value === '' ? null : Number(e.target.value))}
           >
             <option value="">No project</option>
             {projects.map((p) => (
@@ -105,12 +114,12 @@ export function QuickCapture({ projects, defaultProjectId, onClose }: Props) {
         </label>
         {capture.error && (
           <p role="alert" style={{ margin: 0 }}>
-            {capture.error.message}
+            {captureFailure(capture.error)}
           </p>
         )}
         <div style={{ display: 'flex', gap: 6 }}>
           <button type="submit" data-variant="primary" disabled={capture.isPending}>
-            Capture
+            {capture.isPending ? 'Capturing…' : 'Capture'}
           </button>
           <button type="button" onClick={onClose}>
             Cancel

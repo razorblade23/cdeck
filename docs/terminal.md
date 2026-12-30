@@ -11,7 +11,7 @@ A bar shows the Project and Task title and, while the Session is live, its [Sess
 | **Back to board** | Returns to the Task's Project board. |
 | **Read-only** | Looks without touching, as [described below](#keys-copy-and-paste-and-links). |
 | **Stop** | Ends the Session you are watching, after the same confirmation as on a Card. It is there until the Session is known to be over. |
-| **Capture idea** | Drops an Idea into the Inbox, with this Task's Project preselected. |
+| **Capture idea** | Drops an Idea into the Inbox, with this Task's Project preselected once [it is known](phone.md#quick-capture). |
 | **Sessions** | Lists the live Sessions, to jump to another one's Terminal. |
 
 The board's single-key shortcuts, such as `i`, are off in the Terminal: what you type goes to Claude Code. Closing capture or the Sessions list, or answering Stop's confirmation, puts the cursor back in the Terminal.

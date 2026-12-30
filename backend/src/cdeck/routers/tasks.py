@@ -338,6 +338,9 @@ class TaskUpdate(BaseModel):
     # The Project is deliberately absent: a Task stays in its Project for life.
     title: str | None = None
     body: str | None = None
+    # Not a field of the Task: the body the edit of `body` began from, so that the path of a file
+    # added since is kept. Without it, `body` replaces what is there.
+    body_from: str | None = None
 
 
 def _read_notes(db: Session, found: Sequence[Note]) -> list[NoteRead]:
@@ -685,10 +688,11 @@ def delete_note(note_id: int, session: SessionDep):
     dependencies=[agent_may("it may edit a Local Task's text")],
 )
 def update_task(task_id: int, body: TaskUpdate, session: SessionDep, host: SessionHostDep):
-    changes = body.model_dump(exclude_unset=True)
+    changes = body.model_dump(exclude_unset=True, exclude={"body_from"})
     # title is required; an explicit null only means something for body.
     changes = {k: v for k, v in changes.items() if v is not None or k == "body"}
-    return _read_task(tasks.update_task(session, task_id, changes), host)
+    task = tasks.update_task(session, task_id, changes, body_from=body.body_from)
+    return _read_task(task, host)
 
 
 @router.get("/tasks/{task_id}/parent-choices", response_model=list[TaskChoiceRead])

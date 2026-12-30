@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet, apiPost } from '../api/client'
 import { discardDraftMutation } from './discardDraft'
+import { clearSent, steerDraftName } from './runDrafts'
 import { FILE_KEY } from './fileRequests'
 import type { DispatchModel } from '../tasks/modelChoices'
 import {
@@ -421,14 +422,21 @@ export function useRunText(runId: number) {
 
 /**
  * Send a running Agent step a Steering message. The Run is read afresh whatever the answer, as
- * the step may have ended.
+ * the step may have ended. An accepted message leaves the kept draft, and `sending` says that one
+ * is on its way: both also for a page mounted anew since it was sent.
  */
-export function useSteer(runId: number) {
+export function useSteer(runId: number, attemptId: number) {
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (vars: { attemptId: number; text: string }) => steerRun(runId, vars),
+  const mutationKey = ['steer', runId, attemptId]
+  const sending = useIsMutating({ mutationKey }) > 0
+  const steer = useMutation({
+    mutationKey,
+    mutationFn: (text: string) => steerRun(runId, { attemptId, text }),
+    // Here, not given to `mutate`: that one doesn't run once the page is gone.
+    onSuccess: (_, text) => clearSent(runId, steerDraftName(attemptId), text),
     onSettled: () => queryClient.invalidateQueries(),
   })
+  return { ...steer, sending }
 }
 
 /** Give the running Agent step more time before its time limit. A refusal says why. */

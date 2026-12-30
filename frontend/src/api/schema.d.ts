@@ -5175,6 +5175,8 @@ export interface components {
             title?: string | null;
             /** Body */
             body?: string | null;
+            /** Body From */
+            body_from?: string | null;
         };
         /** TimeExtension */
         TimeExtension: {

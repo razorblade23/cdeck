@@ -150,6 +150,10 @@ export function useTask(taskId: number | null, placeholder?: Task) {
     queryKey: [...allBoards, 'task', taskId],
     queryFn: taskId === null ? skipToken : () => apiGet<Task>(`/tasks/${taskId}`),
     retry: false, // a Task that doesn't exist will not turn up
+    // Tried while the browser reports itself offline too, so that the read settles: the panel waits
+    // for it before it can be used again.
+    networkMode: 'always',
+    refetchOnReconnect: true, // which `always` would turn off
   })
 }
 

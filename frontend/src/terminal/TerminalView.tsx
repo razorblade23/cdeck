@@ -41,7 +41,6 @@ export function TerminalView({ taskId }: { taskId: number }) {
     data: task,
     dataUpdatedAt: taskUpdatedAt,
     error: taskError,
-    isPending: taskPending,
     refetch: refetchTask,
   } = useTask(taskId)
   const projects = useProjects()
@@ -174,12 +173,10 @@ export function TerminalView({ taskId }: { taskId: number }) {
                 icon={iconsOnly}
               />
             )}
-            {/* Only once the Task's Project is known, as that is what capture starts from. */}
             <BarButton
               icon="lightbulb"
               label="Capture idea"
               narrow={iconsOnly}
-              disabled={taskPending || projects.isPending}
               onClick={() => setCapturing(true)}
             />
             <SessionsMenu
@@ -239,6 +236,7 @@ export function TerminalView({ taskId }: { taskId: number }) {
       {capturing && (
         <QuickCapture
           projects={projects.data ?? []}
+          // None until the Task and the Projects are both there.
           defaultProjectId={project?.id ?? null}
           onClose={closeCapture}
         />
