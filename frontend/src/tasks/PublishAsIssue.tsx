@@ -38,8 +38,6 @@ function PublishDialog({ taskId, onClose }: { taskId: number; onClose: () => voi
         ...dialogProps.style,
         ...(dialogProps.className === undefined && {
           width: 'min(40rem, calc(100% - 1rem))',
-          maxHeight: 'calc(100% - 2rem)',
-          overflowY: 'auto',
         }),
       }}
     >
