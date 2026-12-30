@@ -4,6 +4,7 @@ import { queuedShort, runningTime } from '../workflows/runSummary.ts'
 import { runListLabel, type RunState } from '../workflows/runStates.ts'
 import { duration } from '../duration.ts'
 import { namedTask } from '../tasks/taskNumber.ts'
+import { plainReason } from '../workflows/readiness.ts'
 
 /** An item of Needs you as the server lists it: it alone decides what needs you. */
 export type NeedsYouRun = components['schemas']['NeedsYouRun']
@@ -296,7 +297,7 @@ export function deskRows(items: NeedsYouItem[], now: number = Date.now()): DeskR
     const row = {
       ...runRow('needs-you', item, details),
       ...since,
-      ...(item.merge_reason && { reason: item.merge_reason }),
+      ...(item.merge_reason && { reason: plainReason(item.merge_reason) }),
       // Only its verdict puts a Completed Run here.
       tone: needsYouTone(item.state),
       ...(item.state === 'completed' && { stateLabel: 'Not ready to merge' }),

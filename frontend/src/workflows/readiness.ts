@@ -22,7 +22,12 @@ export function lineDocsUrl(line: string): string | null {
   return line === UNNAMED_REVIEW || line === UNNAMED_TEST ? UPDATE_COPIES_URL : null
 }
 
-function head(found: Readiness): ReadinessView['head'] {
+/** A reason as a page says it: it is written for Notes too, and no page shows Markdown here. */
+export function plainReason(reason: string): string {
+  return reason.replaceAll('`', '')
+}
+
+function head(found: Readiness, merged: boolean): ReadinessView['head'] {
   if (found.moved) {
     const count = found.commits_since_verdict
     const made = !count
@@ -30,10 +35,11 @@ function head(found: Readiness): ReadinessView['head'] {
       : `${count} ${count === 1 ? 'commit was' : 'commits were'} made`
     return { text: `${made} since this Run was judged, so the verdict no longer holds.`, tone: null }
   }
-  if (found.ready === true) return { text: 'Ready to merge', tone: 'ready' }
+  if (found.ready === true) {
+    return { text: merged ? 'Was ready to merge' : 'Ready to merge', tone: 'ready' }
+  }
   if (found.ready === false) {
-    // The reason is written for Notes too: the page shows no Markdown here.
-    const reason = found.reason?.replaceAll('`', '')
+    const reason = plainReason(found.reason ?? '')
     return { text: `Not ready to merge: ${reason}`, tone: 'not-ready' }
   }
   return { text: 'Not judged', tone: null }
@@ -75,9 +81,14 @@ function countsLine(counts: Readiness['findings']): string | null {
 /**
  * The short list of the Run page and the Merge dialog: the verdict and its reason first, then
  * review, tests, Verify commands and the commits since the review. `withFindings` adds the
- * findings in one line, for where they have no section of their own.
+ * findings in one line, for where they have no section of their own. `merged`: the Run has merged
+ * the work itself.
  */
-export function readinessView(found: Readiness, withFindings: boolean): ReadinessView {
+export function readinessView(
+  found: Readiness,
+  withFindings: boolean,
+  merged = false,
+): ReadinessView {
   const lines: string[] = []
   if (!found.names_review) lines.push(UNNAMED_REVIEW)
   lines.push(...(found.reviews ?? []).map(reviewLine))
@@ -98,7 +109,7 @@ export function readinessView(found: Readiness, withFindings: boolean): Readines
         (f) => `${f.overruled ? 'Overruled by you' : 'Open'}: ${f.step} #${f.number} ${f.title}`,
       )
     : []
-  return { head: head(found), lines, named }
+  return { head: head(found, merged), lines, named }
 }
 
 /** Whether the Merge dialog's button says **Merge anyway**: the Run is not ready to merge. */

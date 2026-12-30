@@ -4,11 +4,13 @@ import { lineDocsUrl, readinessView, type Readiness } from './readiness'
 export function ReadinessList({
   found,
   withFindings = false,
+  merged = false,
 }: {
   found: Readiness
   withFindings?: boolean
+  merged?: boolean
 }) {
-  const view = readinessView(found, withFindings)
+  const view = readinessView(found, withFindings, merged)
   return (
     <section className="readiness" aria-label="Ready to merge">
       <p className="readiness-head" data-tone={view.head.tone ?? undefined}>

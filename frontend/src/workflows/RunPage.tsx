@@ -277,7 +277,10 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
         </div>
       ) : (
       <div className="run-body run-stack" {...panel('run')}>
-        <RunReadiness runId={run.id} />
+        <RunReadiness
+          runId={run.id}
+          merged={run.steps.some((step) => mergeView(step) !== null)}
+        />
         {notes.review && (
           <p className="run-warning" role="note">
             {notes.review}

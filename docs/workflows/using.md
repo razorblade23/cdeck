@@ -264,6 +264,7 @@ At the top of the page a short list says why the Run is or isn't [ready to merge
 | The Run | First line | The list |
 | --- | --- | --- |
 | Ready | "Ready to merge", in green | review, tests, Verify commands, commits since the review |
+| Ready, and the Run has merged it | "Was ready to merge", in green | the same |
 | Not ready | "Not ready to merge:" and the reason, in amber | the same |
 | A commit made since it was judged | that the verdict no longer holds | the same, as far as known |
 | Ended and not judged | "Not judged" | only what is known: what never ran is left out |

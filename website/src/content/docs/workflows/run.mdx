@@ -59,7 +59,7 @@ Each Attempt of an Agent step, one go of it, has a fold of its own. Open it to s
 
 The top of the Run page says whether the work is ready to merge, if the Workflow ends in a [Merge step](/cdeck/steps/merge/). Below that are a few lines: what the review said, how the tests went, the `verify` commands, and the commits made after the review.
 
-A Run that isn't ready gives its reason first. You can still merge it, with **Merge anyway**.
+A Run that isn't ready gives its reason first. You can still merge it, with **Merge anyway**. Once the Run has merged the work itself, a ready one reads **Was ready to merge**.
 
 A review line and a test line appear only if the Merge step [names those Steps](/cdeck/steps/merge/#merge-only-work-that-passed). Otherwise a line says that the Workflow doesn't. A Run that failed or was cancelled before the Merge step reads **Not judged** and shows what is known.
 

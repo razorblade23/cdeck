@@ -622,3 +622,8 @@ test('an item with no verdict to tell has no reason line', () => {
   assert.equal(deskRows([session(1)])[0].reason, undefined)
   assert.equal(toReviewRows([review(1)])[0].reason, undefined)
 })
+
+test('the reason a Run is not ready shows no Markdown backticks', () => {
+  const [row] = deskRows([run(1, { state: 'completed', merge_reason: '`prove.result` is `failed`.' })])
+  assert.equal(row.reason, 'prove.result is failed.')
+})

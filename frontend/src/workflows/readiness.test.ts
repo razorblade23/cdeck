@@ -166,3 +166,12 @@ test('the two lines about an unnamed step link to the page on updating a copy, n
   const page = `../../../website/src/content/docs/${url.slice(DOCS_URL.length, -1)}.mdx`
   assert.ok(existsSync(new URL(page, import.meta.url)))
 })
+
+test('a Run that has merged says that it was ready, not that it is', () => {
+  const found = readiness({ ready: true })
+  assert.deepEqual(readinessView(found, false, true).head, {
+    text: 'Was ready to merge',
+    tone: 'ready',
+  })
+  assert.equal(readinessView(found, false).head.text, 'Ready to merge')
+})
