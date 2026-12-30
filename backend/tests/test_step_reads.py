@@ -11,7 +11,7 @@ def test_the_schema_marks_the_fields_that_name_a_step():
     when = ("when", "value")
     assert step_reads.naming_fields() == {
         "when": [("value",)],  # the block the five kinds that take `when` refer to
-        "agent": [when],
+        "agent": [when, ("settles", "findings")],
         "model": [when],
         "condition": [("value",)],
         "task": [when, ("create", "from")],
