@@ -51,13 +51,13 @@ function usePageKeys(onKey: (e: KeyboardEvent) => void, enabled: boolean) {
   const handle = useEffectEvent(onKey)
   useEffect(() => {
     if (!enabled) return
-    let pages = false
+    let forPage = false
     // Looked for before anything else has the event, as what a key closes may be gone after.
     const before = (e: KeyboardEvent) => {
-      pages = isPageKey(e.repeat, somethingIsOver(), pages)
+      forPage = isPageKey(e.repeat, somethingIsOver(), forPage)
     }
     const after = (e: KeyboardEvent) => {
-      if (pages) handle(e)
+      if (forPage) handle(e)
     }
     window.addEventListener('keydown', before, true)
     window.addEventListener('keydown', after)

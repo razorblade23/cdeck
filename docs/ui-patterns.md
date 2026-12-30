@@ -47,7 +47,7 @@ The phone comes first: design the 390px layout, then give the wide one more room
 - **Width and touch are separate questions.** Width decides the layout (`useNarrowScreen`, `usePanes`). Touch decides only what touch needs, at any width (`useTouchInput`): the key bar, Enter making a new line, the **Capture idea** button.
 - **Nothing depends on hover.** A tooltip adds to what is shown, and by touch a held press shows it. Dragging needs another way to do the same, as **Move** in the Task panel is.
 - **Back closes the top layer** in the phone layout. Anything that covers the page calls `useBackToClose`. In a wide window back is left alone, except where something takes the page's place, as an open Task does the Board's: it passes `fillsPage`, and back then closes what is open over it first, and then that. Such a page also closes on Escape (`useEscape`), keeps what it replaced mounted but `hidden`, and puts its scroll position and focus back.
-- **Keyboard shortcuts are extras** for the desktop, never the only way. Single keys do nothing while you type, and no single key does something final. A page's shortcuts go through `useDeskKeys` or `useEscape`, which are silent while something is over the page.
+- **Keyboard shortcuts are extras** for the desktop, never the only way. Single keys do nothing while you type, and no single key does something final. A key that acts on what a page shows goes through `useDeskKeys` or `useEscape`, which are silent while something is over the page. `useShortcut`, for `i` and `f`, doesn't look at that.
 
 ## Showing state
 
