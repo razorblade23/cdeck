@@ -47,6 +47,7 @@ import {
 import type { Path } from '../workflows/yamlEdit'
 import { ChoicesField } from './ChoiceFields'
 import { ErrorAt, FieldProblem, ListField, NumberField, type Source, TextField } from './Fields'
+import { KeepModelField } from './KeepModelField'
 import type { Props } from './StepFields'
 import { useControl, useFieldEdits, useNameField } from './useFieldEdits'
 
@@ -106,6 +107,7 @@ export function AgentFields({ source, step }: Props<'agent'>) {
         value={agent.model}
         optional
       />
+      <KeepModelField source={source} path={path} />
       <Thinking {...part} />
       <FailsOn {...part} />
       <Ask {...part} />

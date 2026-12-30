@@ -95,6 +95,12 @@ With [Notifications](../notifications.md#enabling) enabled, a browser is told wh
 Each is titled with the Task's id and title and says in one short line whether you are needed; a Notify step's message is cut to one line of 200 characters, so keep it short and leave details to the Run page. Tapping one opens that Run's page, at `/runs/<id>`; the near-limit one lands on the step's **+15 min** and **+30 min**.
 Unlike those about Sessions, they show even while you are looking at cdeck, and neither `CDECK_NOTIFICATION_DELAY_SECONDS` nor turning off the Session watch affects them.
 
+### The model
+
+The Dispatch sheet has a **Model** picker, Default first. A model you choose is used by the steps of its Agent, over their own `model:`.
+A step with [`keep_model: true`](spec.md#keeping-a-steps-model-adr-0078) keeps its own, and once you choose a model the sheet names those steps.
+To run one of them on another model, change the Workflow file.
+
 ### Queued Runs
 
 A Run Dispatched on a Blocked Task (or begun by ▷ Run) is Queued from the start, and **reaches no Step at all**, not even a Gate or a Notify step, for any Workflow, Triage and other read-only ones included.

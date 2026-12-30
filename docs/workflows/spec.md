@@ -99,7 +99,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 A tree.
 Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine`, `merge` or, in a version 2 file, `repeat`.
 
-- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; `thinking` (the Thinking level: `low`, `medium`, `high`, `xhigh` or `max`); `limits`; [`fallback`](#fall-back-at-a-plan-limit-adr-0081); and, on a step that changes files, [`verify:`](#verify-commands).
+- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; [`keep_model`](#keeping-a-steps-model-adr-0078); `thinking` (the Thinking level: `low`, `medium`, `high`, `xhigh` or `max`); `limits`; [`fallback`](#fall-back-at-a-plan-limit-adr-0081); and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
   Codex takes `minutes` and `tokens` (by default 30 minutes and 2,000,000 tokens) and refuses `usd`, `turns` and a Grant with `unix_sockets` or `command_minutes`.
   A file may also name `agent:` at its top, for each Agent step that names none.
@@ -113,7 +113,7 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
   Only that one is loaded, so it can't call your other personal skills, and it wins over a plugin's skill of the same bare name.
   The repository's own `.claude/skills` are not loaded.
 - **model:** one prompt to a model and one structured answer, with no tools (ADR-0028).
-  It has `prompt:`, a required `output:` (as an Agent step's), `backend`, `model`, `limits` of `minutes` only (30 by default), `fails_on`, `ask` and `assess`, which act as on an Agent step.
+  It has `prompt:`, a required `output:` (as an Agent step's), `backend`, `model`, [`keep_model`](#keeping-a-steps-model-adr-0078), `limits` of `minutes` only (30 by default), `fails_on`, `ask` and `assess`, which act as on an Agent step.
   It has no `skill`, `changes_files`, `grants`, or `usd` and `turns` limits, Later Steps read `{{ <step>.<field> }}` of its output as of an Agent step's.
   - `backend: <name>` names a [Backend](../setup.md#backends) set in cdeck's Settings, never an address, so a file the web writes can't send text anywhere.
     Left out, the step runs on Claude.
@@ -222,6 +222,15 @@ steps:
   `pass` is the number of the Pass inside the body, and the number of Passes run after it; `met` is `true` or `false`, whether `until` matched.
 - **Cancel** during a Pass Cancels the Run as anywhere else, the Repeat step and the Step at work with it.
 - A version 1 file with a Repeat step is invalid: it says to use version 2.
+
+### Keeping a step's model (ADR-0078)
+
+`keep_model: true` on an Agent or Model step keeps it on its own `model:`: a model chosen at Dispatch doesn't reach it, nor the Claude fallback of a step with a `backend`.
+It needs a `model:`; without one the file is invalid.
+A step without it, or with `false`, takes the Dispatch choice as any step does.
+Once a model is chosen, the Dispatch sheet names the Workflow's marked steps ("These steps keep their own model: review, suite.").
+Dispatch has no second choice that overrides them.
+The `resolve`, `fix_checks` and `verify` blocks don't take the key; a `verify.model` wins over the Dispatch choice anyway.
 
 ### Verify commands
 
@@ -1270,17 +1279,17 @@ In the file it is the top-level `trigger: {label: needs-triage}`, with `enabled:
 - A cancelled Attempt's cost appears once its step has stopped, if the Agent reported one, as do its turns, duration, tokens and Plan limit readings, which count for the Plan limit hold like any other.
   Nothing else about the Attempt or the Run changes then (ADR-0017, ADR-0019).
 - The model an Agent step runs with is the first of these that is set:
-  1. the model chosen for the Run at Dispatch, if it was chosen for this step's Agent.
+  1. the model chosen for the Run at Dispatch, if it was chosen for this step's Agent and the step doesn't [keep its model](#keeping-a-steps-model-adr-0078).
      The Run records that Agent with the model (Runs from before it was recorded are Claude Code's), keeps both for a Retry, and passes both on unchanged to the Child Runs a Delegate step begins and to the follow-on Run after a Track change;
   2. the step's own `model:`;
   3. the Default model of the step's Agent, unless the Agent no longer offers it;
   4. none, so the step is given no `--model` and the Agent picks its own.
 
-  A model chosen at Dispatch therefore beats the `model:` of the steps of its Agent, and only theirs: the steps of another Agent take their own `model:`, then their Agent's Default model (a Codex model never reaches a Claude Code step, nor a Claude model a Codex step).
+  A model chosen at Dispatch therefore beats the `model:` of the steps of its Agent that don't keep their model, and only theirs: the steps of another Agent take their own `model:`, then their Agent's Default model (a Codex model never reaches a Claude Code step, nor a Claude model a Codex step).
   The Dispatch request names the model's Agent (`model_agent`, Claude Code where left out), and Dispatch refuses a model that Agent doesn't offer (`unknown_model`) and begins no Run.
   A model carried over to a follow-on or Child Run is not checked again: one its Agent no longer offers is passed on as it is, and fails that Attempt with the Agent's own error.
   Each Agent has its own models and Default model ([ADR-0033](../adr/0033-each-agent-offers-its-own-models.md)).
-  A Codex step takes, in order, the model chosen at Dispatch for Codex, its own `model:`, then Codex's Default model if Codex still lists it, else none, which leaves it to Codex.
+  A Codex step takes, in order, the model chosen at Dispatch for Codex (unless it keeps its model), its own `model:`, then Codex's Default model if Codex still lists it, else none, which leaves it to Codex.
   A Codex step's `model:` is passed on as written and is not checked against Codex's list when the file loads: an id Codex rejects fails that Attempt with Codex's own error.
   A triggered Run has no chosen model.
   The Handoff note's model and the skill listing are not affected.
@@ -1482,7 +1491,7 @@ The `resolve`, `fix_checks` and `verify` blocks take no `fallback`.
   It has the same prompt and output schema.
   Its Attempt has a note saying why the local one failed, which the Run page shows with the Attempt's Backend (none, for Claude) and model.
   The note is not in the prompt.
-- Its model is the one chosen at Dispatch if that is a Claude Code model, else the Step's `model:`, else `haiku`: not the Default model, and never the Backend's.
+- Its model is the one chosen at Dispatch if that is a Claude Code model and the Step doesn't [keep its model](#keeping-a-steps-model-adr-0078), else the Step's `model:`, else `haiku`: not the Default model, and never the Backend's.
 - It is an Attempt on Claude in every other way: it counts against the Read-only step limit and ceiling, is held by the Plan limits, and waits in the ordinary Queue, so the Run is Queued meanwhile and the failed local Attempt is not retried.
 - A fallback that fails fails the Step, as its own reason says.
   There is no second fallback and no return to the Backend.

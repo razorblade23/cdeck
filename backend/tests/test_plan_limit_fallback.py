@@ -13,10 +13,13 @@ import stand_in_claude
 import stand_in_codex
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, finished, get_run, retry_run
+from test_agent_step_runs import reading
 from test_projects import make_project
 from test_tasks import make_task
 from workflow_helpers import listed, write_workflow
 from worktree_helpers import updated
+
+from cdeck.git import GitCli
 
 CLAUDE_REACHED = [
     stand_in_claude.init(),
@@ -29,6 +32,12 @@ CODEX_REACHED = [
     {"type": "turn.failed", "error": {"message": "You've hit your usage limit."}},
 ]
 CODEX_DONE = [stand_in_codex.thread_started(), stand_in_codex.turn_completed()]
+
+
+@pytest.fixture
+def git(tmp_path: Path) -> GitCli:
+    """The real git, so that what a stand-in commits and leaves is what cdeck sees."""
+    return GitCli(tmp_path / "data" / "worktrees")
 
 
 @pytest.fixture
@@ -297,15 +306,11 @@ def test_cdecks_own_hold_starts_no_fallback(
     client: TestClient, tmp_path: Path, workflows: Path, agents: tuple[Path, Path]
 ) -> None:
     claude, codex = agents
-    used = {
-        "status": "allowed",
-        "unifiedWindows": {"5h": {"utilization": 0.95, "resetsAt": 4_000_000_000}},
-    }
     stand_in_claude.script(
         claude,
         lines=[
             stand_in_claude.init(),
-            {"type": "rate_limit_event", "rate_limit_info": used},
+            reading("allowed", 0.95, 0.5, resets=4_000_000_000),
             stand_in_claude.result(),
         ],
     )
@@ -370,23 +375,17 @@ def test_a_stopped_attempt_that_moved_a_branch_is_not_followed(
 ) -> None:
     """A new Attempt would take the branches as they then are, and the change would go unseen."""
     claude, codex = agents
-    stand_in_claude.script(claude, branches=["elsewhere"], lines=CLAUDE_REACHED)
-    text = flow().replace("    changes_files: false\n", "")
+    stand_in_codex.script(codex, branches=["elsewhere"], lines=CODEX_REACHED, exit_code=1)
+    text = flow("    agent: codex\n", fallback="{agent: claude-code}").replace(
+        "    changes_files: false\n", ""
+    )
 
     run = run_in_git(client, tmp_path, workflows, text)
 
     [step] = run["steps"]
-    assert (run["state"], step["failure_reason"]) == ("failed", "stopped_by_plan_limit")
+    assert (run["state"], step["failure_reason"]) == ("failed", "stopped_by_plan_limit"), step
     assert "elsewhere" in step["failure_message"]
-    assert stand_in_codex.calls(codex) == []
-
-
-def verified(output: dict, **scenario) -> dict:
-    lines = [
-        stand_in_claude.init(),
-        stand_in_claude.result(output),
-    ]
-    return {"lines": lines, **scenario}
+    assert stand_in_claude.calls(claude) == []
 
 
 @pytest.mark.heavy

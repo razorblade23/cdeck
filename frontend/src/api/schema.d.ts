@@ -4745,6 +4745,8 @@ export interface components {
             steps: components["schemas"]["OutlineStep"][];
             /** Agents */
             agents: string[];
+            /** Keeps Model */
+            keeps_model: string[];
             approved: components["schemas"]["ApprovedText"] | null;
             /** Held By */
             held_by: components["schemas"]["HeldBy"][];
