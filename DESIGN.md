@@ -368,6 +368,14 @@ Steps down a 2px line, each a dot in its state's colour: a ring if it was skippe
 
 Under a Run's timeline, past a `line` rule: the heading **Findings** with the number open beside it, then each step's name with its Pass, and its findings as rows with a line between them, no box. A row is the number and title in 600, then grade, state and place in muted Meta, then the problem and, for a rejected or deferred one, the reason. Open ones come first, then deferred, and the rejected and fixed fold away under their counts. A grade or a state gets no colour: the four state colours are a Run's and a Step's.
 
+### Readiness list (signature)
+
+Why a Run is or isn't ready to merge (`ReadinessList`), at the top of its Run page and in the Merge dialog, the same list in both, with no box and no heading. First the verdict in 600: **Ready green** for a ready one ("Ready to merge", "Was ready to merge" once the Run has merged it), **Lamp Amber** for "Not ready to merge:" and its reason, as it waits on you, and no colour where the Run is not judged or a commit was made since. Under it a plain bulleted list: review, tests, Verify commands, commits since the review, none coloured. A line that says the Workflow names no review or test step is a link to the public page about it. The Merge dialog adds the findings' counts and, muted, the open and overruled ones by name; the Run page has its Findings section instead.
+
+### Gate's blocking findings (signature)
+
+In the dock of a Gate with an answer that does something to findings: the heading **Blocking findings** with the number open in muted beside it, one muted line on what a mark does, then the findings as rows like those of Findings (number and title in 600, muted facts, the problem and, for wrong behaviour, its trigger, path and outcome). Under each, two toggle buttons, **Wrong** and **Defer**, `aria-pressed`, at most one pressed; pressing it again takes the mark away. With none listed, the line says "No blocking finding is open."
+
 ### Dock (signature)
 
 What a Run needs of you is pinned under its timeline: a 2px amber or rose line on top, a 6% tint of the same colour, then the question and its Answers. It stays in reach however far the timeline scrolls.
