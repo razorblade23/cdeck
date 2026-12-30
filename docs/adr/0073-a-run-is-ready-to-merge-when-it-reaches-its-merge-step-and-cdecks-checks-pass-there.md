@@ -41,6 +41,8 @@ A Run that Completed looks the same whether its work is good or its test suite f
 
 Where findings need different answers, you mark them one by one at the Gate (ADR-0075). Your Answer is the record, and no Agent can give it.
 
+Your Answer counts also where the last review says that the work still blocks and its list has no open blocking finding, so that there is nothing to reject or defer: the review then holds as overruled. cdeck makes no further check on what the review returned.
+
 **Where you see it.** On the Desk, a Run that is ready to merge stays under To review, in green. One that is not, and that reached a Step that changes files, is listed under Needs you with its reason, unless you ended it by your Answer at a Gate. One that was not judged stays under To review, with no colour. The Run page and the Merge dialog show one short list: review, tests, Verify commands, commits since.
 
 **You can still merge.** Where the Run is not ready, the Merge dialog gives the reason first and its button says **Merge anyway**. You type no reason. cdeck adds a Note to the Task that says what you merged past.

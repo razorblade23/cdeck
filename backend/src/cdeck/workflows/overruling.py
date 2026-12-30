@@ -34,6 +34,22 @@ def gates_in(workflow: dict[str, Any]) -> set[str]:
     }
 
 
+def answered_after(workflow: dict[str, Any], steps: Iterable[Any], position: int) -> bool:
+    """Whether you gave an Answer that has `findings` at a Gate recorded after `position`. `steps`
+    are the Step records of the Run that count.
+    """
+    from cdeck.workflows import files  # here: it imports this module
+
+    gates = {s["id"]: s for s in files.walk(workflow.get("steps", [])) if s["type"] == "gate"}
+    return any(
+        step.key in gates
+        and step.position > position
+        and step.state == "succeeded"
+        and (step.output or {}).get("answer") in of_answers(gates[step.key])
+        for step in steps
+    )
+
+
 def file_problem(steps: Iterable[tuple[tuple[Any, ...], dict]]) -> tuple[str, tuple] | None:
     """What is wrong with the `findings` of a Gate's answers, with its place, or None. `steps` are
     all Steps of the file with their places, in the order of the file.

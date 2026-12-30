@@ -42,7 +42,7 @@ A Merge step doesn't read what earlier Steps said. Name the ones whose word says
 
 `reviewed` is met when `review` answered `clean`, `tested` when `suite` answered `passed`. Each name is a field of that Step's `output` with an `enum`. If your Steps use other words, write them out: `{ value: suite.result, in: [ok] }`. `reviewed` also takes a list, and then every Step in it has to agree.
 
-- A review also counts if it never had to run, or if you overruled everything that still blocked at a [Gate](/cdeck/steps/gate/).
+- A review also counts if it never had to run, or if you overruled everything that still blocked at a [Gate](/cdeck/steps/gate/). Your answer there also counts if the review left nothing open to overrule.
 - The tests count only for the very commit that would be merged. If the testing Step committed something, or someone committed after it, that commit wasn't tested.
 - A Conflict or a failed check that an Agent fixes during the Merge step counts as tested if the `verify` commands or a GitHub check passed on the result.
 

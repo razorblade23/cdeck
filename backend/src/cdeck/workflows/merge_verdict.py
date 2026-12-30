@@ -22,7 +22,7 @@ from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, MergeRefused, deleted_by_hand
-from cdeck.workflows import findings, rendering, step_values
+from cdeck.workflows import findings, overruling, rendering, step_values
 from cdeck.workflows.models import MERGE_STEP_TYPE, Attempt, Run, Step, live
 
 # The word a bare `<step>.<field>` stands for, by key.
@@ -271,8 +271,9 @@ def _review(db: Session, run: Run, condition: dict[str, Any], steps: list[Step])
         value is not None
         and blocking is not None
         and blocking.step_id == last.id  # an older list says nothing of this verdict
-        and blocking.overruled
         and not blocking.open
+        # What you overruled, or your answer where the list had nothing left for it to take.
+        and (blocking.overruled or overruling.answered_after(run.workflow, steps, last.position))
     ):
         return ReviewCheck(**check, holds=True, why="overruled")
     return ReviewCheck(**check, holds=False, why="not_said")

@@ -600,6 +600,24 @@ def test_stopping_at_the_review_merges_nothing_and_is_not_ready(
     assert states(run) == {("review", 1): "open"}
 
 
+@pytest.mark.parametrize("text", ["wrong", "defer", "stop"])
+def test_your_answer_counts_where_a_last_review_blocks_with_no_open_finding(
+    client: TestClient, claude: Path, workflows: Path, gearbox: dict, text: str
+) -> None:
+    installed_in(workflows, "trivial")
+    last = reviewed("fix", finding(state="fixed"), note="It still looks wrong.")
+    first = (built(), reviewed("fix"), fixed("partial"), reviewed("fix"), fixed(), last)
+    _, waiting = start(client, claude, gearbox, "trivial", *first, SUITE, DESCRIBED)
+    assert waiting["gate"]["step_key"] == "overrule"
+    assert waiting["gate"]["findings"]["listed"] == []
+
+    run = go_on(client, waiting, text)
+
+    assert ready(run) == (text != "stop"), run["merge_verdict"]
+    why = run["merge_verdict"]["reviews"][0]["why"]
+    assert why == ("not_said" if text == "stop" else "overruled")
+
+
 @pytest.mark.parametrize("text", ["looked", "stop"])
 @pytest.mark.parametrize("name", BOTH)
 def test_an_unseen_page_spends_no_fix_and_waits_for_you_to_look(
