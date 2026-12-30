@@ -75,6 +75,32 @@ A Step can read those that are **certain to have run before it**. That is every 
 
 It can't read a Step inside a branch once the branch has ended, because the Run may have gone the other way. cdeck checks this as you write, and tells you which name it can't read.
 
+## Pass on what you said
+
+You answer a question, add a note at a [Gate](/cdeck/steps/gate/) or steer an Agent. A later Agent hasn't heard any of it, unless its prompt names `{{ your_words }}`:
+
+```yaml
+- id: review
+  type: agent
+  changes_files: false
+  prompt: |
+    Review the commits on this branch against the Task. Change nothing.
+
+    {{ task }}
+
+    What the user said during this Run. Go by it:
+
+    {{ your_words }}
+```
+
+cdeck fills in your answers with their questions, your Gate notes and your steering messages, oldest first, or `(nothing)`. It leaves out the questions this Step asked you itself, because its prompt already has them. An [Agent](/cdeck/steps/agent/) or [Model](/cdeck/steps/model/) step's prompt can name it, and no other text.
+
+- In a Run with [Child Runs](/cdeck/steps/delegate/), a later Step also gets what you said in each of them.
+- A Child Run gets your note at the Gate that approved it.
+- What you said in an earlier Run isn't included.
+
+Where cdeck writes a prompt itself, to fix failed checks or resolve a conflict, it adds the same text.
+
 ## Choose a branch
 
 A [Condition](/cdeck/steps/condition/) looks at one value and picks the Steps to run next. Say that some plans are risky, and you want to see those first. `plan` now returns a `risk` too:

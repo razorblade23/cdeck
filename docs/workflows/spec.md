@@ -1088,7 +1088,7 @@ An Ollama step runs no commands, so it needs no cache.
   The paths of a Step's Grants are checked again as each Attempt starts: one refused by then, as when a link has changed, fails the Step before the Agent starts.
   A path is never silently dropped and there is no override.
   Only these known locations are refused: you remain responsible for other secrets under a path you grant, such as a `.env` file or a token in a marketplace's git URL (ADR-0013).
-- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work` or `<step>.<field>`.
+- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`, `your_words` or `<step>.<field>`.
   No filters or logic.
   It may name only a Step certain to have run.
   Lists render one item per line.
@@ -1096,7 +1096,8 @@ An Ollama step runs no commands, so it needs no cache.
   It is the title, the body, the Notes (each marked `Note by the user`, `Note by an Agent` or `Note by cdeck`) and, on a Linked Task, the Issue's visible Comments, in that order; `{{ issue }}` is another name for it.
   A Note is text an Agent may have written, so it is set out and stripped of HTML comments exactly as a Comment is.
   A Run holds all of it as approved: Notes added later are not in it.
-  The four context names are described under [Context for Model steps](#context-for-model-steps), and `history` under [The history](#the-history), and `parallel_work` under [Parallel work](#parallel-work).
+  The four context names are described under [Context for Model steps](#context-for-model-steps), `history` under [The history](#the-history), `parallel_work` under [Parallel work](#parallel-work), and `your_words` under [Your words](#your-words).
+  `your_words` may stand only in the `prompt` of an Agent or Model step: anywhere else makes the file invalid.
 
 #### Sharing a service between Runs
 
@@ -1442,6 +1443,30 @@ A branch whose commits change no file in the end has `(no files changed)`.
 
 Two Runs begun together don't see each other, as neither branch holds anything yet.
 The shipped Workflows name it in their planning prompts and in the prompts of the steps that change files.
+
+#### Your words
+
+`{{ your_words }}` holds everything you said in this Run, so that a later Step that judges or fixes goes by it (ADR-0076).
+It is a plain reference like those above, valid only in the `prompt` of an Agent step or a Model step, and worked out only if named.
+It is gathered as the Carry-over Note is, and in the order of time:
+
+- each question a Step asked you, with your Answer: `Asked (step plan): …` and `Answered: …`;
+- each note you wrote at a Gate: `Note at Gate ok (go): …`;
+- each Steering message, delivered or not: `Steering (step build): …`.
+
+The questions and Answers of the Step it is rendered for are left out, as its prompt has them already.
+Those of the same step in earlier Passes of a Repeat are in it.
+
+- A Parent Run also has what you said in each Child Run, each entry under `In Child Task T-12 Title:`.
+- A Child Run also has your note at the Gate that approved it, and nothing else from its Parent Run.
+- What you said in an earlier Run is not in it.
+
+With nothing said: `(nothing)`.
+The limit is 20,000 characters.
+Over it, the longest questions are cut, each ending with `[… cut, N more characters]`.
+What you wrote is never cut, even if it alone is longer, and no model shortens anything.
+
+The prompts cdeck writes itself hold the same text: those for [Verify rounds](#verify-rounds), for an Agent that fixes failed checks (`fix_checks:`) and for one that resolves a Conflict.
 
 #### Model steps on a local Backend
 

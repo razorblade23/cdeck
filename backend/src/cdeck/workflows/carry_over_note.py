@@ -2,12 +2,12 @@
 (ADR-0059): what you already said in that Run, so the Follow-on Run does not ask it again.
 
 It is a cdeck Note with the ending Run's id, so `follow_on_notes.held_by_follow_on` holds it.
-`entries` is the one place that gathers what it says.
+`said` is the one place that gathers what it says, for `{{ your_words }}` too (`your_words.py`).
 """
 
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlmodel import Session, col, select
 
@@ -31,40 +31,70 @@ def is_carry_over(text: str) -> bool:
     return text.startswith((OPENING.split("{old}")[0], TRIAGE_OPENING.split("{new}")[0]))
 
 
-def entries(db: Session, run: Run) -> list[str]:
+class Said(NamedTuple):
+    """One thing you were asked or told a Run: `before`, the Agent's `question` and `after`, in
+    that order. Only `question` is not your own words, and it is empty except in an Asking round.
+    """
+
+    when: datetime
+    before: str
+    question: str = ""
+    after: str = ""
+
+    @property
+    def text(self) -> str:
+        return f"{self.before}{self.question}{self.after}"
+
+
+def gate_note(step: Step) -> Said | None:
+    """The note that came with the Answer at the Gate, or None where there is none."""
+    note = str((step.output or {}).get("note") or "").strip()
+    if not note:
+        return None
+    answer = (step.output or {}).get("answer")
+    when = step.finished_at or step.started_at
+    return Said(when, f"Note at Gate {step.key} ({answer}): {note}")
+
+
+def said(db: Session, run: Run, *, without_rounds_of: int | None = None) -> list[Said]:
     """What the Run was told or asked, oldest first: each Steering message (Delivered or
     not), each Asking round that has an Answer, and each Gate whose Answer came with a note.
     Entries are in the order of time (an Attempt by when it ended, a Gate by when it settled),
     ties by Step position then Attempt number. Steering comes just before its Attempt's round.
+    The Asking rounds of the Step `without_rounds_of` (its id) are left out.
     """
     assert run.id is not None
-    found: list[tuple[datetime, int, int, int, str]] = []
+    found: list[tuple[datetime, int, int, int, Said]] = []
     steps = db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
     for step in steps:
         if step.type == "gate":
-            note = str((step.output or {}).get("note") or "").strip()
-            if note:
-                answer = (step.output or {}).get("answer")
-                when = step.finished_at or step.started_at
-                text = f"Note at Gate {step.key} ({answer}): {note}"
-                found.append((when, step.position, 0, 0, text))
+            if (entry := gate_note(step)) is not None:
+                found.append((entry.when, step.position, 0, 0, entry))
             continue
         assert step.id is not None
         attempts = db.exec(select(Attempt).where(Attempt.step_id == step.id))
         for attempt in attempts:
             when = attempt.finished_at or attempt.started_at
+            order = (when, step.position, attempt.number)
             # Steering was sent while the Attempt ran, so before the round it ended in.
             for message in records.steering_messages(Path(attempt.directory)):
-                text = f"Steering (step {step.key}): {message.text.strip()}"
-                found.append((when, step.position, attempt.number, 0, text))
-            if attempt.answer is not None:
-                text = (
-                    f"Asked (step {step.key}): {(attempt.questions or '').strip()}\n"
-                    f"Answered: {attempt.answer.strip()}"
+                entry = Said(when, f"Steering (step {step.key}): {message.text.strip()}")
+                found.append((*order, 0, entry))
+            if attempt.answer is not None and step.id != without_rounds_of:
+                entry = Said(
+                    when,
+                    f"Asked (step {step.key}): ",
+                    (attempt.questions or "").strip(),
+                    f"\nAnswered: {attempt.answer.strip()}",
                 )
-                found.append((when, step.position, attempt.number, 1, text))
+                found.append((*order, 1, entry))
     found.sort(key=lambda entry: entry[:4])
     return [entry[4] for entry in found]
+
+
+def entries(db: Session, run: Run) -> list[str]:
+    """The text of each thing `said` in the Run, as the Carry-over Note lists it."""
+    return [entry.text for entry in said(db, run)]
 
 
 def describe(assessment: dict[str, Any]) -> str:

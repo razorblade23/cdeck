@@ -1772,7 +1772,7 @@ class Runs:
         if again is not None:
             verify_rounds.run_again(self, db, run, task, step, again, definition, limits)
             return
-        values = self.values(db, run, [s for s in steps if s is not step])
+        values = self.values(db, run, [s for s in steps if s is not step], step)
         rounds = self._answered_rounds(db, step.id)
         steering = self._steering_messages(db, step.id)
         try:
@@ -1941,16 +1941,20 @@ class Runs:
         run.state = "asking"
         self._notify("asking", run, "An Agent step has questions for you.")
 
-    def values(self, db: Session, run: Run, steps: list[Step]) -> rendering.Values:
-        """What the Run's Steps may name, with the local context filled in from the Project."""
-        return values_of(db, run, steps, lambda name: self._context_value(db, run, name))
+    def values(
+        self, db: Session, run: Run, steps: list[Step], step: Step | None = None
+    ) -> rendering.Values:
+        """What the Run's Steps may name, with the local context filled in from the Project, for
+        the text of `step` where that is an Attempt's prompt.
+        """
+        return values_of(db, run, steps, lambda name: self._context_value(db, run, name, step))
 
-    def _context_value(self, db: Session, run: Run, name: str) -> str:
+    def _context_value(self, db: Session, run: Run, name: str, step: Step | None) -> str:
         task = db.get(Task, run.task_id)
         if task is None:
             raise rendering.RenderError(f"{{{{ {name} }}}} has no value: the Task is gone.")
         project = get_project(db, task.project_id)
-        return local_context.context_value(name, db, self._git, run, project)
+        return local_context.context_value(name, db, self._git, run, project, step)
 
     def _answered_rounds(self, db: Session, step_id: int) -> list[rendering.Round]:
         """The questions and Answer of each round the Step has been through, oldest first, each in

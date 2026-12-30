@@ -46,6 +46,7 @@ REFERENCE = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 CONTEXT_REFERENCES = (
     *("open_issues", "files", "commits", "glossary", "kinds", "areas", "history"),
     "parallel_work",
+    "your_words",
 )
 # `{{ task }}` is the Task's text; `{{ issue }}` is another name for it.
 TASK_REFERENCES = ("task", "issue")
@@ -897,7 +898,7 @@ def _reference_problem(
         for name, text in _texts(step):
             for match in REFERENCE.finditer(text):
                 if (
-                    problem := _check_reference(match.group(1).strip(), step["id"], known)
+                    problem := _check_reference(match.group(1).strip(), step["id"], known, name)
                 ) is not None:
                     return _Problem(problem, (*path, name))
         if step["type"] == "condition":
@@ -1462,7 +1463,15 @@ def _texts(step: dict) -> Iterator[tuple[str, str]]:
             yield name, step[name]
 
 
-def _check_reference(reference: str, step_id: str, known: dict[str, dict[str, Any]]) -> str | None:
+def _check_reference(
+    reference: str, step_id: str, known: dict[str, dict[str, Any]], field: str | None = None
+) -> str | None:
+    """What is wrong with the reference in the `field` of the Step (None for a Guard's text)."""
+    if reference == "your_words" and field != "prompt":
+        return (
+            f"Step {step_id!r} names {{{{ your_words }}}}, which only the `prompt` of an Agent "
+            "or Model step may."
+        )
     if reference in (*TASK_REFERENCES, "task.title", *CONTEXT_REFERENCES):
         return None
     parts = _STEP_REFERENCE.match(reference)

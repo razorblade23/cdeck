@@ -63,6 +63,11 @@ class Round(NamedTuple):
     about: str | None = None
 
 
+def said_text(your_words: str, heading: str = "##") -> str:
+    """The section of a prompt cdeck writes that holds `{{ your_words }}` (ADR-0076)."""
+    return f"{heading} What the user said during this Run\n\nGo by it.\n\n{your_words}\n"
+
+
 def rounds_text(rounds: list[Round]) -> str:
     """What follows the rendered prompt of a step that has asked before: each round's questions
     and the user's Answer, oldest first, marked with what it was about where that is told.
