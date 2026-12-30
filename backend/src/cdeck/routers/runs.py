@@ -38,7 +38,12 @@ from cdeck.routers.deps import (
     SessionHostDep,
     WipLimitDep,
 )
-from cdeck.routers.finding_reads import StepFindingsRead, read_findings
+from cdeck.routers.finding_reads import (
+    GateFindingsRead,
+    StepFindingsRead,
+    read_findings,
+    read_gate_findings,
+)
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import (
@@ -400,6 +405,8 @@ class GateRead(BaseModel):
     track_change: TrackChangeRead | None = None
     # Set only for the Gate after a Combine step in which an Agent resolved Conflicts (ADR-0038).
     resolutions: ResolutionsRead | None = None
+    # Set only for a Gate with an answer that has `findings` (ADR-0075).
+    findings: GateFindingsRead | None = None
 
 
 class RunLinkRead(BaseModel):
@@ -437,11 +444,21 @@ class AskingRead(BaseModel):
     carry_on_fails: bool
 
 
+class FindingMark(BaseModel):
+    """What you say of one finding a Gate lists, over what your Answer does."""
+
+    step_key: str
+    number: int
+    state: Literal["rejected", "deferred"]
+
+
 class RunAnswer(BaseModel):
     answer: str
     note: str | None = Field(default=None, max_length=2000)
     # The Gate's Step, as a Notification was told: refused if the Run waits at another Gate now.
     expected_step: int | None = None
+    # The marks on single findings, which count only with an Answer that has `findings`.
+    findings: list[FindingMark] | None = None
 
 
 # What "Go with recommended" answers, before anything the user typed (ADR-0021).
@@ -713,6 +730,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             resolutions=with_task_numbers(
                 db, branch_merging.resolutions_shown(runs, db, run, step)
             ),
+            findings=read_gate_findings(db, run, definition),
             delegations=[
                 DelegationRead(
                     workflow_id=d.workflow_id,
@@ -1114,7 +1132,8 @@ def accept_run(run_id: int, body: RunAccept, session: SessionDep, github: GitHub
 )
 def answer_gate(run_id: int, body: RunAnswer, session: SessionDep, runs: RunsDep):
     """Answer the Gate the Run waits at. The Answer is final."""
-    runs.answer(session, run_id, body.answer, body.note, body.expected_step)
+    marks = {(m.step_key, m.number): m.state for m in body.findings or []}
+    runs.answer(session, run_id, body.answer, body.note, body.expected_step, marks)
     return read_run(session, _get_run(session, run_id), runs)
 
 

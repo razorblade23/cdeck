@@ -339,7 +339,7 @@ export function useAccept(runId: number) {
 export function useAnswer(runId: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (vars: { answer: string; note: string | null }) => answerRun(runId, vars),
+    mutationFn: (vars: components['schemas']['RunAnswer']) => answerRun(runId, vars),
     onSuccess: () => queryClient.invalidateQueries(),
   })
 }

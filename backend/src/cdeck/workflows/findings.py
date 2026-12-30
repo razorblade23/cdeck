@@ -9,11 +9,12 @@ there once.
 """
 
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.workflows import settling
+from cdeck.workflows import overruling, settling
 from cdeck.workflows.models import Attempt, Run, Step
 
 _TEXT = {"type": "string"}
@@ -105,6 +106,8 @@ def output_problem(
     if "findings" not in definition:
         return None
     may_defer = _answered(db, run, step)
+    # A blocking finding you deferred at a Gate may be copied into a later list as it is.
+    yours = _overruled(db, run)
     clean = output.get("verdict") == "clean"
     problems: list[str] = []
     seen: set[int] = set()
@@ -135,7 +138,8 @@ def output_problem(
             problems.append(f"{name} is {state} without a reason.")
         if grade == "other" and state == "open":
             problems.append(f"{name} is of the grade `other` and open: reject or defer it.")
-        if grade == "blocking" and state == "deferred" and not may_defer:
+        deferred_by_you = yours.get((step.key, number)) == "deferred"
+        if grade == "blocking" and state == "deferred" and not (may_defer or deferred_by_you):
             problems.append(
                 f"{name} is blocking and deferred, and you answered no question of this step."
             )
@@ -152,6 +156,35 @@ def _answered(db: Session, run: Run, step: Step) -> bool:
         .where(Step.run_id == run.id, Step.key == step.key, col(Attempt.answer).is_not(None))
     )
     return db.exec(query).first() is not None
+
+
+def _overruled(db: Session, run: Run) -> dict[tuple[str, int], str]:
+    """What you did to findings at the Gates of the Run, by step and number, the last one last."""
+    gates = overruling.gates_in(run.workflow)
+    if not gates:
+        return {}
+    query = (
+        select(Step)
+        .where(Step.run_id == run.id, col(Step.key).in_(gates), Step.state == "succeeded")
+        .order_by(col(Step.position), col(Step.id))
+    )
+    return {
+        k: v for gate in db.exec(query) for k, v in overruling.overruled_by(gate.output).items()
+    }
+
+
+def listed_at(db: Session, run: Run, gate: dict[str, Any]) -> dict[tuple[str, int], dict]:
+    """The open blocking findings that the Gate with this definition lists while the Run waits at
+    it, by step and number; none for a Gate none of whose answers has `findings`.
+    """
+    if not overruling.of_answers(gate):
+        return {}
+    return {
+        (one.key, int(finding["number"])): finding
+        for one in of_run(db, run)
+        for finding in one.findings
+        if finding["grade"] == "blocking" and finding["state"] == "open"
+    }
 
 
 class FindingsList(list):
@@ -205,23 +238,30 @@ class StepFindings:
     findings: list[dict[str, Any]]  # copies: changing them stores nothing
     # The numbers of the open tidy-ups that a fixer was to settle and left.
     not_fixed: frozenset[int] = frozenset()
+    # The numbers of the blocking findings whose state is what you made it at a Gate.
+    overruled: frozenset[int] = frozenset()
 
 
 def of_run(db: Session, run: Run) -> list[StepFindings]:
     """The findings of each step of the Run, from its latest list, in the order the steps were
     first reached. The lists of two steps are never merged. A step that has given no list is not
-    among them. On a list lies what a later step that `settles` it said of its tidy-ups.
+    among them. On a list lies what a later step that `settles` it said of its tidy-ups, and on
+    top of that your overruling at a Gate. That counts for the list you were shown: a step that
+    gives a list afterwards, as in a later Pass or after a Retry, has it stand as it is.
     """
     fields = fields_in(run.workflow)
     if not fields:
         return []
     settlers = settling.settlers_in(run.workflow)
+    gates = overruling.gates_in(run.workflow)
     query = (
         select(Step)
-        .where(Step.run_id == run.id, col(Step.key).in_({*fields, *settlers}))
+        .where(Step.run_id == run.id, col(Step.key).in_({*fields, *settlers, *gates}))
         .order_by(col(Step.position), col(Step.id))
     )
     latest: dict[str, StepFindings] = {}
+    # When the record that gave each list held was finished.
+    given: dict[str, datetime | None] = {}
     # In the order the Steps were recorded, so a newer list replaces what was settled on the one
     # before it.
     for step in db.exec(query):
@@ -230,12 +270,57 @@ def of_run(db: Session, run: Run) -> list[StepFindings]:
             target, field = settlers[step.key]
             if target in latest and isinstance(answers := output.get(field), list):
                 latest[target] = _settle(latest[target], answers)
+        if step.key in gates and step.state == "succeeded":
+            assert step.finished_at is not None
+            for key, one in latest.items():
+                # A record before the Gate that has run again since holds a list you never saw.
+                if (when := given[key]) is not None and when <= step.finished_at:
+                    findings = overruling.laid_on(key, one.findings, step.output or {})
+                    latest[key] = replace(one, findings=findings)
         if step.key in fields and isinstance(found := output.get(fields[step.key]), list):
             assert step.id is not None
             latest[step.key] = StepFindings(
                 step.key, fields[step.key], step.id, step.pass_number, [dict(f) for f in found]
             )
-    return list(latest.values())
+            given[step.key] = step.finished_at
+    yours = _overruled(db, run)
+    return [_marked(one, yours) for one in latest.values()]
+
+
+def _marked(one: StepFindings, yours: dict[tuple[str, int], str]) -> StepFindings:
+    """The list with the numbers of what stands as you made it, also where a later list only
+    repeats it.
+    """
+    numbers = frozenset(
+        int(f["number"])
+        for f in one.findings
+        if f["grade"] == "blocking" and yours.get((one.key, int(f["number"]))) == f["state"]
+    )
+    return replace(one, overruled=numbers)
+
+
+@dataclass(frozen=True)
+class Blocking:
+    """The blocking findings of one step's latest list."""
+
+    step_id: int  # the record that gave the list
+    open: list[dict[str, Any]]
+    overruled: list[dict[str, Any]]  # those you rejected or deferred at a Gate
+
+
+def blocking_of(db: Session, run: Run, key: str) -> Blocking | None:
+    """Which blocking findings of the step `key` are still open, and which did you overrule. None
+    where the step has given no list.
+    """
+    one = next((one for one in of_run(db, run) if one.key == key), None)
+    if one is None:
+        return None
+    blocking = [f for f in one.findings if f["grade"] == "blocking"]
+    return Blocking(
+        one.step_id,
+        [f for f in blocking if f["state"] == "open"],
+        [f for f in blocking if int(f["number"]) in one.overruled],
+    )
 
 
 def _settle(one: StepFindings, answers: list[dict[str, Any]]) -> StepFindings:

@@ -19,6 +19,7 @@ function finding(number: number, more: Partial<Finding> = {}): Finding {
     reason: '',
     covered_by: '',
     not_fixed: false,
+    overruled: false,
     ...more,
   }
 }
@@ -148,4 +149,16 @@ test('an open tidy-up that the fixer left reads as not fixed, and still counts a
     'internal/ledger/sum.go:7',
   ])
   assert.equal(section.open, 1)
+})
+
+test('what you overruled at a Gate says so', () => {
+  const section = findingsSection([
+    list('review', [finding(1, { state: 'deferred', reason: 'Later.', overruled: true })]),
+  ])!
+
+  assert.deepEqual(section.steps[0].deferred[0].facts.slice(0, 3), [
+    'Blocking',
+    'Deferred',
+    'Overruled by you',
+  ])
 })

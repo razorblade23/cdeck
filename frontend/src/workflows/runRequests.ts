@@ -1,4 +1,5 @@
 // The `.ts` extension lets node's test runner load this file.
+import type { components } from '../api/schema'
 import { apiGet, apiPost } from '../api/client.ts'
 import type { DispatchModel } from '../tasks/modelChoices.ts'
 import type { ApprovedTaskText, AskingReply, Evidence, ParentRetry, Run } from './api'
@@ -46,7 +47,7 @@ export const retryRun = (
 export const acceptRun = (runId: number, vars: { approved: ApprovedTaskText | null }) =>
   apiPost<Run>(`/runs/${runId}/accept`, vars)
 
-export const answerRun = (runId: number, vars: { answer: string; note: string | null }) =>
+export const answerRun = (runId: number, vars: components['schemas']['RunAnswer']) =>
   apiPost<Run>(`/runs/${runId}/answer`, vars)
 
 export const replyToAsking = (runId: number, vars: AskingReply) =>

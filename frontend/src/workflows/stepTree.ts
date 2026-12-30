@@ -74,6 +74,8 @@ export type StepContent =
       answers: string[]
       /** Where each name is written, which is inside the item where it is an object. */
       answerPaths: Path[]
+      /** Each answer's `findings`, or '' where it has none; left out where no answer has one. */
+      answerFindings?: string[]
     }
   | {
       kind: 'delegate'
@@ -270,18 +272,21 @@ function readSteps(document: Document): StepList {
   const answerNames = (node: unknown, path: Path, where: string) => {
     const names: string[] = []
     const paths: Path[] = []
+    const findings: string[] = []
     items(node, where).forEach((item, index) => {
       const at = `${where}[${index}]`
       const found = meant(item)
       if (isMap(found)) {
         names.push(text(found.get('answer', true), `${at}.answer`) ?? '')
         paths.push([...path, index, 'answer'])
+        findings.push(text(found.get('findings', true), `${at}.findings`) ?? '')
       } else {
         names.push(text(item, at) ?? '')
         paths.push([...path, index])
+        findings.push('')
       }
     })
-    return { names, paths }
+    return { names, paths, findings }
   }
 
   /** The lists of Steps being read, to refuse one that an alias puts inside itself. */
@@ -416,6 +421,7 @@ function readSteps(document: Document): StepList {
           message: one('message'),
           answers: answers.names,
           answerPaths: answers.paths,
+          ...(answers.findings.some(Boolean) && { answerFindings: answers.findings }),
         }
       }
       case 'delegate':

@@ -264,7 +264,7 @@ A Run whose Workflow has a step with [`findings:`](spec.md#findings-adr-0070-adr
 - The findings are listed under each step's name, with the Pass the list is from where the step is in a Repeat. Each step's list is that of its latest Pass that gave one; a step that is running again shows the list before until it returns a new one.
 - The lists of two steps are never merged, so a fault that two steps found shows twice.
 - Under a step, open findings come first, then deferred ones. The rejected and fixed ones are folded under their counts, such as "1 rejected, 2 fixed".
-- Each finding shows its number and title, its grade (**Blocking** or **Tidy-up**, none for the others), its state, where it is and what is wrong. A rejected or deferred one shows its reason.
+- Each finding shows its number and title, its grade (**Blocking** or **Tidy-up**, none for the others), its state, where it is and what is wrong. A rejected or deferred one shows its reason. One you [overruled at a Gate](#gates-and-answers) also says **Overruled by you**.
 - A step with [`settles:`](spec.md#settling-the-tidy-ups-adr-0075) changes what its earlier step's list shows, once it has Succeeded: a tidy-up it fixed is folded with the fixed ones, one it disputed is rejected with its reason, and one it left out reads **Not fixed** and still counts as open.
 - The heading counts the open findings of all steps. Before any step gave a list the section says "No findings yet.", and a step whose list is empty says "No findings.".
 
@@ -274,7 +274,7 @@ The other fields of a finding, such as its trigger and outcome, are in the step'
 
 ### Deferred findings become Tasks
 
-When a Run ends, **Completed**, **Failed** or **Cancelled**, cdeck makes a Local Task of each finding that is `deferred` in the latest list of each step. No step of the Workflow does this, and a Run that stops early loses none.
+When a Run ends, **Completed**, **Failed** or **Cancelled**, cdeck makes a Local Task of each finding that is `deferred` in the latest list of each step, by the step itself or by [you at a Gate](#gates-and-answers). No step of the Workflow does this, and a Run that stops early loses none.
 
 - The Task is in **Later** with the Label `needs-triage`, which cdeck set. It has no Parent Task and no Assessment, and no Run begins on it by itself.
 - Its title is the finding's. Its text has the finding, why it was deferred, and the Task and Run it came from.
@@ -456,6 +456,8 @@ At the Gate after an Agent resolved Conflicts, what becomes of the branch.
 An Answer that the Gate's [Guard](spec.md#guards-adr-0063) stops shows its `does`, else that the Run ends there, also where a Delegate step names the Gate.
 At any other Gate it is the `does` the file gives that answer, written as `{answer: no, does: Nothing is written.}` in place of `no` in `answers` (see [the file reference](spec.md)).
 An Answer that nothing says anything of is simply not listed there.
+
+At a Gate with an answer that has [`findings`](spec.md#overruling-findings-at-a-gate-adr-0075), the sheet lists the open blocking findings under **Blocking findings**, above the evidence, with a line that says what each answer does to them. Each has its step, where it is, what is wrong and, for wrong behaviour, the trigger, path and outcome. Press **Wrong** or **Defer** to mark one, and press it again to take the mark off. The marks go with your Answer and are held, like the note, while the page is open.
 The step tree, the step cards and the values a Condition may read show the names only.
 
 At a Gate that a [Delegate step](spec.md#delegating-adr-0024) names in `approved_by`, cdeck itself shows, in the evidence, the Workflow the Child Runs will carry out and the Child Tasks as they will be made, whatever the Gate's message says.

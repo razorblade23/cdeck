@@ -63,6 +63,8 @@ Open findings come first, then the deferred ones. The rejected and fixed ones ar
 
 A later Step can [fix the tidy-ups](/cdeck/steps/agent/#fix-the-tidy-ups-without-another-review), the findings that don't block. Its answer shows here once it has succeeded: fixed, rejected if it disputed one, or **Not fixed** if it left one out.
 
+At a [Gate](/cdeck/steps/gate/#overrule-a-review) you can overrule blocking findings. Those say **Overruled by you**, with your note as the reason.
+
 A deferred finding is not lost. When the Run ends, whether it Completed, Failed or was Cancelled, cdeck makes a Task of it in **Later**, with the Label `needs-triage`. No Run starts on that Task until you start one. It waits for the Task it came from, unless the fault is older than the change. If an unfinished Task already covers the finding, cdeck makes no second one. Either way the finding links to its Task.
 
 ### Steer the Agent

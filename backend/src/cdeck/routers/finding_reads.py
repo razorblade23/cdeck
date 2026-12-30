@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlmodel import Session
 
-from cdeck.workflows import finding_tasks, findings
+from cdeck.workflows import files, finding_tasks, findings, overruling
 from cdeck.workflows.models import Run
 
 
@@ -37,6 +37,8 @@ class RunFindingRead(BaseModel):
     covered_by: str
     # An open tidy-up that the fixer which was to settle it left.
     not_fixed: bool
+    # Its state is what you made it at a Gate.
+    overruled: bool
     task: FindingTaskRead | None = None
 
 
@@ -47,6 +49,51 @@ class StepFindingsRead(BaseModel):
     step_id: int
     pass_number: int | None
     findings: list[RunFindingRead]
+
+
+class GateFindingRead(BaseModel):
+    """An open blocking finding that a Gate lists, to mark."""
+
+    step_key: str
+    number: int
+    title: str
+    where: str
+    problem: str
+    trigger: str
+    path: str
+    outcome: str
+
+
+class AnswerFindingsRead(BaseModel):
+    """What an Answer does to the findings listed; None where it leaves them open."""
+
+    answer: str
+    state: Literal["rejected", "deferred"] | None
+
+
+class GateFindingsRead(BaseModel):
+    """What a Gate with an answer that has `findings` shows of them."""
+
+    listed: list[GateFindingRead]
+    answers: list[AnswerFindingsRead]  # one for each of the Gate's answers, in its order
+
+
+def read_gate_findings(db: Session, run: Run, gate: dict) -> GateFindingsRead | None:
+    """What the Gate shows of the findings, or None where no answer of it has `findings`."""
+    says = overruling.of_answers(gate)
+    if not says:
+        return None
+    return GateFindingsRead(
+        listed=[
+            # What a finding has beyond these fields is left out.
+            GateFindingRead(step_key=key, **{**finding, "number": number})
+            for (key, number), finding in findings.listed_at(db, run, gate).items()
+        ],
+        answers=[
+            AnswerFindingsRead(answer=name, state=says.get(name))
+            for name in files.answer_names(gate)
+        ],
+    )
 
 
 def read_findings(db: Session, run: Run) -> list[StepFindingsRead] | None:
@@ -63,7 +110,8 @@ def read_findings(db: Session, run: Run) -> list[StepFindingsRead] | None:
             assert task.id is not None and task.number is not None
             link = FindingTaskRead(id=task.id, number=task.number, covers=covers)
         not_fixed = finding["number"] in one.not_fixed
-        return RunFindingRead(**finding, not_fixed=not_fixed, task=link)
+        overruled = int(finding["number"]) in one.overruled
+        return RunFindingRead(**finding, not_fixed=not_fixed, overruled=overruled, task=link)
 
     return [
         StepFindingsRead(

@@ -16,6 +16,7 @@
 #   $URL/workflows has `checked`, a file with a warning of a missing Verify directory
 #   $URL/workflows has `polish`, a version 2 file with a Repeat; $URL/runs/4 is a Run of it in
 #            its second Pass, with the findings of two of its steps in every state
+#   $OVERRULE  a Run waiting At the Gate where you overrule two findings of a review
 #   $URL/workflows has `looked`, a Repeat with a list in `until` and `last_pass`
 #   $ASSESSED $UNTRIAGED   a Task with an Assessment, and one without; $URL/runs/2 is a Run of an
 #            assessed Task whose Escalate kept the Track, and $URL/runs/3 waits At the Gate for a
@@ -138,6 +139,29 @@ steps:
           properties:
             findings: { type: array }
   - { id: done, type: notify, message: "Polished in {{ polish.pass }} Passes" }
+YAML
+# A review that may still block, and the Gate where you overrule it (ADR-0075).
+cat > "$S/config/cdeck/workflows/overruled.yaml" <<'YAML'
+version: 2
+projects: [Sample]
+steps:
+  - { id: go, type: gate, message: "Review it?", answers: [go, no] }
+  - id: review
+    type: model
+    prompt: Is the work clean?
+    findings: findings
+    output:
+      type: object
+      required: [findings]
+      properties:
+        findings: { type: array }
+  - id: overrule
+    type: gate
+    message: The review still blocks.
+    answers:
+      - { answer: wrong, findings: rejected }
+      - { answer: defer, findings: deferred }
+      - stop
 YAML
 # A Repeat that waits for two values and ends its last Pass at the check (ADR-0080).
 cat > "$S/config/cdeck/workflows/looked.yaml" <<'YAML'
@@ -317,6 +341,38 @@ db.execute(
     "update step set definition = ? where run_id = 4 and key = 'polish'",
     (json.dumps({"id": "polish", "type": "repeat", "max": 3, "until": {"value": "review.verdict", "in": ["clean"]}, "steps": []}),),
 )
+db.commit()
+PYTHON
+
+# A Run at the Gate where a review still blocks.
+RUN5=$(task '{"title":"Task whose review still blocks","column":"next"}')
+OVERRULE=$(api POST "tasks/$RUN5/runs" '{"workflow_id":"overruled","approved":{"title":"Task whose review still blocks","body":""}}' \
+  | "$PY" -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+export OVERRULE
+"$PY" - "$S/cdeck.db" "$OVERRULE" <<'PYTHON'
+import json, sqlite3, sys
+db, run = sqlite3.connect(sys.argv[1]), int(sys.argv[2])
+blocking = {
+    "grade": "blocking", "basis": "wrong_behaviour", "older": False, "state": "open", "reason": "", "covered_by": "",
+}
+found = [
+    blocking | {"number": 1, "title": "A refunded line counts twice in the total", "where": "internal/ledger/sum.go:41",
+                "problem": "The total adds a refunded line twice.", "trigger": "A refund in the period",
+                "path": "sum() adds the refund as a line of its own", "outcome": "The total is too high"},
+    blocking | {"number": 2, "title": "The export of a long ledger is cut off without a word, as soon as it passes one page of results",
+                "where": "internal/ledger/export/very_long_directory_name/another_one/pagination.go:128",
+                "problem": "Only the first page is written.", "trigger": "", "path": "", "outcome": "", "basis": "spec"},
+]
+db.execute("update step set state = 'succeeded', output = ? where run_id = ? and key = 'go'", (json.dumps({"answer": "go"}), run))
+for position, (key, kind, state, output, finished) in enumerate(
+    [("review", "model", "succeeded", {"findings": found}, True), ("overrule", "gate", "waiting", None, False)], start=1
+):
+    db.execute(
+        "insert into step (run_id, key, position, type, state, output, took_otherwise, accepted, finish_owed, checks_seen, started_at, finished_at) "
+        "values (?, ?, ?, ?, ?, ?, 0, 0, 0, 0, datetime('now'), case when ? then datetime('now') end)",
+        (run, key, position, kind, state, json.dumps(output) if output is not None else None, finished),
+    )
+db.execute("update run set state = 'at_gate' where id = ?", (run,))
 db.commit()
 PYTHON
 

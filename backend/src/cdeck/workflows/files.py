@@ -28,6 +28,7 @@ from cdeck.workflows import (
     moved_issue_keys,
     moved_track_key,
     output_keywords,
+    overruling,
     settling,
     versions,
 )
@@ -485,6 +486,8 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
         if "findings" in step and (found := findings.file_problem(step)):
             return _Problem(found[0], (*path, *found[1]))
     if found := settling.file_problem(steps):
+        return _Problem(*found)
+    if found := overruling.file_problem(steps):
         return _Problem(*found)
     for path, step, settings in agent_settings:
         if problem := _agent_problem(document, step["id"], settings, path):

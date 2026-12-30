@@ -149,6 +149,7 @@ In a version 2 file an Agent, Model, Gate, Task or Notify step may also say [`wh
     - go
     - { answer: no, does: Nothing is written to the Issue. }
   ```
+  An object may also have [`findings: rejected` or `findings: deferred`](#overruling-findings-at-a-gate-adr-0075), which does change what the Answer does.
 - **delegate:** `tasks`, `workflow` and `approved_by`, all required.
   Begins a Child Run on each Child Task a creating Task step made (see [Delegating](#delegating-adr-0024)).
 - **join:** `delegate`, required: the id of a Delegate step that comes before it on every path.
@@ -888,7 +889,7 @@ The Attempt fails as `output_not_matching_schema`, naming each finding that brea
 - a finding with the basis `wrong_behaviour`, or a `deferred` one of the grade `other`, lacks a `trigger`, a `path` or an `outcome`;
 - a `rejected` or `deferred` finding has no `reason`;
 - a finding of the grade `other` is `open`;
-- a `blocking` finding is `deferred` in a Run where you answered no question of that step;
+- a `blocking` finding is `deferred` in a Run where you answered no question of that step, unless you [deferred that finding at a Gate](#overruling-findings-at-a-gate-adr-0075);
 - the output has `verdict: clean` and a `blocking` finding is `open`.
 
 The model keeps the list and returns it whole each time; cdeck has no table of findings.
@@ -907,6 +908,32 @@ Trigger: A cart with a discount code
 Path: checkout, then total
 Outcome: The buyer pays too little
 ```
+
+#### Overruling findings at a Gate (ADR-0075)
+
+Where a review still blocks, you can say that it is wrong, or that the work can wait. An answer of a Gate says so with `findings`:
+
+```yaml
+- id: overrule
+  type: gate
+  message: The review still blocks.
+  answers:
+    - { answer: wrong, findings: rejected, does: The findings are dropped and the Run goes on. }
+    - { answer: defer, findings: deferred, does: Each finding becomes a Task and the Run goes on. }
+    - { answer: stop, does: Nothing is merged. }
+```
+
+It works in version 1 and version 2 files. `findings` takes `rejected` or `deferred`; any other value makes the file invalid, as does a Gate that has the key with no step with `findings` before it in the file. What `stop` does to the Run is for a Guard or a Condition to say, as for any answer.
+
+- A Gate with such an answer lists every `blocking` finding that is `open` in the latest list of each step before it. Each step's list stays its own.
+- You may mark single findings as **Wrong** (`rejected`) or **Defer** (`deferred`). A mark wins over the Answer for that finding.
+- With an Answer that has no `findings`, marks don't count and the findings stay `open`.
+- The Gate's output keeps `findings`: for each listed one its `step`, its `number` and its `state` (`open`, `rejected` or `deferred`).
+- A finding you overruled has that `state` wherever cdeck reads it, such as `{{ review.findings }}`, the Run page and [the Tasks of deferred findings](using.md#deferred-findings-become-tasks). Its `reason` is your note, or "You overruled it at the Gate, without a note." No model reads the note.
+- This counts for the list you were shown. Where the step gives a list afterwards, as in a later Pass, that list stands as it is. It may repeat a blocking finding you deferred as `deferred`.
+- Only you answer a Gate. An Agent is refused.
+
+`{{ <step>.findings }}` of an earlier Pass in `{{ history }}` is what the step returned; the Gate's own output there says what you did.
 
 #### Settling the tidy-ups (ADR-0075)
 

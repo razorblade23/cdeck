@@ -648,12 +648,16 @@
                   "does": {
                     "type": "string",
                     "description": "Plain text saying what this Answer will do, shown at the Gate. cdeck derives it itself where it knows."
+                  },
+                  "findings": {
+                    "enum": ["rejected", "deferred"],
+                    "description": "What this Answer does to the open blocking findings of the earlier steps, which the Gate then lists: you may also mark them one by one. Left out, they stay open (ADR-0075)."
                   }
                 }
               }
             ]
           },
-          "description": "What you can answer, each as its name or as `{answer, does}`. Names are unique."
+          "description": "What you can answer, each as its name or as `{answer, does, findings}`. Names are unique."
         }
       }
     }

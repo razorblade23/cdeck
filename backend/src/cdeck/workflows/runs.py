@@ -67,6 +67,7 @@ from cdeck.workflows import (
     local_steps,
     merge_step,
     occupancy,
+    overruling,
     plan_limit_fallback,
     queue_wait,
     records,
@@ -1162,13 +1163,15 @@ class Runs:
         answer: str,
         note: str | None,
         expected_step: int | None = None,
+        marks: dict[tuple[str, int], str] | None = None,
     ) -> None:
         """Answer the Gate the Run waits at, which is final, and carry the Run on. Only the user
         does this, in cdeck or, for a Workflow's own Gate with exactly two answers that no
         Delegate step names in `approved_by`, from its Notification (ADR-0051): there is no other
         way for a Gate to be passed. A Notification
         gives the id of the Gate's Step as `expected_step`, so that one left from an earlier Gate
-        can't answer a later one.
+        can't answer a later one. `marks` are what you said of single findings the Gate lists, by
+        step and number (ADR-0075).
 
         Raises NotFound, RuleViolation or InvalidInput for what stops it.
         """
@@ -1185,7 +1188,15 @@ class Runs:
                 "answer_not_offered",
                 f"{answer!r} is not one of the answers: {', '.join(offered)}.",
             )
-        output = {"answer": answer, "note": (note or "").strip()}
+        output: dict[str, Any] = {"answer": answer, "note": (note or "").strip()}
+        listed = findings.listed_at(db, run, definition)
+        if unlisted := sorted(set(marks or {}) - set(listed)):
+            key, number = unlisted[0]
+            raise InvalidInput(
+                "finding_not_listed", f"This Gate lists no finding #{number} of the step {key!r}."
+            )
+        if says := overruling.of_answers(definition):
+            output["findings"] = overruling.kept(says.get(answer), list(listed), marks or {})
         self._forget_what_is_due()
         self._notify("settled", run, "")  # the Gate is answered
         if step.key == TRACK_GATE_KEY:

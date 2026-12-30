@@ -105,6 +105,20 @@ test('a Gate card lists the names of answers written as names or as {answer, doe
   )
 })
 
+test('a Gate card says what an answer does to findings', () => {
+  assert.deepEqual(
+    facts(`
+  - id: g
+    type: gate
+    message: Go?
+    answers:
+      - { answer: wrong, findings: rejected, does: Carry on }
+      - stop
+`),
+    [['Gate', 'Message: Go?', 'Answers: wrong (findings: rejected), stop']],
+  )
+})
+
 test('a Task step says its Labels and its Note', () => {
   assert.deepEqual(
     facts(`

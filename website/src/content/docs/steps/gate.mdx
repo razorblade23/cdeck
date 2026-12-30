@@ -63,6 +63,28 @@ Use a Guard for go or stop. Use a Condition when both answers lead to more work.
 
 You can also press **Cancel Run** instead of answering. If you retry that Run later, it waits at the same Gate again.
 
+## Overrule a review
+
+A Step can [return a list of findings](/cdeck/steps/agent/#return-a-list-of-findings), as a review does. Where some still block, a Gate can let you overrule them:
+
+```yaml
+- id: overrule
+  type: gate
+  message: The review still blocks.
+  answers:
+    - { answer: wrong, findings: rejected }
+    - { answer: defer, findings: deferred }
+    - stop
+```
+
+The Gate lists every open blocking finding of the Steps before it, above the note and the buttons. `wrong` rejects them all, `defer` defers them all, and `stop` leaves them open. To treat one differently, press **Wrong** or **Defer** on it before you answer. Your mark wins for that finding. With `stop`, marks don't count.
+
+Your note becomes the reason of each finding you overrule. No Agent reads it to work out what you meant. Each deferred finding [becomes a Task](/cdeck/workflows/run/#what-a-review-found) when the Run ends.
+
+As with any answer, `stop` ends the Run only if a Guard or a Condition says so.
+
+A Gate with three answers or more has no buttons in its Notification, so you answer this one in cdeck. With only two, the Notification has both, and a button there counts for findings you haven't seen.
+
 ## What later Steps can read
 
 | Value | What it holds |

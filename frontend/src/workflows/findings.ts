@@ -57,6 +57,7 @@ function row(finding: Finding): FindingRow {
     facts: [
       GRADES[finding.grade],
       finding.not_fixed ? 'Not fixed' : STATES[finding.state],
+      finding.overruled ? 'Overruled by you' : null,
       finding.where,
     ].filter(
       (fact): fact is string => !!fact,

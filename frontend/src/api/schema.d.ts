@@ -2370,6 +2370,16 @@ export interface components {
             effect: string | null;
         };
         /**
+         * AnswerFindingsRead
+         * @description What an Answer does to the findings listed; None where it leaves them open.
+         */
+        AnswerFindingsRead: {
+            /** Answer */
+            answer: string;
+            /** State */
+            state: ("rejected" | "deferred") | null;
+        };
+        /**
          * ApprovalRead
          * @description What approved a Child Run: the user's Answer at a Gate of its Parent Run.
          */
@@ -3084,6 +3094,21 @@ export interface components {
             /** Removed */
             removed: number;
         };
+        /**
+         * FindingMark
+         * @description What you say of one finding a Gate lists, over what your Answer does.
+         */
+        FindingMark: {
+            /** Step Key */
+            step_key: string;
+            /** Number */
+            number: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "rejected" | "deferred";
+        };
         /** FindingRead */
         FindingRead: {
             /** Code */
@@ -3105,6 +3130,38 @@ export interface components {
             number: number;
             /** Covers */
             covers: boolean;
+        };
+        /**
+         * GateFindingRead
+         * @description An open blocking finding that a Gate lists, to mark.
+         */
+        GateFindingRead: {
+            /** Step Key */
+            step_key: string;
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /** Where */
+            where: string;
+            /** Problem */
+            problem: string;
+            /** Trigger */
+            trigger: string;
+            /** Path */
+            path: string;
+            /** Outcome */
+            outcome: string;
+        };
+        /**
+         * GateFindingsRead
+         * @description What a Gate with an answer that has `findings` shows of them.
+         */
+        GateFindingsRead: {
+            /** Listed */
+            listed: components["schemas"]["GateFindingRead"][];
+            /** Answers */
+            answers: components["schemas"]["AnswerFindingsRead"][];
         };
         /**
          * GateRead
@@ -3129,6 +3186,7 @@ export interface components {
             delegations: components["schemas"]["DelegationRead"][];
             track_change?: components["schemas"]["TrackChangeRead"] | null;
             resolutions?: components["schemas"]["ResolutionsRead"] | null;
+            findings?: components["schemas"]["GateFindingsRead"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -4489,6 +4547,8 @@ export interface components {
             note?: string | null;
             /** Expected Step */
             expected_step?: number | null;
+            /** Findings */
+            findings?: components["schemas"]["FindingMark"][] | null;
         };
         /** RunAssessmentRead */
         RunAssessmentRead: {
@@ -4590,6 +4650,8 @@ export interface components {
             covered_by: string;
             /** Not Fixed */
             not_fixed: boolean;
+            /** Overruled */
+            overruled: boolean;
             task?: components["schemas"]["FindingTaskRead"] | null;
         };
         /**

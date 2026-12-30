@@ -45,6 +45,10 @@ export const KIND_LABELS:Record<StepKind, string> = {
   merge: 'Merge step',
 }
 
+/** A Gate's answers, each with what it does to the open blocking findings where it says so. */
+const answersShown = (names: string[], findings: string[]) =>
+  names.map((name, i) => (findings[i] ? `${name} (findings: ${findings[i]})` : name))
+
 const listed = (values: string[], empty: string) => values.join(', ') || empty
 
 /** What a Step's card says besides its id: its kind and the essentials of that kind. */
@@ -117,7 +121,7 @@ function essentials(step: TreeStep): StepCardView['facts'] {
     case 'gate':
       return [
         fact('Message', step.message || 'Not set'),
-        fact('Answers', listed(step.answers, 'Not set')),
+        fact('Answers', listed(answersShown(step.answers, step.answerFindings ?? []), 'Not set')),
       ]
     case 'delegate':
       return [

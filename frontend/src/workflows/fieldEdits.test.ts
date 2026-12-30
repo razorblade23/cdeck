@@ -241,3 +241,19 @@ test('an id named inside an anchor is refused with a pointer to the YAML view', 
   assert.equal(made.text, source)
   assert.match(made.reason!, /YAML view/)
 })
+
+test('editing a Gate keeps the `findings` of its answers', () => {
+  const text = `steps:
+  - id: g
+    type: gate
+    message: Blocked.
+    answers:
+      - { answer: wrong, findings: rejected } # mine
+      - stop
+`
+  const at = ['steps', 0]
+  const renamed = editYaml(text, { op: 'set', path: [...at, 'answers', 0, 'answer'], value: 'no' })
+  const added = editYaml(renamed.text!, { op: 'insert', path: [...at, 'answers'], value: 'x' })
+  const told = editYaml(added.text!, { op: 'set', path: [...at, 'message'], value: 'Still.' })
+  assert.ok(told.text!.includes('- { answer: no, findings: rejected } # mine\n'), told.text!)
+})

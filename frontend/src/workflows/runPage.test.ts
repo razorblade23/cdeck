@@ -164,6 +164,7 @@ test('a Run At a Gate pins its Gate and can be cancelled', () => {
       delegations: [],
       trackChange: null,
       resolutions: null,
+      findings: null,
     },
     waits: { label: 'Gate', key: 'gate:ask' },
   })
