@@ -98,6 +98,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 
 A tree.
 Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine`, `merge` or, in a version 2 file, `repeat`.
+In a version 2 file an Agent, Model, Gate, Task or Notify step may also say [`when`](#steps-that-run-only-when-needed-adr-0080) it runs.
 
 - **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
@@ -215,7 +216,7 @@ steps:
 - **References.** `{{ <id>.<field> }}` of a Step in the body reads its latest Pass that has an output.
   In the body a Step before the reader is read as of this Pass and one after it as of the Pass before: `fix` above is empty in Pass 1, which is not a problem of the file, and the fix of Pass 1 in Pass 2.
   After the Repeat the reader gets the last Pass.
-  A Step after the Repeat may name the Steps of the body up to the one `until` names, which have run in every Pass, and the Repeat's own `{{ <repeat>.pass }}` and `{{ <repeat>.met }}`.
+  A Step after the Repeat may name the Steps of the body up to the one `until` names, which have run in every Pass, the Steps of the body that have [`when`](#steps-that-run-only-when-needed-adr-0080), and the Repeat's own `{{ <repeat>.pass }}` and `{{ <repeat>.met }}`.
   `pass` is the number of the Pass inside the body, and the number of Passes run after it; `met` is `true` or `false`, whether `until` matched.
 - **Cancel** during a Pass Cancels the Run as anywhere else, the Repeat step and the Step at work with it.
 - A version 1 file with a Repeat step is invalid: it says to use version 2.
@@ -944,6 +945,26 @@ guard:
 - A problem with a Guard points at its place in the file, `guard.when.<field>` or `guard.otherwise`. A `version: 1` file with a `guard` is refused with "Use version 2".
 - A Guard on a Step in the body of a Repeat ends the Run too: the Repeat step ends with the Pass it was in, the Steps of that Pass not yet run are Skipped in it, the Steps after the Repeat are Skipped, and the Passes before are as they were.
 - A Guard on a **Repeat step** reads its output: the field is `met`, with the values `true` and `false`. It is read when the Repeat has ended, by a match of `until` or by `max` being spent. So `guard: { when: { met: [true] }, otherwise: "Not clean after {{ polish.pass }} Passes." }` lets a Repeat whose `max` is spent end the Run **Completed** with that message, where without a Guard it Fails with `repeat_spent`.
+
+### Steps that run only when needed (ADR-0080)
+
+In a `version: 2` file, an Agent, Model, Gate, Task or Notify step may say when it runs:
+
+```yaml
+- id: look
+  type: agent
+  changes_files: false
+  prompt: Open the pages the change touches and use them.
+  when: { value: review.page_check, in: [needed] }
+```
+
+- **`value`** is `<step>.<field>`: an `enum` field of the output of an earlier Step (a Gate's `answer`, a Join's `outcome`), or an earlier or enclosing Repeat's `pass` or `met`. What a Condition's branch gives is not named outside that branch, and in the body of a Repeat only the Steps before are earlier.
+- **`in`** lists the values at which the Step runs, matched by their text. Each must be one the field can have; `pass` has the numbers 1 to `max`. Anything else is an error in the file.
+- **What is read** is the latest output of the named Step, in any Pass. A Pass that Skipped that Step leaves the output of the one before.
+- **No match, no run.** Where the value isn't listed, or the Step has no output yet, the Step is recorded Skipped with that reason and the Run goes on. Its [Guard](#guards-adr-0063), `ask` and `assess` are not read. A Gate so skipped doesn't wait.
+- **Reading it later.** A later Step may name a Step that has `when`, also one in a Repeat's body from after the Repeat. It reads the latest output, or nothing: `{{ <step>.<field> }}` renders empty, a Condition on it takes `otherwise`, and a Task step's `create.from` creates nothing.
+- **It isn't certain to run.** So a Step with `when` doesn't count as what a [Merge step](#merging-adr-0042) needs before it, it is not a [Delegate step](#delegating-adr-0024)'s `tasks` or `approved_by`, and a Gate with `when` doesn't stand between a list and the [Child Tasks created](#creating-child-tasks-adr-0036) from it.
+- A version 1 file with `when` is invalid: it says to use version 2. The Workflow editor shows it on the Step's card and has no field for it: change it in the YAML view.
 
 ### Asking (ADR-0021)
 

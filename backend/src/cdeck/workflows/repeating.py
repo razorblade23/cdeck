@@ -93,17 +93,22 @@ def pass_for(workflow_steps: list[dict[str, Any]], key: str, recorded: list[Step
 
 
 def pending_values(workflow_steps: list[dict[str, Any]]) -> dict[str, str]:
-    """Each field a Step directly in a Repeat's body gives, as empty text. A reference to one that
-    has no output yet (a later Step in Pass 1, or one Skipped) then renders empty.
+    """Each field a Step directly in a Repeat's body gives, and each a Step with `when` gives, as
+    empty text. A reference to one that has no output yet (a later Step in Pass 1, or one
+    Skipped) then renders empty.
     """
-    found: dict[str, str] = {}
-    for repeat in files.walk(workflow_steps):
-        if repeat["type"] != TYPE:
-            continue
-        for inner in repeat["steps"]:
-            for name in _fields(inner):
-                found[f"{inner['id']}.{name}"] = ""
-    return found
+    in_bodies = {
+        inner["id"]
+        for repeat in files.walk(workflow_steps)
+        if repeat["type"] == TYPE
+        for inner in repeat["steps"]
+    }
+    return {
+        f"{step['id']}.{name}": ""
+        for step in files.walk(workflow_steps)
+        if step["id"] in in_bodies or "when" in step
+        for name in _fields(step)
+    }
 
 
 def _fields(step: dict[str, Any]) -> list[str]:

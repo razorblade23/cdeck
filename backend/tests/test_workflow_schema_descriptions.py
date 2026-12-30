@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-SHARED = ("step", "guard", "verify", "resolve", "grant")
+SHARED = ("step", "guard", "when", "verify", "resolve", "grant")
 
 
 def resolve(defs: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:

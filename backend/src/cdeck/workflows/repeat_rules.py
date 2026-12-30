@@ -109,4 +109,8 @@ def reference_problem(
             known[inner["id"]] = fields
         if inner["id"] == until_step:
             break
+    # A Step with `when` is certain in no Pass: whoever names it reads what it has, or nothing.
+    for inner in step["steps"]:
+        if "when" in inner and (fields := given(inner)) is not None:
+            known[inner["id"]] = fields
     return None
