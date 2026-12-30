@@ -67,7 +67,7 @@ def make(db: Session, run: Run) -> None:
             if row is not None and not row.covered:
                 continue  # made, whether or not that Task is still there
             row = row or FindingTask(run_id=run.id, step_key=listed.key, number=number)
-            covering = _named(db, origin.project_id, finding["covered_by"])
+            covering = _named(db, origin, finding["covered_by"])
             row.covered = covering is not None and covering.column != "done"
             task = covering if row.covered else _create(db, run, origin, listed.key, finding)
             assert task is not None
@@ -81,15 +81,18 @@ def _rows(db: Session, run_id: int) -> dict[tuple[str, int], FindingTask]:
     return {(row.step_key, row.number): row for row in db.exec(query)}
 
 
-def _named(db: Session, project_id: int, name: str) -> Task | None:
-    """The Project's Task that `covered_by` names, or None where it names none."""
+def _named(db: Session, origin: Task, name: str) -> Task | None:
+    """The Task of the Project that `covered_by` names, or None where it names none, or the Run's
+    own Task `origin`: that one ends with this work, and the finding would be lost with it.
+    """
     matched = _TASK_NAME.fullmatch(name)
     if matched is None:
         return None
     try:
-        return get_task_by_number(db, project_id, int(matched[1]))
+        task = get_task_by_number(db, origin.project_id, int(matched[1]))
     except NotFound:
         return None
+    return None if task.id == origin.id else task
 
 
 def _create(db: Session, run: Run, origin: Task, step_key: str, finding: dict) -> Task:
@@ -149,7 +152,7 @@ def links(
                 if task is not None:
                     found[key] = task, False
                 continue
-            covering = _named(db, origin.project_id, finding["covered_by"])
+            covering = _named(db, origin, finding["covered_by"])
             if covering is None:
                 continue
             # Before the Run has dealt with it, only an unfinished Task covers it.

@@ -279,7 +279,7 @@ When a Run ends, **Completed**, **Failed** or **Cancelled**, cdeck makes a Local
 - The Task is in **Later** with the Label `needs-triage`, which cdeck set. It has no Parent Task and no Assessment, and no Run begins on it by itself.
 - Its title is the finding's. Its text has the finding, why it was deferred, and the Task and Run it came from.
 - It is [Blocked](../board.md#blockers) by the Task it came from, unless the finding's `older` is true: a fault older than the change waits for nothing.
-- `covered_by` makes none where it names an unfinished Task of the Project, as `T-12` or `12`. Where it is empty, names no Task or names one in Done, a Task is made.
+- `covered_by` makes none where it names an unfinished Task of the Project, as `T-12` or `12`. Where it is empty, names no Task, or names one in Done or the Run's own, a Task is made.
 - A finding makes one Task, known by the Run, the step and the finding's number. A Retry makes no second one, and neither does deleting the Task that was made.
 - Deleting or Dismissing the Run's Task makes none, as its Runs go with it.
 

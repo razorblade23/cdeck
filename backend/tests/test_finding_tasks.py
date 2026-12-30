@@ -220,6 +220,19 @@ def test_a_finding_an_unfinished_task_covers_makes_none(
     assert linked(get_run(client, run["id"]))[0] == link
 
 
+def test_the_runs_own_task_never_covers_a_finding(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, origin = setup(client, tmp_path, workflows, [review(), GATE])
+    returns(claude, gives(deferred(1, covered_by=f"T-{origin['number']}"), verdict="clean"))
+    run = ran(client, origin)
+    assert linked(run) == [None]
+
+    client.post(f"/api/runs/{run['id']}/cancel")
+
+    assert [t["title"] for t in made(client, project, origin)] == ["Dates are off (1)"]
+
+
 def test_deleting_the_runs_task_makes_none(
     client: TestClient, tmp_path: Path, workflows: Path, claude: Path
 ) -> None:
