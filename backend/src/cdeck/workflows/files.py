@@ -481,6 +481,11 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
         if problem := _agent_problem(document, step["id"], settings, path):
             return problem
     for path, step, settings in agent_settings:
+        if "fallback" in settings and (
+            problem := _fallback_problem(document, step["id"], settings, path)
+        ):
+            return problem
+    for path, step, settings in agent_settings:
         if "verify" in settings and (
             problem := _verify_problem(document, step["id"], settings, path)
         ):
@@ -731,6 +736,11 @@ def _placed_agent_settings(
             yield (path if key is None else (*path, key)), step, settings
 
 
+def agent_name(agent: str) -> str:
+    """How a message names the Agent of this key."""
+    return _AGENT_NAMES[agent]
+
+
 def refused_limit(agent: str, limits: dict[str, Any]) -> str | None:
     """The first of `limits` the Agent takes none of, in words; None where it takes all."""
     for limit in _REFUSED_LIMITS[agent]:
@@ -777,6 +787,28 @@ def _agent_problem(document: dict, step_id: str, settings: dict, path: _Path) ->
                     (*path, "grants", index),
                 )
     return None
+
+
+def _fallback_problem(document: dict, step_id: str, settings: dict, path: _Path) -> _Problem | None:
+    """What is wrong with the `fallback` of an Agent step: its Agent must be another than the
+    step's, take its limits and be grantable every Grant of the step.
+    """
+    fallback = settings["fallback"]
+    agent = fallback["agent"]
+    if agent == agent_of(document, settings):
+        return _Problem(
+            f"Step {step_id!r}: `fallback` names {_AGENT_NAMES[agent]}, which the step already "
+            "runs on: a Plan limit belongs to an Agent, so name the other one.",
+            (*path, "fallback", "agent"),
+        )
+    as_fallback = {**fallback, "grants": settings.get("grants", [])}
+    if (problem := _agent_problem(document, step_id, as_fallback, path)) is None:
+        return None
+    # A limit is one of the `fallback`'s own; a Grant is the step's.
+    where = problem.path
+    if where[len(path)] == "limits":
+        where = (*path, "fallback", *where[len(path) :])
+    return _Problem(f"{problem.message} (This is for its `fallback`.)", where)
 
 
 @dataclass(frozen=True)

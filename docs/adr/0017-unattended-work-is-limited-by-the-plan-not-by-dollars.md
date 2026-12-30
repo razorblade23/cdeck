@@ -1,5 +1,7 @@
 # Unattended work is limited by the Plan, not by dollars
 
+Status: accepted. Amended by [ADR-0081](0081-a-step-can-fall-back-to-another-agent-when-a-plan-limit-is-reached.md): a step with a `fallback` goes on with a second Agent.
+
 Beyond ADR-0013's per-step time and spend limits, cdeck adds no spend cap across Runs, no daily or weekly dollar budget. A step's cost is a list-price estimate that doesn't match what a Plan charges, so a dollar cap would be a second, less accurate guard next to the Plan limits, which are the real cap. The volume is already bounded by Approval and the global cap of one Agent step (ADR-0012).
 
 Each Agent step attempt records its estimated cost, token counts, duration and turns. Cost is recorded per attempt as the difference from the previous attempt's total, because a resumed conversation's total includes earlier calls. A Run shows the sum over its attempts and each attempt's figure beside the limits it ran under. Cost is always labelled an estimate. At the start and end of each attempt cdeck also records the 5-hour and weekly Plan limit readings. The inspector shows the change, never as the attempt's own use, since your Sessions draw on the same limits.
