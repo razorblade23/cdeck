@@ -38,6 +38,7 @@ from cdeck.routers.deps import (
     SessionHostDep,
     WipLimitDep,
 )
+from cdeck.routers.finding_reads import StepFindingsRead, read_findings
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.tasks import TaskOpenSession, TaskRead, _read_task
 from cdeck.workflows import (
@@ -624,6 +625,9 @@ class RunRead(BaseModel):
     outline: list[OutlineStep]
     # Whether a Retry is offered, decided in full for every Run (ADR-0047): the page formats it.
     retry: RetryRead
+    # Each step's latest list of findings (ADR-0075), for a Run with a step that has `findings`:
+    # empty before any gave one. None for any other Run.
+    findings: list[StepFindingsRead] | None
 
 
 class EventsRead(BaseModel):
@@ -759,6 +763,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
         asking=asking,
         outline=outline(run.workflow["steps"]),
         retry=_read_retry(db, run),
+        findings=read_findings(db, run),
         reached_file_changing_step=reached_file_changing_step(db, run, steps),
     )
 
