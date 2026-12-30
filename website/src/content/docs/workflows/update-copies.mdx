@@ -1,0 +1,47 @@
+---
+title: Update your Workflow copies
+description: cdeck never rewrites your Workflow files. Have an Agent bring them up to date and submit a Draft of each for you to save.
+---
+
+cdeck never rewrites your Workflow files, so a copy of a Starting point keeps the Steps and the review it was copied with. An Agent can bring it up to date and keep what you changed. You save the result, or you don't.
+
+Start a Session on a Task in the Project your file names, and paste this:
+
+```text
+Run `cdeck workflow guide` and follow it to update the Workflow files of this Project.
+```
+
+Update cdeck first. An older cdeck refuses a file with the new keys.
+
+## If you do nothing
+
+Your files keep their Steps, prompts and review. One thing changes for a file with a [Merge step](/cdeck/steps/merge/): its Runs now say whether they are [ready to merge](/cdeck/workflows/run/#is-it-ready-to-merge). A Run that stops before that step isn't ready.
+
+A Run that reaches it, with cdeck's own checks passed, is ready. If the file doesn't name its review or its test Step there, the Run page and the Merge dialog say so, with a link to this page.
+
+## What the Agent can add
+
+There are three groups. Take the first, or the first two, or all of them.
+
+1. **A few keys, with nothing else changed.** The Merge step names which Steps review and test the work, so that a Run that failed them isn't called ready. Steps can get a Thinking level, and keep their own model whatever you choose at Dispatch.
+2. **[The review loop](/cdeck/workflows/review/), as a whole.** The author checks its own work, only findings that block go back to be fixed, and the review ends. Its parts depend on each other, so the Agent starts from the shipped loop and puts your rules, tests and [Grants](/cdeck/steps/agent/#what-it-can-reach) back in.
+3. **Extras.** An Agent that uses the pages a change touched, and [Codex as the reviewer](/cdeck/workflows/review/#use-codex-as-the-reviewer) if you have it.
+
+Rules you wrote into a review prompt move into your repository, in `CLAUDE.md` or `AGENTS.md`, where the author reads them too.
+
+## What happens to your files
+
+The Agent copies each old file into a dated folder, `workflows-before-<date>/`, beside your Workflows directory. cdeck keeps no history of a file, so that copy is your way back.
+
+It adds a Note to the Task that lists what of yours it kept, moved and dropped, and why. Then it submits one Draft for each file, a change that waits for you. Read the Note, then press **Open draft** on the Workflows page. Nothing changes until you save.
+
+If you use `breakdown`, you also have copies of its skills. Those have no Draft: the Agent shows you the difference in the Session and writes only after you say yes.
+
+## If the command is blocked
+
+The Agent needs your permission to run `cdeck workflow`. [Add the rule for Claude Code or Codex](/cdeck/workflows/parent-task/#let-the-agent-use-cdeck-task), with `workflow` in place of `task`.
+
+## Where to go next
+
+- [How a Run reviews its work](/cdeck/workflows/review/)
+- [Make and edit a Workflow](/cdeck/workflows/file/)

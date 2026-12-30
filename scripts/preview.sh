@@ -19,6 +19,8 @@
 #   $OVERRULE  a Run waiting At the Gate where you overrule two findings of a review
 #   not_ready_run   adds the Project Ledger with a Completed Run that is not ready to merge, on a
 #            branch with a Worktree, and sets $NOT_READY, its Run, and $NOT_READY_TASK, its Task
+#   unnamed_run   the same Run, of a Workflow whose Merge step names no review and no test step:
+#            sets $NOT_READY and $NOT_READY_TASK to a Run that is ready and says so of both
 #   $URL/workflows has `looked`, a Repeat with a list in `until` and `last_pass`, and a
 #            Merge step with `reviewed` and `tested`
 #   $ASSESSED $UNTRIAGED   a Task with an Assessment, and one without; $URL/runs/2 is a Run of an
@@ -952,6 +954,26 @@ db.execute(
 )
 db.commit()
 print(f"export NOT_READY={run} NOT_READY_TASK={task}")
+PYTHON
+
+# The Ledger's Run again, as of a copy of a Workflow made before `reviewed` and `tested`.
+cat >> "$S/api.sh" <<SH
+unnamed_run() {
+  not_ready_run && "$PY" "$S/unnamed.py" "$S" \$NOT_READY
+}
+SH
+cat > "$S/unnamed.py" <<'PYTHON'
+import json, pathlib, sqlite3, sys
+
+db = sqlite3.connect(pathlib.Path(sys.argv[1]) / "cdeck.db")
+db.execute("pragma busy_timeout = 10000")
+run = sys.argv[2]
+workflow, verdict = (json.loads(v) for v in db.execute("select workflow, merge_verdict from run where id = ?", (run,)).fetchone())
+merge = next(s for s in workflow["steps"] if s["type"] == "merge")
+del merge["reviewed"], merge["tested"]
+verdict |= {"ready": True, "code": None, "reason": None, "reviews": None, "test": None, "commits_since_review": None}
+db.execute("update run set workflow = ?, merge_verdict = ? where id = ?", (json.dumps(workflow), json.dumps(verdict), run))
+db.commit()
 PYTHON
 
 submit_draft 'The API has documents of its own, which need a Workflow that checks them.'

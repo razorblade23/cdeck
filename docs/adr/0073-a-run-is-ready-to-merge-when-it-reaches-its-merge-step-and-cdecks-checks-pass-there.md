@@ -60,7 +60,7 @@ Where findings need different answers, you mark them one by one at the Gate (ADR
 - Today the suite step may commit, and the Merge step takes that commit as the Run's own. `tested` closes this.
 - A deferred finding can't be made with the `create` of a Task step: that makes Child Tasks, and an open one would keep the merged Task from being finished.
 - With the Gate, a Run whose review doesn't end clean waits for you instead of ending by itself.
-- Needs you and To review get new meanings in the Glossary when this is built.
+- Needs you and To review got new meanings in the Glossary.
 
 ## Addendum (T-1166): `trivial`, and a list in `reviewed`
 

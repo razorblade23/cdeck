@@ -1,4 +1,4 @@
-import { readinessView, type Readiness } from './readiness'
+import { lineDocsUrl, readinessView, type Readiness } from './readiness'
 
 /** Why a Run is or isn't ready to merge, on its page and in the Merge dialog. */
 export function ReadinessList({
@@ -15,9 +15,20 @@ export function ReadinessList({
         {view.head.text}
       </p>
       <ul>
-        {view.lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
+        {view.lines.map((line) => {
+          const docs = lineDocsUrl(line)
+          return (
+            <li key={line}>
+              {docs ? (
+                <a href={docs} target="_blank" rel="noreferrer">
+                  {line}
+                </a>
+              ) : (
+                line
+              )}
+            </li>
+          )
+        })}
         {view.named.map((line) => (
           <li key={line} className="muted">
             {line}

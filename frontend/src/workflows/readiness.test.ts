@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { test } from 'node:test'
-import { readinessView, type Readiness } from './readiness.ts'
+import { DOCS_URL } from '../docsSite.ts'
+import { lineDocsUrl, readinessView, type Readiness } from './readiness.ts'
 
 // A Project of Go sources, whose Steps have names of its own and which has no tests of its own.
 function readiness(more: Partial<Readiness> = {}): Readiness {
@@ -150,4 +152,17 @@ test('findings are counted in one line, naming only open and overruled ones', ()
   const without = readinessView(found, false)
   assert.doesNotMatch(without.lines.join(' '), /Findings/)
   assert.deepEqual(without.named, [])
+})
+
+test('the two lines about an unnamed step link to the page on updating a copy, no other line', () => {
+  const view = readinessView(
+    readiness({ names_review: false, names_test: false, reviews: null, test: null }),
+    true,
+  )
+  const linked = view.lines.filter((line) => lineDocsUrl(line) !== null)
+  assert.deepEqual(linked, view.lines.slice(0, 2))
+  const url = lineDocsUrl(linked[0])!
+  assert.equal(url, `${DOCS_URL}workflows/update-copies/`)
+  const page = `../../../website/src/content/docs/${url.slice(DOCS_URL.length, -1)}.mdx`
+  assert.ok(existsSync(new URL(page, import.meta.url)))
 })

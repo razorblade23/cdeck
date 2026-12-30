@@ -26,8 +26,7 @@
 #   suite in the last Notification.
 # - No GitHub repository: change nothing. The Merge step says whether the Run is ready all the same.
 #
-# With a Codex plan, Codex can be the main reviewer: paste the block in docs/workflows/codex-review.md
-# of cdeck's repository.
+# With a Codex plan, Codex can be the main reviewer: `cdeck workflow guide` prints the block to paste.
 version: 2
 name: trivial
 description: >-

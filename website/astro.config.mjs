@@ -24,6 +24,7 @@ const sidebar = [
       'workflows/file',
       'workflows/run',
       'workflows/review',
+      'workflows/update-copies',
       'workflows/questions',
       'workflows/failed-run',
       'workflows/triage',

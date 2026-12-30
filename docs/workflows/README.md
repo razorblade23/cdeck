@@ -94,6 +94,15 @@ To move a copy of your own:
 `trivial.yaml`, `small.yaml` and `breakdown.yaml` have since got a [review loop](#the-review-loop) that their
 version 1 files had nothing like.
 
+## Updating a copy of yours
+
+cdeck never rewrites a Workflow file, so a copy keeps the Steps and the review it was copied with ([ADR-0079](../adr/0079-an-agent-updates-your-workflow-copies-by-a-guide-and-old-files-keep-working.md)).
+The one thing that reaches every file with a Merge step is [whether a Run is ready to merge](spec.md#ready-to-merge-adr-0073).
+To bring a copy up to date, have an Agent in a Session of the Project follow `cdeck workflow guide`.
+It saves the old file, notes on its Task what it kept, moved and dropped, and submits a Draft that only you save.
+The guide is `backend/src/cdeck/cli/workflow_guide.md`: change it with the files it describes.
+The skills in [`skills/`](skills/) are also in the package, at `backend/src/cdeck/workflows/skills/`, from where the guide prints them: change both.
+
 ## Before you start
 
 The examples are not self-contained. Before a first Run:

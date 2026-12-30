@@ -1,6 +1,6 @@
 # An Agent updates your Workflow copies by a guide, and old files keep working
 
-Status: accepted (T-1153), not built. Builds on [ADR-0060](0060-agents-may-submit-workflow-drafts-that-only-you-save.md) and settles what [ADR-0073](0073-a-run-is-ready-to-merge-when-it-reaches-its-merge-step-and-cdecks-checks-pass-there.md) means for files written before it. It is part of the review ladder (T-920), whose spec will say how it is built.
+Status: accepted (T-1153). Builds on [ADR-0060](0060-agents-may-submit-workflow-drafts-that-only-you-save.md) and settles what [ADR-0073](0073-a-run-is-ready-to-merge-when-it-reaches-its-merge-step-and-cdecks-checks-pass-there.md) means for files written before it. It is part of the review ladder (T-920), whose spec will say how it is built.
 
 cdeck never rewrites your Workflow files, so a copy of a shipped Workflow keeps the review it had when it was copied. The copies we looked at differ from the shipped files in a sixth to a half of their lines, mostly on purpose: a Project's own tests, Grants, rules and Gates. Others have a review but were never a copy of one shipped file. So neither a merge by machine nor a comparison with the shipped file can bring them up to date.
 

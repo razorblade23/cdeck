@@ -269,6 +269,7 @@ At the top of the page a short list says why the Run is or isn't [ready to merge
 | Ended and not judged | "Not judged" | only what is known: what never ran is left out |
 
 - A review and a test line stands for each step the Merge step's [`reviewed` and `tested`](spec.md#ready-to-merge-adr-0073) name. Where a Workflow with a Merge step lacks a key, a line says "This Workflow doesn't say which step reviews the work." or "... tests the work."
+  Each of the two links to the public page [Update your Workflow copies](https://razorblade23.github.io/cdeck/workflows/update-copies/).
 - A line says when the default branch has moved on without a Conflict. It doesn't change the verdict: nothing is tested again.
 - There is no list on an unfinished Run that is not judged, or where nothing is known of an ended one.
 - Over the API it is `GET /api/runs/{id}/readiness`, null where there is nothing to show; `GET /api/tasks/{id}/merge` has the same as `readiness`, of the Task's newest Run.

@@ -3,7 +3,7 @@ name: breakdown-spec
 description: Turn the Task and the decisions from the grilling into a spec, for cdeck's breakdown Workflow. No interview, no publishing: returns the spec.
 ---
 
-Adapted from `to-spec` in [mattpocock-skills](https://github.com/mattpocock/skills) (MIT, see `LICENSE` beside the skills in cdeck's `docs/workflows/skills/`).
+Adapted from `to-spec` in [mattpocock-skills](https://github.com/mattpocock/skills) (MIT License, Copyright (c) 2026 Matt Pocock).
 
 This skill takes the Task and the decisions given below, and the codebase understanding you gather, and produces a spec. Do NOT interview the user; just synthesize. You are READ-ONLY and run unattended inside a cdeck Workflow: you return the spec as output and the Workflow posts it.
 

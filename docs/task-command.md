@@ -27,11 +27,12 @@ cdeck workflow draft PATH [--workflow ID] --reason TEXT
 cdeck workflow kinds
 cdeck workflow kind NAME
 cdeck workflow templates [NAME]
+cdeck workflow guide
 cdeck project show
 cdeck project draft PATH --reason TEXT
 ```
 
-Every subcommand but `guide` takes `--project NAME` and `--json`.
+Every subcommand but the two `guide`s takes `--project NAME` and `--json`.
 
 - **create** makes a Local Task in Later and prints its number, such as `T-42`. `--body -` reads the text from standard input. `--label` may be repeated. If a Label can't be set, the Task still exists and the message says so.
 - **show** prints the title and number, the Issue (or that it is a Local Task), the Column (**open** for a Child Task that is neither in Now nor in Done), the Labels (cdeck's own), the Assessment (Kind, Effort and Areas) and the Track the Project's rules give it, or that it is untriaged, the Parent Task, the Child Tasks with how many are done, the blockers with their state (open, done, or done as `wontfix`) and the Tasks it blocks, then the text and, for a Linked Task, the Issue's Comments (without those hidden on GitHub, which it counts). If GitHub can't be reached it says so in place of the Comments.
@@ -86,6 +87,10 @@ A third group, read-only, through the HTTP API only (ADR-0060). It takes no `--p
 - `cdeck workflow kind NAME`: the kind's group and description, its use-it-when line, an example and its fields (name, type, whether required, description). An unknown name is refused in one line that lists the valid names. `--json` prints the one kind as `kinds` does. Both read the published Workflow schema (`GET /api/workflow-schema`), so they show what the editor shows.
 - `cdeck workflow templates [NAME]`: with no name, one line for each Starting point cdeck ships: id, description and what it needs (skills, Grants, parallel Sessions). With a name, that Starting point's file text. An unknown name is refused in one line that lists the valid names. `--json` prints the API's list, or with a name the entry plus its `text`.
 
+- `cdeck workflow guide`: how an Agent updates your copies of the shipped Workflows ([ADR-0079](adr/0079-an-agent-updates-your-workflow-copies-by-a-guide-and-old-files-keep-working.md)).
+  It prints one Markdown document that ships with cdeck: the guide, then the [block that makes Codex the reviewer](workflows/codex-review.md), then the text of the three skills `breakdown` names.
+  It needs no running cdeck and no Project, and changes nothing.
+  A test holds the guide to the shipped files: the keys, Steps and commands it names exist.
 - `cdeck workflow patterns`: each Pattern (`GET /api/workflow-patterns`) as its id and name, its sentence, its Steps (id and type) and the fields left to fill in, as `step.field`. `--json` prints the API's list unchanged.
 
 These commands always count as an Agent's (ADR-0036). Inside a Session (`CDECK_SESSION_TASK` set) they are filtered as below. Run by hand with no Session, there is no Project to filter by and they see every file. An id that is not found, and a file hidden from an Agent, give the same one-line failure.

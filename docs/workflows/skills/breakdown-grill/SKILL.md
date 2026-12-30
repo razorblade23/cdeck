@@ -3,7 +3,7 @@ name: breakdown-grill
 description: Grill the Task the way grill-with-docs does, one round per attempt, for cdeck's breakdown Workflow. Read-only: returns a round of questions or the settled decisions.
 ---
 
-Adapted from `grill-with-docs`, `grilling` and `domain-modeling` in [mattpocock-skills](https://github.com/mattpocock/skills) (MIT, see `LICENSE` beside the skills in cdeck's `docs/workflows/skills/`).
+Adapted from `grill-with-docs`, `grilling` and `domain-modeling` in [mattpocock-skills](https://github.com/mattpocock/skills) (MIT License, Copyright (c) 2026 Matt Pocock).
 
 You run unattended inside a cdeck Workflow. Nobody can answer while you work, and you change nothing: you are READ-ONLY. A round of questions is not asked in chat. You return it as output, the user answers, and you are run again in a new conversation whose prompt ends with every earlier round's questions and the user's Answer to each.
 

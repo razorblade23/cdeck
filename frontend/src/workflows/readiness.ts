@@ -1,4 +1,5 @@
 import type { components } from '../api/schema'
+import { UPDATE_COPIES_URL } from '../docsSite.ts'
 
 /** Whether a Run is ready to merge, as far as known (ADR-0073). */
 export type Readiness = components['schemas']['ReadinessRead']
@@ -12,6 +13,14 @@ export type ReadinessView = {
 }
 
 const NAMED_COMMITS = 3
+
+const UNNAMED_REVIEW = "This Workflow doesn't say which step reviews the work."
+const UNNAMED_TEST = "This Workflow doesn't say which step tests the work."
+
+/** The public page a line of the list links to, or null. */
+export function lineDocsUrl(line: string): string | null {
+  return line === UNNAMED_REVIEW || line === UNNAMED_TEST ? UPDATE_COPIES_URL : null
+}
 
 function head(found: Readiness): ReadinessView['head'] {
   if (found.moved) {
@@ -70,9 +79,9 @@ function countsLine(counts: Readiness['findings']): string | null {
  */
 export function readinessView(found: Readiness, withFindings: boolean): ReadinessView {
   const lines: string[] = []
-  if (!found.names_review) lines.push("This Workflow doesn't say which step reviews the work.")
+  if (!found.names_review) lines.push(UNNAMED_REVIEW)
   lines.push(...(found.reviews ?? []).map(reviewLine))
-  if (!found.names_test) lines.push("This Workflow doesn't say which step tests the work.")
+  if (!found.names_test) lines.push(UNNAMED_TEST)
   if (found.test) lines.push(testLine(found, found.test))
   const verify = found.verify === 'none' ? 'none ran' : found.verify
   lines.push(`Verify commands: ${verify}.`)
