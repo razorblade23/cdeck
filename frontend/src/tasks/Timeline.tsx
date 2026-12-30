@@ -74,7 +74,11 @@ export function Timeline({
   }
 
   return (
-    <section aria-label="Timeline" style={{ display: 'grid', gap: '0.5rem' }}>
+    // The columns are minmax(0, 1fr), so that a long line of code scrolls in its block.
+    <section
+      aria-label="Timeline"
+      style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '0.5rem' }}
+    >
       <div
         className="timeline-head"
         style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}
@@ -140,6 +144,7 @@ export function Timeline({
           id={listId}
           style={{
             display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr)',
             gap: '0.75rem',
             listStyle: 'none',
             margin: 0,

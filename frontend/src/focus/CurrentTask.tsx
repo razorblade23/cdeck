@@ -224,7 +224,10 @@ function useLiveSession(hasSession: boolean | null, readAt: number) {
 function Details({ task }: { task: NowTask }) {
   const repo = useProjectRepo(task.project_id)
   return (
-    <section aria-label="Task details" style={{ display: 'grid', gap: '0.5rem' }}>
+    <section
+      aria-label="Task details"
+      style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '0.5rem' }}
+    >
       {task.issue_url && (
         <a
           href={task.issue_url}

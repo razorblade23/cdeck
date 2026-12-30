@@ -4,6 +4,8 @@ import {
   TIGHT_FOCUS_BAR_MAX_WIDTH,
   ONE_PANE_MAX_WIDTH,
   PANEL_OVER_BOARD_MAX_WIDTH,
+  headerRoom,
+  type HeaderRoom,
   panesForWidth,
   type PanelPlacement,
   type Panes,
@@ -44,6 +46,10 @@ export const usePanes = (): Panes =>
 /** What the Terminal page's bar has room for at this width, in the wide layout. */
 export const useTerminalBarRoom = (): TerminalBarRoom =>
   useSyncExternalStore(resizes.subscribe, () => terminalBarRoom(window.innerWidth))
+
+/** What the header has given up at this width, in the wide layout. */
+export const useHeaderRoom = (touch: boolean): HeaderRoom =>
+  useSyncExternalStore(resizes.subscribe, () => headerRoom(window.innerWidth, touch))
 
 const overBoardScreen = mediaQuery(`(max-width: ${PANEL_OVER_BOARD_MAX_WIDTH}px)`)
 

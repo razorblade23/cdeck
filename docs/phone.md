@@ -17,6 +17,8 @@ The [Workflows page](workflows/using.md#the-workflows-page) has a header of its 
 
 A wider window has no **Menu**. The Desk, the Board and the Workflows page share one header, which holds **cdeck**, then **Desk** (with that number), **Board**, **Workflows** and **Inbox** as one group, **Focus view**, the Project switcher (from the first Project on; the Workflows page has it beside its title instead), and at the right end **Capture idea** with touch input (see below) and three icons: **Notifications**, a bell that is struck through while they are off, the [**Sessions**](sessions.md#sessions) list's and **More**. Each icon names itself on hover, on keyboard focus or when held. **More** holds **New project**, **Edit project**, **Archived projects** and **Settings**, or before the first Project only the last two. It closes when one of them is used, or on a press anywhere else, as the **Menu** does.
 
+In a narrower window a long Project name is cut short, and buttons with an icon and a word show the word alone. How many rows the header takes, and what it gives up at which width, is in [DESIGN.md](../DESIGN.md#layout).
+
 A violet light lies around the button of the page that is open and glides to the next one. **Desk** has it for a Run in the Desk's panes too. While a Project's form, **Archived projects** or **Settings** is open, **More** has it, and so has the row in it. These and the Inbox have no address: going back or forward to another page closes them. Opened from the Workflows page they lie over the Board, so that back returns to Workflows.
 
 ## Bottom tabs

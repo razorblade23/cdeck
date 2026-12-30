@@ -44,6 +44,27 @@ export function terminalBarRoom(width: number): TerminalBarRoom {
   return width <= TERMINAL_BAR_ICONS_MAX_WIDTH ? WITH_ICONS : WITH_WORDS
 }
 
+/**
+ * What the wide layout's header has given up so that its controls fit on one row: nothing, then
+ * space (`tight`), then the icons beside its words (`words`), then the wordmark (`bare`).
+ */
+export type HeaderRoom = 'full' | 'tight' | 'words' | 'bare'
+
+/** The widest windows, in px, where the header gives up something more, by what points at it. */
+const HEADER_MAX_WIDTHS = {
+  mouse: { tight: 1060, words: 940, bare: 0 },
+  // The header has **Capture idea** too.
+  touch: { tight: 1199, words: 1060, bare: 880 },
+}
+
+/** Every control stays, with its word, at any width. */
+export function headerRoom(width: number, touch: boolean): HeaderRoom {
+  const { tight, words, bare } = HEADER_MAX_WIDTHS[touch ? 'touch' : 'mouse']
+  if (width <= bare) return 'bare'
+  if (width <= words) return 'words'
+  return width <= tight ? 'tight' : 'full'
+}
+
 export type PanelPlacement = 'full' | 'over' | 'page'
 
 /**
