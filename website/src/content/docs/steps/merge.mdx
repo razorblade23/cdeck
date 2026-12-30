@@ -22,7 +22,7 @@ To gather the branches of Child Runs, use a [Combine](/cdeck/steps/combine/). It
 
 - **Let Runs merge without you** on, in **Edit project** under **Merging**. It is off until you turn it on.
 - A GitHub repo for the Project, and `gh` logged in on the machine cdeck runs on.
-- Something to merge: an Agent step that changes files, or a Combine, before it on every path.
+- Something to merge: an Agent step that changes files, or a Combine, before it on every path. A Step with [`when`](/cdeck/workflows/connecting-steps/#run-a-step-only-when-it-is-needed) doesn't count, as it may not run.
 - Nothing after it but [Condition](/cdeck/steps/condition/) and [Notify](/cdeck/steps/notify/) steps.
 
 :::caution

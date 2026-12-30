@@ -87,7 +87,9 @@ With the review first, the last fix is never reviewed. Look at it yourself befor
 
 A Step can also read one that comes after it in the Pass. It then gets the value from the Pass before. In the example below `review` reads `{{ fix.summary }}`: nothing in Pass 1, and in Pass 2 what the fixer said.
 
-After the Repeat you can read the Steps up to the one `until` names, since those ran in every Pass. That is `review` here, but not `fix`.
+After the Repeat you can read the Steps up to the one `until` names, since those ran in every Pass. That is `review` here, but not `fix`. You can also read a Step inside that has [`when`](/cdeck/workflows/connecting-steps/#run-a-step-only-when-it-is-needed): you get what it gave the last time it ran, or nothing.
+
+A Step inside can use the Pass number to choose when it runs, as in `when: { value: polish.pass, in: [1] }`, and a Step after the Repeat can use `polish.met`.
 
 ## Example: build, then review and fix
 

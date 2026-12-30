@@ -138,6 +138,23 @@ On `build` the Run goes on. On anything else the whole Run ends, from inside the
 
 Agent, Model, Condition, Gate and Repeat steps can have a Guard. Use a Guard when the other way is "stop and tell me", and a Condition when it is more work.
 
+## Run a Step only when it is needed
+
+A Condition nests the Steps it chooses. For one Step that is only sometimes needed, give the Step a `when` and leave it in the list:
+
+```yaml
+- id: warn
+  type: notify
+  message: This plan is risky. Read the branch before you merge.
+  when: { value: plan.risk, in: [high] }
+```
+
+`value` names a field with an `enum` of an earlier Step, and `in` lists the values at which this Step runs. On any other value it is **Skipped**, the Run page says why, and the Run goes on. A Step that has not run gives no value, so a `when` that names it skips its Step too.
+
+Agent, Model, Gate, Task and Notify steps take `when`. It needs `version: 2`. The editor shows it on the Step's card, and you change it in the YAML.
+
+A Step with `when` may not run, so later Steps that read it can get nothing. It also doesn't count as the Step that gives a [Merge step](/cdeck/steps/merge/) something to merge.
+
 ## Go round with a Repeat
 
 After `build`, one Agent reviews and another fixes. Then you want the review again. A [Repeat](/cdeck/steps/repeat/) holds both Steps and runs them until the review is clean:

@@ -46,12 +46,15 @@ export function StepCard({
           <span className="muted">{fact.label}:</span> {fact.value}
         </small>
       ))}
-      {card.guard && (
-        <small className="step-guard">
-          {card.guard.split('`').map((part, index) =>
-            index % 2 === 1 ? <code key={index}>{part}</code> : part,
-          )}
-        </small>
+      {[card.when, card.guard].map(
+        (line) =>
+          line && (
+            <small key={line} className="step-guard">
+              {line.split('`').map((part, index) =>
+                index % 2 === 1 ? <code key={index}>{part}</code> : part,
+              )}
+            </small>
+          ),
       )}
       {error != null && (
         <span className="workflow-problem">

@@ -34,7 +34,7 @@ they are off the file is listed as unusable and can't be Dispatched. `triage.yam
 
 ## Version 2 files
 
-A file that says `version: 2` may use a [Guard](spec.md#guards-adr-0063) and a [Repeat step](spec.md#repeat-steps-and-passes-adr-0063), and every reference file here is version 2, as are the Starting points. Version 1 copies you made earlier keep running as they are: cdeck moves nothing.
+A file that says `version: 2` may use a [Guard](spec.md#guards-adr-0063), [`when`](spec.md#steps-that-run-only-when-needed-adr-0080) and a [Repeat step](spec.md#repeat-steps-and-passes-adr-0063), and every reference file here is version 2, as are the Starting points. Version 1 copies you made earlier keep running as they are: cdeck moves nothing.
 On the Run page a Repeat is one Step with its Passes under it, each a fold headed "Pass 1 of 2" with its own Steps, Attempts and costs; see [The Run page](using.md#the-run-page).
 
 ### Moving a version 1 file to version 2

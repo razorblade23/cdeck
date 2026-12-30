@@ -1,7 +1,7 @@
 """The versions of the Workflow file format (ADR-0063), each with its own rules.
 
 A file says `version:`; that picks the rule set it is checked by. Version 2 admits every version 1
-key and adds `guard` and the `repeat` Step. A version 1 file that uses what only
+key and adds `guard`, `when` and the `repeat` Step. A version 1 file that uses what only
 version 2 has is refused with a problem that says to use version 2, told before the schema, which
 would only say that the key or the type is not allowed.
 """
@@ -61,14 +61,14 @@ def _no_problem(document: dict) -> Refusal | None:
 
 
 def _version_2_problem(document: dict) -> Refusal | None:
-    from cdeck.workflows import repeat_rules  # here: it reads `files`, which imports this
+    from cdeck.workflows import repeat_rules, when_rules  # here: they read `files`
 
-    return repeat_rules.problem(document)
+    return repeat_rules.problem(document) or when_rules.problem(document)
 
 
 def _first_use(steps: Any, at: tuple[Any, ...]) -> Refusal | None:
-    """The first `guard` key or `repeat` Step of this list of Steps and the branches of the
-    Conditions among them. `steps` is a document that may not be well formed.
+    """The first `guard` or `when` key, or `repeat` Step, of this list of Steps and the branches of
+    the Conditions among them. `steps` is a document that may not be well formed.
     """
     if not isinstance(steps, list):
         return None
@@ -79,6 +79,9 @@ def _first_use(steps: Any, at: tuple[Any, ...]) -> Refusal | None:
         if "guard" in step:
             what = f"Step {step.get('id')!r} has a `guard`"
             return f"{what}, which needs `version: 2`. Use version 2.", (*here, "guard")
+        if "when" in step:
+            what = f"Step {step.get('id')!r} has a `when`"
+            return f"{what}, which needs `version: 2`. Use version 2.", (*here, "when")
         if step.get("type") == "repeat":
             what = f"Step {step.get('id')!r} is a `repeat` step"
             return f"{what}, which needs `version: 2`. Use version 2.", (*here, "type")
