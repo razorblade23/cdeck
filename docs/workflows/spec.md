@@ -810,7 +810,7 @@ A Run is **ready to merge** when it reaches its Merge step and cdeck's own check
 - **`reviewed` holds** for a step whose latest output gives one of the words, or which never had to run (Skipped in every Pass), or whose blocking findings you [overruled](#overruling-findings-at-a-gate-adr-0075) with none left open. A verdict that isn't one of the words and has nothing you overruled doesn't hold, also where its blocking findings are fixed or rejected. With a list it holds for each.
 - **`tested` holds** where the step's latest output gives one of the words and its latest Attempt began on the commit to be merged and left the branch there.
   A step that committed, and a commit made after it in a Session, were not tested.
-  A commit the Merge step made itself, by `resolve:` or `fix_checks:`, counts as tested where its Verify commands or a GitHub check passed on it.
+  A commit the Merge step made itself, by `resolve:` or `fix_checks:`, counts as tested where its Verify commands or a GitHub check passed on it. A Retry clears the step's output and its rounds begin anew, but it still knows the commits it made before, so that one whose check has turned green is merged without running the tests again.
   A step that never ran doesn't hold.
 - **cdeck's checks** are these, and none needs GitHub: the Verify commands of the Run passed; the Worktree has no uncommitted or untracked work; the branch is where the Run's work left it; it has no Conflict with the default branch.
   A commit after the review doesn't end readiness, and a default branch that moved on without a Conflict is not tested again.

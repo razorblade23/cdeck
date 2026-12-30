@@ -105,6 +105,7 @@ class Facts:
     resolutions: branch_merging.TaskResolutions = branch_merging.TaskResolutions()
     worktree: str | None = None
     claims: Claims = Claims()  # what `reviewed` and `tested` come to (ADR-0073)
+    made_before: tuple[str, ...] = ()  # the step's own commits from before a Retry
 
     @property
     def may_fix(self) -> bool:
@@ -113,10 +114,24 @@ class Facts:
 
     @property
     def own_commits(self) -> frozenset[str]:
-        """The commits the step made itself, by `resolve` or `fix_checks`."""
-        made = [f.get("commit") for f in self.fixes]
-        made += [r.get("merge_commit") for r in self.resolved]
-        return frozenset(c for c in made if c is not None) | self.claims.verified
+        """The commits the step made itself, by `resolve` or `fix_checks`, before a Retry too."""
+        made = commits_made(self.fixes, self.resolved)
+        return made | frozenset(self.made_before) | self.claims.verified
+
+
+def commits_made(
+    fixes: tuple[dict[str, Any], ...], resolved: tuple[dict[str, Any], ...]
+) -> frozenset[str]:
+    """The commits these rounds left, as a Merge step's output lists them."""
+    made = [f.get("commit") for f in fixes] + [r.get("merge_commit") for r in resolved]
+    return frozenset(c for c in made if c is not None)
+
+
+def made_by(step: Step) -> list[str] | None:
+    """What a Retry keeps of the step before it clears the output: every commit of its own."""
+    held = step.output or {}
+    made = commits_made(tuple(held.get("fixes") or []), tuple(held.get("resolved") or []))
+    return sorted(made | frozenset(step.made_before or ())) or None
 
 
 @dataclass(frozen=True)
@@ -282,6 +297,7 @@ def facts_of(
         resolve_rounds=resolve_rounds,
         resolved=resolved,
         resolutions=branch_merging.task_resolutions(db, task.id),
+        made_before=tuple(step.made_before or ()),
     )
 
 

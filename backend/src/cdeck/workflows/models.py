@@ -223,6 +223,9 @@ class Step(SQLModel, table=True):
     # Whether a Retry went back over this record, to run the Step again as a new one (`retest`).
     # It is kept, with its Attempts and Answers, and no longer counts as what the Step did.
     replaced: bool = False
+    # Of a Merge step that was Retried: the commits it made itself before, by `resolve` or
+    # `fix_checks`, which its output no longer lists, as its rounds begin anew. None otherwise.
+    made_before: list[str] | None = Field(default=None, sa_column=Column(JSON(none_as_null=True)))
     # Of a Combine step whose Conflicts an Agent may resolve (ADR-0038), from before its first merge
     # until it has ended: where it has got to, which is how cdeck knows where to put the branch back
     # and whether that is still as cdeck left it. `branch` and `worktree`; `start`, the commit the

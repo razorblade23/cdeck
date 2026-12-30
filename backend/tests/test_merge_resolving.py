@@ -1349,6 +1349,29 @@ def test_a_resolution_a_github_check_passed_on_counts_as_tested(scene: Resolving
 
 
 @pytest.mark.usefixtures("tested")
+@pytest.mark.parametrize("state", ["passed", "failed"])
+def test_a_retry_still_knows_the_resolution_the_merge_step_committed(
+    scene: Resolving, state: str
+) -> None:
+    conflicting(scene, UNVERIFIED, proved(), resolves())
+    done = scene.go().checks(Checks("failed", (FailedCheck("ci", None, None),)))
+    assert scene.merge(done)["failure_reason"] == "merge_check_failed", done
+    resolution = scene.head
+
+    scene.github.set_checks(REPO, resolution, Checks(state))
+    assert retry_run(scene.client, scene.run["id"]).status_code == 200
+    scene.until(lambda step: step["checks_wait_started_at"])
+    scene.clock.advance(seconds=61)
+    done = scene.ended()
+
+    assert [s["key"] for s in done["steps"]].count("prove") == 1
+    if state == "passed":
+        assert scene.merge(done)["state"] == "succeeded", done
+    else:
+        assert scene.merge(done)["failure_reason"] == "merge_check_failed", done
+
+
+@pytest.mark.usefixtures("tested")
 def test_work_that_did_not_pass_is_neither_resolved_nor_merged(scene: Resolving) -> None:
     ours = conflicting(scene, VERIFIED, proved("failed"), resolves())
 

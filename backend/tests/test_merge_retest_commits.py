@@ -5,6 +5,7 @@ it has the step named by `tested` test again (ADR-0073).
 
 import pytest
 from fake_github import FakeGitHub
+from run_helpers import retry_run
 from test_combine_steps import ended, step_of
 from test_join_steps import settle
 from test_merge_fixing import fail_the_checks, pushed_fix, until_step
@@ -22,6 +23,7 @@ from test_merge_verdict import (
     merge,
     proves,
     start,
+    verdict,
 )
 from test_merge_waiting import Clock, app_clock, clock, waits
 from test_sync import REPO
@@ -92,3 +94,28 @@ def test_a_commit_of_the_merge_step_that_its_check_passed_on_is_not_tested_again
     offered = offer(ran)
 
     assert (offered["from_key"], offered["note"]) == (None, None)
+
+
+@pytest.mark.parametrize("state", ["passed", "failed"])
+def test_a_retry_still_knows_the_commit_the_merge_step_made(
+    clock: Clock, start, github: FakeGitHub, state: str
+) -> None:
+    ran = start(fixing_steps(), BUILT, CLEAN, PASSED)
+    scene = fixed_by_the_merge_step(ran, github, clock)
+    github.set_checks(REPO, scene.head, Checks("failed"))
+    clock.advance(seconds=16)
+    assert ended(scene.client, scene.run["id"])["state"] == "failed"
+    github.set_checks(REPO, scene.head, Checks(state))
+
+    assert retry_run(scene.client, scene.run["id"]).status_code == 200
+    until_step(scene, lambda s: s["checks_wait_started_at"])
+    clock.advance(seconds=61)
+    done = ended(scene.client, scene.run["id"])
+
+    assert [s["key"] for s in done["steps"]].count("prove") == 1
+    merged = step_of(done, "merge")
+    if state == "passed":
+        assert merged["state"] == "succeeded", done
+        assert verdict(done)["ready"] is True
+    else:
+        assert merged["failure_reason"] == "merge_check_failed", done

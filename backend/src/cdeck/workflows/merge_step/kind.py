@@ -318,6 +318,7 @@ class MergeKind(round_hooks.RoundsKind):
         on. Otherwise the generic Retry.
         """
         if not recorded:
+            step.made_before = deciding.made_by(step)
             super().retry(
                 ctx,
                 db,
