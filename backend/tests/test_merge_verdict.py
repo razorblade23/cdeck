@@ -258,7 +258,7 @@ def test_a_review_that_still_blocks_fails_the_step_and_merges_nothing(start) -> 
 
     step = step_of(done, "ship")
     assert (step["state"], step["failure_reason"]) == ("failed", "merge_not_reviewed")
-    assert "`look.verdict` is `fix`, with 1 findings still open." in step["failure_message"]
+    assert "`look.verdict` is `fix`, with 1 blocking finding still open." in step["failure_message"]
     assert ran.github.writes == []  # nothing is pushed either
     found = verdict(done)
     assert (found["ready"], found["code"]) == (False, "merge_not_reviewed")

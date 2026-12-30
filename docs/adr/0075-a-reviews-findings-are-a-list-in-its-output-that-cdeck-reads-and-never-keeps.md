@@ -1,6 +1,6 @@
 # A review's findings are a list in its output that cdeck reads and never keeps
 
-Status: accepted (T-1129), not built. Amends [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md) and [ADR-0073](0073-a-run-is-ready-to-merge-when-it-reaches-its-merge-step-and-cdecks-checks-pass-there.md). It is part of the review ladder (T-920), whose spec will say how it is built.
+Status: accepted (T-1129). Amends [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md) and [ADR-0073](0073-a-run-is-ready-to-merge-when-it-reaches-its-merge-step-and-cdecks-checks-pass-there.md). It is part of the review ladder (T-920), whose spec will say how it is built.
 
 A review returns its judgement of every finding as one block of text. That is enough for the fixer, who gets a brief of its own. But a finding you overrule, one that becomes a Task and one the Merge dialog names must each be picked out alone, and cdeck can't do that in a text.
 
