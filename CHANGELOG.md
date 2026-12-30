@@ -4,6 +4,7 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+- ADR-0079: an Agent updates your Workflow copies by a guide, and old files keep working ([#705](https://github.com/razorblade23/cdeck/pull/705))
 - ADR-0078: a step can keep its own model, whatever is chosen at Dispatch ([#704](https://github.com/razorblade23/cdeck/pull/704))
 - ADR-0077: a Project's review rules are in its own documents ([#703](https://github.com/razorblade23/cdeck/pull/703))
 - ADR-0076: what you say during a Run reaches every later step that judges or fixes ([#702](https://github.com/razorblade23/cdeck/pull/702))
