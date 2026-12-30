@@ -212,6 +212,10 @@ _Avoid_: Template, preset
 A global setting for each Agent, chosen on the Settings page, that the model picker's "Default" choice resolves to for that Agent. One Agent's Default model never applies to another. When it is unset, the Agent's own model is used, as its own settings or last model used decide.
 _Avoid_: Global model, fallback model
 
+**Thinking level**:
+How hard an Agent is told to think in a step, from `low` to `max`.
+_Avoid_: Effort (which is a Task's size), reasoning effort
+
 **Default Agent**:
 The global setting, chosen on the Settings page, of the Agent that Start opens a Session with when none is chosen there. Claude Code until another is set. When the one set is not installed (or, for Codex, not logged in), Claude Code is the Default Agent meanwhile, so that Start is never blocked; the setting is kept.
 _Avoid_: Default provider, preferred Agent
@@ -478,7 +482,7 @@ To carry on a Failed or Cancelled Run, by hand, from the Step where it ended. Re
 _Avoid_: Resume (which opens a Session), restart, re-run, rerun
 
 **Attempt**:
-One carrying out of an Agent step, a Model step, a Combine step's Agent or a Merge step's Agent. A Step has one, and another for each Retry, for each Answer to its questions, and once if an Attempt on a local Backend fails, which then runs on Claude. A Combine step has none until a merge meets a Conflict, and a new one for each merge that does. A Merge step has none until a check fails where its Workflow allows fixing failed checks, and then one for each round. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on.
+One carrying out of an Agent step, a Model step, a Combine step's Agent or a Merge step's Agent. A Step has one, and another for each Retry, for each Answer to its questions, and once if an Attempt on a local Backend fails, which then runs on Claude. A Combine step has none until a merge meets a Conflict, and a new one for each merge that does. A Merge step has none until a check fails where its Workflow allows fixing failed checks, and then one for each round. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on, and its Thinking level where one was set.
 _Avoid_: Try, execution
 
 **Time limit**:

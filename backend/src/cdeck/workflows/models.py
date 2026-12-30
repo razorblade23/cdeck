@@ -310,6 +310,8 @@ class Attempt(SQLModel, table=True):
     # None where it was left to the Agent. A local Attempt costs none, which is not unknown.
     backend: str | None = None
     model: str | None = None
+    # The Thinking level it was told to use, None where that was left to the Agent.
+    thinking: str | None = None
     # Of the fallback to Claude after a local Attempt failed: why it failed. None for any other.
     note: str | None = None
     # The limits it ran under: `minutes` and `usd` and `turns`, or for an Agent that counts tokens

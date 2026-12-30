@@ -2526,6 +2526,8 @@ export interface components {
             backend?: string | null;
             /** Model */
             model?: string | null;
+            /** Thinking */
+            thinking?: string | null;
             /** Note */
             note?: string | null;
             /** Cost Usd */
@@ -4743,6 +4745,8 @@ export interface components {
             steps: components["schemas"]["OutlineStep"][];
             /** Agents */
             agents: string[];
+            /** Keeps Model */
+            keeps_model: string[];
             approved: components["schemas"]["ApprovedText"] | null;
             /** Held By */
             held_by: components["schemas"]["HeldBy"][];

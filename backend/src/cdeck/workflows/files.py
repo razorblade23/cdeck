@@ -23,6 +23,7 @@ from cdeck.board.routing import EFFORTS
 from cdeck.data_dir import config_directory
 from cdeck.workflows import (
     guard_rules,
+    keeping_model,
     moved_issue_keys,
     moved_track_key,
     output_keywords,
@@ -493,6 +494,9 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
                 " set in Settings. A Model step that names none runs on Claude.",
                 (*path, "backend"),
             )
+    for path, step in steps:
+        if problem := keeping_model.missing_model(step):
+            return _Problem(problem, (*path, "keep_model"))
     for path, step in steps:
         if "ask" in step and (problem := _ask_problem(step, path)) is not None:
             return problem
