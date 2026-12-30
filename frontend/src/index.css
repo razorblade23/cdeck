@@ -3278,6 +3278,84 @@ button.run-track-reason[aria-expanded='true'] {
   margin-top: 0.6rem;
 }
 
+/* The findings of a Run, under each step's name: rows with a line between, no box of their own. */
+.run-findings,
+.run-findings-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+}
+
+.run-findings {
+  gap: 0.75rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+
+.run-findings :is(h2, h3) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.run-findings h2 {
+  font-size: 1.05rem;
+}
+
+.run-findings h3 {
+  font-size: 0.95rem;
+}
+
+.run-findings :is(h2, h3) small,
+.run-finding-facts {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-finding-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.run-finding-rows > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.2rem;
+  padding: 0.5rem 0;
+  overflow-wrap: anywhere;
+}
+
+.run-finding-rows > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.run-findings p.muted:not(.run-finding-facts),
+.run-finding-title {
+  font-size: 0.875rem;
+}
+
+.run-finding-title {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-finding-text {
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 600px) {
+  .run-findings summary {
+    min-height: 2.75rem;
+    align-content: center;
+  }
+}
+
 .run-unreached-toggle {
   display: flex;
   align-items: center;

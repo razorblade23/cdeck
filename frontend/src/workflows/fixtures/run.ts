@@ -102,6 +102,7 @@ export function aRun(overrides: Partial<Run> = {}): Run {
     reached_file_changing_step: false,
     outline: [],
     retry: { offered: false, refusal: { code: 'none', message: 'No Retry.' } },
+    findings: null,
     ...overrides,
   }
 }
