@@ -74,8 +74,6 @@ function RunChildrenDialog({ target }: { target: RunChildrenTarget }) {
         ...dialogProps.style,
         ...(dialogProps.className === undefined && {
           width: 'min(40rem, calc(100% - 1rem))',
-          maxHeight: 'calc(100% - 2rem)',
-          overflowY: 'auto',
         }),
       }}
     >
