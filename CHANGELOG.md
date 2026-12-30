@@ -4,6 +4,8 @@ What changed in cdeck, newest first. Each merged Pull request adds its title und
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-30
+
 - Keep long code, the header and the edit form within their room ([#698](https://github.com/razorblade23/cdeck/pull/698))
 - Keep the keyboard focus on Move, and on the Task number pressed in the Blocked view ([#700](https://github.com/razorblade23/cdeck/pull/700))
 - Keep text you typed or sent from being lost, repeated or overwritten ([#699](https://github.com/razorblade23/cdeck/pull/699))
