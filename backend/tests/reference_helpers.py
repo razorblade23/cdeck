@@ -13,6 +13,7 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from run_helpers import approved_text, dispatched, finished, get_run
+from test_findings import finding
 from test_sync import sync
 from test_tasks import board
 from test_triage_pipeline import REPO, a_project
@@ -70,23 +71,43 @@ NOT_RUN = {"outcome": "not_run", "summary": "The suite could not be run."}
 DESCRIBED = {"description": "## Summary\nThe crash is gone."}
 
 
-def reviewed(verdict: str = "clean", **more: str) -> dict:
-    """The output of a review or recheck: every field is required."""
-    found = {
+def reviewed(verdict: str = "clean", *found: dict, **more: str) -> dict:
+    """The output of the review of `small` and `trivial`: every field is required. A `fix`
+    verdict with no findings given has one that blocks."""
+    listed = list(found) or ([finding()] if verdict == "fix" else [])
+    output = {
         "verdict": verdict,
-        "brief": "" if verdict == "clean" else "Fix the off-by-one in parse().",
-        "judgement": (
-            "1. Spec: fix. 2. Standards: reject, tooling enforces it. 3. Spec: defer, other module."
-        ),
-        "standards": "One nit.",
-        "spec": "All met.",
+        "findings": listed,
+        "tidy_ups": "none",
+        "brief": "" if verdict == "clean" else "#1 lib/total.kt:7 adds twice.",
+        "page_check": "not_needed",
+        "head": "0" * 40,
+        "note": "",
         "questions": "",
     }
-    return {**found, **more}
+    return {**output, **more}
 
 
-def fixed(outcome: str = "fixed") -> dict:
-    return {"outcome": outcome, "summary": "Fixed parse().", "questions": ""}
+def page_checked(verdict: str = "clean", *found: dict, **more: str) -> dict:
+    """The output of a Page check."""
+    listed = list(found) or ([finding(title="The button is hidden")] if verdict == "fix" else [])
+    output = {
+        "findings": listed,
+        "verdict": verdict,
+        "pages": "seen",
+        "unseen": "",
+        "brief": "" if verdict == "clean" else "#1 The button is hidden at phone size.",
+        "checked": "Pressed every control.",
+    }
+    return {**output, **more}
+
+
+def fixed(outcome: str = "fixed", pages: str = "") -> dict:
+    return {"outcome": outcome, "summary": "Fixed parse().", "questions": "", "pages": pages}
+
+
+def tidied(*answers: tuple[int, str]) -> dict:
+    return {"answers": [{"number": n, "result": r, "reason": ""} for n, r in answers]}
 
 
 def at_a_gate(client: TestClient, run_id: int) -> dict:

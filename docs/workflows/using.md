@@ -588,7 +588,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
   Where it is put is checked when you save, by the file validator, and the reason is shown on the Step: only a Condition or a Notify Step may come after it, it is the only one on a path, and an Agent Step that changes files, or a Combine Step, must come before it on every path (a Condition whose every branch has one counts).
 - The Task goes to Done when the Run ends, not at the merge: moving a Task to Done cancels its Run.
   A Sync that sees the merge before then leaves the Task alone, and a Run that waited for the Task begins as soon as it is in Done.
-- The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, and for `breakdown` the last review, after any fix, was `clean` and no Child Task was left out), so turning on **Let Runs merge without you** is all it takes.
+- The shipped `trivial`, `small` and `breakdown` Workflows hold a Merge step, only where their checks passed (the full test suite `passed`, the review, and for `trivial` and `small` the Page check, `clean` or overruled by you, and for `breakdown` no Child Task left out), so turning on **Let Runs merge without you** is all it takes.
   Each of those steps has `resolve: {}` and `fix_checks:`. A Project with no checks on GitHub needs `verify` commands under `resolve:`, in its own copy of the file, for a resolved Conflict to be merged without you.
   A blocked, escalated, failing or questioning path never reaches it, and the Run's Notification says so (a suite that was `not_run` fails the Run).
   `implement.yaml` has none: it runs no checks, and as a Child Run's Workflow its step would always be Skipped.
@@ -733,7 +733,7 @@ verify:
   Without a network Grant nothing can be downloaded: dependencies such as `.venv` and `node_modules` must already be in the Worktree.
 
 The shipped Workflows have no active `verify:` block, as the commands and folders are those of one repository.
-The build step of [`implement.yaml`](implement.yaml), the implement and fix steps of [`small.yaml`](small.yaml), the implement step of [`trivial.yaml`](trivial.yaml) and the fix step of [`breakdown.yaml`](breakdown.yaml) hold a commented example instead.
+The build step of [`implement.yaml`](implement.yaml), the implement, fix and tidy steps of [`small.yaml`](small.yaml) and [`trivial.yaml`](trivial.yaml) and the fix step of [`breakdown.yaml`](breakdown.yaml) hold a commented example instead.
 Fill in your Project's own commands in your copy and uncomment it.
 Without it, cdeck itself runs no check after the Agent: only the prompt asks the Agent to run them.
 

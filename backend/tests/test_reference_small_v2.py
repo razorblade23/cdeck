@@ -3,7 +3,6 @@ old file took, as Guards and a Repeat, through the Run seam with the stand-in Ag
 """
 
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -38,8 +37,6 @@ from test_web_push import register
 from worktree_helpers import updated
 
 pytestmark = pytest.mark.usefixtures("no_ci_is_found_at_once")
-
-BODY = ("review", "fix")
 
 
 def run_of(
@@ -86,12 +83,15 @@ def test_the_file_is_version_2_and_flat() -> None:
         "post-brief",
         "implement",
         "polish",
+        "stuck-note",
+        "overrule",
+        "look",
+        "tidy",
         "suite",
         "describe",
         "merge",
         "report-merged",
     ]
-    assert [s["id"] for s in text["steps"][6]["steps"]] == list(BODY)
 
 
 def test_a_brief_with_questions_carried_on_without_answering_only_notifies(
@@ -198,9 +198,9 @@ def test_a_clean_review_in_pass_1_skips_the_fix_and_merges(
     assert kinds(github) == ["create_ready_pull_request", "merge"]
     assert github.writes[0][-1] == f"Closes #1\n\n{DESCRIBED['description']}"
     _, _implement, review, _suite, describe = stand_in_claude.calls(claude)
-    for told in ("Fixed it.", reviewed()["judgement"], SUITE["summary"]):
+    for told in ("Fixed it.", SUITE["summary"]):
         assert told in prompt_of(describe)
-    assert "Pass 1" in prompt_of(review)
+    assert "Pass 1 of at most 3" in " ".join(prompt_of(review).split())
     assert BRIEF in prompt_of(review)
     assert "{{" not in prompt_of(review)
     assert "full test suite passed" in the_message(push_sender)
@@ -307,51 +307,17 @@ def test_a_fix_review_fixes_on_the_brief_and_reviews_the_fix_in_pass_2_then_merg
     assert kinds(github) == ["create_ready_pull_request", "merge"]
     assert github.writes[0][-1] == f"Closes #1\n\n{DESCRIBED['description']}"
     describe = prompt_of(stand_in_claude.calls(claude)[-1])
-    for told in ("Fixed it.", reviewed()["judgement"], "Fixed parse().", SUITE["summary"]):
+    for told in ("Fixed it.", "Total is wrong", "Fixed parse().", SUITE["summary"]):
         assert told in describe
     review_1, fix, review_2 = (c for c in stand_in_claude.calls(claude)[2:5])
     assert fix_brief in prompt_of(fix)
-    assert BRIEF not in prompt_of(fix)
-    assert "Pass 1" in prompt_of(review_1)
-    assert "Pass 2" in prompt_of(review_2)
-    assert fix_brief in prompt_of(review_2)
+    assert BRIEF in prompt_of(fix)
+    assert "Pass 1 of at most 3" in " ".join(prompt_of(review_1).split())
+    assert "Pass 2 of at most 3" in " ".join(prompt_of(review_2).split())
     assert "Fixed parse()." in prompt_of(review_2)
     assert BRIEF in prompt_of(review_2)
     assert "It crashes" in prompt_of(review_2)
     assert "review clean" in the_message(push_sender)
-
-
-def test_a_review_still_saying_fix_in_pass_2_runs_the_fixer_again_and_merges_nothing(
-    client: TestClient,
-    git: FakeGit,
-    github: FakeGitHub,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
-    push_sender: FakePushSender,
-) -> None:
-    results = [
-        brief(),
-        implemented(),
-        reviewed("fix"),
-        fixed("partial"),
-        reviewed("fix", brief="The second item is still wrong."),
-        fixed(),
-    ]
-
-    done = run_of(client, git, github, tmp_path, workflows, claude, *results)
-
-    assert done["state"] == "completed", done
-    assert [(s["key"], s["pass_number"]) for s in done["steps"] if s["key"] == "fix"] == [
-        ("fix", 1),
-        ("fix", 2),
-    ]
-    assert_skipped(done, "suite", "describe", "merge", "report-merged")
-    assert len(stand_in_claude.calls(claude)) == 6  # no suite
-    message = the_message(push_sender)
-    assert "review fix after 2 Passes" in message
-    assert "finish it in a Session" in message
-    assert github.writes == []
 
 
 def test_a_review_that_needs_info_makes_the_run_asking_then_carrying_on_only_notifies(
@@ -471,7 +437,7 @@ def test_a_fix_that_needs_info_makes_the_run_asking(
     workflows: Path,
     claude: Path,
 ) -> None:
-    asking = {"outcome": "needs_info", "summary": "-", "questions": "Which one? Recommended: A."}
+    asking = {**fixed("needs_info"), "questions": "Which one? Recommended: A."}
 
     done = run_of(
         client,
@@ -488,19 +454,3 @@ def test_a_fix_that_needs_info_makes_the_run_asking(
 
     assert done["state"] == "asking"
     assert done["asking"]["step_key"] == "fix"
-
-
-def test_the_review_is_the_read_only_orchestrator_and_the_fixer_works_from_the_brief_alone() -> (
-    None
-):
-    body = yaml.safe_load((WORKFLOWS / "small.yaml").read_text())["steps"][6]["steps"]
-    review, fix = body
-
-    assert review["skill"] == "mattpocock-skills:code-review"
-    assert review["changes_files"] is False
-    assert review["limits"] == {"minutes": 30, "usd": 5}
-    assert review["ask"] == {"when": {"verdict": ["needs_info"]}, "questions": "questions"}
-    assert "assess" not in review
-    refs = re.findall(r"{{ *([^}]*?) *}}", review["prompt"])
-    assert {"task", "brief.brief", "polish.pass", "review.brief", "fix.summary"} <= set(refs)
-    assert re.findall(r"{{ *([^}]*?) *}}", fix["prompt"]) == ["parallel_work", "review.brief"]

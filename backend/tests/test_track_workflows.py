@@ -114,8 +114,8 @@ def with_examples_uncommented(text: str) -> str:
 @pytest.mark.parametrize(
     ("name", "steps"),
     [
-        ("small", ["implement", "fix"]),
-        ("trivial", ["implement"]),
+        ("small", ["implement", "fix", "tidy"]),
+        ("trivial", ["implement", "fix", "tidy"]),
         ("implement", ["build"]),
         ("breakdown", ["fix"]),
     ],
@@ -205,7 +205,12 @@ def test_trivial_implements_at_once_with_no_gate_and_reports(
         "implement": "succeeded",
         "polish": "succeeded",
         "review": "succeeded",
+        "page-check": "skipped",  # no page changed
         "fix": "skipped",  # the review was clean
+        "stuck-note": "skipped",
+        "overrule": "skipped",
+        "look": "skipped",
+        "tidy": "skipped",
         "suite": "succeeded",
         "describe": "succeeded",
         "merge": "skipped",  # the Project's switch is off
@@ -532,7 +537,7 @@ def test_the_implement_workflow_has_no_merge_step() -> None:
     assert "merge" not in [s["type"] for s in steps_of("implement").values()]
 
 
-# --- the review, fix and recheck of trivial (ADR-0045) ------------------------------------------
+# --- the review loop of trivial: its paths are in test_review_loop.py ----------------------
 
 
 def a_trivial_run(*args, results: list[dict], allowed: bool = True) -> dict:
@@ -543,7 +548,7 @@ def a_trivial_run(*args, results: list[dict], allowed: bool = True) -> dict:
 
 
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_a_fix_review_fixes_on_the_brief_alone_rechecks_runs_the_suite_and_merges(
+def test_a_fix_review_fixes_on_the_brief_rechecks_runs_the_suite_and_merges(
     client: TestClient,
     git: FakeGit,
     github: FakeGitHub,
@@ -578,48 +583,12 @@ def test_a_fix_review_fixes_on_the_brief_alone_rechecks_runs_the_suite_and_merge
     _, review, fix, recheck, _suite, _describe = stand_in_claude.calls(claude)
     assert brief_text in prompt_of(fix)
     assert "{{" not in prompt_of(fix)
-    # Nothing else of the review reaches the fixer.
-    assert "One nit." not in prompt_of(fix)
-    assert "reject, tooling enforces it" not in prompt_of(fix)
-    assert brief_text in prompt_of(recheck)
+    assert "Pass 2 of at most 3" in " ".join(prompt_of(recheck).split())
     assert "Fixed parse()." in prompt_of(recheck)
-    assert "code-review" in prompt_of(review)
+    assert review is not recheck
     message = the_message(push_sender)
     assert "full test suite passed" in message
-    assert "reject, tooling" not in message  # free Agent output is left to the Run page
-
-
-@pytest.mark.usefixtures("no_ci_is_found_at_once")
-def test_a_review_that_still_says_fix_in_pass_2_fixes_again_and_merges_nothing(
-    client: TestClient,
-    git: FakeGit,
-    github: FakeGitHub,
-    tmp_path: Path,
-    workflows: Path,
-    claude: Path,
-    push_sender: FakePushSender,
-) -> None:
-    register(client)
-    results = [
-        implemented(),
-        reviewed("fix"),
-        fixed("partial"),
-        reviewed("fix", brief="The second item is still wrong."),
-        fixed(),
-    ]
-
-    done = a_trivial_run(client, git, github, tmp_path, workflows, claude, results=results)
-
-    assert done["state"] == "completed", done
-    assert (took(done)["suite"], took(done)["merge"]) == ("skipped", "skipped")
-    assert took(done)["fix"] == "succeeded"
-    # The change from version 1: the fixer runs a second time, and nothing reviews it.
-    assert len(stand_in_claude.calls(claude)) == 5
-    assert github.writes == []
-    message = the_message(push_sender)
-    assert "review fix after 2 Passes" in message
-    assert "The second item" not in message
-    assert "Nothing was merged" in message
+    assert "Total is wrong" not in message  # free Agent output is left to the Run page
 
 
 @pytest.mark.usefixtures("no_ci_is_found_at_once")
@@ -723,7 +692,7 @@ def test_a_fix_that_needs_info_makes_the_run_asking(
     workflows: Path,
     claude: Path,
 ) -> None:
-    asking = {"outcome": "needs_info", "summary": "-", "questions": "Which one? Recommended: A."}
+    asking = {**fixed("needs_info"), "questions": "Which one? Recommended: A."}
 
     done = a_trivial_run(
         client,
@@ -739,44 +708,11 @@ def test_a_fix_that_needs_info_makes_the_run_asking(
     assert done["asking"]["step_key"] == "fix"
 
 
-def test_the_review_is_a_read_only_orchestrator_and_its_second_pass_confirms_the_brief() -> None:
-    steps = steps_of("trivial")
-
-    for key in ("review",):
-        step = steps[key]
-        assert step["skill"] == "mattpocock-skills:code-review"
-        assert step["changes_files"] is False
-        assert step["model"] == "opus"
-        assert step["limits"] == {"minutes": 30, "usd": 5}
-        assert step["grants"] == ["python"]
-        assert "assess" not in step  # a finding never escalates the Assessment
-        required = set(step["output"]["required"])
-        assert required == {"verdict", "brief", "judgement", "standards", "spec", "questions"}
-        assert step["output"]["properties"]["verdict"]["enum"] == ["clean", "fix", "needs_info"]
-        assert step["ask"]["when"] == {"verdict": ["needs_info"]}
-        assert "Sonnet" in step["prompt"] and "Opus" in step["prompt"]
-        assert "issue tracker" in step["prompt"]
-        assert "merge-base" in step["prompt"]
-        assert "{{ polish.pass }}" in step["prompt"]
-        assert "confirm that each item of the brief" in step["prompt"]
-        assert "{{ fix.summary }}" in step["prompt"]
-
-
-def test_the_fixer_takes_the_default_model_and_works_from_the_brief_alone() -> None:
-    fix = steps_of("trivial")["fix"]
-
-    assert "model" not in fix
-    assert fix["limits"] == {"minutes": 60, "usd": 10}
-    assert fix.get("changes_files", True) is True
-    assert "gate" not in [s["type"] for s in steps_of("trivial").values()]
-    assert re.findall(r"{{ *([^}]*?) *}}", fix["prompt"]) == ["parallel_work", "review.brief"]
-
-
 def test_the_agent_that_implements_is_told_not_to_run_the_review() -> None:
     assert "Do not run `code-review`" in steps_of("trivial")["implement"]["prompt"]
 
 
-# The review, fix and Guards of small are checked in test_reference_small_v2.py (T-911).
+# The Guards of small are checked in test_reference_small_v2.py, the loop in test_review_loop.py.
 
 
 def test_the_small_agent_that_implements_is_told_not_to_run_the_review() -> None:
