@@ -4588,6 +4588,8 @@ export interface components {
             reason: string;
             /** Covered By */
             covered_by: string;
+            /** Not Fixed */
+            not_fixed: boolean;
             task?: components["schemas"]["FindingTaskRead"] | null;
         };
         /**

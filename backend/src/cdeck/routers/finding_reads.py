@@ -35,6 +35,8 @@ class RunFindingRead(BaseModel):
     state: Literal["open", "fixed", "rejected", "deferred"]
     reason: str
     covered_by: str
+    # An open tidy-up that the fixer which was to settle it left.
+    not_fixed: bool
     task: FindingTaskRead | None = None
 
 
@@ -54,21 +56,21 @@ def read_findings(db: Session, run: Run) -> list[StepFindingsRead] | None:
     listed = findings.of_run(db, run)
     linked = finding_tasks.links(db, run, listed)
 
-    def read(step_key: str, finding: dict) -> RunFindingRead:
-        of_it = linked.get((step_key, int(finding["number"])))
-        if of_it is None:
-            return RunFindingRead(**finding)
-        task, covers = of_it
-        assert task.id is not None and task.number is not None
-        link = FindingTaskRead(id=task.id, number=task.number, covers=covers)
-        return RunFindingRead(**finding, task=link)
+    def read(one: findings.StepFindings, finding: dict) -> RunFindingRead:
+        link = None
+        if (of_it := linked.get((one.key, int(finding["number"])))) is not None:
+            task, covers = of_it
+            assert task.id is not None and task.number is not None
+            link = FindingTaskRead(id=task.id, number=task.number, covers=covers)
+        not_fixed = finding["number"] in one.not_fixed
+        return RunFindingRead(**finding, not_fixed=not_fixed, task=link)
 
     return [
         StepFindingsRead(
             step_key=one.key,
             step_id=one.step_id,
             pass_number=one.pass_number,
-            findings=[read(one.key, finding) for finding in one.findings],
+            findings=[read(one, finding) for finding in one.findings],
         )
         for one in listed
     ]

@@ -28,6 +28,7 @@ from cdeck.workflows import (
     local_steps,
     records,
     rendering,
+    settling,
     track_changes,
 )
 from cdeck.workflows.mcp_servers import request_servers
@@ -129,14 +130,17 @@ def build(
             step.get("grants_document") or run.workflow, step.get("grants", [])
         ),
         "task_files": _task_files(session_host, engine, task) if has_tools else None,
-        "output_schema": findings.filled(
-            track_changes.offering(
-                step.get("output"),
-                step.get("assess"),
-                kinds.names(project),
-                [area["name"] for area in project.areas],
+        "output_schema": settling.filled(
+            findings.filled(
+                track_changes.offering(
+                    step.get("output"),
+                    step.get("assess"),
+                    kinds.names(project),
+                    [area["name"] for area in project.areas],
+                ),
+                step.get("findings"),
             ),
-            step.get("findings"),
+            step.get("settles"),
         ),
         "limits": {
             **default_limits(agent_of_step(run, step)),
@@ -163,7 +167,8 @@ def adjust(
     """Set on a built request what is for this one Attempt: the model of a fallback or of a
     Verify round (`verify_model`), and the `limits` raised or set for it.
     """
-    if local_steps.awaits_fallback(step):
+    # An Agent step's fallback is all in the definition it is carried out by.
+    if local_steps.awaits_fallback(step) and definition["type"] == "model":
         request["model"] = local_steps.fallback_model(run, definition)
     if verify_model is not None:
         request["model"] = verify_model  # over the one chosen at Dispatch too

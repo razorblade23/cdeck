@@ -21,6 +21,7 @@ const CONTEXT_REFERENCES = [
   'history',
   'parallel_work',
   'open_tasks',
+  'your_words',
 ]
 
 /** Whether the text at `path` may hold references: a Step's prompt, message or comment. */
@@ -68,8 +69,11 @@ export const caretAfterSelecting = (was: number | null, start: number, end: numb
 export function offersAt(text: string, path: Path, value: string, caret: number | null): string[] {
   const typed = caret === null || !holdsReferences(path) ? null : referenceAt(value, caret)
   if (!typed) return []
-  return offeredReferences(text, path.slice(0, -1)).filter((reference) =>
-    reference.toLowerCase().includes(typed.query.toLowerCase()),
+  return offeredReferences(text, path.slice(0, -1)).filter(
+    (reference) =>
+      // Only a prompt may hold `{{ your_words }}`.
+      (reference !== 'your_words' || path.at(-1) === 'prompt') &&
+      reference.toLowerCase().includes(typed.query.toLowerCase()),
   )
 }
 

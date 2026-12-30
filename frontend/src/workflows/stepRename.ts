@@ -15,7 +15,10 @@ const ALLOWED = /^[A-Za-z][A-Za-z0-9_-]*$/
 /** The fields whose text may hold `{{ }}` references, as in `TEXT_FIELDS` of `files.py`. */
 const TEXT_FIELDS = ['prompt', 'message', 'comment', 'note']
 
-/** The fields of each kind that name a Step, either as `<step>` or as `<step>.<field>`. */
+/**
+ * The fields of each kind that name a Step, either as `<step>` or as `<step>.<field>`. `*` stands
+ * for each item of a list.
+ */
 export type NamingFields = Record<string, string[][]>
 
 function marked(field: unknown, path: string[], shared: KindSchema['$defs']): string[][] {
@@ -26,6 +29,7 @@ function marked(field: unknown, path: string[], shared: KindSchema['$defs']): st
   return [
     ...(node['x-names-step'] ? [path] : []),
     ...Object.entries(node.properties ?? {}).flatMap(([name, child]) => marked(child, [...path, name], shared)),
+    ...(node.items ? marked(node.items, [...path, '*'], shared) : []),
   ]
 }
 
@@ -74,8 +78,13 @@ function stepsOf(list: unknown, at: Path, found: Found[]): void {
   })
 }
 
-const get = (value: unknown, keys: string[]): unknown =>
-  keys.reduce<unknown>((held, key) => mapping(held)[key], value)
+/** What stands at `keys`, with where it stands: each item of a list where they say `*`. */
+function standing(value: unknown, keys: string[], at: Path): { path: Path; value: unknown }[] {
+  if (keys.length === 0) return [{ path: at, value }]
+  const [key, ...rest] = keys
+  if (key !== '*') return standing(mapping(value)[key], rest, [...at, key])
+  return Array.isArray(value) ? value.flatMap((item, i) => standing(item, rest, [...at, i])) : []
+}
 
 /** Why `to` can't be an id, or null. */
 function idProblem(to: string): string | null {
@@ -123,8 +132,10 @@ export function renameStepId(
       if (made !== value) write([...path, field], made)
     }
     for (const keys of naming[String(step.type)] ?? []) {
-      const made = renameNaming(get(step, keys), from, to)
-      if (made !== null) write([...path, ...keys], made)
+      for (const found of standing(step, keys, path)) {
+        const made = renameNaming(found.value, from, to)
+        if (made !== null) write(found.path, made)
+      }
     }
   }
   for (const edit of edits) {

@@ -1,11 +1,13 @@
 """The Passes of a Repeat step (ADR-0063), beside the kind in `step_kinds.repeat`.
 
 A Repeat step stays running while its body runs, as Passes. Its output is `{pass, met}`: the Pass it
-is in (the number of Passes run, once it has ended) and whether `until` matched. Each Step of a Pass
+is in (the number of Passes run, once it has ended) and whether `until` matched. `until` is one
+`{value, in}` or a list of them, all of which must match (ADR-0080). Each Step of a Pass
 is a new record that says its Pass, so the Attempts, outputs and Answers of earlier Passes stay. The
-Run asks `settle` each time it is about to reach its next Step: that ends the Repeat after the Step
-`until` names matched, begins the next Pass when one is done, or fails the Repeat when `max` is
-spent.
+Run asks `settle` each time it is about to reach its next Step: that checks `until` once the last
+Step it names has succeeded or was Skipped, ends the Repeat on a match (or, with
+`last_pass: check_only`, in the last Pass without one), begins the next Pass when one is done, or
+fails the Repeat when `max` is spent.
 """
 
 from typing import Any
@@ -13,7 +15,7 @@ from typing import Any
 from sqlmodel import Session
 
 from cdeck.board.models import utcnow
-from cdeck.workflows import files, rendering
+from cdeck.workflows import files, step_values
 from cdeck.workflows.models import Step
 from cdeck.workflows.step_kinds.progress import Done, Failed, Progress
 
@@ -120,27 +122,70 @@ def _fields(step: dict[str, Any]) -> list[str]:
     return []
 
 
-def matched(definition: dict[str, Any], records: list[Step]) -> bool:
-    """Whether the Step `until` names has succeeded among the records with one of its values."""
+def conditions(definition: dict[str, Any]) -> list[dict[str, Any]]:
+    """What `until` asks, each as `{value, in}`, whether the file writes one or a list."""
     until = definition["until"]
-    key, field = until["value"].split(".", 1)
-    wanted = {rendering.as_text(value) for value in until["in"]}
-    return any(
-        r.key == key
-        and r.state == "succeeded"
-        and isinstance(r.output, dict)
-        and field in r.output
-        and rendering.as_text(r.output[field]) in wanted
-        for r in records
-    )
+    return until if isinstance(until, list) else [until]
+
+
+def last_named(definition: dict[str, Any]) -> str:
+    """The id of the Step, of those `until` names, that comes last in the body: `until` is checked
+    once it has run.
+    """
+    named = {condition["value"].split(".", 1)[0] for condition in conditions(definition)}
+    return [inner["id"] for inner in definition["steps"] if inner["id"] in named][-1]
+
+
+def _checked(definition: dict[str, Any], records: list[Step]) -> bool:
+    """Whether the Pass of these records has reached the check of `until`."""
+    last = last_named(definition)
+    return any(r.key == last and r.state in ("succeeded", "skipped") for r in records)
+
+
+def _holds(condition: dict[str, Any], steps: list[Step]) -> bool:
+    """A Step that has no output yet counts as matching, so that only what a Step did say keeps
+    the loop open. An output that lacks the field says something else than the values listed.
+    """
+    found = step_values.matches(condition, steps)
+    if found is None:
+        return not step_values.has_output(condition["value"], steps)
+    return found
+
+
+def matched(definition: dict[str, Any], steps: list[Step]) -> bool:
+    """Whether all of `until` matches, on each Step's latest output among all of the Run's."""
+    return all(_holds(condition, steps) for condition in conditions(definition))
+
+
+def _references(definition: dict[str, Any]) -> str:
+    return " and ".join(condition["value"] for condition in conditions(definition))
+
+
+def _skip_rest(
+    db: Session,
+    run_id: int,
+    steps: list[Step],
+    step: Step,
+    records: list[Step],
+    reason: str,
+) -> None:
+    """Record as Skipped each Step of the Repeat step's Pass that was not reached."""
+    assert step.definition is not None
+    reached = {r.key for r in records}
+    for left in files.walk(step.definition["steps"]):
+        if left["id"] in reached:
+            continue
+        steps.append(Step.skipped(run_id, len(steps), left, _number(step), reason))
+        db.add(steps[-1])
 
 
 def settle(db: Session, run_id: int, steps: list[Step]) -> tuple[Step, Progress] | None:
     """Carry on each running Repeat step, as the Run is about to reach its next Step: one whose
-    `until` matched ends, with the Steps of the Pass not yet reached Skipped; one whose Pass is
-    done begins the next; one whose Passes are spent Fails. A Repeat with a Guard (which reads
-    `met`) that ends, either way, is returned as Done instead, for the core to apply, and one
-    that Fails is returned as Failed. `steps` takes the Skipped records.
+    `until` matched ends, with the Steps of the Pass not yet reached Skipped, as does one with
+    `last_pass: check_only` whose `until` didn't match in the last Pass; one whose Pass is done
+    begins the next; one whose Passes are spent Fails. A Repeat with a Guard (which reads `met`)
+    that ends, either way, is returned as Done instead, for the core to apply, and one that Fails
+    is returned as Failed. `steps` takes the Skipped records.
     """
     from cdeck.workflows.run_lookup import next_definition  # here: it imports this module
 
@@ -149,17 +194,20 @@ def settle(db: Session, run_id: int, steps: list[Step]) -> tuple[Step, Progress]
             continue
         definition, number = step.definition, _number(step)
         records = in_pass(step, steps)
-        if matched(definition, records):
+        checked = _checked(definition, records)
+        met = checked and matched(definition, steps)
+        ends_unmet = (
+            checked and number >= definition["max"] and definition.get("last_pass") == "check_only"
+        )
+        if met or ends_unmet:
+            what = _references(definition)
             reason = (
-                f"{definition['until']['value']} matched, so the Repeat ended in Pass {number}."
+                f"{what} matched, so the Repeat ended in Pass {number}."
+                if met
+                else f"{what} didn't match in the last Pass, so the Repeat ended at its check."
             )
-            reached = {r.key for r in records}
-            for left in files.walk(definition["steps"]):
-                if left["id"] in reached:
-                    continue
-                steps.append(Step.skipped(run_id, len(steps), left, number, reason))
-                db.add(steps[-1])
-            step.output = output_of(number, met=True)
+            _skip_rest(db, run_id, steps, step, records, reason)
+            step.output = output_of(number, met=met)
             if "guard" in definition:
                 return step, Done()
             step.state, step.finished_at = "succeeded", utcnow()
@@ -169,6 +217,6 @@ def settle(db: Session, run_id: int, steps: list[Step]) -> tuple[Step, Progress]
             elif "guard" in definition:
                 return step, Done(output_of(number, met=False))
             else:
-                spent = f"{definition['until']['value']} never matched in {number} Passes."
+                spent = f"{_references(definition)} never matched in {number} Passes."
                 return step, Failed(SPENT, spent)
     return None

@@ -67,6 +67,7 @@ from cdeck.workflows import (
     local_steps,
     merge_step,
     occupancy,
+    plan_limit_fallback,
     queue_wait,
     records,
     rendering,
@@ -1055,7 +1056,9 @@ class Runs:
         last = last_attempt(db, step.id)
         # The file's apply where there is no Attempt yet, or none since the last one was answered:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
-        base = last.limits if last is not None and last.answer is None else {}
+        base = {}
+        if last is not None and last.answer is None:
+            base = plan_limit_fallback.limits_to_carry(run, definition_of(run, step.key), last)
         # After `verify_failed` only the commands run again, on the branch as you left it; the
         # output stays that of the Attempt that did the work (ADR-0053).
         verify_again = step.failure_reason == "verify_failed" and last is not None
@@ -1778,7 +1781,7 @@ class Runs:
         if again is not None:
             verify_rounds.run_again(self, db, run, task, step, again, definition, limits)
             return
-        values = self.values(db, run, [s for s in steps if s is not step])
+        values = self.values(db, run, [s for s in steps if s is not step], step)
         rounds = self._answered_rounds(db, step.id)
         steering = self._steering_messages(db, step.id)
         try:
@@ -1948,16 +1951,20 @@ class Runs:
         run.state = "asking"
         self._notify("asking", run, "An Agent step has questions for you.")
 
-    def values(self, db: Session, run: Run, steps: list[Step]) -> rendering.Values:
-        """What the Run's Steps may name, with the local context filled in from the Project."""
-        return values_of(db, run, steps, lambda name: self._context_value(db, run, name))
+    def values(
+        self, db: Session, run: Run, steps: list[Step], step: Step | None = None
+    ) -> rendering.Values:
+        """What the Run's Steps may name, with the local context filled in from the Project, for
+        the text of `step` where that is an Attempt's prompt.
+        """
+        return values_of(db, run, steps, lambda name: self._context_value(db, run, name, step))
 
-    def _context_value(self, db: Session, run: Run, name: str) -> str:
+    def _context_value(self, db: Session, run: Run, name: str, step: Step | None) -> str:
         task = db.get(Task, run.task_id)
         if task is None:
             raise rendering.RenderError(f"{{{{ {name} }}}} has no value: the Task is gone.")
         project = get_project(db, task.project_id)
-        return local_context.context_value(name, db, self._git, run, project)
+        return local_context.context_value(name, db, self._git, run, project, step)
 
     def _answered_rounds(self, db: Session, step_id: int) -> list[rendering.Round]:
         """The questions and Answer of each round the Step has been through, oldest first, each in
@@ -2087,23 +2094,37 @@ class Runs:
             message = outcome.get("message")
             if result == "stopped_by_plan_limit" and attempt.reset:
                 message = f"It resets at {attempt.reset}."
-            if self._fall_back(db, run, step, attempt, message):
+            if self._fall_back(db, run, step, attempt, message, found):
                 return
             self._fail_step(run, step, reason, joined(message, note))
 
     def _fall_back(
-        self, db: Session, run: Run, step: Step, attempt: Attempt, message: str | None
+        self,
+        db: Session,
+        run: Run,
+        step: Step,
+        attempt: Attempt,
+        message: str | None,
+        found: checks.Findings | None = None,
     ) -> bool:
         """Follow a local Attempt that failed for one of `local_steps.FALLBACK_REASONS` with one
-        Attempt of the same Step on Claude, with a note on why, as the Queue and the caps allow
-        (ADR-0028).
-        Whether it was begun. An Attempt on Claude, and so a failed fallback, is never followed.
+        Attempt of the same Step on Claude (ADR-0028), or one Stopped by Plan limit with one of the
+        Step's `fallback` (ADR-0081), with a note on why, as the Queue and the caps allow.
+        Whether it was begun. A failed fallback is never followed. Nor is an Attempt after which
+        the checks `found` something: a new one would take that as it is.
         """
-        if not local_steps.is_followed_by_fallback(attempt):
+        if local_steps.is_followed_by_fallback(attempt):
+            assert attempt.reason is not None
+            why = " ".join(part for part in (FAILURE_TEXT.get(attempt.reason), message) if part)
+            step.fallback_note = local_steps.fallback_note(attempt, why)
+        elif plan_limit_fallback.follows(run, definition_of(run, step.key), attempt) and (
+            found is None or found.reason() is None
+        ):
+            reached = FAILURE_TEXT["stopped_by_plan_limit"]
+            why = " ".join(part for part in (reached, message) if part)
+            step.fallback_note = plan_limit_fallback.note(attempt, why)
+        else:
             return False
-        assert attempt.reason is not None
-        why = " ".join(part for part in (FAILURE_TEXT.get(attempt.reason), message) if part)
-        step.fallback_note = local_steps.fallback_note(attempt, why)
         steps = list(
             db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position)))
         )

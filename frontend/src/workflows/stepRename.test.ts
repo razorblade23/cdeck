@@ -140,7 +140,7 @@ test('the fields that name a Step are read from the schema, nested ones by their
   assert.deepEqual(NAMING, {
     // The block the five kinds that take `when` refer to.
     when: [['value']],
-    agent: [['when', 'value']],
+    agent: [['when', 'value'], ['settles', 'findings']],
     model: [['when', 'value']],
     condition: [['value']],
     task: [['when', 'value'], ['create', 'from']],
@@ -148,7 +148,8 @@ test('the fields that name a Step are read from the schema, nested ones by their
     delegate: [['tasks'], ['approved_by']],
     join: [['delegate']],
     combine: [['join']],
-    repeat: [['until', 'value']],
+    repeat: [['until', 'value'], ['until', '*', 'value']],
+    untilItem: [['value']],
     gate: [['when', 'value']],
   })
   assert.deepEqual(namingFields({ $defs: {} }), {})
@@ -159,7 +160,7 @@ test('every field the schema marks as naming a Step is followed by a rename', ()
     for (const path of paths) {
       const value = path.length > 1 || kind === 'condition' ? 'plan.out' : 'plan'
       let nested: unknown = value
-      for (const key of [...path].reverse()) nested = { [key]: nested }
+      for (const key of [...path].reverse()) nested = key === '*' ? [nested] : { [key]: nested }
       const text = `steps:\n  - { id: plan, type: agent }\n  - ${JSON.stringify({ id: 'x', type: kind, ...(nested as object) })}\n`
       const edits = renameStepId(text, 'plan', 'outline', NAMING)
       assert.ok(Array.isArray(edits), `${kind}.${path.join('.')}: ${String(edits)}`)

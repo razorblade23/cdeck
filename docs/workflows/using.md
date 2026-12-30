@@ -265,6 +265,7 @@ A Run whose Workflow has a step with [`findings:`](spec.md#findings-adr-0070-adr
 - The lists of two steps are never merged, so a fault that two steps found shows twice.
 - Under a step, open findings come first, then deferred ones. The rejected and fixed ones are folded under their counts, such as "1 rejected, 2 fixed".
 - Each finding shows its number and title, its grade (**Blocking** or **Tidy-up**, none for the others), its state, where it is and what is wrong. A rejected or deferred one shows its reason.
+- A step with [`settles:`](spec.md#settling-the-tidy-ups-adr-0075) changes what its earlier step's list shows, once it has Succeeded: a tidy-up it fixed is folded with the fixed ones, one it disputed is rejected with its reason, and one it left out reads **Not fixed** and still counts as open.
 - The heading counts the open findings of all steps. Before any step gave a list the section says "No findings yet.", and a step whose list is empty says "No findings.".
 
 A deferred finding also links to [its Task](#deferred-findings-become-tasks): **Task T-12** for the one made of it, **Covered by T-12** for one that already covered it. A press opens the Task on the board.
@@ -881,6 +882,7 @@ Typing `{{` in a prompt (a Model step's too), a message or an Issue step's comme
 Choosing one writes the whole reference, such as `{{ triage.comment }}`.
 
 - `issue`, `task.title` and the local context names (`open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`, `open_tasks`; see [Context for Model steps](spec.md#context-for-model-steps), [Parallel work](spec.md#parallel-work) and [Open Tasks](spec.md#open-tasks)) are always listed.
+- [`your_words`](spec.md#your-words) is listed in a prompt only.
 - `<step>.<field>` is listed for each output field of an Agent step, and `answer` and `note` of a Gate, of the Steps certain to have run, as for [a Condition's value](#a-conditions-value-and-cases).
   A reference needs no `enum` or required field.
 - A field whose name a reference can't hold, one with a space, `-` or `.`, say, is not listed.
@@ -1267,5 +1269,10 @@ A limit past its reset time is ignored, and with nothing known **nothing is held
 An Agent step that the Agent could not go on with because a Plan limit was reached ends **Stopped by Plan limit**: the Run is Failed, with the reset time if known, and the usual failure Notification is sent.
 cdeck doesn't wait for the reset and carry on by itself.
 [Retry](#a-run-that-failed-or-was-cancelled) after it.
+
+An Agent step whose file names a [`fallback`](spec.md#fall-back-at-a-plan-limit-adr-0081) doesn't fail there: cdeck makes one more Attempt of the step with the second Agent, with the same prompt and Grants.
+That Attempt says why it was made, above its turns and tokens.
+The Run fails only if it fails too, and no Notification is sent before that.
+A Retry starts with the first Agent again.
 
 How cdeck recognises such a hit is [not yet confirmed against a real one](https://github.com/razorblade23/cdeck/issues/222), so one may show as an ordinary failure, or the other way round.

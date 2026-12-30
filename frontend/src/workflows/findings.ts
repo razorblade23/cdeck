@@ -54,7 +54,11 @@ function row(finding: Finding): FindingRow {
   return {
     number: finding.number,
     title: finding.title,
-    facts: [GRADES[finding.grade], STATES[finding.state], finding.where].filter(
+    facts: [
+      GRADES[finding.grade],
+      finding.not_fixed ? 'Not fixed' : STATES[finding.state],
+      finding.where,
+    ].filter(
       (fact): fact is string => !!fact,
     ),
     problem: finding.problem,

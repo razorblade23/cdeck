@@ -189,6 +189,16 @@
           "description": "A JSON Schema with a top-level object. A field a Condition reads is a required enum."
         },
         "findings": { "type": "string", "minLength": 1, "description": "The array field of `output` that holds the step's list of findings, without `items`: cdeck fills in the shape of a finding and checks the list (ADR-0075)." },
+        "settles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["findings", "from"],
+          "properties": {
+            "findings": { "type": "string", "minLength": 1, "x-names-step": true, "description": "The id of an earlier step with `findings`, whose open tidy-ups this step settles." },
+            "from": { "type": "string", "minLength": 1, "description": "The array field of `output` that holds what became of each tidy-up, without `items`: cdeck fills in `number`, `result` (`fixed` or `disputed`) and `reason`." }
+          },
+          "description": "For a fix that nobody reviews: the step says of each open tidy-up whether it fixed it or disputes it, and the findings show that (ADR-0075)."
+        },
         "grants": { "type": "array", "items": { "$ref": "#/$defs/name" }, "description": "Names of the file's `grants` that widen what the step may reach. They add up." },
         "mcp_servers": {
           "type": "array",
@@ -209,6 +219,18 @@
         "model": { "type": "string", "minLength": 1, "description": "The model the step's Agent runs with. A model you choose for that Agent at Dispatch comes first, unless the step has `keep_model`. Left out, the Agent's Default model in Settings." },
         "keep_model": { "type": "boolean", "description": "Keeps the step on its own `model:`, whatever model you choose at Dispatch. Needs a `model:`." },
         "thinking": { "enum": ["low", "medium", "high", "xhigh", "max"], "description": "The Thinking level: how hard the Agent thinks in this step. Left out, the Agent's own default. Where a model lacks the level, Claude Code runs the next lower one and Codex fails the step." },
+        "fallback": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["agent"],
+          "properties": {
+            "agent": { "enum": ["claude-code", "codex"], "description": "The Agent that takes over. It can't be the one the step runs on." },
+            "model": { "type": "string", "minLength": 1, "description": "Its model. Left out, that Agent's Default model in Settings. A model chosen at Dispatch never applies." },
+            "thinking": { "$ref": "#/$defs/agent/properties/thinking", "description": "Its Thinking level. Left out, that Agent's own default." },
+            "limits": { "$ref": "#/$defs/agent/properties/limits", "description": "The limits of its Attempt. Those left out are that Agent's defaults, not the step's." }
+          },
+          "description": "A second Agent for when the step is Stopped by Plan limit: cdeck then makes one more Attempt of the step with it, with the same prompt and Grants, which must be valid for both Agents. Any other failure fails the step as usual."
+        },
         "pull_request": {
           "type": "object",
           "additionalProperties": false,
@@ -564,7 +586,7 @@
     "repeat": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Version 2 only. Runs its own steps again and again, each time through a Pass, until a value one of them wrote matches `until`, at most `max` Passes. `until` is checked right after the step it names, so a match ends the Repeat at once and skips the rest of that Pass. If `max` is spent with no match, the step fails, unless it has a `guard` on `met`, which then ends the Run Completed with its message when it does not match. A reference to a step inside reads its latest Pass; `{{ <id>.pass }}` is the Pass number (inside it, and after it how many ran) and `{{ <id>.met }}` whether `until` matched. It holds only Agent, Model, Condition, Gate and Notify steps, and no other Repeat step.",
+      "description": "Version 2 only. Runs its own steps again and again, each time through a Pass, until a value one of them wrote matches `until`, at most `max` Passes. `until` is checked right after the step it names (the last of them, for a list), so a match ends the Repeat at once and skips the rest of that Pass. If `max` is spent with no match, the step fails, unless it has `last_pass: check_only` or a `guard` on `met`; the Guard then ends the Run Completed with its message when it does not match. A reference to a step inside reads its latest Pass; `{{ <id>.pass }}` is the Pass number (inside it, and after it how many ran) and `{{ <id>.met }}` whether `until` matched. It holds only Agent, Model, Condition, Gate and Notify steps, and no other Repeat step.",
       "x-use-when": "A review and its fix should go round until the review is clean, a few times at most.",
       "examples": [{"id": "polish", "type": "repeat", "max": 2, "until": {"value": "review.verdict", "in": ["clean"]}, "steps": [{"id": "review", "type": "model", "prompt": "Is the work clean?", "output": {"type": "object", "required": ["verdict"], "properties": {"verdict": {"type": "string", "enum": ["clean", "fix"]}}}}, {"id": "fix", "type": "agent", "prompt": "Fix what the review found."}]}],
       "required": ["max", "until", "steps"],
@@ -574,16 +596,28 @@
         "guard": { "$ref": "#/$defs/guard", "description": "Lets the Run carry on after the Repeat only if `met` has one of the values you list. With it, a Repeat that spends `max` without a match no longer fails." },
         "max": { "type": "integer", "minimum": 1, "maximum": 3, "description": "How many Passes at most, from 1 to 3." },
         "until": {
-          "type": "object",
+          "type": ["object", "array"],
           "additionalProperties": false,
           "required": ["value", "in"],
           "properties": {
             "value": { "type": "string", "x-names-step": true, "pattern": "^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z_][A-Za-z0-9_]*$", "description": "A field of the output of a step directly in `steps`, which must be an `enum`." },
             "in": { "type": "array", "minItems": 1, "items": { "type": ["string", "boolean", "number"] }, "description": "The values that end the Repeat, each one of the `enum`." }
           },
-          "description": "When the Repeat ends: checked right after the step `value` names has succeeded."
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/untilItem" },
+          "description": "When the Repeat ends: one `value` with its `in`, or a list of them, all of which must match. Checked once the last step it names has succeeded or was skipped, on each step's latest output of any Pass. A step with no output counts as matching."
         },
+        "last_pass": { "enum": ["check_only"], "description": "Ends the last Pass at the check of `until`: where it doesn't match, the Repeat ends with `met` false, the rest of that Pass is skipped and the Run goes on." },
         "steps": { "$ref": "#/$defs/stepList", "description": "The steps of one Pass, in order." }
+      }
+    },
+    "untilItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "in"],
+      "properties": {
+        "value": { "$ref": "#/$defs/repeat/properties/until/properties/value", "x-names-step": true },
+        "in": { "$ref": "#/$defs/repeat/properties/until/properties/in" }
       }
     },
     "gate": {

@@ -18,6 +18,7 @@ function finding(number: number, more: Partial<Finding> = {}): Finding {
     state: 'open',
     reason: '',
     covered_by: '',
+    not_fixed: false,
     ...more,
   }
 }
@@ -134,4 +135,17 @@ test('a deferred finding names the Task made of it, or the one that covers it', 
     step.deferred.map((row) => row.task),
     [{ words: 'Task', name: 'T-7', taskId: 40 }, { words: 'Covered by', name: 'T-3', taskId: 41 }, null],
   )
+})
+
+test('an open tidy-up that the fixer left reads as not fixed, and still counts as open', () => {
+  const section = findingsSection([
+    list('review', [finding(1, { grade: 'tidy_up', not_fixed: true })]),
+  ])!
+
+  assert.deepEqual(section.steps[0].open[0].facts, [
+    'Tidy-up',
+    'Not fixed',
+    'internal/ledger/sum.go:7',
+  ])
+  assert.equal(section.open, 1)
 })

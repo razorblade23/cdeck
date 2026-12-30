@@ -17,6 +17,8 @@ export type SchemaNode = {
   /** A block several kinds share, such as `#/$defs/when`. */
   $ref?: string
   properties?: Record<string, unknown>
+  /** What each item is, of a field that may be a list. */
+  items?: unknown
 }
 
 export type KindChoice = { kind: AddableKind; label: string; description: string; useWhen: string }

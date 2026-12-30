@@ -4,14 +4,16 @@ must keep, how it reads as text, and `of_run`, which gives each step's latest li
 
 The model keeps the list and returns it whole; cdeck stores no finding of its own. Whatever reads
 the findings of a Run goes through `of_run`, so that what cdeck lays on top of a step's list (an
-Answer of yours that overrules a finding, a fixer that settles a tidy-up) is laid there once.
+Answer of yours that overrules a finding, a fixer that settles a tidy-up, see `settling`) is laid
+there once.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlmodel import Session, col, select
 
+from cdeck.workflows import settling
 from cdeck.workflows.models import Attempt, Run, Step
 
 _TEXT = {"type": "string"}
@@ -201,28 +203,47 @@ class StepFindings:
     step_id: int  # the record that gave it
     pass_number: int | None
     findings: list[dict[str, Any]]  # copies: changing them stores nothing
+    # The numbers of the open tidy-ups that a fixer was to settle and left.
+    not_fixed: frozenset[int] = frozenset()
 
 
 def of_run(db: Session, run: Run) -> list[StepFindings]:
     """The findings of each step of the Run, from its latest list, in the order the steps were
     first reached. The lists of two steps are never merged. A step that has given no list is not
-    among them.
+    among them. On a list lies what a later step that `settles` it said of its tidy-ups.
     """
     fields = fields_in(run.workflow)
     if not fields:
         return []
+    settlers = settling.settlers_in(run.workflow)
     query = (
         select(Step)
-        .where(Step.run_id == run.id, col(Step.key).in_(fields))
+        .where(Step.run_id == run.id, col(Step.key).in_({*fields, *settlers}))
         .order_by(col(Step.position), col(Step.id))
     )
     latest: dict[str, StepFindings] = {}
+    # In the order the Steps were recorded, so a newer list replaces what was settled on the one
+    # before it.
     for step in db.exec(query):
-        field = fields[step.key]
-        found = step.output.get(field) if isinstance(step.output, dict) else None
-        if isinstance(found, list):
+        output = step.output if isinstance(step.output, dict) else {}
+        if step.key in settlers and step.state == "succeeded":
+            target, field = settlers[step.key]
+            if target in latest and isinstance(answers := output.get(field), list):
+                latest[target] = _settle(latest[target], answers)
+        if step.key in fields and isinstance(found := output.get(fields[step.key]), list):
             assert step.id is not None
             latest[step.key] = StepFindings(
-                step.key, field, step.id, step.pass_number, [dict(f) for f in found]
+                step.key, fields[step.key], step.id, step.pass_number, [dict(f) for f in found]
             )
     return list(latest.values())
+
+
+def _settle(one: StepFindings, answers: list[dict[str, Any]]) -> StepFindings:
+    settled = settling.settled(one.findings, answers)
+    return replace(
+        one,
+        findings=settled,
+        not_fixed=frozenset(
+            int(f["number"]) for f in settled if f["grade"] == "tidy_up" and f["state"] == "open"
+        ),
+    )

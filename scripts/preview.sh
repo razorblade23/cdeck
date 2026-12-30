@@ -16,6 +16,7 @@
 #   $URL/workflows has `checked`, a file with a warning of a missing Verify directory
 #   $URL/workflows has `polish`, a version 2 file with a Repeat; $URL/runs/4 is a Run of it in
 #            its second Pass, with the findings of two of its steps in every state
+#   $URL/workflows has `looked`, a Repeat with a list in `until` and `last_pass`
 #   $ASSESSED $UNTRIAGED   a Task with an Assessment, and one without; $URL/runs/2 is a Run of an
 #            assessed Task whose Escalate kept the Track, and $URL/runs/3 waits At the Gate for a
 #            Track change
@@ -118,7 +119,15 @@ steps:
           fix:
             - { id: say, type: notify, message: "Fixing after {{ review.verdict }}" }
         otherwise: []
-      - { id: fix, type: agent, changes_files: false, prompt: "Fix what the review found." }
+      - id: fix
+        type: agent
+        changes_files: false
+        prompt: "Fix what the review found."
+        settles: { findings: review, from: answers }
+        output:
+          type: object
+          properties:
+            answers: { type: array }
       - id: pages
         type: model
         prompt: Use the pages that changed.
@@ -129,6 +138,38 @@ steps:
           properties:
             findings: { type: array }
   - { id: done, type: notify, message: "Polished in {{ polish.pass }} Passes" }
+YAML
+# A Repeat that waits for two values and ends its last Pass at the check (ADR-0080).
+cat > "$S/config/cdeck/workflows/looked.yaml" <<'YAML'
+version: 2
+projects: [Sample]
+steps:
+  - id: polish
+    type: repeat
+    max: 3
+    last_pass: check_only
+    until:
+      - { value: review.verdict, in: [clean] }
+      - { value: try_it.result, in: [works, not_tried] }
+    steps:
+      - id: review
+        type: model
+        prompt: Is the work clean?
+        output:
+          type: object
+          required: [verdict]
+          properties:
+            verdict: { type: string, enum: [clean, fix] }
+      - id: try_it
+        type: agent
+        changes_files: false
+        prompt: Use what changed.
+        output:
+          type: object
+          required: [result]
+          properties:
+            result: { type: string, enum: [works, broken, not_tried] }
+      - { id: fix, type: agent, changes_files: false, prompt: "Fix what was found." }
 YAML
 # A file whose Verify command names a directory the Sample Project doesn't have, so it has a warning.
 cat > "$S/config/cdeck/workflows/checked.yaml" <<'YAML'
@@ -250,13 +291,19 @@ found = [
             reason="Only listed: a matter of taste."),
     finding(6, "Totals round differently in the export", grade="other", state="deferred", older=True,
             reason="The export's own Task covers it.", covered_by="T-1"),
+    finding(8, "A comment still names the old function", grade="tidy_up", basis="none"),
+    finding(9, "A test name says the opposite of what it checks", grade="tidy_up", basis="none"),
+]
+answers = [
+    {"number": 8, "result": "fixed", "reason": ""},
+    {"number": 9, "result": "disputed", "reason": "The name says what is refused, which is what it checks."},
 ]
 rows = [
     ("polish", "repeat", "running", {"pass": 2, "met": False}, None),
     ("review", "model", "succeeded", {"verdict": "fix", "findings": found}, 1),
     ("decide", "condition", "succeeded", None, 1),
     ("say", "notify", "succeeded", None, 1),
-    ("fix", "agent", "succeeded", {}, 1),
+    ("fix", "agent", "succeeded", {"answers": answers}, 1),
     ("pages", "model", "succeeded", {"findings": []}, 1),
     ("review", "model", "running", None, 2),
 ]

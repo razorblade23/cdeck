@@ -19,7 +19,7 @@ const triage = readFileSync(
 )
 
 const READY = ['steps', 1, 'cases', 'ready_for_agent']
-const ALWAYS = ['task', 'issue', 'task.title', 'open_issues', 'files', 'commits', 'glossary', 'kinds', 'areas', 'history', 'parallel_work', 'open_tasks']
+const ALWAYS = ['task', 'issue', 'task.title', 'open_issues', 'files', 'commits', 'glossary', 'kinds', 'areas', 'history', 'parallel_work', 'open_tasks', 'your_words']
 const TRIAGE = ['triage.outcome', 'triage.category', 'triage.comment']
 const APPROVE = ['approve.answer', 'approve.note']
 
@@ -123,6 +123,11 @@ test('the list is open only where a reference is being typed in a text that may 
   assert.deepEqual(offersAt(ONE, PROMPT, 'See {{ zz', 9), [])
   assert.deepEqual(offersAt(ONE, ['description'], 'See {{ ', 7), [])
   assert.deepEqual(offersAt(ONE, PROMPT, 'See {{ ', null), [])
+})
+
+test('your words are offered in a prompt only', () => {
+  assert.deepEqual(offersAt(ONE, PROMPT, '{{ your', 7), ['your_words'])
+  assert.deepEqual(offersAt(ONE, ['steps', 0, 'message'], '{{ your', 7), [])
 })
 
 test('typing opens the list, moving the caret never does, and a selection closes it', () => {
