@@ -271,7 +271,8 @@ def test_a_conflict_found_as_the_step_begins_is_resolved_verified_and_merged(
     ours, branch = scene.head, scene.branch
     theirs = scene.land({"a.txt": "theirs\n"})
 
-    done = scene.go().checks()
+    assert answer(scene.client, scene.run["id"], "go", "Keep both lines.").status_code == 200
+    done = scene.checks()
 
     assert done["state"] == "completed", done
     step = scene.merge(done)
@@ -297,6 +298,8 @@ def test_a_conflict_found_as_the_step_begins_is_resolved_verified_and_merged(
     prompt = str(stand_in_claude.calls(claude)[1]["stdin"])
     for told in ("A merge met a conflict", "`main`", branch, "a.txt", "the work"):
         assert told in prompt, told
+    assert "What the user said during this Run" in prompt
+    assert "Note at Gate ask (go): Keep both lines." in prompt
     assert "asking" not in prompt
     assert task_of(scene.client, scene.task)["column"] == "done"
 

@@ -19,10 +19,11 @@ from cdeck.board.models import Task
 from cdeck.board.projects import get_project
 from cdeck.board.worktrees import session_directory
 from cdeck.git import GitError
-from cdeck.workflows import files, records, task_text, verifying
+from cdeck.workflows import files, records, rendering, task_text, verifying
 from cdeck.workflows.models import Attempt, Run, Step
 from cdeck.workflows.run_context import AgentSteps
 from cdeck.workflows.step_kinds.progress import Failed, Progress, Running
+from cdeck.workflows.your_words import your_words
 
 FIXED, CANNOT_FIX = "fixed", "cannot_fix"
 LISTED_FILES = 200  # how many uncommitted files a round is told of
@@ -219,6 +220,7 @@ The work on a Task is done, but cdeck's check of it failed. Fix what failed.
 ## What failed
 
 {commands}
+{rendering.said_text(your_words(db, run, step))}
 ## Rules
 
 - Fix only what failed. Do not redo or extend the work.
