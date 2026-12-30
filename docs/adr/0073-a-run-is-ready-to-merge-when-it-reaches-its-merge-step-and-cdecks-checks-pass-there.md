@@ -1,6 +1,6 @@
 # A Run is ready to merge when it reaches its Merge step and cdeck's checks pass there
 
-Status: accepted (T-1101), not built. Amends [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md) and [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md). Amended by [ADR-0074](0074-a-change-to-what-a-user-sees-gets-a-page-check-by-an-agent-that-uses-the-pages.md): a Run whose pages couldn't be seen stops at the same Gate. It is part of the review ladder (T-920), whose spec will say how it is built.
+Status: accepted (T-1101), not built. Amends [ADR-0042](0042-cdeck-merges-a-pull-request-by-your-press-or-a-merge-step.md) and [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md). Amended by [ADR-0074](0074-a-change-to-what-a-user-sees-gets-a-page-check-by-an-agent-that-uses-the-pages.md): a Run whose pages couldn't be seen stops at the same Gate. Amended by [ADR-0075](0075-a-reviews-findings-are-a-list-in-its-output-that-cdeck-reads-and-never-keeps.md): you mark single findings at the Gate, and your note is only the reason. It is part of the review ladder (T-920), whose spec will say how it is built.
 
 A Run that Completed looks the same whether its work is good or its test suite failed: both wait under To review, and the Merge dialog says nothing about the Run. In our past Runs, 31 Completed with a failed or missing suite or with blocked work, and 12 branches were merged by hand after their suite had failed. Three bug Tasks came from that.
 
@@ -39,7 +39,7 @@ A Run that Completed looks the same whether its work is good or its test suite f
 - **defer**: each becomes a Task, and the Run goes on the same way.
 - **stop**: the Run ends and nothing is merged.
 
-Where findings need different answers, your note at the Gate says so. Your Answer is the record, and no Agent can give it.
+Where findings need different answers, you mark them one by one at the Gate (ADR-0075). Your Answer is the record, and no Agent can give it.
 
 **Where you see it.** On the Desk, a Run that is ready to merge stays under To review, in green. One that is not, and that reached a Step that changes files, is listed under Needs you with its reason, unless you ended it by your Answer at a Gate. One that was not judged stays under To review, with no colour. The Run page and the Merge dialog show one short list: review, tests, Verify commands, commits since.
 

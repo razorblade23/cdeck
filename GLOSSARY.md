@@ -299,7 +299,7 @@ What one change is for: what is different afterwards, and for whom. With what is
 _Avoid_: Summary, objective, intent, "Not a goal" (say out of scope)
 
 **Finding**:
-One thing a review says about a change. It is judged Blocking, a Tidy-up or neither, and ends with one Disposition.
+One thing a review says about a change. It is judged Blocking, a Tidy-up or neither, and is **open** until it has its one Disposition.
 _Avoid_: Issue (which is on GitHub), comment, concern
 
 **Blocking**:
@@ -311,7 +311,7 @@ A true Finding about the change that is not Blocking and is cheap to fix, such a
 _Avoid_: Polish, nit, minor
 
 **Disposition**:
-How a Finding ended: fixed, rejected or deferred, with the reason. A deferred one is real wrong behaviour older than the change, or a Blocking one that you put off, and becomes a Task.
+How a Finding ended: fixed, rejected or deferred, with the reason. A deferred one is real wrong behaviour older than the change, or a Blocking one that you put off, and becomes a Task when its Run ends. To reject or defer, at a Gate, what a review still calls Blocking is to **overrule** it, which only you can do.
 _Avoid_: Mark, resolution (which is about Conflicts), status
 
 **Page check**:
