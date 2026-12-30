@@ -6,7 +6,7 @@
 import {
   SESSION_LABELS,
   SESSION_TONES,
-  runTone,
+  needsYouTone, runTone,
   type DeskData,
   type DeskRow,
   type RowTone,
@@ -529,7 +529,8 @@ export function stateParts(
   if (work?.run) {
     const { state } = work.run
     const quiet = state === 'cancelled' && !work.needsYouRun
-    parts.push({ text: runListLabel(state), tone: quiet ? 'quiet' : runTone(state) })
+    const tone = work.needsYouRun ? needsYouTone(state) : runTone(state)
+    parts.push({ text: runListLabel(state), tone: quiet ? 'quiet' : tone })
   }
   return parts
 }
@@ -551,7 +552,7 @@ const listed = (numbers: readonly number[]) => numbers.map(taskNumber).join(', '
 
 /** What needs you, in its tone, as on the Desk; null where nothing does. */
 function urgentTone(work: Work | null): RowTone | null {
-  if (work?.needsYouRun) return runTone(work.needsYouRun.state)
+  if (work?.needsYouRun) return needsYouTone(work.needsYouRun.state)
   return work?.needsYouSession ? SESSION_TONES[work.needsYouSession.session_state] : null
 }
 
