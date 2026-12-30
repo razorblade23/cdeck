@@ -256,12 +256,12 @@ found = [
             reason="It is older than this change and nothing dangerous comes of it."),
     finding(5, "A comment is wordy", grade="other", basis="none", state="rejected",
             reason="Only listed: a matter of taste."),
-    finding(6, "A comment still names the old function", grade="tidy_up", basis="none"),
-    finding(7, "A test name says the opposite of what it checks", grade="tidy_up", basis="none"),
+    finding(8, "A comment still names the old function", grade="tidy_up", basis="none"),
+    finding(9, "A test name says the opposite of what it checks", grade="tidy_up", basis="none"),
 ]
 answers = [
-    {"number": 6, "result": "fixed", "reason": ""},
-    {"number": 7, "result": "disputed", "reason": "The name says what is refused, which is what it checks."},
+    {"number": 8, "result": "fixed", "reason": ""},
+    {"number": 9, "result": "disputed", "reason": "The name says what is refused, which is what it checks."},
 ]
 rows = [
     ("polish", "repeat", "running", {"pass": 2, "met": False}, None),
