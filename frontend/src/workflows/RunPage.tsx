@@ -68,7 +68,7 @@ import {
   waitingKey,
 } from './runSummary'
 import { runPage } from './runPage'
-import { forgetRunDrafts, useRunDraft } from './runDrafts'
+import { forgetRunDrafts, steerDraftName, useRunDraft } from './runDrafts'
 import { PhoneRunBar, PhoneTabs, PhoneWaitingBar } from './phoneRun'
 import { phonePanelId, phoneTabId, RunTabContext, type PhoneTab } from './phoneTabs'
 import { TrackPicksButton } from './TrackPicksButton'
@@ -780,8 +780,8 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const runId = run.id
   const resume = useResumeAttempt(runId)
   const agentName = useAgentName(attempt.agent)
-  const steer = useSteer(runId)
-  const [message, setMessage] = useRunDraft(runId, `steer:${attempt.id}`, '')
+  const steer = useSteer(runId, attempt.id)
+  const [message, setMessage] = useRunDraft(runId, steerDraftName(attempt.id), '')
   const [open, setOpen] = useState(attempt.state === 'running')
   const log = useAttemptLog(runId, attempt.id, open, attempt.state)
   const now = useNow(15_000)
@@ -862,7 +862,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
           onSubmit={(e) => {
             e.preventDefault()
             const text = message.trim()
-            if (text && !steeringProblem(text)) steer.mutate({ attemptId: attempt.id, text }, { onSuccess: () => setMessage('') })
+            if (text && !steeringProblem(text) && !steer.sending) steer.mutate(text)
           }}
         >
           <label className="run-limit">
@@ -879,7 +879,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
             <button
               type="submit"
               data-variant="primary"
-              disabled={Boolean(steeringProblem(message)) || steer.isPending}
+              disabled={Boolean(steeringProblem(message)) || steer.sending}
             >
               Send
             </button>

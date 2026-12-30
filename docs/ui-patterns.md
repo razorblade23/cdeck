@@ -47,7 +47,7 @@ The phone comes first: design the 390px layout, then give the wide one more room
 - **Width and touch are separate questions.** Width decides the layout (`useNarrowScreen`, `usePanes`). Touch decides only what touch needs, at any width (`useTouchInput`): the key bar, Enter making a new line, the **Capture idea** button.
 - **Nothing depends on hover.** A tooltip adds to what is shown, and by touch a held press shows it. Dragging needs another way to do the same, as **Move** in the Task panel is.
 - **Back closes the top layer** in the phone layout. Anything that covers the page calls `useBackToClose`. In a wide window back is left alone, except where something takes the page's place, as an open Task does the Board's: it passes `fillsPage`, and back then closes what is open over it first, and then that. Such a page also closes on Escape (`useEscape`), keeps what it replaced mounted but `hidden`, and puts its scroll position and focus back.
-- **Keyboard shortcuts are extras** for the desktop, never the only way. Single keys do nothing while you type, and no single key does something final.
+- **Keyboard shortcuts are extras** for the desktop, never the only way. Single keys do nothing while you type, and no single key does something final. A key that acts on what a page shows goes through `useDeskKeys` or `useEscape`, which are silent while something is over the page. `useShortcut`, for `i` and `f`, doesn't look at that.
 
 ## Showing state
 
@@ -78,7 +78,7 @@ The words and rules of a Workflow Draft hold in Edit project too: the **Draft** 
 Every list and panel has all three:
 
 - **Empty:** one muted sentence. "Nothing needs you." Where there is a next step, say it: "Nothing to triage. Tap Capture idea to capture an Idea." Keep the heading, so that the place stays known.
-- **Loading:** a muted "Loading…" in place, with no skeletons and no full-page spinner. While data is refreshed, what was there stays. A wait of seconds on GitHub or git says instead what it waits for, with the [loading ring](../DESIGN.md#loading-ring) after it: "Looking at the branch and asking GitHub…".
+- **Loading:** a muted "Loading…" in place, with no skeletons and no full-page spinner. While data is refreshed, what was there stays. What stands in for something still loading can't be typed in. A wait of seconds on GitHub or git says instead what it waits for, with the [loading ring](../DESIGN.md#loading-ring) after it: "Looking at the branch and asking GitHub…".
 - **Failed:** what went wrong, in the danger colour with `role="alert"`, beside what failed. The rest of the page goes on working.
 
 ## Acting

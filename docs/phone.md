@@ -90,6 +90,14 @@ Above 900 px, where an open Task takes the Board's place, back closes it, after 
 
 With touch input (the same `pointer: coarse` condition as the [key bar](terminal.md#key-bar), at any width), the keyboard's Enter adds a new line in quick capture, so that an Idea can run over several lines, and the **Capture** button saves it. Without touch input, Enter saves and Shift+Enter adds a line. The text shown in the empty box says which applies. In the phone layout, and in the wider layout with touch input (the same condition, so a phone held sideways has it), **Capture idea** in the header opens quick capture. In the wider layout it is at the right end, before the icons, not behind **More**, and the button follows a change of touch input without a reload. Without touch input the wider layout has no button, and `i` opens quick capture. The empty Inbox says "Tap Capture idea" wherever the header has the button, and "Press i" otherwise.
 
+Quick capture opens at once, on every page that has it, and an Idea can be typed before the Projects are there.
+It says "No project" until they are.
+Then the Project it starts from is chosen, unless you chose one yourself.
+That is the Project shown, in the [Focus view](focus-view.md#focus-view) the current Task's, and on the [Terminal](terminal.md#terminal) page its Task's.
+Once chosen this way, it stays while capture is open.
+While the Idea is saved, the text and the Project can't be changed and the button says **Capturing…**.
+If saving fails, the text stays, with the reason under it.
+
 ## Ideas, Projects and Sessions
 
 You manage them in the phone layout as on a wider window, with each screen fitting its width:

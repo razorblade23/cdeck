@@ -1,11 +1,13 @@
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type FormEvent,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { flushSync } from 'react-dom'
 import { useAgentName } from '../agents/api'
@@ -52,6 +54,10 @@ import { useTaskFiles } from './useTaskFiles'
 
 type Props = {
   task: Task
+  /** Whether another Task is being read to take this one's place: this one can't be used. */
+  loadingAnother: boolean
+  /** Why the Task last asked for could not be opened in place of this one. */
+  openFailure: string | null
   onClose: () => void
   /** The Task has been deleted here, with whatever was typed in it. */
   onDeleted: () => void
@@ -142,10 +148,13 @@ const TWO_COLUMNS: Part[] = [
  * its Issue, so they are read-only. In the phone layout the panel fills the window and scrolls.
  * From 601 to 900 px it lies over the board's right edge. Above that it is a page in place of the
  * board, with the actions and the folded rows in a column of their own from 1200 px. The path and
- * Close always stay at the top. What is folded is not remembered from one opening to the next.
+ * Close always stay at the top. While another Task is read to take this one's place, all but Close
+ * is inert. What is folded is not remembered from one opening to the next.
  */
 export function TaskPanel({
   task,
+  loadingAnother,
+  openFailure,
   onClose,
   onDeleted,
   opening,
@@ -169,6 +178,7 @@ export function TaskPanel({
   const projectColour = useProjectColourStyle(task.project_id)
   const canLink = !linked && Boolean(project?.github_repo)
   const { panel, top } = useScrollPadding(placement === 'page')
+  useKeptFocus(panel, loadingAnother)
 
   function closeEditor() {
     flushSync(() => setEditing(false))
@@ -328,36 +338,68 @@ export function TaskPanel({
       className={placement === 'full' ? 'task-panel fits-phone' : 'task-panel'}
       data-placement={placement}
       data-columns={twoColumns ? 2 : 1}
+      data-loading-another={loadingAnother || undefined}
+      aria-busy={loadingAnother}
       style={{
         ...projectColour,
         ...PLACEMENT_STYLES[placement],
       }}
     >
       <div ref={top} className="panel-top">
-        <TaskPath task={task} onOpen={onOpenTask} />
+        <div className="panel-top-path">
+          <TaskPath task={task} onOpen={onOpenTask} inert={loadingAnother} />
+          {loadingAnother && (
+            <p role="status" className="loading-line">
+              Loading the Task you opened…
+            </p>
+          )}
+          {openFailure !== null && <p role="alert">Could not open the Task: {openFailure}</p>}
+        </div>
         <IconButton icon="close" label="Close" onClick={onClose} />
       </div>
-      <div className="task-panel-parts">
+      <div className="task-panel-parts" inert={loadingAnother}>
         {/* Keyed, so that each keeps its state when the window's width changes their order. */}
         {(twoColumns ? TWO_COLUMNS : ONE_COLUMN).map((part) => (
           <Fragment key={part}>{parts[part]}</Fragment>
         ))}
       </div>
-      {runs.dialog}
-      {askingChildren !== null && (
-        <DeleteParentDialog
-          question={askingChildren}
-          childCount={task.children.length}
-          hasParent={task.parent_id != null}
-          onCancel={() => setAskingChildren(null)}
-          onConfirm={(children) => {
-            setAskingChildren(null)
-            deleteTask(task.has_session === true, false, children)
-          }}
-        />
-      )}
+      {/* Its questions too, as one may be open already. */}
+      <div inert={loadingAnother} style={{ display: 'contents' }}>
+        {runs.dialog}
+        {askingChildren !== null && (
+          <DeleteParentDialog
+            question={askingChildren}
+            childCount={task.children.length}
+            hasParent={task.parent_id != null}
+            onCancel={() => setAskingChildren(null)}
+            onConfirm={(children) => {
+              setAskingChildren(null)
+              deleteTask(task.has_session === true, false, children)
+            }}
+          />
+        )}
+      </div>
     </aside>
   )
+}
+
+/**
+ * An inert element loses the focus. When loading ends with the same Task still shown, as after a
+ * failed read, gives it back to the element in the panel that had it, unless it has gone elsewhere.
+ */
+function useKeptFocus(panel: RefObject<HTMLElement | null>, inert: boolean) {
+  const had = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const focused = document.activeElement
+    if (inert) {
+      // Still focused here: the browser takes the focus away only after this.
+      had.current =
+        focused instanceof HTMLElement && panel.current?.contains(focused) ? focused : null
+      return
+    }
+    if (had.current && focused === document.body) had.current.focus({ preventScroll: true })
+    had.current = null
+  }, [panel, inert])
 }
 
 /**
@@ -385,7 +427,8 @@ function useScrollPadding(inPage: boolean) {
 
 /**
  * A Local Task's title and body, to edit together. The draft is from the moment this opens, and
- * only what is changed in it is saved, so that a newer title or body is not overwritten. While it
+ * only what is changed in it is saved, so that a newer title or body is not overwritten. A changed
+ * body keeps the path of every file added to it since. While it
  * is being saved nothing can be typed, as that would be lost when the form closes. Files can be
  * attached, except to a Task in Done, and are uploaded once the title and body are saved.
  */
