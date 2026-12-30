@@ -23,6 +23,7 @@ const sidebar = [
     items: [
       'workflows/file',
       'workflows/run',
+      'workflows/review',
       'workflows/questions',
       'workflows/failed-run',
       'workflows/triage',

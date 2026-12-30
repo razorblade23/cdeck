@@ -46,7 +46,7 @@ A Merge step doesn't read what earlier Steps said. Name the ones whose word says
 - The tests count only for the very commit that would be merged. If the testing Step committed something, or someone committed after it, that commit wasn't tested.
 - A Conflict or a failed check that an Agent fixes during the Merge step counts as tested if the `verify` commands or a GitHub check passed on the result.
 
-The Starting points `small` and `trivial` name their review, their check of changed pages and their full test suite here.
+The Starting points `small`, `trivial` and `breakdown` name their review, their check of changed pages and their full test suite here. See [how they review](/cdeck/workflows/review/).
 
 If one isn't met, the Step fails and nothing is merged. Look at the branch, then press **Merge** yourself, or [retry](#retry-after-the-branch-moved). In a Project without tests, leave `tested` out.
 

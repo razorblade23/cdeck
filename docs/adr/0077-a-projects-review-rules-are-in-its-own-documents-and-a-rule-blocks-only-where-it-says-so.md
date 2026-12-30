@@ -1,6 +1,6 @@
 # A Project's review rules are in its own documents, and a rule blocks only where it says so
 
-Status: accepted (T-1151), not built. Amends [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md): breaking a rule that says it blocks is blocking too. It is part of the review ladder (T-920), whose spec will say how it is built.
+Status: accepted (T-1151). Amends [ADR-0070](0070-a-finding-blocks-only-with-a-wrong-outcome-and-every-finding-ends-with-one-disposition.md): breaking a rule that says it blocks is blocking too. It is part of the review ladder (T-920), whose spec will say how it is built.
 
 Projects differ in what a review must look for. Kiro Crew keeps such rules in a file for its reviewers, each with a flag that says whether it blocks and patterns for the files it covers. In cdeck, copies of the shipped Workflows had got lines of their own, naming the Project's documents and the rules to check above all. ADR-0070 also left a gap: a change that breaks a design rule, with no wrong outcome to show and no cheap fix, was neither blocking nor a tidy-up, and would be merged.
 

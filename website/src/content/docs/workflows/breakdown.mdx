@@ -83,7 +83,7 @@ Before it returns, the Agent reads its own changes against the Child Task, fixes
 
 A Child Run that asks or fails is on the Desk under **Needs you**. Those that don't build on it carry on, but the branches are [combined](/cdeck/steps/combine/) only when every Child Run is Completed or Cancelled. So [one that failed](/cdeck/steps/join/#when-a-child-run-fails) holds up the end until you deal with it.
 
-Then, on the combined branch:
+Then, on the combined branch, cdeck [reviews the work](/cdeck/workflows/review/):
 
 1. One Agent reviews everything against the spec and reports. A second one runs the two-part code review, checks both reports in the code and lists what it finds. Where a page changed, a third uses it in the running app.
 2. Only a finding that blocks, such as a wrong outcome or a missed point of the spec, goes to a fixer. The work goes back at most twice. Later rounds check the list and what the fix changed.

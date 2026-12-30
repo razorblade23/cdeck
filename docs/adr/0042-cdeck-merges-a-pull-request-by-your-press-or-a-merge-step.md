@@ -10,7 +10,7 @@ See also [ADR-0038](0038-an-agent-may-resolve-a-combine-steps-conflicts-and-a-ga
 
 Amended by [ADR-0068](0068-a-merge-steps-conflict-may-be-resolved-by-an-agent-and-agents-are-told-of-parallel-work.md): a Merge step may opt in, with `resolve:`, to having an Agent resolve its Conflict with the default branch.
 
-Amended by [ADR-0073](0073-a-run-is-ready-to-merge-when-it-reaches-its-merge-step-and-cdecks-checks-pass-there.md), not built yet: the Merge step says whether a Run is ready to merge, also where it merges nothing, and the dialog says when it is not.
+Amended by [ADR-0073](0073-a-run-is-ready-to-merge-when-it-reaches-its-merge-step-and-cdecks-checks-pass-there.md): the Merge step says whether a Run is ready to merge, also where it merges nothing, and the dialog says when it is not.
 
 Only a merge into the default branch frees a Run that waits for a blocker (ADR-0040), and cdeck could only open a draft. Each Task therefore needed you three times on GitHub, and then a Sync, before the next one could begin. The last 40 Pull requests here were merged a median of 43 seconds after they were opened, none with a review on GitHub: what held up the work was that you had to be there, not the reviewing.
 

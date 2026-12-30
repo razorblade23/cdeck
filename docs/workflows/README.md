@@ -169,6 +169,8 @@ examples choose where it matters:
   retrospective of T-670 a Standards review on Opus cost an estimated $1.44, against $0.24 on Sonnet.
 - The `fix` steps keep the Default model.
 
+With a Codex plan, [Codex can be the main reviewer](codex-review.md).
+
 A model chosen at Dispatch overrides all of these, except on a step with
 [`keep_model: true`](spec.md#keeping-a-steps-model-adr-0078). The `review`, `page-check`, `suite` and
 `describe` steps of `trivial.yaml`, `small.yaml` and `breakdown.yaml` have it, and so has `breakdown`'s
@@ -249,6 +251,9 @@ work goes round a review loop that ends. A Run that goes well asks you nothing.
 
 `trivial.yaml` and `small.yaml` have the loop described here, and [`breakdown.yaml`](#breakdownyaml) has it
 with a second reviewer in Pass 1.
+These files run on Claude Code alone. With a Codex plan, paste [the Codex block](codex-review.md) into
+your copy: Codex reviews in Pass 1, and `review` marks what it found. The package holds the same text
+(`backend/src/cdeck/workflows/codex-review.md`), and a test keeps the two identical.
 
 `polish` is a Repeat of at most three Passes. It holds `review`, `page-check` and `fix`, ends as soon as
 both checks are `clean` (`until` is a list), and with `last_pass: check_only` the third Pass only checks,

@@ -35,6 +35,7 @@ Docs are written one sentence to a line, so that two edits to one paragraph seld
 
 - [Using Workflows](workflows/using.md): Dispatch, the Run page, Gates, Asking, the Workflows page, Triggers and Plan limits.
 - [Example Workflows](workflows/README.md): one per way of working a Task, and a local Triage.
+- [Codex as the main reviewer](workflows/codex-review.md): the block to paste into `small`, `trivial` or `breakdown`.
 - [Workflow spec](workflows/spec.md): the file format, Runs and Agent steps.
 - [Assessments and Tracks](workflows/tracks.md): what Triage says a Task is, and which Workflow each Project's rules run for it.
 - [Run children](workflows/run-children.md): carry out a Parent Task's `ready-for-agent` Child Tasks in blocker order after one confirmation.
