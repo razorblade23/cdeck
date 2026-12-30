@@ -46,6 +46,7 @@ import { guardStop, skippedLine } from './guardStop'
 import {
   attemptFigures,
   attemptLabel,
+  attemptRanWith,
   attemptRound,
   attemptTime,
   endedBy,
@@ -788,6 +789,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
   const figures = attemptFigures(attempt, now)
   const merge = mergeLine(attempt.merge)
   const round = attemptRound(attempt)
+  const ranWith = attemptRanWith(attempt)
   const lines = logLines(log.data?.events ?? [], undefined, attempt.state !== 'running')
   return (
     <details
@@ -800,7 +802,7 @@ function AttemptFold({ run, attempt }: { run: Run; attempt: RunAttempt }) {
         {figures.time} · {figures.spend}
       </summary>
       <p className="muted">
-        {attempt.backend && `${attempt.backend} · ${attempt.model} · `}
+        {ranWith && `${ranWith} · `}
         {figures.turns} · {figures.tokens}
         {attempt.reset && ` · the Plan limit resets ${new Date(attempt.reset).toLocaleString()}`}
       </p>

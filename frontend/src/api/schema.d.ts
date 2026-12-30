@@ -2526,6 +2526,8 @@ export interface components {
             backend?: string | null;
             /** Model */
             model?: string | null;
+            /** Thinking */
+            thinking?: string | null;
             /** Note */
             note?: string | null;
             /** Cost Usd */

@@ -1,4 +1,5 @@
-"""The request for an Attempt: its prompt, skill, directory, Grants, limits, model and Backend.
+"""The request for an Attempt: its prompt, skill, directory, Grants, limits, model, Thinking level
+and Backend.
 
 `Runs` starts the Attempt, holds the locks and changes the states. Nothing here does, and nothing
 here knows `Runs`: each function is given what it needs.
@@ -132,6 +133,7 @@ def build(
         },
         # The model chosen at Dispatch never applies to a local Attempt: the Backend's own does.
         "model": backend.model if backend else chosen_model(db, run, step, adapter, launchers),
+        "thinking": step.get("thinking"),  # of an Agent step, whatever model was chosen
         "backend": asdict(backend) if backend else None,
         "no_tools": not has_tools,
         **request_servers(run, step, has_tools),

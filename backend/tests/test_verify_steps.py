@@ -771,6 +771,20 @@ def test_the_blocks_model_is_the_rounds(
     assert attempts_of(run)[1]["model"] == "cheap-one"
 
 
+def test_a_verify_round_uses_the_thinking_level_of_its_step(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(codex, WORK, part(gives(), remove=["bad"]))
+
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD, more="    thinking: high\n"))
+
+    assert run["state"] == "completed", run
+    work, fix = stand_in_codex.calls(codex)
+    assert 'model_reasoning_effort="high"' in work["argv"]
+    assert 'model_reasoning_effort="high"' in fix["argv"]
+    assert [a["thinking"] for a in attempts_of(run)] == ["high", "high"]
+
+
 def test_the_attempt_an_answer_starts_has_all_rounds_again(
     client: TestClient, tmp_path: Path, workflows: Path, codex: Path
 ) -> None:

@@ -185,6 +185,7 @@
           "description": "The most one Attempt may use. Claude Code takes `minutes`, `usd` and `turns`; Codex takes `minutes` and `tokens`."
         },
         "model": { "type": "string", "minLength": 1, "description": "The model the step's Agent runs with. A model you choose for that Agent at Dispatch comes first. Left out, the Agent's Default model in Settings." },
+        "thinking": { "enum": ["low", "medium", "high", "xhigh", "max"], "description": "The Thinking level: how hard the Agent thinks in this step. Left out, the Agent's own default. Where a model lacks the level, Claude Code runs the next lower one and Codex fails the step." },
         "pull_request": {
           "type": "object",
           "additionalProperties": false,

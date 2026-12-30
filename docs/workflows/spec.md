@@ -99,10 +99,13 @@ The reference pipeline every decision was tested against is the real one: `/tria
 A tree.
 Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine`, `merge` or, in a version 2 file, `repeat`.
 
-- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
+- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; `thinking` (the Thinking level: `low`, `medium`, `high`, `xhigh` or `max`); `limits`; and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
   Codex takes `minutes` and `tokens` (by default 30 minutes and 2,000,000 tokens) and refuses `usd`, `turns` and a Grant with `unix_sockets` or `command_minutes`.
   A file may also name `agent:` at its top, for each Agent step that names none.
+  `thinking` is passed to Claude Code as `--effort` and to Codex as `model_reasoning_effort`; left out, the Agent's own default applies ([ADR-0033](../adr/0033-each-agent-offers-its-own-models.md#addendum-the-thinking-level-of-a-step-t-1156)).
+  The file is checked against those five words only, not against what a model takes: where a model lacks the level, Claude Code runs the next lower one, and Codex refuses, which fails the Attempt with Codex's own words.
+  A model chosen at Dispatch keeps it. Model steps and the `resolve`, `fix_checks` and `verify` blocks don't take it.
   A step fails on `fails_on`, such as `{outcome: [blocked]}`, besides the failures cdeck finds itself.
   It may declare [`ask`](#asking-adr-0021).
   A read-only one may [write the Pull request's description](#writing-the-pull-requests-description-adr-0067) with `pull_request:`.
@@ -282,7 +285,7 @@ The Attempt keeps each command's `run`, `dir`, exit code, whether it timed out a
 #### Verify rounds
 
 A Verify round is a new Attempt of the same Agent step, in a new conversation, that cdeck starts to fix what failed (ADR-0053).
-It has the step's Agent, Grants and limits (with what a Retry raised them to), and the block's `model` where it names one, which then also wins over the model chosen at Dispatch.
+It has the step's Agent, Thinking level, Grants and limits (with what a Retry raised them to), and the block's `model` where it names one, which then also wins over the model chosen at Dispatch.
 It runs no skill and not the step's `prompt`, `ask`, `fails_on` or `assess:`.
 It is an Attempt like any other: it waits for a place under the Agent step limit and the Plan limits, can be Steered where the Agent allows it, has an Activity line and can be Resumed, and the checks after a step that changes files apply to it.
 

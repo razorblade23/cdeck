@@ -26,12 +26,14 @@ import {
   setQuestions,
   setRequired,
   setAssessField,
+  THINKING_LEVELS,
   typedNumber,
   ASSESS_FIELDS,
   type AssessField,
   type ValueList,
   valuesPath,
 } from '../workflows/agentStep'
+import { setText } from '../workflows/fieldEdits'
 import {
   addVerifyCommand,
   MOST_COMMANDS,
@@ -104,12 +106,44 @@ export function AgentFields({ source, step }: Props<'agent'>) {
         value={agent.model}
         optional
       />
+      <Thinking {...part} />
       <FailsOn {...part} />
       <Ask {...part} />
       <AssessFields {...part} />
       <PullRequest {...part} />
       <VerifyCommands {...part} />
     </>
+  )
+}
+
+function Thinking({ source, path, agent }: Part) {
+  const id = useId()
+  const at = [...path, 'thinking']
+  const { edits, disabled, problem } = useControl(source, at)
+  const written = agent.thinking ?? ''
+  return (
+    <div className="run-stack">
+      <label htmlFor={id}>Thinking level</label>
+      <select
+        id={id}
+        value={written}
+        disabled={disabled}
+        onChange={(e) => edits.make(setText(at, e.target.value, true))}
+      >
+        <option value="">The Agent’s default</option>
+        {/* A word the file has that is no level stays shown, so that the select doesn't hide it. */}
+        {written !== '' && !THINKING_LEVELS.includes(written) && (
+          <option value={written}>{written}</option>
+        )}
+        {THINKING_LEVELS.map((level) => (
+          <option key={level} value={level}>
+            {level}
+          </option>
+        ))}
+      </select>
+      <ErrorAt source={source} path={at} />
+      <FieldProblem reason={problem} />
+    </div>
   )
 }
 
