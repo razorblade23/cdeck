@@ -189,6 +189,16 @@
           "description": "A JSON Schema with a top-level object. A field a Condition reads is a required enum."
         },
         "findings": { "type": "string", "minLength": 1, "description": "The array field of `output` that holds the step's list of findings, without `items`: cdeck fills in the shape of a finding and checks the list (ADR-0075)." },
+        "settles": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["findings", "from"],
+          "properties": {
+            "findings": { "type": "string", "minLength": 1, "x-names-step": true, "description": "The id of an earlier step with `findings`, whose open tidy-ups this step settles." },
+            "from": { "type": "string", "minLength": 1, "description": "The array field of `output` that holds what became of each tidy-up, without `items`: cdeck fills in `number`, `result` (`fixed` or `disputed`) and `reason`." }
+          },
+          "description": "For a fix that nobody reviews: the step says of each open tidy-up whether it fixed it or disputes it, and the findings show that (ADR-0075)."
+        },
         "grants": { "type": "array", "items": { "$ref": "#/$defs/name" }, "description": "Names of the file's `grants` that widen what the step may reach. They add up." },
         "mcp_servers": {
           "type": "array",

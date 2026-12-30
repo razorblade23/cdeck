@@ -50,7 +50,7 @@ def test_each_steps_list_is_that_of_its_latest_pass_and_lists_are_never_merged(
         (1, "fixed"),
         (2, "deferred"),
     ]
-    assert review_list["findings"][1] == deferred
+    assert review_list["findings"][1] == deferred | {"not_fixed": False}
     assert (pages_list["step_key"], pages_list["pass_number"]) == ("pages", None)
     assert [(f["title"], f["state"]) for f in pages_list["findings"]] == [
         ("Total is wrong", "open")

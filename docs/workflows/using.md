@@ -265,6 +265,7 @@ A Run whose Workflow has a step with [`findings:`](spec.md#findings-adr-0070-adr
 - The lists of two steps are never merged, so a fault that two steps found shows twice.
 - Under a step, open findings come first, then deferred ones. The rejected and fixed ones are folded under their counts, such as "1 rejected, 2 fixed".
 - Each finding shows its number and title, its grade (**Blocking** or **Tidy-up**, none for the others), its state, where it is and what is wrong. A rejected or deferred one shows its reason.
+- A step with [`settles:`](spec.md#settling-the-tidy-ups-adr-0075) changes what its earlier step's list shows, once it has Succeeded: a tidy-up it fixed is folded with the fixed ones, one it disputed is rejected with its reason, and one it left out reads **Not fixed** and still counts as open.
 - The heading counts the open findings of all steps. Before any step gave a list the section says "No findings yet.", and a step whose list is empty says "No findings.".
 
 The other fields of a finding, such as its trigger and outcome, are in the step's **Result** under **Details**.

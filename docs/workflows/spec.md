@@ -906,6 +906,38 @@ Path: checkout, then total
 Outcome: The buyer pays too little
 ```
 
+#### Settling the tidy-ups (ADR-0075)
+
+`settles: { findings: <step>, from: <field> }` on an Agent step is for a small fix that nobody reviews. The step says what became of each tidy-up, and the list shows it without another review.
+
+```yaml
+- id: tidy
+  type: agent
+  prompt: |
+    Fix the tidy-ups that are open in this list, and nothing else. Change only documents, comments, tests and names.
+    Return one entry in `answers` for each, by its number. Where one is wrong, dispute it and say why.
+
+    {{ review.findings }}
+  settles: { findings: review, from: answers }
+  output:
+    type: object
+    required: [answers]
+    properties:
+      answers: { type: array }
+```
+
+`findings` names an earlier step of the file that has `findings`. `from` names a field of this step's `output` that is `type: array` and has no `items`, and is not the step's own `findings` field. Anything else makes the file invalid. It works in version 1 and version 2 files.
+
+cdeck fills in the shape of the array's entries and makes the field required: `number`, `result` (`fixed` or `disputed`) and `reason`, which may be empty.
+
+- An entry counts only for an open `tidy_up` of the named step's list. `fixed` makes it `fixed`. `disputed` makes it `rejected`, with the entry's reason.
+- An open tidy-up that no entry names stays `open`, and the Run page says **Not fixed** of it. It stops nothing.
+- An entry for a blocking finding, or for a number the list lacks, is ignored. Where two entries name one number, the first counts.
+- The entries count once the step has Succeeded, and only for the list it answered. If the named step gives a newer list afterwards, that one stands as it is.
+- Where the named step was Skipped and never gave a list, there is nothing to settle.
+
+The Run page and `{{ review.findings }}` show the list with the entries laid on. `{{ history }}` shows what each step returned: the review's list as it gave it, and then this step's entries.
+
 ### Writing the Pull request's description (ADR-0067)
 
 An Agent step may write the description that the Task's Pull request is opened with:

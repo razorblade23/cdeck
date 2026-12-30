@@ -140,7 +140,7 @@ test('the fields that name a Step are read from the schema, nested ones by their
   assert.deepEqual(NAMING, {
     // The block the five kinds that take `when` refer to.
     when: [['value']],
-    agent: [['when', 'value']],
+    agent: [['when', 'value'], ['settles', 'findings']],
     model: [['when', 'value']],
     condition: [['value']],
     task: [['when', 'value'], ['create', 'from']],

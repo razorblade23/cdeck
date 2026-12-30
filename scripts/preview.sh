@@ -119,7 +119,15 @@ steps:
           fix:
             - { id: say, type: notify, message: "Fixing after {{ review.verdict }}" }
         otherwise: []
-      - { id: fix, type: agent, changes_files: false, prompt: "Fix what the review found." }
+      - id: fix
+        type: agent
+        changes_files: false
+        prompt: "Fix what the review found."
+        settles: { findings: review, from: answers }
+        output:
+          type: object
+          properties:
+            answers: { type: array }
       - id: pages
         type: model
         prompt: Use the pages that changed.
@@ -281,13 +289,19 @@ found = [
             reason="It is older than this change and nothing dangerous comes of it."),
     finding(5, "A comment is wordy", grade="other", basis="none", state="rejected",
             reason="Only listed: a matter of taste."),
+    finding(8, "A comment still names the old function", grade="tidy_up", basis="none"),
+    finding(9, "A test name says the opposite of what it checks", grade="tidy_up", basis="none"),
+]
+answers = [
+    {"number": 8, "result": "fixed", "reason": ""},
+    {"number": 9, "result": "disputed", "reason": "The name says what is refused, which is what it checks."},
 ]
 rows = [
     ("polish", "repeat", "running", {"pass": 2, "met": False}, None),
     ("review", "model", "succeeded", {"verdict": "fix", "findings": found}, 1),
     ("decide", "condition", "succeeded", None, 1),
     ("say", "notify", "succeeded", None, 1),
-    ("fix", "agent", "succeeded", {}, 1),
+    ("fix", "agent", "succeeded", {"answers": answers}, 1),
     ("pages", "model", "succeeded", {"findings": []}, 1),
     ("review", "model", "running", None, 2),
 ]
