@@ -85,6 +85,37 @@ A key in `output` that JSON Schema doesn't know makes the file invalid. In a one
 
 You can also let a result fail the step: `fails_on: { verdict: [fix] }` would.
 
+### Return a list of findings
+
+A review often finds several things. Name an array field of `output` with `findings:`, and cdeck gives each entry the same shape and checks it.
+
+```yaml
+- id: review
+  type: agent
+  changes_files: false
+  prompt: |
+    Review the commits on this branch against the Task. Change nothing.
+    Say for each finding whether it blocks the merge.
+
+    {{ task }}
+
+    Open Tasks:
+    {{ open_tasks }}
+  findings: findings
+  output:
+    type: object
+    required: [verdict, findings]
+    properties:
+      verdict: { type: string, enum: [clean, fix] }
+      findings: { type: array }
+```
+
+Leave out the list's `items`, since cdeck fills them in. Every finding then has a number, a title, a grade (`blocking`, `tidy_up` or `other`), a state (`open`, `fixed`, `rejected` or `deferred`), where it is and what is wrong. `{{ open_tasks }}` lists your other unfinished Tasks, so the Agent can say which one already covers a finding.
+
+A list that contradicts itself fails the Step, and the message names the finding. For example, a blocking finding needs a basis, such as an unmet point of the Task, and a `clean` verdict can't leave one open. The [full list of rules](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/spec.md#findings-adr-0070-adr-0075) is in the Workflow spec.
+
+Where a text names `{{ review.findings }}`, it gets one paragraph for each finding, starting like `#3 blocking, open:` and its title. A Workflow keeps one list per Step, and the Workflow editor shows `findings:` but you change it in the file.
+
 ## Checking the work with Verify commands
 
 A prompt that says "run the tests" is a request. Verify commands are run by cdeck itself, in the Worktree, after the Agent has finished.

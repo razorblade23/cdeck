@@ -150,3 +150,7 @@ test('an Agent step shows its fallback under More', () => {
     'fallback: {"agent":"codex","model":"gpt-x"}',
   ])
 })
+
+test('findings, which has no field of its own, is shown under More', () => {
+  assert.deepEqual(more('{ id: a, type: agent, findings: list }'), ['findings: list'])
+})

@@ -21,7 +21,15 @@ from cdeck.board.uploaded_files import owner_of, scope_of
 from cdeck.board.worktrees import session_directory
 from cdeck.git import Git
 from cdeck.session_host import SessionHost
-from cdeck.workflows import files, keeping_model, local_steps, records, rendering, track_changes
+from cdeck.workflows import (
+    files,
+    findings,
+    keeping_model,
+    local_steps,
+    records,
+    rendering,
+    track_changes,
+)
 from cdeck.workflows.mcp_servers import request_servers
 from cdeck.workflows.models import Run, Step
 from cdeck.workflows.run_lookup import agent_of_step, changes_files_of
@@ -121,11 +129,14 @@ def build(
             step.get("grants_document") or run.workflow, step.get("grants", [])
         ),
         "task_files": _task_files(session_host, engine, task) if has_tools else None,
-        "output_schema": track_changes.offering(
-            step.get("output"),
-            step.get("assess"),
-            kinds.names(project),
-            [area["name"] for area in project.areas],
+        "output_schema": findings.filled(
+            track_changes.offering(
+                step.get("output"),
+                step.get("assess"),
+                kinds.names(project),
+                [area["name"] for area in project.areas],
+            ),
+            step.get("findings"),
         ),
         "limits": {
             **default_limits(agent_of_step(run, step)),

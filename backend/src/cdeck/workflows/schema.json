@@ -167,6 +167,7 @@
           "properties": { "type": { "const": "object" } },
           "description": "A JSON Schema with a top-level object. A field a Condition reads is a required enum."
         },
+        "findings": { "type": "string", "minLength": 1, "description": "The array field of `output` that holds the step's list of findings, without `items`: cdeck fills in the shape of a finding and checks the list (ADR-0075)." },
         "grants": { "type": "array", "items": { "$ref": "#/$defs/name" }, "description": "Names of the file's `grants` that widen what the step may reach. They add up." },
         "mcp_servers": {
           "type": "array",
@@ -337,6 +338,7 @@
           "properties": { "minutes": { "type": "number", "exclusiveMinimum": 0, "description": "The most time, in minutes. 30 unless said." } },
           "description": "The most one Attempt may use. A Model step has a time limit only."
         },
+        "findings": { "$ref": "#/$defs/agent/properties/findings", "description": "The array field of `output` that holds the step's list of findings, without `items`: cdeck fills in the shape of a finding and checks the list (ADR-0075)." },
         "backend": { "$ref": "#/$defs/name", "description": "A Backend set in cdeck's Settings, never an address. Left out, the step runs on Claude." },
         "model": { "$ref": "#/$defs/agent/properties/model", "description": "The model to ask. A model you choose at Dispatch comes first, unless the step has `keep_model`. Left out, the Default model in Settings. A step with a `backend` always uses the Backend's model." },
         "keep_model": { "$ref": "#/$defs/agent/properties/keep_model", "description": "Keeps the step on its own `model:`, whatever model you choose at Dispatch, also for the fallback to Claude of a step with a `backend`. Needs a `model:`." },

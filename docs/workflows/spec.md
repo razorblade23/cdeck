@@ -99,7 +99,7 @@ The reference pipeline every decision was tested against is the real one: `/tria
 A tree.
 Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue`, `task`, `notify`, `gate`, `delegate`, `join`, `combine`, `merge` or, in a version 2 file, `repeat`.
 
-- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; [`keep_model`](#keeping-a-steps-model-adr-0078); `thinking` (the Thinking level: `low`, `medium`, `high`, `xhigh` or `max`); `limits`; [`fallback`](#fall-back-at-a-plan-limit-adr-0081); and, on a step that changes files, [`verify:`](#verify-commands).
+- **agent:** optional `agent:` (`claude-code` or `codex`; absent means the file's `agent:`, else Claude Code, never your default Agent), `skill:` and inline `prompt:`; `changes_files` (true unless said); `output:`, a JSON Schema with a top-level object, where a field a Condition reads is a required `enum`; [`findings:`](#findings-adr-0070-adr-0075); `grants:` names; `mcp_servers:` names ([below](#mcp-servers-adr-0058)); `model`; [`keep_model`](#keeping-a-steps-model-adr-0078); `thinking` (the Thinking level: `low`, `medium`, `high`, `xhigh` or `max`); `limits`; [`fallback`](#fall-back-at-a-plan-limit-adr-0081); and, on a step that changes files, [`verify:`](#verify-commands).
   Claude Code takes `minutes`, `usd` and `turns` (by default 30 minutes, 5 USD and no turn limit) and refuses `tokens`.
   Codex takes `minutes` and `tokens` (by default 30 minutes and 2,000,000 tokens) and refuses `usd`, `turns` and a Grant with `unix_sockets` or `command_minutes`.
   A file may also name `agent:` at its top, for each Agent step that names none.
@@ -113,7 +113,7 @@ Every Step has a unique `id` and a `type`: `agent`, `model`, `condition`, `issue
   Only that one is loaded, so it can't call your other personal skills, and it wins over a plugin's skill of the same bare name.
   The repository's own `.claude/skills` are not loaded.
 - **model:** one prompt to a model and one structured answer, with no tools (ADR-0028).
-  It has `prompt:`, a required `output:` (as an Agent step's), `backend`, `model`, [`keep_model`](#keeping-a-steps-model-adr-0078), `limits` of `minutes` only (30 by default), `fails_on`, `ask` and `assess`, which act as on an Agent step.
+  It has `prompt:`, a required `output:` (as an Agent step's), `backend`, `model`, [`keep_model`](#keeping-a-steps-model-adr-0078), `limits` of `minutes` only (30 by default), `fails_on`, `ask`, `assess` and [`findings`](#findings-adr-0070-adr-0075), which act as on an Agent step.
   It has no `skill`, `changes_files`, `grants`, or `usd` and `turns` limits, Later Steps read `{{ <step>.<field> }}` of its output as of an Agent step's.
   - `backend: <name>` names a [Backend](../setup.md#backends) set in cdeck's Settings, never an address, so a file the web writes can't send text anywhere.
     Left out, the step runs on Claude.
@@ -839,6 +839,70 @@ A default branch that moved without a Conflict begins none.
 - **What it leaves alone.** The Pull request's description, its `Closes` lines and the combined Child Tasks are read from the Task's latest Run other than these.
 
 
+### Findings (ADR-0070, ADR-0075)
+
+`findings: <field>` on an Agent or Model step says that the field of its `output` holds the step's list of findings.
+It works in version 1 and version 2 files.
+
+```yaml
+- id: review
+  type: agent
+  changes_files: false
+  prompt: "Review the commits on this branch against the Task. {{ task }}"
+  findings: findings
+  output:
+    type: object
+    required: [verdict, findings]
+    properties:
+      verdict: { type: string, enum: [clean, fix] }
+      findings: { type: array }
+```
+
+The field is `type: array` and has no `items`: cdeck fills in the shape as the step starts, and makes the field required.
+Giving `items`, or naming a field that is not an array field of `output`, makes the file invalid.
+
+Every finding has all of these fields.
+A text may be empty.
+
+| Field | Values |
+| --- | --- |
+| `number` | a whole number from 1, the same in every Pass |
+| `title` | text |
+| `grade` | `blocking`, `tidy_up`, `other` |
+| `basis` | `wrong_behaviour`, `spec`, `test`, `unasked`, `rule`, `secret`, `none` |
+| `where` | file and line |
+| `problem` | what is wrong, and what should be instead |
+| `trigger`, `path`, `outcome` | text, for wrong behaviour |
+| `older` | `true` or `false`: whether it is older than the change |
+| `state` | `open`, `fixed`, `rejected`, `deferred` |
+| `reason` | text |
+| `covered_by` | the open Task that covers it, such as `T-12`, or empty |
+
+The Attempt fails as `output_not_matching_schema`, naming each finding that breaks a rule:
+
+- a number is used twice;
+- a `blocking` finding has the basis `none`;
+- a finding with the basis `wrong_behaviour`, or a `deferred` one of the grade `other`, lacks a `trigger`, a `path` or an `outcome`;
+- a `rejected` or `deferred` finding has no `reason`;
+- a finding of the grade `other` is `open`;
+- a `blocking` finding is `deferred` in a Run where you answered no question of that step;
+- the output has `verdict: clean` and a `blocking` finding is `open`.
+
+The model keeps the list and returns it whole each time; cdeck has no table of findings.
+It reads a step's findings from the latest Pass that gave a list, and never merges the lists of two steps.
+
+In a prompt, a Note, a message and `{{ history }}`, the list reads as text: one paragraph for each finding, with its empty fields, and a basis of `none`, left out.
+
+```text
+#3 blocking, open: The total counts a discount twice
+Basis: wrong_behaviour
+Where: src/cart.py:41
+Problem: The discount is taken from the sum and again from each line.
+Trigger: A cart with a discount code
+Path: checkout, then total
+Outcome: The buyer pays too little
+```
+
 ### Writing the Pull request's description (ADR-0067)
 
 An Agent step may write the description that the Task's Pull request is opened with:
@@ -1100,7 +1164,7 @@ An Ollama step runs no commands, so it needs no cache.
   The paths of a Step's Grants are checked again as each Attempt starts: one refused by then, as when a link has changed, fails the Step before the Agent starts.
   A path is never silently dropped and there is no override.
   Only these known locations are refused: you remain responsible for other secrets under a path you grant, such as a `.env` file or a token in a marketplace's git URL (ADR-0013).
-- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work` or `<step>.<field>`.
+- `{{ ... }}` is a plain reference: `task`, `issue`, `task.title`, `open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`, `open_tasks` or `<step>.<field>`.
   No filters or logic.
   It may name only a Step certain to have run.
   Lists render one item per line.
@@ -1108,7 +1172,7 @@ An Ollama step runs no commands, so it needs no cache.
   It is the title, the body, the Notes (each marked `Note by the user`, `Note by an Agent` or `Note by cdeck`) and, on a Linked Task, the Issue's visible Comments, in that order; `{{ issue }}` is another name for it.
   A Note is text an Agent may have written, so it is set out and stripped of HTML comments exactly as a Comment is.
   A Run holds all of it as approved: Notes added later are not in it.
-  The four context names are described under [Context for Model steps](#context-for-model-steps), and `history` under [The history](#the-history), and `parallel_work` under [Parallel work](#parallel-work).
+  The four context names are described under [Context for Model steps](#context-for-model-steps), and `history` under [The history](#the-history), `parallel_work` under [Parallel work](#parallel-work), and `open_tasks` under [Open Tasks](#open-tasks).
 
 #### Sharing a service between Runs
 
@@ -1455,6 +1519,15 @@ A branch whose commits change no file in the end has `(no files changed)`.
 
 Two Runs begun together don't see each other, as neither branch holds anything yet.
 The shipped Workflows name it in their planning prompts and in the prompts of the steps that change files.
+
+#### Open Tasks
+
+`{{ open_tasks }}` lists the Project's other Tasks that are not in Done, Linked or Local, so that a review can say which of them already covers a finding.
+It is a plain reference like those above, valid in the prompts of Agent steps and Model steps.
+One line for each, by number, as `T-12 Title`.
+The Run's own Task is left out.
+After 200 lines, a last line `and N more`.
+With none: `(no other open Tasks)`.
 
 #### Model steps on a local Backend
 

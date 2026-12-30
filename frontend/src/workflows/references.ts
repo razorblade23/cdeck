@@ -20,6 +20,7 @@ const CONTEXT_REFERENCES = [
   'areas',
   'history',
   'parallel_work',
+  'open_tasks',
 ]
 
 /** Whether the text at `path` may hold references: a Step's prompt, message or comment. */
