@@ -31,6 +31,7 @@ import { assessmentChangeLines, trackHandover } from './trackRun'
 import { resolutionsAfterGate } from './gateSheet'
 import { Resolutions } from './Resolutions'
 import { RunFindings } from './RunFindings'
+import { RunReadiness } from './RunReadiness'
 import { useNow } from '../useNow'
 import { isTimeLimitWanted, onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
@@ -276,6 +277,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
         </div>
       ) : (
       <div className="run-body run-stack" {...panel('run')}>
+        <RunReadiness runId={run.id} />
         {notes.review && (
           <p className="run-warning" role="note">
             {notes.review}

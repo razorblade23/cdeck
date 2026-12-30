@@ -1073,7 +1073,7 @@ class Runs:
         # the Attempt after an Answer has the Step's limits from the file (ADR-0021).
         base = {}
         if last is not None and last.answer is None:
-            base = plan_limit_fallback.limits_to_carry(run, definition_of(run, step.key), last)
+            base = plan_limit_fallback.limits_to_carry(run, step_definition(run, step), last)
         # After `verify_failed` only the commands run again, on the branch as you left it; the
         # output stays that of the Attempt that did the work (ADR-0053).
         verify_again = step.failure_reason == "verify_failed" and last is not None
@@ -2183,7 +2183,7 @@ class Runs:
             assert attempt.reason is not None
             why = " ".join(part for part in (FAILURE_TEXT.get(attempt.reason), message) if part)
             step.fallback_note = local_steps.fallback_note(attempt, why)
-        elif plan_limit_fallback.follows(run, definition_of(run, step.key), attempt) and (
+        elif plan_limit_fallback.follows(run, step_definition(run, step), attempt) and (
             found is None or found.reason() is None
         ):
             reached = FAILURE_TEXT["stopped_by_plan_limit"]
@@ -2197,7 +2197,7 @@ class Runs:
         task = get_task(db, run.task_id)
         self.launch(
             AttemptToStart(
-                db, run, task, step, definition_of(run, step.key), steps, attempt.number + 1, {}
+                db, run, task, step, step_definition(run, step), steps, attempt.number + 1, {}
             )
         )
         return True

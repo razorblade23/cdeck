@@ -189,9 +189,10 @@ export function mergeOutcome(result: MergeResult): {
 }
 
 /** The main button of the dialog, by what a press does and whether it is pending. */
-export function mergeButtonLabel(mode: MergeMode, pending: boolean): string {
+export function mergeButtonLabel(mode: MergeMode, pending: boolean, anyway = false): string {
   if (mode === 'finish') return pending ? 'Finishing…' : 'Finish Task'
-  return pending ? 'Merging…' : 'Merge'
+  if (pending) return 'Merging…'
+  return anyway ? 'Merge anyway' : 'Merge'
 }
 
 /** How long a wait goes unremarked before the line says how long it has taken. */

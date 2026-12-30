@@ -819,6 +819,7 @@ A Run is **ready to merge** when it reaches its Merge step and cdeck's own check
 - **Where a key doesn't hold** and the step would have merged, it Fails with `merge_not_reviewed` or `merge_not_tested` before it pushes (a commit of its own that no check passed on fails once the checks are read). Where it is Skipped anyway, it stays Skipped, and the Run is not ready.
 - **Not ready before the step.** A Run that Completed without reaching its Merge step is not ready: with the Guard's message as the reason where a Guard stopped it (`stopped_by_guard`), else `moved_to_track` or `ended_before_merge`.
 - **Not judged:** a Run of a Workflow with no Merge step, a Child Run, a Run that Failed or was Cancelled before its Merge step, a Run that is unfinished, and every Run from before cdeck stored verdicts. A Retry or an Accept drops the verdict, and the Run is judged again.
+- **Where you see it:** on the [Run page](using.md#is-it-ready-to-merge) and in the [Merge dialog](../worktrees.md#merging-a-task), where a Run that is not ready can still be merged with **Merge anyway**. A verdict that is not ready always has a `reason`: a Merge step that Failed without words is given those of its failure code.
 - **What is stored** on the Run, as `merge_verdict` of its API answer (null where not judged):
 
 | Field | What it holds |
@@ -829,7 +830,7 @@ A Run is **ready to merge** when it reaches its Merge step and cdeck's own check
 | `test` | `step`, `field`, `value`, `holds`, and the `commit` the step tested; null where the file names no test step |
 | `verify` | `passed`, `failed` or `none` |
 | `commits_since_review` | each `commit` and `subject` after the one the first named review that ran looked at, oldest first; null where unknown |
-| `default_moved_on` | whether the default branch has commits the branch lacks; null where not looked at |
+| `default_moved_on` | whether the default branch has commits the branch lacks, without a Conflict; null where not looked at or where there is a Conflict |
 | `findings` | counts: `open`, `fixed`, `rejected`, `deferred`, `overruled` |
 | `changed_files`, `ended_by_answer` | whether the Run reached a step that changes files, and whether your Answer at a Gate ended it before its Merge step (a Gate's Guard, or the Track-change Gate) |
 

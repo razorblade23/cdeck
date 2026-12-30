@@ -26,6 +26,8 @@ import {
 } from './pullRequest'
 import { ApiError } from '../api/client'
 import { methodWords } from '../projects/merging'
+import { mergesAnyway } from '../workflows/readiness'
+import { ReadinessList } from '../workflows/ReadinessList'
 
 /** Tab and Shift+Tab go round the dialog's own controls instead of out to the page behind it. */
 function keepFocusIn(event: KeyboardEvent<HTMLElement>, dialog: HTMLElement) {
@@ -225,6 +227,7 @@ function Assessed({
 
   return (
     <>
+      {assessment.readiness && <ReadinessList found={assessment.readiness} withFindings />}
       {mode === 'finish' ? (
         <p className="merge-text">
           GitHub merged{' '}
@@ -345,7 +348,7 @@ function Assessed({
           disabled={pending || looking || !canMerge(assessment, title)}
           onClick={() => onMerge(mergeRequest(assessment, title, body, chosen))}
         >
-          {mergeButtonLabel(mode, merging)}
+          {mergeButtonLabel(mode, merging, mergesAnyway(assessment.readiness))}
         </button>
         {!local && !assessment.pull_request_url && !assessment.merged_url && (
           <button

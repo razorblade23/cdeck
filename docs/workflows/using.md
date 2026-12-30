@@ -257,6 +257,22 @@ The running Step is open, with its live activity and, for an Agent step, its [ti
 **Show Steps not reached** adds the rest, which stay hidden otherwise.
 A Step with structured output has it under **Result**.
 
+### Is it ready to merge
+
+At the top of the page a short list says why the Run is or isn't [ready to merge](spec.md#ready-to-merge-adr-0073). The [Merge dialog](../worktrees.md#merging-a-task) shows the same list.
+
+| The Run | First line | The list |
+| --- | --- | --- |
+| Ready | "Ready to merge", in green | review, tests, Verify commands, commits since the review |
+| Not ready | "Not ready to merge:" and the reason, in amber | the same |
+| A commit made since it was judged | that the verdict no longer holds | the same, as far as known |
+| Ended and not judged | "Not judged" | only what is known: what never ran is left out |
+
+- A review and a test line stands for each step the Merge step's [`reviewed` and `tested`](spec.md#ready-to-merge-adr-0073) name. Where a Workflow with a Merge step lacks a key, a line says "This Workflow doesn't say which step reviews the work." or "... tests the work."
+- A line says when the default branch has moved on without a Conflict. It doesn't change the verdict: nothing is tested again.
+- There is no list on an unfinished Run that is not judged, or where nothing is known of an ended one.
+- Over the API it is `GET /api/runs/{id}/readiness`, null where there is nothing to show; `GET /api/tasks/{id}/merge` has the same as `readiness`, of the Task's newest Run.
+
 ### Findings
 
 A Run whose Workflow has a step with [`findings:`](spec.md#findings-adr-0070-adr-0075) shows a section **Findings** below its Steps, on the phone and on the desktop. A Run of any other Workflow shows none.
