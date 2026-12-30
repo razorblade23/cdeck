@@ -324,7 +324,7 @@ The fields a Step's card folds away sit under a small **More** (`step-more` in `
 
 A value token (`step-more-items`) is one item of a list under **More**, such as a Grant: `ui-monospace` at chip size in muted, with a 1px `button-border` edge, no ground and the `control` radius, so it reads as code and is never taken for a Label. A flat mapping is written as `key value` pairs between muted ` · `; a nested value stays cut-short JSON, in muted monospace.
 
-A long text, a Body, a Note or a Comment, is shortened with `ClampedBody` (`frontend/src/tasks/ClampedBody.tsx`): its first lines (8 for a Body, 5 in the timeline), fading out through a 4rem mask so that it fades into whatever is behind it, and a quiet **Show all** under it, whose chevron turns over.
+A long text, a Body, a Note or a Comment, is shortened with `ClampedBody` (`frontend/src/tasks/ClampedBody.tsx`): its first lines (8 for a Body, 5 in the timeline), fading out through a 4rem mask so that it fades into whatever is behind it, and a quiet **Show all** under it, whose chevron turns over. When it opens by itself is in [the Task panel](docs/board.md#the-task-panel).
 
 ### Inputs
 
