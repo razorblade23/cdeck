@@ -2,7 +2,8 @@
 
 A reference is plain: `task` (or `issue`, another name for it), `task.title`, one of the local
 context names (`files.CONTEXT_REFERENCES`: `open_issues`, `files`, `commits`, `glossary`,
-`kinds`, `areas`, `history`, `parallel_work`) or `<step>.<field>`, with no filters or logic. The
+`kinds`, `areas`, `history`, `parallel_work`, `open_tasks`) or `<step>.<field>`, with no filters
+or logic. The
 Task's text appears where `{{ task }}` or `{{ issue }}` is written.
 """
 
@@ -11,6 +12,7 @@ from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
 from cdeck import note_author
+from cdeck.workflows import findings
 from cdeck.workflows.combining import entry_text, resolved_text
 from cdeck.workflows.files import CONTEXT_REFERENCES, REFERENCE
 from cdeck.workflows.records import CarriedMessage
@@ -116,6 +118,8 @@ def as_text(value: Any) -> str:
         others = value["other_files"]  # of a Merge step's Resolution (ADR-0068)
         changed = f"; also changed {', '.join(others)}" if others else ""
         return f"{', '.join(value['files'])}{changed}"
+    if isinstance(value, findings.FindingsList):
+        return findings.text(value)
     if isinstance(value, list):
         return "\n".join(as_text(item) for item in value)
     if isinstance(value, bool):

@@ -247,7 +247,7 @@ export const nameOutputField = (
   to: string,
 ): Edit[] | string => outputNameProblem(to) ?? renameOutputField(text, path, from, to)
 
-/** Rename a field, in `required`, `fails_on`, `ask`, `assess` and `pull_request` too. */
+/** Rename a field, in `required`, `fails_on`, `ask`, `assess`, `pull_request` and `findings` too. */
 export function renameOutputField(text: string, path: Path, from: string, to: string): Edit[] {
   if (to === '' || to === from) return []
   const { step } = read(text, path)
@@ -269,6 +269,7 @@ export function renameOutputField(text: string, path: Path, from: string, to: st
     ...(textOr(get(step, ['pull_request', 'body'])) === from
       ? [set(['pull_request', 'body'])]
       : []),
+    ...(textOr(step.findings) === from ? [set(['findings'])] : []),
     ...rename('assess', 'when'),
     ...ASSESS_FIELDS.flatMap((key) =>
       textOr(get(step, ['assess', key])) === from ? [set(['assess', key])] : [],

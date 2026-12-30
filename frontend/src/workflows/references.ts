@@ -20,6 +20,7 @@ const CONTEXT_REFERENCES = [
   'areas',
   'history',
   'parallel_work',
+  'open_tasks',
   'your_words',
 ]
 
