@@ -71,24 +71,30 @@ def kept(
     ]
 
 
-def overruled_by(output: Any) -> dict[tuple[str, int], str]:
-    """What a Gate's output says you did to findings, by step and number."""
-    entries = output.get("findings") if isinstance(output, dict) else None
+def overruled_by(output: Any) -> dict[tuple[str, int], tuple[str, str]]:
+    """What a Gate's output says you did to findings, by step and number: the state, and your note
+    as the reason.
+    """
+    if not isinstance(output, dict):
+        return {}
+    reason = str(output.get("note") or "").strip() or NO_NOTE
     return {
-        (e["step"], int(e["number"])): e["state"] for e in entries or [] if e["state"] in STATES
+        (e["step"], int(e["number"])): (e["state"], reason)
+        for e in output.get("findings") or []
+        if e["state"] in STATES
     }
 
 
-def laid_on(key: str, findings: list[dict], output: dict[str, Any]) -> list[dict]:
-    """The list of the step `key` with your overruling at a Gate on it, whose `output` this is:
-    each open blocking finding you overruled has that state, and your note as its reason.
+def laid_on(
+    key: str, findings: list[dict], yours: Mapping[tuple[str, int], tuple[str, str]]
+) -> list[dict]:
+    """The list of the step `key` with your overruling on it: each open blocking finding you
+    overruled has that state, and your reason. One the list calls anything else keeps that.
     """
-    yours = overruled_by(output)
-    reason = str(output.get("note") or "").strip() or NO_NOTE
     result = []
     for finding in findings:
-        state = yours.get((key, int(finding["number"])))
-        if state and finding["grade"] == "blocking" and finding["state"] == "open":
-            finding = {**finding, "state": state, "reason": reason}
+        mine = yours.get((key, int(finding["number"])))
+        if mine and finding["grade"] == "blocking" and finding["state"] == "open":
+            finding = {**finding, "state": mine[0], "reason": mine[1]}
         result.append(finding)
     return result

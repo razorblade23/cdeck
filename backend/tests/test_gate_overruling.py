@@ -4,6 +4,7 @@ no tests.
 
 from pathlib import Path
 
+import pytest
 import test_repeat_steps
 from fastapi.testclient import TestClient
 from run_helpers import finished, get_run, retry_run
@@ -224,28 +225,72 @@ def test_an_agent_is_refused(
     assert states(get_run(client, run["id"])) == {("review", 1): ("open", "", False)}
 
 
-def test_a_list_given_after_the_gate_stands_and_may_copy_what_you_deferred(
-    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+@pytest.mark.parametrize(
+    "text, state, tasks", [("wrong", "rejected", []), ("defer", "deferred", ["Total is wrong"])]
+)
+def test_what_you_overruled_stays_so_when_a_later_pass_calls_it_open(
+    client: TestClient,
+    tmp_path: Path,
+    workflows: Path,
+    claude: Path,
+    text: str,
+    state: str,
+    tasks: list[str],
 ) -> None:
     loop = repeat(2, [review(), GATE])
     project, origin = setup(client, tmp_path, workflows, [loop])
     returns(
         claude,
-        gives(finding(1), finding(2)),
-        gives(finding(1, state="deferred", reason="You said so."), finding(2), verdict="fix"),
+        gives(finding(1)),
+        gives(finding(1)),  # open again, so the Gate of Pass 2 is reached
     )
     run = ran(client, origin)
-    assert answer(client, run, "defer").status_code == 200
+    assert answer(client, run, text, "Not now.").status_code == 200
     run = finished(client, run["id"])
-    assert run["state"] == "at_gate", run
 
-    # The copy is no broken rule. #2, which the step calls open again, is listed anew.
+    assert run["state"] == "at_gate", run
+    assert states(run) == {("review", 1): (state, "Not now.", True)}
+    assert run["gate"]["findings"]["listed"] == []
+
+    assert answer(client, run, "stop").status_code == 200
+    finished(client, run["id"])
+    assert [t["title"] for t in made(client, project, origin)] == tasks
+
+
+def test_a_clean_verdict_does_not_fail_for_an_open_finding_you_overruled(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, origin = setup(client, tmp_path, workflows, [repeat(2, [review(), GATE])])
+    returns(claude, gives(finding(1)), gives(finding(1), verdict="clean"))
+    run = ran(client, origin)
+    assert answer(client, run, "defer").status_code == 200
+
+    run = finished(client, run["id"])
+
+    assert run["state"] == "completed", run
+    assert states(run) == {("review", 1): ("deferred", NO_NOTE, True)}
+    assert [t["title"] for t in made(client, project, origin)] == ["Total is wrong"]
+
+
+def test_a_later_list_keeps_any_state_but_open_and_may_copy_what_you_deferred(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    loop = repeat(2, [review(), GATE])
+    _, origin = setup(client, tmp_path, workflows, [loop])
+    returns(
+        claude,
+        gives(finding(1), finding(2)),
+        gives(finding(1, state="fixed"), finding(2, state="deferred", reason="As you said.")),
+    )
+    run = ran(client, origin)
+    assert answer(client, run, "defer", "Later.").status_code == 200
+    run = finished(client, run["id"])
+
+    assert run["state"] == "at_gate", run
     assert states(run) == {
-        ("review", 1): ("deferred", "You said so.", True),
-        ("review", 2): ("open", "", False),
+        ("review", 1): ("fixed", "", False),
+        ("review", 2): ("deferred", "As you said.", True),
     }
-    assert [f["number"] for f in run["gate"]["findings"]["listed"]] == [2]
-    assert made(client, project, origin) == []
 
 
 def test_t1166_asks_which_blocking_findings_are_open_and_which_you_overruled(

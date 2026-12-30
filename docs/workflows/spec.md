@@ -930,7 +930,8 @@ It works in version 1 and version 2 files. `findings` takes `rejected` or `defer
 - With an Answer that has no `findings`, marks don't count and the findings stay `open`.
 - The Gate's output keeps `findings`: for each listed one its `step`, its `number` and its `state` (`open`, `rejected` or `deferred`).
 - A finding you overruled has that `state` wherever cdeck reads it, such as `{{ review.findings }}`, the Run page and [the Tasks of deferred findings](using.md#deferred-findings-become-tasks). Its `reason` is your note, or "You overruled it at the Gate, without a note." No model reads the note.
-- This counts for the list you were shown. Where the step gives a list afterwards, as in a later Pass, that list stands as it is. It may repeat a blocking finding you deferred as `deferred`.
+- A number is the same finding in every Pass, so your overruling also holds on a list the step gives afterwards: a blocking finding you overruled stays so where that list calls it `open` again, and no Gate lists it again. Where the list calls it `fixed`, `rejected` or `deferred`, it has that state. A list that drops it has no finding to overrule.
+- Such a list may show the finding as `open` beside `verdict: clean` without failing, and may repeat one you deferred as `deferred`.
 - Only you answer a Gate. An Agent is refused.
 
 `{{ <step>.findings }}` of an earlier Pass in `{{ history }}` is what the step returned; the Gate's own output there says what you did.
