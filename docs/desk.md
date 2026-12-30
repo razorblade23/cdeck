@@ -82,6 +82,8 @@ In two or three panes the address of a Run, `/runs/<id>`, shows the Desk with th
 
 On a desktop, in two or three panes, the Desk works from the keyboard. On a phone width none of these is active.
 
+While a dialog, quick capture or a menu of the header is open, none of these keys acts on what is behind it, nor does one still held down as it closes. `Esc` in quick capture closes only that.
+
 | Key | Does |
 | --- | --- |
 | `j` / `k` | Move the selection down or up the Desk's items, across all sections, skipping the items of a folded one (a Parent Run's line of Child Runs is a stop after it, followed by its Child Runs while they are shown; a Run shown in two places, as a Child Run is under its Parent and under Needs you, is one stop in each). It stops at the first and last, and starts at the first. The selected item has an outline and the focus. |
