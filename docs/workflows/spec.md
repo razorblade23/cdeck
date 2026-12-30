@@ -892,6 +892,8 @@ The Attempt fails as `output_not_matching_schema`, naming each finding that brea
 The model keeps the list and returns it whole each time; cdeck has no table of findings.
 It reads a step's findings from the latest Pass that gave a list, and never merges the lists of two steps.
 
+A finding that is `deferred` in that list becomes a Task when the Run ends ([Deferred findings become Tasks](using.md#deferred-findings-become-tasks)).
+
 In a prompt, a Note, a message and `{{ history }}`, the list reads as text: one paragraph for each finding, with its empty fields, and a basis of `none`, left out.
 
 ```text

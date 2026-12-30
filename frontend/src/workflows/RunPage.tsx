@@ -357,7 +357,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
             ))}
           </ol>
         )}
-        <RunFindings found={run.findings} />
+        <RunFindings found={run.findings} projectId={run.project_id} />
       </div>
       )}
       <div className="run-waiting" {...panel('waiting')}>

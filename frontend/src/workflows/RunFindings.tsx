@@ -1,8 +1,16 @@
 import { useId } from 'react'
+import { openTaskInCdeck } from '../tasks/taskOpening'
+import type { FindingTaskLink } from './findingTask'
 import { findingsSection, type FindingRow, type StepFindings } from './findings'
 
 /** The section **Findings** of a Run's page (ADR-0075): nothing for a Run that has none to have. */
-export function RunFindings({ found }: { found: StepFindings[] | null }) {
+export function RunFindings({
+  found,
+  projectId,
+}: {
+  found: StepFindings[] | null
+  projectId: number
+}) {
   const section = findingsSection(found)
   const heading = useId()
   if (section === null) return null
@@ -20,11 +28,11 @@ export function RunFindings({ found }: { found: StepFindings[] | null }) {
             {step.pass && <small className="muted">{step.pass}</small>}
           </h3>
           {step.empty && <p className="muted">{step.empty}</p>}
-          <Rows rows={[...step.open, ...step.deferred]} />
+          <Rows rows={[...step.open, ...step.deferred]} projectId={projectId} />
           {step.settledLabel && (
             <details>
               <summary>{step.settledLabel}</summary>
-              <Rows rows={step.settled} />
+              <Rows rows={step.settled} projectId={projectId} />
             </details>
           )}
         </div>
@@ -33,7 +41,7 @@ export function RunFindings({ found }: { found: StepFindings[] | null }) {
   )
 }
 
-function Rows({ rows }: { rows: FindingRow[] }) {
+function Rows({ rows, projectId }: { rows: FindingRow[]; projectId: number }) {
   if (rows.length === 0) return null
   return (
     <ul className="run-finding-rows">
@@ -45,8 +53,24 @@ function Rows({ rows }: { rows: FindingRow[] }) {
           <p className="run-finding-facts muted">{row.facts.join(' · ')}</p>
           {row.problem && <p className="run-finding-text">{row.problem}</p>}
           {row.reason && <p className="run-finding-text">Reason: {row.reason}</p>}
+          {row.task && <TaskOfFinding task={row.task} projectId={projectId} />}
         </li>
       ))}
     </ul>
+  )
+}
+
+function TaskOfFinding({ task, projectId }: { task: FindingTaskLink; projectId: number }) {
+  return (
+    <p className="run-finding-text">
+      {task.words}{' '}
+      <button
+        type="button"
+        className="task-reference"
+        onClick={() => openTaskInCdeck({ projectId, taskId: task.taskId })}
+      >
+        {task.name}
+      </button>
+    </p>
   )
 }

@@ -3094,6 +3094,19 @@ export interface components {
             refuses: boolean;
         };
         /**
+         * FindingTaskRead
+         * @description The Task of a deferred finding: the one made of it, or with `covers` the one that already
+         *     covered it.
+         */
+        FindingTaskRead: {
+            /** Id */
+            id: number;
+            /** Number */
+            number: number;
+            /** Covers */
+            covers: boolean;
+        };
+        /**
          * GateRead
          * @description The Gate a Run At a Gate waits at: what the pinned dock asks.
          */
@@ -4575,6 +4588,7 @@ export interface components {
             reason: string;
             /** Covered By */
             covered_by: string;
+            task?: components["schemas"]["FindingTaskRead"] | null;
         };
         /**
          * RunLinkRead

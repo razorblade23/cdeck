@@ -267,7 +267,22 @@ A Run whose Workflow has a step with [`findings:`](spec.md#findings-adr-0070-adr
 - Each finding shows its number and title, its grade (**Blocking** or **Tidy-up**, none for the others), its state, where it is and what is wrong. A rejected or deferred one shows its reason.
 - The heading counts the open findings of all steps. Before any step gave a list the section says "No findings yet.", and a step whose list is empty says "No findings.".
 
+A deferred finding also links to [its Task](#deferred-findings-become-tasks): **Task T-12** for the one made of it, **Covered by T-12** for one that already covered it. A press opens the Task on the board.
+
 The other fields of a finding, such as its trigger and outcome, are in the step's **Result** under **Details**.
+
+### Deferred findings become Tasks
+
+When a Run ends, **Completed**, **Failed** or **Cancelled**, cdeck makes a Local Task of each finding that is `deferred` in the latest list of each step. No step of the Workflow does this, and a Run that stops early loses none.
+
+- The Task is in **Later** with the Label `needs-triage`, which cdeck set. It has no Parent Task and no Assessment, and no Run begins on it by itself.
+- Its title is the finding's. Its text has the finding, why it was deferred, and the Task and Run it came from.
+- It is [Blocked](../board.md#blockers) by the Task it came from, unless the finding's `older` is true: a fault older than the change waits for nothing.
+- `covered_by` makes none where it names an unfinished Task of the Project, as `T-12` or `12`. Where it is empty, names no Task or names one in Done, a Task is made.
+- A finding makes one Task, known by the Run, the step and the finding's number. A Retry makes no second one, and neither does deleting the Task that was made.
+- Deleting or Dismissing the Run's Task makes none, as its Runs go with it.
+
+The Tasks are saved together with the Run's end: should cdeck stop in between, neither is saved.
 
 ### Activity lines
 

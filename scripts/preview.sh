@@ -248,6 +248,8 @@ found = [
             reason="It is older than this change and nothing dangerous comes of it."),
     finding(5, "A comment is wordy", grade="other", basis="none", state="rejected",
             reason="Only listed: a matter of taste."),
+    finding(6, "Totals round differently in the export", grade="other", state="deferred", older=True,
+            reason="The export's own Task covers it.", covered_by="T-1"),
 ]
 rows = [
     ("polish", "repeat", "running", {"pass": 2, "met": False}, None),

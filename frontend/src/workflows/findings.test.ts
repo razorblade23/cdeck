@@ -82,6 +82,7 @@ test('a finding tells its grade, state, place and problem in words', () => {
     facts: ['Blocking', 'Open', 'internal/ledger/sum.go:7'],
     problem: 'It adds twice.',
     reason: null,
+    task: null,
   })
   assert.deepEqual(step.open[1].facts, ['Open'])
 })
@@ -118,4 +119,19 @@ test('lists of two steps stay apart, each under its name with its Pass', () => {
     ],
   )
   assert.equal(section.open, 2)
+})
+
+test('a deferred finding names the Task made of it, or the one that covers it', () => {
+  const [step] = findingsSection([
+    list('review', [
+      finding(1, { state: 'deferred', task: { id: 40, number: 7, covers: false } }),
+      finding(2, { state: 'deferred', task: { id: 41, number: 3, covers: true } }),
+      finding(3, { state: 'deferred' }),
+    ]),
+  ])!.steps
+
+  assert.deepEqual(
+    step.deferred.map((row) => row.task),
+    [{ words: 'Task', name: 'T-7', taskId: 40 }, { words: 'Covered by', name: 'T-3', taskId: 41 }, null],
+  )
 })

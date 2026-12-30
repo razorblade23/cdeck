@@ -61,6 +61,8 @@ A Step can [return a list of findings](/cdeck/steps/agent/#return-a-list-of-find
 
 Open findings come first, then the deferred ones. The rejected and fixed ones are folded away, and a rejected or deferred finding says why. Two Steps that found the same fault both show it.
 
+A deferred finding is not lost. When the Run ends, whether it Completed, Failed or was Cancelled, cdeck makes a Task of it in **Later**, with the Label `needs-triage`. No Run starts on that Task until you start one. It waits for the Task it came from, unless the fault is older than the change. If an unfinished Task already covers the finding, cdeck makes no second one. Either way the finding links to its Task.
+
 ### Steer the Agent
 
 Type under **Steer this step** and press **Send**. The Agent reads your message after the tool call it is on, and carries on in the same conversation. If the Step ends first, the message is marked **Not delivered**.

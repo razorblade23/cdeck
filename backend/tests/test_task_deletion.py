@@ -25,6 +25,7 @@ from cdeck.board.project_drafts import ProjectDraft
 from cdeck.db import make_engine
 from cdeck.workflows.created_tasks import CreatedTask
 from cdeck.workflows.drafts import WorkflowDraft
+from cdeck.workflows.finding_tasks import FindingTask
 from cdeck.workflows.models import (
     Attempt,
     Run,
@@ -48,6 +49,8 @@ CLEANED = {
     "attempt.step_id",  # a Run's Step, which goes with it
     "createdtask.run_id",
     "createdtask.task_id",
+    "findingtask.run_id",
+    "findingtask.task_id",
     "note.run_id",
     "note.task_id",
     "pendinglink.task_id",
@@ -169,6 +172,8 @@ def _seed(engine: Engine, tmp_path: Path) -> list[SQLModel]:
         TaskClaim(task_id=CHILD, holder_task_id=DELETED, session_key="k"),
         CreatedTask(run_id=RUN, step_key="s", position=0, task_id=CHILD),
         CreatedTask(run_id=OTHER_RUN, step_key="s", position=0, task_id=DELETED),
+        FindingTask(run_id=RUN, step_key="s", number=1, task_id=CHILD),
+        FindingTask(run_id=OTHER_RUN, step_key="s", number=1, task_id=DELETED, covered=True),
         RunBlocker(run_id=OTHER_RUN, blocked_by_run_id=RUN, position=0),
         RunBlocker(run_id=RUN, blocked_by_run_id=OTHER_RUN, position=0),
         WorkflowDraft(file_id="gone", task_id=DELETED, **draft),
@@ -189,6 +194,8 @@ def _seed(engine: Engine, tmp_path: Path) -> list[SQLModel]:
         ),
         TaskAlias(project_id=1, number=900, task_id=DELETED),
         StoppingAgent(task_id=DELETED, directory="gone", **stopping),
+        # Made of a finding: it stays, so that the Task is not made again.
+        FindingTask(run_id=OTHER_RUN, step_key="s", number=2, task_id=DELETED),
     ]
     untouched: list[SQLModel] = [
         Task(id=OTHER, project_id=1, title="other", position=0),
@@ -201,6 +208,7 @@ def _seed(engine: Engine, tmp_path: Path) -> list[SQLModel]:
         TaskBlocker(task_id=OTHER, blocker_id=CHILD),
         TaskClaim(task_id=OTHER, holder_task_id=OTHER, session_key="k"),
         CreatedTask(run_id=OTHER_RUN, step_key="s", position=1, task_id=OTHER),
+        FindingTask(run_id=OTHER_RUN, step_key="s", number=3, task_id=OTHER),
         WorkflowDraft(file_id="other", task_id=OTHER, **draft),
         ProjectDraft(project_id=2, task_id=OTHER, **lists),
         TriggerFiring(task_id=OTHER, detected_at=utcnow(), **firing),

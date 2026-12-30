@@ -23,6 +23,7 @@ from cdeck.board.models import Task, utcnow
 from cdeck.workflows import (
     branch_merging,
     created_tasks,
+    finding_tasks,
     occupancy,
     queue_wait,
     records,
@@ -188,6 +189,7 @@ def delete_runs(db: Session, task_id: int) -> None:
         child.parent_run_id = None
         db.add(child)
     created_tasks.forget_runs(db, [run.id for run in runs])
+    finding_tasks.forget_runs(db, [run.id for run in runs])
     run_blockers.forget_runs(db, [run.id for run in runs])
     for run in runs:
         steps = db.exec(select(Step.id).where(Step.run_id == run.id)).all()

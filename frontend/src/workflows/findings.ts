@@ -1,4 +1,5 @@
 import type { components } from '../api/schema'
+import { findingTaskLink, type FindingTaskLink } from './findingTask.ts'
 
 export type StepFindings = components['schemas']['StepFindingsRead']
 export type Finding = components['schemas']['RunFindingRead']
@@ -12,6 +13,7 @@ export type FindingRow = {
   problem: string
   /** Why it was rejected or deferred; null for any other. */
   reason: string | null
+  task: FindingTaskLink | null
 }
 
 /** The findings of one step, in the order they are shown. */
@@ -57,6 +59,7 @@ function row(finding: Finding): FindingRow {
     ),
     problem: finding.problem,
     reason: explained ? finding.reason : null,
+    task: findingTaskLink(finding),
   }
 }
 
