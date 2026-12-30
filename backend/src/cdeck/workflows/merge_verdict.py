@@ -4,7 +4,8 @@ cdeck's own checks of the Task's branch, and what is stored of both as `Run.merg
 `claims_of` reads what the database holds, `look` asks git with no transaction open, `judge` makes
 a `MergeVerdict` of the two, `store` keeps it and `read` gives it back. A Run with no stored
 verdict is not judged: there is no third value. `ended_before` judges a Run that Completed without
-reaching its Merge step, and `failed` one whose Merge step Failed.
+reaching its Merge step, and `failed` one whose Merge step Failed, with `look_after_failure` where
+no look had judged it.
 """
 
 from collections.abc import Sequence
@@ -13,11 +14,13 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel
+from sqlalchemy import Engine
 from sqlalchemy.orm import object_session
 from sqlmodel import Session, col, select
 
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
+from cdeck.db import lock_out_other_changes
 from cdeck.git import Git, GitError, MergeRefused, deleted_by_hand
 from cdeck.workflows import findings, rendering, step_values
 from cdeck.workflows.models import MERGE_STEP_TYPE, Attempt, Run, Step, live
@@ -469,14 +472,18 @@ def read(run: Run) -> MergeVerdict | None:
     return verdict.model_copy(update={"reason": reason})
 
 
-def failed(run: Run, step: Step) -> None:
-    """The Run Failed at its Merge step: it is not ready, with what the step failed for."""
+def failed(run: Run, step: Step) -> bool:
+    """The Run Failed at its Merge step: it is not ready, with what the step failed for. True where
+    no look had judged it, as it failed while it was at work: git is not asked under the write
+    lock, so `look_after_failure` is then due once this is committed.
+    """
     db = object_session(run)
     assert isinstance(db, Session)
     if run.parent_run_id is not None:
-        return
+        return False
     verdict = read(run)
-    if verdict is None:  # it failed while it was at work, and no look judged it
+    unjudged = verdict is None
+    if verdict is None:
         from cdeck.workflows.run_lookup import step_definition  # here: it imports this module
 
         claims = claims_of(db, run, step_definition(run, step), step.id)
@@ -489,6 +496,37 @@ def failed(run: Run, step: Step) -> None:
         }
     )
     store(db, run, verdict)
+    return unjudged
+
+
+def look_after_failure(engine: Engine, git: Git, run_id: int) -> None:
+    """Judge the branch of a Run whose Merge step Failed while it was at work, as it is now: the
+    commit the verdict holds for, whether that was tested, and the commits since the review. A
+    later commit then ends the verdict, as any other's. git is asked with no transaction open, and
+    what another request made of the Run meanwhile is left alone.
+    """
+    from cdeck.workflows.run_lookup import step_definition  # here: it imports this module
+
+    with Session(engine) as db:
+        run = db.get(Run, run_id)
+        if run is None or run.state != "failed" or (stored := run.merge_verdict) is None:
+            return
+        query = select(Step).where(Step.run_id == run_id, Step.type == MERGE_STEP_TYPE)
+        step = next((s for s in live(db.exec(query).all()) if s.state == "failed"), None)
+        if step is None:
+            return
+        claims = claims_of(db, run, step_definition(run, step), step.id)
+        task = get_task(db, run.task_id)
+        worktree, branch = task.worktree_path, task.worktree_branch
+        db.commit()  # no transaction stays open while git is asked
+        looked = look(git, worktree, branch, claims.review_commit, checks=False)
+        lock_out_other_changes(db)
+        db.refresh(run)
+        if run.state != "failed" or run.merge_verdict != stored:
+            return
+        verdict = MergeVerdict.model_validate(stored)
+        store(db, run, _verdict(claims, looked, (verdict.code or "", verdict.reason or "")))
+        db.commit()
 
 
 def ended_before(db: Session, git: Git, run: Run, *, by_answer: bool = False) -> None:

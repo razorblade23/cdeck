@@ -543,10 +543,16 @@ class Runs:
         self._what_is_due().git_checks.append(task_id)
 
     def _do_what_is_due(self) -> None:
-        """After the commit: send the Notifications called for, then ask git about the blockers of
-        the Tasks of Follow-on Runs begun in it, which may free them before the observer's look.
+        """After the commit: judge the branch of each Run whose Merge step Failed with no look at
+        it, send the Notifications called for, then ask git about the blockers of the Tasks of
+        Follow-on Runs begun in it, which may free them before the observer's look.
         """
         due, self._due.due = self._what_is_due(), _Due()
+        for run_id in due.unjudged:  # first: a Notification leads to what is judged here
+            try:
+                merge_verdict.look_after_failure(self._engine, self._git, run_id)
+            except Exception:
+                logger.exception("Judging the branch of the Failed Run %s", run_id)
         # A settled message must never close a newer Notification about the same Run, which
         # replaces the old one anyway.
         newer = {n.run_id for n in due.notifications if n.event != "settled"}
@@ -2477,8 +2483,9 @@ class Runs:
             return
         run.state = "failed"
         run.finished_at = utcnow()
-        if step.type == MERGE_STEP_TYPE:
-            merge_verdict.failed(run, step)
+        if step.type == MERGE_STEP_TYPE and merge_verdict.failed(run, step):
+            assert run.id is not None
+            self._what_is_due().unjudged.append(run.id)
         self._notify("failed", run, step.failure_message or "")
 
 
