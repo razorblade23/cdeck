@@ -34,7 +34,8 @@
 #            $GATE_MANY (long Answers, after a timeline) $FAILED (with limits) $FAILED_ACCEPT
 #            $PARENT_CANCELLED (many Child Runs) $CANCELLED $RUNNING (can be steered) $COMPLETED
 #            and of a Merge step that resolves a Conflict: $MERGE_RUNNING $MERGE_MERGED
-#            $MERGE_UNTESTED (Skipped) $MERGE_FAILED
+#            $MERGE_UNTESTED (Skipped) $MERGE_FAILED, and of a branch that moved since the tests:
+#            $MERGE_MOVED (Failed, its Retry goes back to them) $MERGE_RETESTED (after such a Retry)
 #   live_session   adds the Task $LIVE with a live Session in Ready, of a stand-in Agent that reports
 #            through cdeck's own hook: a prompt typed into it, as Continue fresh does, begins a turn,
 #            which ends once you call `reply TEXT`, with that reply. `/clear` begins a new
@@ -633,6 +634,7 @@ accept, cancelled = run("Task whose Run changed a branch"), run("Task whose Run 
 parent = run("Parent Task whose Child Runs were cancelled with it")
 children = [run(f"Child Task {n} with a title long enough to wrap on a phone") for n in range(1, 13)]
 running, completed = run("Task whose Run is being steered"), run("Task whose Run completed")
+moved, retested = run("Task whose branch moved after its tests"), run("Task whose Merge step was retried")
 resolving = {name: run(f"Task whose Merge step {what}") for name, what in (
     ("running", "is resolving a Conflict"), ("merged", "merged a Resolution"),
     ("untested", "has an untested Resolution"), ("failed", "could not resolve a Conflict"))}
@@ -746,11 +748,48 @@ for name, of in resolving.items():
 
 for of in (asking, short, combine, gate, failed, accept, cancelled, parent, *children, running, completed, *resolving.values()):
     write_workflow(of)
+
+def tested_then_merge(run_id, *records):
+    """A Run of `prove` and `merge` with these records, as (key, state, replaced), on a Task whose
+    branch has moved since `prove` ran.
+    """
+    workflow = json.loads(db.execute("select workflow from run where id = ?", (run_id,)).fetchone()[0])
+    change("run", run_id, workflow=workflow | {"steps": [
+        {"id": "prove", "type": "agent", "prompt": "Prove it.", "changes_files": False, "output": {
+            "type": "object", "properties": {"result": {"type": "string", "enum": ["passed", "failed"]}}}},
+        {"id": "merge", "type": "merge", "tested": "prove.result"}]})
+    db.execute("update task set worktree_branch = 'moved-work' where id = (select task_id from run where id = ?)", (run_id,))
+    db.execute("delete from attempt where step_id in (select id from step where run_id = ?)", (run_id,))
+    db.execute("delete from step where run_id = ?", (run_id,))
+    for position, (key, state, replaced) in enumerate(records):
+        db.execute(
+            "insert into step (run_id, key, position, type, state, replaced, took_otherwise, accepted, finish_owed, "
+            "checks_seen, started_at, finished_at) values (?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?)",
+            (run_id, key, position, "agent" if key == "prove" else "merge", state, replaced, ago(20), ago(10)),
+        )
+        step = db.execute("select last_insert_rowid()").fetchone()[0]
+        if key == "prove":
+            change("step", step, output={"result": "passed"})
+            attempt(step, head_before="1" * 40, head_after="1" * 40, cost_usd=0.4, turns=12)
+        elif state == "failed":
+            change("step", step, failure_reason="merge_not_tested", failure_message=
+                   "The commit that would be merged was not tested, so nothing was merged.")
+
+project = str(pathlib.Path(sys.argv[1]).parent / "project")
+for command in (["commit", "-q", "--allow-empty", "-m", "Work"], ["branch", "-f", "moved-work"]):
+    subprocess.run(["git", "-C", project, "-c", "user.name=Sample", "-c", "user.email=sample@example.com", *command],
+                   check=True)
+change("run", moved, state="failed", finished_at=ago(3))
+tested_then_merge(moved, ("prove", "succeeded", 0), ("merge", "failed", 0))
+change("run", retested, state="completed", finished_at=ago(3))
+tested_then_merge(retested, ("prove", "succeeded", 1), ("merge", "failed", 1),
+                  ("prove", "succeeded", 0), ("merge", "succeeded", 0))
 change("step", step_of(gate), definition=GATES[gate] | {"id": "ok", "type": "gate"})
 db.commit()
 for name, of in (("ASKING", asking), ("ASKING_SHORT", short), ("ASKING_COMBINE", combine), ("GATE_MANY", gate),
                  ("FAILED", failed), ("FAILED_ACCEPT", accept), ("PARENT_CANCELLED", parent), ("CANCELLED", cancelled),
                  ("RUNNING", running), ("COMPLETED", completed),
+                 ("MERGE_MOVED", moved), ("MERGE_RETESTED", retested),
                  *((f"MERGE_{name.upper()}", of) for name, of in resolving.items())):
     print(f"export {name}={of}")
 PYTHON

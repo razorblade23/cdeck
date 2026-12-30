@@ -72,6 +72,8 @@ test('a Failed Run offered a Retry shows its header, the cost and the failure do
       kind: 'failure',
       outcome: 'Failed',
       stepKey: 'implement',
+      fromKey: 'implement',
+      note: null,
       reason: 'The step reached its spend limit.',
       planLimitReset: null,
       names: ['minutes'],

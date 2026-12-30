@@ -89,6 +89,7 @@ export function FailureDockBody({
           </strong>{' '}
           {dock.reason}
         </p>
+        {dock.note && <p>{dock.note}</p>}
         <details>
           <summary>Text you approve by retrying</summary>
           {issue.isPending && <p>Reading…</p>}
@@ -118,7 +119,7 @@ export function FailureDockBody({
               </label>
             ))}
           <button type="submit" data-variant="primary" disabled={waiting || retry.isPending}>
-            Retry from {dock.stepKey}
+            Retry from {dock.fromKey}
           </button>
         </form>
         {problem && <Refusal>{problem}</Refusal>}

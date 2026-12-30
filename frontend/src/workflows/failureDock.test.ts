@@ -65,6 +65,27 @@ test('a Failed Run pins the reason, the Step to retry from and its limits', () =
   assert.deepEqual(dock?.names, ['minutes', 'usd', 'turns'])
 })
 
+test('a Retry that goes back to an earlier Step names it, and says why', () => {
+  const run = withRetry(failedRun(), { from_key: 'triage', note: 'The branch has moved.' })
+  const dock = failureDock(run)
+  assert.equal(dock?.stepKey, 'implement')
+  assert.equal(dock?.fromKey, 'triage')
+  assert.equal(dock?.note, 'The branch has moved.')
+})
+
+test('a Retry from where the Run ended names that Step and has no note', () => {
+  const dock = failureDock(failedRun())
+  assert.equal(dock?.fromKey, 'implement')
+  assert.equal(dock?.note, null)
+})
+
+test('the reason is that of the latest record of the Step, not of one a Retry replaced', () => {
+  const run = failedRun()
+  const old = { ...run.steps[1], replaced: true, failure_message: 'The old failure.' }
+  const dock = failureDock({ ...run, steps: [old, ...run.steps] })
+  assert.equal(dock?.reason, 'The step reached its spend limit.')
+})
+
 test('a Failed Run whose Combine step conflicted pins the branches and files in its reason', () => {
   const message =
     'The Child Runs\' branches do not merge: nothing was changed. ' +

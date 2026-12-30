@@ -574,6 +574,10 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
 - A Merge step **holds back rather than guesses**: it Fails, lists the Run under Needs you and sends a Notification, and leaves the branch as it is, when the branch conflicts with the default branch, changes anything under `.github/`, has uncommitted work, moved after the Run's last step that changes files, or has a check that failed, and when git or GitHub can't say whether any of that is so.
   The failure says what to do.
   Deal with the cause, in a Session on the Task, then **Retry from** the step: it takes the branch as it then stands.
+  Where the step names a testing step with `tested` and the branch has moved since that ran, the button reads **Retry from** that step instead: the tests run again on the branch, then what follows them, and a Gate in between asks again.
+  The earlier rows stay in the timeline, as replaced by a Retry.
+  Inside a Repeat the tests are not run again: the page says so, the Retry fails once more, and you merge by hand.
+  See [Retry after the branch moved](spec.md#retry-after-the-branch-moved).
   If you merge by hand instead, a Retry finds the branch merged and goes on without merging again, even after the Task was finished by that merge.
   A merge that GitHub took but has not made, as with a merge queue, Fails the step with words saying so; once GitHub merges it, a Sync finishes the Task.
 - With [`resolve:`](#a-merge-steps-conflicts), a Conflict with the default branch doesn't fail the step at once: an Agent resolves it, and the step merges the result only if Verify commands or a GitHub check passed on it (a skipped or neutral check doesn't count).
@@ -706,6 +710,7 @@ What **Retry from** does depends on where the Run was:
   A Comment already posted by that Step of the Run is not posted twice.
 - **A [Merge step](#merging-by-itself)** begins again, and takes the Task's branch as it stands at the Retry, as after a failure: commits pushed to it since the Cancel are merged too, without the step saying the branch moved.
   Look at the branch before you retry.
+  A commit the tests didn't see is not merged: the Merge step Fails, and a [Retry of it](#merging-by-itself) tests it.
   Where the merge was already made when the Run was Cancelled, nothing is retried: the Task is finished at the next Sync.
 
 The branch, tag and configuration checks that follow a file-changing step are not run on a cancelled Attempt, and a Retry compares against the branches and tags as they are when it begins.

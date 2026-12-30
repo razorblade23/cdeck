@@ -4579,6 +4579,10 @@ export interface components {
             offered: true;
             /** Step Key */
             step_key: string;
+            /** From Key */
+            from_key?: string | null;
+            /** Note */
+            note?: string | null;
             /** Base Limits */
             base_limits: {
                 [key: string]: unknown;
@@ -5073,6 +5077,8 @@ export interface components {
             ref_changes: components["schemas"]["RefChangeRead"][] | null;
             /** Accepted */
             accepted: boolean;
+            /** Replaced */
+            replaced: boolean;
             /**
              * Can Accept
              * @default false

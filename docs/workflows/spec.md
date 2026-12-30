@@ -341,7 +341,7 @@ A Merge step's Verify commands, those of its `resolve:`, differ: it fails with `
 If they pass the step succeeds; if not, the rounds that are left follow as [after any round](#verify-rounds).
 Where it is the step's work Attempt that failed with `refs_changed`, Accept is your own decision and verifies nothing.
 
-**The Run read** carries the decision: `retry`, from `workflows/retry_plan.py`: `{offered: false, refusal: {code, message}}`, or `{offered: true, step_key, base_limits, limit_names, brings_children}`, decided in full for each Run, also in `GET /api/tasks/{id}/runs`. `brings_children` is whether the Retry brings Child Runs back, so the page needs no copy of the rule.
+**The Run read** carries the decision: `retry`, from `workflows/retry_plan.py`: `{offered: false, refusal: {code, message}}`, or `{offered: true, step_key, from_key, note, base_limits, limit_names, brings_children}`, decided in full for each Run, also in `GET /api/tasks/{id}/runs`. `from_key` and `note` are those of a [Retry after the branch moved](#retry-after-the-branch-moved). `brings_children` is whether the Retry brings Child Runs back, so the page needs no copy of the rule.
 A Retry is not offered for a Task in Done (other than a Failed Merge step whose merge is recorded) or with another unfinished Run, and a Combine step with `resolve` offers its limits to raise whether or not its Agent has begun.
 
 ### Creating Child Tasks (ADR-0036)
@@ -815,6 +815,7 @@ A Run is **ready to merge** when it reaches its Merge step and cdeck's own check
 - **cdeck's checks** are these, and none needs GitHub: the Verify commands of the Run passed; the Worktree has no uncommitted or untracked work; the branch is where the Run's work left it; it has no Conflict with the default branch.
   A commit after the review doesn't end readiness, and a default branch that moved on without a Conflict is not tested again.
   A step Skipped because a Combine step left a Child Task out, or because nothing tested a Resolution, leaves the Run not ready.
+- **Retry and `tested`.** See [Retry after the branch moved](#retry-after-the-branch-moved).
 - **Where a key doesn't hold** and the step would have merged, it Fails with `merge_not_reviewed` or `merge_not_tested` before it pushes (a commit of its own that no check passed on fails once the checks are read). Where it is Skipped anyway, it stays Skipped, and the Run is not ready.
 - **Not ready before the step.** A Run that Completed without reaching its Merge step is not ready: with the Guard's message as the reason where a Guard stopped it (`stopped_by_guard`), else `moved_to_track` or `ended_before_merge`.
 - **Not judged:** a Run of a Workflow with no Merge step, a Child Run, a Run that Failed or was Cancelled before its Merge step, a Run that is unfinished, and every Run from before cdeck stored verdicts. A Retry or an Accept drops the verdict, and the Run is judged again.
@@ -831,6 +832,17 @@ A Run is **ready to merge** when it reaches its Merge step and cdeck's own check
 | `default_moved_on` | whether the default branch has commits the branch lacks; null where not looked at |
 | `findings` | counts: `open`, `fixed`, `rejected`, `deferred`, `overruled` |
 | `changed_files`, `ended_by_answer` | whether the Run reached a step that changes files, and whether your Answer at a Gate ended it before its Merge step (a Gate's Guard, or the Track-change Gate) |
+
+##### Retry after the branch moved
+
+A Retry of a Failed Merge step accepts the branch as it stands, and never stands in for the tests.
+
+- Where the branch's head is where the latest Attempt of the step named by `tested` left it, or the step names none, or that never ran, the Retry carries on as any Merge step's does. So a commit that the tested step made itself is not a move since it ran, and the step fails again with `merge_not_tested`.
+- Else the Retry **goes back to that step**: it and every Step recorded after it run again as new records, so that a Gate among them asks again. The earlier records stay, with their Attempts and Answers, marked `replaced`, and no longer count: not for `{{ ... }}`, `when`, `reviewed`, `tested` or where the Run ended. `limits` sent with the Retry, and those carried over, are those of the tested step's Attempt.
+- A commit the Merge step made itself, by `resolve:` or `fix_checks:`, is no move where Verify commands passed on it. Else it is one only where the step failed with `merge_not_tested`.
+- Where the tested step is inside a [Repeat](#repeat-steps-and-passes-adr-0063), or a Delegate, Join or Combine step comes after it, it is not run again: the Retry fails the Merge step once more, with `merge_not_tested` and words saying to merge by hand.
+
+The Run read says this before you press: in `retry`, `from_key` is the step the Retry goes back to (else null) and `note` what it does, or why it fails.
 
 #### Resolving a Conflict (ADR-0068)
 

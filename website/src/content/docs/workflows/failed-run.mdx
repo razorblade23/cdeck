@@ -30,6 +30,8 @@ If the log isn't enough, **Resume in a Session** under the Attempt opens that ve
 
 **Retry from build** starts again at the Step that failed. The Steps before it keep their results. An Agent step gets a new conversation, and finds in the Worktree what the last one left.
 
+One case goes further back: a [Merge step](/cdeck/steps/merge/#retry-after-the-branch-moved) whose branch moved since the tests ran.
+
 For an Agent step you can change the limits first. They hold for this Run only, so change the file too if the Step is always short of time.
 
 A retry uses the copy of the Workflow the Run began with. **If the fault is in the file, retrying won't help**: fix the file and Dispatch it again.

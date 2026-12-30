@@ -20,10 +20,13 @@ from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.git import Git, GitError, MergeRefused, deleted_by_hand
 from cdeck.workflows import findings, rendering, step_values
-from cdeck.workflows.models import MERGE_STEP_TYPE, Attempt, Run, Step
+from cdeck.workflows.models import MERGE_STEP_TYPE, Attempt, Run, Step, live
 
 # The word a bare `<step>.<field>` stands for, by key.
 WORDS = {"reviewed": "clean", "tested": "passed"}
+
+# Steps that can't be carried out a second time: those of Child Runs.
+_NOT_AGAIN = ("delegate", "join", "combine")
 
 VerifyState = Literal["passed", "failed", "none"]
 
@@ -116,6 +119,8 @@ class Claims:
     reviews: tuple[ReviewCheck, ...] | None = None
     test: TestCheck | None = None  # `holds`: it said the word; `commit`: where it tested
     test_ran: bool = False
+    test_left: str | None = None  # where the tested step's last Attempt left the branch
+    test_blocked: str | None = None  # why a Retry does not run that step again, in words
     verify: VerifyState = "none"
     verified: frozenset[str] = frozenset()  # commits this Merge step's Verify commands passed on
     review_commit: str | None = None
@@ -143,18 +148,21 @@ class Claims:
             return "merge_not_reviewed", " ".join(self._review_words(r) for r in wanting)
         if self.test_holds(head, own, checks_passed):
             return None
+        words = self._test_words(head)
+        if self.test_blocked and self.test_left not in (None, head):
+            words += f" {self.test_blocked}"
+        return "merge_not_tested", words
+
+    def _test_words(self, head: str) -> str:
         assert self.test is not None
         step, name = self.test.step, f"{self.test.step}.{self.test.field}"
         if not self.test_ran:
-            return "merge_not_tested", f"The step {step!r} never ran."
+            return f"The step {step!r} never ran."
         if not self.test.holds:
             said = "has no value" if self.test.value is None else f"is `{self.test.value}`"
-            return "merge_not_tested", f"`{name}` {said}."
+            return f"`{name}` {said}."
         where = "" if self.test.commit is None else f" It tested {self.test.commit[:12]}."
-        return (
-            "merge_not_tested",
-            f"{step!r} did not test {head[:12]}, the commit that would be merged.{where}",
-        )
+        return f"{step!r} did not test {head[:12]}, the commit that would be merged.{where}"
 
     def _review_words(self, review: ReviewCheck) -> str:
         said = "has no value" if review.value is None else f"is `{review.value}`"
@@ -169,16 +177,16 @@ def claims_of(db: Session, run: Run, definition: dict[str, Any], step_id: int | 
     record is `step_id` where it has one.
     """
     assert run.id is not None
-    steps = list(
+    steps = live(
         db.exec(
             select(Step).where(Step.run_id == run.id).order_by(col(Step.position), col(Step.id))
-        )
+        ).all()
     )
     attempts = list(
         db.exec(
             select(Attempt)
             .join(Step, col(Step.id) == col(Attempt.step_id))
-            .where(Step.run_id == run.id)
+            .where(Step.run_id == run.id, col(Step.replaced).is_(False))
             .order_by(col(Attempt.id))
         )
     )
@@ -188,6 +196,12 @@ def claims_of(db: Session, run: Run, definition: dict[str, Any], step_id: int | 
     tested = conditions(definition, "tested")
     reviews = tuple(_review(db, run, c, steps) for c in reviewed) if reviewed else None
     test, ran = _test(tested[0], steps, latest) if tested else (None, False)
+    record, left, blocked = None, None, None
+    if test is not None and ran:
+        record = next(s for s in reversed(steps) if s.key == test.step and s.state != "skipped")
+        attempt = latest[test.step]
+        left = attempt.head_after if attempt.step_id == record.id else None
+        blocked = _why_not_again(record, steps)
     seen = (latest.get(r.step) for r in reviews or ())
     verified = {
         a.verification["commit"]
@@ -201,11 +215,29 @@ def claims_of(db: Session, run: Run, definition: dict[str, Any], step_id: int | 
         reviews=reviews,
         test=test,
         test_ran=ran,
+        test_left=left,
+        test_blocked=blocked,
         verify=_verify(keys, attempts),
         verified=frozenset(verified),
         review_commit=next((a.head_after for a in seen if a and a.head_after), None),
         findings=_counts(db, run),
     )
+
+
+def _why_not_again(record: Step, steps: list[Step]) -> str | None:
+    """Why a Retry of the Merge step does not run the tested Step again. `steps` are all the
+    records that count.
+    """
+    if record.pass_number is not None:
+        return (
+            f"{record.key!r} is inside a Repeat, and a Retry does not run it again: merge by hand."
+        )
+    if any(s.type in _NOT_AGAIN and s.position > record.position for s in steps):
+        return (
+            f"A Retry does not run {record.key!r} again, as Child Runs were begun or combined "
+            "after it: merge by hand."
+        )
+    return None
 
 
 def _value_of(step: Step, name: str) -> str | None:
@@ -457,7 +489,9 @@ def ended_before(db: Session, git: Git, run: Run, *, by_answer: bool = False) ->
     if merge is None:
         return
     db.flush()
-    steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
+    steps = live(
+        db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))).all()
+    )
     if any(s.type == MERGE_STEP_TYPE and s.state != "skipped" for s in steps):
         return  # it got there, as a Retry of a recorded merge does
     guarded = next((s for s in reversed(steps) if s.guard_message is not None), None)

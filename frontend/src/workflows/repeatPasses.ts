@@ -9,6 +9,7 @@ type PassSource = {
   pass_number?: number | null
   skip_reason?: string | null
   max_passes?: number | null
+  replaced?: boolean
 }
 
 /** A Step of the Pass the Run has recorded (`index` into the Run's Steps), or one it has not. */
@@ -49,6 +50,8 @@ export function passGroups(
   const inBody = steps
     .map((step, index) => ({ step, index }))
     .filter(({ step }) => step.pass_number != null && keys.has(step.key))
+    // A Repeat that a Retry ran again has Passes of its own.
+    .filter(({ step }) => !!step.replaced === !!repeat.replaced)
   const numbers = [...new Set(inBody.map(({ step }) => step.pass_number as number))].sort(
     (a, b) => a - b,
   )
