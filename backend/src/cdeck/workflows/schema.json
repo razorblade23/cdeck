@@ -219,6 +219,18 @@
         "model": { "type": "string", "minLength": 1, "description": "The model the step's Agent runs with. A model you choose for that Agent at Dispatch comes first, unless the step has `keep_model`. Left out, the Agent's Default model in Settings." },
         "keep_model": { "type": "boolean", "description": "Keeps the step on its own `model:`, whatever model you choose at Dispatch. Needs a `model:`." },
         "thinking": { "enum": ["low", "medium", "high", "xhigh", "max"], "description": "The Thinking level: how hard the Agent thinks in this step. Left out, the Agent's own default. Where a model lacks the level, Claude Code runs the next lower one and Codex fails the step." },
+        "fallback": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["agent"],
+          "properties": {
+            "agent": { "enum": ["claude-code", "codex"], "description": "The Agent that takes over. It can't be the one the step runs on." },
+            "model": { "type": "string", "minLength": 1, "description": "Its model. Left out, that Agent's Default model in Settings. A model chosen at Dispatch never applies." },
+            "thinking": { "$ref": "#/$defs/agent/properties/thinking", "description": "Its Thinking level. Left out, that Agent's own default." },
+            "limits": { "$ref": "#/$defs/agent/properties/limits", "description": "The limits of its Attempt. Those left out are that Agent's defaults, not the step's." }
+          },
+          "description": "A second Agent for when the step is Stopped by Plan limit: cdeck then makes one more Attempt of the step with it, with the same prompt and Grants, which must be valid for both Agents. Any other failure fails the step as usual."
+        },
         "pull_request": {
           "type": "object",
           "additionalProperties": false,

@@ -18,6 +18,7 @@ from run_helpers import dispatched, finished, get_run, models_given, retry_run, 
 from sqlmodel import Session, select
 from test_asking import answer
 from test_codex_step_adapter import THREAD
+from test_gate_steps import answer as answer_gate
 from test_projects import make_project
 from test_sync_timer import wait_until
 from test_tasks import make_task
@@ -744,6 +745,22 @@ def test_a_round_that_commits_nothing_and_still_fails_ends_the_rounds(
 
     assert run["steps"][0]["failure_reason"] == "verify_failed", run
     assert len(attempts_of(run)) == 2
+
+
+def test_the_rounds_prompt_holds_what_you_said(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(codex, WORK, part(gives(), remove=["bad"]))
+    gate = "steps:\n  - {id: ok, type: gate, message: Go, answers: [go, stop]}\n"
+    run = start(client, tmp_path, workflows, flow(NOT_BAD).replace("steps:\n", gate))
+    assert answer_gate(client, run["id"], "go", "Keep the name.").status_code == 200
+
+    ended = finished(client, run["id"], timeout=60)
+
+    assert ended["state"] == "completed", ended
+    prompt = stand_in_codex.calls(codex)[1]["stdin"]
+    assert "What the user said during this Run" in prompt
+    assert "Note at Gate ok (go): Keep the name." in prompt
 
 
 def test_uncommitted_files_are_listed_in_the_rounds_prompt(

@@ -580,3 +580,27 @@ test('an edit of another field leaves the Thinking level as it was written', () 
     BUILD.replace('model: opus', 'model: sonnet'),
   )
 })
+
+// `fallback` is changed only in the file: the panel has no field for it, and no edit touches it.
+const FALLBACK =
+  '    fallback: # a second Agent\n      agent: codex\n      model: gpt-x\n' +
+  '      limits: { minutes: 20, tokens: 500000 }\n'
+const FALLING_BACK =
+  'steps:\n  - id: build\n    type: agent\n    prompt: Go.\n    changes_files: true\n' +
+  FALLBACK +
+  '    limits:\n      minutes: 5\n'
+
+test('an edit of any other field leaves fallback as it was written', () => {
+  const edits = [
+    setText([...BUILD_STEP, 'prompt'], 'Build.', false),
+    setText([...BUILD_STEP, 'model'], 'sonnet', true),
+    setText([...BUILD_STEP, 'thinking'], 'low', true),
+    setChangesFiles(BUILD_STEP, false),
+    setLimit(FALLING_BACK, BUILD_STEP, 'usd', 2),
+    setLimit(FALLING_BACK, BUILD_STEP, 'minutes', 9),
+  ]
+  for (const edit of edits) {
+    assert.ok(edited(FALLING_BACK, edit).includes(FALLBACK), JSON.stringify(edit))
+  }
+  assert.deepEqual(readAgent(FALLING_BACK, BUILD_STEP).limits, { minutes: '5', usd: null, turns: null })
+})

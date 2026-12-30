@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from cdeck.git import FileDifference, OpenConflict
+from cdeck.workflows import rendering
 from cdeck.workflows.branch_merging.record import CombineMerge
 from cdeck.workflows.combining import entry_text
 
@@ -156,10 +157,12 @@ def prompt(
     paths: Iterable[str],
     context: Context,
     refusal: str | None = None,
+    *,
+    said: str = "(nothing)",
 ) -> str:
     """What the Agent is told of one merge that met a Conflict, with the work on each side as the
-    `context` has it. `refusal` is the note the user turned the step's last Resolutions down with.
-    It is told of `ASKING` only where the merge offers it.
+    `context` has it. `refusal` is the note the user turned the step's last Resolutions down with,
+    and `said` what they said during the Run. It is told of `ASKING` only where the merge offers it.
     """
     branch, child_branch = merge.onto, merge.merged
     ours, theirs = context.onto, context.merged
@@ -219,7 +222,8 @@ resolved it, and why that way. {read}{empty_files}
 # Being merged from `{child_branch}`
 
 {_children(theirs, context.no_merged)}
-"""
+
+{rendering.said_text(said, "#")}"""
 
 
 _ASKING_RULE = f"""\

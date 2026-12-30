@@ -867,6 +867,7 @@ Typing `{{` in a prompt (a Model step's too), a message or an Issue step's comme
 Choosing one writes the whole reference, such as `{{ triage.comment }}`.
 
 - `issue`, `task.title` and the local context names (`open_issues`, `files`, `commits`, `glossary`, `kinds`, `areas`, `history`, `parallel_work`, `open_tasks`; see [Context for Model steps](spec.md#context-for-model-steps), [Parallel work](spec.md#parallel-work) and [Open Tasks](spec.md#open-tasks)) are always listed.
+- [`your_words`](spec.md#your-words) is listed in a prompt only.
 - `<step>.<field>` is listed for each output field of an Agent step, and `answer` and `note` of a Gate, of the Steps certain to have run, as for [a Condition's value](#a-conditions-value-and-cases).
   A reference needs no `enum` or required field.
 - A field whose name a reference can't hold, one with a space, `-` or `.`, say, is not listed.
@@ -1253,5 +1254,10 @@ A limit past its reset time is ignored, and with nothing known **nothing is held
 An Agent step that the Agent could not go on with because a Plan limit was reached ends **Stopped by Plan limit**: the Run is Failed, with the reset time if known, and the usual failure Notification is sent.
 cdeck doesn't wait for the reset and carry on by itself.
 [Retry](#a-run-that-failed-or-was-cancelled) after it.
+
+An Agent step whose file names a [`fallback`](spec.md#fall-back-at-a-plan-limit-adr-0081) doesn't fail there: cdeck makes one more Attempt of the step with the second Agent, with the same prompt and Grants.
+That Attempt says why it was made, above its turns and tokens.
+The Run fails only if it fails too, and no Notification is sent before that.
+A Retry starts with the first Agent again.
 
 How cdeck recognises such a hit is [not yet confirmed against a real one](https://github.com/razorblade23/cdeck/issues/222), so one may show as an ordinary failure, or the other way round.

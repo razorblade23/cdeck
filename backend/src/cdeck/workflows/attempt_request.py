@@ -167,7 +167,8 @@ def adjust(
     """Set on a built request what is for this one Attempt: the model of a fallback or of a
     Verify round (`verify_model`), and the `limits` raised or set for it.
     """
-    if local_steps.awaits_fallback(step):
+    # An Agent step's fallback is all in the definition it is carried out by.
+    if local_steps.awaits_fallback(step) and definition["type"] == "model":
         request["model"] = local_steps.fallback_model(run, definition)
     if verify_model is not None:
         request["model"] = verify_model  # over the one chosen at Dispatch too
