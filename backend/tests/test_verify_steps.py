@@ -14,7 +14,7 @@ import stand_in_claude
 import stand_in_codex
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
-from run_helpers import dispatched, finished, get_run, retry_run, run_approval
+from run_helpers import dispatched, finished, get_run, models_given, retry_run, run_approval
 from sqlmodel import Session, select
 from test_asking import answer
 from test_codex_step_adapter import THREAD
@@ -98,7 +98,9 @@ def plays(codex: Path, *parts: dict) -> None:
     stand_in_codex.script(codex, sequence=list(parts))
 
 
-def start(client: TestClient, tmp_path: Path, workflows: Path, text: str) -> dict:
+def start(
+    client: TestClient, tmp_path: Path, workflows: Path, text: str, model: str | None = None
+) -> dict:
     repository = tmp_path / "mine"
     repository.mkdir()
     identity = ["-c", "user.name=a", "-c", "user.email=a@b"]
@@ -108,7 +110,7 @@ def start(client: TestClient, tmp_path: Path, workflows: Path, text: str) -> dic
     updated(client, project["id"], parallel_sessions=True)
     write_workflow(workflows, "build", text.replace("[mine]", f"[{project['name']}]"))
     task = make_task(client, project["id"], "Build")
-    return dispatched(client, task["id"], "build")
+    return dispatched(client, task["id"], "build", model=model)
 
 
 def run_flow(client: TestClient, tmp_path: Path, workflows: Path, text: str) -> dict:
@@ -769,6 +771,34 @@ def test_the_blocks_model_is_the_rounds(
     assert "cheap-one" not in work["argv"]
     assert fix["argv"][fix["argv"].index("-m") + 1] == "cheap-one"
     assert attempts_of(run)[1]["model"] == "cheap-one"
+
+
+def test_a_verify_round_uses_the_thinking_level_of_its_step(
+    client: TestClient, tmp_path: Path, workflows: Path, codex: Path
+) -> None:
+    plays(codex, WORK, part(gives(), remove=["bad"]))
+
+    run = run_flow(client, tmp_path, workflows, flow(NOT_BAD, more="    thinking: high\n"))
+
+    assert run["state"] == "completed", run
+    work, fix = stand_in_codex.calls(codex)
+    assert 'model_reasoning_effort="high"' in work["argv"]
+    assert 'model_reasoning_effort="high"' in fix["argv"]
+    assert [a["thinking"] for a in attempts_of(run)] == ["high", "high"]
+
+
+def test_a_verify_round_of_a_step_that_keeps_its_model_ignores_the_dispatch_choice(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    sequence = [CLAUDE_WORK, claude_part(gives(), commit={"bad": "fixed"})]
+    stand_in_claude.script(claude, sequence=sequence)
+    text = claude_flow("grep -q fixed bad", more="    model: haiku\n    keep_model: true\n")
+
+    started = start(client, tmp_path, workflows, text, model="opus")
+    run = finished(client, started["id"], timeout=60)
+
+    assert run["state"] == "completed", run
+    assert models_given(claude) == ["haiku", "haiku"]
 
 
 def test_the_attempt_an_answer_starts_has_all_rounds_again(

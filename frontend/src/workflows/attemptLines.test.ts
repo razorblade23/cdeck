@@ -5,6 +5,7 @@ import {
   attemptFigures,
   attemptTime,
   attemptRound,
+  attemptRanWith,
   attemptLabel,
   verifyView,
   reasonWords,
@@ -335,4 +336,14 @@ test('the log of a running Attempt is read often, that of an ended one is not', 
   for (const state of ['succeeded', 'failed', 'cancelled', 'stopped_by_plan_limit']) {
     assert.equal(logPollMs(state), SLOW_POLL_MS)
   }
+})
+
+test('an Attempt says what it ran with: the Backend, the model and the Thinking level', () => {
+  const ran = (backend: string | null, model: string | null, thinking: string | null) =>
+    attemptRanWith({ backend, model, thinking })
+  assert.equal(ran(null, 'opus', 'high'), 'opus · Thinking level high')
+  assert.equal(ran(null, null, 'low'), 'Thinking level low')
+  assert.equal(ran(null, 'sonnet', null), 'sonnet')
+  assert.equal(ran('laptop', 'small', null), 'laptop · small')
+  assert.equal(ran(null, null, null), null)
 })

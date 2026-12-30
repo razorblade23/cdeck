@@ -179,6 +179,12 @@ test('the branches on the way to the Step are known to hold it', () => {
   )
 })
 
+test('an error about a Thinking level is shown at that field of an Agent step', () => {
+  const agent = readStepTree('steps:\n  - {id: a, type: agent}\n').tree!
+  const placed = placeError(agent, 'Wrong.', { step: [0], field: ['thinking'] })
+  assert.deepEqual(panelSlot(placed)?.path.slice(2), ['thinking'])
+})
+
 test('an error about a Model step is shown at the field of its panel', () => {
   const model = readStepTree('steps:\n  - {id: m, type: model}\n').tree!
   const slot = (...field: (string | number)[]) => {

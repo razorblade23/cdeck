@@ -8,6 +8,7 @@ import { backendChoices, readBackend, setBackend } from '../workflows/modelStep'
 import { useBackends } from '../settings/api'
 import { Ask, FailsOn, Output, AssessFields } from './AgentFields'
 import { ErrorAt, FieldProblem, NumberField, TextField } from './Fields'
+import { KeepModelField } from './KeepModelField'
 import type { Props } from './StepFields'
 import { useControl } from './useFieldEdits'
 
@@ -33,6 +34,7 @@ export function ModelFields({ source, step }: Props<'model'>) {
         value={model.model}
         optional
       />
+      <KeepModelField source={source} path={path} />
       <Output {...part} />
       <fieldset className="side-panel-list">
         <legend>Limits</legend>

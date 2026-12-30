@@ -15,7 +15,7 @@ from cdeck.board.task_numbers import numbers_of
 from cdeck.routers.deps import GitHubDep, ReadPathsDep, SessionDep
 from cdeck.routers.outline import OutlineStep, outline
 from cdeck.routers.runs import ApprovedText
-from cdeck.workflows import files, queue_wait, task_text
+from cdeck.workflows import files, keeping_model, queue_wait, task_text
 from cdeck.workflows.models import Run, RunState, Step, WaitingFor
 from cdeck.workflows.queue_wait import HeldBy
 
@@ -30,6 +30,8 @@ class SheetRead(BaseModel):
     # The keys of the Agents its Agent steps use, in order of first use: Claude Code where a step
     # names none. A Dispatch model can belong to one of these.
     agents: list[str]
+    # The ids of the steps with `keep_model`, which a Dispatch model doesn't reach (ADR-0078).
+    keeps_model: list[str]
     # The Task's text as it is now, Notes included, which Dispatch will be held to; None where the
     # Workflow can't be Dispatched on the Task.
     approved: ApprovedText | None
@@ -87,6 +89,7 @@ def read_sheet(
         description=workflow.description,
         steps=outline(workflow.document["steps"]),
         agents=files.agents_used(workflow.document),
+        keeps_model=keeping_model.keeping(files.walk(workflow.document["steps"])),
         approved=approved,
         held_by=queue_wait.as_held_by(blockers.holding(session, task_id)),
         merges_without_you=(

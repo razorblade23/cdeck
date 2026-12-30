@@ -1830,6 +1830,7 @@ class Runs:
             directory=str(directory),
             backend=(request.get("backend") or {}).get("name"),
             model=request["model"],
+            thinking=request["thinking"],
             note=step.fallback_note,
             limits=request["limits"],
             refs_before=before[0] if before else None,

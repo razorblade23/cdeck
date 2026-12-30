@@ -24,3 +24,13 @@ A model is checked against its Agent's list only when you choose it, at Start, a
 - A bad Codex id costs a launch and a failed Attempt, not a prompt's worth of tokens.
 - Reasoning effort is not chosen in cdeck for either Agent yet. Condensing a Handoff note keeps its own model setting for each Agent.
 - A `-m`, `--model` or `-c model=…` in `CDECK_CODEX_ARGS` gives way to a launch's model, as `--model` in Claude Code's arguments does.
+
+## Addendum: the Thinking level of a step (T-1156)
+
+An Agent step may name `thinking:`, its Thinking level: `low`, `medium`, `high`, `xhigh` or `max`, for both Agents. Left out, the Agent's own default applies, as before. Claude Code gets it as `--effort`, Codex as `model_reasoning_effort`.
+
+The file is checked against those five words only, never against what a model takes, for the reason a Codex `model:` is not checked: what a model takes changes with each release. Where a model lacks a level, Claude Code runs the next lower one by itself. Codex refuses, and the Attempt fails with Codex's own words. cdeck adds no handling of its own. Codex's further levels (`ultra`, `persistent`) can't be named, as Claude Code has no counterpart.
+
+The level belongs to the step, not to the model: a model chosen at Dispatch keeps it, and a Verify round uses its step's. Model steps and the `resolve`, `fix_checks` and `verify` blocks don't take it. The Attempt records it, and the Run page shows it beside the model.
+
+This replaces the first sentence of the Consequences point on reasoning effort above, for Agent steps. Start and Dispatch still offer no choice of it, and condensing a Handoff note keeps its own model setting.

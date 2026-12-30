@@ -1,4 +1,5 @@
-"""The request for an Attempt: its prompt, skill, directory, Grants, limits, model and Backend.
+"""The request for an Attempt: its prompt, skill, directory, Grants, limits, model, Thinking level
+and Backend.
 
 `Runs` starts the Attempt, holds the locks and changes the states. Nothing here does, and nothing
 here knows `Runs`: each function is given what it needs.
@@ -23,6 +24,7 @@ from cdeck.session_host import SessionHost
 from cdeck.workflows import (
     files,
     findings,
+    keeping_model,
     local_steps,
     records,
     rendering,
@@ -142,6 +144,7 @@ def build(
         },
         # The model chosen at Dispatch never applies to a local Attempt: the Backend's own does.
         "model": backend.model if backend else chosen_model(db, run, step, adapter, launchers),
+        "thinking": step.get("thinking"),  # of an Agent step, whatever model was chosen
         "backend": asdict(backend) if backend else None,
         "no_tools": not has_tools,
         **request_servers(run, step, has_tools),
@@ -178,15 +181,17 @@ def chosen_model(
 ) -> str | None:
     """The model an Agent step runs with. For an Agent that offers models: the one chosen for
     the Run at Dispatch, if it was chosen for this Agent (a model of another Agent's is
-    skipped), else the step's own `model:` as it is named, else the Agent's Default model if it
-    still offers it. For another, only the step's own `model:`. Else None, which leaves it to
-    the Agent.
+    skipped) and the step doesn't keep its own (`keep_model`), else the step's own `model:` as
+    it is named, else the Agent's Default model if it still offers it. For another, only the
+    step's own `model:`. Else None, which leaves it to the Agent.
     """
     if not adapter.offers_models:
         return step.get("model")
     agent = agent_of_step(run, step)
     launcher = launchers.get(agent)
     dispatched = run.model if (run.model_agent or files.CLAUDE_CODE) == agent else None
+    if keeping_model.keeps_model(step):
+        dispatched = None
     chosen = dispatched if dispatched is not None else step.get("model")
     return default_model.resolve(db, agent, launcher, chosen)
 

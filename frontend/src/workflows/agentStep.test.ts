@@ -535,3 +535,25 @@ test('findings stays through edits of other fields and follows a rename of its f
   assert.ok(renamed.includes("    findings: found # the review's\n"))
   assert.ok(renamed.includes('found: { type: array }'))
 })
+
+const BUILD =
+  'steps:\n  - id: build\n    type: agent\n    prompt: Go.\n' +
+  '    thinking: high # as hard as this needs\n    model: opus\n'
+const BUILD_STEP = ['steps', 0]
+
+test('the Thinking level of a step is read, written and taken out', () => {
+  assert.equal(readAgent(BUILD, BUILD_STEP).thinking, 'high')
+  assert.equal(readAgent(triage, IMPLEMENT).thinking, null)
+  assert.equal(
+    edited(BUILD, setText([...BUILD_STEP, 'thinking'], 'max', true)),
+    BUILD.replace('thinking: high', 'thinking: max'),
+  )
+  assert.equal(readAgent(edited(BUILD, setText([...BUILD_STEP, 'thinking'], '', true)), BUILD_STEP).thinking, null)
+})
+
+test('an edit of another field leaves the Thinking level as it was written', () => {
+  assert.equal(
+    edited(BUILD, setText([...BUILD_STEP, 'model'], 'sonnet', true)),
+    BUILD.replace('model: opus', 'model: sonnet'),
+  )
+})

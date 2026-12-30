@@ -45,8 +45,20 @@ OUTPUT = {
     },
 }
 
-# What of the step's definition a round keeps: its Agent, Grants, limits, model and `verify`.
-_KEPT = ("id", "type", "agent", "grants", "grants_document", "limits", "model", "verify")
+# What of the step's definition a round keeps: its Agent, Grants, limits, model, Thinking level and
+# `verify`.
+_KEPT = (
+    "id",
+    "type",
+    "agent",
+    "grants",
+    "grants_document",
+    "limits",
+    "model",
+    "keep_model",
+    "thinking",
+    "verify",
+)
 
 
 def agent_definition(definition: dict[str, Any]) -> dict[str, Any]:
