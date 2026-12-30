@@ -154,7 +154,12 @@ def _answered(db: Session, run: Run, step: Step) -> bool:
     query = (
         select(Attempt.id)
         .join(Step, col(Step.id) == col(Attempt.step_id))
-        .where(Step.run_id == run.id, Step.key == step.key, col(Attempt.answer).is_not(None))
+        .where(
+            Step.run_id == run.id,
+            Step.key == step.key,
+            col(Step.replaced).is_(False),
+            col(Attempt.answer).is_not(None),
+        )
     )
     return db.exec(query).first() is not None
 
@@ -168,7 +173,12 @@ def _overruled(db: Session, run: Run) -> dict[tuple[str, int], tuple[str, str]]:
         return {}
     query = (
         select(Step)
-        .where(Step.run_id == run.id, col(Step.key).in_(gates), Step.state == "succeeded")
+        .where(
+            Step.run_id == run.id,
+            col(Step.key).in_(gates),
+            col(Step.replaced).is_(False),
+            Step.state == "succeeded",
+        )
         .order_by(col(Step.position), col(Step.id))
     )
     return {
@@ -248,7 +258,9 @@ class StepFindings:
 def of_run(db: Session, run: Run) -> list[StepFindings]:
     """The findings of each step of the Run, from its latest list, in the order the steps were
     first reached. The lists of two steps are never merged. A step that has given no list is not
-    among them. On a list lies what a later step that `settles` it said of its tidy-ups, and on
+    among them. A record a Retry went back over (`Step.replaced`) counts for nothing: not its list,
+    and not an Answer, so that no old Answer overrules a new finding of the same number. On a list
+    lies what a later step that `settles` it said of its tidy-ups, and on
     top of that your overruling at a Gate, by step and number, also where the list is newer than
     the Gate.
     """
@@ -258,7 +270,11 @@ def of_run(db: Session, run: Run) -> list[StepFindings]:
     settlers = settling.settlers_in(run.workflow)
     query = (
         select(Step)
-        .where(Step.run_id == run.id, col(Step.key).in_({*fields, *settlers}))
+        .where(
+            Step.run_id == run.id,
+            col(Step.key).in_({*fields, *settlers}),
+            col(Step.replaced).is_(False),
+        )
         .order_by(col(Step.position), col(Step.id))
     )
     latest: dict[str, StepFindings] = {}
