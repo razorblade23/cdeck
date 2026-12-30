@@ -66,6 +66,10 @@ function typeName(spec: Spec): string {
   if (found.const !== undefined) return code(found.const)
   // An object's `anyOf` only says which of its keys it needs.
   if (found.anyOf && !found.type) return list(found.anyOf.map(typeName), 'or')
+  // One value of a shape, or a list of them.
+  if (Array.isArray(found.type) && found.type.includes('array') && found.properties) {
+    return `${typeName({ ...found, type: 'object' })}, or a list of those`
+  }
   if (Array.isArray(found.type)) {
     const words: Record<string, string> = { string: 'text', boolean: 'true or false', number: 'number' }
     return list(
@@ -130,8 +134,9 @@ function fieldsOf(spec: Spec, prefix: string): Field[] {
     const ref = named(field.$ref)
     if ((ref && [...NAMED_BLOCKS, 'steps', 'stepList'].includes(ref)) || key === 'output') return [row]
     const found = resolved(field)
-    const inner = found.items ? resolved(found.items) : found
-    return [row, ...fieldsOf(inner, found.items ? `${name}[].` : `${name}.`)]
+    // A field with properties of its own may also be a list of such: its rows are those.
+    const items = found.properties ? undefined : found.items
+    return [row, ...fieldsOf(items ? resolved(items) : found, items ? `${name}[].` : `${name}.`)]
   })
 }
 

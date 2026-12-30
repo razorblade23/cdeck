@@ -10,6 +10,7 @@ import { movePositions, moveStepTo } from './stepMove.ts'
 import { addStep, deleteStep, deletionWarning, type AddableKind } from './stepOps.ts'
 import { namingFields, renameStepId } from './stepRename.ts'
 import { readStepTree, stepAt, stepById, type TreeStep } from './stepTree.ts'
+import { SCHEMA } from './testSchema.test.ts'
 import { editYaml } from './yamlEdit.ts'
 
 const FILE = `version: 2
@@ -217,4 +218,61 @@ test('until may not name a field of a description step', () => {
   const text = FILE.replace('prompt: Is it clean?\n', 'prompt: Is it clean?\n        pull_request: { body: verdict }\n')
   const marked = readStepTree(text).tree!.steps[1] as Extract<TreeStep, { kind: 'repeat' }>
   assert.deepEqual(untilFields(text, marked), [])
+})
+
+const LISTED = FILE.replace(
+  `    until:
+      value: review.verdict
+      in: [clean]
+`,
+  `    until:
+      - { value: review.verdict, in: [clean] }
+      - { value: fix.verdict, in: [ok, fine] }
+    last_pass: check_only
+`,
+)
+const listedRepeat = (text: string) => stepById(readStepTree(text).tree!, 'polish') as typeof repeat
+
+test('a list in until is read clause by clause, with last_pass, and nothing of it is left for More', () => {
+  const read = listedRepeat(LISTED)
+  assert.deepEqual(read.untilList, [
+    { value: 'review.verdict', in: ['clean'] },
+    { value: 'fix.verdict', in: ['ok', 'fine'] },
+  ])
+  assert.equal(read.lastPass, 'check_only')
+  assert.equal(repeat.untilList, null)
+  assert.equal(repeat.lastPass, null)
+  assert.deepEqual(stepCard(read).more, [])
+})
+
+test('the heading of a Repeat says each clause of a list and what the last Pass does', () => {
+  assert.equal(
+    said(repeatHeading(listedRepeat(LISTED))),
+    'Repeat until `review.verdict` is `clean` and `fix.verdict` is one of `ok`, `fine`, at most 2 times; the last Pass ends at the check',
+  )
+  assert.equal(
+    said(repeatHeading({ ...repeat, lastPass: 'check_only' })),
+    'Repeat until `review.verdict` is `clean`, at most 2 times; the last Pass ends at the check',
+  )
+  const empty = listedRepeat(LISTED.replace(/ {6}- \{ value.*\n/g, '').replace('until:', 'until: []'))
+  assert.equal(said(repeatHeading(empty)), 'Repeat until a value, at most 2 times; the last Pass ends at the check')
+})
+
+test('editing max, or renaming a Step a list names, keeps the list and last_pass', () => {
+  const more = editYaml(LISTED, setMax(['steps', 1], 3))
+  assert.deepEqual(listedRepeat(more.text!).untilList, listedRepeat(LISTED).untilList)
+  assert.equal(listedRepeat(more.text!).lastPass, 'check_only')
+
+  const naming = namingFields(SCHEMA)
+  const edits = renameStepId(LISTED, 'review', 'look', naming)
+  assert.ok(Array.isArray(edits), String(edits))
+  const renamed = listedRepeat(editYaml(LISTED, ...edits).text!)
+  assert.deepEqual(renamed.untilList!.map((clause) => clause.value), ['look.verdict', 'fix.verdict'])
+  assert.equal(renamed.lastPass, 'check_only')
+})
+
+test('an error in a clause of a list is shown at until in the Repeat panel', () => {
+  const tree = readStepTree(LISTED).tree!
+  const placed = placeError(tree, 'Wrong.', { step: [1], field: ['until', 1, 'value'] })
+  assert.deepEqual(panelSlot(placed)?.path, ['steps', 1, 'until'])
 })
