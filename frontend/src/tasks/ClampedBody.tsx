@@ -10,13 +10,14 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import { Icon } from '../icons'
-import { BODY_LINES, bodyIsCut } from './panelParts'
+import { BODY_LINES, bodyIsCut, detailsOpened } from './panelParts'
 
 /**
  * A long rendered text, such as a Task's Body or a Note, cut to its first `lines` with **Show all**
  * when that hides a worthwhile part of it. It goes by the rendered height, measured again whenever that changes, as when a
  * diagram is drawn. What is hidden, or dimmed by the fade, opens by itself once the focus goes into
- * it, as does the text when a link in it points to another part of it.
+ * it, as does the text when a link in it points to another part of it. A `<details>` opened in it
+ * shows all of it too, so that what was just opened is never hidden.
  */
 export function ClampedBody({
   children,
@@ -38,7 +39,11 @@ export function ClampedBody({
   useLayoutEffect(() => {
     const box = content.current
     if (!box) return
+    let closed: ReadonlySet<HTMLDetailsElement> = new Set()
     const measure = () => {
+      const details = [...box.querySelectorAll('details')]
+      if (detailsOpened(closed, details)) showAllNow()
+      closed = new Set(details.filter((one) => !one.open))
       const lineHeight = parseFloat(getComputedStyle(box).lineHeight)
       setLong(bodyIsCut(box.getBoundingClientRect().height, lineHeight, lines))
     }
@@ -60,7 +65,11 @@ export function ClampedBody({
     // The fade's height is set in the CSS alone, registered as a length, so that it reads in px.
     const fade = parseFloat(getComputedStyle(clip.current).getPropertyValue('--clamp-fade'))
     const clearUntil = clip.current.getBoundingClientRect().bottom - fade
-    if (event.target.getBoundingClientRect().bottom > clearUntil) showAllNow()
+    if (event.target.getBoundingClientRect().bottom <= clearUntil) return
+    // The browser scrolled to it, if at all, inside the cut text. Shown at once, it is scrolled to
+    // where it is now. A press of the mouse needs no scroll, which could move the link from under it.
+    flushSync(showAllNow)
+    if (event.target.matches(':focus-visible')) event.target.scrollIntoView({ block: 'nearest' })
   }
 
   function onClickCapture(event: MouseEvent) {
