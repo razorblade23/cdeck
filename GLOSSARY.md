@@ -482,7 +482,7 @@ To carry on a Failed or Cancelled Run, by hand, from the Step where it ended. Re
 _Avoid_: Resume (which opens a Session), restart, re-run, rerun
 
 **Attempt**:
-One carrying out of an Agent step, a Model step, a Combine step's Agent or a Merge step's Agent. A Step has one, and another for each Retry, for each Answer to its questions, and once if an Attempt on a local Backend fails, which then runs on Claude. A Combine step has none until a merge meets a Conflict, and a new one for each merge that does. A Merge step has none until a check fails where its Workflow allows fixing failed checks, and then one for each round. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on, and its Thinking level where one was set.
+One carrying out of an Agent step, a Model step, a Combine step's Agent or a Merge step's Agent. A Step has one, and another for each Retry, for each Answer to its questions, once if an Attempt on a local Backend fails, which then runs on Claude, and once if an Attempt of an Agent step with a fallback is Stopped by Plan limit, which then runs on the other Agent. A Combine step has none until a merge meets a Conflict, and a new one for each merge that does. A Merge step has none until a check fails where its Workflow allows fixing failed checks, and then one for each round. Each has its own conversation, record, cost and limits, and names the Backend and model it ran on, and its Thinking level where one was set.
 _Avoid_: Try, execution
 
 **Time limit**:

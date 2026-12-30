@@ -15,7 +15,7 @@
 #            Run waiting At a Gate
 #   $URL/workflows has `checked`, a file with a warning of a missing Verify directory
 #   $URL/workflows has `polish`, a version 2 file with a Repeat; $URL/runs/4 is a Run of it in
-#            its second Pass
+#            its second Pass, with the findings of two of its steps in every state
 #   $URL/workflows has `looked`, a Repeat with a list in `until` and `last_pass`
 #   $ASSESSED $UNTRIAGED   a Task with an Assessment, and one without; $URL/runs/2 is a Run of an
 #            assessed Task whose Escalate kept the Track, and $URL/runs/3 waits At the Gate for a
@@ -105,11 +105,13 @@ steps:
       - id: review
         type: model
         prompt: Is the work clean?
+        findings: findings
         output:
           type: object
-          required: [verdict]
+          required: [verdict, findings]
           properties:
             verdict: { type: string, enum: [clean, fix] }
+            findings: { type: array }
       - id: decide
         type: condition
         value: review.verdict
@@ -118,6 +120,15 @@ steps:
             - { id: say, type: notify, message: "Fixing after {{ review.verdict }}" }
         otherwise: []
       - { id: fix, type: agent, changes_files: false, prompt: "Fix what the review found." }
+      - id: pages
+        type: model
+        prompt: Use the pages that changed.
+        findings: findings
+        output:
+          type: object
+          required: [findings]
+          properties:
+            findings: { type: array }
   - { id: done, type: notify, message: "Polished in {{ polish.pass }} Passes" }
 YAML
 # A Repeat that waits for two values and ends its last Pass at the check (ADR-0080).
@@ -250,12 +261,34 @@ api POST "tasks/$RUN4/runs" '{"workflow_id":"polish","approved":{"title":"Task w
 import json, sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
 db.execute("update step set state = 'succeeded', output = ? where run_id = 4 and key = 'go'", (json.dumps({"answer": "go"}),))
+
+
+def finding(number, title, **more):
+    return {
+        "number": number, "title": title, "grade": "blocking", "basis": "spec",
+        "where": "internal/ledger/sum.go:41", "problem": "The total adds a refunded line twice.",
+        "trigger": "", "path": "", "outcome": "", "older": False, "state": "open", "reason": "", "covered_by": "",
+    } | more
+
+
+found = [
+    finding(1, "A refunded line counts twice in the total", state="fixed"),
+    finding(2, "The export of a long ledger is cut off without a word, as soon as it passes one page of results",
+            where="internal/ledger/export/very_long_directory_name/another_one/pagination.go:128",
+            problem="Only the first page is written.\nEvery page should be."),
+    finding(3, "A helper has a misleading name", grade="tidy_up", basis="none", problem="Call it sumOfLines."),
+    finding(4, "Dates print in the server's time zone", grade="other", state="deferred", older=True,
+            reason="It is older than this change and nothing dangerous comes of it."),
+    finding(5, "A comment is wordy", grade="other", basis="none", state="rejected",
+            reason="Only listed: a matter of taste."),
+]
 rows = [
     ("polish", "repeat", "running", {"pass": 2, "met": False}, None),
-    ("review", "model", "succeeded", {"verdict": "fix"}, 1),
+    ("review", "model", "succeeded", {"verdict": "fix", "findings": found}, 1),
     ("decide", "condition", "succeeded", None, 1),
     ("say", "notify", "succeeded", None, 1),
     ("fix", "agent", "succeeded", {}, 1),
+    ("pages", "model", "succeeded", {"findings": []}, 1),
     ("review", "model", "running", None, 2),
 ]
 for position, (key, kind, state, output, number) in enumerate(rows, start=1):

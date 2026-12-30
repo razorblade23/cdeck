@@ -4536,6 +4536,47 @@ export interface components {
             model_agent?: string | null;
         };
         /**
+         * RunFindingRead
+         * @description One finding, as its step's latest list has it.
+         */
+        RunFindingRead: {
+            /** Number */
+            number: number;
+            /** Title */
+            title: string;
+            /**
+             * Grade
+             * @enum {string}
+             */
+            grade: "blocking" | "tidy_up" | "other";
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "wrong_behaviour" | "spec" | "test" | "unasked" | "rule" | "secret" | "none";
+            /** Where */
+            where: string;
+            /** Problem */
+            problem: string;
+            /** Trigger */
+            trigger: string;
+            /** Path */
+            path: string;
+            /** Outcome */
+            outcome: string;
+            /** Older */
+            older: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "fixed" | "rejected" | "deferred";
+            /** Reason */
+            reason: string;
+            /** Covered By */
+            covered_by: string;
+        };
+        /**
          * RunLinkRead
          * @description A Run as a link from another: a Parent Run or a Child Run.
          */
@@ -4687,6 +4728,8 @@ export interface components {
             outline: components["schemas"]["OutlineStep"][];
             /** Retry */
             retry: components["schemas"]["RetryOffered"] | components["schemas"]["RetryRefused"];
+            /** Findings */
+            findings: components["schemas"]["StepFindingsRead"][] | null;
         };
         /** RunRetry */
         RunRetry: {
@@ -4806,6 +4849,20 @@ export interface components {
             attempt_id: number;
             /** Text */
             text: string;
+        };
+        /**
+         * StepFindingsRead
+         * @description The latest list of one step, and the Pass that gave it.
+         */
+        StepFindingsRead: {
+            /** Step Key */
+            step_key: string;
+            /** Step Id */
+            step_id: number;
+            /** Pass Number */
+            pass_number: number | null;
+            /** Findings */
+            findings: components["schemas"]["RunFindingRead"][];
         };
         /** StepRead */
         StepRead: {

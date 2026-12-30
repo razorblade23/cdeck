@@ -242,6 +242,31 @@ Add `keep_model: true` where a Step should stay on its own model, such as a revi
 
 A model chosen at Dispatch doesn't reach this Step. It needs a `model`, or the Workflow is invalid. The Dispatch sheet names these Steps once you choose a model, and offers no way to override them. Change the file for that.
 
+## A second Agent for a Plan limit
+
+When your plan's limit runs out in the middle of a Step, the Run fails. With `fallback`, another Agent makes one more Attempt instead:
+
+```yaml
+- id: build
+  type: agent
+  model: opus
+  prompt: |
+    Build this Task and commit your work.
+
+    {{ task }}
+  fallback:
+    agent: codex
+    thinking: high
+```
+
+The second Agent gets the same prompt and the same Grants. `agent` is required and must be the other Agent from the Step's own. `model`, `thinking` and `limits` are optional. What you leave out is that Agent's own default, never the Step's, and a model you choose at Dispatch doesn't apply. A Grant the second Agent can't have, such as Unix sockets for Codex, makes the file invalid.
+
+On the Run page you see two Attempts, and the second says why it was made. If it fails too, the Step fails. A Retry starts with the first Agent again.
+
+Only a reached Plan limit starts it. A logged-out Agent or any other failure fails the Step as usual, and so does a limit cdeck doesn't recognise: how a real hit looks is [not yet confirmed](https://github.com/razorblade23/cdeck/issues/222). The second Agent also stays out if the stopped one had changed a branch it shouldn't have, so that you see the change.
+
+The editor shows `fallback` but has no field for it. Change it in the file.
+
 ## How hard it thinks
 
 `thinking` sets the Step's Thinking level: how hard the Agent thinks while it works.

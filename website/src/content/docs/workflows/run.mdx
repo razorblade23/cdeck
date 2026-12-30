@@ -55,9 +55,15 @@ A Step that says **Skipped** did not run, and the page says why. It may be on a 
 
 Each Attempt of an Agent step, one go of it, has a fold of its own. Open it to see the model it ran with, where cdeck knows it, and its [Thinking level](/cdeck/steps/agent/#how-hard-it-thinks), if the Step sets one.
 
+### What a review found
+
+A Step can [return a list of findings](/cdeck/steps/agent/#return-a-list-of-findings), as a review does. The Run page then has a section **Findings** under its Steps, with the list of each such Step under its name. In a [Repeat](/cdeck/steps/repeat/), it is the list of the latest Pass that gave one.
+
+Open findings come first, then the deferred ones. The rejected and fixed ones are folded away, and a rejected or deferred finding says why. Two Steps that found the same fault both show it.
+
 ### Steer the Agent
 
-Type under **Steer this step** and press **Send**. The Agent reads your message after the tool call it is on, and carries on in the same conversation. If the Step ends first, the message is marked **Not delivered**.
+Type under **Steer this step** and press **Send**. The Agent reads your message after the tool call it is on, and carries on in the same conversation. If the Step ends first, the message is marked **Not delivered**. Either way, a later Step whose prompt names [`{{ your_words }}`](/cdeck/workflows/connecting-steps/#pass-on-what-you-said) reads it.
 
 ### Give it more time
 

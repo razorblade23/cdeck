@@ -30,6 +30,7 @@ import { evidenceSections } from './evidence'
 import { assessmentChangeLines, trackHandover } from './trackRun'
 import { resolutionsAfterGate } from './gateSheet'
 import { Resolutions } from './Resolutions'
+import { RunFindings } from './RunFindings'
 import { useNow } from '../useNow'
 import { isTimeLimitWanted, onTimeLimitFocus, takeTimeLimitFocus } from './timeLimitFocus'
 import {
@@ -356,6 +357,7 @@ function RunView({ run, panes }: { run: Run; panes: Panes }) {
             ))}
           </ol>
         )}
+        <RunFindings found={run.findings} />
       </div>
       )}
       <div className="run-waiting" {...panel('waiting')}>

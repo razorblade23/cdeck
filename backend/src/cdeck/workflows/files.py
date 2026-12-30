@@ -49,6 +49,7 @@ CONTEXT_REFERENCES = (
     *("open_issues", "files", "commits", "glossary", "kinds", "areas", "history"),
     "parallel_work",
     "open_tasks",
+    "your_words",
 )
 # `{{ task }}` is the Task's text; `{{ issue }}` is another name for it.
 TASK_REFERENCES = ("task", "issue")
@@ -486,6 +487,11 @@ def _meaning_problem(file_id: str, document: dict, context: ValidationContext) -
         if problem := _agent_problem(document, step["id"], settings, path):
             return problem
     for path, step, settings in agent_settings:
+        if "fallback" in settings and (
+            problem := _fallback_problem(document, step["id"], settings, path)
+        ):
+            return problem
+    for path, step, settings in agent_settings:
         if "verify" in settings and (
             problem := _verify_problem(document, step["id"], settings, path)
         ):
@@ -739,6 +745,11 @@ def _placed_agent_settings(
             yield (path if key is None else (*path, key)), step, settings
 
 
+def agent_name(agent: str) -> str:
+    """How a message names the Agent of this key."""
+    return _AGENT_NAMES[agent]
+
+
 def refused_limit(agent: str, limits: dict[str, Any]) -> str | None:
     """The first of `limits` the Agent takes none of, in words; None where it takes all."""
     for limit in _REFUSED_LIMITS[agent]:
@@ -785,6 +796,28 @@ def _agent_problem(document: dict, step_id: str, settings: dict, path: _Path) ->
                     (*path, "grants", index),
                 )
     return None
+
+
+def _fallback_problem(document: dict, step_id: str, settings: dict, path: _Path) -> _Problem | None:
+    """What is wrong with the `fallback` of an Agent step: its Agent must be another than the
+    step's, take its limits and be grantable every Grant of the step.
+    """
+    fallback = settings["fallback"]
+    agent = fallback["agent"]
+    if agent == agent_of(document, settings):
+        return _Problem(
+            f"Step {step_id!r}: `fallback` names {_AGENT_NAMES[agent]}, which the step already "
+            "runs on: a Plan limit belongs to an Agent, so name the other one.",
+            (*path, "fallback", "agent"),
+        )
+    as_fallback = {**fallback, "grants": settings.get("grants", [])}
+    if (problem := _agent_problem(document, step_id, as_fallback, path)) is None:
+        return None
+    # A limit is one of the `fallback`'s own; a Grant is the step's.
+    where = problem.path
+    if where[len(path)] == "limits":
+        where = (*path, "fallback", *where[len(path) :])
+    return _Problem(f"{problem.message} (This is for its `fallback`.)", where)
 
 
 @dataclass(frozen=True)
@@ -905,7 +938,7 @@ def _reference_problem(
         for name, text in _texts(step):
             for match in REFERENCE.finditer(text):
                 if (
-                    problem := _check_reference(match.group(1).strip(), step["id"], known)
+                    problem := _check_reference(match.group(1).strip(), step["id"], known, name)
                 ) is not None:
                     return _Problem(problem, (*path, name))
         if step["type"] == "condition":
@@ -1488,7 +1521,15 @@ def _texts(step: dict) -> Iterator[tuple[str, str]]:
             yield name, step[name]
 
 
-def _check_reference(reference: str, step_id: str, known: dict[str, dict[str, Any]]) -> str | None:
+def _check_reference(
+    reference: str, step_id: str, known: dict[str, dict[str, Any]], field: str | None = None
+) -> str | None:
+    """What is wrong with the reference in the `field` of the Step (None for a Guard's text)."""
+    if reference == "your_words" and field != "prompt":
+        return (
+            f"Step {step_id!r} names {{{{ your_words }}}}, which only the `prompt` of an Agent "
+            "or Model step may."
+        )
     if reference in (*TASK_REFERENCES, "task.title", *CONTEXT_REFERENCES):
         return None
     parts = _STEP_REFERENCE.match(reference)
