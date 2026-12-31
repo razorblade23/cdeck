@@ -2407,7 +2407,8 @@ class Runs:
         if branch_merging.merges_blockers(step):
             self._check_parent_unfinished(db, run, task)  # as for a Retry
         self._check_task(db, task)
-        if is_superseded(db, run):  # it would carry on with its old text on top of later work
+        # A superseded Run would carry on with its old copy of the Workflow on top of later work.
+        if is_superseded(db, run):
             raise RuleViolation(
                 "accept_not_offered",
                 "A later Run of this Task exists, so only that one can be accepted.",
