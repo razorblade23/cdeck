@@ -19,6 +19,7 @@ from cdeck.board import (
     task_numbers,
     task_tree,
 )
+from cdeck.board.attached_paths import with_files_added_since
 from cdeck.board.errors import InvalidInput, RuleViolation
 from cdeck.board.label_copy import copy_issue_labels
 from cdeck.board.models import COLUMNS, Dismissal, Project, Task, TaskAlias, utcnow
@@ -33,7 +34,6 @@ from cdeck.board.task_lookup import TaskIdentity, get_same_task, get_task, ident
 from cdeck.board.task_tree import Node
 from cdeck.board.turns import project_turn
 from cdeck.board.unlinking import issue_fields, linked_tasks
-from cdeck.board.uploaded_files import with_files_added_since
 from cdeck.board.worktrees import (
     check_unfinished_work,
     remove_done_worktree,

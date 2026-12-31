@@ -257,6 +257,10 @@ class NoteWrite(BaseModel):
     text: str
 
 
+class NoteEdit(NoteWrite):
+    text_from: str | None = None  # the text the edit began with
+
+
 class TaskCreate(BaseModel):
     title: str
     body: str | None = None
@@ -672,8 +676,9 @@ def add_note(task_id: int, body: NoteWrite, session: SessionDep, author: Request
     response_model=NoteRead,
     dependencies=[user_only("edit a Note")],
 )
-def edit_note(note_id: int, body: NoteWrite, session: SessionDep):
-    return _read_notes(session, [notes.edit_note(session, note_id, body.text)])[0]
+def edit_note(note_id: int, body: NoteEdit, session: SessionDep):
+    note = notes.edit_note(session, note_id, body.text, body.text_from)
+    return _read_notes(session, [note])[0]
 
 
 @router.delete("/notes/{note_id}", status_code=204, dependencies=[user_only("delete a Note")])

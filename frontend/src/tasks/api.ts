@@ -211,8 +211,9 @@ export function useAddNote(taskId: number) {
 export function useEditNote() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, text }: { id: number; text: string }) =>
-      apiPatch<Note>(`/notes/${id}`, { text }),
+    // `from` is the text the edit began with: files added to the Note since are kept.
+    mutationFn: ({ id, text, from }: { id: number; text: string; from: string }) =>
+      apiPatch<Note>(`/notes/${id}`, { text, text_from: from }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: allBoards }),
   })
 }
