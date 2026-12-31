@@ -4286,6 +4286,44 @@ button.run-track-reason[aria-expanded='true'] {
   padding-left: 1.2rem;
 }
 
+/* What a refused save asks. The text scrolls and the answers stay under it. */
+.save-question {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: min(34rem, calc(100% - 1rem));
+  overflow-wrap: anywhere;
+}
+
+.save-question-text {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 4rem;
+  /* The scrollbar lies beside the text, in the dialog's padding. */
+  margin-right: -0.75rem;
+  padding-right: 0.75rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.save-question-answers {
+  flex-shrink: 0;
+  gap: 0.75rem;
+}
+
+.save-question-answers[data-scrolls] {
+  margin-inline: -1rem;
+  padding: 0.75rem 1rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.save-question.fits-phone button {
+  min-height: 2.75rem;
+  font-size: 1rem;
+}
+
 /* What an opened Draft changes, above the tree: lines of what it adds and takes away. */
 .workflow-draft-summary {
   display: flex;
@@ -4410,6 +4448,12 @@ button.run-track-reason[aria-expanded='true'] {
 
 .workflow-save > button {
   min-width: 5.5rem;
+}
+
+.workflow-save-failure {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .workflow-save[data-dirty] > .muted {

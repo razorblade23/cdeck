@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ProblemText } from '../workflows/ProblemText'
 import { WarningList } from '../workflows/WarningList'
 import { mayLeave } from '../leaveGuard'
@@ -12,7 +12,12 @@ import {
 } from '../workflows/fileApi'
 import type { WorkflowFile } from '../workflows/fileRequests'
 import { NEWER_DRAFT_NOTICE } from '../workflows/draftSave'
-import { saveRefusal, type SaveConsent, type SaveRefusal } from '../workflows/saveRefusal'
+import {
+  saveQuestion,
+  saveRefusal,
+  type SaveConsent,
+  type SaveRefusal,
+} from '../workflows/saveRefusal'
 import { guardOffered } from '../workflows/guardEdits'
 import { addStep, insertPattern } from '../workflows/stepOps'
 import { isLast, type Path, readStepTree, stepAt, stepById } from '../workflows/stepTree'
@@ -20,7 +25,7 @@ import { useLeaveGuard } from '../workflows/useLeaveGuard'
 import type { WorkflowDraft } from '../workflows/api'
 import { DraftSummary } from './DraftSummary'
 import { FileActions } from './FileActions'
-import { WideningList } from './Refusals'
+import { SaveQuestionDialog } from './SaveQuestionDialog'
 import { SettingsPanel } from './SettingsPanel'
 import type { Reshape } from './StepActions'
 import { connectionsOf } from '../workflows/connections'
@@ -72,6 +77,7 @@ export function WorkflowEditor({
           exists={!newFile || file.data !== undefined}
           // Only as first read: a reload brings the file as it is, to start from.
           draft={reading === 0 ? draft : null}
+          reloaded={reading > 0}
           onOpen={onOpen}
           onClose={onClose}
           onReload={async () => {
@@ -115,6 +121,7 @@ function Draft({
   file,
   exists: existsAtOpen,
   draft,
+  reloaded,
   onOpen,
   onClose,
   onReload,
@@ -123,6 +130,8 @@ function Draft({
   /** The file is on disk; false for a new file's Draft before its first save. */
   exists: boolean
   draft: WorkflowDraft | null
+  /** It takes the place of the text you had, and of what had the focus. */
+  reloaded: boolean
   onOpen: (id: string) => void
   onClose: () => void
   onReload: () => Promise<void>
@@ -131,6 +140,11 @@ function Draft({
   // An opened Draft's text is unsaved changes to the file as it is: Save is what writes it.
   const [text, setText] = useState(draft?.text ?? saved.text)
   const [refusal, setRefusal] = useState<SaveRefusal | null>(null)
+  const question = refusal && saveQuestion(refusal)
+  const failure = refusal?.kind === 'failed' ? refusal.message : null
+  const [reloading, setReloading] = useState(false)
+  const saveBar = useRef<HTMLDivElement>(null)
+  const saveButton = useRef<HTMLButtonElement>(null)
   const [exists, setExists] = useState(existsAtOpen)
   // The Draft waiting to be discarded by a save: none once it has been.
   const [pending, setPending] = useState(draft)
@@ -158,6 +172,25 @@ function Draft({
       ? placeError(reading.tree, check.data.error, check.data.location)
       : null
 
+  // Once the question is gone the focus goes back to **Save**, or, with nothing left to save, to
+  // its bar. Not before the save has ended, as the button is disabled until then, and not from the
+  // text, where typing withdraws the question.
+  const asked = useRef(false)
+  const asking = question !== null
+  const saving = save.isPending
+  useEffect(() => {
+    if (asking) asked.current = true
+    else if (asked.current && !saving) {
+      asked.current = false
+      if (document.activeElement !== document.body) return
+      const target = saveButton.current?.disabled ? saveBar.current : saveButton.current
+      target?.focus({ preventScroll: true })
+    }
+  }, [asking, saving])
+  useEffect(() => {
+    if (reloaded) saveBar.current?.focus({ preventScroll: true })
+  }, [reloaded])
+
   // What the line under the file's buttons says of the check, for its colour.
   const checkState = check.error
     ? 'unchecked'
@@ -182,12 +215,13 @@ function Draft({
     return shaped.reason
   }
 
+  /** Saves; a question being answered stays on screen until the answer has come. */
   const send = (consent: SaveConsent) => {
-    setRefusal(null)
     save.mutate(
       { text, version: saved.version, ...consent },
       {
         onSuccess: ({ written, discardFailure, newerDraft }) => {
+          setRefusal(null)
           setSaved({ text, version: written.version })
           setExists(true)
           // Kept where it could not be discarded, to try again with the next save.
@@ -202,7 +236,11 @@ function Draft({
 
   const reload = () => {
     if (dirty && !window.confirm('Reload the file and lose your changes?')) return
-    onReload().catch((failure) => setRefusal(saveRefusal(failure, {})))
+    setReloading(true)
+    onReload().catch((failure) => {
+      setReloading(false)
+      setRefusal(saveRefusal(failure, {}))
+    })
   }
 
   return (
@@ -219,6 +257,12 @@ function Draft({
         />
       )}
       {!editable && <p role="alert">{file.unsaveable_reason}</p>}
+      {/* A reload that failed, where there is no Save bar to say so. */}
+      {!editable && failure !== null && (
+        <p className="workflow-problem" role="alert">
+          <ProblemText message={failure} />
+        </p>
+      )}
       {editable && (
         <div aria-live="polite">
           <div
@@ -353,38 +397,38 @@ function Draft({
           onChange={(e) => change(e.target.value)}
         />
       )}
-      {refusal && (
-        <div className="run-stack" role="alert">
-          <span className="workflow-problem">
-            <ProblemText
-              message={
-                refusal.kind === 'invalid' || refusal.kind === 'widening'
-                  ? `Not saved: ${refusal.message}`
-                  : refusal.message
-              }
-            />
-          </span>
-          {refusal.changes && <WideningList changes={refusal.changes} />}
-          <div className="run-row">
-            {refusal.kind === 'changed' && <button onClick={reload}>Reload</button>}
-            {refusal.retry && (
-              <button data-variant="danger" onClick={() => send(refusal.retry!)}>
-                {refusal.kind === 'changed'
-                  ? 'Overwrite'
-                  : refusal.kind === 'widening'
-                    ? 'Confirm and save'
-                    : 'Save anyway'}
-              </button>
-            )}
-          </div>
-        </div>
+      {question && (
+        <SaveQuestionDialog
+          key={refusal.kind}
+          question={question}
+          busy={saving ? 'saving' : reloading ? 'reloading' : null}
+          onAgree={() => send(refusal.retry ?? {})}
+          onReload={reload}
+          onCancel={() => setRefusal(null)}
+        />
       )}
       {editable && (
-        <div className="workflow-save" data-dirty={dirty || undefined}>
+        <div
+          ref={saveBar}
+          className="workflow-save"
+          data-dirty={dirty || undefined}
+          role="group"
+          aria-label="Save"
+          tabIndex={-1}
+        >
+          {failure !== null && (
+            <div className="workflow-save-failure workflow-problem" role="alert">
+              <ProblemText message={failure} />
+            </div>
+          )}
           <button
+            ref={saveButton}
             data-variant="primary"
             disabled={!dirty || save.isPending}
-            onClick={() => send({})}
+            onClick={() => {
+              setRefusal(null)
+              send({})
+            }}
           >
             {save.isPending ? 'Saving…' : 'Save'}
           </button>
