@@ -38,7 +38,7 @@ cdeck works without changing anything. What you can change is in three places:
 This page is about the Project you have open.
 
 - **Name**, **Colour** and **Working directory**. The directory must be a full path, and can't change while a Task of the Project has a Worktree. Workflow files name a Project by its **Name**, so if you rename it, change it in your files too.
-- **GitHub repo** brings in the open Issues as Tasks. If you empty it, those Tasks stay in cdeck but are no longer tied to their Issues.
+- **GitHub repo** brings in the open Issues as Tasks, which wait in [Intake](/cdeck/intake/) until you take them on. If you empty it, those Tasks stay in cdeck but are no longer tied to their Issues.
 - **[Parallel Sessions](/cdeck/sessions/parallel/)** gives each Task a branch and a checkout of its own. It is off in a new Project, and Workflows that change files need it.
 - **Kinds**, **Areas** and **[Tracks](/cdeck/workflows/tracks/)** decide which Workflow a Task gets.
 - **[Merging](/cdeck/merging/)** needs a GitHub repo. **Merge method** is a merge commit unless you choose another. **Let Runs merge without you** is off. **Wait for checks** is on, and makes a [Merge step](/cdeck/steps/merge/) wait for the checks on GitHub.

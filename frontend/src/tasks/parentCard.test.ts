@@ -33,6 +33,11 @@ test('an open Child Task is in Open, whatever it is stored as', () => {
   assert.equal(placeName({ column: 'done', parent_id: 4 }), 'Done')
 })
 
+test('a Child Task or blocker in Intake is named so', () => {
+  assert.equal(placeName({ column: 'intake', parent_id: 4 }), 'Intake')
+  assert.equal(placeName({ column: 'intake' }), 'Intake')
+})
+
 test('a Card in Now names its parent by number and title, to open it by', () => {
   assert.deepEqual(underParent({ parent_id: 12, parent_number: 12, parent_title: 'The spec' }), {
     id: 12,

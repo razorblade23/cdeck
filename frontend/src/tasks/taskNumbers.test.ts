@@ -16,7 +16,7 @@ import { parentSummary } from './panelParts.ts'
 import { underParent } from './parentCard.ts'
 
 // The Task meant has id 301 and number 7. The Decoy has id 7 and number 90.
-const flour = { id: 301, number: 7, title: 'Weigh the flour', column: 'later' as const, wontfix: false }
+const flour = { id: 301, number: 7, title: 'Weigh the flour', column: 'later' as const, wontfix: false, in_intake: false }
 
 function task(id: number, number: number, title: string, extra: Partial<MapTask & { ancestors: { id: number; number: number; title: string; column: 'later' }[] }> = {}) {
   return {
@@ -167,6 +167,8 @@ test("the Project Draft's moves name Tasks by number", () => {
       never_match: [],
       blocks_save: [],
       stale: false,
+      starts_on: [],
+      starts_off: [],
       moves: [{ task_id: 301, task_number: 7, title: flour.title, from_track: 'a', to_track: 'b', from_workflow: null, to_workflow: null }],
     } as never,
   )

@@ -7,10 +7,11 @@ from pathlib import Path
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from git_repository import git
+from intake_helpers import sync_and_take_on
 from run_helpers import approved_text, dispatched, finished
 from stand_in_ollama import StandInOllama
 from test_projects import make_project
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import board, make_task
 from test_workflow_validation import HEAD
 from workflow_helpers import listed, write_workflow
@@ -76,9 +77,9 @@ def test_open_issues_lists_the_other_open_issues_by_number_with_their_labels(
     github.open_issue(REPO, 3, "First")
     github.open_issue(REPO, 7, "Closed one")
     github.open_issue(REPO, 5, "Own")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.close_issue(REPO, 7)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     own = next(t for t in board(client, project["id"])["later"] if t["issue_number"] == 5)
 
     text = run_step(client, workflows, ollama, own, "open_issues")
@@ -102,7 +103,7 @@ def test_open_issues_are_capped_at_200_lines_and_the_rest_counted(
     client.patch(f"/api/projects/{project_id}", json={"github_repo": REPO})
     for number in range(1, 206):
         github.open_issue(REPO, number, f"Issue {number}")
-    sync(client, project_id)
+    sync_and_take_on(client, project_id)
 
     lines = run_step(client, workflows, ollama, task, "open_issues").splitlines()
 

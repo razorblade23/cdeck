@@ -62,17 +62,17 @@ def test_the_timer_syncs_at_startup_and_then_on_each_interval(
     with TestClient(create_app(settings, github=github, session_host=FakeSessionHost())) as client:
         # Startup and requests carry on while the first read of GitHub has not come back.
         assert fetching.wait(timeout=10)
-        assert numbers(board(client, healthy)["later"]) == []
+        assert numbers(board(client, healthy)["intake"]) == []
         make_project(client, tmp_path, "meanwhile")
         release.set()
 
-        wait_until(lambda: numbers(board(client, healthy)["later"]) == [1])
+        wait_until(lambda: numbers(board(client, healthy)["intake"]) == [1])
         assert board(client, broken)["sync_status"]["last_error"] == "Repository not found."
         assert "RuntimeError" in board(client, crashing)["sync_status"]["last_error"]
         assert board(client, plain)["sync_status"] == NEVER_SYNCED
 
         github.open_issue("octo/healthy", 2)
-        wait_until(lambda: numbers(board(client, healthy)["later"]) == [1, 2])
+        wait_until(lambda: numbers(board(client, healthy)["intake"]) == [1, 2])
 
     with TestClient(
         create_app(
@@ -82,7 +82,7 @@ def test_the_timer_syncs_at_startup_and_then_on_each_interval(
         )
     ) as client:
         unarchive(client, archived)
-        assert board(client, archived)["later"] == []
+        assert board(client, archived)["intake"] == []
 
 
 def test_the_timer_runs_every_300_seconds_unless_set_otherwise(monkeypatch) -> None:

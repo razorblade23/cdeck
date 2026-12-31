@@ -64,7 +64,8 @@ def made(client: TestClient, project: dict, origin: dict, *others: dict) -> list
     """The Tasks of the Project beyond those the test made itself."""
     mine = {origin["id"], *(t["id"] for t in others)}
     columns = board(client, project["id"])
-    return [t for c in ("now", "next", "later", "done") for t in columns[c] if t["id"] not in mine]
+    every = ("now", "next", "later", "done", "intake")
+    return [t for c in every for t in columns[c] if t["id"] not in mine]
 
 
 def read(client: TestClient, task: dict) -> dict:
@@ -90,7 +91,8 @@ def test_a_completed_run_makes_a_task_of_each_deferred_finding(
     older, newer = sorted(made(client, project, origin), key=lambda t: t["title"])
     assert (older["title"], newer["title"]) == ("Dates are off (1)", "Dates are off (3)")
     task = read(client, older)
-    assert (task["column"], task["parent_id"], task["kind"]) == ("later", None, None)
+    assert (task["column"], task["parent_id"], task["kind"]) == ("intake", None, None)
+    assert task["taken_on_at"] is None
     assert [(label["name"], label["origin"]) for label in task["labels"]] == [
         ("needs-triage", "cdeck")
     ]
@@ -253,3 +255,16 @@ def test_a_workflow_without_the_key_makes_no_task(
 
     assert ran(client, origin)["state"] == "completed"
     assert made(client, project, origin) == []
+
+
+def test_the_task_of_a_deferred_finding_says_which_task_it_came_from(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, origin = setup(client, tmp_path, workflows, [review()])
+    returns(claude, gives(deferred(1), verdict="clean"))
+
+    ran(client, origin)
+
+    [task] = made(client, project, origin)
+    assert task["source"] == f"Finding from T-{origin['number']}"
+    assert read(client, origin)["source"] is None

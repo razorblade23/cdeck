@@ -3,7 +3,8 @@
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from httpx2 import Response
-from test_sync import REPO, sync
+from intake_helpers import sync_and_take_on
+from test_sync import REPO
 from test_tasks import board
 
 from cdeck.session_host import SessionHost
@@ -31,8 +32,8 @@ def link(client: TestClient, task_id: int, number: int) -> Response:
 
 
 def sync_later_by_number(client: TestClient, project_id: int) -> dict[int, dict]:
-    """Sync, then the Tasks in Later by issue number."""
-    sync(client, project_id)
+    """Sync and take on what arrived, then the Tasks in Later by issue number."""
+    sync_and_take_on(client, project_id)
     return {t["issue_number"]: t for t in board(client, project_id)["later"]}
 
 

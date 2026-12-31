@@ -9,14 +9,14 @@ carries it into a Run.
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import labels
+from cdeck.board import intake, labels
 from cdeck.board.authors import Author
 from cdeck.board.models import Task, utcnow
 from cdeck.board.projects import get_project
 from cdeck.board.task_lookup import get_task
 from cdeck.workflows import triggers
 from cdeck.workflows.files import WorkflowFile
-from cdeck.workflows.models import TriggerFiring
+from cdeck.workflows.models import TriggerFiring, TriggerNote
 from cdeck.workflows.validation_context import ValidationContext
 
 
@@ -24,11 +24,24 @@ def add_and_fire(
     db: Session, task_id: int, name: str, author: Author, context: ValidationContext
 ) -> int | None:
     """Add the Label, and commit it with the firing if it is a gain of yours that a live Trigger
-    names. Returns the Project's id if there is a firing to carry out, else None.
+    names. Returns the Project's id if there is a firing to carry out, else None. A Task in
+    Intake fires nothing, then or later: its Card gets a note that says why.
     """
     gained = labels.add_label(db, task_id, name, author)
     task = get_task(db, task_id)
     live = live_for(db, task, context).get(labels.fold(name.strip())) if gained else None
+    refused = None if live is None else intake.refusal(db, task)
+    if live is not None and refused is not None:
+        db.add(
+            TriggerNote(
+                task_id=task.id,
+                workflow_name=live.name,
+                label=name.strip(),
+                reason=refused.reason,
+                message=f"Label {name.strip()!r} was added, but no Run began: {refused.message}",
+            )
+        )
+        live = None
     if live is not None:
         db.add(
             TriggerFiring(

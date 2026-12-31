@@ -29,6 +29,7 @@ class Issue:
     body: str
     labels: tuple[str, ...]  # names only
     url: str
+    author: str | None = field(default=None, kw_only=True)  # the login; None for a deleted account
 
 
 @dataclass(frozen=True)
@@ -250,7 +251,9 @@ TIMEOUT_SECONDS = 30  # per `gh` call, i.e. per page or batch of Issues, or page
 BATCH_SIZE = 100  # tracked numbers looked up per call
 NOT_UNDERSTOOD = "GitHub sent an answer cdeck does not understand."
 
-ISSUE_FIELDS = "number title body url labels(first: 100) { totalCount nodes { name } }"
+ISSUE_FIELDS = (
+    "number title body url author { login } labels(first: 100) { totalCount nodes { name } }"
+)
 
 OPEN_ISSUES_QUERY = f"""
 query($owner: String!, $name: String!, $cursor: String) {{
@@ -797,7 +800,15 @@ def _parse_issue(node: dict[str, Any]) -> Issue:
     names = tuple(label["name"] for label in labels["nodes"])
     if labels["totalCount"] > len(names):
         raise GitHubError(f"Issue #{node['number']} has too many labels to read.")
-    return Issue(node["number"], node["title"], node["body"], names, node["url"])
+    author = node["author"]
+    return Issue(
+        node["number"],
+        node["title"],
+        node["body"],
+        names,
+        node["url"],
+        author=author["login"] if author else None,
+    )
 
 
 def _parse_links(number: int, node: dict[str, Any]) -> IssueLinks:

@@ -5,7 +5,8 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
-from test_sync import REPO, numbers, sync
+from intake_helpers import sync_and_take_on
+from test_sync import REPO, numbers
 from test_sync_state import full_board
 from test_tasks import board, titles
 
@@ -35,8 +36,8 @@ def test_a_task_closed_as_not_planned_moves_to_done_and_its_session_runs_on(
     session_host.open(task["id"])
     github.close_issue(REPO, 1, reason)
 
-    first = sync(client, project["id"])
-    second = sync(client, project["id"])
+    first = sync_and_take_on(client, project["id"])
+    second = sync_and_take_on(client, project["id"])
 
     assert first["last_error"] is second["last_error"] is None
     [done] = full_board(client, project["id"])["done"]
@@ -53,7 +54,7 @@ def test_a_task_whose_issue_closed_as_completed_moves_to_done_and_its_session_ru
     session_host.open(task["id"])
     github.close_issue(REPO, 1, "completed")
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [done] = board(client, project["id"])["done"]
     assert (done["id"], done["has_session"]) == (task["id"], True)
@@ -71,7 +72,7 @@ def test_while_sessions_cannot_be_queried_sync_applies_every_close(
     github.open_issue(REPO, 5, "new")
     session_host.listing_failure = "tmux failed: permission denied"
 
-    status = sync(client, project["id"])
+    status = sync_and_take_on(client, project["id"])
 
     assert status["last_error"] is None
     assert status["last_synced_at"] is not None
@@ -92,7 +93,7 @@ def test_a_session_started_while_github_is_read_goes_on_with_its_task_in_done(
         client.post(f"/api/tasks/{task['id']}/start", json={}).status_code
     )
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert started == [200]
     assert live_task_ids(client) == [task["id"]]
@@ -107,14 +108,14 @@ def test_a_task_closed_as_not_planned_still_receives_its_issues_latest_text(
     github.edit_issue(REPO, 1, title="Not doing this", body="Why not", labels=("wontfix",))
     github.close_issue(REPO, 1, "not_planned")
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [kept] = board(client, project["id"])["done"]
     assert (kept["title"], kept["body"]) == ("Not doing this", "Why not")
     assert [x["name"] for x in kept["labels"]] == ["wontfix"]
 
     github.edit_issue(REPO, 1, title="Still not doing this", labels=())
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [kept] = board(client, project["id"])["done"]
     assert kept["title"] == "Still not doing this"

@@ -73,8 +73,9 @@ export function useWorkflows(taskId: number, enabled: boolean) {
 }
 
 /** Every Workflow file, whatever the Project, read from the files when the tab is opened. */
-export function useAllWorkflows() {
+export function useAllWorkflows(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['workflows'],
     queryFn: () => apiGet<WorkflowOverview[]>('/workflows'),
     staleTime: 0,

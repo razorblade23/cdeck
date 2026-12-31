@@ -41,9 +41,11 @@ class ParentFinish:
 
 
 def open_below(session: Session, task: Task) -> list[Node]:
-    """The Tasks below a Task, at any level, that are not in Done, oldest first."""
+    """The Tasks below a Task, at any level, that are not in Done, oldest first: those that count
+    (`TaskTree.counted_descendants`), so not the ones waiting in Intake under a Task that is not.
+    """
     tree = TaskTree.load(session, [task.project_id])
-    nodes = (tree.node(task_id) for task_id in tree.descendants(task.id))
+    nodes = (tree.node(task_id) for task_id in tree.counted_descendants(task.id))
     return sorted((n for n in nodes if n and n.column != "done"), key=lambda n: n.id)
 
 

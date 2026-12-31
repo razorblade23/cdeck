@@ -22,7 +22,7 @@ const child = (id: number, column: Column) => ({
   column,
   latest_run_state: null,
 })
-const blocker = (id: number) => ({ id, number: id, title: `Task ${id}`, column: 'later' as const, wontfix: false })
+const blocker = (id: number) => ({ id, number: id, title: `Task ${id}`, column: 'later' as const, wontfix: false, in_intake: false })
 
 test('a Body is cut to 8 lines only when that hides three lines or more', () => {
   assert.equal(bodyIsCut(3 * 24, 24, BODY_LINES), false)

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useCreateTask, type ColumnName, type TaskCreate } from './api'
+import { useCreateTask, type BoardColumnName, type TaskCreate } from './api'
 import { ChosenFiles, FailedActions, FileButton, UploadOutcome } from './taskFiles'
 import type { Refusal } from './useSessionOpening'
 import { useTaskFiles } from './useTaskFiles'
@@ -10,7 +10,7 @@ import { useTaskFiles } from './useTaskFiles'
  */
 export function NewTask(props: {
   projectId: number
-  column: ColumnName
+  column: BoardColumnName
   onDone: () => void
   onRefusal: Refusal
   isAsked: (error: unknown) => boolean

@@ -17,8 +17,12 @@ import { requestTarget } from './sessionRequest'
 import { uploadInOrder } from '../uploads/files'
 import { uploadFile } from '../uploads/uploadFile'
 
+/** Any Column a Task may be in, Intake among them, which is none of the Board's. */
+export type ColumnName = components['schemas']['TaskRead']['column']
+/** The Columns the Board lists, and the only ones you put a Task in by hand. */
+export type BoardColumnName = Exclude<ColumnName, 'intake'>
 export type Task = components['schemas']['TaskRead']
-export type Board = components['schemas']['BoardRead']
+export type Board = Omit<components['schemas']['BoardRead'], 'now'> & { now: NowTask[] }
 export type TaskCreate = components['schemas']['TaskCreate']
 export type TaskUpdate = components['schemas']['TaskUpdate']
 export type TaskMove = components['schemas']['TaskMove']
@@ -38,8 +42,7 @@ export type LiveSession = components['schemas']['LiveSessionRead']
 export type HandoffNote = components['schemas']['HandoffNote']
 export type Note = components['schemas']['NoteRead']
 export type Comments = components['schemas']['CommentsRead']
-export type ColumnName = Task['column']
-export type SwapDestination = Exclude<ColumnName, 'now'>
+export type SwapDestination = Exclude<BoardColumnName, 'now'>
 
 /** A card on the board; Now strip cards also carry their Project's name. */
 export type CardTask = Task & { project_name?: string }

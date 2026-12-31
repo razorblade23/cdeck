@@ -9,9 +9,10 @@ from fastapi.testclient import TestClient
 from helpers import moved
 from httpx2 import Response
 from installed_agents import installed_agents
+from intake_helpers import sync_and_take_on
 from test_archiving import archive, unarchive
 from test_projects import make_project
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import board, make_task, titles
 
 from cdeck.config import Settings
@@ -88,7 +89,7 @@ def test_the_prompt_of_a_linked_task_gives_the_issue_number_and_url(
     client: TestClient, github: FakeGitHub, session_host: FakeSessionHost, project: dict
 ) -> None:
     github.open_issue(REPO, 7, "Crash on save", body="Stack trace.")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     task = board(client, project["id"])["later"][0]
 
     started(client, task["id"])

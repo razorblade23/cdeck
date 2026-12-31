@@ -3,12 +3,12 @@ import { ApiError } from '../api/client'
 import { useDialogProps } from '../dialogProps'
 import { useBackToClose } from '../navigation'
 import type { Project } from '../projects/api'
-import { COLUMNS, type ColumnName } from '../tasks/api'
+import { COLUMNS, type BoardColumnName } from '../tasks/api'
 import { usePromoteIdea, type Idea } from './api'
 
 type Props = { idea: Idea; projects: Project[]; onClose: () => void }
 
-type Row = { title: string; body: string; column: ColumnName }
+type Row = { title: string; body: string; column: BoardColumnName }
 
 /** Promote an Idea into one or more Tasks. The first row is filled in from the Idea. */
 export function PromoteDialog({ idea, projects, onClose }: Props) {
@@ -96,7 +96,7 @@ export function PromoteDialog({ idea, projects, onClose }: Props) {
               Column{' '}
               <select
                 value={row.column}
-                onChange={(e) => setRow(index, { column: e.target.value as ColumnName })}
+                onChange={(e) => setRow(index, { column: e.target.value as BoardColumnName })}
               >
                 {COLUMNS.map((c) => (
                   <option key={c.name} value={c.name}>

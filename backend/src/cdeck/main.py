@@ -42,6 +42,7 @@ from cdeck.routers import (
     dispatch_sheet,
     events,
     ideas,
+    intake,
     models,
     project_drafts,
     project_runs,
@@ -90,6 +91,7 @@ def health() -> dict[str, str]:
 api.include_router(projects.router)
 api.include_router(project_drafts.router)
 api.include_router(tasks.router)
+api.include_router(intake.router)
 api.include_router(ideas.router)
 api.include_router(sessions.router)
 api.include_router(continue_fresh_offer.router)

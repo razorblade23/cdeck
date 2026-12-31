@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from intake_helpers import sync_and_take_on
 from sqlalchemy.exc import IntegrityError
 from test_archiving import archive, unarchive
 from test_projects import make_project
@@ -39,7 +40,7 @@ def unexpected(error: str) -> str:
     return f"Sync failed unexpectedly ({error}). The server log has the details."
 
 
-def test_sync_creates_a_linked_task_in_later_for_an_open_issue(
+def test_sync_creates_a_linked_task_in_intake_for_an_open_issue(
     client: TestClient, github: FakeGitHub, tmp_path: Path
 ) -> None:
     project = make_synced_project(client, tmp_path)
@@ -49,7 +50,7 @@ def test_sync_creates_a_linked_task_in_later_for_an_open_issue(
 
     assert status["last_error"] is None
     assert status["last_synced_at"] is not None
-    [task] = board(client, project["id"])["later"]
+    [task] = board(client, project["id"])["intake"]
     assert task["title"] == "Fix the login"
     assert task["body"] == "It breaks."
     assert task["issue_number"] == 7
@@ -57,7 +58,7 @@ def test_sync_creates_a_linked_task_in_later_for_an_open_issue(
     assert client.get(f"/api/tasks/{task['id']}").json() == task
 
 
-def test_new_linked_tasks_go_below_existing_tasks_in_issue_number_order(
+def test_new_linked_tasks_go_below_those_waiting_in_issue_number_order(
     client: TestClient, github: FakeGitHub, tmp_path: Path
 ) -> None:
     project = make_synced_project(client, tmp_path)
@@ -69,14 +70,16 @@ def test_new_linked_tasks_go_below_existing_tasks_in_issue_number_order(
     github.open_issue(REPO, 1, "issue 1")
     sync(client, project["id"])
 
-    later = board(client, project["id"])["later"]
-    assert titles(later) == ["mine", "issue 3", "issue 8", "issue 12", "issue 1"]
-    assert [t["position"] for t in later] == [0, 1, 2, 3, 4]
-    assert numbers(later) == [None, 3, 8, 12, 1]
-    assert later[0]["issue_url"] is None
+    state = board(client, project["id"])
+    assert titles(state["later"]) == ["mine"]
+    arrived = state["intake"]
+    assert titles(arrived) == ["issue 3", "issue 8", "issue 12", "issue 1"]
+    assert [t["position"] for t in arrived] == [0, 1, 2, 3]
+    assert numbers(arrived) == [3, 8, 12, 1]
+    assert state["later"][0]["issue_url"] is None
 
 
-def test_every_open_issue_appears_in_later_only(
+def test_every_open_issue_appears_in_intake_only(
     client: TestClient, github: FakeGitHub, tmp_path: Path
 ) -> None:
     project = make_synced_project(client, tmp_path)
@@ -86,8 +89,8 @@ def test_every_open_issue_appears_in_later_only(
     sync(client, project["id"])
 
     state = board(client, project["id"])
-    assert numbers(state["later"]) == list(range(1, 251))
-    assert [state[c] for c in ("now", "next", "done")] == [[], [], []]
+    assert numbers(state["intake"]) == list(range(1, 251))
+    assert [state[c] for c in ("now", "next", "later", "done")] == [[], [], [], []]
 
 
 def test_syncing_again_creates_no_duplicates(
@@ -96,7 +99,7 @@ def test_syncing_again_creates_no_duplicates(
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1)
     github.open_issue(REPO, 2)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     first = board(client, project["id"])["later"][0]
     client.post(f"/api/tasks/{first['id']}/move", json={"column": "now", "position": 0})
 
@@ -106,7 +109,7 @@ def test_syncing_again_creates_no_duplicates(
     state = board(client, project["id"])
     assert numbers(state["now"]) == [1]
     assert numbers(state["later"]) == [2]
-    assert state["next"] == state["done"] == []
+    assert state["next"] == state["done"] == state["intake"] == []
 
 
 def test_two_projects_may_each_have_a_task_for_the_same_issue_number(
@@ -120,8 +123,8 @@ def test_two_projects_may_each_have_a_task_for_the_same_issue_number(
     sync(client, alpha["id"])
     sync(client, beta["id"])
 
-    assert titles(board(client, alpha["id"])["later"]) == ["in alpha"]
-    assert titles(board(client, beta["id"])["later"]) == ["in beta"]
+    assert titles(board(client, alpha["id"])["intake"]) == ["in alpha"]
+    assert titles(board(client, beta["id"])["intake"]) == ["in beta"]
 
 
 def test_an_issue_closed_before_sync_first_saw_it_never_appears_on_the_board(
@@ -135,8 +138,8 @@ def test_an_issue_closed_before_sync_first_saw_it_never_appears_on_the_board(
     sync(client, project["id"])
 
     state = board(client, project["id"])
-    assert titles(state["later"]) == ["still open"]
-    assert state["done"] == []
+    assert titles(state["intake"]) == ["still open"]
+    assert state["done"] == state["later"] == []
 
 
 def test_an_empty_issue_body_leaves_the_task_without_a_body(
@@ -147,7 +150,7 @@ def test_an_empty_issue_body_leaves_the_task_without_a_body(
 
     sync(client, project["id"])
 
-    assert board(client, project["id"])["later"][0]["body"] is None
+    assert board(client, project["id"])["intake"][0]["body"] is None
 
 
 def test_a_linked_task_in_now_shows_its_issue_in_the_shared_now_strip(
@@ -156,7 +159,7 @@ def test_a_linked_task_in_now_shows_its_issue_in_the_shared_now_strip(
     project = make_synced_project(client, tmp_path)
     other = make_project(client, tmp_path, "other")
     github.open_issue(REPO, 5)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [task] = board(client, project["id"])["later"]
     client.post(f"/api/tasks/{task['id']}/move", json={"column": "now", "position": 0})
 
@@ -189,7 +192,7 @@ def test_sync_is_refused_for_an_archived_project_or_one_without_a_repo(
     assert response.status_code == 409
     assert response.json()["reason"] == reason
     unarchive(client, project["id"])
-    assert board(client, project["id"])["later"] == []
+    assert board(client, project["id"])["intake"] == []
     assert sync_status(client, project["id"]) == before
 
 
@@ -309,7 +312,7 @@ def test_the_snapshot_is_discarded_if_the_repo_changed_while_it_was_fetched(
     status = sync(client, project["id"])
 
     assert status["last_synced_at"] is None
-    assert board(client, project["id"])["later"] == []
+    assert board(client, project["id"])["intake"] == []
 
 
 def test_a_change_of_capitalisation_during_the_fetch_keeps_the_snapshot(
@@ -323,7 +326,7 @@ def test_a_change_of_capitalisation_during_the_fetch_keeps_the_snapshot(
 
     sync(client, project["id"])
 
-    assert numbers(board(client, project["id"])["later"]) == [1]
+    assert numbers(board(client, project["id"])["intake"]) == [1]
 
 
 def test_the_snapshot_is_discarded_if_the_project_was_archived_while_it_was_fetched(
@@ -338,7 +341,7 @@ def test_the_snapshot_is_discarded_if_the_project_was_archived_while_it_was_fetc
 
     assert status == before
     unarchive(client, project["id"])
-    assert board(client, project["id"])["later"] == []
+    assert board(client, project["id"])["intake"] == []
 
 
 @pytest.mark.parametrize("change", ["new repo", "no repo", "archived"])

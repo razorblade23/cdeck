@@ -11,6 +11,7 @@ import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from intake_helpers import sync_and_take_on
 from run_helpers import approved_text, dispatched, get_run, retry_run, wait_for_calls
 from sqlmodel import Session
 from test_combine_steps import ended, step_of
@@ -19,7 +20,7 @@ from test_delegate_steps import CHILD, children_of, delegating
 from test_gate_steps import answer
 from test_join_steps import JOIN, output_of, settle
 from test_projects import make_project
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import board
 from test_workflow_error_location import validate
 from workflow_helpers import write_workflow
@@ -112,7 +113,7 @@ def linked(client: TestClient, project: dict, github: FakeGitHub) -> dict:
     github.add_repo(REPO)
     updated(client, project["id"], merge_without_you=True)
     github.open_issue(REPO, 5, "It crashes", "Help.")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     found = board(client, project["id"])
     [task] = [t for t in found["next"] + found["later"] if t["issue_number"] == 5]
     return task

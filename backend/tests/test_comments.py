@@ -6,8 +6,9 @@ from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
 from httpx2 import Response
+from intake_helpers import sync_and_take_on
 from test_archiving import archive
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import board, make_task
 
 
@@ -80,7 +81,7 @@ def test_comments_are_read_live_and_are_no_part_of_the_task(
     client: TestClient, github: FakeGitHub, project: dict
 ) -> None:
     github.open_issue(REPO, 7, body="The body.")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [task] = board(client, project["id"])["later"]
     github.comment(REPO, 7, "one")
     assert len(read(client, task["id"])["comments"]) == 1
@@ -98,7 +99,7 @@ def test_a_done_task_whose_issue_is_closed_shows_its_comments(
     [task] = open_and_sync(client, github, project, 7)
     github.comment(REPO, 7, "Fixed now.")
     github.close_issue(REPO, 7)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     assert [t["id"] for t in board(client, project["id"])["done"]] == [task["id"]]
 
     assert [c["text"] for c in read(client, task["id"])["comments"]] == ["Fixed now."]
@@ -109,7 +110,7 @@ def test_neither_sync_nor_reading_the_board_or_a_task_reads_comments(
 ) -> None:
     [task] = open_and_sync(client, github, project, 7)
     moved(client, task["id"], "done")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     board(client, project["id"])
     client.get(f"/api/tasks/{task['id']}")
 

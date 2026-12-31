@@ -6,6 +6,7 @@ from cdeck_cli_runner import CdeckCli
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import open_and_sync
+from intake_helpers import take_on_all
 from run_helpers import dispatched
 from test_projects import make_project
 from test_tasks import make_task
@@ -132,6 +133,7 @@ def test_removing_a_blocker_that_would_start_a_queued_run_is_refused_naming_it(
     cwd = project["working_dir"]
     a, b = (create(cdeck_cli, project, name) for name in "ab")
     assert cdeck_cli("block", f"T-{b}", "--by", f"T-{a}", cwd=cwd).code == 0
+    take_on_all(client)
     write_workflow(
         workflows,
         "go",
@@ -147,12 +149,13 @@ def test_removing_a_blocker_that_would_start_a_queued_run_is_refused_naming_it(
 
 
 def test_list_by_parent_gives_direct_children_in_the_order_made(
-    cdeck_cli: CdeckCli, project: dict
+    cdeck_cli: CdeckCli, client: TestClient, project: dict
 ) -> None:
     parent = create(cdeck_cli, project, "Spec")
     kids = [create(cdeck_cli, project, f"k{i}", "--parent", f"T-{parent}") for i in range(3)]
     grandchild = create(cdeck_cli, project, "g", "--parent", f"T-{kids[0]}")
     create(cdeck_cli, project, "stranger")
+    take_on_all(client)
 
     result = cdeck_cli("list", "--parent", f"T-{parent}", cwd=project["working_dir"])
 
@@ -211,7 +214,7 @@ def test_show_gives_parent_children_blockers_and_what_it_blocks(
 
 
 def test_a_graph_with_two_blockers_is_worked_through_to_the_end(
-    cdeck_cli: CdeckCli, project: dict
+    cdeck_cli: CdeckCli, client: TestClient, project: dict
 ) -> None:
     cwd = project["working_dir"]
     spec = create(cdeck_cli, project, "Spec")
@@ -222,6 +225,7 @@ def test_a_graph_with_two_blockers_is_worked_through_to_the_end(
         cdeck_cli, project, "C", "--parent", p, "--blocked-by", f"T-{a}", "--blocked-by", f"T-{b}"
     )
     d = create(cdeck_cli, project, "D", "--parent", p, "--blocked-by", f"T-{c}")  # fmt: skip
+    take_on_all(client)
 
     # The frontier: what can be picked up under the spec, in the order made.
     assert ready(cdeck_cli, project, "--parent", p) == [a, b]
@@ -247,10 +251,11 @@ def test_a_graph_with_two_blockers_is_worked_through_to_the_end(
 
 
 def test_ready_leaves_out_a_blocked_task_until_its_blocker_is_done(
-    cdeck_cli: CdeckCli, project: dict
+    cdeck_cli: CdeckCli, client: TestClient, project: dict
 ) -> None:
     a = create(cdeck_cli, project, "A")
     b = create(cdeck_cli, project, "B", "--blocked-by", f"T-{a}")
+    take_on_all(client)
 
     assert ready(cdeck_cli, project) == [a]
     cdeck_cli("finish", f"T-{a}", cwd=project["working_dir"])
@@ -258,11 +263,12 @@ def test_ready_leaves_out_a_blocked_task_until_its_blocker_is_done(
 
 
 def test_an_open_child_task_is_open_not_later_in_show_and_move(
-    cdeck_cli: CdeckCli, project: dict
+    cdeck_cli: CdeckCli, client: TestClient, project: dict
 ) -> None:
     parent = create(cdeck_cli, project, "Spec")
     child = create(cdeck_cli, project, "Ticket", "--parent", f"T-{parent}")
     other = create(cdeck_cli, project, "Other", "--blocked-by", f"T-{child}")
+    take_on_all(client)
 
     shown = cdeck_cli("show", f"T-{child}")
     blocks = cdeck_cli("show", f"T-{other}")

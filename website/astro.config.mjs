@@ -49,7 +49,7 @@ const sidebar = [
   { label: 'Tutorial', items: ['tutorial'] },
   {
     label: 'Use it every day',
-    items: ['merging', 'notifications', 'phone', 'settings', 'troubleshooting'],
+    items: ['intake', 'merging', 'notifications', 'phone', 'settings', 'troubleshooting'],
   },
 ]
 

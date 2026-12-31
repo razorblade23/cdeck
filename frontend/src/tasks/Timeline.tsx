@@ -36,6 +36,7 @@ export function Timeline({
   issueUrl,
   repo,
   headingIcon,
+  whole = false,
   reportUnsaved,
 }: {
   taskId: number
@@ -51,6 +52,8 @@ export function Timeline({
   repo?: string
   /** Leads the heading, as those of the Task panel are. */
   headingIcon?: IconName
+  /** Show every entry in full, none shortened or left out: for text you are about to approve. */
+  whole?: boolean
   /** Told while a new or edited Note has text that is not saved. */
   reportUnsaved?: UnsavedText['report']
 }) {
@@ -61,7 +64,7 @@ export function Timeline({
   const [showEarlier, setShowEarlier] = useState(false)
   const { entries, earlier } = visibleTimeline(
     mergeTimeline(notes.data ?? [], comments.data?.comments ?? []),
-    showEarlier,
+    showEarlier || whole,
   )
   const listId = useId()
   const earlierToggle = useRef<HTMLButtonElement>(null)
@@ -159,6 +162,7 @@ export function Timeline({
                 column={column}
                 projectId={projectId}
                 repo={repo}
+                whole={whole}
                 reportUnsaved={reportUnsaved}
               />
             ) : (
@@ -178,7 +182,7 @@ export function Timeline({
                     {new Date(entry.comment.created_at).toLocaleString()}
                   </time>
                 </small>
-                <ClampedBody lines={TIMELINE_LINES}>
+                <ClampedBody lines={TIMELINE_LINES} whole={whole}>
                   <Markdown
                     projectId={projectId}
                     text={entry.comment.text}
@@ -207,12 +211,14 @@ function NoteItem({
   column,
   projectId,
   repo,
+  whole,
   reportUnsaved,
 }: {
   note: Note
   column: ColumnName
   projectId: number
   repo?: string
+  whole: boolean
   reportUnsaved?: UnsavedText['report']
 }) {
   const [editing, setEditing] = useState(false)
@@ -272,7 +278,7 @@ function NoteItem({
         />
       ) : (
         <>
-          <ClampedBody lines={TIMELINE_LINES}>
+          <ClampedBody lines={TIMELINE_LINES} whole={whole}>
             <Markdown text={note.text} projectId={projectId} repo={repo} />
           </ClampedBody>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>

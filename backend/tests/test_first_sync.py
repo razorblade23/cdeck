@@ -33,7 +33,7 @@ def test_creating_a_project_with_a_repo_fills_its_board(
     project = make_synced_project(client, tmp_path)
 
     state = board(client, project["id"])
-    assert numbers(state["later"]) == [1]
+    assert numbers(state["intake"]) == [1]
     assert state["sync_status"]["last_synced_at"] is not None
 
 
@@ -46,7 +46,7 @@ def test_setting_or_changing_the_repo_on_edit_runs_a_first_sync(
 
     edit(client, project["id"], github_repo=REPO)
 
-    assert numbers(board(client, project["id"])["later"]) == [1]
+    assert numbers(board(client, project["id"])["intake"]) == [1]
 
 
 @pytest.mark.parametrize(
@@ -76,7 +76,7 @@ def test_an_archived_projects_new_repo_is_not_synced(
 
     unarchive(client, project["id"])
     state = board(client, project["id"])
-    assert state["later"] == []
+    assert state["intake"] == []
     assert state["sync_status"] == NEVER_SYNCED
 
 

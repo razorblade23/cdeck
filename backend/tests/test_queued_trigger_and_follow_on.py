@@ -10,12 +10,13 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
+from intake_helpers import sync_and_take_on
 from run_helpers import finished, get_run
 from sqlmodel import Session
 from test_blockers import block
 from test_file_changing_steps import wait_until_called
 from test_projects import make_project
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_track_handover import described, triaging
 from test_track_run import track_run
 from test_triggers import (
@@ -78,7 +79,7 @@ def test_the_waiting_run_holds_the_issue_as_read_when_the_label_was_added(
     blocker = local_task(client, project, "first")
     assert block(client, task["id"], blocker["id"]).status_code == 200
     github.edit_issue(REPO, 1, body="Before.")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     task = task_of(client, project, 1)
 
     add(client, task["id"], "needs-triage")

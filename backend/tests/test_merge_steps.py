@@ -11,6 +11,7 @@ from fake_git import FakeGit, FileDiff
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
+from intake_helpers import sync_and_take_on
 from run_helpers import dispatched, get_run, retry_run
 from sqlmodel import Session, select
 from step_context import StepContext
@@ -19,7 +20,7 @@ from test_combine_steps import ended, step_of
 from test_gate_steps import answer
 from test_join_steps import settle
 from test_run_notifications import sent
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import make_task
 from test_web_push import register
 from workflow_helpers import write_workflow
@@ -602,7 +603,7 @@ def test_a_sync_that_sees_the_merge_while_the_run_goes_on_finishes_nothing_and_c
     seen: list[dict] = []
 
     def sync_meanwhile() -> None:
-        sync(client, scene.project["id"])
+        sync_and_take_on(client, scene.project["id"])
         seen.append(task_of(client, scene.task))
         seen.append(get_run(client, scene.run["id"]))
 
@@ -629,7 +630,7 @@ def test_a_sync_that_sees_a_closed_issue_while_the_run_goes_on_leaves_the_task_t
     allowed: dict,
 ) -> None:
     github.open_issue(REPO, 1, "the issue")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [linked] = [t for t in client.get(f"/api/projects/{project['id']}/board").json()["later"]]
     write_workflow(workflows, "flow", BUILD_GATE_MERGE)
     stand_in_claude.script(claude, **BUILT)
@@ -644,7 +645,7 @@ def test_a_sync_that_sees_a_closed_issue_while_the_run_goes_on_leaves_the_task_t
 
     def close_and_sync() -> None:
         github.close_issue(REPO, 1)  # as GitHub closes the Issue a merged `Closes #1` names
-        sync(client, project["id"])
+        sync_and_take_on(client, project["id"])
         seen.append(task_of(client, linked))
         seen.append(get_run(client, run["id"]))
 
@@ -656,7 +657,7 @@ def test_a_sync_that_sees_a_closed_issue_while_the_run_goes_on_leaves_the_task_t
     assert done["state"] == "completed", done
     assert seen[0]["column"] != "done"
     assert seen[1]["state"] == "running"
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     assert task_of(client, linked)["column"] == "done"
 
 
@@ -742,7 +743,7 @@ def test_a_merge_that_could_not_be_read_back_is_left_to_the_next_sync(
     assert done["state"] == "completed", done
     assert task_of(client, scene.task)["column"] != "done"
     github.merged_failure = None
-    sync(client, scene.project["id"])
+    sync_and_take_on(client, scene.project["id"])
     assert task_of(client, scene.task)["column"] == "done"
 
 
@@ -753,7 +754,7 @@ def test_a_failed_step_ended_its_run_so_a_sync_acts_as_usual(
     scene.stopped("merge_conflict")
     github.merge_pull_request(REPO, scene.branch, 7, head_commit=scene.head, merge_commit="c" * 40)
 
-    sync(client, scene.project["id"])
+    sync_and_take_on(client, scene.project["id"])
 
     assert task_of(client, scene.task)["column"] == "done"
 
@@ -847,7 +848,9 @@ def test_retry_of_a_failed_merge_step_succeeds_from_the_record_of_a_merged_and_f
     git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
     scene.stopped("merge_conflict")
     github.merge_pull_request(REPO, scene.branch, 7, head_commit=scene.head, merge_commit="a" * 40)
-    sync(client, scene.project["id"])  # a Failed Merge step ended its Run: Sync finishes the Task
+    sync_and_take_on(
+        client, scene.project["id"]
+    )  # a Failed Merge step ended its Run: Sync finishes the Task
     assert task_of(client, scene.task)["column"] == "done"
     asked_before = list(github.writes)
 
@@ -870,7 +873,7 @@ def test_a_cancelled_run_is_not_retried_on_a_done_task_whose_merge_was_recorded(
     git.default_clashes[scene.repository.resolve(), scene.branch] = ["a.py"]
     scene.stopped("merge_conflict")
     github.merge_pull_request(REPO, scene.branch, 7, head_commit=scene.head, merge_commit="a" * 40)
-    sync(client, scene.project["id"])
+    sync_and_take_on(client, scene.project["id"])
     assert task_of(client, scene.task)["column"] == "done"
     with Session(client.app.state.engine) as db:  # as if Cancelled when its Task went to Done
         run = db.get(Run, scene.run["id"])
@@ -1039,5 +1042,5 @@ def test_a_merge_github_took_but_has_not_made_fails_the_step_and_records_nothing
     assert step_of(get_run(client, scene.run["id"]), "merge")["output"] is None
     # GitHub merges it later: a Sync finishes the Task.
     github.merge_pull_request(REPO, scene.branch, 7, head_commit=scene.head, merge_commit="d" * 40)
-    sync(client, scene.project["id"])
+    sync_and_take_on(client, scene.project["id"])
     assert task_of(client, scene.task)["column"] == "done"

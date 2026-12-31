@@ -22,9 +22,15 @@ cdeck task create "Warn when the yeast is out of date" \
   --label enhancement --body "Show it on the recipe, before the first step."
 ```
 
-It prints the new number, such as `T-15`. The Task lands in **Later**. For a longer text, `--body -` reads from standard input.
+It prints the new number, such as `T-15`. A Task an Agent makes waits in [Intake](/cdeck/intake/), and the command says so:
 
-`--parent T-12` makes it a Child Task, and `--blocked-by T-13` makes it wait for another. The [page on Parent Tasks](/cdeck/workflows/parent-task/#make-the-child-tasks) has an example with both.
+```text wrap
+T-15 is in Intake until the person takes it on in cdeck.
+```
+
+For a longer text, `--body -` reads from standard input.
+
+`--parent T-12` makes it a Child Task, which skips Intake if you have taken T-12 on. `--blocked-by T-13` makes it wait for another. The [page on Parent Tasks](/cdeck/workflows/parent-task/#make-the-child-tasks) has an example with both.
 
 ## Read one
 
@@ -56,9 +62,9 @@ cdeck task list --column next --label bug
 cdeck task list --parent T-12 --ready
 ```
 
-The first lists all Tasks of the Project that aren't in Done. The second narrows that down.
+The first lists all Tasks of the Project that aren't in Done, those in Intake included. The second narrows that down, and `--column intake` lists Intake alone.
 
-`--ready` shows what can be picked up now. It leaves out a Task that is Blocked, has open Child Tasks, or is in the hands of another Session or a Run. With it, an Agent can work through a long list without your naming each Task.
+`--ready` shows what can be picked up now. It leaves out a Task that is in Intake or Blocked, has open Child Tasks (those in Intake don't count), or is in the hands of another Session or a Run. With it, an Agent can work through a long list without your naming each Task.
 
 ## Change one
 
@@ -122,9 +128,10 @@ cdeck: An Agent may not finish T-12 while its Run 17 is unfinished (running), as
 | --- | --- |
 | Put a Task in Now, or move one out of Now or Done | Move a Task between Later and Next |
 | Finish a Task with open Child Tasks or an unfinished Run | Finish any other, unless another Session is live on it or has Claimed it |
-| Start or stop a Session | Claim a Task for its own Session |
+| Start or stop a Session | Claim a Task for its own Session, unless it is in Intake |
 | Begin, steer, retry or cancel a Run, or answer a Gate | Read a Run and its log |
 | Merge, open a Pull request, publish a Task as an Issue | Create a Task, with a parent and blockers |
+| Take a Task on from Intake, or turn it down | Read, note, label and finish a Task there |
 | Delete a Task, or edit or delete a Note | Add a Note, add and remove Labels |
 | Set an Assessment | Read it |
 | Change a Project's settings or a Workflow file | Submit a Draft of a Workflow, or of a Project's Kinds, Areas and Tracks |

@@ -2,7 +2,7 @@
 
 The **Desk** is where cdeck opens, at `/`: one place, across all Projects, for what needs you. The [Board](board.md) is at `/board`; **Desk** and **Board** in the header (in the [phone layout](phone.md#bottom-tabs), at the foot of the screen) switch between them, the one open lit. A path cdeck has no page for shows the Desk too.
 
-The Desk has four sections, **Needs you**, **In progress**, **Queued** and **To review**. They are read together from `GET /api/desk`, and follow [changes](board.md#live-updates) without reloading. Each section's heading carries the number of its items, none at zero. Each section folds from its heading, which is a button: folding hides the items and the line that says there are none, and keeps the heading and its count, so a folded "Queued 7" still says there are seven. **Queued** starts folded and the other three open. The folds last until the page is reloaded: while you open a Run and come back, and when you change the Project. A folded section that holds the Run open beside the Desk, or one of its Child Runs, marks its heading as that Run's item would be and says so to a screen reader, but never opens by itself.
+The Desk has four sections, **Needs you**, **In progress**, **Queued** and **To review**, and under them [**Intake**](#intake) while a Project has something in it. They are read together from `GET /api/desk`, and follow [changes](board.md#live-updates) without reloading. Each section's heading carries the number of its items, none at zero. Each section folds from its heading, which is a button: folding hides the items and the line that says there are none, and keeps the heading and its count, so a folded "Queued 7" still says there are seven. **Queued** starts folded and the others open. The folds last until the page is reloaded: while you open a Run and come back, and when you change the Project. A folded section that holds the Run open beside the Desk, or one of its Child Runs, marks its heading as that Run's item would be and says so to a screen reader, but never opens by itself.
 
 Each item marks its Project with the Project's colour, as its Cards on the Board do, and colours its state: Failed and Cancelled red, At a Gate, Has questions and a Session's Needs input amber, Running and At a Join blue, a ready Run's and a Session's Ready green, a Run not ready to merge amber where it needs you, and Queued and any other Run under To review not at all. A Child Run's Completed is green. A Failed or Cancelled item, and one At a Gate or with questions, also has an edge of that colour.
 
@@ -51,6 +51,14 @@ The item leaves when the Task reaches Done or a newer Run begins. Opening a Pull
 
 With nothing to review it says **Nothing to review.**
 
+## Intake
+
+The last section has one line for each Project with Tasks in [Intake](board.md#intake): its name and how many, as "cdeck · 6", with the Project's colour. The number is that of the Board's [**Intake 6**](board.md#intake-on-the-board), so it counts Cards: a Parent Task with its Child Tasks is one. Projects are in the order of the **Project** list. The heading carries the number of lines.
+
+Pressing a line opens that Project's Board with Intake open: unfolded in a wider window, its tab chosen in the [phone layout](phone.md#the-board). Back returns to the Desk.
+
+With nothing in any Project's Intake there is no section. No work waits on it, so it is not under Needs you, is not in the number on the Desk and sends no [Notification](notifications.md#what-notifies).
+
 ## Ready to merge
 
 A Run whose Workflow has a Merge step is [judged](workflows/spec.md#ready-to-merge): ready to merge, or not. The Desk says which.
@@ -77,7 +85,7 @@ A Parent Run's item, in any section, has a line under it that says how many Chil
 
 ## Projects
 
-Items of an archived Project, its Sessions too, are left out of every section. The **Project** list above the sections filters all four to one Project. It shows all Projects until you choose one, and again after a reload.
+Items of an archived Project, its Sessions too, are left out of every section. The **Project** list above the sections filters all of them to one Project. It shows all Projects until you choose one, and again after a reload.
 
 The **Desk** button in the header carries the number of Needs you items, across all Projects whatever the filter, and none at zero. The **Sessions** button, an icon of stacked layers in a wider window, lists every live Session and carries no count.
 
@@ -104,7 +112,7 @@ While a dialog, quick capture or a menu of the header is open, none of these key
 | Key | Does |
 | --- | --- |
 | `j` / `k` | Move the selection down or up the Desk's items, across all sections, skipping the items of a folded one (a Parent Run's line of Child Runs is a stop after it, followed by its Child Runs while they are shown; a Run shown in two places, as a Child Run is under its Parent and under Needs you, is one stop in each). It stops at the first and last, and starts at the first. The selected item has an outline and the focus. |
-| `Enter` | Opens the selected item, as pressing it does. On a line of Child Runs, shows or hides them. |
+| `Enter` | Opens the selected item, as pressing it does (a line of Intake opens that Project's Board). On a line of Child Runs, shows or hides them. |
 | `1` to `9` | At a Gate, selects the matching Answer (the outlined one). It does not send it. |
 | `Ctrl+Enter` or `Cmd+Enter` | Sends the selected Answer with the note, or the reply of an Asking Run. It works while typing the note or the reply. With no Answer selected at a Gate it says to pick one. |
 | `Esc` | Closes the Run pane, as **Close** does. |

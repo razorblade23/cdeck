@@ -1,4 +1,4 @@
-import type { Task } from './api'
+import type { ColumnName, Task } from './api'
 import type { IconName } from '../icons'
 import { runTone, type RowTone } from '../desk/deskView.ts'
 import { isUnfinished, runListLabel } from '../workflows/runStates.ts'
@@ -59,7 +59,8 @@ export function insideMarkers(task: Pick<Task, 'inside'>): InsideMarker[] {
  * The Column of a Task as the pages name it. A Child Task outside Now and Done is stored in Later,
  * which means nothing to you: it is Open, inside its parent.
  */
-export function placeName(task: Pick<Task, 'column' | 'parent_id'>): string {
+export function placeName(task: { column: ColumnName; parent_id?: number | null }): string {
+  if (task.column === 'intake') return 'Intake'
   if (task.parent_id != null && task.column === 'later') return 'Open'
   return COLUMN_LABELS[task.column]
 }
@@ -70,7 +71,7 @@ export function placeName(task: Pick<Task, 'column' | 'parent_id'>): string {
  * is Done, whatever its Run.
  */
 export function childPlace(
-  child: Pick<Task['children'][number], 'column' | 'latest_run_state'>,
+  child: { column: ColumnName; latest_run_state: Task['children'][number]['latest_run_state'] },
   parentId: number,
 ): { text: string; tone: RowTone | null } {
   const state = child.latest_run_state

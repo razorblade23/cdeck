@@ -35,6 +35,7 @@ In the phone layout the board is one Column wide, with nothing to scroll sideway
 
 - **Now** is pinned above the other Columns: it stays there whichever of them you view, with its WIP limit status, such as **1 of 1**.
 - **Next**, **Later** and **Done** are tabs below it, each showing how many Tasks its Column holds. One Column shows at a time, at full width, **Next** to begin with. Tap a tab to show its Column, or swipe: left for the Column after it, right for the one before. The tab you chose is not kept across a reload, or a switch to another Project. While the [Label filter](board.md#filtering-by-label) is on, a tab reads such as `Next (2 of 9)`.
+- **Intake (6)** is a fourth tab while [Intake](board.md#intake-on-the-board) holds a Task, with no swipe or button needed to find it. A Board opens on it only when you come from the Desk's [line of Intake](desk.md#intake), and when it empties the Board shows **Next**.
 - **New session** in **Now**'s heading makes a Task in Now and opens a [Session on it with no prompt](sessions.md#new-session); its chevron shows the Agent and model pickers.
 - **+** adds a Task to Now or to the Column you are viewing: its form opens under the **+**, above the Cards, and the Task goes [to the Column's end](board.md#adding-a-task), or to the top of **Done**. **Done**'s tab counts all its Tasks, but the Column shows the last 20, and **Show all** [brings in those before them](board.md#board-layout).
 
@@ -69,7 +70,7 @@ A move made this way is like any other: moving into a full Now offers a Swap, an
 
 ## Task panel and dialogs
 
-In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. The path to the Task and **Close** stay at the top. Scroll it to reach everything in it, from the title, Start or Resume and [**Move**](#move), through the body, the Child Tasks, the rows that unfold and the Handoff note, to the timeline and **Delete** (see [the Task panel](board.md#the-task-panel)). Every control in it is big enough to tap. Why a move or a Start of its Task was refused is shown in the panel too; another Task's refused Start shows on the board once the panel is closed.
+In the [phone layout](#phone-layout), tapping a Card opens its Task panel full screen. The path to the Task and **Close** stay at the top. Scroll it to reach everything in it, from the title, Start or Resume and [**Move**](#move), through the body, the Child Tasks, the rows that unfold and the Handoff note, to the timeline and **Delete** (see [the Task panel](board.md#the-task-panel)). Every control in it is big enough to tap. Why a move or a Start of its Task was refused is shown in the panel too; another Task's refused Start shows on the board once the panel is closed. A Task in [Intake](board.md#a-task-in-intake-opened) has **Take on** and **Turn down** pinned at the foot of the panel instead, where a thumb reaches them.
 
 The dialogs, which ask for a [Starter skill](sessions.md#starter-skills-at-start), for a Swap, whether to Stop a Session on Done, whether to **Stop it and continue**, what to **Promote** an Idea into, and quick capture, fit the screen and scroll when they are taller than it. In browsers where the on-screen keyboard shrinks the page, scrolling reaches every button with the keyboard open too.
 

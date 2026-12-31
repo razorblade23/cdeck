@@ -21,6 +21,7 @@ from cdeck.board import (
     continue_fresh,
     default_agent,
     default_model,
+    intake,
     now_holds,
     opening_worktrees,
     task_numbers,
@@ -424,6 +425,7 @@ def _openable_task(db: Session, task_id: int) -> tuple[Task, Project]:
     task = get_task(db, task_id)
     project = get_project(db, task.project_id)
     ensure_not_archived(project)
+    intake.refuse_in_intake(db, task)
     if task.column == "done":
         raise RuleViolation(
             "task_done", "Move the Task out of Done to open a Session for it.", task_id=task_id
@@ -832,6 +834,7 @@ def _open_session(
     identity = identity_of(
         asked_for
     )  # kept though ids are not given out again: a restored database may
+    intake.refuse_in_intake(db, asked_for)  # before anything is read for it
     prepared = prepare(asked_for)
     db.rollback()  # no transaction stays open while waiting for a turn
     # The turn comes second, so that it is given up before any Worktree is removed: that needs

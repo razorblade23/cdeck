@@ -95,9 +95,11 @@ def _graph_lines(task: dict[str, Any]) -> list[str]:
     lines = [f"Parent: {parent}"]
     children = task["children"]
     if children:
-        progress = task["child_progress"]
-        lines.append(f"Child Tasks ({progress['done']} of {progress['total']} done):")
-        lines += [f"  {task_name(c)}  {_child_state(c)}  {c['title']}" for c in children]
+        progress = task["child_progress"]  # None where all of them wait in Intake
+        done = f" ({progress['done']} of {progress['total']} done)" if progress else ""
+        lines.append(f"Child Tasks{done}:")
+        waits = any(one["column"] == "intake" for one in [*task["ancestors"], task])
+        lines += [f"  {task_name(c)}  {_child_state(c, waits)}  {c['title']}" for c in children]
     else:
         lines.append("Child Tasks: none")
     if task["blocked_by"]:
@@ -118,8 +120,13 @@ def _graph_lines(task: dict[str, Any]) -> list[str]:
     return lines
 
 
-def _child_state(child: dict[str, Any]) -> str:
-    return "done" if child["column"] == "done" else "open"
+def _child_state(child: dict[str, Any], parent_in_intake: bool) -> str:
+    """`done` or `open`, but `intake` for a Child Task that does not count as open yet, waiting
+    there under a Parent Task that is not in Intake.
+    """
+    if child["column"] == "done":
+        return "done"
+    return "intake" if child["column"] == "intake" and not parent_in_intake else "open"
 
 
 def _blocker_state(blocker: dict[str, Any]) -> str:

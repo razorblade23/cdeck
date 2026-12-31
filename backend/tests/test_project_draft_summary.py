@@ -10,6 +10,7 @@ from project_draft_helpers import (
     HUMAN_RULE,
     INDEXING,
     RESEARCH,
+    current,
     kind,
     make_almanac,
     submitted,
@@ -27,6 +28,10 @@ NOTHING = {"added": [], "removed": [], "changed": [], "moved": []}
 @pytest.fixture
 def almanac(client: TestClient, tmp_path: Path, workflows: Path) -> dict:
     return make_almanac(client, tmp_path, workflows)
+
+
+def switches_of(holder: dict) -> set[str]:
+    return {track["name"] for track in holder["tracks"] if track["start_when_taken_on"]}
 
 
 def waiting(client: TestClient, project: dict, title: str, **assessment) -> int:
@@ -47,6 +52,8 @@ def test_the_same_lists_change_nothing(client: TestClient, almanac: dict) -> Non
         "never_match": [],
         "moves": [],
         "stale": False,
+        "starts_on": [],
+        "starts_off": [],
     }
 
 
@@ -203,3 +210,71 @@ def test_a_workflow_that_does_not_name_the_project_blocks(
 
     [blocking] = summary_of(client, almanac)["blocks_save"]
     assert "'theirs'" in blocking
+
+
+def switched(tracks: list[dict], *on: str) -> list[dict]:
+    """The Tracks as a Draft that sets Start when taken on for those named alone lists them."""
+    return [
+        {k: v for k, v in track.items() if k != "start_when_taken_on"}
+        | ({"start_when_taken_on": True} if track["name"] in on else {})
+        for track in tracks
+    ]
+
+
+def test_a_draft_says_which_tracks_it_switches_on_and_changes_nothing_until_saved(
+    client: TestClient, almanac: dict
+) -> None:
+    maps = rule("maps", "dig", areas=["chapters"])
+    proposed = switched([*almanac["tracks"][:-1], maps, almanac["tracks"][-1]], "research", "maps")
+
+    stored = submitted(client, almanac, tracks=proposed)
+
+    assert switches_of(stored) == {"research", "maps"}
+    found = summary_of(client, almanac)
+    assert (found["starts_on"], found["starts_off"]) == (["research", "maps"], [])
+    assert found["tracks"]["changed"] == ["research"]
+    assert switches_of(current(client, almanac)) == set()
+
+    saved = client.patch(f"/api/projects/{almanac['id']}", json={"tracks": stored["tracks"]})
+
+    assert saved.status_code == 200, saved.text
+    assert switches_of(saved.json()) == {"research", "maps"}
+
+
+def test_a_draft_that_leaves_the_switch_out_turns_it_off_and_says_so(
+    client: TestClient, almanac: dict
+) -> None:
+    tracks = switched(almanac["tracks"], "research", "default")
+    tracks[-1]["workflow"] = "dig"
+    assert (
+        client.patch(f"/api/projects/{almanac['id']}", json={"tracks": tracks}).status_code == 200
+    )
+
+    submitted(client, almanac, tracks=switched(tracks))
+
+    found = summary_of(client, almanac)
+    assert (found["starts_on"], found["starts_off"]) == ([], ["research", "default"])
+
+
+def test_a_draft_of_other_lists_keeps_the_switch(client: TestClient, almanac: dict) -> None:
+    tracks = switched(almanac["tracks"], "research")
+    assert (
+        client.patch(f"/api/projects/{almanac['id']}", json={"tracks": tracks}).status_code == 200
+    )
+
+    submitted(client, almanac, areas=[*almanac["areas"], kind("maps")])
+
+    found = summary_of(client, almanac)
+    assert (found["starts_on"], found["starts_off"]) == ([], [])
+
+
+def test_a_track_that_becomes_human_is_switched_off(client: TestClient, almanac: dict) -> None:
+    tracks = switched(almanac["tracks"], "research")
+    assert (
+        client.patch(f"/api/projects/{almanac['id']}", json={"tracks": tracks}).status_code == 200
+    )
+    tracks[1]["workflow"] = "human"
+
+    submitted(client, almanac, tracks=tracks)
+
+    assert summary_of(client, almanac)["starts_off"] == ["research"]

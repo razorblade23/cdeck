@@ -158,6 +158,8 @@ def test_an_agent_may_not_move_a_task_to_done_by_moving(client: TestClient, proj
         ("POST", "/api/tasks/{t}/link", {"issue_number": 1}),
         ("POST", "/api/tasks/{t}/runs", {"workflow": "x"}),
         ("POST", "/api/tasks/{t}/track-run", {}),
+        ("POST", "/api/tasks/{t}/take-on", {}),
+        ("POST", "/api/tasks/{t}/turn-down", {}),
         ("POST", "/api/projects/{p}/run-next", {"task_ids": [], "digest": "x"}),
         ("POST", "/api/runs/1/answer", {}),
         ("POST", "/api/runs/1/retry", {}),

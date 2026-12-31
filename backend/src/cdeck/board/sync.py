@@ -27,6 +27,7 @@ from cdeck.board.projects import (
     same_repo,
 )
 from cdeck.board.publish_marker import numbers_of_unlinked_publications
+from cdeck.board.task_tree import TaskTree
 from cdeck.board.tasks import (
     add_linked_tasks,
     dismissed_issue_numbers,
@@ -365,7 +366,7 @@ def _apply(
     try:
         still_open = {issue.number: issue for issue in snapshot.open_issues}
         closed = {issue.number: issue for issue in snapshot.closed}
-        for task in _children_first(linked_tasks(session, project_id), closed):
+        for task in _children_first(session, project_id, linked_tasks(session, project_id)):
             # A Task linked after the fetch began is newer than the snapshot: leave it be.
             if tracked.get(task.issue_number) != task.id:
                 continue
@@ -405,15 +406,16 @@ def _apply(
     return status, finished
 
 
-def _children_first(tasks: Sequence[Task], closed: Mapping[int, object]) -> list[Task]:
-    """The Tasks in the order given, except that a Task whose Issue closed comes after the Child
-    Tasks below it whose Issues closed too, at any depth: its own close then finds them in Done,
-    whatever the Issue numbers.
+def _children_first(session: Session, project_id: int, tasks: Sequence[Task]) -> list[Task]:
+    """The Tasks in the order given, except that each comes after those of them below it, at any
+    depth, whatever the Issue numbers: the close of a Task then finds the Child Tasks closed with
+    it in Done, and a reopened one finds those reopened with it on the board.
     """
+    tree = TaskTree.load(session, [project_id])
     below: dict[int, list[Task]] = {}
     for task in tasks:
-        if task.parent_id is not None and task.issue_number in closed:
-            below.setdefault(task.parent_id, []).append(task)
+        for above in tree.ancestors(task.id):
+            below.setdefault(above, []).append(task)
     ordered: list[Task] = []
     seen: set[int] = set()
 
@@ -421,9 +423,8 @@ def _children_first(tasks: Sequence[Task], closed: Mapping[int, object]) -> list
         if task.id in seen:
             return
         seen.add(task.id)
-        if task.issue_number in closed:
-            for child in below.get(task.id, []):
-                visit(child)
+        for child in below.get(task.id, []):
+            visit(child)
         ordered.append(task)
 
     for task in tasks:
@@ -440,14 +441,21 @@ def _copy_once(session: Session, task: Task, labels: Sequence[str]) -> None:
 
 
 def _see_open(session: Session, task: Task) -> None:
-    """React to an Issue seen open. Only the change from closed to open moves anything."""
+    """React to an Issue seen open. Only the change from closed to open moves anything: a Task in
+    Done goes back to Later, or to Intake if it was never taken on (ADR-0082). One never taken on
+    goes to Later too, and is taken on, over a Task that is, in Done or not: in Intake it would
+    take that Task off the board, now or once it is reopened.
+    """
     if task.issue_state != "closed":
         return
     task.issue_state = "open"
     session.add(task)
     take_back_wontfix(session, task)
     if task.column == "done":
-        place_task(session, task, "later")
+        tree = TaskTree.load(session, [task.project_id])
+        stays = task.taken_on_at is not None or tree.holds_taken_on(task.id)
+        # `place_task` takes on what arrives in Later, so the others are sent to Intake.
+        place_task(session, task, "later" if stays else "intake")
 
 
 def _close(session: Session, task: Task, issue: ClosedIssue) -> None:

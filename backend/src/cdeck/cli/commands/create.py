@@ -55,3 +55,6 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
         ctx.say_json(task_json(task))
     else:
         ctx.say(task_name(task))
+    if task["column"] == "intake":
+        # Not on standard output, which is the number alone, for a script to take.
+        ctx.warn(f"{task_name(task)} is in Intake until the person takes it on in cdeck.")

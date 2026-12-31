@@ -9,9 +9,10 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from intake_helpers import sync_and_take_on
 from sqlmodel import Session, select
 from test_start import started
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import make_task
 from worktree_helpers import with_worktree
 
@@ -265,7 +266,7 @@ def test_a_linked_tasks_body_closes_its_issue_and_holds_the_summary(
     project: dict,
 ) -> None:
     github.open_issue(REPO, 5, "Fix the bug")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     board = client.get(f"/api/projects/{project['id']}/board").json()
     [linked] = [t for t in board["next"] + board["later"] if t["issue_number"] == 5]
 
@@ -288,7 +289,7 @@ def test_the_summary_is_never_a_combine_steps_which_an_agent_may_have_resolved_f
     project: dict,
 ) -> None:
     github.open_issue(REPO, 5, "Fix the bug")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     board = client.get(f"/api/projects/{project['id']}/board").json()
     [linked] = [t for t in board["next"] + board["later"] if t["issue_number"] == 5]
     started(client, linked["id"])
@@ -333,7 +334,7 @@ def combined_parent(
 ) -> dict:
     """A Linked Parent Task (issue 5) whose latest Run summarised, then Combined two Sub-issues."""
     github.open_issue(REPO, 5, "Parent work")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     board = client.get(f"/api/projects/{project['id']}/board").json()
     [parent] = [t for t in board["next"] + board["later"] if t["issue_number"] == 5]
     started(client, parent["id"])

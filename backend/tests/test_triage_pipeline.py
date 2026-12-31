@@ -11,9 +11,10 @@ import stand_in_claude
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender, texts, the_message
 from fastapi.testclient import TestClient
+from intake_helpers import sync_and_take_on
 from run_helpers import approved_text, dispatched, finished
 from test_projects import make_project
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import board, make_task
 from test_track_handover import described
 from test_web_push import register
@@ -54,7 +55,7 @@ def a_triaged_issue(
     shutil.copy(SHIPPED, workflows / "triage.yaml")
     github.open_issue(REPO, 1, "It crashes", "Help.", labels=("needs-triage",))
     project = a_project(client, tmp_path, parallel=True)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [task] = board(client, project["id"])["later"]
     return project, task
 

@@ -11,6 +11,46 @@ It is about one Task, a Task has at most one unfinished Run (Queued, Running, At
 
 A Task that is [Blocked](../board.md#blockers) can be Dispatched, and a Trigger's Label can be added to it: the Run [waits in the Queue](#queued-runs) for its blockers.
 
+A Task in [Intake](../board.md#intake) is not Dispatched, by any of the ways below, nor is a Run of it retried: each is refused with `task_in_intake`. Take it on first.
+
+### Take on and Turn down
+
+These are the two ways a Task leaves [Intake](../board.md#intake)
+([ADR-0082](../adr/0082-tasks-you-did-not-make-wait-in-intake-until-you-take-them-on.md)), both for
+you only: an Agent is refused with `agent_forbidden`. A Task that is not in Intake is refused with
+`not_in_intake`. In the pages they are [buttons of the Task panel](../board.md#a-task-in-intake-opened).
+
+`GET /api/tasks/{id}/take-on` is what you read before the press:
+
+- `approved`: the Task's text as it is now, which Take on is held to, as at a Dispatch;
+- `workflow_id` and `workflow_name`: the Workflow that would begin, or null with `no_run_reason`
+  saying why none will;
+- `takes_along`: the numbers of the Tasks below it that are taken on with it;
+- `held_by`: the Tasks a Run would wait for, and `merges_without_you` as on the Dispatch sheet.
+
+`POST /api/tasks/{id}/take-on` takes that text as `approved`, and `triage` (false for **Take on
+without Triage**). If the text has changed since you read it (`issue_changed`), or a Linked Task's
+Issue is no longer open (`issue_not_open`), nothing moves. Otherwise the Task goes to the bottom of
+Later, or becomes Open under its Parent Task, is recorded as taken on, and, with `triage`:
+
+| The Task | What begins |
+| --- | --- |
+| has Child Tasks | nothing; every Task below it in Intake is taken on with it |
+| has no Assessment | the Project's Triage Workflow |
+| has an Assessment, and its Track [starts when taken on](tracks.md#start-when-taken-on) | the Track's Workflow |
+| has an Assessment, and its Track doesn't, or is `human` | nothing |
+
+The move and the Run are saved together. A Workflow that is not picked, missing, invalid or
+[can't be used](#dispatch) on the Task doesn't keep it in Intake: the Task is taken on and the
+answer (`task`, `run`, `no_run_reason`) says why no Run began. The Run of a Blocked Task
+[waits in the Queue](#queued-runs). A Child Task that is in Intake with its Parent Task is not taken
+on by itself (`task_in_intake`, naming the Parent Task).
+
+`POST /api/tasks/{id}/turn-down` finishes a Task in Intake as `wontfix`, as `cdeck task finish
+--wontfix` by you does, with the same questions about open Child Tasks (`children`) and Queued Runs
+(`runs_answered`). Nothing is written to GitHub, so an Issue stays open there. Delete, which
+Dismisses a Linked Task's Issue, works in Intake too.
+
 A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run.
 It begins the Workflow of the Task's [Track](tracks.md), the first rule of the Project's Tracks that matches its Assessment, or the Project's Triage Workflow while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set the Assessment).
 It is disabled, with the reason in its tooltip, when the Track's Workflow is `human`, is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task.
@@ -296,7 +336,7 @@ The other fields of a finding, such as its trigger and outcome, are in the step'
 
 When a Run ends, **Completed**, **Failed** or **Cancelled**, cdeck makes a Local Task of each finding that is `deferred` in the latest list of each step, by the step itself or by [you at a Gate](#gates-and-answers). No step of the Workflow does this, and a Run that stops early loses none.
 
-- The Task is in **Later** with the Label `needs-triage`, which cdeck set. It has no Parent Task and no Assessment, and no Run begins on it by itself.
+- The Task is in [**Intake**](../board.md#intake), until you take it on, with the Label `needs-triage`, which cdeck set. It has no Parent Task and no Assessment, and no Run begins on it by itself.
 - Its title is the finding's. Its text has the finding, why it was deferred, and the Task and Run it came from.
 - It is [Blocked](../board.md#blockers) by the Task it came from, unless the finding's `older` is true: a fault older than the change waits for nothing.
 - `covered_by` makes none where it names an unfinished Task of the Project, as `T-12` or `12`. Where it is empty, names no Task, or names one in Done or the Run's own, a Task is made.
@@ -616,7 +656,7 @@ The Dispatch sheet says, in a line, when the Run may merge without you (the Work
   Each of those steps has `resolve: {}` and `fix_checks:`. A Project with no checks on GitHub needs `verify` commands under `resolve:`, in its own copy of the file, for a resolved Conflict to be merged without you.
   A blocked, escalated, failing or questioning path never reaches it, and the Run's Notification says so (a suite that was `not_run` fails the Run).
   `implement.yaml` has none: it runs no checks, and as a Child Run's Workflow its step would always be Skipped.
-- **Run children** can add a Merge step to the Run it begins: tick **Merge when all children are done** in its dialog (unticked each time, and disabled with the reason when the switch is off, the Project has no repo, or a Child Task is left out for another reason than being in Done).
+- **Run children** can add a Merge step to the Run it begins: tick **Merge when all children are done** in its dialog (unticked each time, and disabled with the reason when the switch is off, the Project has no repo, or a Child Task is left out for another reason than being in Done or in Intake).
   One confirmation then carries the children through to the merge.
   A Child Task cancelled or left out makes the Merge step Skipped, and the set stays one Pull request for you to Merge.
   See [Run children](run-children.md#merging-when-all-children-are-done).
@@ -1267,6 +1307,7 @@ trigger:
   For a Linked Task the Issue is read as the Run begins: if its title or body were edited since, no Run begins and the Card's note says why.
 - Several Labels added each get a Run, which [queue](#queued-runs) in the order added.
   A restart between adding a Label and its Run beginning loses nothing and begins one Run.
+- A Label added to a Task in [Intake](../board.md#intake) is set and begins nothing, not even once the Task is taken on. The Card shows the same quiet note.
 - A Label on a Task that has an unfinished Run or is in Done, or whose Workflow can't be used on it, or whose Issue is closed, begins nothing and is not queued.
   The Task's Card then shows a quiet note under its title, naming the Label and why no Run began; press its **×** to dismiss it.
   Add the Label again to try again.

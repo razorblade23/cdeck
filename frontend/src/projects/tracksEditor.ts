@@ -21,6 +21,7 @@ export type RuleDraft = {
   efforts: string[]
   areas: string[]
   workflow: string
+  startWhenTakenOn: boolean
 }
 
 /** What a place of the list is: the fixed first rule, the catch-all last, or one of your own. */
@@ -40,6 +41,7 @@ export const draftsFromTracks = (tracks: TrackBody[]): RuleDraft[] =>
     efforts: rule.efforts ?? [],
     areas: rule.areas ?? [],
     workflow: rule.workflow,
+    startWhenTakenOn: rule.start_when_taken_on,
   }))
 
 const orNull = (values: string[]): string[] | null => (values.length === 0 ? null : values)
@@ -52,6 +54,8 @@ export const tracksBody = (drafts: RuleDraft[]): TrackBody[] =>
     kinds: orNull(rule.kinds),
     efforts: orNull(rule.efforts),
     areas: orNull(rule.areas),
+    // A `human` Workflow runs nothing. The form keeps the tick in case you pick another again.
+    start_when_taken_on: rule.workflow !== 'human' && rule.startWhenTakenOn,
   }))
 
 /** A saved rule in the same shape {@link tracksBody} gives, so the two can be compared. */
@@ -61,6 +65,7 @@ const normalised = (rule: TrackBody): TrackBody => ({
   kinds: rule.kinds ?? null,
   efforts: rule.efforts ?? null,
   areas: rule.areas ?? null,
+  start_when_taken_on: rule.start_when_taken_on,
 })
 
 /** Whether the list is not what the Project has saved. Only a changed list is sent. */
@@ -95,6 +100,7 @@ export function addRule(drafts: RuleDraft[]): RuleDraft[] {
     efforts: [],
     areas: [],
     workflow: '',
+    startWhenTakenOn: false,
   }
   return [...drafts.slice(0, -1), added, ...drafts.slice(-1)]
 }
@@ -106,7 +112,8 @@ export function removeRule(drafts: RuleDraft[], key: number): RuleDraft[] {
 }
 
 /**
- * Changes a rule. The first rule can't change at all, and the catch-all only in its Workflow.
+ * Changes a rule. The first rule can't change at all, and the catch-all only in its Workflow and
+ * in whether it starts when taken on.
  */
 export function editRule(
   drafts: RuleDraft[],
@@ -116,7 +123,10 @@ export function editRule(
   const place = drafts.findIndex((rule) => rule.key === key)
   const part = partAt(place, drafts.length)
   if (part === 'first') return drafts
-  const allowed = part === 'catch-all' ? { workflow: change.workflow } : change
+  const allowed =
+    part === 'catch-all'
+      ? { workflow: change.workflow, startWhenTakenOn: change.startWhenTakenOn }
+      : change
   const next = Object.fromEntries(Object.entries(allowed).filter(([, v]) => v !== undefined))
   return drafts.map((rule) => (rule.key === key ? { ...rule, ...next } : rule))
 }

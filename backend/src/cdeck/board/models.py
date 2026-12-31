@@ -17,8 +17,11 @@ from cdeck.board.routing import (
     rules_to_json,
 )
 
-ColumnName = Literal["now", "next", "later", "done"]
+ColumnName = Literal["intake", "now", "next", "later", "done"]
 COLUMNS: tuple[ColumnName, ...] = get_args(ColumnName)
+# The Columns the Board lists, and the only ones you can put a Task in by hand (ADR-0082).
+BoardColumnName = Literal["now", "next", "later", "done"]
+BOARD_COLUMNS: tuple[BoardColumnName, ...] = get_args(BoardColumnName)
 IssueState = Literal["open", "closed"]
 # A Track's name (ADR-0061): the name of a rule in a Project's list (`board.routing`).
 Track = str
@@ -229,8 +232,13 @@ class Task(SQLModel, table=True):
     number: int | None = None
     title: str
     body: str | None = None
-    column: str = "later"  # now | next | later | done
+    column: str = "later"  # intake | now | next | later | done
     position: int = 0
+    # When the Task was taken on (ADR-0082): as it was made, unless it was made into Intake. A
+    # Task in Now, Next or Later always has it.
+    taken_on_at: datetime | None = None
+    # Whether an Agent made the Task, set as it is made: what its Card in Intake then says.
+    made_by_agent: bool = Field(default=False, sa_column_kwargs={"server_default": "0"})
     finished_at: datetime | None = None
     source_idea_id: int | None = Field(default=None, foreign_key="idea.id")
     # The Parent Task of this Child Task, in the same Project; None for a Task with no parent.
@@ -243,6 +251,8 @@ class Task(SQLModel, table=True):
     # Issue was last seen closed, and is empty there for a close recorded before it was kept.
     issue_closed_at: datetime | None = None
     issue_url: str | None = None
+    # The login of who filed the Issue, as of the last Sync; None for a deleted account.
+    issue_author: str | None = None
     # Whether the Issue's labels were copied onto the Task as Labels; cleared when it is unlinked.
     labels_copied: bool = False
     # Whether the Issue's parent and blockers were read, to be copied (`board.link_copy`); cleared
@@ -335,6 +345,13 @@ class Task(SQLModel, table=True):
             by_user=self.handoff_by_user,
             at=self.handoff_at,
         )
+
+
+@event.listens_for(Task, "before_insert")
+def _take_on_new_task(_mapper: object, _connection: Any, task: Task) -> None:
+    """A Task made anywhere but into Intake is taken on as it is made."""
+    if task.column != "intake" and task.taken_on_at is None:
+        task.taken_on_at = utcnow()
 
 
 @event.listens_for(Task, "before_insert")

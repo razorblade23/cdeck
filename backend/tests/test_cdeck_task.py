@@ -46,10 +46,17 @@ def test_create_prints_the_number_of_the_new_task(
 
     result = cdeck_cli("create", "Fix the thing", "--body", "It breaks.", cwd=cwd)
 
-    assert (result.code, result.err) == (0, "")
     number = int(result.out.strip().removeprefix("T-"))
+    assert (result.code, result.err) == (
+        0,
+        f"T-{number} is in Intake until the person takes it on in cdeck.\n",
+    )
     task = task_of(client, number)
-    assert (task["title"], task["body"], task["column"]) == ("Fix the thing", "It breaks.", "later")
+    assert (task["title"], task["body"], task["column"]) == (
+        "Fix the thing",
+        "It breaks.",
+        "intake",
+    )
     assert task["issue_number"] is None
 
 
@@ -93,7 +100,7 @@ def test_a_label_that_cannot_be_set_is_said_after_the_task_was_made(
 
     assert result.code == 1
     assert "was created, but its Label" in result.err
-    assert len(client.get(f"/api/projects/{project['id']}/board").json()["later"]) == 1
+    assert len(client.get(f"/api/projects/{project['id']}/board").json()["intake"]) == 1
 
 
 def test_create_refuses_an_empty_title(cdeck_cli: CdeckCli, project: dict) -> None:

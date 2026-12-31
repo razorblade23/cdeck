@@ -6,6 +6,8 @@
 
 Turn it on under **Edit project**; a new Project has it off. It needs a working directory in the checkout of a git repository, and is shown as unavailable, with git's reason, for the saved working directory of any other Project, so save a new directory before switching it on. While it is on, changing the working directory to one that is not in a git repository is refused: switch it off first, which can be saved together with the new directory. You can change the switch at any time, and live Sessions keep running where they are.
 
+A Task in [Intake](board.md#intake) gets no Worktree: whatever would make one is refused there.
+
 With it on, the first **Start** or **Resume** of a Task makes its Worktree, and no other Session is stopped or stands in its way, not even one still running in your main checkout from before. With it off, no Worktree is made, but a Task that has one keeps using it. A Task without one runs in the Project's working directory. New Starts and Resumes are then refused while another Task of the Project has a Session, whether in a Worktree or in the main checkout; if there are several, **Stop them and continue** names and stops them all.
 
 ## Changing the working directory, and archiving
@@ -185,7 +187,7 @@ The deletion also fails, deleting nothing and dismissing no Issue, if git refuse
 
 The Task's Worktree then follows the rules of any Task in [Done](#removal-on-done): it is removed if it holds no [unfinished work](#removing-a-worktree) and the Task has no live Session, and kept, with a note, otherwise. The branch is kept, and a Session that is live goes on. Sync discards no work. The removal is made once the rest of the Sync is saved, and an error in it fails no Sync. A Sync that fails to apply moves no Task and removes no Worktree.
 
-Reopening the Issue brings the Task back to the bottom of Later, as for any closed Issue, and takes off the `wontfix` that Sync gave it. One you or an Agent set stays. A Task that was Blocked by it is told, while it is in Done as `wontfix`, that its blocker was dropped, not done.
+Reopening the Issue brings the Task back to the bottom of Later if you had taken it on or [an open Task you have taken on is below it](board.md#intake), and otherwise to Intake, as for any closed Issue, and takes off the `wontfix` that Sync gave it. One you or an Agent set stays. A Task that was Blocked by it is told, while it is in Done as `wontfix`, that its blocker was dropped, not done.
 
 An Issue reopened and closed again between two Syncs counts as closed anew, which Sync tells by its close time: its Task moves to **Done**, or stays there, finished at the new close time, and closed as not planned or as a duplicate it has `wontfix`. A Linked Task's title and body follow its Issue whether it is open or closed.
 

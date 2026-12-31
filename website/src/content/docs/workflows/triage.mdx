@@ -34,7 +34,7 @@ You list the Kinds and Areas in the Project's settings, each with a description.
 
 Pick the Workflow once: **More**, **Edit project**, then **Triage** under **Tracks**. Without that pick, **Run** is disabled on a Task that has no Assessment.
 
-A Task without an Assessment is marked **untriaged** on its Card. Press **Run** and then **Dispatch**. When Triage has set the Assessment, its Run ends and the Workflow of the Task's Track begins as a new Run.
+[Taking a Task on](/cdeck/intake/#take-a-task-on) from Intake begins Triage. For a Task already on your Board, one without an Assessment is marked **untriaged** on its Card: press **Run** and then **Dispatch**. When Triage has set the Assessment, its Run ends and the Workflow of the Task's Track begins as a new Run.
 
 :::caution
 Your one **Dispatch** approves both Runs. cdeck doesn't ask again before the second. If you want to be asked, use a Workflow that starts with a plan and a [Gate](/cdeck/steps/gate/).
@@ -44,6 +44,7 @@ The second Run doesn't start by itself if:
 
 - the Track's Workflow is `human`: the Task is yours, and gets the Label `ready-for-human`
 - the Track has no Workflow that can run, which the Card then says
+- you began Triage with **Take on** and the Track doesn't [start when taken on](/cdeck/workflows/tracks/#start-when-taken-on)
 - the Assessment came from a model on your own machine: press **Run** once more if you agree with it
 
 If the Task is Blocked, the second Run waits in the Queue.

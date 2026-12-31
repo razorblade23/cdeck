@@ -7,10 +7,11 @@ import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import moved, open_and_sync
+from intake_helpers import sync_and_take_on
 from sqlmodel import Session
 from test_archiving import archive, unarchive
 from test_projects import make_project
-from test_sync import REPO, numbers, sync, unexpected
+from test_sync import REPO, numbers, unexpected
 from test_tasks import board, make_task, titles
 
 from cdeck.board import labels
@@ -42,7 +43,7 @@ def test_an_issue_closed_as_completed_moves_its_task_to_done_at_the_close_time(
     moved(client, task["id"], column)
     github.close_issue(REPO, 1, "completed", CLOSED_AT)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     state = full_board(client, project["id"])
     [done] = state["done"]
@@ -59,7 +60,7 @@ def test_a_task_already_in_done_keeps_its_finish_time_when_its_issue_closes(
     [before] = full_board(client, project["id"])["done"]
     github.close_issue(REPO, 1, "completed", CLOSED_AT)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [done] = full_board(client, project["id"])["done"]
     assert done["finished_at"] == before["finished_at"]
@@ -72,7 +73,7 @@ def test_an_issue_closed_without_a_recognised_reason_counts_as_completed(
     [task] = open_and_sync(client, github, project, 1)
     github.close_issue(REPO, 1, reason, CLOSED_AT)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert [t["id"] for t in full_board(client, project["id"])["done"]] == [task["id"]]
 
@@ -86,7 +87,7 @@ def test_an_issue_closed_as_not_planned_or_duplicate_moves_its_task_to_done_as_w
     moved(client, task["id"], column)
     github.close_issue(REPO, 1, reason, CLOSED_AT)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     state = full_board(client, project["id"])
     assert [t["id"] for t in state["done"]] == [task["id"]]
@@ -110,7 +111,7 @@ def test_a_task_closed_as_not_planned_keeps_its_notes_labels_blockers_and_childr
     moved(client, child["id"], "done")
     github.close_issue(REPO, 1, "not_planned")
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     after = client.get(f"/api/tasks/{tid}").json()
     assert after["column"] == "done"
@@ -132,7 +133,7 @@ def test_a_wontfix_you_set_yourself_is_not_taken_off_when_the_issue_reopens(
     close_and_sync(client, github, project, 1, "not_planned")
     github.reopen_issue(REPO, 1)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     after = client.get(f"/api/tasks/{task['id']}").json()
     assert [(x["name"], x["origin"]) for x in after["labels"]] == [("wontfix", "user")]
@@ -160,7 +161,7 @@ def test_a_wontfix_set_by_the_run_of_a_task_since_deleted_is_not_taken_off_when_
     close_and_sync(client, github, project, 1)
     github.reopen_issue(REPO, 1)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     after = client.get(f"/api/tasks/{task['id']}").json()
     assert after["column"] == "later"
@@ -173,12 +174,12 @@ def test_a_task_dragged_out_of_done_stays_put_while_its_issue_stays_closed(
 ) -> None:
     [task, _] = open_and_sync(client, github, project, 1, 2)
     github.close_issue(REPO, 1)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     moved(client, task["id"], column, 0)
     before = full_board(client, project["id"])
 
-    sync(client, project["id"])
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert full_board(client, project["id"]) == before
 
@@ -195,7 +196,7 @@ def close_sync_and_reclose(
     `reason`, a day later, before the next Sync.
     """
     github.close_issue(REPO, number, "completed", CLOSED_AT)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     task = next(t for t in full_board(client, project["id"])["done"] if t["issue_number"] == number)
     moved(client, task["id"], column, 0)
     github.reopen_issue(REPO, number)
@@ -210,7 +211,7 @@ def test_an_issue_reclosed_as_not_planned_between_two_syncs_finishes_its_task_as
     [task, _] = open_and_sync(client, github, project, 1, 2)
     close_sync_and_reclose(client, github, project, 1, column, reason)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     state = full_board(client, project["id"])
     [done] = state["done"]
@@ -224,11 +225,11 @@ def test_an_issue_reclosed_as_completed_between_two_syncs_loses_the_wontfix_of_t
 ) -> None:
     [task] = open_and_sync(client, github, project, 1)
     github.close_issue(REPO, 1, "not_planned", CLOSED_AT)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.reopen_issue(REPO, 1)
     github.close_issue(REPO, 1, "completed", RECLOSED_AT)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [done] = full_board(client, project["id"])["done"]
     assert done["id"] == task["id"]
@@ -247,7 +248,7 @@ def test_the_columns_a_task_leaves_and_enters_are_renumbered(
     github.close_issue(REPO, 1)
     github.close_issue(REPO, 3, "not_planned")
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     state = full_board(client, project["id"])
     assert titles(state["next"]) == ["issue 2", "after"]
@@ -270,7 +271,7 @@ def test_closing_a_task_in_now_renumbers_the_strip_shared_by_all_projects(
     make_task(client, other["id"], "theirs", column="now")
     github.close_issue(REPO, 1)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     strip = full_board(client, project["id"])["now"]
     assert titles(strip) == ["theirs"]
@@ -281,7 +282,7 @@ def close_and_sync(
     client: TestClient, github: FakeGitHub, project: dict, number: int, reason: str = "completed"
 ) -> None:
     github.close_issue(REPO, number, reason)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
 
 def test_a_reopened_issue_returns_its_done_task_to_the_bottom_of_later(
@@ -292,7 +293,7 @@ def test_a_reopened_issue_returns_its_done_task_to_the_bottom_of_later(
     close_and_sync(client, github, project, 1)
     github.reopen_issue(REPO, 1)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     state = full_board(client, project["id"])
     assert [t["id"] for t in state["done"]] == [mine["id"]]
@@ -313,7 +314,7 @@ def test_a_reopened_issue_leaves_a_task_outside_done_where_it_is(
     before = full_board(client, project["id"])
     github.reopen_issue(REPO, 1)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     # Only what the Task says of its Issue changes.
     [card] = [card for card in before[column] if card["id"] == task["id"]]
@@ -328,11 +329,11 @@ def test_a_task_dragged_to_done_after_its_issue_reopened_stays_there(
     [task] = open_and_sync(client, github, project, 1)
     close_and_sync(client, github, project, 1)
     github.reopen_issue(REPO, 1)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     moved(client, task["id"], "done")
     before = full_board(client, project["id"])
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert full_board(client, project["id"]) == before
 
@@ -344,8 +345,8 @@ def test_a_task_dragged_to_done_while_its_issue_is_open_stays_there(
     moved(client, task["id"], "done")
     before = full_board(client, project["id"])
 
-    sync(client, project["id"])
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert full_board(client, project["id"]) == before
 
@@ -359,7 +360,7 @@ def test_an_issue_closed_as_not_planned_that_is_reopened_returns_its_task_to_lat
     close_and_sync(client, github, project, 1, reason)
     github.reopen_issue(REPO, 1)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     state = full_board(client, project["id"])
     assert numbers(state["later"]) == [2, 1]
@@ -375,7 +376,7 @@ def test_a_task_whose_issue_is_gone_becomes_a_local_task_where_it_is(
 ) -> None:
     github.open_issue(REPO, 1, "Fix the login", body="It breaks.", labels=("bug",))
     github.open_issue(REPO, 2)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     task = board(client, project["id"])["later"][0]
     if issue_closed:
         close_and_sync(client, github, project, 1)
@@ -383,7 +384,7 @@ def test_a_task_whose_issue_is_gone_becomes_a_local_task_where_it_is(
     before = client.get(f"/api/tasks/{task['id']}").json()
     github.remove_issue(REPO, 1)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     local = client.get(f"/api/tasks/{task['id']}").json()
     assert (local["title"], local["body"]) == ("Fix the login", "It breaks.")
@@ -402,10 +403,10 @@ def test_sync_leaves_a_task_alone_once_it_has_become_local(
 ) -> None:
     [task] = open_and_sync(client, github, project, 1)
     github.remove_issue(REPO, 1)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.open_issue(REPO, 1, "back again")  # the number now belongs to a Task of its own
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     later = board(client, project["id"])["later"]
     assert titles(later) == ["issue 1", "back again"]
@@ -425,12 +426,12 @@ def test_a_failed_sync_never_takes_issues_to_be_gone(
 ) -> None:
     open_and_sync(client, github, project, 1, 2)
     github.close_issue(REPO, 1)
-    succeeded = sync(client, project["id"])
+    succeeded = sync_and_take_on(client, project["id"])
     github.close_issue(REPO, 2, "not_planned")
     before = full_board(client, project["id"])
     make_fail(github)
 
-    status = sync(client, project["id"])
+    status = sync_and_take_on(client, project["id"])
 
     assert status["last_error"]
     assert status["last_synced_at"] == succeeded["last_synced_at"]
@@ -447,7 +448,7 @@ def test_closes_and_removals_are_undone_if_the_rest_of_the_sync_cannot_be_applie
     github.open_issue(REPO, 4, title=None)  # cannot be stored
     before = full_board(client, project["id"])
 
-    status = sync(client, project["id"])
+    status = sync_and_take_on(client, project["id"])
 
     assert status["last_error"] == unexpected("IntegrityError")
     assert full_board(client, project["id"]) == before
@@ -461,7 +462,7 @@ def test_a_task_deleted_while_the_snapshot_was_fetched_stays_deleted(
     getattr(github, change)(REPO, 1)
     github.during_fetch = lambda: client.delete(f"/api/tasks/{task['id']}")
 
-    status = sync(client, project["id"])
+    status = sync_and_take_on(client, project["id"])
 
     assert status["last_error"] is None
     state = full_board(client, project["id"])
@@ -481,7 +482,7 @@ def test_an_unarchived_project_catches_up_on_its_next_sync(
     assert client.post(f"/api/projects/{project['id']}/sync").status_code == 409
     unarchive(client, project["id"])
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     state = full_board(client, project["id"])
     assert sorted(t["id"] for t in state["done"]) == sorted([done["id"], dropped["id"]])
@@ -495,7 +496,7 @@ def test_a_task_closes_again_after_a_reopening(
     [task] = open_and_sync(client, github, project, 1)
     close_and_sync(client, github, project, 1)
     github.reopen_issue(REPO, 1)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     close_and_sync(client, github, project, 1)
 
@@ -509,7 +510,7 @@ def test_an_edit_made_just_before_a_close_shows_on_the_task(
     github.edit_issue(REPO, 1, title="Final title", body="Final body", labels=("bug",))
     github.close_issue(REPO, 1, "completed", CLOSED_AT)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [done] = full_board(client, project["id"])["done"]
     assert done["id"] == task["id"]
@@ -523,19 +524,19 @@ def test_an_edit_to_a_closed_issue_shows_on_the_task_and_moves_nothing(
 ) -> None:
     [task] = open_and_sync(client, github, project, 1)
     github.close_issue(REPO, 1, "completed", CLOSED_AT)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     moved(client, task["id"], column)
     before = client.get(f"/api/tasks/{task['id']}").json()
     github.edit_issue(REPO, 1, title="Reworded", body="More detail", labels=("docs",))
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     after = client.get(f"/api/tasks/{task['id']}").json()
     assert (after["title"], after["body"]) == ("Reworded", "More detail")
     assert after["updated_at"] != before["updated_at"]
     for kept in ("column", "position", "finished_at"):
         assert after[kept] == before[kept]
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     assert client.get(f"/api/tasks/{task['id']}").json() == after
 
 
@@ -548,7 +549,7 @@ def test_an_issue_reclosed_between_two_syncs_returns_its_task_to_done_at_the_new
     close_sync_and_reclose(client, github, project, 1, column, reason)
     mine = make_task(client, project["id"], "mine", column="done")
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     state = full_board(client, project["id"])
     done = {t["id"]: t for t in state["done"]}
@@ -565,7 +566,7 @@ def test_a_task_in_done_takes_the_new_close_time_and_keeps_its_stored_position(
     make_task(client, project["id"], "mine", column="done")
     before = {t["id"]: t for t in full_board(client, project["id"])["done"]}
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     done = {t["id"]: t for t in full_board(client, project["id"])["done"]}
     after, was = done.pop(task["id"]), before.pop(task["id"])
@@ -582,14 +583,14 @@ def test_an_unchanged_close_time_moves_nothing_whatever_the_reason(
 ) -> None:
     [task] = open_and_sync(client, github, project, 1)
     github.close_issue(REPO, 1, "completed", CLOSED_AT)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     moved(client, task["id"], column)
     before = full_board(client, project["id"])
     github.reopen_issue(REPO, 1)
     github.close_issue(REPO, 1, reason, CLOSED_AT)
 
-    sync(client, project["id"])
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert full_board(client, project["id"]) == before
 
@@ -599,10 +600,10 @@ def test_a_reclose_moves_its_task_only_on_the_first_sync_to_see_it(
 ) -> None:
     [task] = open_and_sync(client, github, project, 1)
     close_sync_and_reclose(client, github, project, 1, "next", "completed")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     moved(client, task["id"], "later")
     before = full_board(client, project["id"])
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert full_board(client, project["id"]) == before

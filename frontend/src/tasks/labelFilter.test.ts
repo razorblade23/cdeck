@@ -137,3 +137,11 @@ test('an open Child Task has a Card in Later when its Parent Task is in Done, an
   assert.equal(staysPut(under('later', 'done')), true)
   assert.equal(staysPut(under('now', 'done')), false)
 })
+
+test('a Task in Intake has a Card unless a Parent Task in Intake holds it', () => {
+  const above = (column: 'intake' | 'next') => [{ id: 1, number: 1, title: 'Parent', column }]
+
+  assert.equal(hasCard({ column: 'intake', parent_id: null, ancestors: [] }), true)
+  assert.equal(hasCard({ column: 'intake', parent_id: 1, ancestors: above('next') }), true)
+  assert.equal(hasCard({ column: 'intake', parent_id: 1, ancestors: above('intake') }), false)
+})

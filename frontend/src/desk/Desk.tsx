@@ -15,6 +15,7 @@ import {
   deskRows,
   filterDesk,
   inProgressRows,
+  intakeRows,
   opensRun,
   queuedRows,
   rowsContainOpenRun,
@@ -26,10 +27,12 @@ import {
   type ChildRow,
   type ChildrenToggle,
   type DeskRow,
+  type IntakeRow,
+  type SectionRow,
 } from './deskView'
 
 /** The sections in the order shown, which is the order of `sections`. */
-const SECTION_IDS: SectionId[] = ['needs-you', 'in-progress', 'queued', 'to-review']
+const SECTION_IDS: SectionId[] = ['needs-you', 'in-progress', 'queued', 'to-review', 'intake']
 
 /** The icon of each kind of work an Activity line describes; each moves in its own way. */
 const KIND_ICONS: Record<ActivityKind, IconName> = {
@@ -39,8 +42,15 @@ const KIND_ICONS: Record<ActivityKind, IconName> = {
   work: 'pulse',
 }
 
-/** The Desk, home of the app: its Needs you, In progress, Queued and To review sections, which fold from their headings, and which may be filtered to a Project. */
-export function Desk({ projects }: { projects: Project[] }) {
+/** The Desk, home of the app: its Needs you, In progress, Queued, To review and Intake sections, which fold from their headings, and which may be filtered to a Project. */
+export function Desk({
+  projects,
+  onOpenIntake,
+}: {
+  projects: Project[]
+  /** Goes to a Project's Board with Intake open. */
+  onOpenIntake: (projectId: number) => void
+}) {
   const desk = useDesk()
   const openId = useRunPageId()
   const [projectId, setProjectId] = useState<number | null>(null)
@@ -55,6 +65,7 @@ export function Desk({ projects }: { projects: Project[] }) {
         inProgressRows(shown.in_progress, now),
         queuedRows(shown.in_progress, now),
         toReviewRows(shown.to_review),
+        intakeRows(shown.intake),
       ]
     : []
   const expanded = useOpenChildren()
@@ -88,11 +99,11 @@ export function Desk({ projects }: { projects: Project[] }) {
     if (action.type === 'open') {
       const row = keyed.find((candidate) => candidate.key === selected)
       if (!row) return
-      if ('opens' in row) open(row.opens)
+      if ('opens' in row) open(row.opens, onOpenIntake)
       else toggle(row.togglesChildrenOf)
     }
   })
-  const list = { openId, selected, expanded, onToggle: toggle, onFold: toggleFold }
+  const list = { openId, selected, expanded, onToggle: toggle, onFold: toggleFold, onOpenIntake }
   const fold = (id: SectionId) => ({ id, folded: foldedSet.has(id) })
 
   return (
@@ -122,6 +133,10 @@ export function Desk({ projects }: { projects: Project[] }) {
       <DeskSection {...fold('in-progress')} title="In progress" rows={sections[1]} empty="Nothing in progress." {...list} />
       <DeskSection {...fold('queued')} title="Queued" rows={sections[2]} empty="Nothing queued." {...list} />
       <DeskSection {...fold('to-review')} title="To review" rows={sections[3]} empty="Nothing to review." {...list} />
+      {/* Last, and only while a Project has something in it: no work waits on it (ADR-0082). */}
+      {sections[4] && sections[4].length > 0 && (
+        <DeskSection {...fold('intake')} title="Intake" rows={sections[4]} {...list} />
+      )}
     </div>
   )
 }
@@ -133,7 +148,8 @@ function focusRow(key: string | null) {
   return row
 }
 
-function open(opens: DeskRow['opens']) {
+function open(opens: SectionRow['opens'], onOpenIntake: (projectId: number) => void) {
+  if (opens.to === 'intake') return onOpenIntake(opens.projectId)
   return opens.to === 'run' ? openRun(opens.runId) : openTerminal(opens.taskId)
 }
 
@@ -150,6 +166,7 @@ function DeskSection({
   selected,
   expanded,
   onToggle,
+  onOpenIntake,
   children,
 }: {
   id: SectionId
@@ -158,8 +175,9 @@ function DeskSection({
   onFold: (id: SectionId) => void
   title: string
   /** Undefined until the Desk is read. */
-  rows: DeskRow[] | undefined
-  empty: string
+  rows: SectionRow[] | undefined
+  /** What it says with no items; absent for a section that is not shown then. */
+  empty?: string
   /** Its count stands out while it has items, as Needs you's does. */
   urgent?: boolean
   openId: number | null
@@ -167,6 +185,7 @@ function DeskSection({
   /** The Parent Runs whose Child Runs are shown. */
   expanded: ReadonlySet<number>
   onToggle: (runId: number) => void
+  onOpenIntake: (projectId: number) => void
   children?: ReactNode
 }) {
   const listId = useId()
@@ -196,12 +215,57 @@ function DeskSection({
       {!folded && rows?.length === 0 && <p className="desk-empty">{empty}</p>}
       {!folded && rows && rows.length > 0 && (
         <ul id={listId} className="desk-rows">
-          {rows.map((row) => (
-            <DeskItem key={row.key} row={row} {...{ openId, selected, expanded, onToggle }} />
-          ))}
+          {rows.map((row) =>
+            'count' in row ? (
+              <IntakeItem key={row.key} row={row} selected={selected} onOpen={onOpenIntake} />
+            ) : (
+              <DeskItem
+                key={row.key}
+                row={row}
+                {...{ openId, selected, expanded, onToggle, onOpenIntake }}
+              />
+            ),
+          )}
         </ul>
       )}
     </section>
+  )
+}
+
+/** A Project with Tasks in Intake: its name and how many, which opens them on its Board. */
+function IntakeItem({
+  row,
+  selected,
+  onOpen,
+}: {
+  row: IntakeRow
+  selected: string | null
+  onOpen: (projectId: number) => void
+}) {
+  return (
+    <li>
+      <div className="desk-item">
+        <button
+          type="button"
+          className="desk-row desk-intake"
+          data-row-key={row.key}
+          data-selected={row.key === selected ? 'true' : undefined}
+          onClick={() => onOpen(row.projectId)}
+        >
+          <span className="desk-row-meta">
+            <span className="desk-meta-parts">
+              <span>
+                <DeskProject projectId={row.projectId} name={row.projectName} />
+              </span>
+              <span>
+                {row.count}
+                <span className="sr-only">{row.count === 1 ? ' Task' : ' Tasks'} in Intake</span>
+              </span>
+            </span>
+          </span>
+        </button>
+      </div>
+    </li>
   )
 }
 
@@ -212,18 +276,20 @@ function DeskItem({
   selected,
   expanded,
   onToggle,
+  onOpenIntake,
 }: {
   row: DeskRow
   openId: number | null
   selected: string | null
   expanded: ReadonlySet<number>
   onToggle: (runId: number) => void
+  onOpenIntake: (projectId: number) => void
 }) {
   const listId = useId()
   const showsChildren = row.childrenToggle !== null && expanded.has(row.childrenToggle.runId)
   return (
     <li>
-      <ItemRow row={row} openId={openId} selected={selected}>
+      <ItemRow row={row} openId={openId} selected={selected} onOpenIntake={onOpenIntake}>
         <span className="desk-row-title">{row.taskTitle}</span>
         <RowMeta
           lead={
@@ -263,7 +329,7 @@ function DeskItem({
         <ul id={listId} className="desk-rows desk-children" aria-label={`Child Runs of ${row.taskTitle}`}>
           {row.children.map((child) => (
             <li key={child.key}>
-              <ItemRow row={child} openId={openId} selected={selected}>
+              <ItemRow row={child} openId={openId} selected={selected} onOpenIntake={onOpenIntake}>
                 <span className="desk-row-title">{child.taskTitle}</span>
                 <RowMeta lead="Child Run" row={child} />
                 <WaitingLine waiting={child.waiting} />
@@ -337,11 +403,13 @@ function ItemRow({
   row,
   openId,
   selected,
+  onOpenIntake,
   children,
 }: {
   row: DeskRow | ChildRow
   openId: number | null
   selected: string | null
+  onOpenIntake: (projectId: number) => void
   children: ReactNode
 }) {
   return (
@@ -352,7 +420,7 @@ function ItemRow({
         aria-current={opensRun(row.opens, openId) ? 'true' : undefined}
         data-row-key={row.key}
         data-selected={row.key === selected ? 'true' : undefined}
-        onClick={() => open(row.opens)}
+        onClick={() => open(row.opens, onOpenIntake)}
       >
         {children}
       </button>

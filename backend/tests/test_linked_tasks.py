@@ -6,9 +6,10 @@ import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import move
+from intake_helpers import sync_and_take_on
 from sqlmodel import Session, delete, select
 from test_projects import make_project
-from test_sync import REPO, make_synced_project, sync
+from test_sync import REPO, make_synced_project
 from test_tasks import board, make_task, titles
 
 from cdeck.board.labels import TaskLabel
@@ -20,10 +21,10 @@ def test_sync_updates_a_linked_tasks_title_and_body_from_its_issue(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, "Fix login", body="It breaks.")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.edit_issue(REPO, 1, title="Fix logout", body="It still breaks.")
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [task] = board(client, project["id"])["later"]
     assert task["title"] == "Fix logout"
@@ -35,10 +36,10 @@ def test_emptying_the_issue_body_leaves_the_task_without_a_body(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, body="soon gone")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.edit_issue(REPO, 1, body="")
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert board(client, project["id"])["later"][0]["body"] is None
 
@@ -48,7 +49,7 @@ def test_an_issues_labels_are_copied_once_and_later_changes_on_github_are_ignore
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, labels=("bug", "ui"))
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [added] = board(client, project["id"])["later"]
     assert [(x["name"], x["origin"]) for x in added["labels"]] == [
         ("bug", "copied"),
@@ -57,7 +58,7 @@ def test_an_issues_labels_are_copied_once_and_later_changes_on_github_are_ignore
     assert "issue_labels" not in added
 
     github.edit_issue(REPO, 1, labels=("ui", "urgent"))
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [task] = board(client, project["id"])["later"]
     assert [x["name"] for x in task["labels"]] == ["bug", "ui"]
@@ -68,7 +69,7 @@ def test_a_task_not_yet_copied_gets_the_issues_labels_at_its_next_sync(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, labels=("bug",))
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     with Session(client.app.state.engine) as db:  # as a Task linked before the copy existed
         task = db.exec(select(Task)).one()
         task.labels_copied = False
@@ -77,7 +78,7 @@ def test_a_task_not_yet_copied_gets_the_issues_labels_at_its_next_sync(
         db.commit()
     github.edit_issue(REPO, 1, labels=("bug", "ui"))
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [task] = board(client, project["id"])["later"]
     assert [x["name"] for x in task["labels"]] == ["bug", "ui"]
@@ -89,7 +90,7 @@ def test_a_linked_tasks_labels_show_in_the_shared_now_strip(
     project = make_synced_project(client, tmp_path)
     other = make_project(client, tmp_path, "other")
     github.open_issue(REPO, 1, labels=("bug",))
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [task] = board(client, project["id"])["later"]
     move(client, task["id"], "now", 0)
 
@@ -112,7 +113,7 @@ def test_local_moves_and_order_survive_a_sync_that_changes_the_issues(
     project = make_synced_project(client, tmp_path)
     for number in range(1, 7):
         github.open_issue(REPO, number, f"issue {number}")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     ids = {t["issue_number"]: t["id"] for t in board(client, project["id"])["later"]}
     move(client, ids[1], "now", 0)
     move(client, ids[2], "next", 0)
@@ -123,7 +124,7 @@ def test_local_moves_and_order_survive_a_sync_that_changes_the_issues(
     for number in range(1, 7):
         github.edit_issue(REPO, number, title=f"new {number}", body="new", labels=("new",))
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     state = board(client, project["id"])
     assert titles(state["now"]) == ["new 1"]
@@ -141,7 +142,7 @@ def test_a_linked_task_obeys_the_wip_limit_and_swaps_like_a_local_task(
     project = make_synced_project(client, tmp_path)
     for number in (1, 2, 3):
         github.open_issue(REPO, number, f"issue {number}")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     first, second, third = board(client, project["id"])["later"]
     move(client, first["id"], "now", 0)
     move(client, second["id"], "now", 1)
@@ -157,7 +158,7 @@ def test_a_linked_task_obeys_the_wip_limit_and_swaps_like_a_local_task(
     )
 
     assert swapped.status_code == 200, swapped.text
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     state = board(client, project["id"])
     assert titles(state["now"]) == ["issue 3", "issue 2"]
     assert titles(state["next"]) == ["issue 1"]
@@ -171,10 +172,10 @@ def test_sync_never_touches_a_local_task(
         make_task(client, project["id"], "issue 1", body="mine", column=column)
     github.open_issue(REPO, 1, "issue 1", body="theirs", labels=("bug",))
     before = board(client, project["id"])
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.edit_issue(REPO, 1, title="renamed")
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     after = board(client, project["id"])
     assert [after[c] for c in ("now", "next", "done")] == [
@@ -198,7 +199,7 @@ def test_the_title_and_body_of_a_linked_task_are_read_only(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, "theirs", body="their body")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [task] = board(client, project["id"])["later"]
 
     response = client.patch(f"/api/tasks/{task['id']}", json=changes)

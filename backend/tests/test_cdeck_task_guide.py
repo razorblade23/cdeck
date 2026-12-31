@@ -185,7 +185,10 @@ def test_every_command_in_the_guide_runs(
 
     result = cdeck_cli(*argv, stdin=example.stdin, env=env, cwd=project["working_dir"])
 
-    assert (result.code, result.err) == (0, "")
+    said = ""
+    if (example.group, example.verb) == ("task", "create") and "--parent" not in argv:
+        said = f"{result.out.strip()} is in Intake until the person takes it on in cdeck.\n"
+    assert (result.code, result.err) == (0, said)
 
 
 WORKFLOW_EXAMPLES = [e for e in EXAMPLES if e.group == "workflow"]

@@ -3,7 +3,7 @@
 from fastapi import APIRouter, BackgroundTasks
 from pydantic import BaseModel
 
-from cdeck.board import labels
+from cdeck.board import intake, labels
 from cdeck.board.authors import RequestAuthor
 from cdeck.board.task_lookup import get_task
 from cdeck.board.workflow_listing import validation_context
@@ -70,6 +70,8 @@ class LabelTrigger(BaseModel):
 def label_triggers_of(task_id: int, session: SessionDep, read_paths: ReadPathsDep):
     """The Labels that would begin a Run of a Workflow if you added them to the Task now."""
     task = get_task(session, task_id)
+    if intake.holder(session, task) is not None:
+        return []
     live = label_triggers.live_for(session, task, validation_context(session, read_paths))
     return [
         LabelTrigger(label=w.trigger_label or key, workflow_name=w.name) for key, w in live.items()

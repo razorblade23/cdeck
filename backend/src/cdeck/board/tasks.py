@@ -8,6 +8,7 @@ from sqlmodel import Session, col, func, select, update
 from cdeck.board import (
     blockers,
     claims,
+    intake,
     kinds,
     labels,
     notes,
@@ -20,9 +21,18 @@ from cdeck.board import (
     task_tree,
 )
 from cdeck.board.attached_paths import with_files_added_since
-from cdeck.board.errors import InvalidInput, RuleViolation
+from cdeck.board.authors import Author
+from cdeck.board.errors import Forbidden, InvalidInput, RuleViolation
 from cdeck.board.label_copy import copy_issue_labels
-from cdeck.board.models import COLUMNS, Dismissal, Project, Task, TaskAlias, utcnow
+from cdeck.board.models import (
+    BOARD_COLUMNS,
+    COLUMNS,
+    Dismissal,
+    Project,
+    Task,
+    TaskAlias,
+    utcnow,
+)
 from cdeck.board.parent_rules import ChildrenAnswer, OnDeleting, ParentFinish
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import (
@@ -106,6 +116,9 @@ def read_board(
 ) -> dict[str, Any]:
     """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status.
 
+    `intake` is the Cards of Intake, which is none of the board's Columns: the pages show it apart.
+    With `with_children` it has every Task stored there.
+
     Next and Later are in position order. Done is newest finish first, limited to the last
     `DONE_LIMIT` Cards unless `all_done` is set; `done_limit` is that number, and `done_total` is
     how many it has in all. Child Tasks have no Card outside Now, so they are left out unless
@@ -123,7 +136,7 @@ def read_board(
         )
         .order_by(col(Task.position), col(Task.id))
     )
-    board: dict[str, Any] = {column: [] for column in COLUMNS}
+    board: dict[str, Any] = {column: [] for column in BOARD_COLUMNS}
     for task in session.exec(query):
         board[task.column].append(task)
     strip = _now_strip(session)
@@ -139,6 +152,7 @@ def read_board(
     ).one()
     board["done_limit"] = DONE_LIMIT
     board["done"] = _done_tasks(session, project_id, all_done, with_children)
+    board["intake"] = _intake_tasks(session, project_id, with_children)
     board["blocked_total"] = blockers.count_blocked(session, project_id)
     return board
 
@@ -179,15 +193,46 @@ def _has_card_outside_now() -> Any:
     return col(Task.parent_id).is_(None) | col(Task.parent_id).in_(in_done)
 
 
+def _has_card_in_intake() -> Any:
+    """What a Task needs, to have a Card in Intake: no parent, or a parent that is not in that
+    Column. One under a Parent Task in Intake is inside it.
+    """
+    in_intake = select(Task.id).where(Task.column == "intake")
+    return col(Task.parent_id).is_(None) | col(Task.parent_id).not_in(in_intake)
+
+
+def count_intake_cards(session: Session) -> list[tuple[int, str, int]]:
+    """Each Project with Cards in Intake, with their number: its id, its name and the count.
+    Archived Projects are left out, and the Projects are in the order they are listed.
+    """
+    query = (
+        select(Project.id, Project.name, func.count(col(Task.id)))
+        .join(Task, col(Task.project_id) == col(Project.id))
+        .where(col(Project.archived).is_(False), Task.column == "intake", _has_card_in_intake())
+        .group_by(col(Project.id))
+        .order_by(col(Project.name))
+    )
+    return list(session.exec(query))
+
+
+def _intake_tasks(session: Session, project_id: int, with_children: bool) -> list[Task]:
+    """Intake as `read_board` gives it, in position order."""
+    if not with_children:
+        return _column_tasks(session, project_id, "intake")
+    query = select(Task).where(Task.project_id == project_id, Task.column == "intake")
+    return list(session.exec(query.order_by(col(Task.position), col(Task.id))))
+
+
 def _column_tasks(session: Session, project_id: int, column: str) -> list[Task]:
     """A Column's Cards in position order; Now spans all Projects, the others are per Project.
 
     A Child Task has a Card only in Now, so the others leave it out: it has no place among them,
-    unless its Parent Task is in Done.
+    unless its Parent Task is in Done. Intake has its own rule (`_has_card_in_intake`).
     """
     query = select(Task).where(Task.column == column)
     if column != "now":
-        query = query.where(Task.project_id == project_id, _has_card_outside_now())
+        has_card = _has_card_in_intake() if column == "intake" else _has_card_outside_now()
+        query = query.where(Task.project_id == project_id, has_card)
     return list(session.exec(query.order_by(col(Task.position), col(Task.id))))
 
 
@@ -275,7 +320,7 @@ def _make_room_in_now(
     being moved in (None when a new Task is being created). Returns the Swap made, or None if
     there was room. Nothing is changed unless the entry is allowed; the caller commits.
     """
-    if swap_destination is not None and swap_destination not in COLUMNS[1:]:
+    if swap_destination is not None and swap_destination not in BOARD_COLUMNS[1:]:
         raise InvalidInput(
             "swap_destination_invalid", "A swapped-out Task goes to Next, Later or Done."
         )
@@ -390,6 +435,7 @@ def _add_task(
     wip_limit: int | None = None,
     parent_id: int | None = None,
     parent_finish: ParentFinish | None = None,
+    made_by_agent: bool = False,
 ) -> tuple[Task, Swap | None]:
     """`add_task`, with a Swap if Now is full and one is given. Returns the Task and the Swap
     made, if one was.
@@ -421,10 +467,11 @@ def _add_task(
         done_by_user=column == "done",  # only you create a Task in Done
         source_idea_id=source_idea_id,
         parent_id=parent_id,
+        made_by_agent=made_by_agent,
     )
     target = _column_tasks(session, project_id, column)
     session.add(task)
-    if parent_id is None or column == "now":  # a Child Task has no Card outside Now
+    if not _inside_parent(session, task, column):
         target.insert(len(target) if position is None else min(position, len(target)), task)
         _renumber(session, target)
     session.flush()  # later Tasks in the same transaction must see this one (e.g. in the Now count)
@@ -453,7 +500,7 @@ def _issue_content(issue: Issue) -> dict[str, Any]:
 
 
 def update_linked_task(session: Session, task: Task, issue: Issue) -> None:
-    """Bring a Linked Task's title, body, labels and URL up to date with its Issue.
+    """Bring a Linked Task's title, body, author and URL up to date with its Issue.
 
     The Issue state and close time last seen are left to the caller, which decides what a change
     of them means. The caller owns the transaction.
@@ -491,18 +538,17 @@ def link_issue(session: Session, task: Task, issue: Issue, *, copy_labels: bool 
 
 
 def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue]) -> None:
-    """Add a Linked Task per open Issue to the bottom of Later, in the order given.
-
-    The caller owns the transaction.
+    """Add a Linked Task per open Issue to the bottom of Intake, in the order given: whoever
+    filed it, you have not taken it on (ADR-0082). The caller owns the transaction.
     """
-    later = _column_tasks(session, project_id, "later")
+    intake_cards = _column_tasks(session, project_id, "intake")
     for issue in issues:
-        task = Task(project_id=project_id, column="later", **_issue_content(issue))
-        later.append(task)
+        task = Task(project_id=project_id, column="intake", **_issue_content(issue))
+        intake_cards.append(task)
         session.add(task)
         session.flush()  # the copy needs its id
         copy_issue_labels(session, task, issue.labels)
-    _renumber(session, later)
+    _renumber(session, intake_cards)
 
 
 def _release_children(session: Session, task: Task) -> None:
@@ -516,12 +562,14 @@ def _release_children(session: Session, task: Task) -> None:
     open_children = [
         child
         for child in task_tree.TaskTree.load(session, [task.project_id]).children(task.id)
-        if child.column == "later"
+        if child.column in ("later", "intake")
     ]
     task_tree.release_children(session, task.id)
     session.flush()
     for node in open_children:
-        place_task(session, get_task(session, node.id), task_tree.home_column(task.column))
+        # One in Intake was never taken on, and stays there.
+        home = "intake" if node.column == "intake" else task_tree.home_column(task.column)
+        place_task(session, get_task(session, node.id), home)
 
 
 def delete_without_dismissing(session: Session, task: Task) -> None:
@@ -573,10 +621,13 @@ def create_task(
     finish_children: ChildrenAnswer | None = None,
     blocked_by: Sequence[int] = (),
     runs_answered: Collection[int] | None = None,
+    author: Author = Author.USER,
 ) -> Task:
     """Create a Task at the bottom of its Column (Now is counted across all Projects), under the
     Task `parent_id` if one is given and waiting on the Tasks `blocked_by`, all of the same Project.
-    If the parent or a blocker is refused, nothing is created.
+    If the parent or a blocker is refused, nothing is created. Under a parent in Intake you are
+    refused. An Agent's Task is made in Intake, not taken on, whatever Column it asks for, unless
+    its parent is taken on: it is then that Task's Child Task and taken on too (ADR-0082).
 
     A Swap that sends a Task to Done is refused with `queued_runs` unless `runs_answered` names
     every Queued Run it would start or Cancel (see `ask_about_runs`). Once it is saved, the
@@ -586,8 +637,15 @@ def create_task(
     lock_out_other_changes(session)  # the Columns must not change before the Task is saved
     if parent_id is not None:
         task_tree.check_parent(session, project_id, None, parent_id, open_task=column != "done")
+        parent = get_task(session, parent_id)
+        if intake.holder(session, parent) is not None:
+            if author is not Author.AGENT:
+                raise intake.parent_refusal(parent.number)
+            column = "intake"
         if column == "next":
             raise _child_not_in_next()
+    elif author is Author.AGENT:
+        column = "intake"
     blocker_ids = blockers.check_new_blockers(session, project_id, parent_id, blocked_by)
     swapping_to_done = column == "now" and swap_destination == "done"
     before = runs_before(session, swap_out_task_id) if swapping_to_done else None
@@ -603,6 +661,7 @@ def create_task(
         wip_limit=wip_limit,
         parent_id=parent_id,
         parent_finish=ParentFinish(host, finish_children),
+        made_by_agent=author is Author.AGENT,
     )
     for blocker_id in blocker_ids:
         blockers.put_blocker(session, task.id, blocker_id)
@@ -621,16 +680,31 @@ def _child_not_in_next() -> RuleViolation:
     )
 
 
-def set_parent(session: Session, task_id: int, parent_id: int | None) -> Task:
+def set_parent(session: Session, task_id: int, parent_id: int | None, *, author: Author) -> Task:
     """Put the Task under another Task of its Project, or take it out of its parent with None.
 
     Put under one, a Task in Next or Later leaves the board: it is Open, stored in Later. Taken
     out, an Open Task goes to the bottom of its former parent's Column, or of Later if that is
-    not Next. One in Now or Done stays where it is.
+    not Next. One in Now or Done stays where it is, and one in Intake in that Column.
+
+    An Agent is refused taking an open Task an Agent made out of its parent, unless it is in
+    Intake: that would put on the board what you never did (ADR-0082).
     """
     lock_out_other_changes(session)  # the Task must not be deleted before the change is saved
     task = get_task(session, task_id)
     former = task.parent_id
+    if (
+        author is Author.AGENT
+        and parent_id is None
+        and former is not None
+        and task.made_by_agent
+        and task.column not in ("done", "intake")
+    ):
+        raise Forbidden(
+            "agent_forbidden",
+            "An Agent may not take a Task that an Agent made out of its Parent Task, which would "
+            "put it on the board; only you can.",
+        )
     if parent_id is not None and parent_id != task.parent_id:
         blockers.check_parent(session, task, parent_id)
     task_tree.set_parent(session, task, parent_id)
@@ -638,6 +712,8 @@ def set_parent(session: Session, task_id: int, parent_id: int | None) -> Task:
     session.add(task)
     if task.parent_id is not None and task.column in ("next", "later"):
         place_task(session, task, "later")
+    elif task.column == "intake" and task.parent_id != former:
+        place_task(session, task, "intake")  # it may have gained or lost its Card there
     elif former is not None and task.parent_id is None and task.column == "later":
         home = task_tree.TaskTree.load(session, [task.project_id]).node(former)
         place_task(session, task, task_tree.home_column(home.column if home else "later"))
@@ -939,6 +1015,8 @@ def move_task(
     A move leaves Sessions running. Only a move to Done with `stop_session` also stops the Task's
     own Session, and if that fails nothing is moved.
 
+    A Task in Intake is not moved at all (`task_in_intake`), and none is moved into it.
+
     Once the move is saved, the Worktree of a Task it brought into Done, or whose Session it
     stopped there, is removed if it can be (see `remove_done_worktree`, which `changed` is
     for).
@@ -946,10 +1024,11 @@ def move_task(
     lock_out_other_changes(session)  # the Columns must not change before the move is saved
     task = get_task(session, task_id)
     ensure_not_archived(get_project(session, task.project_id))
-    if column not in COLUMNS:
+    if column not in BOARD_COLUMNS:
         raise InvalidInput("column_unknown", f"Unknown Column {column!r}.")
     if position < 0:
         raise InvalidInput("position_negative", "Position cannot be negative.")
+    intake.refuse_in_intake(session, task)
     source = task.column
     if task.parent_id is not None and column in ("next", "later") and source not in ("now", "done"):
         raise _child_not_in_next()  # out of Now it goes back into its parent, and nowhere else
@@ -1035,6 +1114,19 @@ def _parent_is_in_done(session: Session, task: Task) -> bool:
     return parent is not None and parent.column == "done"
 
 
+def _inside_parent(session: Session, task: Task, column: str) -> bool:
+    """Whether the Task has no Card in `column`, being inside its Parent Task. A Child Task has
+    one in Now, in Later or Next if its Parent Task is in Done, and in Intake if its Parent Task
+    is not there.
+    """
+    if task.parent_id is None or column == "now":
+        return False
+    if column == "intake":
+        parent = session.get(Task, task.parent_id)
+        return parent is not None and parent.column == "intake"
+    return not (column in ("next", "later") and _parent_is_in_done(session, task))
+
+
 def place_task(
     session: Session,
     task: Task,
@@ -1048,15 +1140,17 @@ def place_task(
     A Task entering Done is finished at `finished_at` (now by default), and `by_user` says it is
     you who put it there from cdeck's pages, not an Agent's finish or a Sync (ADR-0040). The WIP
     limit isn't checked here. The caller owns the transaction, and, once it has committed a Task
-    into Done, is to call `remove_done_worktree`.
+    into Done, is to call `remove_done_worktree`. A Task that arrives in Now, Next or Later is
+    taken on, if it wasn't.
     """
     source = task.column
     # A Child Task has a Card only in Now; out of it, it is Open, which is stored as Later.
-    inside = task.parent_id is not None and column != "now"
-    if inside and column in ("next", "later"):
+    if task.parent_id is not None and column in ("next", "later"):
         column = "later"
     # Unless its Parent Task is in Done: then it is not inside it, and has a Card in Later.
-    hidden = inside and not (column == "later" and _parent_is_in_done(session, task))
+    hidden = _inside_parent(session, task, column)
+    if column in ("now", "next", "later") and task.taken_on_at is None:
+        task.taken_on_at = utcnow()
     if source != column:
         task.worktree_unfinished = False  # what was found before says nothing any more
         now_holds.note_leaving(session, task.id)

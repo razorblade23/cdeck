@@ -2,8 +2,8 @@ import { useEffect, useRef, type ReactNode, type TouchEvent } from 'react'
 import { isTextField } from '../shortcuts'
 import type { SwapDestination } from './api'
 
-/** A Column that has a tab: any but Now, which stays pinned above them. */
-export type TabColumn = SwapDestination
+/** What has a tab: any Column but Now, which stays pinned above them, and Intake. */
+export type TabColumn = SwapDestination | 'intake'
 
 // How far a finger must travel sideways to change tab, and how many times further than up or down,
 // so that a scroll that drifts doesn't.
@@ -11,7 +11,7 @@ const SWIPE_MIN_PX = 50
 const SWIPE_MIN_SLOPE = 1.5
 
 /**
- * The phone layout's tabs: one for each Column but Now, with how many Tasks it holds, above the
+ * The phone layout's tabs: one for each Column but Now, and Intake's, with how many Tasks it holds, above the
  * Column shown. A tap on a tab selects it, and so does a swipe to it, left for the one after and
  * right for the one before. A touch that has picked up a Card is no swipe. `children` are those
  * Columns, of which the caller hides all but the selected one. Without `tabbed`, as in the wide
@@ -54,7 +54,13 @@ export function ColumnTabs(props: {
                 aria-pressed={selected}
                 onClick={() => props.onSelect(tab.name)}
                 className="column-tab"
-                style={{ flex: 1, minWidth: 0, minHeight: '2.75rem' }}
+                style={{
+                  // Four tabs take the room their words need, so that none wraps at 390px.
+                  flex: props.tabs.length > 3 ? '1 1 auto' : 1,
+                  minWidth: 0,
+                  minHeight: '2.75rem',
+                  paddingInline: '0.25rem',
+                }}
               >
                 {tab.label} ({tab.count})
               </button>

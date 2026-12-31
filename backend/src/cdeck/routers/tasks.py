@@ -21,6 +21,7 @@ from cdeck.board import (
     sync,
     task_graph,
     task_lookup,
+    task_source,
     task_tree,
     tasks,
     track_workflow,
@@ -31,6 +32,7 @@ from cdeck.board.blocker_choices import blocker_choices
 from cdeck.board.caller_session import CallerSession
 from cdeck.board.models import (
     AssessmentSource,
+    BoardColumnName,
     ColumnName,
     HandoffNote,
     IssueState,
@@ -121,6 +123,7 @@ class BlockerRead(BaseModel):
     parent_id: int | None = None  # a Child Task in Later is Open, whichever Column it is stored in
     parent_number: int | None = None
     wontfix: bool  # it has the `wontfix` Label: in Done it was dropped, not carried out
+    in_intake: bool  # it, or a Parent Task above it, is in Intake
 
 
 class ClaimRead(BaseModel):
@@ -139,10 +142,15 @@ class TaskRead(BaseModel):
     body: str | None
     column: ColumnName
     position: int
+    taken_on_at: datetime | None  # None for a Task never taken on, as one in Intake
     finished_at: datetime | None
     source_idea_id: int | None
     issue_number: int | None  # None for a Local Task
     issue_url: str | None
+    issue_author: str | None  # who filed the Issue; None for a Local Task or a deleted account
+    # Where the Task came from, as its Card in Intake says it: its Issue and who filed it, the Task
+    # whose Run deferred the finding it was made of, or an Agent. None where none of these is known.
+    source: str | None = None
     issue_state: IssueState | None = None  # as Sync last saw it; "closed" here and not in Done
     #   means a Parent Task's Issue closed with Child Tasks still open
     merged_pull_request_url: str | None = None  # the Pull request Sync saw merged for its branch
@@ -192,7 +200,7 @@ class TaskRead(BaseModel):
     # None for an untriaged Task. Worked out on every read, never stored.
     track: Track | None = None
     track_place: int | None = None
-    track_awaits_dispatch: bool = False  # a local Backend set it; waiting for your ▷ Run
+    track_awaits_dispatch: bool = False  # waiting for your ▷ Run; the Run that set it says why
     has_unfinished_run: bool = (
         False  # whether a Run of a Workflow on it is Queued, Running or At a Gate
     )
@@ -223,6 +231,7 @@ class BoardRead(BaseModel):
     next: list[TaskRead]
     later: list[TaskRead]
     done: list[TaskRead]
+    intake: list[TaskRead]  # the Cards of Intake, which is not one of the board's Columns
     done_total: int  # the Cards in the Project's Done, however many of them `done` gives
     done_limit: int  # how many of those Cards `done` gives unless all of Done is asked for
     blocked_total: int  # the Project's Blocked Tasks not in Done, Child Tasks always included
@@ -264,9 +273,9 @@ class NoteEdit(NoteWrite):
 class TaskCreate(BaseModel):
     title: str
     body: str | None = None
-    column: ColumnName = "later"
+    column: BoardColumnName = "later"
     swap_out_task_id: int | None = None
-    swap_destination: ColumnName | None = None
+    swap_destination: BoardColumnName | None = None
     parent_id: int | None = None  # the Parent Task to create it under, of the same Project
     # What to do with the open Child Tasks of a Task the Swap sends to Done; the answer to the
     # refusal `children_open`.
@@ -282,10 +291,10 @@ class ParentSet(BaseModel):
 
 
 class TaskMove(BaseModel):
-    column: ColumnName
+    column: BoardColumnName
     position: int = Field(ge=0)
     swap_out_task_id: int | None = None
-    swap_destination: ColumnName | None = None
+    swap_destination: BoardColumnName | None = None
     stop_session: bool = False  # with a move to Done, also stop the Task's Session
     # What to do with the open Child Tasks of the Task sent to Done, by this move or by its Swap;
     # the answer to the refusal `children_open`.
@@ -298,7 +307,7 @@ class TaskOpenSession(BaseModel):
     """What a Start and a Resume accept."""
 
     swap_out_task_id: int | None = None
-    swap_destination: ColumnName | None = None
+    swap_destination: BoardColumnName | None = None
     finish_children: ChildrenAnswer | None = None  # as for a move that makes a Swap
     runs_answered: list[int] | None = None  # as for a move that makes a Swap
     # The Tasks whose Sessions the user confirmed stopping, should the Project be busy.
@@ -378,6 +387,7 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
     in_tree = _tree_fields([(task.id, task.project_id) for task in found], found, states)
     held = _claims_on(found, states)
     on_track = _tracks_of(found)
+    came_from = _sources(found)
     return [
         TaskRead(
             # Read one by one, which reloads a Task expired by a commit.
@@ -385,6 +395,7 @@ def read_tasks(found: Sequence[Task], states: SessionStates) -> list[TaskRead]:
             labels=own_labels[task.id],
             **in_tree[task.id],
             claim=held.get(task.id),
+            source=came_from.get(task.id),
             **on_track.get(task.id, {}),
             handoff_note=task.handoff_note,
             **_derived_fields(task.id, task.conversation_id, states, task.id in with_runs),
@@ -417,6 +428,11 @@ def _tracks_of(found: Sequence[Task]) -> dict[int, dict[str, Any]]:
         assert routed is not None
         result[task.id] = {"track": routed.track.name, "track_place": routed.place}
     return result
+
+
+def _sources(found: Sequence[Task]) -> dict[int, str]:
+    db = object_session(found[0]) if found else None
+    return task_source.of(db, found) if isinstance(db, Session) else {}
 
 
 def _claims_on(found: Sequence[Task], states: SessionStates) -> dict[int, ClaimRead]:
@@ -524,6 +540,7 @@ def _blocker_read(blocker: blockers.Blocker) -> BlockerRead:
         column=blocker.column,  # type: ignore[arg-type]
         parent_id=blocker.parent_id,
         wontfix=blocker.wontfix,
+        in_intake=blocker.in_intake,
     )
 
 
@@ -554,7 +571,7 @@ def read_board(
     open_idea_count = ideas.count_open(session, project_id)
     sync_status = sync.read_status(session, project_id)
     states = sessions.read_states(host)
-    for column in ("next", "later", "done"):
+    for column in ("next", "later", "done", "intake"):
         columns[column] = read_tasks(columns[column], states)
     in_now = read_tasks([session.get(Task, t["id"]) for t in columns["now"]], states)
     columns["now"] = [
@@ -605,6 +622,7 @@ def create_task(
         finish_children=body.finish_children,
         blocked_by=body.blocked_by or (),
         runs_answered=body.runs_answered,
+        author=author,
     )
     return _read_task(task, host)
 
@@ -720,10 +738,17 @@ def get_blocker_choices(task_id: int, session: SessionDep):
 @router.put(
     "/tasks/{task_id}/parent",
     response_model=TaskRead,
-    dependencies=[agent_may("it may set parents")],
+    dependencies=[agent_may("it may set parents; `set_parent` refuses a part")],
 )
-def set_parent(task_id: int, body: ParentSet, session: SessionDep, host: SessionHostDep):
-    return _read_task(tasks.set_parent(session, task_id, body.parent_id), host)
+def set_parent(
+    task_id: int,
+    body: ParentSet,
+    session: SessionDep,
+    host: SessionHostDep,
+    author: RequestAuthor,
+):
+    task = tasks.set_parent(session, task_id, body.parent_id, author=author)
+    return _read_task(task, host)
 
 
 @router.put(

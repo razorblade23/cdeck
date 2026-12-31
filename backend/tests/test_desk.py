@@ -12,8 +12,9 @@ from sqlmodel import Session, select
 from test_agent_step_runs import succeeds
 from test_asking import asking_run
 from test_gate_steps import GATE
+from test_intake import into_intake
 from test_projects import make_project
-from test_tasks import make_task
+from test_tasks import board, make_task
 from test_track_gate import held
 from test_track_handover import triaging
 from workflow_helpers import write_workflow
@@ -728,3 +729,61 @@ def test_a_parent_runs_own_line_is_shown_before_a_newer_one_of_a_child_run(
     [item] = section(client, "in_progress")
 
     assert (item["activity_line"], item["activity_run_id"]) == ("joining the branches", None)
+
+
+# --- Intake --------------------------------------------------------------------------------
+
+
+def intake_lines(client: TestClient) -> list[tuple[str, int]]:
+    response = client.get("/api/desk")
+    assert response.status_code == 200, response.text
+    return [(line["project_name"], line["count"]) for line in response.json()["intake"]]
+
+
+def test_intake_has_a_line_per_project_with_the_count_of_its_boards_cards(
+    client: TestClient, tmp_path: Path
+) -> None:
+    for name in ("z", "a", "empty"):
+        (tmp_path / name).mkdir()
+    local = make_project(client, tmp_path / "z", "zither")
+    linked = make_project(client, tmp_path / "a", "Atlas", github_repo="someone/atlas")
+    make_project(client, tmp_path / "empty", "empty")
+    parent = make_task(client, local["id"], "parent")
+    child = make_task(client, local["id"], "child", parent_id=parent["id"])
+    alone = make_task(client, local["id"], "alone")
+    theirs = make_task(client, linked["id"], "theirs")
+    assert intake_lines(client) == []
+
+    for task in (parent, child, alone, theirs):
+        into_intake(client, task["id"])
+
+    # A Parent Task with its Child Task is one Card. In the order the Projects are listed.
+    assert intake_lines(client) == [("Atlas", 1), ("zither", 2)]
+    for project in (local, linked):
+        counted = dict(intake_lines(client))[project["name"]]
+        assert counted == len(board(client, project["id"])["intake"])
+    assert needing(client) == []
+
+
+def test_intake_counts_a_child_task_whose_parent_task_is_not_in_intake(
+    client: TestClient, tmp_path: Path
+) -> None:
+    project = make_project(client, tmp_path, "mine")
+    parent = make_task(client, project["id"], "parent")
+    child = make_task(client, project["id"], "child", parent_id=parent["id"])
+
+    into_intake(client, child["id"])
+
+    assert intake_lines(client) == [("mine", 1)]
+
+
+def test_intake_leaves_out_archived_projects(client: TestClient, tmp_path: Path) -> None:
+    project = make_project(client, tmp_path, "mine")
+    into_intake(client, make_task(client, project["id"], "waits")["id"])
+    assert intake_lines(client) == [("mine", 1)]
+
+    with Session(client.app.state.engine) as db:
+        db.get(Project, project["id"]).archived = True
+        db.commit()
+
+    assert intake_lines(client) == []

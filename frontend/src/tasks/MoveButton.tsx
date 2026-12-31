@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton } from '../IconButton'
 import { Icon } from '../icons'
 import { LAYERS } from '../layers'
-import { COLUMNS, type ColumnName, type Task } from './api'
+import { COLUMNS, type BoardColumnName, type Task } from './api'
 import { movableColumns } from './moveColumns'
 
 /** What a Card or panel needs to offer **Move**. */
@@ -10,7 +10,7 @@ export type Moving = {
   /** While a move is under way; no other can be asked for meanwhile. */
   pending: boolean
   /** Move the Task to the bottom of `column`. */
-  onMove: (task: Task, column: ColumnName) => void
+  onMove: (task: Task, column: BoardColumnName) => void
 }
 
 // The room kept between the menu and the window's edges, in px.

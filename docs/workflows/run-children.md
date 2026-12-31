@@ -19,6 +19,7 @@ One action on a Parent Task carries out its `ready-for-agent` Child Tasks in the
 The set is the direct Child Tasks of the Parent Task, Local or Linked, that are open and have the Label `ready-for-agent`. A Child Task is left out if it:
 
 - is in Done;
+- is in [Intake](../board.md#intake) (`task_in_intake`): take it on first;
 - has no `ready-for-agent` Label;
 - has a live Session, a Claim by a Session or an Unfinished Run;
 - is itself a Parent Task with open Child Tasks;
@@ -29,6 +30,8 @@ The set is the direct Child Tasks of the Parent Task, Local or Linked, that are 
 A blocker in Done adds no base: its work is taken to be in the default branch.
 
 A Child Task in Done is only listed, and never counts as left out for [Merge](#merging-when-all-children-are-done), so the rest of a set can be run and merged. Its work is in the Pull request only if its branch was merged into the default branch before, or is on the Parent Task's branch: a Child Task you moved to Done whose branch was never merged is not in the Pull request, and nothing here merges it.
+
+A Child Task [in Intake](../board.md#intake) is listed as left out until you take it on. It doesn't count as an open Child Task, so it doesn't keep you from Merging, and a Parent Task with no other Child Tasks offers no Run children.
 
 The order is by blockers, and otherwise the order the Child Tasks were made. A Child Run waits for the Child Runs of all its blockers to Complete and builds on all of them (see [Delegating](spec.md#delegating-adr-0024)).
 
@@ -77,6 +80,7 @@ Unticked, a Conflict fails the Combine step with `combine_conflict`.
 
 ## When it is refused
 
+- **The Parent Task is in [Intake](../board.md#intake)** (`task_in_intake`).
 - **Parallel Sessions are off** in the Project (`parallel_sessions_off`): every Child Run and the Combine step need a Worktree.
 - **The Parent Task has an Unfinished Run** (`run_unfinished`), or is in Done (`task_done`) or Blocked (`task_blocked`) by a blocker not in Done. Dispatch queues a Blocked Task's Run instead; Run children is refused, and a blocker in Done whose branch isn't merged yet doesn't refuse it.
 - **Nothing can be carried out** (`nothing_to_run`). The dialog shows why for each Child Task.

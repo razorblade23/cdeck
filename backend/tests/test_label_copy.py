@@ -3,8 +3,9 @@
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import link
+from intake_helpers import sync_and_take_on
 from sqlmodel import Session
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import board, make_task
 
 from cdeck.board.models import Task
@@ -16,7 +17,7 @@ def labels_of(client: TestClient, task_id: int) -> list[tuple[str, str]]:
 
 
 def the_task(client: TestClient, project: dict, number: int) -> int:
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     return next(
         t["id"] for t in board(client, project["id"])["later"] if t["issue_number"] == number
     )
@@ -40,9 +41,9 @@ def test_later_changes_on_github_reach_no_label_and_a_removed_label_stays_off(
     client.delete(f"/api/tasks/{task_id}/labels", params={"name": "bug"})
 
     github.edit_issue(REPO, 1, labels=("bug", "docs", "new"))
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.edit_issue(REPO, 1, labels=())
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert labels_of(client, task_id) == [("docs", "copied")]
 
@@ -59,11 +60,11 @@ def test_an_existing_linked_task_is_copied_at_its_first_sync_only(
         session.add(task)
         session.commit()
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     assert labels_of(client, task_id) == [("bug", "copied")]
 
     client.delete(f"/api/tasks/{task_id}/labels", params={"name": "bug"})
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     assert labels_of(client, task_id) == []
 
 
@@ -114,7 +115,7 @@ def test_a_task_linked_unlinked_and_linked_to_another_issue_copies_that_issues_l
     task = make_task(client, project["id"])
     link(client, task["id"], 7)
     github.remove_issue(REPO, 7)
-    sync(client, project["id"])  # the Issue is gone: the Task is Local again
+    sync_and_take_on(client, project["id"])  # the Issue is gone: the Task is Local again
     assert client.get(f"/api/tasks/{task['id']}").json()["issue_number"] is None
 
     link(client, task["id"], 8)

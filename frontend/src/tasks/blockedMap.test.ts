@@ -21,7 +21,7 @@ import {
   type MapTask,
   type Work,
 } from './blockedMap.ts'
-import type { ColumnName } from './api'
+import type { BoardColumnName, ColumnName } from './api'
 import type { RunState } from '../workflows/runStates.ts'
 
 type Extra = Partial<Omit<MapTask, 'labels' | 'blocked_by'>> & { labels?: string[]; by?: number[] }
@@ -32,6 +32,7 @@ const blockerRead = (id: number, column: ColumnName = 'later') => ({
   title: `Task ${id}`,
   column,
   wontfix: false,
+  in_intake: false,
 })
 
 /** A Task Blocked by the open Tasks in `by`. */
@@ -56,8 +57,8 @@ function task(id: number, { by = [], labels = [], ...extra }: Extra = {}): MapTa
   }
 }
 
-function board(tasks: MapTask[]): Record<ColumnName, MapTask[]> {
-  const of = (column: ColumnName) => tasks.filter((t) => t.column === column)
+function board(tasks: MapTask[]): Record<BoardColumnName, MapTask[]> {
+  const of = (column: BoardColumnName) => tasks.filter((t) => t.column === column)
   return { now: of('now'), next: of('next'), later: of('later'), done: of('done') }
 }
 
@@ -96,6 +97,17 @@ test('the map has each Blocked Task and its open blockers, once', () => {
   ]
   assert.deepEqual(ids(mapTasks(board(tasks), 1)), [1, 2, 3, 7])
   assert.deepEqual(mapTasks(board([task(4), task(9, { column: 'done' })]), 1), [])
+})
+
+test('the map leaves out Tasks in Intake, a Child Task inside a Parent Task there too', () => {
+  const inside = {
+    ...task(3, { by: [1] }),
+    ancestors: [{ column: 'intake' }],
+  }
+  // Task 4 waits, on the Board, for one in Intake, which the board's Columns don't hold.
+  const tasks = [task(1), inside, task(4, { by: [9] })]
+
+  assert.deepEqual(ids(mapTasks(board(tasks), 1)), [4])
 })
 
 test('an empty Project has no groups', () => {
@@ -343,6 +355,15 @@ test('a Run that waits on you is not said to be startable before the Desk lists 
 
 test('Begin here is on a free Task whose next step is yours', () => {
   const says = (about: MapTask, work = IDLE) => beginHere(about, nextStep(about, work))
+  // A Child Task in Intake is not an open one, so Blocked ones are all that are open here.
+  const waiting = task(1, {
+    children: [
+      { id: 2, number: 2, title: '', column: 'later', latest_run_state: null },
+      { id: 3, number: 3, title: '', column: 'intake', latest_run_state: null },
+    ],
+    blocked_child_ids: [2],
+  })
+  assert.equal(says(waiting), false)
   assert.equal(says(task(1)), true)
   assert.equal(says(task(1), runNeedsYou('at_gate')), true)
   assert.equal(says(task(1), inRun('running')), false)

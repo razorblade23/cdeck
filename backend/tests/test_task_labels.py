@@ -6,8 +6,9 @@ from pathlib import Path
 
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from intake_helpers import sync_and_take_on
 from test_projects import make_project
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import board, make_task
 from test_triggers import runs_of, synced_project, task_of, triggered
 
@@ -155,7 +156,7 @@ def test_adding_a_label_a_live_trigger_names_begins_its_run_and_writes_nothing_t
     writes_before = list(github.writes)
 
     assert add(client, task["id"], "needs-triage").status_code == 200
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert names(task_of(client, project, 1)) == ["needs-triage"]
     assert len(runs_of(client, project)) == 1

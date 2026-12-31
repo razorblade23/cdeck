@@ -5,7 +5,8 @@ from pathlib import Path
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import sync_later_by_number
-from test_sync import REPO, make_synced_project, numbers, sync
+from intake_helpers import sync_and_take_on
+from test_sync import REPO, make_synced_project, numbers
 from test_tasks import board, make_task
 
 
@@ -22,9 +23,9 @@ def test_a_deleted_linked_task_is_not_brought_back_by_later_syncs(
     tasks = sync_later_by_number(client, project["id"])
 
     delete(client, tasks[1]["id"])
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.edit_issue(REPO, 1, title="tracker, renamed")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     state = board(client, project["id"])
     assert numbers(state["later"]) == [2]
@@ -40,9 +41,9 @@ def test_a_dismissed_issue_stays_off_the_board_when_closed_and_reopened(
     delete(client, sync_later_by_number(client, project["id"])[1]["id"])
 
     github.close_issue(REPO, 1)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.open_issue(REPO, 1, "tracker")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     state = board(client, project["id"])
     assert numbers(state["later"]) == [2]
@@ -58,7 +59,7 @@ def test_an_issue_dismissed_while_a_sync_was_fetching_is_not_recreated(
     github.open_issue(REPO, 2)
     github.during_fetch = lambda: delete(client, task["id"])
 
-    status = sync(client, project["id"])
+    status = sync_and_take_on(client, project["id"])
 
     assert status["last_error"] is None
     assert numbers(board(client, project["id"])["later"]) == [2]
@@ -73,8 +74,8 @@ def test_a_dismissal_applies_only_to_its_own_project(
     github.open_issue("octo/beta", 1)
     delete(client, sync_later_by_number(client, alpha["id"])[1]["id"])
 
-    sync(client, beta["id"])
-    sync(client, alpha["id"])
+    sync_and_take_on(client, beta["id"])
+    sync_and_take_on(client, alpha["id"])
 
     assert numbers(board(client, beta["id"])["later"]) == [1]
     assert board(client, alpha["id"])["later"] == []
@@ -88,6 +89,6 @@ def test_deleting_a_local_task_dismisses_nothing(
 
     delete(client, local["id"])
     github.open_issue(REPO, local["id"])  # even an Issue sharing the Task's id still arrives
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert numbers(board(client, project["id"])["later"]) == [local["id"]]

@@ -22,6 +22,7 @@ class Node:
     title: str
     column: str
     number: int
+    taken_on: bool
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,13 @@ class TaskTree:
         if not ids:
             return cls([])
         query = select(
-            Task.id, Task.project_id, Task.parent_id, Task.title, Task.column, Task.number
+            Task.id,
+            Task.project_id,
+            Task.parent_id,
+            Task.title,
+            Task.column,
+            Task.number,
+            col(Task.taken_on_at).is_not(None),
         ).where(col(Task.project_id).in_(ids))
         return cls(Node(*row) for row in session.exec(query))
 
@@ -102,6 +109,30 @@ class TaskTree:
                     waiting.append(child.id)
         return found
 
+    def counted_children(self, task_id: int) -> list[Node]:
+        """The Child Tasks that count as the Task's own: to whether it has open ones, or any, and
+        to how many are done. One in Intake counts only for a Parent Task that is in Intake
+        itself, as until it is taken on it is not on the board (ADR-0082). Whatever asks that
+        asks here; `children` is for the tree itself and for what lists them.
+        """
+        children = self.children(task_id)
+        if self.intake_holder(task_id) is not None:
+            return children
+        return [child for child in children if child.column != "intake"]
+
+    def counted_descendants(self, task_id: int) -> list[int]:
+        """The ids of the Tasks below the Task that count, as `counted_children` says, at any
+        depth: what is below one that does not count does not either.
+        """
+        found: list[int] = []
+        waiting = [task_id]
+        while waiting:
+            for child in self.counted_children(waiting.pop()):
+                if child.id not in found:
+                    found.append(child.id)
+                    waiting.append(child.id)
+        return found
+
     def inside(
         self,
         task_id: int,
@@ -112,7 +143,7 @@ class TaskTree:
         """How many Tasks below a Task, at any depth, are in each of the three sets of Task ids
         given; None for a Task with none below it.
         """
-        below = set(self.descendants(task_id))
+        below = set(self.counted_descendants(task_id))
         if not below:
             return None
         return Inside(
@@ -121,24 +152,50 @@ class TaskTree:
             runs_in_progress=len(below.intersection(runs_in_progress)),
         )
 
+    def intake_holder(self, task_id: int) -> Node | None:
+        """The topmost of the Task and the Tasks above it that is in Intake; None if none is, and
+        the Task is then not in Intake (`board.intake`).
+        """
+        for one in [*self.ancestors(task_id), task_id]:
+            node = self._nodes.get(one)
+            if node is not None and node.column == "intake":
+                return node
+        return None
+
+    def holds_taken_on(self, task_id: int) -> bool:
+        """Whether the Task, or one below it at any depth, is taken on, in Done or not: it
+        is not to end up in Intake.
+        """
+        found = (self._nodes.get(one) for one in [task_id, *self.descendants(task_id)])
+        return any(node is not None and node.taken_on for node in found)
+
     def would_loop(self, task_id: int, parent_id: int) -> bool:
         """Whether making `parent_id` the parent of `task_id` would put a Task under itself."""
         return parent_id == task_id or task_id in self.ancestors(parent_id)
 
     def progress(self, task_id: int) -> Progress | None:
-        """The Child Tasks in Done out of all of them; None for a Task with none."""
-        children = self._children.get(task_id)
+        """The Child Tasks in Done out of those that count; None for a Task with none."""
+        children = self.counted_children(task_id)
         if not children:
             return None
         return Progress(done=sum(1 for c in children if c.column == "done"), total=len(children))
 
 
 def check_parent(
-    session: Session, project_id: int, task_id: int | None, parent_id: int, *, open_task: bool
+    session: Session,
+    project_id: int,
+    task_id: int | None,
+    parent_id: int,
+    *,
+    open_task: bool,
+    moving: bool = True,
 ) -> None:
     """Refuse a parent that is no Task, is in another Project than the Task's, would form a loop,
-    or is in Done while the Task is `open_task`, not in Done: it would have no Card. A Task not
-    yet made has no `task_id`, and can form no loop.
+    or is in Done while the Task is `open_task`, not in Done: it would have no Card. A Task that is
+    taken on, or has such a Task below it, in Done or not, is also refused a parent in Intake,
+    under which that Task is off the board once open, unless the Task is not `moving`, being under
+    it already.
+    A Task not yet made has no `task_id`, can form no loop and is not asked about Intake.
     """
     parent = session.get(Task, parent_id)
     if parent is None:
@@ -163,6 +220,12 @@ def check_parent(
             f"T-{parent.number} is in Done, so an open Task cannot be put under it. Move "
             f"T-{parent.number} out of Done first.",
         )
+    if task_id is None or not moving:
+        return
+    if tree.holds_taken_on(task_id) and tree.intake_holder(parent_id) is not None:
+        from cdeck.board import intake  # here: `intake` imports this module
+
+        raise intake.parent_refusal(parent.number)
 
 
 def set_parent(session: Session, task: Task, parent_id: int | None) -> None:
@@ -170,7 +233,15 @@ def set_parent(session: Session, task: Task, parent_id: int | None) -> None:
     committing. Moving it to another parent is the same call.
     """
     if parent_id is not None:
-        check_parent(session, task.project_id, task.id, parent_id, open_task=task.column != "done")
+        check_parent(
+            session,
+            task.project_id,
+            task.id,
+            parent_id,
+            open_task=task.column != "done",
+            # Naming the same parent again changes nothing.
+            moving=task.parent_id != parent_id,
+        )
     if task.parent_id != parent_id:
         task.parent_id = parent_id
         task.updated_at = utcnow()

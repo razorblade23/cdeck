@@ -12,9 +12,10 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import open_and_sync
 from httpx2 import Response
+from intake_helpers import sync_and_take_on
 from test_resume import resumed
 from test_start import started
-from test_sync import REPO, numbers, sync
+from test_sync import REPO, numbers
 from test_tasks import board, make_task
 from worktree_helpers import (
     delete,
@@ -38,7 +39,7 @@ def came_back(client: TestClient, github: FakeGitHub, project: dict) -> bool:
     """Whether Issue 7 has a Task after a Sync: it does unless the Task was deleted by a
     Dismissal, which keeps Sync from bringing the Issue back.
     """
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     state = board(client, project["id"])
     return 7 in numbers(
         [t for column in state.values() if isinstance(column, list) for t in column]
@@ -153,7 +154,7 @@ def test_dismissing_a_linked_task_removes_its_worktree(
     deleted(client, task["id"])
 
     assert not worktree.exists()
-    sync(client, synced["id"])
+    sync_and_take_on(client, synced["id"])
     assert board(client, synced["id"])["later"] == []
 
 

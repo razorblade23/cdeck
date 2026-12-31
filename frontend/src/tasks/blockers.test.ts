@@ -8,6 +8,7 @@ const blocker = (id: number, column: 'later' | 'done', wontfix = false) => ({
   title: `t${id}`,
   column,
   wontfix,
+  in_intake: false,
 })
 
 test('only blockers outside Done are open', () => {
@@ -41,4 +42,13 @@ test('a Blocked Task says by what, and one freed by wontfix says so', () => {
   const freed = { blocked: false, blocked_by: [blocker(1, 'done', true)], freed_by_wontfix: [1] }
   assert.equal(blockedLine(freed), 'Free: T-1 t1 was dropped as wontfix, not done')
   assert.equal(blockedLine({ blocked: false, blocked_by: [], freed_by_wontfix: [] }), null)
+})
+
+test('a blocker in Intake is named as such, as it is nowhere on the Board', () => {
+  const blocked_by = [{ ...blocker(1, 'later'), in_intake: true }, blocker(2, 'later')]
+  assert.equal(blockedByNumbers({ blocked_by }), 'Blocked by T-1 (in Intake), T-2')
+  assert.equal(
+    blockedLine({ blocked: true, blocked_by, freed_by_wontfix: [] }),
+    'Blocked by T-1 (in Intake) t1, T-2 t2',
+  )
 })

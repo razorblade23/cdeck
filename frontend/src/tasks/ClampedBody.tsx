@@ -17,16 +17,23 @@ import { BODY_LINES, bodyIsCut, detailsOpened } from './panelParts'
  * when that hides a worthwhile part of it. It goes by the rendered height, measured again whenever that changes, as when a
  * diagram is drawn. What is hidden, or dimmed by the fade, opens by itself once the focus goes into
  * it, as does the text when a link in it points to another part of it. A `<details>` opened in it
- * shows all of it too, so that what was just opened is never hidden.
+ * shows all of it too, so that what was just opened is never hidden. With `whole` it is not cut at
+ * all.
  */
-export function ClampedBody({
-  children,
-  lines = BODY_LINES,
-}: {
+export function ClampedBody({ whole, ...props }: Cut & { whole?: boolean }) {
+  return whole ? props.children : <Clamped {...props} />
+}
+
+type Cut = {
   children: ReactNode
   /** How many lines it shows while cut. */
   lines?: number
-}) {
+}
+
+function Clamped({
+  children,
+  lines = BODY_LINES,
+}: Cut) {
   const clipId = useId()
   const clip = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)

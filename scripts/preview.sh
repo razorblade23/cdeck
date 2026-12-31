@@ -48,6 +48,12 @@
 #            which ends once you call `reply TEXT`, with that reply. `/clear` begins a new
 #            conversation. `context PERCENT` has it report its Context use, with a model and plan
 #            limits, as Claude Code's status line does, and `context ''` that it is unknown
+#   intake_samples   adds the Project Garden, with a GitHub repo of a stand-in `gh` and a Triage
+#            Workflow, and in its Intake: two Issues with their authors ($ISSUE, with Comments, and
+#            $GHOST, of a deleted account), a finding's Task ($FINDING), an Agent's Task ($BY_AGENT),
+#            a Parent Task with Child Tasks ($SPEC, one of them $PART), a long title ($WORDY), and
+#            one Task in Later so the Board isn't bare. `issue_body N TEXT` then rewrites an Issue
+#            on the stand-in GitHub, and `issue_close N` closes it
 #   api METHOD PATH [JSON]   calls the API: api POST tasks/$LONG/labels '{"name":"bug"}'
 #
 # With PREVIEW_SAMPLES=0 it starts an empty cdeck, with no sample data or Workflow files, for a
@@ -223,6 +229,67 @@ steps:
 YAML
 fi
 git -C "$S/project" init -q
+
+# A stand-in for GitHub, which answers what cdeck reads of the Issues in one file.
+if [ "${PREVIEW_SAMPLES:-1}" != 0 ]; then
+mkdir -p "$S/bin"
+export CDECK_PREVIEW_ISSUES="$S/issues.json"
+cat > "$S/issues.json" <<'JSON'
+{"sample/garden": {
+  "42": {"title": "The planting calendar skips February in a leap year", "author": "octocat",
+    "body": "Open the calendar in a leap year.\n\nThe 29th is missing, and everything sown that day is listed under March.",
+    "comments": [["hubot", "I see the same with the harvest list."], ["octocat", "Only when the garden is set to a southern bed."]]},
+  "43": {"title": "Watering reminders arrive twice", "author": null, "body": "Since last week.", "comments": []}
+}}
+JSON
+cat > "$S/bin/gh" <<GH
+#!/bin/sh
+exec "$PY" "$S/gh.py" "\$@"
+GH
+chmod +x "$S/bin/gh"
+cat > "$S/gh.py" <<'PYTHON'
+import json, os, re, sys
+
+fields = dict(argument.split("=", 1) for before, argument in zip(sys.argv, sys.argv[1:]) if before == "-f")
+if "graphql" not in sys.argv:
+    print("[]")
+    sys.exit()
+repo = f"{fields['owner']}/{fields['name']}"
+with open(os.environ["CDECK_PREVIEW_ISSUES"]) as file:
+    issues = json.load(file).get(repo, {})
+query = fields["query"]
+
+
+def node(number):
+    issue = issues[str(number)]
+    return {"number": int(number), "title": issue["title"], "body": issue["body"],
+            "url": f"https://github.com/{repo}/issues/{number}",
+            "author": issue["author"] and {"login": issue["author"]},
+            "labels": {"totalCount": 0, "nodes": []}}
+
+
+repository, errors = {"hasIssuesEnabled": True}, []
+if comments := re.search(r"issue\(number: (\d+)\) \{\s*comments", query):
+    said = issues[comments[1]]["comments"]
+    repository["issue"] = {"comments": {"totalCount": len(said), "pageInfo": {"hasNextPage": False}, "nodes": [
+        {"author": {"login": who}, "createdAt": f"2026-01-0{day}T10:00:00Z", "lastEditedAt": None,
+         "body": text, "isMinimized": False} for day, (who, text) in enumerate(said, 1)]}}
+elif "issues(states: OPEN" in query:
+    repository["issues"] = {"pageInfo": {"hasNextPage": False},
+                            "nodes": [node(n) for n, issue in issues.items() if not issue.get("closed")]}
+else:
+    # Other lookups: Issues no longer open, or their links. A closed one is as if gone.
+    for alias, number in re.findall(r"(i\d+): issue\(number: (\d+)\)", query):
+        if "parent {" in query:
+            repository[alias] = {"parent": None, "blockedBy": {"totalCount": 0, "nodes": []}}
+        else:
+            repository[alias] = None
+            errors.append({"type": "NOT_FOUND", "path": ["repository", alias], "message": "Not found"})
+print(json.dumps({"data": {"repository": repository}, "errors": errors}))
+sys.exit(1 if errors else 0)
+PYTHON
+export PATH="$S/bin:$PATH"
+fi
 
 (cd "$S" && exec "$ROOT/backend/.venv/bin/cdeck") > "$S/log" 2>&1 &
 P=$!
@@ -990,6 +1057,96 @@ del merge["reviewed"], merge["tested"]
 verdict |= {"ready": True, "code": None, "reason": None, "reviews": None, "test": None, "commits_since_review": None}
 db.execute("update run set workflow = ?, merge_verdict = ? where id = ?", (json.dumps(workflow), json.dumps(verdict), run))
 db.commit()
+PYTHON
+
+# Intake (ADR-0082), in a Project of its own. What arrives there is made as it was before, and then
+# put there in the sample's own database.
+cat >> "$S/api.sh" <<SH
+intake_samples() {
+  "$PY" "$S/intake.py" "$S" > "$S/intake" && . "$S/intake"
+}
+issue_body() { "$PY" "$S/issue.py" "$S/issues.json" "\$1" body "\$2"; }
+issue_close() { "$PY" "$S/issue.py" "$S/issues.json" "\$1" closed yes; }
+SH
+cat > "$S/issue.py" <<'PYTHON'
+import json, sys
+
+path, number, field, value = sys.argv[1:]
+with open(path) as file:
+    issues = json.load(file)
+issues["sample/garden"][number][field] = value
+with open(path, "w") as file:
+    json.dump(issues, file)
+PYTHON
+cat > "$S/intake.py" <<'PYTHON'
+import json, os, pathlib, sqlite3, subprocess, sys, time, urllib.error, urllib.request
+
+root = pathlib.Path(sys.argv[1])
+directory = root / "garden"
+
+
+def call(method, path, body=None, agent=False):
+    headers = {"Content-Type": "application/json"} | ({"X-Cdeck-Author": "agent"} if agent else {})
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(f"{os.environ['URL']}/api/{path}", data, headers, method=method)
+    try:
+        with urllib.request.urlopen(request) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as error:
+        sys.exit(f"{method} {path}: {error.read().decode()}")
+
+
+directory.mkdir()
+subprocess.run(["git", "-C", str(directory), "init", "-q"], check=True)
+for name, projects in (("triage", "Garden"), ("weed", "Garden")):
+    (root / f"config/cdeck/workflows/{name}.yaml").write_text(
+        f"version: 2\nprojects: [{projects}]\nsteps:\n  - {{ id: ok, type: gate, message: Ready, answers: [go, no] }}\n"
+    )
+project = call("POST", "projects", {"name": "Garden", "working_dir": str(directory), "github_repo": "sample/garden"})["id"]
+call("PATCH", f"projects/{project}", {"triage_workflow": "triage"})
+call("POST", f"projects/{project}/sync")
+
+
+def tasks():
+    return call("GET", f"projects/{project}/tasks")
+
+
+for _ in range(100):
+    linked = {t["issue_number"]: t["id"] for t in tasks() if t["issue_number"]}
+    if len(linked) == 2:
+        break
+    time.sleep(0.1)
+
+
+def make(title, agent=False, **fields):
+    return call("POST", f"projects/{project}/tasks", {"title": title} | fields, agent=agent)["id"]
+
+
+origin = make("Show the planting calendar by month", column="next")
+run = call("POST", f"tasks/{origin}/runs", {"workflow_id": "weed", "approved": {"title": "Show the planting calendar by month", "body": ""}})["id"]
+finding = make("The calendar's export prints dates in the server's time zone",
+               body="Deferred from the calendar's review: finding #1.\n\n**Problem:** dates print in the server's zone.")
+by_agent = make("Add a frost warning to the calendar", agent=True,
+                body="An Agent wrote this Task.\n\n## What to build\n\n" + "A warning on the days frost is forecast. " * 30)
+spec = make("Seed library: keep track of what is in the drawer", agent=True, body="The spec, with its Child Tasks.")
+part = make("List the packets", agent=True, parent_id=spec)
+make("Warn when a packet runs low", agent=True, parent_id=spec)
+wordy = make("Watering schedule: when the forecast says rain tomorrow, skip the beds that are not under cover, "
+             "and say so in the reminder rather than sending none at all", agent=True)
+make("Sharpen the secateurs", column="later")
+call("POST", f"tasks/{by_agent}/labels", {"name": "needs-triage"})
+call("POST", f"tasks/{linked[42]}/labels", {"name": "bug"})
+
+db = sqlite3.connect(root / "cdeck.db")
+db.execute("pragma busy_timeout = 10000")
+db.execute("insert into findingtask (run_id, step_key, number, task_id, covered) values (?, 'review', 1, ?, 0)", (run, finding))
+for task in (linked[42], linked[43], finding, by_agent, spec, part, part + 1, wordy):
+    db.execute("update task set \"column\" = 'intake', taken_on_at = null where id = ?", (task,))
+for position, task in enumerate((linked[42], linked[43], finding, by_agent, spec, wordy)):
+    db.execute("update task set position = ? where id = ?", (position, task))
+db.commit()
+print(f"export GARDEN={project} ISSUE={linked[42]} GHOST={linked[43]} FINDING={finding} BY_AGENT={by_agent} "
+      f"SPEC={spec} PART={part} WORDY={wordy}")
 PYTHON
 
 submit_draft 'The API has documents of its own, which need a Workflow that checks them.'

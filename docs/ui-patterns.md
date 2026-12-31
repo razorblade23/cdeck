@@ -54,6 +54,8 @@ The phone comes first: design the 390px layout, then give the wide one more room
 - **What a check found** is one line where the thing it checked is shown: what passed, or what failed, with the output folded until you open it, as "Verified:" and "Verify failed:" are on a [Run page](workflows/using.md#the-run-page).
 - **One order for an item:** its title, then Project, state and details on one line. The state is in words, in its colour, and the same words everywhere: use the [Glossary](../GLOSSARY.md)'s.
 - **Show the count next to the heading**, and nothing at zero.
+- **What you didn't ask for stays quiet.** [Intake](board.md#intake-on-the-board) is a folded button or an unchosen tab with its count, never a Column.
+- **Text you approve by a press is shown whole**, and one that changes under you turns the press off until you have read it.
 - **Say what it waits for.** Queued alone is not enough: "waiting for a free place".
 - **Say how long**, where it matters that it is stuck: "Needs input · 4 min".
 - **Pages keep themselves up to date** over [live updates](board.md#live-updates). Don't add a Refresh button. New data must not move what you are about to press, or lose what you are typing.

@@ -13,6 +13,7 @@ from fake_push_sender import FakePushSender
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
+from intake_helpers import sync_and_take_on
 from run_helpers import (
     GOOD_OUTPUT,
     TRIAGE,
@@ -29,7 +30,7 @@ from test_post_step_checks import accept, run_with_change
 from test_projects import make_project
 from test_run_notifications import sent
 from test_start import started
-from test_sync import REPO, make_synced_project, sync
+from test_sync import REPO, make_synced_project
 from test_tasks import board, make_task
 from test_web_push import register
 from workflow_helpers import write_workflow
@@ -235,7 +236,7 @@ def test_an_asking_run_says_if_the_issue_changed_and_that_does_not_block_the_ans
 ) -> None:
     github.open_issue(REPO, 1, "issue 1", "the body")
     project = make_synced_project(client, tmp_path, "mine")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [task] = board(client, project["id"])["later"]
     write_workflow(workflows, "triage", TRIAGE + ASK, projects="mine")
     returns(claude, GOOD_OUTPUT)
@@ -256,7 +257,7 @@ def test_nothing_is_written_to_github_because_a_step_asked(
 ) -> None:
     github.open_issue(REPO, 1, "issue 1", "the body")
     project = make_synced_project(client, tmp_path, "mine")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [task] = board(client, project["id"])["later"]
     write_workflow(workflows, "triage", TRIAGE + ASK, projects="mine")
     returns(claude, GOOD_OUTPUT)

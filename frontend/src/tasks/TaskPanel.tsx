@@ -33,6 +33,7 @@ import { CopyableText } from './CopyableText'
 import { FoldRow } from './Fold'
 import { HandoffNoteSection } from './HandoffNote'
 import { ChildTasksSection, ParentTaskRow } from './ChildTasksSection'
+import { IntakeActions, IntakeOutcome } from './IntakeActions'
 import { IssueStillOpen } from './IssueStillOpen'
 import { DeleteParentDialog } from './DeleteParentDialog'
 import { BlockersSection } from './BlockersSection'
@@ -50,6 +51,7 @@ import { TaskPath } from './TaskPath'
 import { SessionControls, type Opening } from './SessionControls'
 import { ChosenFiles, FailedActions, FileButton, UploadOutcome } from './taskFiles'
 import { useReportUnsaved, type UnsavedText } from './unsavedText'
+import { useTakeOn } from './useTakeOn'
 import { useTaskFiles } from './useTaskFiles'
 
 type Props = {
@@ -180,7 +182,23 @@ export function TaskPanel({
   const { panel, top } = useScrollPadding(placement === 'page')
   useKeptFocus(panel, loadingAnother)
 
+  const take = useTakeOn(task)
+  // What you are shown of a Task in Intake is the text you would take it on by.
+  const shownTitle = take.approved?.title ?? task.title
+  const shownBody = take.approved ? take.approved.body : task.body
+  // Pinned at the foot of the phone's panel, within thumb reach.
+  const pinned = take.inIntake && placement === 'full'
+  const intakeActions = take.inIntake && (
+    <IntakeActions
+      task={task}
+      take={take}
+      onOpenTask={onOpenTask}
+      onRead={() => titleRow.current?.querySelector('h2')?.focus()}
+    />
+  )
+
   function closeEditor() {
+    take.reread() // your own edit is read already
     flushSync(() => setEditing(false))
     titleRow.current?.querySelector('button')?.focus()
   }
@@ -238,7 +256,7 @@ export function TaskPanel({
         ) : (
           <div ref={titleRow} className="panel-title-row">
             {/* Takes the focus when the Task opens in place of the board. */}
-            <h2 tabIndex={-1}>{task.title}</h2>
+            <h2 tabIndex={-1}>{shownTitle}</h2>
             {!linked && (
               <IconButton
                 icon="pencil"
@@ -255,7 +273,7 @@ export function TaskPanel({
             <a href={task.issue_url ?? undefined} target="_blank" rel="noreferrer">
               issue #{task.issue_number}
             </a>
-            . Edit them on GitHub.
+            {task.issue_author && ` by ${task.issue_author}`}. Edit them on GitHub.
           </p>
         )}
         <StateMarkers task={task} hideProgress />
@@ -263,25 +281,31 @@ export function TaskPanel({
         <ClaimSection task={task} />
       </div>
     ),
-    actions: (
+    actions: !pinned && (
       <div className="task-panel-actions">
-        <SessionControls
-          task={task}
-          opening={opening}
-          inPanel
-          beside={<MoveButton task={task} moving={moving} />}
-        />
-        <ContinueFresh key={task.id} taskId={task.id} />
+        {take.outcome && <IntakeOutcome outcome={take.outcome} />}
+        {intakeActions || (
+          <>
+            <SessionControls
+              task={task}
+              opening={opening}
+              inPanel
+              beside={<MoveButton task={task} moving={moving} />}
+            />
+            <ContinueFresh key={task.id} taskId={task.id} />
+          </>
+        )}
         {alerts}
       </div>
     ),
     body: !editing && (
       <section aria-label="Body">
-        {task.body ? (
-          <ClampedBody>
+        {shownBody ? (
+          // In Intake it is shown whole, to be read before you take it on.
+          <ClampedBody whole={take.inIntake}>
             <Markdown
               projectId={task.project_id}
-              text={task.body}
+              text={shownBody}
               baseUrl={task.issue_url ?? undefined}
               repo={project?.github_repo ?? undefined}
             />
@@ -291,7 +315,7 @@ export function TaskPanel({
         )}
       </section>
     ),
-    children: <ChildTasksSection task={task} onOpen={onOpenTask} />,
+    children: <ChildTasksSection task={task} onOpen={onOpenTask} inIntake={take.inIntake} />,
     rows: (
       <div className="fold-rows">
         <ParentTaskRow task={task} />
@@ -310,6 +334,7 @@ export function TaskPanel({
         issueUrl={task.issue_url}
         repo={project?.github_repo ?? undefined}
         headingIcon="comments"
+        whole={take.inIntake}
         reportUnsaved={reportUnsaved}
       />
     ),
@@ -338,6 +363,7 @@ export function TaskPanel({
       className={placement === 'full' ? 'task-panel fits-phone' : 'task-panel'}
       data-placement={placement}
       data-columns={twoColumns ? 2 : 1}
+      data-pinned={pinned || undefined}
       data-loading-another={loadingAnother || undefined}
       aria-busy={loadingAnother}
       style={{
@@ -363,6 +389,11 @@ export function TaskPanel({
           <Fragment key={part}>{parts[part]}</Fragment>
         ))}
       </div>
+      {pinned && (
+        <div className="intake-foot" inert={loadingAnother}>
+          {intakeActions}
+        </div>
+      )}
       {/* Its questions too, as one may be open already. */}
       <div inert={loadingAnother} style={{ display: 'contents' }}>
         {runs.dialog}

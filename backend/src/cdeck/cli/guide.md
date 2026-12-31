@@ -6,12 +6,23 @@ Work lives in cdeck as Tasks, on this machine. Run every command from the Projec
 
 `T-42` is read in a Project: each Project has its own numbers. It is the Project of `--project`, else of the directory or Worktree you run the command in; with neither, the command fails. `--json` gives each Task's `number` (and `parent_number` and so on), which is what you write after `T-`.
 
+## Intake
+
+A Task you create lands in **Intake**, not on the board, until the user takes it on in cdeck: only they can. So do the Issues that Sync brings in and the findings a review deferred. One exception: a Task you create under a Parent Task that is taken on (`--parent`) is taken on too. A Task is in Intake if it, or any Parent Task above it, is there.
+
+In Intake you may read a Task, add Notes and Labels, edit a Local Task's text, set parents and blockers, create Child Tasks under it and finish it. You may not Claim or move it, `list --ready` leaves it out, and no Session or Run begins on it. A Task that is taken on, or has such a Task below it, can't be put under one in Intake. A Child Task in Intake under a Parent Task that is not doesn't count as its open Child Task: it holds up neither a finish nor `--ready`.
+
+**Asked to make a Task and then work on it:** make it, name it by its `T-` number and ask the user to take it on in cdeck before you work on it. Don't work around the refusal.
+
 ## What an Agent may not do
 
 The API refuses an Agent some actions, with "An Agent may not ..." and the reason `agent_forbidden`. A refusal is the answer: ask the user to do it on the board. Refused:
 
 - putting a Task in Now, or in Done by a plain move or by creating it there (`finish` it instead)
 - moving a Task that is in Now or in Done: `move` is for a Task in Later or Next
+- taking a Task on or turning it down, and moving or Claiming a Task in Intake (`task_in_intake`)
+- putting a Task that is taken on, or has such a Task below it, under a Parent Task in Intake (`parent_in_intake`), in Done or not
+- taking a Task an Agent made out of its Parent Task (`parent --remove`), unless it is in Intake or Done: that would put it on the board. You may move it under another Parent Task
 - starting, resuming or stopping a Session
 - deleting a Task
 - Dispatching or steering a Run
@@ -85,14 +96,15 @@ cdeck project draft lists.json --reason "Add a Track for documentation work"
 - Write what `show --json` prints to a file and edit that. Without `--json` it prints a version to read.
 - Each list is whole, not a set of changes. A list you leave out of the file is kept as it is.
 - Order decides: the first Track that matches a Task wins. The first Track is fixed, and the last is the catch-all, of which only the Workflow can change.
+- `start_when_taken_on` on a Track says that its Workflow begins by itself once a Task the user takes on has been triaged, so change it only when the user asks. Keep it as you read it: a Track you list without it has it off.
 - Keep `version` as you read it: it tells the user if the lists changed since.
 - A Track may name a Workflow that isn't there yet (propose it with `cdeck workflow draft`). The user can save once it is there.
 - A Project has one Draft: a later one replaces it.
-- The command says what would block the save, such as a Kind or Area still in use, and which Tracks can never match. Fix those or tell the user.
+- The command says what would block the save, such as a Kind or Area still in use, and which Tracks can never match. Fix those or tell the user. It also names the Tracks whose `start_when_taken_on` it would turn on or off.
 
 ## Conventions
 
-- **Create an issue**: makes a Local Task in Later and prints its number. `--body -` reads the text from standard input; `--label` repeats.
+- **Create an issue**: makes a Local Task and prints its number. It is in **Intake** until the user takes it on, and the command says so on standard error; under a Parent Task that is taken on it is taken on too (see **Intake**). `--body -` reads the text from standard input; `--label` repeats.
 
 ```sh
 cdeck task create "Fix the login redirect" --label bug --label needs-triage
@@ -110,13 +122,14 @@ cdeck task show T-42
 cdeck task show T-42 --json
 ```
 
-- **List issues**: Done is left out unless asked for. `--label` and `--column` repeat; a Task must have every Label given. A line reads `number  column  issue  title  [labels]`; a Task with no Label has no `[...]`, which is how to find the unlabeled ones.
+- **List issues**: Done is left out unless asked for, and Intake is listed with the rest (`--column intake` for it alone). `--label` and `--column` repeat; a Task must have every Label given. A line reads `number  column  issue  title  [labels]`; a Task with no Label has no `[...]`, which is how to find the unlabeled ones.
 
 ```sh
 cdeck task list
 cdeck task list --label ready-for-agent
 cdeck task list --label needs-info --label bug
 cdeck task list --column done
+cdeck task list --column intake
 cdeck task list --json
 ```
 
@@ -174,7 +187,7 @@ cdeck task finish T-42
 cdeck task finish T-42 --wontfix
 ```
 
-- **Move between Later and Next**: puts the Task at the bottom of that Column.
+- **Move between Later and Next**: puts the Task at the bottom of that Column. Not a Task in Intake.
 
 ```sh
 cdeck task move T-42 next
@@ -194,6 +207,8 @@ Read it as in **Read an issue**.
 ## Wayfinding operations
 
 Used by `/wayfinder`. The **map** is a Task with **child** Tasks as tickets.
+
+A map you create is in Intake, and its tickets with it, until the user takes the map on: until then `--ready` lists none of them and a Claim is refused. So after charting a map, or a spec with its Child Tasks, name the map's `T-` number and ask the user to take it on, which takes the tickets along. Tickets added to a map that is taken on are taken on as they are made.
 
 - **Map**: a Task labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body.
 
@@ -216,13 +231,13 @@ cdeck task create "Which payment provider?" --label wayfinder:grilling --parent 
 ```
 
 - **Blocking**: see **Blocking** under Conventions. Wire the edges in a second pass, once the tickets exist.
-- **Frontier query**: the map's open, unblocked, unclaimed children, in the order they were made; the first wins. A Task with a live Session or an unfinished Run is left out too.
+- **Frontier query**: the map's open, unblocked, unclaimed children that are not in Intake, in the order they were made; the first wins. A Task with a live Session or an unfinished Run is left out too. If it lists nothing because the map is in Intake (`cdeck task show` says `Column: intake`), ask the user to take the map on.
 
 ```sh
 cdeck task list --parent T-40 --ready
 ```
 
-- **Claim**: the Session's first write on a ticket. It works from inside a Session only. If another Session holds the ticket, take the next one on the frontier. Finishing the ticket ends the Claim; release one you give up.
+- **Claim**: the Session's first write on a ticket. It works from inside a Session only, and not on a ticket in Intake. If another Session holds the ticket, take the next one on the frontier. Finishing the ticket ends the Claim; release one you give up.
 
 ```sh
 cdeck task claim T-41

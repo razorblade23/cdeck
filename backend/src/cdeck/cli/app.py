@@ -78,7 +78,9 @@ def main(
     args = build_parser().parse_args(argv)
     try:
         api = Api(cdeck_url(env), transport or RequestsTransport(), env.get("CDECK_SESSION_TASK"))
-        ctx = Context(api, cwd or os.getcwd(), env, stdin or sys.stdin, stdout or sys.stdout)
+        ctx = Context(
+            api, cwd or os.getcwd(), env, stdin or sys.stdin, stdout or sys.stdout, stderr
+        )
         code = args.run(ctx, args)
     except CliError as error:
         print(f"cdeck: {error.message}", file=stderr)

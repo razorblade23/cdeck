@@ -8,12 +8,13 @@ from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import link, moved
 from httpx2 import Response
+from intake_helpers import sync_and_take_on
 from run_helpers import dispatch, dispatched, finished
 from sqlmodel import Session, select
 from task_ids import forget_the_task_sequence
 from task_numbers import rotate_numbers
 from test_projects import make_project
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import board
 from workflow_helpers import listed, write_workflow
 
@@ -45,7 +46,7 @@ def synced_project(client: TestClient, github: FakeGitHub, tmp_path: Path, *issu
     for number in issues:
         github.open_issue(REPO, number, f"issue {number}")
     project = make_project(client, tmp_path, "mine", github_repo=REPO)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     return project
 
 
@@ -191,7 +192,7 @@ def test_a_label_you_add_begins_a_run_at_once_holding_the_text_as_it_was(
     project = synced_project(client, github, tmp_path, 1)
     triggered(workflows, "triage")
     github.edit_issue(REPO, 1, body="It breaks.")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.comment(
         REPO, 1, "Seen on 2.0", author="ann", created_at=datetime(2020, 1, 1, tzinfo=UTC)
     )
@@ -331,8 +332,8 @@ def test_a_label_on_github_never_fires_whether_added_to_a_known_or_a_new_issue(
     label(github, 1, "needs-triage")
     github.open_issue(REPO, 2, "new", labels=("needs-triage",))
 
-    sync(client, project["id"])
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert runs_of(client, project) == []
 
@@ -346,7 +347,9 @@ def test_the_copy_of_an_issues_labels_never_fires(
     github.open_issue(REPO, 2, "issue 2", labels=("needs-triage",))
     local = local_task(client, project)
 
-    sync(client, project["id"])  # the Task for #2 comes onto the board with the label copied
+    sync_and_take_on(
+        client, project["id"]
+    )  # the Task for #2 comes onto the board with the label copied
     assert link(client, local["id"], 1).status_code == 200  # as does a hand Link
 
     assert runs_of(client, project) == []
@@ -360,7 +363,7 @@ def test_an_issue_closing_never_fires(
     triggered(workflows, "triage", "wontfix")
     github.close_issue(REPO, 1, "not_planned")
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert "wontfix" in [x["name"] for x in task_of(client, project, 1)["labels"]]
     assert runs_of(client, project) == []
@@ -549,7 +552,7 @@ def test_a_firing_whose_issue_cannot_be_read_stays_and_is_tried_again(
 
     assert runs_of(client, project) == []
     github.failure = None
-    sync(client, project["id"])  # carries the firing still waiting into its Run
+    sync_and_take_on(client, project["id"])  # carries the firing still waiting into its Run
     assert begun(client, project) == ["triage"]
 
 
@@ -572,7 +575,7 @@ def test_taking_the_label_off_while_the_issue_cannot_be_read_takes_the_run_back(
         add(client, task["id"], "needs-triage")
 
     github.failure = None
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     # Added again, only that adding counts: one Run, and no note about the first.
     assert begun(client, project) == (["triage"] if again else [])

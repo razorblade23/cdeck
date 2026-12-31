@@ -5,11 +5,12 @@ from pathlib import Path
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender
 from fastapi.testclient import TestClient
+from intake_helpers import sync_and_take_on
 from run_helpers import approved_text, dispatch, dispatched, get_run
 from sqlmodel import Session, select
 from test_projects import make_project
 from test_run_notifications import sent
-from test_sync import REPO, make_synced_project, sync
+from test_sync import REPO, make_synced_project
 from test_tasks import board, make_task
 from test_track_gate import held
 from test_track_handover import triaging
@@ -201,7 +202,7 @@ def test_answering_a_run_that_does_not_exist_or_is_not_at_a_gate_is_refused(
 def linked_run(client: TestClient, github: FakeGitHub, tmp_path: Path, workflows: Path) -> dict:
     github.open_issue(REPO, 1, "issue 1", "the body")
     project = make_synced_project(client, tmp_path, "mine")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [task] = board(client, project["id"])["later"]
     write_workflow(workflows, "flow", GATE)
     return dispatched(client, task["id"], "flow", approved_text("issue 1", "the body"))

@@ -1,5 +1,5 @@
 """The Desk: what waits on you, what is in progress and what is to review, across all Projects
-(ADR-0031).
+(ADR-0031), and which of them have Tasks in Intake (ADR-0082).
 """
 
 from datetime import datetime
@@ -10,7 +10,7 @@ from pydantic import BaseModel
 from sqlmodel import Session as Db
 from sqlmodel import col, select
 
-from cdeck.board import blockers, sessions
+from cdeck.board import blockers, sessions, tasks
 from cdeck.board.models import Project, Task, Track, as_utc
 from cdeck.routers.deps import ContinueFreshesDep, GitDep, SessionDep, SessionHostDep
 from cdeck.session_host import SessionState
@@ -128,10 +128,19 @@ class ToReviewRun(RunItem):
     ready: bool  # ready to merge (ADR-0073), with no commit since
 
 
+class IntakeLine(BaseModel):
+    """A Project with Tasks in Intake."""
+
+    project_id: int
+    project_name: str
+    count: int  # of its Cards there, as its Board counts them
+
+
 class DeskRead(BaseModel):
     needs_you: list[NeedsYouRun | NeedsYouSession]
     in_progress: list[InProgressRun]
     to_review: list[ToReviewRun]
+    intake: list[IntakeLine]
 
 
 def needs_you(run: Run, task: Task) -> bool:
@@ -400,8 +409,8 @@ def read_desk(
     continue_freshes: ContinueFreshesDep,
     git: GitDep,
 ):
-    """Needs you (the Runs that need you, then the Sessions waiting on you), In progress and To
-    review.
+    """Needs you (the Runs that need you, then the Sessions waiting on you), In progress, To
+    review and the Projects with Tasks in Intake.
     """
     latest = _latest_runs(session)
     verdicts = DeskVerdicts(git)
@@ -425,6 +434,10 @@ def read_desk(
         needs_you=[*_runs_needing_you(session, latest, verdicts), *waiting],
         in_progress=_in_progress(session, latest),
         to_review=_to_review(session, latest, verdicts),
+        intake=[
+            IntakeLine(project_id=project_id, project_name=name, count=count)
+            for project_id, name, count in tasks.count_intake_cards(session)
+        ],
     )
     _name_parents(session, [*desk.needs_you, *desk.in_progress, *desk.to_review])
     return desk

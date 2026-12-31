@@ -1,6 +1,9 @@
 import { CardLabels } from './LabelsSection'
 import { FilterNotice } from './LabelFilter'
 import { filterBoard, filteredCount, hasCard, staysPut } from './labelFilter'
+import { emptiedIntake, filterIntake, intakeCards } from './intake'
+import { IntakeList, IntakeSection } from './IntakeCards'
+import { useIntakeOpen } from './useIntakeOpen'
 import {
   useEffect,
   useEffectEvent,
@@ -26,8 +29,8 @@ import {
   useBoard,
   useMoveTask,
   useTask,
+  type BoardColumnName,
   type CardTask,
-  type ColumnName,
 } from './api'
 import { CardRunLine, CardRunLinks } from '../workflows/CardRunLine'
 import { CardTriggerNotes } from '../workflows/CardTriggerNotes'
@@ -68,7 +71,7 @@ import { TrackControl } from './TrackControl'
 import { useUnsavedText } from './unsavedText'
 import { useSessionOpening, type Refusal } from './useSessionOpening'
 
-const columnDropId = (column: ColumnName) => `column-${column}`
+const columnDropId = (column: BoardColumnName) => `column-${column}`
 
 /** A move to Done of a Task with a live Session, waiting to hear whether to Stop it. */
 type PendingDone = { title: string; agent: string; confirm: (stopSession: boolean) => void }
@@ -128,20 +131,39 @@ export function Board(props: {
   const placement = usePanelPlacement()
   // The Column the phone layout shows below Now.
   const [tab, setTab] = useState<TabColumn>('next')
+  // Intake, unfolded in the wide layout. It starts folded (ADR-0082).
+  const [intakeOpen, setIntakeOpen] = useIntakeOpen(projectId, () => setTab('intake'))
   // Whether the last move was asked for with the Task panel's **Move**.
   const [movedFromPanel, setMovedFromPanel] = useState(false)
   // What the board was read with, Child Tasks without a Card included while it is filtered.
-  const listedTasks = data ? COLUMNS.flatMap((c) => data[c.name]) : []
+  const listedTasks = data ? [...COLUMNS.flatMap((c) => data[c.name]), ...data.intake] : []
   // The Cards, which is all there is without a filter: positions are those among them.
   const cards = Object.fromEntries(
     COLUMNS.map((c) => [c.name, data ? data[c.name].filter(hasCard) : []]),
-  ) as Record<ColumnName, CardTask[]>
+  ) as Record<BoardColumnName, CardTask[]>
   const filtered = data && filtering ? filterBoard(data, props.labelFilter) : null
   // What is shown, in each Column.
   const shown = filtered?.columns ?? cards
+  // Intake is none of the Columns: it has a button or a tab of its own while it holds a Task.
+  const inIntake = data ? intakeCards(data.intake) : []
+  const intake = data && filtering ? filterIntake(data.intake, props.labelFilter) : null
+  const intakeShown = intake?.cards ?? inIntake
+  const intakeCount = intake ? filteredCount(intake.cards.length, intake.total) : inIntake.length
+  const hasIntake = inIntake.length > 0
+  // Emptied, it folds, and the phone's tab goes over to Next.
+  const emptied = emptiedIntake({
+    loaded: data !== undefined,
+    hasIntake,
+    isPlaceholderData: asked.isPlaceholderData,
+    isFetching: asked.isFetching,
+  })
+  if (emptied && (tab === 'intake' || intakeOpen)) {
+    if (tab === 'intake') setTab('next')
+    setIntakeOpen(false)
+  }
   // A Column's count, out of all the Tasks looked in while filtered. Done's is of all its Cards,
   // whether or not they are shown.
-  const countOf = (column: TabColumn) =>
+  const countOf = (column: Exclude<TabColumn, 'intake'>) =>
     filtered
       ? filteredCount(shown[column].length, filtered.totals[column])
       : column === 'done' && data
@@ -253,7 +275,7 @@ export function Board(props: {
     if (!over || !data) return
     const taskId = Number(active.id)
     const overId = String(over.id)
-    let column: ColumnName
+    let column: BoardColumnName
     let position: number
     const overColumn = COLUMNS.find((c) => columnDropId(c.name) === overId)
     if (overColumn) {
@@ -262,7 +284,7 @@ export function Board(props: {
     } else {
       const overTask = COLUMNS.flatMap((c) => cards[c.name]).find((t) => t.id === Number(overId))
       if (!overTask) return
-      column = overTask.column
+      column = overTask.column as BoardColumnName // a Card of one of the Columns
       // Past the Cards, where the last of them stands in for the end of its Column.
       position = collisions?.[0]?.data?.atEnd
         ? cards[column].length
@@ -276,7 +298,7 @@ export function Board(props: {
   }
 
   /** A move asked for here, by a drag or by the panel's **Move** (`fromPanel`). */
-  function moveTask(task: CardTask, column: ColumnName, position: number, fromPanel = false) {
+  function moveTask(task: CardTask, column: BoardColumnName, position: number, fromPanel = false) {
     setMovedFromPanel(fromPanel)
     const vars = { taskId: task.id, column, position, stop_session: false }
     if (column === 'done' && task.column !== 'done' && task.has_session) {
@@ -371,7 +393,14 @@ export function Board(props: {
     )
   }
 
-  const belowNow = COLUMNS.filter((c): c is { name: TabColumn; label: string } => c.name !== 'now')
+  const belowNow = COLUMNS.filter(
+    (c): c is { name: Exclude<TabColumn, 'intake'>; label: string } => c.name !== 'now',
+  )
+  const tabs: { name: TabColumn; label: string; count: number | string }[] = belowNow.map((c) => ({
+    ...c,
+    count: countOf(c.name),
+  }))
+  if (hasIntake) tabs.push({ name: 'intake', label: 'Intake', count: intakeCount })
   const moveFailed = move.isError && !isAsked(move.error)
   // A refused **Move** of the panel shows in the panel, right under it, at every width, and only in
   // the panel of the Task it was for. Where no panel is open it shows at the top. A refused drag
@@ -454,6 +483,17 @@ export function Board(props: {
         Task fills the page, or the map is shown, it is out of sight but mounted, with what is typed
         and chosen in it. */}
     <div className="board" data-phone={narrow || undefined} hidden={fillsPage || showsMap}>
+      {!narrow && hasIntake && (
+        <IntakeSection
+          count={intakeCount}
+          open={intakeOpen}
+          onToggle={() => setIntakeOpen(!intakeOpen)}
+          cards={intakeShown}
+          openedTaskId={openedTask?.id}
+          onOpen={openTask}
+          onOpenParent={openParent}
+        />
+      )}
       <Column
         projectId={projectId}
         name="now"
@@ -473,10 +513,7 @@ export function Board(props: {
       <div className="board-below">
         <ColumnTabs
           tabbed={narrow}
-          tabs={belowNow.map((c) => ({
-            ...c,
-            count: countOf(c.name),
-          }))}
+          tabs={tabs}
           selected={tab}
           onSelect={setTab}
           cardDragged={draggedBy !== null}
@@ -517,6 +554,16 @@ export function Board(props: {
               hidden={narrow && column.name !== tab}
             />
           ))}
+          {narrow && hasIntake && tab === 'intake' && (
+            <section aria-label="Intake" className="column phone-column">
+              <IntakeList
+                cards={intakeShown}
+                openedTaskId={openedTask?.id}
+                onOpen={openTask}
+                onOpenParent={openParent}
+              />
+            </section>
+          )}
         </ColumnTabs>
       </div>
     </div>
@@ -632,7 +679,7 @@ function MoveError({ message, scrollTo }: { message: string; scrollTo: boolean }
 
 function Column(props: {
   projectId: number
-  name: ColumnName
+  name: BoardColumnName
   label: string
   tasks: CardTask[]
   /** The Tasks that stay where they are, and can't be dragged or moved. */

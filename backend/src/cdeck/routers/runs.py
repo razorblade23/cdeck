@@ -15,6 +15,7 @@ from cdeck.board import (
     blockers,
     default_agent,
     default_model,
+    intake,
     sessions,
     track_workflow,
 )
@@ -887,6 +888,7 @@ def run_on_track(
     """
     model_agent = _check_model(agents, body.model, body.model_agent)
     task = get_task(session, task_id)
+    intake.refuse_in_intake(session, task)  # said before whatever is wrong with the Track
     workflow_id = track_workflow.read_for(session, task, read_paths).require()
     approved = approval.Approved.from_issue(body.approved)
     run_id = runs.dispatch(session, github, task_id, workflow_id, approved, body.model, model_agent)

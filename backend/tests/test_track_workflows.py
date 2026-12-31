@@ -16,6 +16,7 @@ from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fake_push_sender import FakePushSender, the_message
 from fastapi.testclient import TestClient
+from intake_helpers import sync_and_take_on
 from reference_helpers import (
     BRIEF,
     DESCRIBED,
@@ -38,7 +39,6 @@ from reference_helpers import (
 from run_helpers import approved_text, dispatched, finished, get_run
 from test_backends import add as add_backend
 from test_projects import make_project
-from test_sync import sync
 from test_tasks import board, make_task
 from test_triage_pipeline import REPO, a_project
 from test_web_push import register
@@ -166,7 +166,7 @@ def test_the_files_that_change_files_are_unusable_where_parallel_sessions_are_of
     shutil.copy(WORKFLOWS / f"{name}.yaml", workflows / f"{name}.yaml")
     github.open_issue(REPO, 1, "It crashes", "Help.", labels=("needs-triage",))
     project = a_project(client, tmp_path, parallel=False)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [task] = board(client, project["id"])["later"]
 
     [entry] = listed(client, task["id"])

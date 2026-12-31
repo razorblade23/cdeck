@@ -13,9 +13,11 @@ import {
 } from '../desk/deskView.ts'
 import { queuedShort, type HeldTask } from '../workflows/runSummary.ts'
 import { isUnfinished, runListLabel, type RunState } from '../workflows/runStates.ts'
-import type { CardTask, ColumnName } from './api'
+import type { CardTask, BoardColumnName } from './api'
 import { blockedByNumbers, openBlockers } from './blockers.ts'
+import { isOpenChild } from './childTasks.ts'
 import { COLUMN_NAMES } from './columns.ts'
+import { intakeHolder } from './intake.ts'
 import { matchesLabels } from './labelFilter.ts'
 import { placeName } from './parentCard.ts'
 import { namedTask, taskNumber } from './taskNumber.ts'
@@ -71,14 +73,18 @@ const byNumberOf = (tasks: readonly MapTask[]): ByNumber => {
 
 /**
  * The Tasks on the map of a Project, by number: each Blocked one that is not in Done, and each of
- * its blockers that is not, once. `board` is the one read with its Child Tasks.
+ * its blockers that is not, once. `board` is the one read with its Child Tasks. Tasks in Intake are
+ * not on the Board: neither its `intake` is read, nor a Child Task inside a Parent Task there.
  */
-export function mapTasks<T extends MapTask>(
-  board: Record<ColumnName, T[]>,
+export function mapTasks<T extends MapTask & Parameters<typeof intakeHolder>[0]>(
+  board: Record<BoardColumnName, T[]>,
   projectId: number,
 ): T[] {
   const open = COLUMN_NAMES.flatMap((name) => board[name]).filter(
-    (task) => task.project_id === projectId && task.column !== 'done',
+    (task) =>
+      task.project_id === projectId &&
+      task.column !== 'done' &&
+      !intakeHolder(task),
   )
   const blocked = open.filter((task) => task.blocked)
   const wanted = new Set([
@@ -502,7 +508,7 @@ export function beginHere(
   step: NextStep | null,
 ): boolean {
   if (task.blocked || step === null || step.form === 'note') return false
-  const open = task.children.filter((child) => child.column !== 'done')
+  const open = task.children.filter(isOpenChild)
   return open.length === 0 || open.some((child) => !task.blocked_child_ids.includes(child.id))
 }
 
