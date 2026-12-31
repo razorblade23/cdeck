@@ -18,7 +18,7 @@ Later is for Tasks you intend to do, but Sync put every new Issue there, a Run p
 
 **An Agent** may read a Task in Intake, add Notes and Labels, edit a Local Task's text, set parents and blockers, and finish it. It may not move it out or Claim it, and `cdeck task list --ready` leaves it out. A Task you have taken on can't be put under one in Intake, as it would vanish from the Board.
 
-**It is quiet.** The Board doesn't list Intake among its Columns: a wide window has a button with the count that unfolds it, the phone a tab, and neither shows while it is empty. The Desk has one line per Project with something in Intake, in a section of its own at the bottom. It is not under Needs you and sends no Notification, as no work is stopped by it. A Card there says where the Task came from, with the author of an Issue, which cdeck now fetches and keeps. Take on and Turn down are in the opened Task, under its full text.
+**It is quiet.** The Board doesn't list Intake among its Columns: a wide window has a button with the count that unfolds it, the phone a tab, and neither shows while it is empty. The Desk has one line per Project with something in Intake, in a section of its own at the bottom. It is not under Needs you and sends no Notification, as no work is stopped by it. A Card there says where the Task came from, with the author of an Issue, which cdeck now fetches and keeps. Take on and Turn down are in the opened Task, with its full text in view.
 
 ## Cases that follow
 
