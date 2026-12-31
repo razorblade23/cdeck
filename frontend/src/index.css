@@ -2080,8 +2080,8 @@ a.panel-primary {
   gap: 0.25rem;
 }
 
-/* The Card's action bar: its Session state, then icons in one wrapping row. What a control opens
-   goes under the whole row, in the order the controls come. */
+/* The Card's action bar: its Session state or its Run's line, then icons in one wrapping row. What a
+   control opens goes under the whole row, in the order the controls come. */
 .card-actions {
   display: flex;
   flex-wrap: wrap;
@@ -3450,17 +3450,17 @@ button.run-track-reason[aria-expanded='true'] {
   color: var(--warning);
 }
 
-/* A Card's Run line: one quiet row under the title, with no ground or edge at rest, its icon in line
-   with the title's text. Its border is there only to keep its size where a tone draws one. Only a
-   Run that needs you (At a Gate, Asking, Failed) is tinted. Coming after the base button styles, it
-   wins over their hover ones too. */
-.card-runs > .run-card-line {
+/* A Card's Run line: one quiet row under the title, or, while the Run is unfinished, the first of
+   the controls row, with no ground or edge at rest, its icon in line with the title's text. Its
+   border is there only to keep its size where a tone draws one. Only a Run that needs you (At a
+   Gate, Asking, Failed) is tinted. Coming after the base button styles, it wins over their hover
+   ones too. */
+.card-part > .run-card-line {
   --run-tone: var(--muted);
   display: flex;
   align-items: flex-start;
   gap: 0.375rem;
-  width: calc(100% + 0.75rem);
-  margin-inline: -0.375rem;
+  margin-left: -0.375rem;
   padding: 0.25rem calc(0.375rem - 1px);
   background: transparent;
   border-color: transparent;
@@ -3474,13 +3474,24 @@ button.run-track-reason[aria-expanded='true'] {
   transition: background-color 120ms ease-out;
 }
 
+/* Under the title, as wide as the Card's padding allows. */
+.card-runs > .run-card-line {
+  width: calc(100% + 0.75rem);
+  margin-right: -0.375rem;
+}
+
+/* In the controls row, the room the other controls leave. */
+.card-actions > .run-card-line {
+  flex: 1 1 10rem;
+}
+
 /* Inside the Card's padding, so that the ring doesn't cross its edge. */
-.card-runs > .run-card-line:focus-visible {
+.card-part > .run-card-line:focus-visible {
   outline-offset: 0;
 }
 
 @media (hover: hover) {
-  .card-runs > .run-card-line:hover {
+  .card-part > .run-card-line:hover {
     background: color-mix(in srgb, var(--accent) 10%, transparent);
   }
 }
@@ -3513,7 +3524,7 @@ button.run-track-reason[aria-expanded='true'] {
   color: var(--text);
 }
 
-.card-runs > .run-card-line[data-tone='working'] {
+.card-part > .run-card-line[data-tone='working'] {
   --run-tone: var(--state-working);
 }
 
@@ -3527,22 +3538,22 @@ button.run-track-reason[aria-expanded='true'] {
 }
 
 /* A Run that needs you: the Mixed Tint Rule's ground and edge, the text in the text colour. */
-.card-runs > .run-card-line:is([data-tone='gate'], [data-tone='failed']) {
+.card-part > .run-card-line:is([data-tone='gate'], [data-tone='failed']) {
   background: color-mix(in srgb, var(--run-tone) 10%, transparent);
   border-color: color-mix(in srgb, var(--run-tone) 45%, transparent);
   color: var(--text);
 }
 
-.card-runs > .run-card-line[data-tone='gate'] {
+.card-part > .run-card-line[data-tone='gate'] {
   --run-tone: var(--warning);
 }
 
-.card-runs > .run-card-line[data-tone='failed'] {
+.card-part > .run-card-line[data-tone='failed'] {
   --run-tone: var(--danger);
 }
 
 @media (hover: hover) {
-  .card-runs > .run-card-line:is([data-tone='gate'], [data-tone='failed']):hover {
+  .card-part > .run-card-line:is([data-tone='gate'], [data-tone='failed']):hover {
     background: color-mix(in srgb, var(--run-tone) 18%, transparent);
     border-color: var(--run-tone);
   }
@@ -3552,7 +3563,7 @@ button.run-track-reason[aria-expanded='true'] {
    is a line of the Card, not a field. One line of text centred in it; more lines make it taller.
    These outrank the phone rules for controls. */
 @media (max-width: 600px) {
-  .phone-column .card-runs > .run-card-line {
+  .phone-column .card-part > .run-card-line {
     min-height: 2.25rem;
     padding-block: calc((2.25rem - 2px - 1.35em) / 2);
     font-size: 0.8125rem;
