@@ -40,8 +40,8 @@ export function continueFreshBar(
   return { full, shown: full || going }
 }
 
-export const CANCEL_LABEL = 'Cancel Continue fresh'
-export const CANCELLING_LABEL = 'Cancelling…'
+const CANCEL_LABEL = 'Cancel Continue fresh'
+const CANCELLING_LABEL = 'Cancelling…'
 
 /** Continue fresh's one icon in a bar. */
 export type BarIcon = {
