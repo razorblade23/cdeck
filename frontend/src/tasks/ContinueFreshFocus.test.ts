@@ -345,7 +345,7 @@ test('the keyboard focus moves from a pressed Cancel to Continue fresh', async (
   const shown = await shownOnCancel(t)
   await pressEnter()
   assert.equal(shown.cancels.length, 1, 'Enter pressed Cancel')
-  const whileAsked = page.activeElement.nodeName
+  const whileAsked = focused()
   await pressEnter()
   assert.equal(shown.cancels.length, 1, 'Enter does nothing while cdeck has not answered')
 
@@ -354,7 +354,7 @@ test('the keyboard focus moves from a pressed Cancel to Continue fresh', async (
 
   assert.deepEqual(
     { whileAsked, onceCancelled: focused() },
-    { whileAsked: 'BUTTON', onceCancelled: 'BUTTON Continue fresh' },
+    { whileAsked: 'BUTTON Cancelling…', onceCancelled: 'BUTTON Continue fresh' },
   )
 })
 
