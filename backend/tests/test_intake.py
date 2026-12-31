@@ -101,7 +101,9 @@ def test_a_task_you_make_is_taken_on_and_so_is_a_child_under_a_taken_on_task(
     assert by_agent["column"] == "later"
 
 
-def test_the_board_does_not_list_intake_among_its_columns(client: TestClient, project: dict) -> None:
+def test_the_board_does_not_list_intake_among_its_columns(
+    client: TestClient, project: dict
+) -> None:
     task = waiting(client, project)
 
     shown = board(client, project["id"])
