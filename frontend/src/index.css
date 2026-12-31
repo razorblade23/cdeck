@@ -809,6 +809,19 @@ a.panel-primary {
   opacity: 1;
 }
 
+/* The Session's Context use after the buttons, amber as in the bars. */
+.continue-fresh-context {
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.continue-fresh-context[data-full] {
+  color: var(--warning);
+  font-weight: 600;
+}
+
 /* An empty one is still there for a screen reader, and takes no room. */
 .continue-fresh > p {
   margin: 0;
