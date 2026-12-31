@@ -307,7 +307,8 @@ After the Repeat:
   run only the tests their change affects. It repairs nothing. It returns `passed` only if everything the
   repository documents as its tests ran; if a part could not run it returns `not_run`, naming it, and
   its `fails_on` fails the step and the Run, so it shows under **Needs you** and you can **Retry from**
-  `suite`. Where it returns `failed`, a Guard ends the Run Completed, with nothing merged.
+  `suite`. A test that skips itself with a reason is only named, unless every test of a part did. Where the step returns `failed`, a Guard
+  ends the Run Completed, with nothing merged.
 - **`describe`** (model Haiku, 10 minutes and 1 USD) writes the Pull request's description with the skill
   `mattpocock-skills:pr`, from the branch's diff, the Task and `{{ history }}`, with what blocked and was
   fixed, what was deferred and what you overruled. If it fails, the Run goes on, and the description has
@@ -328,8 +329,9 @@ A Guard on `implement`, on `review`, on each Gate and on `suite` ends the Run, C
 Notification that says how. A model chosen at Dispatch reaches `implement`, `fix` and `tidy`, not the
 steps that keep their model (see [Models](#models)).
 
-The **browser Grant** of the Page check is a commented example under `grants:`. Fill it in, uncomment it
-and add `browser` to `implement`, `page-check` and `fix`.
+The **browser Grant** of the Page check is a commented example under `grants:`. Fill it in, also
+with what your repository's own way of showing its pages reads or reaches, uncomment it and add `browser`
+to `implement`, `page-check` and `fix`.
 
 Where your Project has no use for a step, leave it out:
 

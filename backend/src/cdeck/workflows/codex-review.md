@@ -43,7 +43,8 @@ Paste this step inside `polish`, above the comment of `- id: review`:
           Run one `cd` per command.
 
           Read `CLAUDE.md` and `AGENTS.md`, at the root and in each directory the change touches, and the
-          documents they point to.
+          documents they point to. Do this review yourself: run no review skill, even where these documents
+          ask for one.
 
           # What to look at
           Look at all of these, and read the code around the diff, its callers and what else reads or writes
@@ -141,7 +142,7 @@ In its prompt, replace everything from the line `# In Pass 1` up to the line `# 
           code behind every finding yourself, and grade it by what you find there. If one number holds several
           separate problems, make each a finding of its own. An item that only reports what was checked needs
           no entry. You need not review the work again. If you come upon a problem that is not on the list,
-          add it.
+          add it. Run no review skill, even where the repository's documents ask for one.
 
 ```
 

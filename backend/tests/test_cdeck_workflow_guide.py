@@ -220,6 +220,27 @@ def test_every_key_and_step_it_names_exists() -> None:
     assert unknown == [], ", ".join(unknown)
 
 
+def test_it_names_each_step_that_takes_verify_commands() -> None:
+    line = next(s for s in OWN.splitlines() if s.startswith("- **Verify commands**"))
+    ids = r"((?:`[\w-]+`(?:, | and )?)+)"
+    named_steps = {
+        name: set(named(steps))
+        for steps, names in re.findall(f"{ids} in {ids}", line)
+        for name in named(names)
+    }
+
+    # A shipped file holds each step's block as a comment, for you to fill in.
+    holding = {
+        name: {
+            re.findall(r"^ *- id: ([\w-]+)$", text[: block.start()], re.M)[-1]
+            for block in re.finditer(r"^ *# verify:$", text, re.M)
+        }
+        for name in TABLED
+        for text in [(starting_points.TEMPLATES / f"{name}.yaml").read_text()]
+    }
+    assert named_steps == holding
+
+
 def test_its_example_of_the_merge_step_is_the_shipped_one() -> None:
     fence = re.search(r"^```yaml\n(.*?)^```$", OWN, re.M | re.S)
     assert fence
