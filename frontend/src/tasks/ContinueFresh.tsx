@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import {
   useCancelContinueFresh,
@@ -27,6 +27,20 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
   const send = useSendContinuationNote(taskId)
   const offer = useContinueFreshOffer().data
   useForgetEndedRefusals(sessions, taskId, cancel, send)
+  const main = useRef<HTMLButtonElement>(null)
+  const cancelHadFocus = useRef(false)
+  // Its clean-up runs while Cancel is still in the page, and so still has the focus.
+  const cancelRef = useCallback((element: HTMLButtonElement) => {
+    return () => {
+      cancelHadFocus.current = element === document.activeElement
+    }
+  }, [])
+  // A Cancel that goes with the focus on it hands the focus to the button next to it.
+  useLayoutEffect(() => {
+    if (!cancelHadFocus.current) return
+    cancelHadFocus.current = false
+    main.current?.focus({ preventScroll: true })
+  })
   if (session && wasUnderWay !== isUnderWay(session)) setWasUnderWay(isUnderWay(session))
   // Sessions that can't be listed say nothing of whether this one has ended.
   const view = sessions ? continueFreshView(session, wasUnderWay) : null
@@ -60,6 +74,7 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
       {action && (
         <div className="continue-fresh-row">
           <button
+            ref={main}
             type="button"
             className="quiet-button"
             data-busy={view.busy || undefined}
@@ -76,7 +91,14 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
             {action.label}
           </button>
           {view.cancel && (
-            <button type="button" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+            <button
+              ref={cancelRef}
+              type="button"
+              aria-disabled={cancel.isPending || undefined}
+              onClick={() => {
+                if (!cancel.isPending) cancel.mutate()
+              }}
+            >
               {cancel.isPending ? 'Cancelling…' : 'Cancel'}
             </button>
           )}

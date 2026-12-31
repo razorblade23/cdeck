@@ -333,6 +333,7 @@ test('the keyboard focus stays on a button when Cancel is refused', async (t) =>
   await settle()
   assert.ok(container.find((node) => node.textContent === 'It is too late to cancel.'))
   assert.equal(page.activeElement.nodeName, 'BUTTON')
+  assert.equal(page.activeElement.textContent, 'Cancel', 'Cancel is still there, and keeps it')
 })
 
 test('the keyboard focus goes to the main button when it gets too late to cancel', async (t) => {
@@ -345,4 +346,18 @@ test('the keyboard focus goes to the main button when it gets too late to cancel
   assert.equal(button.textContent, 'Clearing the conversation…')
   assert.equal(page.activeElement.nodeName, 'BUTTON')
   assert.ok(page.activeElement === button, 'the main button has the focus')
+})
+
+test('the keyboard focus stays where it is when Cancel goes without it', async (t) => {
+  const { container, goesOnTo } = await openPanel(t, underWay('writing_handoff', true))
+  const [, cancel] = container.findAll((node) => node.nodeName === 'BUTTON')
+  // It had the focus once, which the user has since moved on.
+  cancel.focus()
+  const elsewhere = page.body.appendChild(new Node('input'))
+  elsewhere.focus()
+
+  await goesOnTo(underWay('clearing', false))
+
+  assert.ok(!container.find((node) => node.textContent === 'Cancel'), 'Cancel has gone')
+  assert.ok(page.activeElement === elsewhere, 'the focus has not moved')
 })
