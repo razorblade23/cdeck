@@ -173,10 +173,20 @@ HAND_STEP = {
 }
 
 
+@pytest.mark.parametrize(
+    "between",
+    [
+        pytest.param([loop([PLAN_STEP], ON_PLAN), gate_step("ok2")], id="a Gate after it"),
+        pytest.param(
+            [loop([PLAN_STEP, gate_step("ok2")], {"value": "ok2.answer", "in": ["go"]})],
+            id="a Gate in its body",
+        ),
+    ],
+)
 def test_a_gate_before_the_repeat_that_makes_the_list_does_not_approve_it(
-    client: TestClient, tmp_path: Path, workflows: Path
+    client: TestClient, tmp_path: Path, workflows: Path, between: list[dict]
 ) -> None:
-    steps = [gate_step(), loop([PLAN_STEP], ON_PLAN), gate_step("ok2"), MAKE_STEP, HAND_STEP]
+    steps = [gate_step(), *between, MAKE_STEP, HAND_STEP]
 
     entry = entry_of(client, tmp_path, workflows, flow(steps))
 

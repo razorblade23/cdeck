@@ -233,10 +233,11 @@ def test_a_list_a_repeat_can_leave_unseen_is_refused(
                     "value": "check.kind",
                     "cases": {"go": [loop([gate_step()], ON_GATE)]},
                     "otherwise": [
-                        {
-                            **loop([gate_step("ok2")], {"value": "ok2.answer", "in": ["go"]}),
-                            "id": "other_loop",
-                        }
+                        loop(
+                            [gate_step("ok2")],
+                            {"value": "ok2.answer", "in": ["go"]},
+                            id="other_loop",
+                        )
                     ],
                 },
             ],
