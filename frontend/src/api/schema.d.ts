@@ -4293,6 +4293,10 @@ export interface components {
             moves: components["schemas"]["TaskMoveRead"][];
             /** Stale */
             stale: boolean;
+            /** Starts On */
+            starts_on: string[];
+            /** Starts Off */
+            starts_off: string[];
         };
         /** ProjectRead */
         ProjectRead: {

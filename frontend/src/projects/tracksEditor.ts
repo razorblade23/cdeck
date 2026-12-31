@@ -54,7 +54,8 @@ export const tracksBody = (drafts: RuleDraft[]): TrackBody[] =>
     kinds: orNull(rule.kinds),
     efforts: orNull(rule.efforts),
     areas: orNull(rule.areas),
-    start_when_taken_on: rule.startWhenTakenOn,
+    // A `human` Workflow runs nothing. The form keeps the tick in case you pick another again.
+    start_when_taken_on: rule.workflow !== 'human' && rule.startWhenTakenOn,
   }))
 
 /** A saved rule in the same shape {@link tracksBody} gives, so the two can be compared. */
@@ -111,7 +112,8 @@ export function removeRule(drafts: RuleDraft[], key: number): RuleDraft[] {
 }
 
 /**
- * Changes a rule. The first rule can't change at all, and the catch-all only in its Workflow.
+ * Changes a rule. The first rule can't change at all, and the catch-all only in its Workflow and
+ * in whether it starts when taken on.
  */
 export function editRule(
   drafts: RuleDraft[],
@@ -121,7 +123,10 @@ export function editRule(
   const place = drafts.findIndex((rule) => rule.key === key)
   const part = partAt(place, drafts.length)
   if (part === 'first') return drafts
-  const allowed = part === 'catch-all' ? { workflow: change.workflow } : change
+  const allowed =
+    part === 'catch-all'
+      ? { workflow: change.workflow, startWhenTakenOn: change.startWhenTakenOn }
+      : change
   const next = Object.fromEntries(Object.entries(allowed).filter(([, v]) => v !== undefined))
   return drafts.map((rule) => (rule.key === key ? { ...rule, ...next } : rule))
 }

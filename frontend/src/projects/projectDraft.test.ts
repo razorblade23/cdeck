@@ -51,6 +51,8 @@ const SUMMARY: ProjectDraftSummary = {
   never_match: [],
   moves: [],
   stale: false,
+  starts_on: [],
+  starts_off: [],
 }
 
 test('only the lists and the lines with something to say are shown', () => {
@@ -251,4 +253,35 @@ test('the address of a tapped Notification names the Project', () => {
   for (const hash of ['', '#time-limit', '#project-draft-', '#project-draft-0', '#project-draft-x']) {
     assert.equal(projectIdOfDraftHash(hash), null)
   }
+})
+
+test('says which Tracks it switches on and off, and what each becomes', () => {
+  const on = { ...track('small', 'flow', ['small']), start_when_taken_on: true }
+  const view = draftSummaryView(
+    SAVED,
+    { ...DRAFT, tracks: [track('human', 'human'), on, track('default', 'human')] },
+    {
+      ...SUMMARY,
+      tracks: { ...NONE, added: ['maps'], changed: ['small'] },
+      starts_on: ['small', 'maps'],
+      starts_off: ['default'],
+    },
+  )
+  assert.deepEqual(view.lists, [
+    {
+      list: 'Tracks',
+      lines: [
+        { label: 'Added', items: ['maps'] },
+        { label: 'Start when taken on, turned on', items: ['small', 'maps'] },
+        { label: 'Start when taken on, turned off', items: ['default'] },
+      ],
+      changed: [
+        {
+          name: 'small',
+          before: 'Effort small → flow',
+          after: 'Effort small → flow, starts when taken on',
+        },
+      ],
+    },
+  ])
 })

@@ -99,6 +99,9 @@ class ProjectDraftSummaryRead(BaseModel):
     never_match: list[NeverMatchesRead]  # places in the Draft's Tracks
     moves: list[TaskMoveRead]  # the waiting Tasks whose Track or Workflow would change
     stale: bool  # the lists have changed since the Draft was written
+    # The names of the Tracks whose Start when taken on a save would turn on, or off.
+    starts_on: list[str]
+    starts_off: list[str]
 
 
 def _read(db: SessionDep, draft: ProjectDraft) -> ProjectDraftRead:

@@ -105,7 +105,8 @@ const changeText = (before: string, after: string) =>
 
 function trackText(track: TrackBody): string {
   const [rule] = draftsFromTracks([track])
-  return `${ruleText(rule)} → ${workflowText(rule.workflow)}`
+  const starts = rule.startWhenTakenOn ? ', starts when taken on' : ''
+  return `${ruleText(rule)} → ${workflowText(rule.workflow)}${starts}`
 }
 
 /** The changed entries of a list, each as it was and as it becomes. */
@@ -145,6 +146,17 @@ export function draftSummaryView(
     ].filter((line) => line.items.length > 0),
     changed,
   })
+  const tracks = view(
+    'Tracks',
+    summary.tracks,
+    changedEntries(summary.tracks.changed, saved.tracks, draft.tracks, trackText),
+  )
+  tracks.lines.push(
+    ...[
+      { label: 'Start when taken on, turned on', items: summary.starts_on },
+      { label: 'Start when taken on, turned off', items: summary.starts_off },
+    ].filter((line) => line.items.length > 0),
+  )
   const lists = [
     view(
       'Kinds',
@@ -161,11 +173,7 @@ export function draftSummaryView(
       summary.areas,
       changedEntries(summary.areas.changed, saved.areas, draft.areas, description),
     ),
-    view(
-      'Tracks',
-      summary.tracks,
-      changedEntries(summary.tracks.changed, saved.tracks, draft.tracks, trackText),
-    ),
+    tracks,
   ].filter((one) => one.lines.length > 0 || one.changed.length > 0)
   const count = summary.moves.length
   return {

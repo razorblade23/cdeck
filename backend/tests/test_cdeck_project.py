@@ -85,6 +85,30 @@ def test_draft_lists_what_blocks_the_save_and_what_never_matches(
     assert "narrower" in result.out and "never match" in result.out
 
 
+def test_what_an_agent_copies_has_the_switch_and_a_draft_that_drops_it_says_so(
+    cdeck_cli: CdeckCli, client: TestClient, almanac: dict, env: dict
+) -> None:
+    tracks = [t | {"start_when_taken_on": t["name"] == "research"} for t in almanac["tracks"]]
+    assert client.patch(f"/api/projects/{almanac['id']}", json={"tracks": tracks}).is_success
+
+    words = cdeck_cli.group("project", "show", "--project", "almanac").out
+    lists = shown(cdeck_cli, almanac, env)
+
+    assert "research: Kind is research -> dig, starts when taken on\n" in words
+    assert words.count("starts when taken on") == 1
+    assert [t["start_when_taken_on"] for t in lists["tracks"]] == [False, True, False, False]
+
+    lists["tracks"] = [
+        {k: v for k, v in t.items() if k != "start_when_taken_on"} for t in lists["tracks"]
+    ]
+    lists["tracks"][-1] |= {"workflow": "dig", "start_when_taken_on": True}
+    result = draft(cdeck_cli, almanac, env, lists)
+
+    assert (result.code, result.err) == (0, "")
+    assert "turns off Start when taken on for: research." in result.out
+    assert "turns on Start when taken on for: default." in result.out
+
+
 @pytest.mark.parametrize(
     ("lists", "words"),
     [
