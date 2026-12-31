@@ -11,6 +11,8 @@ It is about one Task, a Task has at most one unfinished Run (Queued, Running, At
 
 A Task that is [Blocked](../board.md#blockers) can be Dispatched, and a Trigger's Label can be added to it: the Run [waits in the Queue](#queued-runs) for its blockers.
 
+A Task in [Intake](../board.md#intake) is not Dispatched, by any of the ways below, nor is a Run of it retried: each is refused with `task_in_intake`. Take it on first.
+
 A Card has a **▷ Run** button, except in Done or while its Task has an unfinished Run.
 It begins the Workflow of the Task's [Track](tracks.md), the first rule of the Project's Tracks that matches its Assessment, or the Project's Triage Workflow while the Task is untriaged, and opens the sheet below, which also says which Workflow it will run and why (the Track and what set the Assessment).
 It is disabled, with the reason in its tooltip, when the Track's Workflow is `human`, is empty, or the picked file is invalid, no longer names the Project, or can't be used on this Task.
@@ -1267,6 +1269,7 @@ trigger:
   For a Linked Task the Issue is read as the Run begins: if its title or body were edited since, no Run begins and the Card's note says why.
 - Several Labels added each get a Run, which [queue](#queued-runs) in the order added.
   A restart between adding a Label and its Run beginning loses nothing and begins one Run.
+- A Label added to a Task in [Intake](../board.md#intake) is set and begins nothing, not even once the Task is taken on. The Card shows the same quiet note.
 - A Label on a Task that has an unfinished Run or is in Done, or whose Workflow can't be used on it, or whose Issue is closed, begins nothing and is not queued.
   The Task's Card then shows a quiet note under its title, naming the Label and why no Run began; press its **×** to dismiss it.
   Add the Label again to try again.

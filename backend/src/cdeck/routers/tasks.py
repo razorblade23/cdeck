@@ -31,6 +31,7 @@ from cdeck.board.blocker_choices import blocker_choices
 from cdeck.board.caller_session import CallerSession
 from cdeck.board.models import (
     AssessmentSource,
+    BoardColumnName,
     ColumnName,
     HandoffNote,
     IssueState,
@@ -139,6 +140,7 @@ class TaskRead(BaseModel):
     body: str | None
     column: ColumnName
     position: int
+    taken_on_at: datetime | None  # None for a Task never taken on, as one in Intake
     finished_at: datetime | None
     source_idea_id: int | None
     issue_number: int | None  # None for a Local Task
@@ -264,9 +266,9 @@ class NoteEdit(NoteWrite):
 class TaskCreate(BaseModel):
     title: str
     body: str | None = None
-    column: ColumnName = "later"
+    column: BoardColumnName = "later"
     swap_out_task_id: int | None = None
-    swap_destination: ColumnName | None = None
+    swap_destination: BoardColumnName | None = None
     parent_id: int | None = None  # the Parent Task to create it under, of the same Project
     # What to do with the open Child Tasks of a Task the Swap sends to Done; the answer to the
     # refusal `children_open`.
@@ -282,10 +284,10 @@ class ParentSet(BaseModel):
 
 
 class TaskMove(BaseModel):
-    column: ColumnName
+    column: BoardColumnName
     position: int = Field(ge=0)
     swap_out_task_id: int | None = None
-    swap_destination: ColumnName | None = None
+    swap_destination: BoardColumnName | None = None
     stop_session: bool = False  # with a move to Done, also stop the Task's Session
     # What to do with the open Child Tasks of the Task sent to Done, by this move or by its Swap;
     # the answer to the refusal `children_open`.
@@ -298,7 +300,7 @@ class TaskOpenSession(BaseModel):
     """What a Start and a Resume accept."""
 
     swap_out_task_id: int | None = None
-    swap_destination: ColumnName | None = None
+    swap_destination: BoardColumnName | None = None
     finish_children: ChildrenAnswer | None = None  # as for a move that makes a Swap
     runs_answered: list[int] | None = None  # as for a move that makes a Swap
     # The Tasks whose Sessions the user confirmed stopping, should the Project be busy.
@@ -605,6 +607,7 @@ def create_task(
         finish_children=body.finish_children,
         blocked_by=body.blocked_by or (),
         runs_answered=body.runs_answered,
+        author=author,
     )
     return _read_task(task, host)
 

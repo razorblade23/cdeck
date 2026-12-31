@@ -2693,7 +2693,7 @@ export interface components {
              * Column
              * @enum {string}
              */
-            column: "now" | "next" | "later" | "done";
+            column: "intake" | "now" | "next" | "later" | "done";
             /** Parent Id */
             parent_id?: number | null;
             /** Parent Number */
@@ -2798,7 +2798,7 @@ export interface components {
              * Column
              * @enum {string}
              */
-            column: "now" | "next" | "later" | "done";
+            column: "intake" | "now" | "next" | "later" | "done";
             /** Latest Run State */
             latest_run_state: ("queued" | "running" | "at_gate" | "at_join" | "asking" | "completed" | "failed" | "cancelled") | null;
         };
@@ -3890,9 +3890,11 @@ export interface components {
              * Column
              * @enum {string}
              */
-            column: "now" | "next" | "later" | "done";
+            column: "intake" | "now" | "next" | "later" | "done";
             /** Position */
             position: number;
+            /** Taken On At */
+            taken_on_at: string | null;
             /** Finished At */
             finished_at: string | null;
             /** Source Idea Id */
@@ -5234,7 +5236,7 @@ export interface components {
              * Column
              * @enum {string}
              */
-            column: "now" | "next" | "later" | "done";
+            column: "intake" | "now" | "next" | "later" | "done";
         };
         /** TaskCreate */
         TaskCreate: {
@@ -5353,9 +5355,11 @@ export interface components {
              * Column
              * @enum {string}
              */
-            column: "now" | "next" | "later" | "done";
+            column: "intake" | "now" | "next" | "later" | "done";
             /** Position */
             position: number;
+            /** Taken On At */
+            taken_on_at: string | null;
             /** Finished At */
             finished_at: string | null;
             /** Source Idea Id */
@@ -6499,7 +6503,7 @@ export interface operations {
             query?: {
                 parent_id?: number | null;
                 ready?: boolean;
-                column?: ("now" | "next" | "later" | "done")[] | null;
+                column?: ("intake" | "now" | "next" | "later" | "done")[] | null;
             };
             header?: never;
             path: {

@@ -17,8 +17,11 @@ from cdeck.board.routing import (
     rules_to_json,
 )
 
-ColumnName = Literal["now", "next", "later", "done"]
+ColumnName = Literal["intake", "now", "next", "later", "done"]
 COLUMNS: tuple[ColumnName, ...] = get_args(ColumnName)
+# The Columns the Board lists, and the only ones you can put a Task in by hand (ADR-0082).
+BoardColumnName = Literal["now", "next", "later", "done"]
+BOARD_COLUMNS: tuple[BoardColumnName, ...] = get_args(BoardColumnName)
 IssueState = Literal["open", "closed"]
 # A Track's name (ADR-0061): the name of a rule in a Project's list (`board.routing`).
 Track = str
@@ -229,8 +232,11 @@ class Task(SQLModel, table=True):
     number: int | None = None
     title: str
     body: str | None = None
-    column: str = "later"  # now | next | later | done
+    column: str = "later"  # intake | now | next | later | done
     position: int = 0
+    # When the Task was taken on (ADR-0082): as it was made, unless it was made into Intake. A
+    # Task in Now, Next or Later always has it.
+    taken_on_at: datetime | None = None
     finished_at: datetime | None = None
     source_idea_id: int | None = Field(default=None, foreign_key="idea.id")
     # The Parent Task of this Child Task, in the same Project; None for a Task with no parent.
@@ -335,6 +341,13 @@ class Task(SQLModel, table=True):
             by_user=self.handoff_by_user,
             at=self.handoff_at,
         )
+
+
+@event.listens_for(Task, "before_insert")
+def _take_on_new_task(_mapper: object, _connection: Any, task: Task) -> None:
+    """A Task made anywhere but into Intake is taken on as it is made."""
+    if task.column != "intake" and task.taken_on_at is None:
+        task.taken_on_at = utcnow()
 
 
 @event.listens_for(Task, "before_insert")

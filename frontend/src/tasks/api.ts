@@ -17,8 +17,21 @@ import { requestTarget } from './sessionRequest'
 import { uploadInOrder } from '../uploads/files'
 import { uploadFile } from '../uploads/uploadFile'
 
-export type Task = components['schemas']['TaskRead']
-export type Board = components['schemas']['BoardRead']
+/**
+ * The Columns the pages show. The server has a fifth, `intake`, which the Board doesn't list and
+ * nothing arrives in yet, so a Task is typed here as one of these.
+ */
+export type ColumnName = Exclude<components['schemas']['TaskRead']['column'], 'intake'>
+type OnBoard<T> = Omit<T, 'column'> & { column: ColumnName }
+/** Any Column, as a blocker or a Child Task may be in one the Board doesn't list. */
+export type AnyColumn = components['schemas']['TaskRead']['column']
+export type Task = OnBoard<components['schemas']['TaskRead']>
+export type Board = Omit<components['schemas']['BoardRead'], 'now' | 'next' | 'later' | 'done'> & {
+  now: NowTask[]
+  next: Task[]
+  later: Task[]
+  done: Task[]
+}
 export type TaskCreate = components['schemas']['TaskCreate']
 export type TaskUpdate = components['schemas']['TaskUpdate']
 export type TaskMove = components['schemas']['TaskMove']
@@ -32,13 +45,12 @@ export type OpenSessionRequest = TaskStart & {
   projectId: number // the Task's, whose Starter skills a Start offers
   resume: boolean
 }
-export type NowTask = components['schemas']['NowTaskRead']
+export type NowTask = OnBoard<components['schemas']['NowTaskRead']>
 export type SyncStatus = components['schemas']['SyncStatusRead']
 export type LiveSession = components['schemas']['LiveSessionRead']
 export type HandoffNote = components['schemas']['HandoffNote']
 export type Note = components['schemas']['NoteRead']
 export type Comments = components['schemas']['CommentsRead']
-export type ColumnName = Task['column']
 export type SwapDestination = Exclude<ColumnName, 'now'>
 
 /** A card on the board; Now strip cards also carry their Project's name. */

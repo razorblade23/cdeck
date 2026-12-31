@@ -29,6 +29,7 @@ from cdeck.agents.skill_lister import SkillLister, skill_is_known
 from cdeck.agents.step_adapter import StepAdapter
 from cdeck.board import (
     backends,
+    intake,
     merge_check,
     task_numbers,
     track_workflow,
@@ -800,6 +801,7 @@ class Runs:
         Raises NotFound, RuleViolation, InvalidInput or UpstreamFailure for what stops it.
         """
         task = get_task(db, task_id)
+        intake.refuse_in_intake(db, task)  # said before whatever is wrong with the Workflow
         workflow = self.read_workflow(db, task, workflow_id)
         text = None
         if task.issue_number is not None:
@@ -892,6 +894,7 @@ class Runs:
         return workflow
 
     def _check_task(self, db: Session, task: Task, *, may_be_done: bool = False) -> None:
+        intake.refuse_in_intake(db, task)
         if task.column == "done" and not may_be_done:
             raise RuleViolation("task_done", "No Run begins on a Task in Done.")
         if task.id in occupancy.unfinished_task_ids(db):
@@ -1001,6 +1004,7 @@ class Runs:
         if run is None:
             raise NotFound("run_not_found", f"Run {run_id} does not exist.")
         task = get_task(db, run.task_id)
+        intake.refuse_in_intake(db, task)
         if task_text.issue_moved(run, task):
             raise RuleViolation("task_changed", "The Task is no longer linked to the Issue.")
         # An early refusal, before any read of GitHub.

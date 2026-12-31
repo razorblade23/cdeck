@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session
 
 from cdeck.board import ideas, sessions
-from cdeck.board.models import ColumnName, Idea, Project
+from cdeck.board.models import BoardColumnName, Idea, Project
 from cdeck.routers.agent_rules import user_only
 from cdeck.routers.deps import (
     LauncherDep,
@@ -80,7 +80,7 @@ def drop_idea(idea_id: int, session: SessionDep):
 class PromoteTask(BaseModel):
     title: str
     body: str | None = None
-    column: ColumnName = "later"
+    column: BoardColumnName = "later"
     position: int | None = Field(default=None, ge=0)  # bottom when omitted
 
 

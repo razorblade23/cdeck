@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import merging, track_workflow
+from cdeck.board import intake, merging, track_workflow
 from cdeck.board.errors import RuleViolation, UpstreamFailure
 from cdeck.board.projects import ensure_not_archived, get_project
 from cdeck.board.session_guards import live_task_ids
@@ -109,7 +109,9 @@ def _board_refusals(
     task = get_task(db, task_id)
     project = get_project(db, task.project_id)
     of_task = None
-    if task.column == "done":
+    if (refused := intake.refusal(db, task)) is not None:
+        of_task = (refused.reason, refused.message)
+    elif task.column == "done":
         of_task = ("task_done", "No Run begins on a Task in Done.")
     elif task_id in occupancy.unfinished_task_ids(db):
         of_task = _RUN_UNFINISHED

@@ -20,7 +20,7 @@ from typing import Any
 from sqlmodel import Session, col, select
 
 from cdeck.board import blockers as blocker_rules
-from cdeck.board import claims, labels, task_numbers, track_workflow
+from cdeck.board import claims, intake, labels, task_numbers, track_workflow
 from cdeck.board.errors import DomainError, RuleViolation
 from cdeck.board.models import Project, Task
 from cdeck.board.projects import ensure_not_archived, get_project
@@ -127,6 +127,8 @@ def candidates(
         reason: tuple[str, str] | None = None
         if node.column == "done":
             reason = ("in_done", "It is in Done.")
+        elif tree.intake_holder(node.id) is not None:
+            reason = (intake.REASON, "It is in Intake. Take it on first.")
         elif not any(label.key == LABEL for label in held[node.id]):
             reason = ("not_ready", f"It does not have the {LABEL} Label.")
         elif node.id in live:
@@ -297,6 +299,8 @@ def _refusal(
     children: list[PlannedChild],
     offered: list[Offered],
 ) -> tuple[str, str] | None:
+    if (refused := intake.refusal(db, parent)) is not None:
+        return (refused.reason, refused.message)
     if parent.column == "done":
         return ("task_done", "No Run begins on a Task in Done.")
     if not project.parallel_sessions:
@@ -466,6 +470,7 @@ def begin(
     `merge_unavailable`.
     """
     parent = get_task(db, task_id)
+    intake.refuse_in_intake(db, parent)  # before anything is read from GitHub
     live, keys = live_task_ids(host), claims.keys_of(host)
     kept, _ = candidates(db, parent, live, keys)
     texts = read_texts(db, github, kept)

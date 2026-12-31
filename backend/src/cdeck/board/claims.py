@@ -17,7 +17,7 @@ from datetime import datetime
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Field, Session, SQLModel, col, delete, or_, select
 
-from cdeck.board import task_numbers
+from cdeck.board import intake, task_numbers
 from cdeck.board.authors import Author
 from cdeck.board.errors import Forbidden, RuleViolation, UpstreamFailure
 from cdeck.board.models import Task, utcnow
@@ -127,6 +127,7 @@ def claim_task(
     lock_out_other_changes(session)  # two Claims at once must not both be made
     task = get_task(session, task_id)
     ensure_not_archived(get_project(session, task.project_id))
+    intake.refuse_in_intake(session, task)
     try:
         live = {s.task_id: s for s in host.live_sessions()}
     except SessionHostError as error:

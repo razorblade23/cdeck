@@ -1543,3 +1543,27 @@ def test_without_the_kinds_setting_the_projects_have_the_built_in_ones(tmp_path:
         found = conn.execute(text("select count(*) from appsetting where key = 'kinds'"))
         assert found.scalar() == 0
     engine.dispose()
+
+
+def test_the_migration_takes_on_every_task_there_is_and_moves_none(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    _step_1_database(url, tmp_path)
+    engine = make_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0090")
+        conn.execute(text("""update task set "column" = 'done' where title = 'second'"""))
+    query = text('select title, "column", position from task order by id')
+    with engine.connect() as conn:
+        before = conn.execute(query).all()
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "head")
+
+    with engine.connect() as conn:
+        assert conn.execute(query).all() == before
+        rows = conn.execute(text("select taken_on_at, created_at from task")).all()
+    assert [row[0] for row in rows] == [row[1] for row in rows]
+    engine.dispose()

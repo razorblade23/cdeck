@@ -121,6 +121,16 @@ class TaskTree:
             runs_in_progress=len(below.intersection(runs_in_progress)),
         )
 
+    def intake_holder(self, task_id: int) -> Node | None:
+        """The topmost of the Task and the Tasks above it that is in Intake; None if none is, and
+        the Task is then not in Intake (`board.intake`).
+        """
+        for one in [*self.ancestors(task_id), task_id]:
+            node = self._nodes.get(one)
+            if node is not None and node.column == "intake":
+                return node
+        return None
+
     def would_loop(self, task_id: int, parent_id: int) -> bool:
         """Whether making `parent_id` the parent of `task_id` would put a Task under itself."""
         return parent_id == task_id or task_id in self.ancestors(parent_id)
@@ -134,11 +144,18 @@ class TaskTree:
 
 
 def check_parent(
-    session: Session, project_id: int, task_id: int | None, parent_id: int, *, open_task: bool
+    session: Session,
+    project_id: int,
+    task_id: int | None,
+    parent_id: int,
+    *,
+    open_task: bool,
+    taken_on: bool = False,
 ) -> None:
     """Refuse a parent that is no Task, is in another Project than the Task's, would form a loop,
-    or is in Done while the Task is `open_task`, not in Done: it would have no Card. A Task not
-    yet made has no `task_id`, and can form no loop.
+    or is in Done while the Task is `open_task`, not in Done: it would have no Card. An open Task
+    that is `taken_on` is also refused a parent in Intake, under which it would leave the board.
+    A Task not yet made has no `task_id`, and can form no loop.
     """
     parent = session.get(Task, parent_id)
     if parent is None:
@@ -163,6 +180,11 @@ def check_parent(
             f"T-{parent.number} is in Done, so an open Task cannot be put under it. Move "
             f"T-{parent.number} out of Done first.",
         )
+    on_the_board = open_task and taken_on
+    if on_the_board and TaskTree.load(session, [project_id]).intake_holder(parent_id) is not None:
+        from cdeck.board import intake  # here: `intake` imports this module
+
+        raise intake.parent_refusal(parent.number)
 
 
 def set_parent(session: Session, task: Task, parent_id: int | None) -> None:
@@ -170,7 +192,15 @@ def set_parent(session: Session, task: Task, parent_id: int | None) -> None:
     committing. Moving it to another parent is the same call.
     """
     if parent_id is not None:
-        check_parent(session, task.project_id, task.id, parent_id, open_task=task.column != "done")
+        check_parent(
+            session,
+            task.project_id,
+            task.id,
+            parent_id,
+            open_task=task.column != "done",
+            # Not one already under it: naming the same parent again changes nothing.
+            taken_on=task.taken_on_at is not None and task.parent_id != parent_id,
+        )
     if task.parent_id != parent_id:
         task.parent_id = parent_id
         task.updated_at = utcnow()

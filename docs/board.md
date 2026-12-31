@@ -55,6 +55,16 @@ Each Column's heading carries the number of its Tasks, none at zero. **Done**'s 
 
 The WIP limit is how many Tasks **Now** holds at most, across all Projects: 2 by default, set by [`CDECK_WIP_LIMIT`](setup.md#settings). The target is one fewer, never below 1, so the status reads **1 of 1** with one Task by default, and is amber with two. A Task entering a full **Now** asks for a **Swap**: another Task leaves it in the same step. If the limit was lowered while **Now** held more Tasks than the new one, those stay, but no single Swap can make room: the entry is refused (reason `now_over_limit`) with **Now holds 3 Tasks, more than the WIP limit of 1. Move Tasks out of Now first.** Once few enough are left, a Swap is offered again.
 
+## Intake
+
+**Intake** is a fifth Column of each Project, for Tasks you have not taken on yet ([ADR-0082](adr/0082-tasks-you-did-not-make-wait-in-intake-until-you-take-them-on.md)). Nothing arrives there yet: Sync, deferred findings and an Agent's new Task still go to Later. The Board does not list it, and nothing is put into it by hand: **Move**, a drag, a Swap, the **+** form and Promote offer the other Columns only, and the API refuses `intake` from them. It has an order of its own, new Tasks at the bottom.
+
+A Task records when it was **taken on** (`taken_on_at`). A Task you make in cdeck is taken on as it is made, and so is a Child Task made under a Task that is taken on. A Task in Now, Next or Later is always taken on; so was every Task there was when this came, and none moved. A Task you move out of Done yourself is taken on.
+
+A Child Task is **in Intake** if it, or any Parent Task above it, is in that Column. Nothing begins work on such a Task: Dispatch, a Trigger, Run children, a Retry, resolving a Conflict, Start, Resume, a new Worktree, Claim, an Agent's move and your own are all refused with the reason `task_in_intake`, which says which Task to take on first. A Trigger's Label added there is set and begins nothing, then or later, and the Card gets the note of a Trigger that began no Run. Run children leaves such Child Tasks out and says so.
+
+An Agent may still show the Task, add Notes and Labels, edit a Local Task's text, set parents and blockers, and finish it. A Task that is taken on and not in Done can't be put under a Parent Task in Intake, where it would leave the board (`parent_in_intake`), and the Parent Task choice does not offer one. You can't create a Child Task there either; an Agent can, and its Task is in Intake, not taken on.
+
 ## New session
 
 **Now**'s heading carries **New session**, with a chevron for the Agent and model pickers: it makes a Local Task in **Now** and opens a [Session on it with no prompt](sessions.md#new-session). The Task counts towards the [WIP limit](#board-layout) like any other, so a full Now asks for a Swap.
@@ -146,7 +156,7 @@ cdeck keeps nothing of an Issue's labels after the copy, and shows only its own 
 
 ## Parent Tasks and Child Tasks
 
-A Task may sit under a **Parent Task** of the same Project, and a Child Task may have Child Tasks of its own, to any depth. In the Task panel, the **Parent Task** row offers every open Task of the Project, Child Tasks that have no Card included, so a tree can have three levels and more, and puts the Task under another, moves it to another or takes it out, and **Add a Child Task** creates a new Task under it. An Agent may set parents too. A parent from another Project, or one that would make a loop (a Task under itself or under one of its own Child Tasks), is refused with the reason, and is not offered. Nor is a Task in Done, or one that the rule for [blockers](#blockers) refuses. An open Task is never put under a Task in Done, which would leave it without a Card: the API refuses it, both for a new Task and for one moved there, with the reason `parent_in_done`, and a link copied from GitHub that would do so is skipped.
+A Task may sit under a **Parent Task** of the same Project, and a Child Task may have Child Tasks of its own, to any depth. In the Task panel, the **Parent Task** row offers every open Task of the Project, Child Tasks that have no Card included, so a tree can have three levels and more, and puts the Task under another, moves it to another or takes it out, and **Add a Child Task** creates a new Task under it. An Agent may set parents too. A parent from another Project, or one that would make a loop (a Task under itself or under one of its own Child Tasks), is refused with the reason, and is not offered. Nor is a Task in Done, or one that the rule for [blockers](#blockers) refuses. An open Task is never put under a Task in Done, which would leave it without a Card: the API refuses it, both for a new Task and for one moved there, with the reason `parent_in_done`, and a link copied from GitHub that would do so is skipped. A Task in [Intake](#intake) is refused as the parent of an open Task that is taken on.
 
 A Child Task that is neither in Now nor in Done is **Open**, a name for what is stored as Later, so the panel says Open. The path at the top of the panel shows every level above the Task.
 
@@ -171,6 +181,7 @@ A Child Task that is Open cannot be put in Next or Later by itself, whether by d
 - A Task in Next or Later that is put under a parent leaves the board and is Open. One in Now or Done stays where it is.
 - An Open Task taken out of its parent comes onto the board at the bottom of its former parent's Column, or of Later if that was not Next. One in Now or Done stays where it is.
 - An Open Child Task of a Parent Task that is deleted or Dismissed comes onto the board the same way, unless the Parent Task has a parent of its own: they go under that one, and stay where they are.
+- A Child Task in [Intake](#intake) stays there, whatever becomes of its parent: it was not taken on.
 
 Child Tasks made before they had no place of their own, and sitting in Next, are moved to Open by a migration.
 

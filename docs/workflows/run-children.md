@@ -19,6 +19,7 @@ One action on a Parent Task carries out its `ready-for-agent` Child Tasks in the
 The set is the direct Child Tasks of the Parent Task, Local or Linked, that are open and have the Label `ready-for-agent`. A Child Task is left out if it:
 
 - is in Done;
+- is in [Intake](../board.md#intake) (`task_in_intake`): take it on first;
 - has no `ready-for-agent` Label;
 - has a live Session, a Claim by a Session or an Unfinished Run;
 - is itself a Parent Task with open Child Tasks;
@@ -77,6 +78,7 @@ Unticked, a Conflict fails the Combine step with `combine_conflict`.
 
 ## When it is refused
 
+- **The Parent Task is in [Intake](../board.md#intake)** (`task_in_intake`).
 - **Parallel Sessions are off** in the Project (`parallel_sessions_off`): every Child Run and the Combine step need a Worktree.
 - **The Parent Task has an Unfinished Run** (`run_unfinished`), or is in Done (`task_done`) or Blocked (`task_blocked`) by a blocker not in Done. Dispatch queues a Blocked Task's Run instead; Run children is refused, and a blocker in Done whose branch isn't merged yet doesn't refuse it.
 - **Nothing can be carried out** (`nothing_to_run`). The dialog shows why for each Child Task.
