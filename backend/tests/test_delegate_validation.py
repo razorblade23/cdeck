@@ -6,8 +6,19 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from test_creating_task_validation import CREATE, GATE, HEAD, PLAN
+from test_creating_task_validation import (
+    CREATE,
+    GATE,
+    HEAD,
+    MAKE_STEP,
+    ON_PLAN,
+    PLAN,
+    PLAN_STEP,
+    gate_step,
+    loop,
+)
 from test_projects import make_project
+from test_repeat_steps import flow
 from test_tasks import make_task
 from workflow_helpers import listed, write_workflow
 
@@ -151,3 +162,44 @@ def test_a_child_workflow_that_is_missing_does_not_make_the_file_invalid(
     entry = entry_of(client, tmp_path, workflows, HEAD + PLAN + GATE + CREATE + DELEGATE)
 
     assert "hand" not in (entry["unusable_reason"] or "")
+
+
+HAND_STEP = {
+    "id": "hand",
+    "type": "delegate",
+    "tasks": "make",
+    "workflow": "child",
+    "approved_by": "ok",
+}
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        pytest.param([loop([PLAN_STEP], ON_PLAN), gate_step("ok2")], id="a Gate after it"),
+        pytest.param(
+            [loop([PLAN_STEP, gate_step("ok2")], {"value": "ok2.answer", "in": ["go"]})],
+            id="a Gate in its body",
+        ),
+    ],
+)
+def test_a_gate_before_the_repeat_that_makes_the_list_does_not_approve_it(
+    client: TestClient, tmp_path: Path, workflows: Path, between: list[dict]
+) -> None:
+    steps = [gate_step(), *between, MAKE_STEP, HAND_STEP]
+
+    entry = entry_of(client, tmp_path, workflows, flow(steps))
+
+    assert entry["usable"] is False
+    assert "`approved_by` names 'ok', which must be a Gate" in entry["unusable_reason"]
+
+
+def test_a_gate_after_the_repeat_that_makes_the_list_approves_it(
+    client: TestClient, tmp_path: Path, workflows: Path
+) -> None:
+    write_workflow(workflows, "child", HEAD + PLAN)
+    steps = [loop([PLAN_STEP], ON_PLAN), gate_step(), MAKE_STEP, HAND_STEP]
+
+    entry = entry_of(client, tmp_path, workflows, flow(steps))
+
+    assert entry["usable"] is True, entry

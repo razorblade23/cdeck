@@ -359,6 +359,7 @@ It does nothing else: it may not also add or remove Labels or add a Note.
 - `from:` is `<step>.<field>`, which must be a required `array` field of the `output` of an earlier Agent step.
   `add:` are Labels put on every Child Task, literal like all Labels, from the file and never from the list; `max:` is optional and sets how many items the list may hold; without it there is no limit.
   **A Gate must lie on every path** from that Agent step to the creating step, so that a list nobody saw is never made into Tasks; a file where some path has none, such as a Gate before the Agent step, or a Gate in only one branch of a Condition, is refused.
+  A list made in a [Repeat](#repeat-steps-and-passes-adr-0063) needs a Gate after the Repeat, or one in its body at or before the last Step `until` names that no path avoids: a match ends the Repeat there, so a Gate that follows in the body may never ask.
   Each item is an object with a text `title`, a text `body` (it may be empty) and optionally `blocked_by`: the index (from 0) of one earlier item, or a list of such indexes.
   Several blockers are created fine.
 - Before anything is created the step fails (`list_invalid`, `list_too_long`) if the list is longer than a `max` that is set, if an item has no title or no text body, or if a `blocked_by` is not the index of an earlier item.
