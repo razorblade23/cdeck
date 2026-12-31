@@ -7,15 +7,16 @@ import {
   useSendContinuationNote,
 } from './api'
 import { continueFreshView } from './continueFresh'
-import { continueFreshBar } from './continueFreshBar'
+import { continueFreshBar, continueFreshIcon, isSecondTap } from './continueFreshBar'
 import { useContinueFreshOffer } from './continueFreshOfferApi'
 
 /**
  * Continue fresh in the bar of a Terminal or of the Focus view, for the Task shown: whether its
- * Context figure is amber (`full`), the `control` that goes beside that figure, and the `line`
- * that goes under the bar, saying how it went. What shows is decided by `continueFreshBar`, its
- * words and buttons by `continueFreshView`. The offer itself is an icon, named in its tooltip; what
- * goes on, and a Note to send again, are in words, to be read without holding anything.
+ * Context figure is amber (`full`), the `control` for the bar, and the `line` that goes under it.
+ * What shows is decided by `continueFreshBar`, its words by `continueFreshView` and its icon by
+ * `continueFreshIcon`. The bar has one icon, named in its tooltip, so that it stays one line; what
+ * goes on, how it failed and a Note to send again are in words in the line, to be read without
+ * holding anything.
  */
 export function useContinueFreshBar(taskId: number | undefined): {
   full: boolean
@@ -34,74 +35,82 @@ export function useContinueFreshBar(taskId: number | undefined): {
   const { full, shown } = continueFreshBar(session, setting)
   // A bar says nothing of a Session that has ended, so what was being written doesn't matter.
   const view = shown ? continueFreshView(session, false) : null
-  const button = view?.button ?? view?.send
-  const asIcon = !!view?.button && !view.busy
-  const pressing = view?.send ? send : press
+  const icon =
+    view &&
+    continueFreshIcon(view, { full, pressing: press.isPending, cancelling: cancel.isPending })
   const error = view && pressedOn === taskId ? (press.error ?? cancel.error ?? send.error) : null
   const failure = error?.message ?? (view?.outcome?.failed ? view.outcome.text : null)
+  const status = view?.busy ? view.button?.label : null
   // Nothing you have to act on, so only a screen reader is told.
   const news = view?.outcome && !view.outcome.failed ? view.outcome.text : null
-  const { offer, cancelButton } = useFocusAfterCancel(taskId)
+  const keptFocus = useKeptFocus(taskId)
+  const takenAt = useRef<number>(undefined)
 
-  const control = view && button && (
-    <span ref={offer} className="continue-fresh-offer" data-busy={view.busy || undefined}>
+  function take(act: 'continue' | 'cancel' | 'send') {
+    const now = performance.now()
+    if (isSecondTap(takenAt.current, now)) return
+    takenAt.current = now
+    setPressedOn(taskId)
+    // A Cancel leaves what the press before it was refused for.
+    if (act === 'cancel') return cancel.mutate()
+    cancel.reset()
+    press.reset()
+    send.reset()
+    if (act === 'send') send.mutate()
+    else press.mutate()
+  }
+
+  const control = icon && (
+    <span ref={keptFocus} className="continue-fresh-offer">
       <IconButton
-        icon={asIcon ? 'note' : undefined}
-        label={button.label}
-        detail={button.why ?? (asIcon && full ? 'Context is getting full' : null)}
-        disabled={button.disabled || pressing.isPending}
+        icon={icon.icon}
+        label={icon.label}
+        detail={icon.detail}
+        disabled={icon.disabled}
         onClick={() => {
-          setPressedOn(taskId)
-          cancel.reset()
-          press.reset()
-          send.reset()
-          pressing.mutate()
+          if (icon.press) take(icon.press)
         }}
-      >
-        {!asIcon && button.label}
-      </IconButton>
-      {view.cancel && (
-        <button
-          ref={cancelButton}
-          type="button"
-          // Not `disabled`, which would lose the focus before the button goes.
-          aria-disabled={cancel.isPending || undefined}
-          onClick={() => {
-            if (cancel.isPending) return
-            setPressedOn(taskId)
-            cancel.mutate()
-          }}
-        >
-          {cancel.isPending ? 'Cancelling…' : 'Cancel'}
-        </button>
-      )}
+      />
     </span>
   )
   const line = (
-    <div className={failure ? 'continue-fresh-line' : 'sr-only'}>
+    <div className={failure || status || view?.send ? 'continue-fresh-line' : 'sr-only'}>
       {/* Always there, so that a screen reader is told of what comes to stand in it. */}
-      <p role="status">
-        <span className="sr-only">{view?.busy ? button?.label : news}</span>
-      </p>
+      <p role="status">{status ?? <span className="sr-only">{news}</span>}</p>
       {failure && <p role="alert">{failure}</p>}
+      {view?.send && (
+        <span ref={keptFocus}>
+          <IconButton
+            label={view.send.label}
+            detail={view.send.why}
+            disabled={view.send.disabled || send.isPending}
+            onClick={() => take('send')}
+          >
+            {view.send.label}
+          </IconButton>
+        </span>
+      )}
     </div>
   )
   return { full, control, line }
 }
 
 /**
- * Hands the focus from **Cancel** to the button beside it, which stays, when Cancel goes: pressed,
- * or too late to press. Only if Cancel has the focus then, and the same Task is still shown.
+ * Keeps the focus on Continue fresh as the control that has it goes: give the returned ref to what
+ * holds the bar's icon and what holds the line's button, of which one is there at a time. The one
+ * there next takes the focus, if the same Task is still shown; so does the icon where it is drawn
+ * anew, as when the layout changes.
  */
-function useFocusAfterCancel(taskId: number | undefined) {
-  const offer = useRef<HTMLSpanElement>(null)
+function useKeptFocus(taskId: number | undefined) {
+  const holder = useRef<HTMLElement>(null)
   const lostOn = useRef<number>(undefined)
-  // Its clean-up runs while the button is still in the page, and so still has the focus.
-  const cancelButton = useCallback(
-    (button: HTMLButtonElement) => {
-      lostOn.current = undefined
+  // Its clean-up runs while the control is still in the page, and so still has the focus.
+  const ref = useCallback(
+    (element: HTMLSpanElement) => {
+      holder.current = element
       return () => {
-        if (document.activeElement === button) lostOn.current = taskId
+        if (element.contains(document.activeElement)) lostOn.current = taskId
+        if (holder.current === element) holder.current = null
       }
     },
     [taskId],
@@ -111,7 +120,7 @@ function useFocusAfterCancel(taskId: number | undefined) {
     const lost = lostOn.current
     lostOn.current = undefined
     if (lost === undefined || lost !== taskId) return
-    offer.current?.querySelector<HTMLElement>('.icon-button')?.focus({ preventScroll: true })
+    holder.current?.querySelector<HTMLElement>('.icon-button')?.focus({ preventScroll: true })
   })
-  return { offer, cancelButton }
+  return ref
 }

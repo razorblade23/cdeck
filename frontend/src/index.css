@@ -7218,11 +7218,11 @@ input.switch:disabled {
 }
 
 /* A pressed button gives a little, as a key does. */
-:is(.app-header, .bottom-tabs, .page, .view-bar, .task-title-row, .terminal-controls, .empty-now) :is(button, .icon-button):active:not(:disabled, [aria-disabled='true']) {
+:is(.app-header, .bottom-tabs, .page, .view-bar, .task-title-row, .terminal-controls, .empty-now, .continue-fresh-line) :is(button, .icon-button):active:not(:disabled, [aria-disabled='true']) {
   transform: scale(0.97);
 }
 
-:is(.app-header, .bottom-tabs, .page, .view-bar, .task-title-row, .terminal-controls, .empty-now) button {
+:is(.app-header, .bottom-tabs, .page, .view-bar, .task-title-row, .terminal-controls, .empty-now, .continue-fresh-line) button {
   transition:
     background-color 120ms ease-out,
     border-color 120ms ease-out,
@@ -7620,20 +7620,12 @@ input.switch:disabled {
    threshold. */
 .usage-context {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 0.25rem 0.5rem;
-}
-
-/* The offer is an icon, whose own padding is gap enough: closer to its figure than to the next. */
-.usage-context:has(.icon-button:not(.chip-button)) {
-  flex-wrap: nowrap;
-  gap: 0;
 }
 
 /* Inside its edge, or the focus ring would cross the figure. */
-.usage-context .icon-button:not(.chip-button):focus-visible {
+.usage-context .icon-button:focus-visible {
   outline-offset: -2px;
 }
 
@@ -7644,37 +7636,23 @@ input.switch:disabled {
 
 .continue-fresh-offer {
   display: inline-flex;
-  flex-wrap: wrap;
+}
+
+/* In the phone layout its icon stands at the end of the figures' row, however they wrap, and the
+   figures are centred in the room left. */
+.view-bar[data-layout] > .usage-readout[data-end] {
+  position: relative;
+  align-content: center;
+  min-height: 2.5rem;
+  padding-inline-end: 2.25rem;
+}
+
+.usage-readout > .usage-end {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 0.25rem 0.5rem;
-}
-
-/* In words: what goes on while one is under way, and a Note to send again. */
-.view-bar .continue-fresh-offer .icon-button.chip-button {
-  height: auto;
-  min-height: 2rem;
-  padding-inline: 0.75rem;
-  font-size: 0.8125rem;
-  color: var(--text);
-  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
-}
-
-/* It says what goes on, so it is not dimmed as a disabled one is. */
-.view-bar .continue-fresh-offer[data-busy] .icon-button.chip-button {
-  color: var(--muted);
-  border-color: transparent;
-  opacity: 1;
-}
-
-.view-bar .continue-fresh-offer > button:not(.icon-button) {
-  min-height: 2rem;
-}
-
-.view-bar[data-layout='phone'] .continue-fresh-offer .icon-button.chip-button,
-.view-bar[data-layout='phone'] .continue-fresh-offer > button:not(.icon-button) {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
 }
 
 /* The Focus view's one row in the phone layout has no room for it, so while it shows, the figures
@@ -7697,7 +7675,7 @@ input.switch:disabled {
   margin-left: 0;
 }
 
-/* How it went, under the bar that offered it. */
+/* What Continue fresh is doing or how it went, under the bar that offered it. */
 .continue-fresh-line {
   padding: 0.25rem 1rem 0.4rem;
   font-size: 0.875rem;
@@ -7714,6 +7692,23 @@ input.switch:disabled {
 
 .continue-fresh-line > p[role='alert'] {
   color: var(--danger);
+}
+
+/* Send the Continuation Note, a repair that needs you, in words. */
+.continue-fresh-line .chip-button {
+  height: auto;
+  min-height: 2rem;
+  margin-top: 0.25rem;
+  padding-inline: 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+}
+
+@media (max-width: 600px) {
+  .continue-fresh-line .chip-button {
+    min-height: 2.75rem;
+  }
 }
 
 /* The Focus view's bar: its controls stay at the end, on the first line. */
@@ -8061,7 +8056,7 @@ input.switch:disabled {
     transition: none;
   }
 
-  :is(.app-header, .bottom-tabs, .page, .view-bar, .task-title-row, .terminal-controls, .empty-now) :is(button, .icon-button):active {
+  :is(.app-header, .bottom-tabs, .page, .view-bar, .task-title-row, .terminal-controls, .empty-now, .continue-fresh-line) :is(button, .icon-button):active {
     transform: none;
   }
 

@@ -20,8 +20,9 @@ type Item = { key: string; content: ReactNode; title?: string; pressed?: boolean
  *
  * `limits` and `withModel` leave out what a bar has no room for.
  *
- * `beside` goes beside the Context figure, or where that would be while it is unknown. With
- * `contextFull` that figure is amber, and assistive technology hears why.
+ * `beside` goes beside the Context figure, or where that would be while it is unknown; in the
+ * `compact` layout, where it would break up the figures, at the end of their row instead, however
+ * they wrap. With `contextFull` that figure is amber, and assistive technology hears why.
  */
 export function UsageReadout({
   taskId,
@@ -52,49 +53,59 @@ export function UsageReadout({
   // The Context figure, if known, comes first of them.
   const hasContext = sessions.find((s) => s.task_id === taskId)?.usage?.context_percentage != null
   const model = withModel ? usageModel(sessions, taskId) : undefined
+  const inline = compact ? undefined : beside
+  const end = compact ? beside : undefined
+  const shown = figures.map(({ label, percentage, resetsAt }, index) => ({
+    key: `figure-${index}`,
+    content: compact ? (
+      <>
+        <span aria-hidden="true">
+          {label} {percentage}%
+        </span>
+        <span className="sr-only">
+          {inFull[index].label} {percentage}%
+        </span>
+      </>
+    ) : (
+      `${label} ${percentage}%`
+    ),
+    title: resetsAt ? `Resets ${resetText(resetsAt, now)}` : undefined,
+  }))
+  const context = hasContext ? shown.shift() : undefined
   const items: Item[] = [
     ...(leading ? [{ key: 'leading', content: leading }] : []),
     ...(model ? [{ key: 'model', content: model }] : []),
-    ...(beside && !hasContext ? [{ key: 'beside', content: beside, pressed: true }] : []),
-    ...figures.map(({ label, percentage, resetsAt }, index) => {
-      const content = compact ? (
-        <>
-          <span aria-hidden="true">
-            {label} {percentage}%
-          </span>
-          <span className="sr-only">
-            {inFull[index].label} {percentage}%
-          </span>
-        </>
-      ) : (
-        `${label} ${percentage}%`
-      )
-      const context = hasContext && index === 0
-      return {
-        key: `figure-${index}`,
-        content: context ? (
-          <span className="usage-context">
-            <span data-full={contextFull || undefined}>
-              {content}
-              {contextFull && <span className="sr-only">, Context is getting full</span>}
-            </span>
-            {beside}
-          </span>
-        ) : (
-          content
-        ),
-        pressed: context && !!beside,
-        title: resetsAt ? `Resets ${resetText(resetsAt, now)}` : undefined,
-      }
-    }),
+    // One item whether Context is known or not, so that what is beside it isn't drawn anew, and
+    // keeps the focus, as Context comes and goes.
+    ...(context || inline
+      ? [
+          {
+            key: 'context',
+            content: (
+              <span className="usage-context">
+                {context && (
+                  <span data-full={contextFull || undefined}>
+                    {context.content}
+                    {contextFull && <span className="sr-only">, Context is getting full</span>}
+                  </span>
+                )}
+                {inline}
+              </span>
+            ),
+            pressed: !!inline,
+          },
+        ]
+      : []),
+    ...shown,
   ]
-  if (items.length === 0) return null
+  if (items.length === 0 && !end) return null
   return (
     <div
       role="group"
       aria-label="Usage"
       className="usage-readout"
       data-compact={compact || undefined}
+      data-end={end ? true : undefined}
       style={{
         display: 'flex',
         flexWrap: 'wrap',
@@ -125,6 +136,7 @@ export function UsageReadout({
           {content}
         </span>
       ))}
+      {end && <span className="usage-end">{end}</span>}
     </div>
   )
 }
