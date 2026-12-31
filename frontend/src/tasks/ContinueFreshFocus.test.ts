@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, createElement, type ComponentType } from 'react'
@@ -89,6 +89,10 @@ class Node {
       if (found) return found
     }
   }
+  findAll(wanted: (node: Node) => boolean): Node[] {
+    const below = this.childNodes.flatMap((child) => child.findAll(wanted))
+    return wanted(this) ? [this, ...below] : below
+  }
 }
 
 class Page extends Node {
@@ -157,11 +161,18 @@ const underWay = (state: State, can_cancel: boolean): ContinueFreshRead => ({
   progress: { state, reason: null, note_id: null, can_cancel },
 })
 
-test('the keyboard focus stays on a button from the press of Continue fresh to its end', async (t) => {
-  let continueFresh: ContinueFreshRead = { available: true, refusal: null, progress: null }
-  const presses: ((response: Response) => void)[] = []
-  t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
-    if (init.method === 'POST') return new Promise<Response>((resolve) => presses.push(resolve))
+/**
+ * The panel's Continue fresh for a Session that is at `continueFresh`. `presses` are the requests
+ * its buttons made, each to be answered, and `goesOnTo` has the server say something else of the
+ * Session.
+ */
+async function openPanel(t: TestContext, continueFresh: ContinueFreshRead) {
+  const presses: { method: string; answer: (response: Response) => void }[] = []
+  t.mock.method(globalThis, 'fetch', (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET'
+    if (method !== 'GET') {
+      return new Promise<Response>((answer) => presses.push({ method, answer }))
+    }
     if (url === '/api/sessions') {
       return Promise.resolve(
         Response.json([{ task_id: 1, usage: null, continue_fresh: continueFresh }]),
@@ -188,16 +199,33 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
   )
   await settle()
 
+  return {
+    container,
+    presses,
+    /** What the server says from the next request on. */
+    serverSays: (next: ContinueFreshRead) => {
+      continueFresh = next
+    },
+    goesOnTo: async (next: ContinueFreshRead) => {
+      continueFresh = next
+      await act(() => client.invalidateQueries())
+      await settle()
+    },
+  }
+}
+
+test('the keyboard focus stays on a button from the press of Continue fresh to its end', async (t) => {
+  const { container, presses, serverSays, goesOnTo } = await openPanel(t, {
+    available: true,
+    refusal: null,
+    progress: null,
+  })
+
   const focusIsOn: Record<string, string> = {}
   const markedDisabled: Record<string, string | undefined> = {}
   const look = (when: string) => {
     focusIsOn[when] = page.activeElement.nodeName
     markedDisabled[when] = button.attributes['aria-disabled']
-  }
-  const goesOnTo = async (next: ContinueFreshRead) => {
-    continueFresh = next
-    await act(() => client.invalidateQueries())
-    await settle()
   }
 
   const button = container.find((node) => node.nodeName === 'BUTTON')!
@@ -211,8 +239,8 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
   if (page.activeElement.textContent !== 'Cancel') await pressEnter()
   if (page.activeElement.textContent !== 'Cancel') await pressEnter()
 
-  continueFresh = underWay('writing_handoff', true)
-  presses[0](new Response(null, { status: 204 }))
+  serverSays(underWay('writing_handoff', true))
+  presses[0].answer(new Response(null, { status: 204 }))
   await settle()
   assert.ok(container.find((node) => node.textContent === 'Writing the handoff…'))
   look('while the handoff is written')
@@ -246,4 +274,75 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
     'once it is done': 'true',
   })
   assert.equal(presses.length, 1, 'Enter does nothing while it can’t be pressed')
+})
+
+/** The panel while the handoff is written, with Enter pressed on Cancel and not yet answered. */
+async function pressCancel(t: TestContext) {
+  const panel = await openPanel(t, underWay('writing_handoff', true))
+  const [button, cancel] = panel.container.findAll((node) => node.nodeName === 'BUTTON')
+  assert.equal(button.textContent, 'Writing the handoff…')
+  assert.equal(cancel.textContent, 'Cancel')
+  cancel.focus()
+  await pressEnter()
+  // Twice: a Cancel that can't be pressed for now mustn't be sent again.
+  await pressEnter()
+  assert.deepEqual(
+    panel.presses.map((press) => press.method),
+    ['DELETE'],
+    'Enter pressed Cancel, once',
+  )
+  return { ...panel, button }
+}
+
+test('the keyboard focus goes from Cancel to the main button once it is cancelled', async (t) => {
+  const { container, presses, serverSays, button } = await pressCancel(t)
+  const whilePending = page.activeElement.nodeName
+
+  serverSays({
+    available: true,
+    refusal: null,
+    progress: {
+      state: 'stopped',
+      reason: { code: 'cancelled', message: 'Cancelled, so no Note is saved.' },
+      note_id: null,
+      can_cancel: false,
+    },
+  })
+  presses[0].answer(new Response(null, { status: 204 }))
+  await settle()
+  const buttons = container.findAll((node) => node.nodeName === 'BUTTON')
+  assert.deepEqual(
+    buttons.map((node) => node.textContent),
+    ['Continue fresh'],
+    'Cancel has gone',
+  )
+
+  assert.deepEqual(
+    {
+      'while cdeck has not answered': whilePending,
+      'once it is cancelled': page.activeElement.nodeName,
+    },
+    { 'while cdeck has not answered': 'BUTTON', 'once it is cancelled': 'BUTTON' },
+  )
+  assert.ok(page.activeElement === button, 'the main button has the focus')
+})
+
+test('the keyboard focus stays on a button when Cancel is refused', async (t) => {
+  const { container, presses } = await pressCancel(t)
+  presses[0].answer(Response.json({ message: 'It is too late to cancel.' }, { status: 409 }))
+  await settle()
+  assert.ok(container.find((node) => node.textContent === 'It is too late to cancel.'))
+  assert.equal(page.activeElement.nodeName, 'BUTTON')
+})
+
+test('the keyboard focus goes to the main button when it gets too late to cancel', async (t) => {
+  const { container, goesOnTo } = await openPanel(t, underWay('writing_handoff', true))
+  const [button, cancel] = container.findAll((node) => node.nodeName === 'BUTTON')
+  cancel.focus()
+
+  await goesOnTo(underWay('clearing', false))
+
+  assert.equal(button.textContent, 'Clearing the conversation…')
+  assert.equal(page.activeElement.nodeName, 'BUTTON')
+  assert.ok(page.activeElement === button, 'the main button has the focus')
 })
