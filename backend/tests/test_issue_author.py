@@ -4,8 +4,9 @@ from pathlib import Path
 
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from intake_helpers import sync_and_take_on
 from test_projects import make_project
-from test_sync import REPO, make_synced_project, sync
+from test_sync import REPO, make_synced_project
 from test_tasks import board, make_task
 
 
@@ -18,7 +19,7 @@ def test_sync_stores_the_author_of_each_issue_it_brings_in(
     github.open_issue(REPO, 1, "one", author="octocat")
     github.open_issue(REPO, 2, "two", author="hubot")
 
-    assert sync(client, project["id"])["last_error"] is None
+    assert sync_and_take_on(client, project["id"])["last_error"] is None
 
     later = board(client, project["id"])["later"]
     assert [t["issue_author"] for t in later] == ["octocat", "hubot"]
@@ -30,10 +31,10 @@ def test_a_task_linked_before_gets_the_author_at_the_next_sync(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, "one", author=None)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.edit_issue(REPO, 1, author="octocat")
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [task] = board(client, project["id"])["later"]
     assert task["issue_author"] == "octocat"
@@ -44,10 +45,10 @@ def test_each_sync_refreshes_the_author(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, "one", author="old-name")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     github.edit_issue(REPO, 1, author="new-name")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [task] = board(client, project["id"])["later"]
     assert task["issue_author"] == "new-name"
@@ -58,11 +59,11 @@ def test_a_closed_issue_gives_its_task_the_author_in_done(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, "one", author=None)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.edit_issue(REPO, 1, author="octocat")
     github.close_issue(REPO, 1)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     [task] = board(client, project["id"])["done"]
     assert task["issue_author"] == "octocat"
@@ -73,11 +74,11 @@ def test_an_issue_of_a_deleted_account_has_no_author(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, "one", author="octocat")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.edit_issue(REPO, 1, author=None)
     github.open_issue(REPO, 2, "two", author=None)
 
-    assert sync(client, project["id"])["last_error"] is None
+    assert sync_and_take_on(client, project["id"])["last_error"] is None
 
     later = board(client, project["id"])["later"]
     assert [t["issue_author"] for t in later] == [None, None]

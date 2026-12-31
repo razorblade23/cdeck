@@ -153,7 +153,7 @@ def test_a_mark_wins_over_the_answer_and_your_note_is_the_reason(
     )
     assert (two["title"], three["title"]) == ("Two", "Three")
     task = read(client, two)
-    assert (task["column"], task["parent_id"], task["kind"]) == ("later", None, None)
+    assert (task["column"], task["parent_id"], task["kind"]) == ("intake", None, None)
     assert [(label["name"], label["origin"]) for label in task["labels"]] == [
         ("needs-triage", "cdeck")
     ]

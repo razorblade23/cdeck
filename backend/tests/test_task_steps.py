@@ -7,6 +7,7 @@ import stand_in_claude
 from cdeck_cli_runner import CdeckCli
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from intake_helpers import take_on_all
 from run_helpers import dispatched, finished
 from sqlmodel import Session, select
 from test_agent_step_runs import linked_task, succeeds
@@ -160,6 +161,7 @@ def test_cdecks_note_is_named_as_cdecks_in_show_export_and_a_later_runs_task_tex
 ) -> None:
     cwd = project["working_dir"]
     task_id = int(cdeck_cli("create", "Fix it", cwd=cwd).out.strip().removeprefix("T-"))
+    take_on_all(client)
     write_workflow(workflows, "record", RECORD.replace("[mine]", f"[{project['name']}]"))
     finished(client, dispatched(client, task_id, "record")["id"])
 

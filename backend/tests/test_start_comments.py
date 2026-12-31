@@ -10,11 +10,12 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import live_ids, moved
 from installed_agents import installed_agents
+from intake_helpers import sync_and_take_on
 from task_ids import forget_the_task_sequence
 from test_archiving import archive
 from test_projects import make_project
 from test_start import start, started
-from test_sync import REPO, make_synced_project, sync
+from test_sync import REPO, make_synced_project
 from test_tasks import board, make_task, titles
 
 from cdeck.agents.claude_code.launching import MAX_ARGUMENT_BYTES
@@ -33,7 +34,7 @@ INTRO_BYTES = len(f"\n\n{INTRO}".encode())
 
 def linked_task(client: TestClient, github: FakeGitHub, project: dict, body: str = "") -> dict:
     github.open_issue(REPO, 7, "Crash on save", body=body)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     return board(client, project["id"])["later"][0]
 
 

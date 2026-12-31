@@ -8,12 +8,13 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from intake_helpers import sync_and_take_on
 from run_helpers import approved_text, dispatched, finished, get_run
 from sqlmodel import Session, select
 from test_creating_task_validation import GATE, HEAD, PLAN
 from test_gate_steps import answer
 from test_projects import make_project
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import board, make_task
 from workflow_helpers import listed, write_workflow
 
@@ -155,7 +156,7 @@ def test_a_run_of_an_old_file_fails_at_the_old_step_with_the_explanation_and_wri
 ) -> None:
     github.open_issue(REPO, 1, "issue 1", labels=("triage",))
     project = make_project(client, tmp_path, "mine", github_repo=REPO)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [task] = board(client, project["id"])["later"]
     write_workflow(
         workflows, "flow", OLD.replace("    add: [needs-info]\n    remove: [triage]\n", "")

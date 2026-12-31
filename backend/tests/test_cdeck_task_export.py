@@ -8,6 +8,7 @@ from cdeck_cli_runner import CdeckCli
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import open_and_sync
+from intake_helpers import take_on_all
 
 
 def make(cdeck_cli: CdeckCli, project: dict, title: str, *args: str) -> str:
@@ -31,7 +32,7 @@ def names(folder: Path) -> list[str]:
 
 
 def test_one_task_has_everything_in_its_file(
-    cdeck_cli: CdeckCli, project: dict, tmp_path: Path
+    cdeck_cli: CdeckCli, client: TestClient, project: dict, tmp_path: Path
 ) -> None:
     parent = make(cdeck_cli, project, "Spec")
     blocker = make(cdeck_cli, project, "First")
@@ -40,6 +41,7 @@ def test_one_task_has_everything_in_its_file(
         "--parent", parent, "--blocked-by", blocker,
     )  # fmt: skip
     cdeck_cli("note", task, "a note", cwd=project["working_dir"])
+    take_on_all(client)
     out = tmp_path / "out"
 
     result = export(cdeck_cli, project, task, "--to", str(out))

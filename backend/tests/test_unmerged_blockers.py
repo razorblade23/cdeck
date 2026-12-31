@@ -10,9 +10,10 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
+from intake_helpers import sync_and_take_on
 from run_helpers import dispatched, get_run
 from test_blockers import block
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import make_task
 from test_wip import into_now
 from workflow_helpers import write_workflow
@@ -115,7 +116,7 @@ def test_a_branch_merged_in_git_frees_the_run_after_the_next_sync(
 
     merge_in_git(git, project, blocker)
     assert looked(client, run["id"])["queued_for"] == "task_blocked"  # a look asks git nothing
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert looked(client, run["id"])["state"] == "at_gate"
 
@@ -168,7 +169,7 @@ def test_a_squash_merged_pull_request_frees_the_run_though_git_shows_nothing(
     _, run = waiting_on(client, blocker, project)
     github.merge_pull_request(REPO, blocker["worktree_branch"], 7, merge_commit="a" * 40)
 
-    sync(client, project["id"])  # moves it to Done, as its Pull request was merged
+    sync_and_take_on(client, project["id"])  # moves it to Done, as its Pull request was merged
 
     done = client.get(f"/api/tasks/{blocker['id']}").json()
     assert done["column"] == "done"
@@ -184,7 +185,7 @@ def test_a_pull_request_merged_before_the_task_last_left_done_does_not_count(
 ) -> None:
     blocker = with_commits(client, git, session_host, project)
     github.merge_pull_request(REPO, blocker["worktree_branch"], 8)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     assert client.get(f"/api/tasks/{blocker['id']}").json()["column"] == "done"
     moved(client, blocker["id"], "later")
     _, run = waiting_on(client, blocker, project)
@@ -204,7 +205,7 @@ def test_a_closed_issue_leaves_its_task_unmerged(
     project: dict,
 ) -> None:
     github.open_issue(REPO, 5, "linked")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [blocker] = client.get(f"/api/projects/{project['id']}/board").json()["later"]
     worktree = run_once(client, session_host, blocker["id"])
     git.commit(worktree)
@@ -212,7 +213,7 @@ def test_a_closed_issue_leaves_its_task_unmerged(
     _, run = waiting_on(client, blocker, project)
 
     github.close_issue(REPO, 5)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert client.get(f"/api/tasks/{blocker['id']}").json()["column"] == "done"
     assert held(looked(client, run["id"])) == [(blocker["id"], "unmerged")]

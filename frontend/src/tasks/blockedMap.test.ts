@@ -32,6 +32,7 @@ const blockerRead = (id: number, column: ColumnName = 'later') => ({
   title: `Task ${id}`,
   column,
   wontfix: false,
+  in_intake: false,
 })
 
 /** A Task Blocked by the open Tasks in `by`. */
@@ -96,6 +97,17 @@ test('the map has each Blocked Task and its open blockers, once', () => {
   ]
   assert.deepEqual(ids(mapTasks(board(tasks), 1)), [1, 2, 3, 7])
   assert.deepEqual(mapTasks(board([task(4), task(9, { column: 'done' })]), 1), [])
+})
+
+test('the map leaves out Tasks in Intake, a Child Task inside a Parent Task there too', () => {
+  const inside = {
+    ...task(3, { by: [1] }),
+    ancestors: [{ column: 'intake' }],
+  }
+  // Task 4 waits, on the Board, for one in Intake, which the board's Columns don't hold.
+  const tasks = [task(1), inside, task(4, { by: [9] })]
+
+  assert.deepEqual(ids(mapTasks(board(tasks), 1)), [4])
 })
 
 test('an empty Project has no groups', () => {

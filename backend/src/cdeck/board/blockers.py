@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import Index
-from sqlmodel import Field, Session, SQLModel, col, delete, func, or_, select
+from sqlmodel import Field, Session, SQLModel, col, delete, or_, select
 
 from cdeck.board import task_numbers
 from cdeck.board.errors import InvalidInput, NotFound
@@ -50,6 +50,7 @@ class Blocker:
     wontfix: bool  # it carries the `wontfix` Label, so in Done it was dropped, not carried out
     number: int
     parent_number: int | None
+    in_intake: bool = False  # it, or a Parent Task above it, is in Intake (ADR-0082)
 
     @property
     def open(self) -> bool:
@@ -101,17 +102,22 @@ def unmerged_once_done(session: Session, project_ids: Iterable[int]) -> Iterable
 
 
 def count_blocked(session: Session, project_id: int) -> int:
-    """How many of the Project's Tasks not in Done are Blocked, Child Tasks included."""
+    """How many of the Project's Tasks not in Done are Blocked, Child Tasks included. Those in
+    Intake are not on the board and are left out; a blocker there counts as any other.
+    """
     still_open = select(Task.id).where(Task.column != "done")
-    return session.exec(
-        select(func.count(func.distinct(TaskBlocker.task_id)))
+    blocked = session.exec(
+        select(TaskBlocker.task_id)
         .join(Task, col(Task.id) == col(TaskBlocker.task_id))
         .where(
             Task.project_id == project_id,
             Task.column != "done",
             col(TaskBlocker.blocker_id).in_(still_open),
         )
-    ).one()
+        .distinct()
+    ).all()
+    tree = TaskTree.load(session, [project_id])
+    return sum(tree.intake_holder(task_id) is None for task_id in blocked)
 
 
 class Blockers:
@@ -169,6 +175,7 @@ class Blockers:
             node.id in self._wontfix,
             node.number,
             parent.number if parent else None,
+            self._tree.intake_holder(node.id) is not None,
         )
 
     def blockers_of(self, task_id: int) -> list[Blocker]:

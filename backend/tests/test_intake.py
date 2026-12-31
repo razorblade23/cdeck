@@ -1,7 +1,8 @@
 """Intake, the Column for Tasks you have not taken on, and what is refused there (ADR-0082).
 
-Nothing arrives in Intake yet, so these tests put a Task there themselves. Their Projects have no
-GitHub repo and, but where a test writes one, no Workflow at all.
+Most of these tests put a Task there themselves; what arrives there is in
+`test_intake_arrivals.py`. Their Projects have no GitHub repo and, but where a test writes one, no
+Workflow at all.
 """
 
 from pathlib import Path
@@ -381,8 +382,7 @@ def test_the_command_finds_a_task_in_intake_by_its_issue(
     updated(client, project["id"], github_repo=REPO)
     github.open_issue(REPO, 7, "Filed by a stranger")
     sync(client, project["id"])
-    [task] = board(client, project["id"])["later"]
-    into_intake(client, task["id"])
+    [task] = board(client, project["id"])["intake"]
 
     shown = cdeck_cli("show", "#7", "--project", project["name"])
 

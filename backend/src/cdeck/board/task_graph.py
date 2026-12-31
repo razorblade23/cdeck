@@ -1,8 +1,8 @@
 """Tasks as a graph (ADR-0036): the blockers a new Task is made with, and what can be picked up.
 
-A Task is ready when it is open (not in Done), not Blocked, not a Parent Task with Child Tasks
-still open, since its work is in those, and not taken: Claimed, with a live Session or with an
-Unfinished Run. That is worked out here, in one place, on every read.
+A Task is ready when it is open (not in Done), not in Intake, not Blocked, not a Parent Task with
+Child Tasks still open, since its work is in those, and not taken: Claimed, with a live Session or
+with an Unfinished Run. That is worked out here, in one place, on every read.
 """
 
 from collections.abc import Iterable
@@ -70,5 +70,7 @@ def list_tasks(
 def _is_ready(tree: TaskTree, waits: Blockers, task: Task) -> bool:
     if task.column == "done" or waits.is_blocked(task.id):
         return False
+    if tree.intake_holder(task.id) is not None:
+        return False  # you have not taken it on (ADR-0082)
     below = (tree.node(i) for i in tree.descendants(task.id))
     return not any(n and n.column != "done" for n in below)

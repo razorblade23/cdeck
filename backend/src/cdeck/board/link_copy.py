@@ -6,9 +6,11 @@ link is copied only when both Issues have a Task in the Project. If the other ha
 waits (`pending_links`) and is copied by the Sync that finds it has one.
 
 A link is tried until it is copied, or skipped for good: because the rules refuse it, which is
-logged, or because you set or removed a parent (or a blocker) of the Task yourself. A link added
-on GitHub after an Issue's links were read is never looked at. Unlinking clears the mark, so a
-Task Linked to another Issue gets its links, as by any hand Link.
+logged, or because you set or removed a parent (or a blocker) of the Task yourself. One refusal
+is no reason to skip it: a parent in Intake would take a Task you have taken on off the board, so
+that link waits until you take the parent on (ADR-0082). A link added on GitHub after an Issue's
+links were read is never looked at. Unlinking clears the mark, so a Task Linked to another Issue
+gets its links, as by any hand Link.
 """
 
 import logging
@@ -16,7 +18,7 @@ from collections.abc import Iterable, Mapping
 
 from sqlmodel import Session, col, select
 
-from cdeck.board import blockers, task_tree
+from cdeck.board import blockers, intake, task_tree
 from cdeck.board.errors import DomainError
 from cdeck.board.models import Task
 from cdeck.board.pending_links import PendingLink
@@ -66,27 +68,33 @@ def copy_links(session: Session, project_id: int, read: Mapping[int, IssueLinks]
             continue
         task = by_id[link.task_id]
         if link.kind == PARENT:
-            _copy_parent(session, task, other)
+            if not _copy_parent(session, task, other):
+                continue  # it keeps waiting
         else:
             _copy_blocker(session, task, other)
         session.delete(link)
         session.flush()
 
 
-def _copy_parent(session: Session, task: Task, parent: Task) -> None:
+def _copy_parent(session: Session, task: Task, parent: Task) -> bool:
+    """Copy the link, or skip it for good. False if it is to be tried again."""
     if task.parent_touched or task.parent_id is not None:
-        return  # yours, set or removed
+        return True  # yours, set or removed
     try:
         blockers.check_parent(session, task, parent.id)
         task_tree.set_parent(session, task, parent.id)
     except DomainError as refusal:
+        if refusal.reason == intake.PARENT_REASON:
+            return False  # not logged, as every Sync tries it until then
         logger.warning("Sync did not copy the parent of T-%s: %s", task.number, refusal.message)
-        return
-    if task.column in ("next", "later"):
+        return True
+    if task.column in ("next", "later", "intake"):
         # Here, as `tasks` leads to the Workflow runs, which the Breakdown step lets import this.
         from cdeck.board.tasks import place_task
 
-        place_task(session, task, "later")  # a Child Task has no Card outside Now
+        # A Child Task has no Card outside Now, nor in Intake under a parent that is there.
+        place_task(session, task, "intake" if task.column == "intake" else "later")
+    return True
 
 
 def _copy_blocker(session: Session, task: Task, blocker: Task) -> None:

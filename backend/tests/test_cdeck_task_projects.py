@@ -8,9 +8,10 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import moved
+from intake_helpers import sync_and_take_on
 from test_link_copy import task_id
 from test_projects import make_project
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import board, make_task
 from tmux_server import project_dir
 from worktree_helpers import with_worktree
@@ -37,7 +38,11 @@ def test_a_command_in_a_worktree_is_about_the_project_of_that_task(
 
     result = cdeck_cli("create", "from the worktree", "--json", cwd=worktree)
 
-    assert (result.code, result.err) == (0, "")
+    name = f"T-{result.json()['number']}"
+    assert (result.code, result.err) == (
+        0,
+        f"{name} is in Intake until the person takes it on in cdeck.\n",
+    )
     assert result.json()["project_id"] == project["id"]
 
 
@@ -46,8 +51,8 @@ def test_an_issue_number_is_the_task_of_this_project_not_one_in_now_of_another(
 ) -> None:
     github.open_issue(REPO, 42, "mine")
     github.open_issue("o/other", 42, "theirs")
-    sync(client, project["id"])
-    sync(client, other["id"])
+    sync_and_take_on(client, project["id"])
+    sync_and_take_on(client, other["id"])
     theirs = board(client, other["id"])["later"][0]["id"]
     moved(client, theirs, "now")
 
@@ -79,7 +84,7 @@ def test_only_cdecks_labels_are_shown_not_those_the_issue_had(
     cdeck_cli: CdeckCli, client: TestClient, github: FakeGitHub, project: dict
 ) -> None:
     github.open_issue(REPO, 7, "x", labels=("needs-triage",))
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     number = task_id(client, 7)
     client.post(f"/api/tasks/{number}/labels", json={"name": "ready-for-agent"})
     client.delete(f"/api/tasks/{number}/labels/needs-triage")

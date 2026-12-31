@@ -187,7 +187,7 @@ The deletion also fails, deleting nothing and dismissing no Issue, if git refuse
 
 The Task's Worktree then follows the rules of any Task in [Done](#removal-on-done): it is removed if it holds no [unfinished work](#removing-a-worktree) and the Task has no live Session, and kept, with a note, otherwise. The branch is kept, and a Session that is live goes on. Sync discards no work. The removal is made once the rest of the Sync is saved, and an error in it fails no Sync. A Sync that fails to apply moves no Task and removes no Worktree.
 
-Reopening the Issue brings the Task back to the bottom of Later, as for any closed Issue, and takes off the `wontfix` that Sync gave it. One you or an Agent set stays. A Task that was Blocked by it is told, while it is in Done as `wontfix`, that its blocker was dropped, not done.
+Reopening the Issue brings the Task back to the bottom of Later if you had taken it on, and otherwise to [Intake](board.md#intake), as for any closed Issue, and takes off the `wontfix` that Sync gave it. One you or an Agent set stays. A Task that was Blocked by it is told, while it is in Done as `wontfix`, that its blocker was dropped, not done.
 
 An Issue reopened and closed again between two Syncs counts as closed anew, which Sync tells by its close time: its Task moves to **Done**, or stays there, finished at the new close time, and closed as not planned or as a duplicate it has `wontfix`. A Linked Task's title and body follow its Issue whether it is open or closed.
 

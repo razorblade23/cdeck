@@ -336,7 +336,7 @@ The other fields of a finding, such as its trigger and outcome, are in the step'
 
 When a Run ends, **Completed**, **Failed** or **Cancelled**, cdeck makes a Local Task of each finding that is `deferred` in the latest list of each step, by the step itself or by [you at a Gate](#gates-and-answers). No step of the Workflow does this, and a Run that stops early loses none.
 
-- The Task is in **Later** with the Label `needs-triage`, which cdeck set. It has no Parent Task and no Assessment, and no Run begins on it by itself.
+- The Task is in [**Intake**](../board.md#intake), until you take it on, with the Label `needs-triage`, which cdeck set. It has no Parent Task and no Assessment, and no Run begins on it by itself.
 - Its title is the finding's. Its text has the finding, why it was deferred, and the Task and Run it came from.
 - It is [Blocked](../board.md#blockers) by the Task it came from, unless the finding's `older` is true: a fault older than the change waits for nothing.
 - `covered_by` makes none where it names an unfinished Task of the Project, as `T-12` or `12`. Where it is empty, names no Task, or names one in Done or the Run's own, a Task is made.

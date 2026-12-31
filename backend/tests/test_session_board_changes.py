@@ -8,11 +8,12 @@ from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import link, moved, open_and_sync
 from httpx2 import Response
+from intake_helpers import sync_and_take_on
 from test_archiving import archive, names
 from test_projects import make_project
 from test_sessions import listed, stopped
 from test_start import started
-from test_sync import REPO, numbers, sync
+from test_sync import REPO, numbers
 from test_tasks import board, make_task, titles
 
 
@@ -179,7 +180,7 @@ def test_a_confirmed_dismiss_stops_the_session_and_keeps_the_issue_off_the_board
 
     assert delete(client, task["id"], stop_session=True).status_code == 204
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     assert board(client, project["id"])["later"] == []
     assert session_host.live_sessions() == []
 
@@ -195,9 +196,9 @@ def test_a_refused_dismiss_records_no_dismissal(
 
     # Only a Dismissal would stop an Issue that Sync removed from coming back when reopened.
     github.close_issue(REPO, 7, "not_planned")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.reopen_issue(REPO, 7)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert numbers(board(client, project["id"])["later"]) == [7]
 
@@ -397,7 +398,7 @@ def test_the_session_of_the_task_being_linked_does_not_stop_a_link(
 ) -> None:
     github.open_issue(REPO, 7, "issue 7")
     if removes_a_task:
-        sync(client, project["id"])
+        sync_and_take_on(client, project["id"])
     task = make_task(client, project["id"], "mine")
     started(client, task["id"])
 

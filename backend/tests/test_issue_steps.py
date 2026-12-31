@@ -7,10 +7,11 @@ import stand_in_claude
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import link, open_and_sync
+from intake_helpers import sync_and_take_on
 from run_helpers import GOOD_OUTPUT, approved_text, dispatch, dispatched, finished
 from task_ids import forget_the_task_sequence
 from test_projects import make_project
-from test_sync import REPO, make_synced_project, sync
+from test_sync import REPO, make_synced_project
 from test_tasks import board, make_task
 from workflow_helpers import write_workflow
 
@@ -35,7 +36,7 @@ def issue_run(client: TestClient, github: FakeGitHub, tmp_path: Path, workflows:
 
 
 def _sync_one(client: TestClient, project: dict) -> list[dict]:
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     return board(client, project["id"])["later"]
 
 
@@ -120,7 +121,7 @@ def test_an_issue_closed_before_the_step_writes_cancels_the_run_and_writes_nothi
 ) -> None:
     project, _, run = issue_run(client, github, tmp_path, workflows)
     github.close_issue(REPO, 1)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     done = finished(client, run["id"])
 

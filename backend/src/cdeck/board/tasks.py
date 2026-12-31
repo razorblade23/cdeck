@@ -538,18 +538,17 @@ def link_issue(session: Session, task: Task, issue: Issue, *, copy_labels: bool 
 
 
 def add_linked_tasks(session: Session, project_id: int, issues: Sequence[Issue]) -> None:
-    """Add a Linked Task per open Issue to the bottom of Later, in the order given.
-
-    The caller owns the transaction.
+    """Add a Linked Task per open Issue to the bottom of Intake, in the order given: whoever
+    filed it, you have not taken it on (ADR-0082). The caller owns the transaction.
     """
-    later = _column_tasks(session, project_id, "later")
+    intake_cards = _column_tasks(session, project_id, "intake")
     for issue in issues:
-        task = Task(project_id=project_id, column="later", **_issue_content(issue))
-        later.append(task)
+        task = Task(project_id=project_id, column="intake", **_issue_content(issue))
+        intake_cards.append(task)
         session.add(task)
         session.flush()  # the copy needs its id
         copy_issue_labels(session, task, issue.labels)
-    _renumber(session, later)
+    _renumber(session, intake_cards)
 
 
 def _release_children(session: Session, task: Task) -> None:
@@ -627,7 +626,8 @@ def create_task(
     """Create a Task at the bottom of its Column (Now is counted across all Projects), under the
     Task `parent_id` if one is given and waiting on the Tasks `blocked_by`, all of the same Project.
     If the parent or a blocker is refused, nothing is created. Under a parent in Intake you are
-    refused, and an Agent's Task is made there too, not taken on, whatever Column it asks for.
+    refused. An Agent's Task is made in Intake, not taken on, whatever Column it asks for, unless
+    its parent is taken on: it is then that Task's Child Task and taken on too (ADR-0082).
 
     A Swap that sends a Task to Done is refused with `queued_runs` unless `runs_answered` names
     every Queued Run it would start or Cancel (see `ask_about_runs`). Once it is saved, the
@@ -644,6 +644,8 @@ def create_task(
             column = "intake"
         if column == "next":
             raise _child_not_in_next()
+    elif author is Author.AGENT:
+        column = "intake"
     blocker_ids = blockers.check_new_blockers(session, project_id, parent_id, blocked_by)
     swapping_to_done = column == "now" and swap_destination == "done"
     before = runs_before(session, swap_out_task_id) if swapping_to_done else None

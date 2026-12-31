@@ -8,11 +8,12 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import move, moved, open_and_sync
+from intake_helpers import sync_and_take_on
 from run_helpers import TRIAGE_LOCAL, attempt_directory, dispatched, finished
 from test_child_tasks import AGENT, read, set_parent
 from test_projects import make_project
 from test_start import started
-from test_sync import REPO, sync
+from test_sync import REPO
 from test_tasks import board, make_task
 from workflow_helpers import write_workflow
 from worktree_helpers import with_worktree
@@ -282,7 +283,7 @@ def test_deleting_them_too_dismisses_the_issues_of_linked_ones(
     assert (
         client.delete(f"/api/tasks/{top['id']}", params={"children": "delete"}).status_code == 204
     )
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert board(client, project["id"])["later"] == []  # neither came back
 
@@ -364,7 +365,7 @@ def test_a_sync_that_closes_a_parents_issue_finishes_and_loses_none_of_its_child
     set_parent(client, child["id"], parent["id"])
     github.close_issue(REPO, 1)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     shown = read(client, parent["id"])
     assert (shown["column"], shown["issue_state"]) == ("later", "closed")
@@ -382,7 +383,7 @@ def test_a_sync_that_closes_it_as_not_planned_does_not_remove_a_parent_with_open
     set_parent(client, child["id"], parent["id"])
     github.close_issue(REPO, 1, reason="not_planned")
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert read(client, parent["id"])["issue_state"] == "closed"
     assert read(client, child["id"])["parent_id"] == parent["id"]
@@ -398,7 +399,7 @@ def test_a_sync_that_closes_a_parent_and_all_it_has_open_below_finishes_them_all
     for number in numbers:
         github.close_issue(REPO, number)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert [column_of(client, t) for t in (top, middle, bottom)] == ["done"] * 3
 
@@ -412,7 +413,7 @@ def test_a_parent_with_a_child_still_open_after_the_sync_stays(
     github.close_issue(REPO, 1)
     github.close_issue(REPO, 2)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert column_of(client, closing["id"]) == "done"
     assert (column_of(client, parent["id"]), read(client, parent["id"])["issue_state"]) == (
@@ -429,7 +430,7 @@ def test_a_sync_still_moves_a_parent_whose_child_tasks_are_all_done(
     moved(client, child["id"], "done")
     github.close_issue(REPO, 1)
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert column_of(client, parent["id"]) == "done"
 

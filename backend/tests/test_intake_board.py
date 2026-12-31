@@ -80,7 +80,7 @@ def test_an_issues_task_says_its_number_and_who_filed_it(
     github.open_issue(REPO, 43, "Ghost", author=None)
     sync(client, project["id"])
 
-    by_title = {t["title"]: t["source"] for t in board(client, project["id"])["later"]}
+    by_title = {t["title"]: t["source"] for t in board(client, project["id"])["intake"]}
 
     assert by_title == {"Theirs": "#42 by octocat", "Ghost": "#43"}
 

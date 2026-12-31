@@ -440,14 +440,17 @@ def _copy_once(session: Session, task: Task, labels: Sequence[str]) -> None:
 
 
 def _see_open(session: Session, task: Task) -> None:
-    """React to an Issue seen open. Only the change from closed to open moves anything."""
+    """React to an Issue seen open. Only the change from closed to open moves anything: a Task in
+    Done goes back to Later, or to Intake if it was never taken on (ADR-0082).
+    """
     if task.issue_state != "closed":
         return
     task.issue_state = "open"
     session.add(task)
     take_back_wontfix(session, task)
     if task.column == "done":
-        place_task(session, task, "later")
+        # `place_task` takes on what arrives in Later, so one never taken on is sent to Intake.
+        place_task(session, task, "later" if task.taken_on_at else "intake")
 
 
 def _close(session: Session, task: Task, issue: ClosedIssue) -> None:

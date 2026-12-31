@@ -2747,6 +2747,8 @@ export interface components {
             parent_number?: number | null;
             /** Wontfix */
             wontfix: boolean;
+            /** In Intake */
+            in_intake: boolean;
         };
         /** BlockerRemove */
         BlockerRemove: {

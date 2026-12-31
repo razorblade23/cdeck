@@ -12,9 +12,9 @@ import stand_in_claude
 from fake_git import FakeGit
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from intake_helpers import sync_and_take_on
 from run_helpers import approved_text, dispatched, finished, get_run
 from test_findings import finding
-from test_sync import sync
 from test_tasks import board
 from test_triage_pipeline import REPO, a_project
 from track_helpers import pick
@@ -40,7 +40,7 @@ def installed(
         shutil.copy(WORKFLOWS / f"{name}.yaml", workflows)
     github.open_issue(REPO, 1, "It crashes", "Help.", labels=("needs-triage",))
     project = a_project(client, tmp_path, parallel=True)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [task] = board(client, project["id"])["later"]
     picks = {"triage": "triage", "trivial": "trivial", "small": "small", "large": "breakdown"}
     pick(client, project["id"], **{k: v for k, v in picks.items() if v in files})

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
+from intake_helpers import sync_and_take_on
 from run_helpers import dispatched, finished, get_run, retry_run
 from test_agent_step_runs import succeeds
 from test_local_task_workflows import FAILS_ON_TEXT
@@ -131,7 +132,7 @@ def test_the_issues_labels_are_not_copied_over_the_tasks_labels(
         REPO, number, "mine", github.body_of(REPO, number), labels=("bug", "ready-for-agent")
     )
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     labels = client.get(f"/api/tasks/{task['id']}").json()["labels"]
     assert [(x["name"], x["origin"]) for x in labels] == [("mine", "user")]
@@ -169,7 +170,7 @@ def test_an_issue_made_but_not_linked_is_linked_by_the_next_try_not_made_again(
     assert len(creations(github)) == 1
     assert client.get(f"/api/tasks/{task['id']}").json()["issue_number"] is None
 
-    sync(client, project["id"])  # the Issue is there, but is not made a second Task of
+    sync_and_take_on(client, project["id"])  # the Issue is there, but is not made a second Task of
     assert [t["title"] for t in board(client, project["id"])["later"]] == ["mine"]
 
     again = preview(client, task["id"])
@@ -266,7 +267,7 @@ def test_a_linked_task_cannot_be_published(
     client: TestClient, github: FakeGitHub, project: dict
 ) -> None:
     github.open_issue(REPO, 5, "Existing")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     [linked] = board(client, project["id"])["later"]
 
     for response in (

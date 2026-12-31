@@ -6,8 +6,9 @@ import pytest
 from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from helpers import moved, sync_later_by_number
+from intake_helpers import sync_and_take_on
 from test_dismissal import delete
-from test_sync import NEVER_SYNCED, REPO, make_synced_project, numbers, sync, sync_status
+from test_sync import NEVER_SYNCED, REPO, make_synced_project, numbers, sync_status
 from test_sync_state import full_board
 from test_tasks import board, titles
 
@@ -33,7 +34,7 @@ def test_changing_or_clearing_the_repo_turns_linked_tasks_into_local_tasks(
     project = make_synced_project(client, tmp_path)
     for number, column in enumerate(COLUMNS, start=1):
         github.open_issue(REPO, number, f"in {column}", body="text", labels=("bug",))
-        sync(client, project["id"])
+        sync_and_take_on(client, project["id"])
         task = board(client, project["id"])["later"][-1]
         moved(client, task["id"], column)
     before = full_board(client, project["id"])
@@ -56,9 +57,9 @@ def test_changing_or_clearing_the_repo_forgets_the_sync_status(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.failure = "error connecting to api.github.com"
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.failure = None
 
     set_repo(client, project["id"], new_repo)
@@ -82,7 +83,7 @@ def test_dismissals_of_the_old_repo_do_not_apply_to_the_new_one(
 
     for repo in via:
         set_repo(client, project["id"], repo)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert titles(board(client, project["id"])["later"]) == ["unrelated work"]
 
@@ -92,11 +93,11 @@ def test_naming_a_renamed_repo_by_its_new_name_counts_as_a_change(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1, "the work")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.rename_repo(REPO, NEW_REPO)
 
     set_repo(client, project["id"], NEW_REPO)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     later = board(client, project["id"])["later"]
     assert [(t["title"], t["issue_number"]) for t in later] == [
@@ -112,16 +113,16 @@ def test_changing_only_the_capitalisation_keeps_links_dismissals_and_sync_status
     github.open_issue(REPO, 1, "tracker")
     dismiss_all_in_later(client, project["id"])
     github.open_issue(REPO, 2, "the work")
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.failure = "error connecting to api.github.com"
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     before = board(client, project["id"])
 
     set_repo(client, project["id"], "Octo/Alpha")
 
     assert board(client, project["id"]) == before
     github.failure = None
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     assert numbers(board(client, project["id"])["later"]) == [2]
 
 
@@ -130,7 +131,7 @@ def test_saving_the_same_repo_with_other_changes_keeps_links_and_sync_status(
 ) -> None:
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     before = board(client, project["id"])
 
     response = client.patch(
@@ -150,7 +151,7 @@ def test_a_sync_fetched_for_the_old_repo_changes_nothing(
     project = make_synced_project(client, tmp_path)
     github.open_issue(REPO, 1)
     github.open_issue(REPO, 2)
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
     github.close_issue(REPO, 1)
     github.remove_issue(REPO, 2)
     github.open_issue(REPO, 3)
@@ -162,6 +163,6 @@ def test_a_sync_fetched_for_the_old_repo_changes_nothing(
 
     github.during_fetch = change_repo
 
-    sync(client, project["id"])
+    sync_and_take_on(client, project["id"])
 
     assert [board(client, project["id"])] == after_change

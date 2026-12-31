@@ -1,4 +1,5 @@
 """The Task cdeck makes of each finding a step deferred, when its Run ends (ADR-0070, ADR-0075).
+It is made in Intake, as you have not taken it on (ADR-0082).
 
 `make` is the one way such a Task is made. It takes what `findings.of_run` calls `deferred`, so
 whatever is laid on the lists there counts. It is not a step: a session event calls it in the
@@ -87,7 +88,7 @@ def _create(db: Session, run: Run, origin: Task, step_key: str, finding: dict) -
     came_from = task_numbers.name(origin.number)
     title = " ".join(finding["title"].split()) or f"Finding #{number} of {came_from}"
     task = tasks.add_task(
-        db, origin.project_id, title, _body(run, came_from, step_key, finding), "later"
+        db, origin.project_id, title, _body(run, came_from, step_key, finding), "intake"
     )
     assert task.id is not None and origin.id is not None
     labels.put_label(db, task.id, "needs-triage", "cdeck", run.id)

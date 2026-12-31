@@ -12,7 +12,7 @@ from fake_github import FakeGitHub
 from fastapi.testclient import TestClient
 from run_helpers import dispatched, get_run
 from sqlmodel import Session
-from test_intake import AGENT, into_intake, read, refused, runs_of, set_parent, waiting
+from test_intake import AGENT, read, refused, runs_of, set_parent, waiting
 from test_projects import make_project
 from test_sync import REPO, sync
 from test_tasks import board, make_task
@@ -124,8 +124,7 @@ def test_an_issue_that_is_no_longer_open_is_not_taken_on(
     project = make_project(client, repository, "almanac", github_repo=REPO)
     github.open_issue(REPO, 1, "Stranger's", "Do this.")
     sync(client, project["id"])
-    [task] = board(client, project["id"])["later"]
-    into_intake(client, task["id"])
+    [task] = board(client, project["id"])["intake"]
     approved = shown(client, task["id"])["approved"]
     assert (approved["title"], approved["body"]) == ("Stranger's", "Do this.")
 
@@ -143,8 +142,7 @@ def test_taking_on_needs_the_text_and_writes_nothing_to_github(
     project = make_project(client, repository, "almanac", github_repo=REPO)
     github.open_issue(REPO, 1, "Stranger's", "Do this.")
     sync(client, project["id"])
-    [task] = board(client, project["id"])["later"]
-    into_intake(client, task["id"])
+    [task] = board(client, project["id"])["intake"]
 
     none = client.post(f"/api/tasks/{task['id']}/take-on", json={})
     assert none.status_code == 422
@@ -328,8 +326,7 @@ def test_turning_down_finishes_the_task_as_wontfix_and_writes_nothing_to_github(
     project = make_project(client, repository, "almanac", github_repo=REPO)
     github.open_issue(REPO, 1, "Stranger's", "Do this.")
     sync(client, project["id"])
-    [task] = board(client, project["id"])["later"]
-    into_intake(client, task["id"])
+    [task] = board(client, project["id"])["intake"]
 
     response = turn_down(client, task["id"])
 
@@ -378,8 +375,7 @@ def test_dismiss_and_delete_still_work_in_intake(
     if linked:
         github.open_issue(REPO, 1, "Stranger's")
         sync(client, project["id"])
-        [task] = board(client, project["id"])["later"]
-        into_intake(client, task["id"])
+        [task] = board(client, project["id"])["intake"]
     else:
         task = waiting(client, project)
 

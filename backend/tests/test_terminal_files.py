@@ -10,9 +10,10 @@ from fake_github import FakeGitHub
 from fake_session_host import FakeSessionHost
 from fastapi.testclient import TestClient
 from helpers import link, moved
+from intake_helpers import sync_and_take_on
 from task_ids import forget_the_task_sequence
 from test_projects import make_project
-from test_sync import REPO, make_synced_project, sync
+from test_sync import REPO, make_synced_project
 from test_sync_timer import wait_until
 from test_tasks import board, make_task
 from test_terminal import terminal
@@ -253,7 +254,7 @@ def test_a_deleted_task_loses_its_files_and_one_with_its_id_never_has_them(
     project = make_synced_project(app_client, tmp_path)
     if linked:
         github.open_issue(REPO, 7)
-        sync(app_client, project["id"])
+        sync_and_take_on(app_client, project["id"])
         [task] = board(app_client, project["id"])["later"]
     else:
         task = make_task(app_client, project["id"], "a")
@@ -287,13 +288,13 @@ def test_a_task_sync_finishes_as_not_planned_loses_its_files_as_any_in_done(
 ) -> None:
     project = make_synced_project(app_client, tmp_path)
     github.open_issue(REPO, 7)
-    sync(app_client, project["id"])
+    sync_and_take_on(app_client, project["id"])
     [task] = board(app_client, project["id"])["later"]
     keep_file(app_client, session_host, task["id"])
     session_host.end(task["id"])
 
     github.close_issue(REPO, 7, reason="not_planned")
-    sync(app_client, project["id"])
+    sync_and_take_on(app_client, project["id"])
 
     assert app_client.get(f"/api/tasks/{task['id']}").json()["column"] == "done"
     assert kept(session_host) == 0
@@ -304,7 +305,7 @@ def test_a_task_a_link_removes_loses_its_files(
 ) -> None:
     project = make_synced_project(app_client, tmp_path)
     github.open_issue(REPO, 7)
-    sync(app_client, project["id"])
+    sync_and_take_on(app_client, project["id"])
     [holder] = board(app_client, project["id"])["later"]
     task = make_task(app_client, project["id"], "mine")
     keep_file(app_client, session_host, holder["id"])

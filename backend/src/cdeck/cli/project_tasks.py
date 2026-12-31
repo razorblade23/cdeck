@@ -6,18 +6,17 @@ from typing import Any
 
 from cdeck.cli.context import Context
 
-COLUMNS = ("now", "next", "later", "done")
+COLUMNS = ("now", "next", "later", "done", "intake")
 
 
 def project_tasks(ctx: Context, project: dict[str, Any]) -> list[dict[str, Any]]:
     """The Tasks of the Project, Child Tasks and Done included, by Column and then by position,
-    with those in Intake, which the board doesn't list, last.
+    with those in Intake last.
     """
     board = ctx.api.get(f"/projects/{project['id']}/board", all_done="true", with_children="true")
-    listed = [
+    return [
         task for column in COLUMNS for task in board[column] if task["project_id"] == project["id"]
     ]
-    return listed + ctx.api.get(f"/projects/{project['id']}/tasks", column="intake")
 
 
 def label_names(task: dict[str, Any]) -> list[str]:

@@ -84,13 +84,15 @@ def test_a_step_1_database_keeps_its_tasks_as_local_tasks(tmp_path: Path) -> Non
         assert client.post("/api/projects/1/sync").status_code == 200
 
         assert client.get("/api/projects/1/board").json()["sync_status"] != never_synced
-        after = client.get("/api/projects/1/board").json()["later"]
-        assert [t["title"] for t in after] == ["first", "second", "from GitHub"]
+        synced = client.get("/api/projects/1/board").json()
+        assert [t["title"] for t in synced["later"]] == ["first", "second"]
+        assert [t["title"] for t in synced["intake"]] == ["from GitHub"]
 
-        assert client.delete(f"/api/tasks/{after[2]['id']}").status_code == 204
+        assert client.delete(f"/api/tasks/{synced['intake'][0]['id']}").status_code == 204
         client.post("/api/projects/1/sync")
-        remaining = client.get("/api/projects/1/board").json()["later"]
-        assert [t["title"] for t in remaining] == ["first", "second"]
+        remaining = client.get("/api/projects/1/board").json()
+        assert [t["title"] for t in remaining["later"]] == ["first", "second"]
+        assert remaining["intake"] == []  # Dismissed, so it stays away
 
 
 def test_projects_already_sharing_a_repo_are_not_altered_and_stay_editable(
@@ -1567,3 +1569,33 @@ def test_the_migration_takes_on_every_task_there_is_and_moves_none(tmp_path: Pat
         rows = conn.execute(text("select taken_on_at, created_at from task")).all()
     assert [row[0] for row in rows] == [row[1] for row in rows]
     engine.dispose()
+
+
+def test_an_issue_reopened_after_the_migration_goes_to_later(tmp_path: Path) -> None:
+    url = f"sqlite:///{tmp_path / 'cdeck.db'}"
+    _step_1_database(url, tmp_path)
+    engine = make_engine(url)
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    with engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "0090")
+        conn.execute(text("update project set github_repo = 'o/r'"))
+        conn.execute(
+            text(
+                """update task set "column" = 'done', issue_number = 7, """
+                "issue_state = 'closed' where title = 'second'"
+            )
+        )
+    engine.dispose()
+    github = FakeGitHub()
+    github.open_issue("o/r", 7, "second")
+    app = create_app(Settings(database_url=url), github=github, session_host=FakeSessionHost())
+    with TestClient(app) as client:
+        [project] = client.get("/api/projects").json()
+
+        response = client.post(f"/api/projects/{project['id']}/sync")
+
+        assert response.status_code == 200, response.text
+        later = client.get(f"/api/projects/{project['id']}/board").json()["later"]
+        assert 7 in [task["issue_number"] for task in later]

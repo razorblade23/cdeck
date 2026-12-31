@@ -123,6 +123,7 @@ class BlockerRead(BaseModel):
     parent_id: int | None = None  # a Child Task in Later is Open, whichever Column it is stored in
     parent_number: int | None = None
     wontfix: bool  # it has the `wontfix` Label: in Done it was dropped, not carried out
+    in_intake: bool  # it, or a Parent Task above it, is in Intake
 
 
 class ClaimRead(BaseModel):
@@ -539,6 +540,7 @@ def _blocker_read(blocker: blockers.Blocker) -> BlockerRead:
         column=blocker.column,  # type: ignore[arg-type]
         parent_id=blocker.parent_id,
         wontfix=blocker.wontfix,
+        in_intake=blocker.in_intake,
     )
 
 

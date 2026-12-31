@@ -71,14 +71,18 @@ const byNumberOf = (tasks: readonly MapTask[]): ByNumber => {
 
 /**
  * The Tasks on the map of a Project, by number: each Blocked one that is not in Done, and each of
- * its blockers that is not, once. `board` is the one read with its Child Tasks.
+ * its blockers that is not, once. `board` is the one read with its Child Tasks. Tasks in Intake are
+ * not on the Board: neither its `intake` is read, nor a Child Task inside a Parent Task there.
  */
-export function mapTasks<T extends MapTask>(
+export function mapTasks<T extends MapTask & { ancestors?: readonly { column: string }[] }>(
   board: Record<BoardColumnName, T[]>,
   projectId: number,
 ): T[] {
   const open = COLUMN_NAMES.flatMap((name) => board[name]).filter(
-    (task) => task.project_id === projectId && task.column !== 'done',
+    (task) =>
+      task.project_id === projectId &&
+      task.column !== 'done' &&
+      !task.ancestors?.some((above) => above.column === 'intake'),
   )
   const blocked = open.filter((task) => task.blocked)
   const wanted = new Set([
