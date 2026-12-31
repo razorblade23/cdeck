@@ -127,6 +127,7 @@ from cdeck.workflows.run_lookup import (
     task_named,
     values_of,
 )
+from cdeck.workflows.step_facts import is_superseded
 from cdeck.workflows.step_kinds import (
     Asking,
     AtGate,
@@ -2371,8 +2372,9 @@ class Runs:
         self, db: Session, github: GitHub, run_id: int, approved: approval.Approved | None
     ) -> None:
         """Count the Step that failed the Run as succeeded and carry the Run on past it, which the
-        user may do only where it failed solely because branches or tags changed (ADR-0013). Where
-        its output also asks by its `ask`, the Run is Asking instead (ADR-0021).
+        user may do only where it failed solely because branches or tags changed (ADR-0013), and
+        only for its Task's latest Run. Where its output also asks by its `ask`, the Run is Asking
+        instead (ADR-0021).
         A Combine step's merges were put back as it failed, so Accept rebuilds the Resolution its
         Agent made, and goes on to the merges that are left and then the Gate; it is refused, with
         nothing changed, if the branch or its files changed since (ADR-0038).
@@ -2405,6 +2407,12 @@ class Runs:
         if branch_merging.merges_blockers(step):
             self._check_parent_unfinished(db, run, task)  # as for a Retry
         self._check_task(db, task)
+        # A superseded Run would carry on with its old copy of the Workflow on top of later work.
+        if is_superseded(db, run):
+            raise RuleViolation(
+                "accept_not_offered",
+                "A later Run of this Task exists, so only that one can be accepted.",
+            )
         assert step.id is not None
         last = last_attempt(db, step.id)
         kind = kind_for(step.type)
