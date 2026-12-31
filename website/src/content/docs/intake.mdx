@@ -1,0 +1,68 @@
+---
+title: Intake
+description: Tasks you haven't taken on yet wait in Intake, where nothing runs until you say so.
+---
+
+import Shot from '../../components/Shot.astro'
+import board from '../../assets/intake/board.png'
+import opened from '../../assets/intake/task.png'
+
+A Task you didn't write waits in **Intake**, off your Board, until you take it on. Nothing runs on it there and no tokens are spent. You read it, then press **Take on** or **Turn down**.
+
+## What arrives there
+
+- **Every new Issue** that Sync brings in from GitHub, whoever filed it, yours included.
+- **A finding that a review [put off](/cdeck/workflows/run/#what-a-review-found)**, as a Task of its own.
+- **Every Task an Agent makes** with [`cdeck task`](/cdeck/sessions/task-command/#create-a-task). A Child Task of a Task you have taken on is the exception: it goes straight under it.
+
+A Task you write in cdeck never goes to Intake. If you reopen an Issue on GitHub, its Task goes back to **Later** if you had taken it on, and to Intake if you hadn't.
+
+Updating cdeck moves nothing: the Tasks already on your Board stay where they are.
+
+## Find it
+
+<Shot src={board} alt="The Board of Pantry with Intake unfolded above Now. It holds three Cards: two Issues, each with its number and who filed it, and one that reads Made by an Agent." caption="Intake, unfolded. Each Card says where the Task came from and how old it is." />
+
+In a wide window, the Board has a button such as **Intake 3** above **Now**. It unfolds the Cards and folds them again. On a [phone](/cdeck/phone/), **Intake (3)** is a tab after **Next**, **Later** and **Done**. Neither shows while Intake is empty.
+
+The **Desk** has a section **Intake**, below everything else, with one line for each Project that has something there. Press the line to open that Project's Board with Intake open. No work waits on these Tasks, so they send no [Notification](/cdeck/notifications/) and don't count in the number on **Desk**.
+
+## Take a Task on
+
+Press a Card to open the Task. You see its title, its text, the Issue's Comments and its Notes in full.
+
+<Shot src={opened} alt="An opened Task from Intake: The shopping list loses ticks when the phone sleeps, from issue #41. Above the buttons Take on and Turn down it says that Take on begins triage." caption="Above the buttons, cdeck says what a press will begin." />
+
+**Take on** moves the Task to the bottom of **Later** and begins your Project's [Triage](/cdeck/workflows/triage/). The press approves the text you have in front of you. If the text has changed in the meantime, nothing happens: read it again with **Read the new text**.
+
+What begins depends on the Task:
+
+| The Task | What Take on begins |
+| --- | --- |
+| Has no Assessment | Triage |
+| Has an Assessment, and its Track has [**Start when taken on**](#let-a-track-start-by-itself) | The Track's Workflow |
+| Has an Assessment, and its Track doesn't | Nothing |
+| Is a Parent Task | Nothing. Its Child Tasks in Intake are taken on with it |
+
+If the Task is Blocked, the Run waits in the Queue. If your Project has no Triage Workflow that can run, the Task is still taken on, and cdeck says above the buttons why no Run will begin. It also warns you there if the Run may merge its Pull request without you.
+
+The arrow beside **Take on** has **Take on without Triage**, which moves the Task and begins nothing.
+
+## Let a Track start by itself
+
+After Triage, the Task stays in **Later** until you press **Run**. If you trust a sort of work enough to skip that, turn on **Start when taken on** for its [Track](/cdeck/workflows/tracks/#start-when-taken-on). It is off for every Track until you turn it on.
+
+## Turn a Task down
+
+**Turn down** moves the Task to **Done** as `wontfix`, so you can still find it. cdeck writes nothing to GitHub, so an Issue stays open there: close it yourself if you want to. **Delete** works in Intake too.
+
+## Until you take it on
+
+A Task in Intake has no **Start**, **Run** or **Move**, and you can't drag it. A Label that would [start a Workflow](/cdeck/workflows/run/#start-one-with-a-label) is set and begins nothing, also later.
+
+An Agent in a Session can read the Task, add Notes and Labels and finish it, but it can't Claim or move it. If you asked an Agent to write a Task and then work on it, take the Task on first.
+
+## Where to go next
+
+- Say what a Task is: [Triage](/cdeck/workflows/triage/).
+- Choose which Tasks start by themselves: [Tracks](/cdeck/workflows/tracks/).

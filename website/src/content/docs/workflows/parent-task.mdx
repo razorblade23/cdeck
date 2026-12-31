@@ -127,7 +127,7 @@ cdeck runs one Workflow on every Child Task that is ready, in the order their bl
 <Shot src={runChildren} alt="The dialog Run children. It lists three Child Tasks, the last of which builds on the first, then the Workflow implement and two unticked boxes: Merge when all children are done, and Let an Agent resolve conflicts." caption="Press a Child Task to read the exact text its Agent will get." />
 
 1. Turn on **Parallel Sessions**, and have a Workflow that builds and commits one Task, such as [`implement`](/cdeck/steps/delegate/#example-split-and-build).
-2. Give each Child Task the Label `ready-for-agent`. Those without it are left out, and so are those that have a Session open.
+2. Give each Child Task the Label `ready-for-agent`. Those without it are left out, and so are those that have a Session open or are still in [Intake](/cdeck/intake/).
 3. Open the Parent Task and press **Run children**. Read the list, pick the Workflow, and decide whether an Agent may resolve Conflicts.
 4. Press **Run children** in the dialog. That is your approval for all of them.
 

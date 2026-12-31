@@ -58,6 +58,19 @@ cdeck works the Track out each time it needs it. When you change the rules, ever
 
 You can't put a Task on a Track yourself. Change its Assessment instead, or use **Run another Workflow…** on the Card for a single exception.
 
+## Start when taken on
+
+A Task from GitHub or from an Agent waits in [Intake](/cdeck/intake/) until you take it on, and taking it on begins Triage. Each Track has a switch, **Start when taken on**, that says what happens next:
+
+- **Off**, as every Track begins: the Task stays in **Later**, triaged, until you press **Run**.
+- **On**: the Track's Workflow begins by itself.
+
+You might turn it on for `small`, so that trivial and small bugs get built after one press, and leave it off for everything else. The switch counts only after **Take on**. **Run**, **Run Next** and a Label start the Track's Workflow whatever it says. A Track with the Workflow `human` has no switch.
+
+:::caution
+With the switch on and no [Gate](/cdeck/steps/gate/) in the Workflow, one press on **Take on** leads to code written from an Issue a stranger filed. Read the Issue before you press.
+:::
+
 ## Set them up
 
 Open **More**, then **Edit project**. Nothing on that page counts until you press **Save**.
@@ -74,9 +87,9 @@ Open **More**, then **Edit project**. Nothing on that page counts until you pres
 
 4. **Choose a Workflow for `default`.** The list has the Workflows that name this Project.
 
-5. **Add a Track** for each exception. A new one lands just above `default`. Name it, tick what it should match, choose its Workflow, and move it up until it is above every wider rule.
+5. **Add a Track** for each exception. A new one lands just above `default`. Name it, tick what it should match, choose its Workflow, decide on **Start when taken on**, and move it up until it is above every wider rule.
 
-   <Shot src={rule} alt="The Track called sync in the Project's settings. No Kind and no Effort is ticked, so both read Any. The Area sync is ticked, and the Workflow is plan-first." caption="Rule 4 of Pantry: any Kind, any Effort, as long as the Task touches sync." />
+   <Shot src={rule} alt="The Track called sync in the Project's settings. No Kind and no Effort is ticked, so both read Any. The Area sync is ticked, the Workflow is plan-first, and the switch Start when taken on is off." caption="Rule 4 of Pantry: any Kind, any Effort, as long as the Task touches sync." />
 
 6. **Save.** If a rule can never match because one above it takes everything it would, cdeck saves it and tells you so on this page.
 
