@@ -38,6 +38,7 @@ def run(ctx: Context, args: argparse.Namespace) -> None:
     lines += ["", "Tracks (the first that matches a Task's Assessment is its Track):"]
     lines += [
         f"  {track['name']}: {_condition(track)} -> {track['workflow'] or '(none picked)'}"
+        + (", starts when taken on" if track["start_when_taken_on"] else "")
         for track in project["tracks"]
     ]
     lines += never_match_lines(project["tracks"], project["tracks_never_match"])

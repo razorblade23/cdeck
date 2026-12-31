@@ -237,6 +237,29 @@ export function TracksEditor(props: {
                   )}
                 </label>
               )}
+              {part !== 'first' && rule.workflow !== 'human' && (
+                <label className="setting-row">
+                  <span className="setting-text">
+                    <span className="setting-label">Start when taken on</span>
+                    <span className="setting-description">
+                      The Workflow begins once a Task you take on is triaged. Off, the Task waits
+                      for your Dispatch.
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    className="switch"
+                    aria-label={`Start when taken on: ${rule.name}`}
+                    checked={rule.startWhenTakenOn}
+                    onChange={(e) =>
+                      onChange(
+                        editRule(rules, rule.key, { startWhenTakenOn: e.target.checked }),
+                      )
+                    }
+                  />
+                </label>
+              )}
               {props.refused?.key === rule.key && <RowRefusal message={props.refused.message} />}
             </li>
           )

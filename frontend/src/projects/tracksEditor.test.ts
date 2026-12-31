@@ -103,7 +103,17 @@ describe('editing', () => {
     })
   })
 
-  it('changes only the Workflow of the catch-all, and nothing of the first rule', () => {
+  it('switches Start when taken on for your own rules and the catch-all, not the first', () => {
+    const drafts = draftsFromTracks(saved)
+    const on = { startWhenTakenOn: true }
+    assert.equal(editRule(drafts, keyOf('gated'), on)[1].startWhenTakenOn, true)
+    const caught = editRule(drafts, keyOf('default'), { ...on, workflow: 'w' })
+    assert.equal(caught[3].startWhenTakenOn, true)
+    assert.equal(tracksBody(caught)[3].start_when_taken_on, true)
+    assert.equal(editRule(drafts, keyOf('human'), on), drafts)
+  })
+
+  it('keeps the catch-all its name and conditions, and leaves the first rule alone', () => {
     const drafts = draftsFromTracks(saved)
     const caught = editRule(drafts, keyOf('default'), {
       name: 'other',
@@ -143,6 +153,13 @@ describe('the body', () => {
         ['default', false],
       ],
     )
+  })
+
+  it('sends the switch off for a Track whose Workflow is human, and keeps it in the form', () => {
+    const human = editRule(draftsFromTracks(saved), keyOf('trivial'), { workflow: 'human' })
+    assert.equal(tracksBody(human)[2].start_when_taken_on, false)
+    const back = editRule(human, keyOf('trivial'), { workflow: 'trivial' })
+    assert.equal(tracksBody(back)[2].start_when_taken_on, true)
   })
 
   it('is changed only when the list differs from the saved one', () => {

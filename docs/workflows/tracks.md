@@ -130,9 +130,9 @@ it may be gone from the list, and neither does a missing built-in Kind.
 
 In **Edit project**, the **Tracks** section is the Triage Workflow pick, then the rules in order.
 The fixed `human` rule and the catch-all `default` are marked **Fixed**: they have no Move or
-Remove, the first has no fields, and the catch-all has only its Workflow. Each of your own rules
+Remove, the first has no fields, and the catch-all has only its Workflow and Start when taken on. Each of your own rules
 has a name, ticks for Kinds, Efforts and Areas (nothing ticked matches anything), a Workflow pick
-(none, `human` or a Workflow that names the Project), and Move up, Move down and Remove;
+(none, `human` or a Workflow that names the Project), [Start when taken on](#start-when-taken-on), and Move up, Move down and Remove;
 **Add a Track** adds one just above the catch-all. The Kinds and Areas offered are those in the form
 as it is now. The list is saved whole with the form. A rule that can never match shows a warning, "As saved:
 …", that the screen takes from the API's `tracks_never_match` for the saved list and never works
@@ -157,6 +157,10 @@ neither which Track a Task has nor the place of a rule. A Draft that lists `trac
 
 The switch matters only for the Approval a Take on gave ([below](#what-approves-the-next-run)).
 `▷ Run`, Run Next, Triggers and Escalates don't look at it: there you asked for the work.
+
+In Edit project the switch is on every Track whose Workflow is not `human` (none picked included),
+and is saved with the list. Picking `human` takes it away; it is saved off. A
+[Draft](#drafts-of-the-lists) may propose it.
 
 ### Picks and their warning
 
@@ -192,6 +196,9 @@ is refused:
 - for a field it doesn't know, such as `area` in a Track, which would otherwise make a wider rule;
 - with `draft_reason_empty` for an empty reason, and `project_archived` for an archived Project.
 
+A Draft's `tracks` replace the whole list, so a Track it lists without `start_when_taken_on` has it
+off, also where the Project has it on. A Draft that leaves `tracks` out keeps each switch.
+
 Two things a save refuses don't refuse a Draft: a picked Workflow that is missing, invalid or
 doesn't name the Project, and a dropped Kind or Area that is in use. They show in its summary as
 blocking the save.
@@ -206,6 +213,8 @@ Project as it is now:
 - `never_match`: the Draft's Tracks that can never match, as for the saved list.
 - `moves`: each waiting Task whose Track or Workflow would change, with both before and after. A
   Task is waiting when it is assessed, not in Done and has no Unfinished Run.
+- `starts_on` and `starts_off`: the names of the Draft's Tracks whose [Start when taken
+  on](#start-when-taken-on) a save would turn on, a new Track included, or off.
 - `stale`: one of the three lists has changed since the `version` it was written against. Another
   setting of the Project doesn't count.
 
