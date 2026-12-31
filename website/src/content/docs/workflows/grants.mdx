@@ -1,0 +1,116 @@
+---
+title: Grants
+description: How to open what your Project's tools need, such as a domain or a folder, to the Steps that need it.
+---
+
+import StepFields from '../../../components/StepFields.astro'
+
+A Grant is a named block at the top of a [Workflow file](/cdeck/workflows/file/). It widens what the Steps that name it can reach.
+
+Every Agent in a Run works in a Sandbox. Without a Grant, it can't reach the network apart from its own service, search the web or read your home folder. [What it can reach](/cdeck/steps/agent/#what-it-can-reach) has the full list.
+
+## Define it, then name it on the Step
+
+```yaml
+version: 2
+name: update-packages
+description: Update Pantry's web packages and test them.
+projects: [Pantry]
+
+grants:
+  node:
+    domains: [registry.npmjs.org]
+    read: [~/.nvm/versions/node/v24.0.0]
+  long-tests:
+    command_minutes: 20
+
+steps:
+  - id: update
+    type: agent
+    grants: [node, long-tests]
+    prompt: |
+      Update the packages in web/, run the tests and commit.
+
+      {{ task }}
+    verify:
+      commands:
+        - { run: npm ci && npm test, dir: web }
+```
+
+Defining a Grant gives no Step anything. Each Step that needs it names it under `grants`. A Step can name several, and they add up. Its [Verify commands](/cdeck/steps/agent/#checking-the-work-with-verify-commands) get them too.
+
+Other Steps that put an Agent to work take `grants` in the block for that Agent, such as `resolve` on a [Merge step](/cdeck/steps/merge/).
+
+## What a Grant can open
+
+**`domains`** are what the Step can reach on the network, to install packages for example. Write a name such as `pypi.org`, `*.example.com`, or one port of one IPv4 address such as `172.18.0.5:8080`, for a container with a fixed address. A command that Claude Code runs reaches such an address only if it sets `NO_PROXY=localhost,127.0.0.1` itself.
+
+**`read`** lists folders to open for reading, such as a toolchain in your home. A path is absolute or starts with `~/`, with no wildcards. The folder and the `bin` in it are added to the end of the Step's `PATH`, and nothing deeper. So for a Node from nvm, name the folder of one version, not the one that holds them all.
+
+**`web_tools: true`** lets the Agent search and read the web with its own tools. With Claude Code, reading a page also needs its domain in `domains`.
+
+**`unix_sockets: true`** lets the Step open Unix sockets, which some programs use to talk to each other. Chromium can't start without them.
+
+**`command_minutes`** is how long one command of the Agent may run, for a slow test suite for example. Without it, Claude Code gives a command 2 minutes, or up to 10 if the Agent asks. The longest among the Step's Grants counts, and the Step's own time limit still applies.
+
+**`caches`** is for a tool that needs a variable to find its cache folder, as in `caches: { CARGO_HOME: cargo }`. It points `CARGO_HOME` at a folder in a cache that the Step may write and that starts out empty. npm and uv need none.
+
+## Grants to copy
+
+The paths depend on your machine. Check where your tools are before you use these.
+
+```yaml fragment
+grants:
+  # Python with uv
+  python:
+    domains: [pypi.org, files.pythonhosted.org]
+    read: [~/.local/bin, ~/.local/share/uv/python]
+
+  # Node from nvm: the folder of your version
+  node:
+    domains: [registry.npmjs.org]
+    read: [~/.nvm/versions/node/v24.0.0]
+
+  # A browser that Playwright installed
+  browser:
+    read: [~/.cache/ms-playwright]
+    unix_sockets: true
+```
+
+A Step has a cache folder of its own, so Playwright doesn't look in `~/.cache` by itself. Set `PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"` in the command that starts it.
+
+A Node in `/usr` needs no `read`. If a command still [isn't found](/cdeck/troubleshooting/#npm-not-found-or-node-not-found-in-a-verify-command), check the folder you named.
+
+## What no Grant can do
+
+A Grant can't give write access to anything the Step couldn't already write, or turn the Sandbox off. It can't open the places known to hold keys and logins, such as `~/.ssh`, nor a folder that contains one, such as your whole home or `~/.config`. cdeck's own files, `/run` and `/tmp` are refused too.
+
+A refused path makes the whole file invalid, even if no Step uses that Grant. The spec has the [full list of refused places](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/spec.md#grants-and-values).
+
+## Grant few
+
+An Agent can send what it reads to any domain you grant. cdeck refuses only the places it knows, so other secrets in a folder you grant, such as a `.env` file, are yours to watch.
+
+Don't grant `localhost`, `127.0.0.1` or your machine's Tailscale name. The Agent may then reach cdeck itself, which has no login, and [act outside its Sandbox](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/using.md#editing-a-workflow-file).
+
+## Codex
+
+A Codex step can't have `unix_sockets` or `command_minutes`. A file that gives it one is invalid.
+
+## In the app
+
+In the Workflow editor, open **Settings and Grants**, type a name under **New Grant's name** and press **Add Grant**. Fill in its fields, then tick it on the Step under **Grants**.
+
+A save that gives more access, such as a new domain, lists what is added. Nothing is written until you press **Confirm and save**.
+
+A Run keeps the copy of the file it began with. After you change a Grant, Dispatch the Task again: a retry of the old Run doesn't see it.
+
+## Fields
+
+<StepFields kind="grant" />
+
+## Next
+
+- [Connect Steps](/cdeck/workflows/connecting-steps/) so that one uses what another found.
+- [Start a Run](/cdeck/workflows/run/) of your file.
+- [When a Run fails](/cdeck/workflows/failed-run/), for example because a tool was out of reach.

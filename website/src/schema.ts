@@ -1,4 +1,4 @@
-// The field tables of the Step pages, read from the Workflow schema cdeck publishes. A field
+// The field tables of the Step pages and the Grants page, read from the Workflow schema cdeck publishes. A field
 // added there shows here at the next build.
 import schema from '../../backend/src/cdeck/workflows/schema.json'
 

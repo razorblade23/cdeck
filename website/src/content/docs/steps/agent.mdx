@@ -179,7 +179,7 @@ An Agent step runs in a Sandbox. It can use its Worktree and the programs instal
 
 A Step that changes files can also write to the repository's git data, which all its branches share. cdeck therefore compares the branches and tags before and after, and [fails the Step](/cdeck/workflows/failed-run/#accept-changed-branches) if one changed that shouldn't have.
 
-A Grant opens part of that. You name it at the top of the file, and each Step that needs it says so:
+A [Grant](/cdeck/workflows/grants/) opens part of that. You define it at the top of the file, and each Step that needs it names it:
 
 ```yaml
 version: 2
@@ -198,7 +198,7 @@ steps:
       {{ task }}
 ```
 
-A Grant can also open folders for reading, such as a toolchain in your home, or turn on web search. Folders known to hold keys and logins are always refused. An Agent can send what it reads to any domain you grant, so grant few.
+The [Grants page](/cdeck/workflows/grants/) has all that one can open, and what none can. An Agent can send what it reads to any domain you grant, so grant few.
 
 A Workflow can also give a Step tools of its own through [MCP servers](https://github.com/razorblade23/cdeck/blob/main/docs/workflows/spec.md#mcp-servers-adr-0058). Each runs in its own Sandbox.
 
@@ -388,7 +388,7 @@ An Agent step can also [write the Pull request's description](https://github.com
 
 ### A Grant
 
-<StepFields kind="grant" />
+The fields of a Grant are [on the Grants page](/cdeck/workflows/grants/#fields).
 
 ### The `guard` block
 
