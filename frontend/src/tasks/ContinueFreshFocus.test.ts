@@ -205,6 +205,8 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
   await pressEnter()
   assert.equal(presses.length, 1, 'Enter pressed Continue fresh')
   look('while cdeck has not answered')
+  // Twice: a press that does nothing mustn't let the next one through.
+  if (page.activeElement.textContent !== 'Cancel') await pressEnter()
   if (page.activeElement.textContent !== 'Cancel') await pressEnter()
 
   continueFresh = underWay('writing_handoff', true)

@@ -51,6 +51,8 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
   const action = button ?? view.send
   const error = action && (press.error ?? cancel.error ?? send.error)
   const pressing = view.send ? send : press
+  // `aria-disabled`, not `disabled`, so that keyboard focus can rest on the button.
+  const blocked = action?.disabled || pressing.isPending
   return (
     <div className="continue-fresh">
       {action && (
@@ -59,8 +61,9 @@ export function ContinueFresh({ taskId }: { taskId: number }) {
             type="button"
             className="quiet-button"
             data-busy={view.busy || undefined}
-            disabled={action.disabled || pressing.isPending}
+            aria-disabled={blocked || undefined}
             onClick={() => {
+              if (blocked) return
               cancel.reset()
               press.reset()
               send.reset()
