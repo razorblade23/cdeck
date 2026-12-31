@@ -18,7 +18,7 @@ A Task in [Intake](../board.md#intake) is not Dispatched, by any of the ways bel
 These are the two ways a Task leaves [Intake](../board.md#intake)
 ([ADR-0082](../adr/0082-tasks-you-did-not-make-wait-in-intake-until-you-take-them-on.md)), both for
 you only: an Agent is refused with `agent_forbidden`. A Task that is not in Intake is refused with
-`not_in_intake`. The pages do not offer them yet.
+`not_in_intake`. In the pages they are [buttons of the Task panel](../board.md#a-task-in-intake-opened).
 
 `GET /api/tasks/{id}/take-on` is what you read before the press:
 

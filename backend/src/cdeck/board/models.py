@@ -237,6 +237,8 @@ class Task(SQLModel, table=True):
     # When the Task was taken on (ADR-0082): as it was made, unless it was made into Intake. A
     # Task in Now, Next or Later always has it.
     taken_on_at: datetime | None = None
+    # Whether an Agent made the Task, set as it is made: what its Card in Intake then says.
+    made_by_agent: bool = Field(default=False, sa_column_kwargs={"server_default": "0"})
     finished_at: datetime | None = None
     source_idea_id: int | None = Field(default=None, foreign_key="idea.id")
     # The Parent Task of this Child Task, in the same Project; None for a Task with no parent.

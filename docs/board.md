@@ -57,13 +57,46 @@ The WIP limit is how many Tasks **Now** holds at most, across all Projects: 2 by
 
 ## Intake
 
-**Intake** is a fifth Column of each Project, for Tasks you have not taken on yet ([ADR-0082](adr/0082-tasks-you-did-not-make-wait-in-intake-until-you-take-them-on.md)). You [take a Task on or turn it down](workflows/using.md#take-on-and-turn-down). Nothing arrives there yet: Sync, deferred findings and an Agent's new Task still go to Later. The Board does not list it, and nothing is put into it by hand: **Move**, a drag, a Swap, the **+** form and Promote offer the other Columns only, and the API refuses `intake` from them. It has an order of its own, new Tasks at the bottom.
+**Intake** is a fifth Column of each Project, for Tasks you have not taken on yet ([ADR-0082](adr/0082-tasks-you-did-not-make-wait-in-intake-until-you-take-them-on.md)). You [take a Task on or turn it down](workflows/using.md#take-on-and-turn-down). Nothing arrives there yet: Sync, deferred findings and an Agent's new Task still go to Later. Intake is not one of the Board's Columns ([below](#intake-on-the-board)), and nothing is put into it by hand: **Move**, a drag, a Swap, the **+** form and Promote offer the other Columns only, and the API refuses `intake` from them. It has an order of its own, new Tasks at the bottom.
 
 A Task records when it was **taken on** (`taken_on_at`). A Task you make in cdeck is taken on as it is made, and so is a Child Task made under a Task that is taken on. A Task in Now, Next or Later is always taken on; so was every Task there was when this came, and none moved. A Task you move out of Done yourself is taken on.
 
 A Child Task is **in Intake** if it, or any Parent Task above it, is in that Column. Nothing begins work on such a Task: Dispatch, a Trigger, Run children, a Retry, resolving a Conflict, Start, Resume, a new Worktree, Claim, an Agent's move and your own are all refused with the reason `task_in_intake`, which says which Task to take on first. A Trigger's Label added there is set and begins nothing, then or later, and the Card gets the note of a Trigger that began no Run. Run children leaves such Child Tasks out and says so.
 
 An Agent may still show the Task, add Notes and Labels, edit a Local Task's text, set parents and blockers, and finish it. A Task that is taken on and not in Done can't be put under a Parent Task in Intake, where it would leave the board (`parent_in_intake`), and the Parent Task choice does not offer one. You can't create a Child Task there either; an Agent can, and its Task is in Intake, not taken on.
+
+### Intake on the Board
+
+While it holds a Task, the Board offers Intake, with the number of its Cards. Nothing shows while it is empty.
+
+- **A wider window** has a button, **Intake 6**, above **Now**. It unfolds the Cards there, in a grid, and folds them again.
+- **The phone layout** has a tab, **Intake (6)**, after **Next**, **Later** and **Done**.
+
+Intake is folded when you come to a Board, and the phone's tab is not chosen. When it empties, it folds, and a phone that was on its tab shows **Next**.
+
+A Card in Intake has its Task's title, where it came from, how old the Task is, and its Labels, with the Parent Task it is under and the note of a Trigger that began no Run, where there are any. It has no Start, **▷ Run** or **Move**, and is not dragged. Where it came from is the server's `source`:
+
+| The Task | Its Card says |
+| --- | --- |
+| Linked to an Issue | `#42 by octocat`, or `#42` where the author's account is deleted |
+| made of a [deferred finding](workflows/using.md#the-tasks-made-of-deferred-findings) | `Finding from T-1100` |
+| made by an Agent with `cdeck task create` | `Made by an Agent` |
+| any other, such as one whose Issue is gone | nothing |
+
+A Child Task inside a Parent Task in Intake has no Card of its own. The [Label filter](#filtering-by-label) applies to Intake as to the Columns: it also shows a matching Child Task, after the Task that holds it, and the button or tab reads such as `Intake 2 of 9`.
+
+`GET /api/projects/{project_id}/board` lists these Cards as `intake`, beside the Columns; with `with_children` it has every Task stored there.
+
+### A Task in Intake, opened
+
+The [Task panel](#the-task-panel) of a Task in Intake shows **Take on** and **Turn down** where Start and **Move** would be, and, in the phone layout, pinned at its foot. The arrow beside **Take on** holds **Take on without Triage**. See [Take on and Turn down](workflows/using.md#take-on-and-turn-down).
+
+- The title, the Body, every Comment and every Note are shown whole, none shortened or left out, and a Linked Task's title and Body are those of its Issue as GitHub has them now. That is the text a press is held to.
+- The buttons can be pressed once it has loaded. Above them the panel says what Take on will begin, or why it will begin no Run; which Child Tasks it takes along; what a Run would wait for; and whether that Run may merge without you.
+- Where the text becomes another than the one you were shown, by a press that was refused or by a change made elsewhere, the new text is shown and the buttons are off until you press **Read the new text**.
+- Under **Turn down** it says that the Task goes to Done as `wontfix`, and, for a Linked Task, that the Issue stays open on GitHub. The questions about open Child Tasks and Queued Runs are those of any finish.
+- A Child Task that is in Intake with its Parent Task says so and leads there; it can be turned down by itself.
+- Nothing is run or added in it: there is no **Run children** and no field for a new Child Task.
 
 ## New session
 

@@ -2764,6 +2764,8 @@ export interface components {
             later: components["schemas"]["TaskRead"][];
             /** Done */
             done: components["schemas"]["TaskRead"][];
+            /** Intake */
+            intake: components["schemas"]["TaskRead"][];
             /** Done Total */
             done_total: number;
             /** Done Limit */
@@ -3954,6 +3956,8 @@ export interface components {
             issue_url: string | null;
             /** Issue Author */
             issue_author: string | null;
+            /** Source */
+            source?: string | null;
             /** Issue State */
             issue_state?: ("open" | "closed") | null;
             /** Merged Pull Request Url */
@@ -5456,6 +5460,8 @@ export interface components {
             issue_url: string | null;
             /** Issue Author */
             issue_author: string | null;
+            /** Source */
+            source?: string | null;
             /** Issue State */
             issue_state?: ("open" | "closed") | null;
             /** Merged Pull Request Url */

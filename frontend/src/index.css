@@ -8603,3 +8603,92 @@ input.switch:disabled {
     min-height: 2.75rem;
   }
 }
+
+/* Intake (ADR-0082): at the head of the Board, a button that unfolds its Cards. */
+.intake-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  font-weight: 600;
+}
+
+.intake-toggle[aria-expanded='false'] > .fold-chevron {
+  rotate: -90deg;
+}
+
+.intake-source {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.75rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+/* Take on and Turn down, with what a press will do. */
+.intake-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.intake-actions :is(p, small) {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.intake-actions :is(.intake-follows, .intake-held, .intake-changed) {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.intake-follows,
+.intake-note {
+  color: var(--muted);
+}
+
+.intake-actions .panel-actions {
+  margin-top: 0;
+}
+
+.intake-more > .icon-button {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+
+.intake-outcome {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.intake-outcome > p {
+  margin: 0;
+}
+
+/* The phone's panel: the buttons pinned at its foot. A column, so that they can stick. */
+.task-panel[data-pinned] {
+  display: flex;
+  flex-direction: column;
+}
+
+.task-panel[data-pinned] > * {
+  flex: none;
+}
+
+.task-panel[data-pinned] > .task-panel-parts {
+  flex: 1 0 auto;
+}
+
+.intake-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  box-sizing: border-box;
+  max-height: 55%;
+  overflow-y: auto;
+  padding: 0.625rem var(--panel-pad) calc(0.625rem + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--panel-bg);
+}

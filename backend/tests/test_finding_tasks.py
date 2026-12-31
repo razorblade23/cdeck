@@ -253,3 +253,16 @@ def test_a_workflow_without_the_key_makes_no_task(
 
     assert ran(client, origin)["state"] == "completed"
     assert made(client, project, origin) == []
+
+
+def test_the_task_of_a_deferred_finding_says_which_task_it_came_from(
+    client: TestClient, tmp_path: Path, workflows: Path, claude: Path
+) -> None:
+    project, origin = setup(client, tmp_path, workflows, [review()])
+    returns(claude, gives(deferred(1), verdict="clean"))
+
+    ran(client, origin)
+
+    [task] = made(client, project, origin)
+    assert task["source"] == f"Finding from T-{origin['number']}"
+    assert read(client, origin)["source"] is None

@@ -324,7 +324,11 @@ The fields a Step's card folds away sit under a small **More** (`step-more` in `
 
 A value token (`step-more-items`) is one item of a list under **More**, such as a Grant: `ui-monospace` at chip size in muted, with a 1px `button-border` edge, no ground and the `control` radius, so it reads as code and is never taken for a Label. A flat mapping is written as `key value` pairs between muted ` · `; a nested value stays cut-short JSON, in muted monospace.
 
-A long text, a Body, a Note or a Comment, is shortened with `ClampedBody` (`frontend/src/tasks/ClampedBody.tsx`): its first lines (8 for a Body, 5 in the timeline), fading out through a 4rem mask so that it fades into whatever is behind it, and a quiet **Show all** under it, whose chevron turns over. When it opens by itself is in [the Task panel](docs/board.md#the-task-panel).
+A long text, a Body, a Note or a Comment, is shortened with `ClampedBody` (`frontend/src/tasks/ClampedBody.tsx`): its first lines (8 for a Body, 5 in the timeline), fading out through a 4rem mask so that it fades into whatever is behind it, and a quiet **Show all** under it, whose chevron turns over. When it opens by itself is in [the Task panel](docs/board.md#the-task-panel). In [a Task in Intake](docs/board.md#a-task-in-intake-opened) nothing is shortened, as it is what you approve.
+
+### Intake
+
+The wide Board's **Intake** button (`intake-toggle`) is a default button with the count chip and a chevron, which points right while folded. A Card in Intake (`intake-card`) is a Card with no action bar: its title, then where it came from and its age in muted at Meta size, then its Labels. Take on and Turn down (`intake-actions`) are the Task panel's one large button with the rest beside it, with what a press will do in muted above and below; in the phone layout they are pinned at the panel's foot (`intake-foot`), on the panel's ground with a line above.
 
 ### Inputs
 

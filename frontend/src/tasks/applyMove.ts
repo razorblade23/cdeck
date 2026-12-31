@@ -1,4 +1,4 @@
-import type { Board, CardTask, ColumnName } from './api'
+import type { Board, CardTask, BoardColumnName } from './api'
 import { COLUMN_NAMES } from './columns.ts'
 
 /** The board as it will look after a move; mirrors the server's rule (past the end means the bottom). */
@@ -6,10 +6,10 @@ export function applyMove(
   board: Board,
   projectId: number,
   taskId: number,
-  column: ColumnName,
+  column: BoardColumnName,
   position: number,
 ): Board {
-  const cards: Record<ColumnName, CardTask[]> = board
+  const cards: Record<BoardColumnName, CardTask[]> = board
   const task = COLUMN_NAMES.flatMap((name) => cards[name]).find((t) => t.id === taskId)
   if (!task) return board
   // Another Project's Now card leaving Now would be drawn in this board's column: leave the

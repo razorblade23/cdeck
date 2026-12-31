@@ -13,7 +13,7 @@ import {
 } from '../desk/deskView.ts'
 import { queuedShort, type HeldTask } from '../workflows/runSummary.ts'
 import { isUnfinished, runListLabel, type RunState } from '../workflows/runStates.ts'
-import type { CardTask, ColumnName } from './api'
+import type { CardTask, BoardColumnName } from './api'
 import { blockedByNumbers, openBlockers } from './blockers.ts'
 import { COLUMN_NAMES } from './columns.ts'
 import { matchesLabels } from './labelFilter.ts'
@@ -74,7 +74,7 @@ const byNumberOf = (tasks: readonly MapTask[]): ByNumber => {
  * its blockers that is not, once. `board` is the one read with its Child Tasks.
  */
 export function mapTasks<T extends MapTask>(
-  board: Record<ColumnName, T[]>,
+  board: Record<BoardColumnName, T[]>,
   projectId: number,
 ): T[] {
   const open = COLUMN_NAMES.flatMap((name) => board[name]).filter(

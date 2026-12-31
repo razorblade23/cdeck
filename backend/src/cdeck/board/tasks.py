@@ -116,6 +116,9 @@ def read_board(
 ) -> dict[str, Any]:
     """The Project's board: the global Now strip, its own Next/Later/Done, and the WIP status.
 
+    `intake` is the Cards of Intake, which is none of the board's Columns: the pages show it apart.
+    With `with_children` it has every Task stored there.
+
     Next and Later are in position order. Done is newest finish first, limited to the last
     `DONE_LIMIT` Cards unless `all_done` is set; `done_limit` is that number, and `done_total` is
     how many it has in all. Child Tasks have no Card outside Now, so they are left out unless
@@ -149,6 +152,7 @@ def read_board(
     ).one()
     board["done_limit"] = DONE_LIMIT
     board["done"] = _done_tasks(session, project_id, all_done, with_children)
+    board["intake"] = _intake_tasks(session, project_id, with_children)
     board["blocked_total"] = blockers.count_blocked(session, project_id)
     return board
 
@@ -195,6 +199,14 @@ def _has_card_in_intake() -> Any:
     """
     in_intake = select(Task.id).where(Task.column == "intake")
     return col(Task.parent_id).is_(None) | col(Task.parent_id).not_in(in_intake)
+
+
+def _intake_tasks(session: Session, project_id: int, with_children: bool) -> list[Task]:
+    """Intake as `read_board` gives it, in position order."""
+    if not with_children:
+        return _column_tasks(session, project_id, "intake")
+    query = select(Task).where(Task.project_id == project_id, Task.column == "intake")
+    return list(session.exec(query.order_by(col(Task.position), col(Task.id))))
 
 
 def _column_tasks(session: Session, project_id: int, column: str) -> list[Task]:
@@ -409,6 +421,7 @@ def _add_task(
     wip_limit: int | None = None,
     parent_id: int | None = None,
     parent_finish: ParentFinish | None = None,
+    made_by_agent: bool = False,
 ) -> tuple[Task, Swap | None]:
     """`add_task`, with a Swap if Now is full and one is given. Returns the Task and the Swap
     made, if one was.
@@ -440,6 +453,7 @@ def _add_task(
         done_by_user=column == "done",  # only you create a Task in Done
         source_idea_id=source_idea_id,
         parent_id=parent_id,
+        made_by_agent=made_by_agent,
     )
     target = _column_tasks(session, project_id, column)
     session.add(task)
@@ -631,6 +645,7 @@ def create_task(
         wip_limit=wip_limit,
         parent_id=parent_id,
         parent_finish=ParentFinish(host, finish_children),
+        made_by_agent=author is Author.AGENT,
     )
     for blocker_id in blocker_ids:
         blockers.put_blocker(session, task.id, blocker_id)

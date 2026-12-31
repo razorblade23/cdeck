@@ -17,21 +17,12 @@ import { requestTarget } from './sessionRequest'
 import { uploadInOrder } from '../uploads/files'
 import { uploadFile } from '../uploads/uploadFile'
 
-/**
- * The Columns the pages show. The server has a fifth, `intake`, which the Board doesn't list and
- * nothing arrives in yet, so a Task is typed here as one of these.
- */
-export type ColumnName = Exclude<components['schemas']['TaskRead']['column'], 'intake'>
-type OnBoard<T> = Omit<T, 'column'> & { column: ColumnName }
-/** Any Column, as a blocker or a Child Task may be in one the Board doesn't list. */
-export type AnyColumn = components['schemas']['TaskRead']['column']
-export type Task = OnBoard<components['schemas']['TaskRead']>
-export type Board = Omit<components['schemas']['BoardRead'], 'now' | 'next' | 'later' | 'done'> & {
-  now: NowTask[]
-  next: Task[]
-  later: Task[]
-  done: Task[]
-}
+/** Any Column a Task may be in, Intake among them, which is none of the Board's. */
+export type ColumnName = components['schemas']['TaskRead']['column']
+/** The Columns the Board lists, and the only ones you put a Task in by hand. */
+export type BoardColumnName = Exclude<ColumnName, 'intake'>
+export type Task = components['schemas']['TaskRead']
+export type Board = Omit<components['schemas']['BoardRead'], 'now'> & { now: NowTask[] }
 export type TaskCreate = components['schemas']['TaskCreate']
 export type TaskUpdate = components['schemas']['TaskUpdate']
 export type TaskMove = components['schemas']['TaskMove']
@@ -45,13 +36,13 @@ export type OpenSessionRequest = TaskStart & {
   projectId: number // the Task's, whose Starter skills a Start offers
   resume: boolean
 }
-export type NowTask = OnBoard<components['schemas']['NowTaskRead']>
+export type NowTask = components['schemas']['NowTaskRead']
 export type SyncStatus = components['schemas']['SyncStatusRead']
 export type LiveSession = components['schemas']['LiveSessionRead']
 export type HandoffNote = components['schemas']['HandoffNote']
 export type Note = components['schemas']['NoteRead']
 export type Comments = components['schemas']['CommentsRead']
-export type SwapDestination = Exclude<ColumnName, 'now'>
+export type SwapDestination = Exclude<BoardColumnName, 'now'>
 
 /** A card on the board; Now strip cards also carry their Project's name. */
 export type CardTask = Task & { project_name?: string }

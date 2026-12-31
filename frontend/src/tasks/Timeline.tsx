@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Icon, type IconName } from '../icons'
 import { Markdown } from '../markdown/Markdown'
@@ -36,6 +36,7 @@ export function Timeline({
   issueUrl,
   repo,
   headingIcon,
+  whole = false,
   reportUnsaved,
 }: {
   taskId: number
@@ -51,6 +52,8 @@ export function Timeline({
   repo?: string
   /** Leads the heading, as those of the Task panel are. */
   headingIcon?: IconName
+  /** Show every entry in full, none shortened or left out: for text you are about to approve. */
+  whole?: boolean
   /** Told while a new or edited Note has text that is not saved. */
   reportUnsaved?: UnsavedText['report']
 }) {
@@ -61,7 +64,7 @@ export function Timeline({
   const [showEarlier, setShowEarlier] = useState(false)
   const { entries, earlier } = visibleTimeline(
     mergeTimeline(notes.data ?? [], comments.data?.comments ?? []),
-    showEarlier,
+    showEarlier || whole,
   )
   const listId = useId()
   const earlierToggle = useRef<HTMLButtonElement>(null)
@@ -159,6 +162,7 @@ export function Timeline({
                 column={column}
                 projectId={projectId}
                 repo={repo}
+                whole={whole}
                 reportUnsaved={reportUnsaved}
               />
             ) : (
@@ -178,14 +182,14 @@ export function Timeline({
                     {new Date(entry.comment.created_at).toLocaleString()}
                   </time>
                 </small>
-                <ClampedBody lines={TIMELINE_LINES}>
+                <Entry whole={whole}>
                   <Markdown
                     projectId={projectId}
                     text={entry.comment.text}
                     baseUrl={issueUrl ?? undefined}
                     repo={repo}
                   />
-                </ClampedBody>
+                </Entry>
               </li>
             ),
           )}
@@ -201,18 +205,25 @@ export function Timeline({
   )
 }
 
+/** A Note's or Comment's text, shortened unless it is to be shown `whole`. */
+function Entry({ whole, children }: { whole: boolean; children: ReactNode }) {
+  return whole ? children : <ClampedBody lines={TIMELINE_LINES}>{children}</ClampedBody>
+}
+
 /** One Note: who wrote it and when, marked as only in cdeck, with Edit and Delete. */
 function NoteItem({
   note,
   column,
   projectId,
   repo,
+  whole,
   reportUnsaved,
 }: {
   note: Note
   column: ColumnName
   projectId: number
   repo?: string
+  whole: boolean
   reportUnsaved?: UnsavedText['report']
 }) {
   const [editing, setEditing] = useState(false)
@@ -272,9 +283,9 @@ function NoteItem({
         />
       ) : (
         <>
-          <ClampedBody lines={TIMELINE_LINES}>
+          <Entry whole={whole}>
             <Markdown text={note.text} projectId={projectId} repo={repo} />
-          </ClampedBody>
+          </Entry>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             <button type="button" onClick={() => setEditing(true)}>
               Edit

@@ -21,7 +21,7 @@ import {
   type MapTask,
   type Work,
 } from './blockedMap.ts'
-import type { ColumnName } from './api'
+import type { BoardColumnName, ColumnName } from './api'
 import type { RunState } from '../workflows/runStates.ts'
 
 type Extra = Partial<Omit<MapTask, 'labels' | 'blocked_by'>> & { labels?: string[]; by?: number[] }
@@ -56,8 +56,8 @@ function task(id: number, { by = [], labels = [], ...extra }: Extra = {}): MapTa
   }
 }
 
-function board(tasks: MapTask[]): Record<ColumnName, MapTask[]> {
-  const of = (column: ColumnName) => tasks.filter((t) => t.column === column)
+function board(tasks: MapTask[]): Record<BoardColumnName, MapTask[]> {
+  const of = (column: BoardColumnName) => tasks.filter((t) => t.column === column)
   return { now: of('now'), next: of('next'), later: of('later'), done: of('done') }
 }
 

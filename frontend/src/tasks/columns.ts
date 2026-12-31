@@ -1,6 +1,6 @@
 import type { Task } from './api'
 
-type ColumnName = Task['column']
+type ColumnName = Exclude<Task['column'], 'intake'>
 
 /** The Columns of the board in the order they are listed, with the name each is shown by. */
 export const COLUMNS: { name: ColumnName; label: string }[] = [

@@ -59,10 +59,13 @@ export function ParentTaskRow({ task }: { task: Task }) {
 export function ChildTasksSection({
   task,
   onOpen,
+  inIntake,
 }: {
   task: Task
   /** Open another Task in this panel. */
   onOpen: (taskId: number) => void
+  /** Nothing is run or added in a Task in Intake. */
+  inIntake?: boolean
 }) {
   const [open, setOpen] = useState(() => childTasksOpenAtFirst(task))
   const [showDone, setShowDone] = useState(false)
@@ -109,7 +112,7 @@ export function ChildTasksSection({
           {note.text}
         </small>
       ))}
-      <RunChildrenButton task={task} />
+      {!inIntake && <RunChildrenButton task={task} />}
       <FoldContent id={id} open={open || !any}>
         {unfinished.length > 0 && rows(unfinished)}
         {unfinished.length > 0 && done.length > 0 && (
@@ -129,13 +132,15 @@ export function ChildTasksSection({
             {rows(done)}
           </FoldContent>
         )}
-        <AddChildTask
-          asField={any}
-          pending={create.isPending}
-          onAdd={(title, onAdded) =>
-            create.mutate({ title, column: 'later', parent_id: task.id }, { onSuccess: onAdded })
-          }
-        />
+        {!inIntake && (
+          <AddChildTask
+            asField={any}
+            pending={create.isPending}
+            onAdd={(title, onAdded) =>
+              create.mutate({ title, column: 'later', parent_id: task.id }, { onSuccess: onAdded })
+            }
+          />
+        )}
       </FoldContent>
       {create.error && <small role="alert">{create.error.message}</small>}
     </section>

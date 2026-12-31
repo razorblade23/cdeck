@@ -1,4 +1,4 @@
-import type { CardTask, ColumnName } from './api'
+import type { BoardColumnName, CardTask } from './api'
 import { COLUMN_NAMES } from './columns.ts'
 import { hasLabel } from './labels.ts'
 
@@ -11,6 +11,7 @@ type Filterable = Pick<CardTask, 'id' | 'column' | 'parent_id' | 'ancestor_ids' 
  * Parent Task is in Done, as it is not inside it then and would be hidden for good.
  */
 export function hasCard(task: Pick<CardTask, 'column' | 'parent_id' | 'ancestors'>): boolean {
+  if (task.column === 'intake') return task.ancestors?.at(-1)?.column !== 'intake'
   if (task.parent_id == null || task.column === 'now') return true
   return task.column === 'later' && task.ancestors?.at(-1)?.column === 'done'
 }
@@ -52,14 +53,14 @@ export function toggleLabel(chosen: readonly string[], name: string): string[] {
 }
 
 export type FilteredBoard<T extends Filterable> = {
-  columns: Record<ColumnName, T[]>
+  columns: Record<BoardColumnName, T[]>
   /** The Tasks shown without a Card of their own: a Child Task that is not in Now. */
   cardless: Set<number>
   /**
    * The Tasks each Column would show if all of them matched, Child Tasks included: what "2 of 9"
    * counts out of.
    */
-  totals: Record<ColumnName, number>
+  totals: Record<BoardColumnName, number>
 }
 
 /**
@@ -71,14 +72,14 @@ export type FilteredBoard<T extends Filterable> = {
  * shown because a child does.
  */
 export function filterBoard<T extends Filterable>(
-  board: Record<ColumnName, T[]>,
+  board: Record<BoardColumnName, T[]>,
   chosen: readonly string[],
 ): FilteredBoard<T> {
   const everything = COLUMN_NAMES.flatMap((name) => board[name])
   const byId = new Map(everything.map((task) => [task.id, task]))
   const cardless = new Set<number>()
   const totals = { now: 0, next: 0, later: 0, done: 0 }
-  const placed: Record<ColumnName, { task: T; key: number }[]> = {
+  const placed: Record<BoardColumnName, { task: T; key: number }[]> = {
     now: [],
     next: [],
     later: [],
@@ -91,9 +92,9 @@ export function filterBoard<T extends Filterable>(
       if (!hasCard(task) && name !== 'done') {
         const top = byId.get(task.ancestor_ids[0])
         const open = top && top.column !== 'done' ? top : undefined
-        column = open?.column ?? 'later'
+        column = (open?.column as BoardColumnName | undefined) ?? 'later'
         // Just after its topmost Parent Task, and after its siblings already placed there.
-        const at = open ? board[open.column].indexOf(open) : board.later.length
+        const at = open ? board[column].indexOf(open) : board.later.length
         key = at + 0.5 + index / 1e6
       }
       totals[column] += 1
@@ -102,7 +103,7 @@ export function filterBoard<T extends Filterable>(
       placed[column].push({ task, key })
     })
   }
-  const columns = { now: [], next: [], later: [], done: [] } as Record<ColumnName, T[]>
+  const columns = { now: [], next: [], later: [], done: [] } as Record<BoardColumnName, T[]>
   for (const name of COLUMN_NAMES) {
     columns[name] = placed[name].sort((a, b) => a.key - b.key).map((entry) => entry.task)
   }

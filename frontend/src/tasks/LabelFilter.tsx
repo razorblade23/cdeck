@@ -42,7 +42,7 @@ function LabelChoices({
 }) {
   const board = useBoard(projectId, false, true)
   const tasks: CardTask[] = board.data
-    ? COLUMN_NAMES.flatMap((name) => board.data[name])
+    ? [...COLUMN_NAMES.flatMap((name) => board.data[name]), ...board.data.intake]
     : []
   // A Label chosen stays on offer even when no Task in view has it any more.
   const inUse = labelsInUse(tasks, projectId)
