@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, createElement, type ComponentType } from 'react'
@@ -246,4 +246,125 @@ test('the keyboard focus stays on a button from the press of Continue fresh to i
     'once it is done': 'true',
   })
   assert.equal(presses.length, 1, 'Enter does nothing while it can’t be pressed')
+})
+
+/** The panel of a Task whose handoff is being written, with the keyboard focus on Cancel. */
+async function shownOnCancel(t: TestContext) {
+  let continueFresh = underWay('writing_handoff', true)
+  const cancels: ((response: Response) => void)[] = []
+  t.mock.method(globalThis, 'fetch', (url: string, init: RequestInit) => {
+    if (init.method === 'DELETE') return new Promise<Response>((resolve) => cancels.push(resolve))
+    if (url === '/api/sessions') {
+      return Promise.resolve(
+        Response.json([{ task_id: 1, usage: null, continue_fresh: continueFresh }]),
+      )
+    }
+    return Promise.resolve(Response.json({ shown: true, percentage: 70 }))
+  })
+
+  const container = page.body.appendChild(new Node('div'))
+  const root = createRoot(container as unknown as Element)
+  const client = new QueryClient()
+  t.after(async () => {
+    await act(async () => root.unmount())
+    client.clear()
+  })
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(module.ContinueFresh, { taskId: 1 }),
+      ),
+    ),
+  )
+  await settle()
+
+  const cancel = container.find((n) => n.nodeName === 'BUTTON' && n.textContent === 'Cancel')
+  assert.ok(cancel, 'Cancel is offered')
+  cancel.focus()
+  return {
+    cancel,
+    cancels,
+    alert: () => container.find((n) => n.attributes.role === 'alert')?.textContent,
+    async goesOnTo(next: ContinueFreshRead) {
+      continueFresh = next
+      await act(() => client.invalidateQueries())
+      await settle()
+      assert.ok(!container.contains(cancel), 'Cancel is gone')
+    },
+  }
+}
+
+const cancelled: ContinueFreshRead = {
+  available: true,
+  refusal: null,
+  progress: {
+    state: 'stopped',
+    reason: { code: 'cancelled', message: 'Cancelled.' },
+    note_id: null,
+    can_cancel: false,
+  },
+}
+
+/** What has the keyboard focus: its element, and its words unless it is the whole page. */
+const focused = () => {
+  const { nodeName, textContent } = page.activeElement
+  return nodeName === 'BODY' ? 'BODY' : `${nodeName} ${textContent}`
+}
+
+for (const [how, next, label] of [
+  ['is cancelled from elsewhere', cancelled, 'Continue fresh'],
+  ["can't be cancelled any more", underWay('clearing', false), 'Clearing the conversation…'],
+] as const) {
+  test(`the keyboard focus on Cancel moves to Continue fresh once that ${how}`, async (t) => {
+    const shown = await shownOnCancel(t)
+
+    await shown.goesOnTo(next)
+
+    assert.equal(focused(), `BUTTON ${label}`)
+  })
+}
+
+test('the keyboard focus on a refused Cancel moves to Continue fresh once that ends', async (t) => {
+  const shown = await shownOnCancel(t)
+  await pressEnter()
+  assert.equal(shown.cancels.length, 1, 'Enter pressed Cancel')
+  shown.cancels[0](new Response(null, { status: 409 }))
+  await settle()
+  assert.equal(shown.alert(), 'DELETE /api/tasks/1/continue-fresh failed: 409')
+  shown.cancel.focus()
+
+  await shown.goesOnTo(cancelled)
+
+  assert.equal(shown.alert(), undefined)
+  assert.equal(focused(), 'BUTTON Continue fresh')
+})
+
+test('the keyboard focus moves from a pressed Cancel to Continue fresh', async (t) => {
+  const shown = await shownOnCancel(t)
+  await pressEnter()
+  assert.equal(shown.cancels.length, 1, 'Enter pressed Cancel')
+  const whileAsked = page.activeElement.nodeName
+  await pressEnter()
+  assert.equal(shown.cancels.length, 1, 'Enter does nothing while cdeck has not answered')
+
+  shown.cancels[0](new Response(null, { status: 204 }))
+  await shown.goesOnTo(cancelled)
+
+  assert.deepEqual(
+    { whileAsked, onceCancelled: focused() },
+    { whileAsked: 'BUTTON', onceCancelled: 'BUTTON Continue fresh' },
+  )
+})
+
+test('the end of Continue fresh takes no focus that was not on Cancel', async (t) => {
+  const shown = await shownOnCancel(t)
+  const elsewhere = page.body.appendChild(new Node('input'))
+  t.after(() => page.body.removeChild(elsewhere))
+  elsewhere.focus()
+
+  await shown.goesOnTo(cancelled)
+
+  assert.equal(page.activeElement, elsewhere)
 })
