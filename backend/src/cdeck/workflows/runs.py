@@ -145,6 +145,7 @@ from cdeck.workflows.step_kinds import (
     joined,
     kind_for,
 )
+from cdeck.workflows.step_facts import is_superseded
 from cdeck.workflows.validation_context import ValidationContext
 
 logger = logging.getLogger(__name__)
@@ -2405,6 +2406,11 @@ class Runs:
         if branch_merging.merges_blockers(step):
             self._check_parent_unfinished(db, run, task)  # as for a Retry
         self._check_task(db, task)
+        if is_superseded(db, run):  # it would carry on with its old text on top of later work
+            raise RuleViolation(
+                "accept_not_offered",
+                "A later Run of this Task exists, so only that one can be accepted.",
+            )
         assert step.id is not None
         last = last_attempt(db, step.id)
         kind = kind_for(step.type)

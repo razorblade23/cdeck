@@ -366,6 +366,73 @@ def test_accept_is_an_approval_that_checks_the_issue_as_retry_does(
     assert finished(client, run["id"])["state"] == "completed"
 
 
+def passing_agent(claude: Path) -> None:
+    """The next steps succeed and change nothing."""
+    stand_in_claude.script(
+        claude, lines=[stand_in_claude.init(), stand_in_claude.result(GOOD_OUTPUT)]
+    )
+
+
+def test_accept_is_refused_once_the_task_has_a_later_run(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    older = moved_run(client, git, parallel, workflows, claude, tmp_path, BUILD_THEN_BUILD)
+    assert failed_step(get_run(client, older["id"]))["can_accept"] is True
+    passing_agent(claude)
+    newer = finished(client, dispatched(client, older["task_id"], "build")["id"])
+    assert newer["state"] == "completed"
+    before = get_run(client, older["id"])
+    assert failed_step(before)["can_accept"] is False
+    calls = len(stand_in_claude.calls(claude))
+
+    refused = accept(client, older["id"])
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "accept_not_offered")
+    assert "later Run" in refused.json()["message"]
+    after = get_run(client, older["id"])
+    assert after["state"] == "failed"
+    assert after["steps"] == before["steps"]
+    assert len(stand_in_claude.calls(claude)) == calls
+    summaries = client.get(f"/api/projects/{parallel['id']}/run-summaries").json()
+    assert [s["run_id"] for s in summaries if s["task_id"] == older["task_id"]] == [newer["id"]]
+
+
+def test_accept_of_an_older_run_waits_for_the_later_one_first(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    older = moved_run(client, git, parallel, workflows, claude, tmp_path)
+    (tmp_path / "gate").unlink()
+    gate = held_step(claude, tmp_path)
+    newer = dispatched(client, older["task_id"], "build")
+
+    refused = accept(client, older["id"])
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "run_unfinished")
+    gate.touch()
+    finished(client, newer["id"])
+
+
+def test_the_latest_of_two_failed_runs_is_the_one_that_is_accepted(
+    client: TestClient, git: FakeGit, parallel: dict, workflows: Path, claude: Path, tmp_path: Path
+) -> None:
+    older = moved_run(client, git, parallel, workflows, claude, tmp_path)
+    task = client.get(f"/api/tasks/{older['task_id']}").json()
+    (tmp_path / "gate").unlink()
+    repository = tmp_path / "repository"
+    newer = run_with_change(
+        client, "build", task, claude, tmp_path, lambda: git.make_tag(repository, "v2")
+    )
+    assert failed_step(newer)["failure_reason"] == "refs_changed"
+
+    refused = accept(client, older["id"])
+
+    assert (refused.status_code, refused.json()["reason"]) == (409, "accept_not_offered")
+    assert failed_step(get_run(client, newer["id"]))["can_accept"] is True
+    taken = accept(client, newer["id"])
+    assert taken.status_code == 200, taken.text
+    assert finished(client, newer["id"])["state"] == "completed"
+
+
 # --- the notice ------------------------------------------------------------------------------
 
 

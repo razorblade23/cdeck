@@ -642,7 +642,7 @@ class RunRead(BaseModel):
     # The Child Runs a Delegate step of this Run began, in the order of its list.
     children: list[RunLinkRead]
     # Whether the Task has a later Run than this one, which a Failed or Cancelled Run can't
-    # then be retried from (a Retry is of the latest only).
+    # then be retried or accepted from (both are of the latest only).
     superseded: bool
     # Whether the Run reached a step that may change files: the Run page then tells the user to
     # review the code like a stranger's pull request (ADR-0013).
@@ -705,6 +705,7 @@ def _read_attempt(run: Run, step: Step, attempt: Attempt, activity_on: bool) -> 
 def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
     steps = list(db.exec(select(Step).where(Step.run_id == run.id).order_by(col(Step.position))))
     reads = []
+    superseded = is_superseded(db, run)
     activity_on = backends.get_activity_backend(db) is not None
     for step in steps:
         attempts = db.exec(
@@ -714,8 +715,12 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             StepRead(
                 **{**step.model_dump(), "output": with_task_numbers(db, step.output)},
                 max_passes=repeating.max_passes(step),
-                can_accept=can_accept(step, attempts[-1] if attempts else None),
-                accept_note=branch_merging.accept_note(step, attempts[-1] if attempts else None),
+                can_accept=not superseded and can_accept(step, attempts[-1] if attempts else None),
+                accept_note=(
+                    None
+                    if superseded
+                    else branch_merging.accept_note(step, attempts[-1] if attempts else None)
+                ),
                 attempts=[_read_attempt(run, step, a, activity_on) for a in attempts],
                 resolutions=with_task_numbers(
                     db, branch_merging.resolutions_shown(runs, db, run, step)
@@ -784,7 +789,7 @@ def read_run(db: Session, run: Run, runs: Runs) -> RunRead:
             else None
         ),
         children=[_link(db, child) for child in children],
-        superseded=is_superseded(db, run),
+        superseded=superseded,
         queued_for=queue_wait.queued_for(held, waiting[-1].waiting_for if waiting else None),
         queued_reset=waiting[-1].waiting_reset if waiting else None,
         held_by=held,
