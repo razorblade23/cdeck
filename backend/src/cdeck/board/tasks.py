@@ -472,7 +472,7 @@ def _issue_content(issue: Issue) -> dict[str, Any]:
 
 
 def update_linked_task(session: Session, task: Task, issue: Issue) -> None:
-    """Bring a Linked Task's title, body, labels and URL up to date with its Issue.
+    """Bring a Linked Task's title, body, author and URL up to date with its Issue.
 
     The Issue state and close time last seen are left to the caller, which decides what a change
     of them means. The caller owns the transaction.

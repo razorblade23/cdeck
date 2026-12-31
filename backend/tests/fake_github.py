@@ -130,9 +130,11 @@ class FakeGitHub:
         title: str = "an issue",
         body: str = "",
         labels: tuple[str, ...] = (),
+        author: str | None = "octocat",
     ) -> None:
         url = f"https://github.com/{repo}/issues/{number}"
-        self._open.setdefault(repo, {})[number] = Issue(number, title, body, labels, url)
+        issue = Issue(number, title, body, labels, url, author=author)
+        self._open.setdefault(repo, {})[number] = issue
 
     def edit_issue(self, repo: str, number: int, **changes: Any) -> None:
         """Edit an Issue, open or closed."""
@@ -169,7 +171,7 @@ class FakeGitHub:
     def rename_repo(self, repo: str, new_name: str) -> None:
         """Move a repo's open Issues to its new name, under which they are then read."""
         for number, issue in self._open.pop(repo).items():
-            self.open_issue(new_name, number, issue.title, issue.body, issue.labels)
+            self.open_issue(new_name, number, issue.title, issue.body, issue.labels, issue.author)
 
     def comment(
         self,

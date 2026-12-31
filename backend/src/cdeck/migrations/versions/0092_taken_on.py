@@ -3,8 +3,8 @@
 `task.taken_on_at` (ADR-0082). Every Task there is by now was taken on: it is marked as of the time
 it was made, and none moves.
 
-Revision ID: 0091
-Revises: 0090
+Revision ID: 0092
+Revises: 0091
 """
 
 from collections.abc import Sequence
@@ -12,8 +12,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0091"
-down_revision: str | Sequence[str] | None = "0090"
+revision: str = "0092"
+down_revision: str | Sequence[str] | None = "0091"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
