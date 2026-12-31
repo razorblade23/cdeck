@@ -99,7 +99,7 @@ Then open <http://127.0.0.1:8420>. The database (`backend/cdeck.db`) is created 
 ## First steps
 
 1. **Create your first Project.** cdeck opens on that form. Give it a name and the absolute path of a checkout on this machine, such as `/home/you/code/my-app`. Add the GitHub repo as `owner/name` to have its open Issues synced into its Intake, from where you take them onto the Board; leave it empty for a Board of your own Tasks only.
-2. **Add a Task.** On the Board (**Board** in the header), the **+** on a Column adds one. Synced Issues land on the Board by themselves within a few minutes, or at once with **Sync now**.
+2. **Add a Task.** On the Board (**Board** in the header), the **+** on a Column adds one. Synced Issues arrive in the Project's Intake by themselves within a few minutes, or at once with **Sync now**: open **Intake**, read one and press **Take on**.
 3. **Start a Session.** Press **Start** on a Task's Card, which also moves it into **Now** (two Tasks at most by default, across all Projects). Claude Code opens in a terminal in your browser, in the Project's directory, with the Task as its prompt. You can also join it from any shell with the `tmux attach` command the Task shows.
 4. **Get back to it later.** The **Desk** lists every Session that is waiting for you. When a Session ends, its Task keeps a [Handoff note](https://razorblade23.github.io/cdeck/sessions/start/#stop-and-resume-later), and **Resume** continues the conversation.
 
